@@ -184,7 +184,14 @@ export const PALM_CAY: CayDef = {
   ],
   // A cleft down through the ironshore bench to the Sunbreak Caves' sea notch, so the notch lies open to the sky.
   dips: [{ x: 1265, z: -418, r: 4, to: 1.6, edge: 3 }],
-  pools: [],
+  // Tide pools in the ironshore bench along the north horn's outer shore, a few metres back from the surf, reached by
+  // the tide-pool spur from the loop.
+  pools: [
+    { x: 1020, z: -454, r: 2.8, floor: 0.38, surface: 0.7 },
+    { x: 1046, z: -458, r: 2.2, floor: 0.42, surface: 0.72 },
+    { x: 1062, z: -458, r: 3.2, floor: 0.34, surface: 0.68 },
+    { x: 1089, z: -457, r: 2.4, floor: 0.4, surface: 0.72 },
+  ],
   palms: PALM_CAY_PALMS,
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
   carve: sunbreakCarve,
@@ -198,9 +205,17 @@ export const PALM_CAY: CayDef = {
         [1268, -222], [1222, -210], [1178, -222], [1146, -250], [1124, -278], [1110, -300],
       ],
     },
+    {
+      id: 'palm-pools',
+      name: 'Tide pool spur',
+      kind: 'spur',
+      // Off the loop just past the landing, north over the horn's neck through the hammock to the pools on its outer shore.
+      points: [[1138, -302], [1133, -330], [1131, -360], [1124, -388], [1108, -408], [1090, -428], [1076, -440], [1066, -449]],
+    },
   ],
   sights: [
     { id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 },
+    { id: 'palm-tide-pools', name: 'Palm Cay tide pools', note: 'rock pools in the north shore ironshore, up the spur from the loop', x: 1054, z: -452 },
     { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'a limestone labyrinth: sea entrance on the north shore, ramps down from the key, sumps down to flooded caverns (scuba)', x: 1262, z: -376 },
   ],
 };

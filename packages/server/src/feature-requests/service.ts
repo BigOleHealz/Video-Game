@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
   FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
-  type FrAutoStatus, type FrBoardItem, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
+  type FrAutoStatus, type FrBoardItem, type FrInbox, type FrInboxKind, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
   type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
@@ -13,6 +13,7 @@ import { nextState, type FrAction } from './state';
 import type { FeatureRequestStore, FrPatch, FrPayment, FrRecord } from './store';
 import type { Triage } from './triage';
 import { scopeCheck, type SpecCheck } from './spec-check';
+import type { OwnerAlertKind, OwnerAlerts } from './alerts';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -127,6 +128,8 @@ export interface FeatureRequestServiceOptions {
   builds?: BuildRunner | null;
   /** The independent check of automatic builds' specs (FR7). null: no automatic build passes gate 2. */
   specCheck?: SpecCheck | null;
+  /** The owner's webhook (FR8). null: alerts show only on the owner page. */
+  alerts?: OwnerAlerts | null;
   now?: () => number;
   log?: (message: string) => void;
   /** Secret mixed into the IP hash at vote time (AUTH_SECRET in production); random per process when unset. */
@@ -165,6 +168,7 @@ export class FeatureRequestService {
   readonly payments: Payments | null;
   readonly builds: BuildRunner | null;
   readonly specCheck: SpecCheck | null;
+  readonly alerts: OwnerAlerts | null;
   private readonly now: () => number;
   private readonly log: (message: string) => void;
   private readonly pending = new Set<Promise<unknown>>();
@@ -183,6 +187,7 @@ export class FeatureRequestService {
     this.payments = options.payments ?? null;
     this.builds = options.builds ?? null;
     this.specCheck = options.specCheck ?? null;
+    this.alerts = options.alerts ?? null;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.log(m));
     this.hashSalt = options.hashSalt ?? randomBytes(16).toString('hex');
@@ -211,6 +216,7 @@ export class FeatureRequestService {
     this.stop();
     this.builds?.dispose();
     await this.idle();
+    await this.alerts?.idle();
   }
 
   /** Resolves once background work (triage, dispatch) has finished. For tests and shutdown. */
@@ -524,7 +530,10 @@ export class FeatureRequestService {
     for (const r of candidates) {
       if (week >= this.config.autoBuildsPerWeek) break;
       const cap = r.tier ? this.config.buildCaps[r.tier] : 0;
-      if (community + cap > this.config.communityBudgetCents) continue;
+      if (community + cap > this.config.communityBudgetCents) {
+        await this.budgetAlert(r);
+        continue;
+      }
       if (committed + cap > this.config.monthlyBuildBudgetCents) continue;
       const { failed, specCheck } = await this.contentGates(r);
       const fresh = await this.store.get(r.id);
@@ -536,6 +545,16 @@ export class FeatureRequestService {
       const moved = await this.move(fresh, 'threshold_met', 'system', `Won the vote (${fresh.voteCount} of ${need}), community budget: ${this.config.vetoHours} h veto window`, this.vetoPatch('community', specCheck));
       if (moved) { week++; community += cap; committed += cap; }
     }
+  }
+
+  /** Tells the owner once a month that a winner is waiting on the community budget. */
+  private async budgetAlert(r: FrRecord): Promise<void> {
+    if (!this.alerts) return;
+    const month = new Date(monthStart(this.now())).toISOString().slice(0, 7);
+    const key = `alert_budget_${month}`;
+    if ((await this.store.setting(key)) === true) return;
+    await this.store.setSetting(key, true);
+    this.alerts.send({ kind: 'budget', number: r.number, publicTitle: r.publicTitle });
   }
 
   /** A sponsor's payment for a board request landed: the veto window if the gates pass, else the owner's review. */
@@ -862,7 +881,86 @@ export class FeatureRequestService {
   private async move(r: FrRecord, action: FrAction, actor: string, note: string, patch: Parameters<FeatureRequestStore['update']>[2]): Promise<FrRecord | null> {
     const to = nextState(r.status, action);
     if (!to) return null;
-    return this.store.update(r.id, r.status, { ...patch, status: to }, { actor, note, at: this.now() });
+    const moved = await this.store.update(r.id, r.status, { ...patch, status: to }, { actor, note, at: this.now() });
+    if (moved) void this.track(this.notify(moved, action).catch((e: unknown) => this.log(`feature request #${r.number} notify failed: ${String(e)}`)));
+    return moved;
+  }
+
+  // ---------- inbox and owner alerts (Part 2, FR8) ----------
+
+  /** Inbox messages and owner alerts for a state change. Requester always; voters and sponsors for what they backed. */
+  private async notify(r: FrRecord, action: FrAction): Promise<void> {
+    const plan: Partial<Record<FrAction, { kind: FrInboxKind | null; who: 'requester' | 'backers'; alert?: OwnerAlertKind }>> = {
+      publish: { kind: 'on_board', who: 'requester' },
+      open_voting: { kind: 'on_board', who: 'requester' },
+      threshold_met: { kind: 'threshold_met', who: 'backers', alert: 'veto_window' },
+      sponsored: { kind: 'threshold_met', who: 'backers', alert: 'veto_window' },
+      gate_fail: { kind: null, who: 'requester', alert: 'held' },
+      sponsor_held: { kind: null, who: 'requester', alert: 'held' },
+      veto: { kind: 'vetoed', who: 'backers' },
+      dispatch: { kind: 'building', who: 'backers' },
+      build_ok: { kind: 'ready', who: 'backers', alert: 'built' },
+      mark_built: { kind: 'ready', who: 'backers' },
+      ship: { kind: 'shipped', who: 'backers' },
+      build_fail: { kind: 'failed', who: 'backers' },
+      reject_result: { kind: 'failed', who: 'backers' },
+      close_voting: { kind: 'closed', who: 'requester' },
+      reject: { kind: 'rejected', who: 'backers' },
+    };
+    const step = plan[action];
+    if (!step) return;
+    if (step.alert) this.alerts?.send({ kind: step.alert, number: r.number, publicTitle: r.publicTitle });
+    if (!step.kind) return;
+    const to = new Set<string>();
+    if (r.accountId) to.add(r.accountId);
+    if (step.who === 'backers') {
+      for (const v of await this.store.votesFor(r.id)) if (v.voidedAt === null) to.add(v.accountId);
+      for (const p of await this.store.paymentsFor(r.id)) if (p.accountId && p.status !== 'open' && p.status !== 'expired') to.add(p.accountId);
+    }
+    const at = this.now();
+    await this.store.addInbox([...to].map((accountId) => ({ accountId, requestId: r.id, kind: step.kind!, at })));
+  }
+
+  /** One message's words, from the request as it is now (the owner's reasons included, never the player's words to others). */
+  private inboxText(kind: FrInboxKind, r: FrRecord | null, mine: boolean): string {
+    if (!r) return 'A request you followed was removed.';
+    const name = r.publicTitle ?? (mine ? r.title : null);
+    const it = `#${r.number}${name ? ` “${name}”` : ''}`;
+    const yours = mine ? `Your request ${it}` : it;
+    switch (kind) {
+      case 'on_board': return `${yours} is on the feature board. Players can vote for it now.`;
+      case 'threshold_met': return `${yours} won its vote. It builds in ${this.config.vetoHours} h unless the owner stops it.`;
+      case 'vetoed': return `${yours} was stopped by the owner: ${r.rejectReason ?? 'no reason given'}. Anyone who paid is refunded.`;
+      case 'building': return `${yours} is being built now.`;
+      case 'ready': return `${yours} is built. The owner is checking it before it goes live.`;
+      case 'shipped': return `${yours} is live in the game.`;
+      case 'failed': return `${yours} couldn’t be built this time. Anyone who paid is refunded.`;
+      case 'closed': return `${yours} closed with ${r.voteCount} ${r.voteCount === 1 ? 'vote' : 'votes'}. You can send it again.`;
+      case 'rejected': return mine ? `${yours} wasn’t accepted: ${r.rejectReason ?? 'no reason given'}` : `${it} wasn’t accepted. Anyone who paid is refunded.`;
+    }
+  }
+
+  /** GET /api/fr/inbox: the account's newest messages and how many are unread. */
+  async inbox(account: Account): Promise<FrInbox> {
+    const rows = await this.store.inbox(account.id, 50);
+    const requests = new Map<string, FrRecord | null>();
+    for (const row of rows) if (!requests.has(row.requestId)) requests.set(row.requestId, await this.store.get(row.requestId));
+    return {
+      items: rows.map((row) => {
+        const r = requests.get(row.requestId) ?? null;
+        const mine = r?.accountId === account.id;
+        return { id: row.id, requestId: row.requestId, number: r?.number ?? 0, kind: row.kind, text: this.inboxText(row.kind, r, mine), at: row.at, read: row.readAt !== null, mine };
+      }),
+      unread: await this.store.unreadInbox(account.id),
+    };
+  }
+
+  /** POST /api/fr/inbox/read: marks messages read up to `upTo` (all when it's missing). */
+  async markInboxRead(account: Account, upTo: unknown): Promise<{ unread: number }> {
+    const id = upTo === undefined || upTo === null ? null : Number(upTo);
+    if (id !== null && (!Number.isSafeInteger(id) || id < 0)) throw new AccountError(400, 'upTo must be a message id');
+    await this.store.markInboxRead(account.id, id, this.now());
+    return { unread: await this.store.unreadInbox(account.id) };
   }
 
   /** Refunds the request's paid payment, if any. True when something was refunded. Failures are logged, not thrown. */

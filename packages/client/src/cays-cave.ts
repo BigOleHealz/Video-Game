@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, float, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, cameraPosition, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
 import type { PalmCayTextures } from './palm-cay-look';
 import type { AssetLibrary } from './assets';
+import { SunbreakDetail, type SunbreakDetailMaterials } from './sunbreak-props-view';
 import {
-  cayNaturalHeight, nearSunbreak, PALM_CAY, sunbreakProps, type SunbreakPropKind, SUNBREAK_FRONT, SUNBREAK_SEEN, sunbreakDark, sunbreakSeenFromOutside, sunbreakPlan, sunbreakTileBox,
-  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes, sunbreakFlood,
+  cayNaturalHeight, nearSunbreak, PALM_CAY, SUNBREAK_SEEN, sunbreakDark, sunbreakSeenFromOutside, sunbreakPlan, sunbreakTileBox,
+  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes, sunbreakFlood, sunbreakLayout,
 } from '@game/shared';
 
 /**
@@ -37,10 +38,6 @@ const WATER_RUN = 6;
 /** Rock lower than this (world y) is the flooded level's; and how near a sump (m) the camera sees down it. */
 const FLOOD_TOP = WATER_LEVEL - 2;
 const SUMP_SEEN = 9;
-/** How near the caves (m from their bounds) their props draw. */
-const PROPS_RANGE = 70;
-const PROP_MODELS: Record<SunbreakPropKind, string> = { stalactite: 'cays/stalactite', flowstone: 'cays/calcite-flowstone', block: 'cays/limestone-boulder' };
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
 /** Time (ms) a frame may spend building. */
 const BUDGET_MS = 3;
 const ground = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
@@ -51,7 +48,7 @@ const ground = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z
  * grit and shell; the lip round each opening: the key's own coral rock at the ground's scale, so the join doesn't show.
  * `daylight` (0 at night, 1 by day) drives the warm light bounced in off sunlit rock and sand.
  */
-export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNode<'float', number>, instanced = false): THREE.MeshStandardNodeMaterial {
   const w = pow(abs(normalWorld), vec3(4));
   const weights = w.div(w.x.add(w.y).add(w.z));
   const p = positionWorld.div(2.5);
@@ -66,15 +63,31 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   // Calcite: pale streaks running down the walls (noise stretched along y), whiter than the rock.
   const streak = smoothstep(0.3, 0.7, mx_noise_float(vec3(at.x.mul(2.6), at.y.mul(0.12), at.z.mul(2.6)).add(9)));
   rock = mix(rock, vec3(0.72, 0.69, 0.62).mul(lum.mul(0.5).add(0.75)), streak.mul(0.28));
-  const cave = attribute<'vec2'>('sky', 'vec2');
-  // Dark algal crust (phytokarst) where the light from an opening reaches, patchy.
+  // Bedding: the limestone was laid down in beds, so faint bands run level round the walls (warped a little).
+  const bed = mx_noise_float(vec3(at.x.mul(0.06), at.y.mul(1.6).add(mx_noise_float(at.xz.mul(0.09)).mul(0.9)), at.z.mul(0.06)).add(31));
+  rock = rock.mul(mix(vec3(0.86, 0.84, 0.8), vec3(1.06, 1.03, 0.97), smoothstep(-0.35, 0.35, bed)));
+  // Iron and manganese: rust-orange stains bleeding down from cracks, and sooty black flecks lower down.
+  const rust = smoothstep(0.42, 0.75, mx_noise_float(vec3(at.x.mul(1.3), at.y.mul(0.09), at.z.mul(1.3)).add(17))).mul(smoothstep(0.0, 0.5, mx_noise_float(at.mul(0.18).add(5))));
+  rock = mix(rock, vec3(0.4, 0.22, 0.1).mul(lum.mul(0.6).add(0.5)), rust.mul(0.42));
+  const soot = smoothstep(0.55, 0.8, mx_noise_float(at.mul(1.9).add(41))).mul(smoothstep(WATER_LEVEL + 1.6, WATER_LEVEL + 0.4, at.y));
+  rock = mix(rock, vec3(0.05, 0.045, 0.04), soot.mul(0.6));
+  // Seeps: films of water running down the walls in streaks, darker and glossy (the torch catches them).
+  const seep = smoothstep(0.35, 0.7, mx_noise_float(vec3(at.x.mul(3.1), at.y.mul(0.2), at.z.mul(3.1)).add(23))).mul(smoothstep(-0.2, 0.3, mx_noise_float(at.mul(0.3).add(3))));
+  rock = rock.mul(float(1).sub(seep.mul(0.28)));
+  // (Instanced props: worked out from where they are, never the key's top.)
+  const cave = instanced ? vec2(sunbreakSkyNode(), 0) : attribute<'vec2'>('sky', 'vec2');
+  // Dark algal crust (phytokarst) where the light from an opening reaches, patchy, green-tinged where it's brightest.
   const crust = cave.x.mul(smoothstep(0.1, 0.6, mx_noise_float(at.mul(0.55).add(4)))).mul(float(1).sub(cave.y));
-  rock = mix(rock, vec3(0.1, 0.105, 0.09).mul(lum.add(0.6)), crust.mul(0.55));
+  rock = mix(rock, mix(vec3(0.1, 0.105, 0.09), vec3(0.09, 0.13, 0.06), cave.x.mul(cave.x)).mul(lum.add(0.6)), crust.mul(0.55));
   // The floor: coral grit and shell, warmer, and a slope's worth of it lying on any ledge.
   const floor = smoothstep(0.55, 0.85, normalWorld.y);
   const gritTex = tex.node('coral-grit', at.xz.div(2)).rgb;
   const gritLum = gritTex.dot(vec3(0.3, 0.55, 0.15));
-  const grit = mix(vec3(gritLum), gritTex, 0.6).mul(vec3(1.06, 1.0, 0.9)).mul(mx_noise_float(at.xz.mul(0.4)).mul(0.1).add(0.95));
+  let grit = mix(vec3(gritLum), gritTex, 0.6).mul(vec3(1.06, 1.0, 0.9)).mul(mx_noise_float(at.xz.mul(0.4)).mul(0.1).add(0.95));
+  // Down in the flooded level the floors are fine pale silt, the walls darker (a manganese coat).
+  const drowned = smoothstep(WATER_LEVEL - 2.2, WATER_LEVEL - 3.2, at.y);
+  grit = mix(grit, vec3(0.36, 0.33, 0.28).mul(mx_noise_float(at.xz.mul(0.7)).mul(0.08).add(0.96)), drowned);
+  rock = rock.mul(float(1).sub(drowned.mul(0.3)));
   let color = mix(rock, grit, floor.mul(0.9));
   // The lip round each opening is the key's top, drawn as the key's own coral rock (palm-cay-ground.ts, same scale).
   // (Flat or steep: the bluff's face round the sea notch's arch is the key's ground too.)
@@ -84,14 +97,18 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   const ln3 = mx_noise_float(vec2(at.x.mul(0.055).add(11), at.z.mul(0.055)));
   const lipTex = mix(tex.node('ironshore', at.xz.div(3)).rgb, tex.node('ironshore', vec2(at.z, at.x.negate()).div(7.3)).rgb, smoothstep(-0.35, 0.35, ln3.add(ln1.mul(0.5))));
   color = mix(color, lipTex.mul(vec3(0.82, 0.8, 0.76)), top);
-  // Dark and wet just over the pools' water.
+  // Dark and wet just over the pools' water, with a pale salt line at the high-water mark.
   const wet = smoothstep(WATER_LEVEL + 0.25, WATER_LEVEL + 0.02, at.y);
-  color = color.mul(float(1).sub(wet.mul(0.45)));
+  const salt = smoothstep(0.06, 0.0, abs(at.y.sub(WATER_LEVEL + 0.32))).mul(float(1).sub(floor)).mul(float(1).sub(drowned));
+  color = color.mul(float(1).sub(wet.mul(0.45))).add(vec3(0.07, 0.07, 0.065).mul(salt));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   m.colorNode = color;
-  m.roughnessNode = float(0.92).sub(wet.mul(0.35));
-  const bumpLum = mix(mix(lum, gritTex.dot(vec3(0.3, 0.55, 0.15)), floor), lipTex.dot(vec3(0.3, 0.55, 0.15)), top);
-  m.normalNode = bumpMap(bumpLum, float(0.7));
+  // Glossy where water stands or runs (the pools' edges, the seeps, damp floors), matte where it's dry.
+  m.roughnessNode = float(0.9).sub(wet.mul(0.4)).sub(seep.mul(0.42)).sub(floor.mul(0.12)).clamp(0.3, 0.95);
+  // Fine detail: a second, smaller scale of the rock face for the bump, so the walls don't go soft up close.
+  const fine = tex.node('cave-rock', p.zy.mul(3.1)).r.mul(weights.x).add(tex.node('cave-rock', p.xz.mul(3.1)).r.mul(weights.y)).add(tex.node('cave-rock', p.xy.mul(3.1)).r.mul(weights.z));
+  const bumpLum = mix(mix(lum.add(fine.mul(0.35)), gritTex.dot(vec3(0.3, 0.55, 0.15)), floor), lipTex.dot(vec3(0.3, 0.55, 0.15)), top);
+  m.normalNode = bumpMap(bumpLum, float(0.85).sub(drowned.mul(0.3)));
   // The sky lights only what it can see ('sky'.x per vertex: 1 at the openings, down to 0 deep in), and a floor under
   // the roof sees even less of the blue dome than the walls do.
   const sky = cave.x;
@@ -101,7 +118,98 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   // distance from the light (the blue sky fill above is all the dome gives).
   const bounce = sky.mul(float(1).sub(cave.y)).mul(daylight);
   m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(bounce.mul(0.4));
-  m.name = 'sunbreak rock';
+  m.name = instanced ? 'sunbreak rock props' : 'sunbreak rock';
+  return m;
+}
+
+/**
+ * How much sky an instanced prop sees, worked out in the shader from where it is (a mesh's 'sky' attribute can't be
+ * per instance): as sunbreakDark, by the distance to the nearest skylight or way in, and none in the flooded level.
+ */
+export function sunbreakSkyNode(): THREE.Node<'float'> {
+  const l = sunbreakLayout();
+  const at = positionWorld.xz;
+  let near: THREE.Node<'float'> = float(1e4);
+  for (const s of l.skylights) near = min(near, at.sub(vec2(s.x, s.z)).length().sub(s.r));
+  for (const e of l.entrances) near = min(near, at.sub(vec2(e.x, e.z)).length().sub(9));
+  const dark = smoothstep(-1, 2, near).mul(0.5).add(smoothstep(3, 12, near).mul(0.5));
+  return float(1).sub(dark).mul(step(WATER_LEVEL - 2.5, positionWorld.y));
+}
+
+/**
+ * The head torch's spill: in the dark, a formation near the camera that the torch is behind (one hanging between the
+ * camera and the player) would draw pitch black against the lit wall. A real lamp's beam scatters off the walls round
+ * it; this gives what's within a few metres of the camera a faint glow of that, none where the sky lights the cave.
+ */
+function torchSpill(sky: THREE.Node<'float'>): THREE.Node<'float'> {
+  return smoothstep(12, 3, positionWorld.distance(cameraPosition)).mul(float(1).sub(sky)).mul(0.18);
+}
+
+/**
+ * The calcite of the formations (stalactites, stalagmites, flowstone): cream to white, banded by its growth, wet and
+ * glossy where water runs down it, and lit like the rock round it (its 'sky' term per instance).
+ */
+export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+  const w = pow(abs(normalWorld), vec3(4));
+  const weights = w.div(w.x.add(w.y).add(w.z));
+  const p = positionWorld.div(0.9);
+  const lum = tex.node('cave-rock', p.zy).r.mul(weights.x).add(tex.node('cave-rock', p.xz).r.mul(weights.y)).add(tex.node('cave-rock', p.xy).r.mul(weights.z));
+  const at = positionWorld;
+  // Growth rings round the formation, fine and uneven; and its tint: white calcite to honey where iron got in.
+  const rings = mx_noise_float(vec3(at.x.mul(0.5), at.y.mul(9), at.z.mul(0.5))).mul(0.5).add(0.5);
+  const tint = smoothstep(-0.4, 0.6, mx_noise_float(at.mul(0.35).add(13)));
+  const base = mix(vec3(0.52, 0.48, 0.41), vec3(0.47, 0.37, 0.26), tint.mul(0.8));
+  let color = base.mul(lum.mul(0.55).add(0.6)).mul(rings.mul(0.16).add(0.88));
+  // Mud and soot splashed up the lower part of whatever stands on the floor, and grime in the hollows.
+  const grime = smoothstep(WATER_LEVEL + 1.4, WATER_LEVEL + 0.2, at.y).mul(smoothstep(-0.2, 0.5, mx_noise_float(at.mul(1.4).add(29))));
+  color = mix(color, color.mul(vec3(0.42, 0.38, 0.33)), grime.mul(0.7));
+  // Drowned formations wear the flooded level's dark coat.
+  const drowned = smoothstep(WATER_LEVEL - 2.2, WATER_LEVEL - 3.2, at.y);
+  color = mix(color, color.mul(vec3(0.5, 0.5, 0.47)), drowned);
+  const runs = smoothstep(0.2, 0.7, mx_noise_float(vec3(at.x.mul(4), at.y.mul(0.4), at.z.mul(4)).add(7)));
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0 });
+  m.colorNode = color;
+  m.roughnessNode = float(0.62).sub(runs.mul(0.38)).add(drowned.mul(0.2));
+  m.normalNode = bumpMap(lum.add(rings.mul(0.3)), float(0.6));
+  const sky = sunbreakSkyNode();
+  // (Less sky than the walls round it get: a formation stands out in the room, where the per-instance sky term reads
+  // brighter than the wall's, which is looked up a little way out from the rock.)
+  m.aoNode = mix(float(0.06), float(0.6), sky);
+  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.1)).add(color.mul(torchSpill(sky)));
+  m.name = 'sunbreak formation';
+  return m;
+}
+
+/** Calcite crystals and soda straws: clear-ish, honey-white, very smooth faces that glint in a torch's beam. */
+export function caveCrystalMaterial(daylight: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+  const at = positionWorld;
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.12, metalness: 0 });
+  const tint = smoothstep(-0.5, 0.7, mx_noise_float(at.mul(2.2)));
+  const color = mix(vec3(0.88, 0.86, 0.8), vec3(0.8, 0.68, 0.48), tint.mul(0.6));
+  m.colorNode = color;
+  // Facets catch the light at different angles: the roughness varies a little face to face.
+  m.roughnessNode = float(0.08).add(mx_noise_float(at.mul(9)).abs().mul(0.18));
+  const sky = sunbreakSkyNode();
+  m.aoNode = mix(float(0.1), float(1), sky);
+  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(daylight).mul(0.35)).add(color.mul(torchSpill(sky)));
+  m.name = 'sunbreak calcite';
+  return m;
+}
+
+/** Tree roots come down through the rock: dark wet bark, fibrous, paler and thinner-skinned toward their tips. */
+export function caveRootMaterial(daylight: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+  const at = positionWorld;
+  const fibre = mx_noise_float(vec3(at.x.mul(14), at.y.mul(0.8), at.z.mul(14))).mul(0.5).add(0.5);
+  const patch = smoothstep(-0.3, 0.5, mx_noise_float(at.mul(1.4).add(3)));
+  const color = mix(vec3(0.13, 0.085, 0.055), vec3(0.34, 0.25, 0.17), patch.mul(0.6)).mul(fibre.mul(0.35).add(0.75));
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 });
+  m.colorNode = color;
+  m.roughnessNode = float(0.85).sub(fibre.mul(0.25));
+  m.normalNode = bumpMap(fibre, float(0.5));
+  const sky = sunbreakSkyNode();
+  m.aoNode = mix(float(0.08), float(1), sky);
+  m.emissiveNode = color.mul(sky.mul(daylight).mul(0.35));
+  m.name = 'sunbreak roots';
   return m;
 }
 
@@ -131,9 +239,9 @@ export class SunbreakView {
   readonly group = new THREE.Group();
   private readonly tiles: Tile[];
   private building: Tile | null = null;
-  /** Stalactites, flowstone and fallen blocks (shared world/sunbreak-props.ts), one instanced draw per kind. */
-  private readonly props = new THREE.Group();
-  private propsRequested = false;
+  /** Formations, roots, rubble, daylight shafts, drips, bats and the dive line (sunbreak-props-view.ts). */
+  readonly detail: SunbreakDetail | null;
+  private lastUpdate = 0;
   private readonly owned: { dispose(): void }[] = [];
   private disposed = false;
   private at = { x: 0, y: 0, z: 0 };
@@ -146,13 +254,13 @@ export class SunbreakView {
     private readonly cell: number,
     /** How far round each opening the key's top is drawn (cays-view.ts caveRim). */
     private readonly rim: number,
-    private readonly assets: AssetLibrary | null = null,
-    private readonly low = false,
+    assets: AssetLibrary | null = null,
+    low = false,
+    detail: { materials: SunbreakDetailMaterials; daylight: THREE.UniformNode<'float', number> } | null = null,
   ) {
     this.group.name = 'sunbreak caves';
-    this.props.name = 'sunbreak props';
-    this.props.visible = false;
-    this.group.add(this.props);
+    this.detail = detail ? new SunbreakDetail(assets, detail.materials, ground, low, detail.daylight) : null;
+    if (this.detail) this.group.add(this.detail.group);
     // The pockets' water: a dark mirror, a little see-through, both sides (a diver comes up under it).
     const pocketMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x0b2a30, roughness: 0.32, metalness: 0.1, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false });
     const discs = sunbreakFlood().pockets.map((p) => new THREE.CircleGeometry(p.radius + 0.5, 32).rotateX(-Math.PI / 2).translate(p.x, p.surface, p.z));
@@ -220,13 +328,14 @@ export class SunbreakView {
   update(x: number, z: number, y = 0): void {
     if (this.disposed) return;
     this.at = { x, y, z };
-    const f = SUNBREAK_FRONT;
-    const fd = Math.hypot(Math.max(0, f.x0 - x, x - f.x1), Math.max(0, f.z0 - z, z - f.z1));
-    // The stalactites, flowstone and fallen blocks only show from inside or close by (they're most of the triangles).
-    this.props.visible = fd < PROPS_RANGE;
     const looking = this.looking(x, y, z);
     // Down in the flooded level, or by a sump looking down its shaft.
     const drowned = y < WATER_LEVEL - 0.3 || sunbreakFlood().sumps.some((s) => Math.hypot(s.x - x, s.z - z) < SUMP_SEEN);
+    // The detail shows from inside (or looking in at an opening); the drowned part only from down there.
+    const now = performance.now();
+    const dt = this.lastUpdate ? Math.min(0.1, (now - this.lastUpdate) / 1000) : 0;
+    this.lastUpdate = now;
+    this.detail?.update(x, y, z, looking && y > WATER_LEVEL - 2, looking && drowned, dt);
     this.pockets.visible = looking && y < WATER_LEVEL - 2 && sunbreakFlood().pockets.some((p) => Math.hypot(p.x - x, p.z - z) < INSIDE_SHOW);
     // Deep in the caves (under the key's top and away from every opening) nothing past the rock round about can be seen.
     const deep = looking && !sunbreakSeenFromOutside(x, z, OPENING_SEEN);
@@ -347,7 +456,6 @@ export class SunbreakView {
       o.visible = false;
       this.group.add(o);
     }
-    this.loadProps();
   }
 
   /** A mesh of the tile's rock for the faces `faces` (its vertices packed down to those they use). */
@@ -438,55 +546,9 @@ export class SunbreakView {
     return mesh;
   }
 
-  /** Fetches the three prop models and stands every prop of the caves, drawn in the rock's own material. */
-  private loadProps(): void {
-    if (this.propsRequested || !this.assets) return;
-    this.propsRequested = true;
-    const assets = this.assets;
-    const all = sunbreakProps(ground);
-    for (const kind of Object.keys(PROP_MODELS) as SunbreakPropKind[]) {
-      const id = PROP_MODELS[kind];
-      if (!assets.has(id)) continue;
-      // Low thins the stalactites and flowstone and takes the lighter LOD.
-      const list = all.filter((p, i) => p.kind === kind && (!this.low || kind === 'block' || i % 2 === 0));
-      void assets.gltf(id, this.low ? 1 : 0).then((gltf) => {
-        if (this.disposed || list.length === 0) return;
-        gltf.scene.updateMatrixWorld(true);
-        let src: THREE.Mesh | undefined;
-        gltf.scene.traverse((o) => { if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh; });
-        if (!src) return;
-        const g = new THREE.BufferGeometry();
-        const from = src.geometry.clone().applyMatrix4(src.matrixWorld);
-        g.setAttribute('position', from.getAttribute('position'));
-        g.setIndex(from.getIndex());
-        from.dispose();
-        g.computeVertexNormals();
-        g.computeBoundingBox();
-        // A stalactite hangs from its top: the origin at its base.
-        if (kind === 'stalactite') g.translate(0, -g.boundingBox!.max.y, 0);
-        const sky = new Float32Array(list.length * 2);
-        const mesh = new THREE.InstancedMesh(g, this.rock, list.length);
-        const q = new THREE.Quaternion();
-        const m = new THREE.Matrix4();
-        list.forEach((p, i) => {
-          q.setFromAxisAngle(Y_AXIS, p.yaw);
-          m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.scale, p.scale * p.stretch, p.scale));
-          mesh.setMatrixAt(i, m);
-          sky[i * 2] = 1 - sunbreakDark(p.x, p.z, ground);
-        });
-        g.setAttribute('sky', new THREE.InstancedBufferAttribute(sky, 2));
-        mesh.computeBoundingSphere();
-        mesh.name = `sunbreak ${kind}`;
-        mesh.castShadow = false;
-        mesh.receiveShadow = true;
-        this.owned.push(g);
-        this.props.add(mesh);
-      }, () => undefined);
-    }
-  }
-
   dispose(): void {
     this.disposed = true;
+    this.detail?.dispose();
     for (const t of this.tiles) this.drop(t);
     for (const o of this.owned) o.dispose();
     this.owned.length = 0;

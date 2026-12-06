@@ -1,0 +1,211 @@
+import * as THREE from 'three/webgpu';
+import { abs, atan, float, max, mix, floor, fract, fwidth, length, min, positionGeometry, sin, smoothstep, texture, uv, vec2, vec3, dot } from 'three/tsl';
+import { VehicleModel } from '@game/shared';
+import { bearingOffBow, navLightSeen, type NavLightKit } from './warship-lights';
+import { screenOnly } from './screen-only';
+
+/**
+ * The military aircraft's finish and lights, on top of their models:
+ *
+ * - The F-35B's paint. Its model's skin textures are a near-flat grey (the panel detail is under 2% contrast), so it read
+ *   as a plastic toy (#934). The texture's detail is lifted, panel seams are drawn into the skin in the model's own
+ *   metres (rows across the wings and up the sides, stations along the body), each panel a shade and a sheen apart as
+ *   real radar-absorbent coating weathers, and the canopy is the real jet's gold-tinted glass.
+ * - The rotor blur discs (#948): darker toward the tips, with faint radial streaks, standing in for the blades once the
+ *   rotor is turning fast (a screen capture always strobes real blades into looking still).
+ * - Navigation lights (#947): red to port, green to starboard, a white tail light, flashing red anti-collision beacons
+ *   and white strobes, as soft blooms that glow at night and are dark (hidden) by day. No real lights: a light joining the
+ *   scene re-keys every shader.
+ */
+
+/** The F-35 skin textures' mean colour (linear): what's left after it is the panel detail, which is lifted. */
+const SKIN_MEAN = vec3(0.0786, 0.0885, 0.0954);
+/** How far the texture's own detail is lifted. */
+const SKIN_LIFT = 6;
+/** The paint's grey (linear): FS 36170-ish, a touch darker than the model's. */
+const SKIN = vec3(0.052, 0.058, 0.063);
+/** Panel rows across (m) and stations along the body (m). */
+const ROW = 0.85;
+const STATION = 1.15;
+
+function sineHash(p: ReturnType<typeof vec2>) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
+}
+
+/** The F-35's painted skin, for one of its model's three skin materials (top, side and bottom views). */
+export function f35Skin(base: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+  const side = /side/i.test(base.name);
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = `${base.name} (painted)`;
+  const p = positionGeometry;
+  const along = p.z;
+  const across = side ? p.y : abs(p.x);
+  const row = floor(across.div(ROW));
+  const station = along.div(STATION).add(sineHash(vec2(row, 3.1)).mul(0.7));
+  const cell = vec2(floor(station), row);
+  const h = sineHash(cell);
+  const ds = min(fract(station), float(1).sub(fract(station))).mul(STATION);
+  const dr = min(fract(across.div(ROW)), float(1).sub(fract(across.div(ROW)))).mul(ROW);
+  const d = min(ds, dr);
+  const w = fwidth(d);
+  // A seam about a centimetre wide, faded out once it would be thinner than a pixel (no shimmer far off).
+  const seam = float(1).sub(smoothstep(0.006, w.mul(1.5).add(0.008), d)).mul(float(1).sub(smoothstep(0.012, 0.05, w)));
+  const detail = base.map ? texture(base.map, uv()).rgb.sub(SKIN_MEAN).mul(SKIN_LIFT) : vec3(0);
+  const shade = h.sub(0.5).mul(0.09).add(1);
+  m.colorNode = SKIN.add(detail).mul(shade).mul(float(1).sub(seam.mul(0.4)));
+  m.roughnessNode = float(0.5).add(h.sub(0.5).mul(0.22)).add(seam.mul(0.25));
+  m.metalnessNode = float(0.12);
+  return m;
+}
+
+/** The F-35's canopy: gold-tinted, mirror-bright glass you can only just see the pilot through. */
+export function f35Canopy(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ name: 'f35 canopy glass', color: new THREE.Color(0.42, 0.31, 0.12), metalness: 0.9, roughness: 0.08, transparent: true, opacity: 0.78, depthWrite: false });
+  return m;
+}
+
+/** The F-35's model materials restyled (by name), or null to keep the model's own. */
+export function f35Material(m: THREE.Material): THREE.Material | null {
+  if (/f35_paint/i.test(m.name)) return f35Skin(m as THREE.MeshStandardMaterial);
+  // The canopy (its own palette material) and the wingtip lamps, which the model has the wrong way round (green to port).
+  if (m.name === 'PaletteMaterial002') return f35Canopy();
+  // The gear, nozzle and trim: its palette has a bright green the tyres were painted in. Tyres are black rubber.
+  if (m.name === 'PaletteMaterial001' || m.name === 'PaletteMaterial003') return noGreen(m as THREE.MeshStandardMaterial);
+  if (m.name === 'PaletteMaterial004') return new THREE.MeshBasicMaterial({ name: 'f35 port lamp', color: 0xff2a1a });
+  if (m.name === 'PaletteMaterial005') return new THREE.MeshBasicMaterial({ name: 'f35 starboard lamp', color: 0x2aff6a });
+  return null;
+}
+
+/** A palette material with its bright greens (the F-35's tyres) turned to black rubber. */
+function noGreen(base: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = `${base.name} (no green)`;
+  m.roughness = base.roughness;
+  m.metalness = base.metalness;
+  if (base.metalnessMap) m.metalnessMap = base.metalnessMap;
+  if (base.roughnessMap) m.roughnessMap = base.roughnessMap;
+  if (base.map) {
+    const c = texture(base.map, uv()).rgb;
+    const green = smoothstep(1.4, 2.2, c.g.div(max(c.r, c.b).add(0.004)));
+    m.colorNode = mix(c, vec3(0.018, 0.018, 0.019), green);
+  }
+  return m;
+}
+
+/** A rotor's blur disc: see-through at the hub, darker out to the tips, streaked by the blades. */
+export function rotorDiscMaterial(): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  m.name = 'rotor blur';
+  const c = uv().sub(0.5);
+  const r = length(c).mul(2);
+  const a = atan(c.y, c.x);
+  const streak = sin(a.mul(23)).mul(sin(a.mul(7).add(r.mul(5)))).mul(0.18).add(0.82);
+  // Thin at the hub (the blade roots are narrow and turn slowly), densest just in from the tips, a soft edge.
+  const body = smoothstep(0.12, 0.9, r).mul(0.42).add(0.1);
+  const edge = float(1).sub(smoothstep(0.93, 1, r));
+  // The colour as the material's own (a colour node here drew the disc invisible on the WebGL backend).
+  m.color.setRGB(0.06, 0.064, 0.068);
+  m.opacityNode = body.mul(streak).mul(edge).mul(1.9).min(0.85);
+  return m;
+}
+
+/** Above this rotor speed the blades are drawn as the blur disc alone; the disc shows from ROTOR_DISC_FROM. */
+export const ROTOR_BLADES_UNTIL = 0.72;
+export const ROTOR_DISC_FROM = 0.4;
+
+type Kind = 'port' | 'starboard' | 'tail' | 'beacon' | 'strobe';
+interface AircraftLight {
+  kind: Kind;
+  at: readonly [number, number, number];
+}
+
+const DEG = Math.PI / 180;
+const RED = [1, 0.08, 0.04] as const;
+const GREEN = [0.1, 1, 0.35] as const;
+const WHITE = [1, 0.97, 0.9] as const;
+const COLOUR: Record<Kind, readonly [number, number, number]> = { port: RED, starboard: GREEN, tail: WHITE, beacon: RED, strobe: WHITE };
+/** Arcs (bearings off the nose, clockwise to starboard): as a ship's sidelights and stern light, as the rules for aircraft. */
+const ARC: Partial<Record<Kind, readonly [number, number]>> = { port: [-110 * DEG, 0], starboard: [0, 110 * DEG], tail: [110 * DEG, 250 * DEG] };
+
+/** Each aircraft's lights, in its built model's metres (wheels at y 0, nose -Z, x to starboard), measured off the models. */
+export const AIRCRAFT_LIGHTS: Record<number, readonly AircraftLight[]> = {
+  [VehicleModel.F35B]: [
+    { kind: 'port', at: [-5.36, 2.03, 2.95] },
+    { kind: 'starboard', at: [5.36, 2.03, 2.95] },
+    { kind: 'strobe', at: [-5.3, 2.03, 3.2] },
+    { kind: 'strobe', at: [5.3, 2.03, 3.2] },
+    { kind: 'tail', at: [0, 2.12, 7.85] },
+    { kind: 'beacon', at: [0, 3.12, 0.6] },
+  ],
+  [VehicleModel.Apache]: [
+    { kind: 'port', at: [-2.98, 1.72, -1.7] },
+    { kind: 'starboard', at: [3.02, 1.56, -1.5] },
+    { kind: 'tail', at: [-0.05, 2.38, 8.98] },
+    { kind: 'beacon', at: [0.1, 3.47, 7.62] },
+    { kind: 'beacon', at: [0, 0.82, -0.6] },
+  ],
+  [VehicleModel.BlackHawk]: [
+    { kind: 'port', at: [-3.47, 1.6, -0.5] },
+    { kind: 'starboard', at: [3.43, 1.62, -0.45] },
+    { kind: 'tail', at: [0.03, 3.0, 8.82] },
+    { kind: 'beacon', at: [0.06, 3.56, 8.6] },
+    { kind: 'beacon', at: [0, 0.62, -0.8] },
+  ],
+};
+
+/** A light's bloom size (m) close to, and its growth with distance so it stays a point of light far off. */
+const NEAR_SIZE = 0.55;
+const GROW = 0.006;
+/** The beacon's flash: once a second, 0.12 s on. The strobes: a double flash every 1.3 s. */
+const BEACON_PERIOD = 1;
+const BEACON_ON = 0.12;
+const STROBE_PERIOD = 1.3;
+
+export class AircraftLights {
+  private constructor(
+    readonly group: THREE.Group,
+    private readonly sprites: THREE.Sprite[],
+    private readonly lights: readonly AircraftLight[],
+    private readonly phase: number,
+  ) {}
+
+  /** The lights for one aircraft of `model` (null if it has none), to hang in its model's frame. */
+  static create(kit: NavLightKit, model: number, seed: number): AircraftLights | null {
+    const lights = AIRCRAFT_LIGHTS[model];
+    if (!lights) return null;
+    const group = new THREE.Group();
+    group.name = 'aircraft lights';
+    group.visible = false;
+    const sprites = lights.map((l) => {
+      const s = new THREE.Sprite(kit.material(COLOUR[l.kind]));
+      s.name = `light-${l.kind}`;
+      s.position.set(...l.at);
+      s.renderOrder = 2;
+      // Main view only: the water's reflection camera blew sprites up into sheets.
+      screenOnly(s);
+      group.add(s);
+      return s;
+    });
+    return new AircraftLights(group, sprites, lights, (seed * 0.37) % 1);
+  }
+
+  /**
+   * Shows the lights at night (on: there's a crew aboard or the aircraft is running; parked and empty they're out), each
+   * sidelight only across its arc from the viewer, beacons and strobes flashing on the clock `t` (s).
+   */
+  update(on: boolean, t: number, craft: { x: number; z: number; yaw: number }, viewer: { x: number; z: number }): void {
+    this.group.visible = on;
+    if (!on) return;
+    const bearing = bearingOffBow(craft.x, craft.z, craft.yaw, viewer.x, viewer.z);
+    const size = NEAR_SIZE + Math.hypot(viewer.x - craft.x, viewer.z - craft.z) * GROW;
+    const beacon = (t / BEACON_PERIOD + this.phase) % 1 < BEACON_ON / BEACON_PERIOD;
+    const s = ((t + this.phase * 0.5) % STROBE_PERIOD) / STROBE_PERIOD;
+    const strobe = s < 0.04 || (s > 0.1 && s < 0.14);
+    this.lights.forEach((l, i) => {
+      const sprite = this.sprites[i]!;
+      const arc = ARC[l.kind];
+      sprite.visible = l.kind === 'beacon' ? beacon : l.kind === 'strobe' ? strobe : !arc || navLightSeen({ name: l.kind, at: l.at, colour: COLOUR[l.kind], arc, underway: true }, bearing);
+      sprite.scale.setScalar(l.kind === 'beacon' || l.kind === 'strobe' ? size * 1.5 : size);
+    });
+  }
+}
