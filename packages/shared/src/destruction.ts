@@ -51,6 +51,8 @@ const TOUCH = 0.05;
 const HOUSE_REACH = 1;
 /** A mansion's piece bigger than this in plan (m²) needs holding up under three of its quarters (houseReach). */
 const HOUSE_HEAVY = 30;
+/** A low-rise's wall piece holds on this many pieces out sideways from a wall that stands on something (hangingWalls). */
+const WALL_REACH = 1;
 /** The bulkhead cap's thickness, m. */
 export const BULKHEAD_CAP = 0.2;
 
@@ -628,6 +630,8 @@ export class Destruction {
   private grid = new Map<number, number[]>();
   /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
   private houseSlack = new Map<number, Uint8Array>();
+  /** Each low-rise's wall reach when whole (hangingWalls), worked out on first damage. */
+  private wallSlack = new Map<number, Uint8Array>();
   private unders = new Map<number, number>();
   /** Each tower's load-bearing walls per storey (storeyWalls), by building index. */
   private towerWalls = new Map<number, { ids: number[][]; length: number[] }>();
@@ -822,10 +826,97 @@ export class Destruction {
           }
         }
       }
+      if (!b.plan.tower) this.hangingWalls(b, supported);
       for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && !supported[id - b.first]) unsupported.push(id);
       if (b.plan.tower) this.failedStoreys(b, supported, unsupported);
     }
     return fallen.concat(this.mark(unsupported));
+  }
+
+  /**
+   * A low-rise's walls stand on what is under them, not on bare connection: plain connection let one standing corner
+   * pillar hold up a ten-metre run of upper wall and parapet beside it (#955). A wall piece may hang beside at most
+   * WALL_REACH pieces out from a wall that stands on something (or as far as it did when the building was whole: a
+   * lintel over a doorway), and never from what is over it or from a slab or roof beside it. Clears `supported` for the
+   * walls that fail; slabs and roofs keep plain connection, and are worked out again without the walls that fell.
+   */
+  private hangingWalls(b: DestructibleBuilding, supported: Uint8Array): void {
+    if (!this.wallSlack.has(b.index)) this.wallSlack.set(b.index, this.wallReach(b, () => true));
+    const slack = this.wallSlack.get(b.index)!;
+    for (let pass = 0; pass < 4; pass++) {
+      const reach = this.wallReach(b, (id) => this.alive[id] === 1 && supported[id - b.first] === 1);
+      let dropped = false;
+      for (let id = b.first; id < b.first + b.count; id++) {
+        const i = id - b.first;
+        if (!supported[i] || this.chunks[id]!.kind !== 'wall') continue;
+        if (reach[i]! > Math.max(WALL_REACH, slack[i]!)) {
+          supported[i] = 0;
+          dropped = true;
+        }
+      }
+      if (!dropped) return;
+      // Whatever only those walls held up goes with them: connection again from the ground, through what still stands.
+      const held = new Uint8Array(b.count);
+      const queue: number[] = [];
+      for (let id = b.first; id < b.first + b.count; id++) {
+        if (supported[id - b.first] && this.chunks[id]!.y - this.chunks[id]!.hy <= TOUCH) {
+          held[id - b.first] = 1;
+          queue.push(id);
+        }
+      }
+      while (queue.length) {
+        for (const n of this.neighboursOf(queue.pop()!)) {
+          if (supported[n - b.first] && !held[n - b.first]) {
+            held[n - b.first] = 1;
+            queue.push(n);
+          }
+        }
+      }
+      supported.set(held);
+    }
+  }
+
+  /**
+   * How many wall pieces out sideways each of a low-rise's wall pieces is from one standing on something (255: more
+   * than 254, or held by nothing). A 0-1 search from the pieces on the ground: standing on a piece costs nothing (a wall
+   * on a slab included), beside a wall one; nothing hangs from what's over it, and a wall isn't held from beside by a
+   * slab or roof. Non-wall pieces are sources only, at their own connection.
+   */
+  private wallReach(b: DestructibleBuilding, standing: (id: number) => boolean): Uint8Array {
+    const reach = new Uint8Array(b.count).fill(255);
+    const deque: number[] = [];
+    for (let id = b.first; id < b.first + b.count; id++) {
+      const c = this.chunks[id]!;
+      if (standing(id) && (c.kind !== 'wall' || c.y - c.hy <= TOUCH)) {
+        reach[id - b.first] = 0;
+        deque.push(id);
+      }
+    }
+    // Grounded walls first, then the rest by cost (a small bucket queue: costs only go up by one).
+    const buckets: number[][] = [deque];
+    for (let cost = 0; cost < buckets.length; cost++) {
+      const bucket = buckets[cost] ?? [];
+      for (let k = 0; k < bucket.length; k++) {
+        const id = bucket[k]!;
+        if (reach[id - b.first] !== cost) continue;
+        const c = this.chunks[id]!;
+        for (const n of this.neighboursOf(id)) {
+          const o = this.chunks[n]!;
+          if (o.kind !== 'wall' || !standing(n)) continue;
+          // On it means over it in plan too: a parapet edge-on to the roof deck inside it doesn't stand on the deck.
+          const over = Math.abs(o.x - c.x) < o.hx + c.hx - 0.05 && Math.abs(o.z - c.z) < o.hz + c.hz - 0.05;
+          const on = o.y > c.y + c.hy && over;
+          if (!on && o.y < c.y - c.hy) continue;
+          // Beside a slab or roof holds a wall up not at all.
+          if (!on && c.kind !== 'wall') continue;
+          const next = on ? cost : cost + 1;
+          if (next >= 255 || next >= reach[n - b.first]!) continue;
+          reach[n - b.first] = next;
+          (buckets[next] ??= []).push(n);
+        }
+      }
+    }
+    return reach;
   }
 
   /**

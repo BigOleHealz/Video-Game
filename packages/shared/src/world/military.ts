@@ -331,6 +331,27 @@ export function buildingBoxes(): StaticBox[] {
   });
 }
 
+/**
+ * Shipping containers (ISO 20 ft: 6.06 x 2.44 x 2.59 m) stored on the strip north of Hangar 1, one stacked on another:
+ * the clutter every working base has. Drawn by base-view.ts; collided as boxes.
+ */
+export const CONTAINER_SIZE = { length: 6.06, width: 2.44, height: 2.59 } as const;
+export const CONTAINERS: readonly { x: number; z: number; tier: number; colour: number }[] = [
+  { x: -203, z: -321.5, tier: 0, colour: 0x5a6243 },
+  { x: -196.4, z: -321.5, tier: 0, colour: 0x9c8562 },
+  { x: -203, z: -321.5, tier: 1, colour: 0x7f4a35 },
+  { x: -196.4, z: -318.6, tier: 0, colour: 0x4d5b66 },
+];
+/**
+ * HESCO-style blast walls (wire-mesh cages of sand, 1.1 m square and 1.4 m high) round the fuel farm's open north and
+ * east sides, between its bund and the fence. Each run is [x0, z0, x1, z1] along its middle.
+ */
+export const HESCO_SIZE = { width: 1.1, height: 1.4 } as const;
+export const HESCO_RUNS: readonly (readonly [number, number, number, number])[] = [
+  [-173, -322.6, -158, -322.6],
+  [-153.4, -319, -153.4, -309.5],
+];
+
 /** What the base stands that people and cars meet, besides the buildings' footprints. */
 export const BASE_STATICS: readonly StaticBox[] = [
   ...FENCE_RUNS.map(([x0, z0, x1, z1]) => box(Math.min(x0, x1) - 0.08, Math.max(x0, x1) + 0.08, 0, FENCE.height + 0.4, Math.min(z0, z1) - 0.08, Math.max(z0, z1) + 0.08)),
@@ -356,6 +377,8 @@ export const BASE_STATICS: readonly StaticBox[] = [
   box(MOTOR_CANOPY.west, MOTOR_CANOPY.east, MOTOR_CANOPY.h, MOTOR_CANOPY.h + 0.5, MOTOR_CANOPY.north, MOTOR_CANOPY.south),
   ...FLOODLIGHTS.map((f) => box(f.x - 0.2, f.x + 0.2, 0, FLOODLIGHT_HEIGHT, f.z - 0.2, f.z + 0.2)),
   ...BARRIERS.map((b) => box(b.x - BARRIER_SIZE.length / 2, b.x + BARRIER_SIZE.length / 2, 0, BARRIER_SIZE.height, b.z - BARRIER_SIZE.width / 2, b.z + BARRIER_SIZE.width / 2)),
+  ...CONTAINERS.map((c) => box(c.x - CONTAINER_SIZE.length / 2, c.x + CONTAINER_SIZE.length / 2, c.tier * CONTAINER_SIZE.height, (c.tier + 1) * CONTAINER_SIZE.height, c.z - CONTAINER_SIZE.width / 2, c.z + CONTAINER_SIZE.width / 2)),
+  ...HESCO_RUNS.map(([x0, z0, x1, z1]) => box(Math.min(x0, x1) - HESCO_SIZE.width / 2, Math.max(x0, x1) + HESCO_SIZE.width / 2, 0, HESCO_SIZE.height, Math.min(z0, z1) - HESCO_SIZE.width / 2, Math.max(z0, z1) + HESCO_SIZE.width / 2)),
 ];
 
 /**
