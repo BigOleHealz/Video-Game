@@ -379,14 +379,19 @@ const HAND_OVER_HOLD = 2.5;
 /**
  * Who does what while a hold-up's hostages are down. The bank's people are server pedestrians (ids from BANK_PED_ID_BASE,
  * see shared/bank/geometry.ts), so they can be shot like anyone; the staff stand with their hands up (the tellers behind
- * the counter, the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their
- * hands over their heads. Everyone else stands normally.
+ * the counter and the manager, who hands the keycard over when it is taken), the guard kneels with their hands up, and the
+ * customers kneel or cower with their hands over their heads. Everyone else stands normally.
  */
 function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
   const i = bankPersonIndex(id);
   if (i < 0 || !down) return null;
   if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
-  return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
+  const role = BANK_PEOPLE[i]!.role;
+  // The guard and every other customer go down on their knees with their hands up; the tellers stay standing behind
+  // the counter (on their knees they'd vanish behind it), and the manager stays up to hand the keycard over.
+  if (role === 'guard') return 'kneel';
+  if (role === 'customer') return i % 2 === 0 ? 'kneel' : 'cower';
+  return 'handsUp';
 }
 
 /** Club Lucero's room as the camera sees it (as the bank's). */

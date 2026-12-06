@@ -144,8 +144,11 @@ interface View {
  * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
  * download or a shader, and GPU memory stays flat while people come and go.
  */
+/** The idles in the idle sets (`rocketbox/female-idles`, `rocketbox/male-idles`); a person may also keep their set's own. */
+export const IDLE_CLIPS = ['idleBus', 'idleRest', 'idleShift', 'idleStill'] as const;
+
 /** What a person in a bank hold-up is doing (see `PedestrianView.update`). */
-export type PedAct = 'handsUp' | 'cower' | 'handOver';
+export type PedAct = 'handsUp' | 'cower' | 'kneel' | 'handOver';
 
 export class PedestrianView {
   readonly group = new THREE.Group();
@@ -335,7 +338,12 @@ export class PedestrianView {
           }
           model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });
           root.add(model);
-          if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
+          if (set) {
+            view.loco = new Locomotion(model, set.clips.clips, set.info);
+            // Out of step with everyone else, and (once the idle set is in) standing about in an idle of their own.
+            view.loco.offsetIdle(personal(id, 3) * 10);
+            if (!isInfected(look)) this.addIdles(id, view);
+          }
         })
         .catch((e: unknown) => console.warn('pedestrian failed to load', e))
         .finally(() => { view.loading = false; });
@@ -432,6 +440,27 @@ export class PedestrianView {
     }
     void Promise.all([p, c ?? Promise.resolve(null)]).then(([clips, extra]) => {
       if (clips && view.loco && !this.disposed) view.loco.addPartyClips(extra ? new Map([...clips, ...extra]) : clips);
+    });
+  }
+
+  private idleSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+
+  /**
+   * Fetches the idle set for this body's skeleton (CMU mocap: waiting for a bus, resting, shifting weight, standing
+   * still; once per set) and gives the person one of those, or their own clip set's idle, picked from their id.
+   */
+  private addIdles(id: number, view: View): void {
+    const set = `${view.clips}-idles`;
+    let p = this.idleSets.get(set);
+    if (!p) {
+      p = (this.assets?.clipSet(set) ?? Promise.resolve(null)).then((s) => s?.clips ?? null).catch(() => null);
+      this.idleSets.set(set, p);
+    }
+    void p.then((clips) => {
+      if (!clips || !view.loco || this.disposed || this.views.get(id) !== view) return;
+      const pick = IDLE_CLIPS[Math.floor(personal(id, 5) * (IDLE_CLIPS.length + 1))];
+      const clip = pick ? clips.get(pick) : undefined;
+      if (clip) view.loco.useIdle(clip, personal(id, 3) * clip.duration);
     });
   }
 
@@ -559,7 +588,7 @@ export class PedestrianView {
         const held = act?.(p.id) ?? null;
         if (held && !view.loco.hasHostage) this.addHostage(view);
         const posed = !!held && view.loco.hasHostage;
-        view.loco.surrender = held === 'handsUp' || held === 'cower' ? held : held === 'handOver' ? 'handsUp' : null;
+        view.loco.surrender = held === 'handsUp' || held === 'cower' || held === 'kneel' ? held : held === 'handOver' ? 'handsUp' : null;
         if (held === 'handOver' && view.heldAct !== 'handOver') view.loco.startHandOver();
         view.heldAct = held;
         view.loco.crouch = !posed && ((crouched?.(p.id) ?? false) || !!p.cower);

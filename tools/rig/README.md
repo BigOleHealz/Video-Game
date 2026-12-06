@@ -99,6 +99,22 @@ for t in 013/13_10 077/77_09 080/80_06; do curl -LO https://raw.githubuserconten
 
 The male set is the same on `Male_Adult_09.fbx`.
 
+Since 2026-12-06 the hold-up sets also carry a kneel (`kneelIn`, `kneelHold`, `kneelOut`, from 23_03, subject B going down on their knees). The client grafts the cowering clips' arms and head onto it (`kneelWithArms`, locomotion.ts), so a hostage kneels with their hands raised before their face (CMU has no surrender take; the kneel's own arms reach out to comfort someone). `rocketbox.py` now takes standing height from the take's first frame, not the span's: before, a span that started crouched (the cower hold) was taken for standing and hovered off the floor. Build both sets with every clip:
+
+```
+curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/023/23_03.bvh
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-hostage.glb handsUpIn=13_10.bvh@0.3-1.3 handsUpHold=13_10.bvh@1.3-2.9 handsUpOut=13_10.bvh@3.0-4.2 \
+  cowerIn=77_09.bvh@1.4-2.6 cowerHold=77_09.bvh@5.7-6.9 cowerOut=77_09.bvh@6.9-8.0 handOver=80_06.bvh@4.0-6.0 \
+  kneelIn=23_03.bvh@0.5-2.0 kneelHold=23_03.bvh@2.0-3.5 kneelOut=23_03.bvh@4.3-5.6
+```
+
+The street idles (`female-idles.glb` and `male-idles.glb`, fetched the first time a person is drawn) are CMU takes of people standing about: waiting for a bus (40_11), "Idle" (140_07), shifting weight (139_02) and standing still (113_21). Each person plays one of them, or their clip set's own idle, from their id (`IDLE_CLIPS`, pedestrians-view.ts). The spans were picked where the first and last poses match, so they loop:
+
+```
+for t in 040/40_11 140/140_07 139/139_02 113/113_21; do curl -LO https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$t.bvh; done
+.venv/bin/python -I tools/rig/rocketbox.py clips Female_Adult_03.fbx $R/female-idles.glb idleBus=40_11.bvh@22.6-32.6 idleRest=140_07.bvh@1.9-5.9 idleShift=139_02.bvh@2.9-6.9 idleStill=113_21.bvh@0.5-10.5
+```
+
 The player's kick (`female-kick.glb`, fetched the first time a dog is drawn) is a CMU soccer kick: the low right-footed kick that boots a dog.
 
 ```
