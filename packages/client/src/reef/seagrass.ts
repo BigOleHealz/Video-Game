@@ -50,14 +50,14 @@ export function grassCover(lands: readonly Land[], x: number, z: number): number
 /**
  * The keys' turtle grass at (x, z) (`depth` metres down), 0..1: the same meadows the keys' seabed paints
  * (cays-view.ts, its `meadow` node: keep the two in step), so the tufts stand in the dark patches and not on the sand
- * between them. Thinner past the flats on the bank's 9 m, none round a reef (its grazers crop it).
+ * between them. Much thinner past the flats on the bank's 9 m (the meadow there is shoal grass, paint more than blades), none round a reef (its grazers crop it).
  */
 export function keysGrassCover(x: number, z: number, depth: number): number {
   const smooth = (a: number, b: number, v: number) => {
     const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
     return t * t * (3 - 2 * t);
   };
-  const byDepth = smooth(0.9, 2.2, depth) * smooth(12, 7, depth) * (depth < 7.5 ? 1 : 0.4);
+  const byDepth = smooth(0.9, 2.2, depth) * smooth(12, 7, depth) * (depth < 6 ? 0.8 : 0.12);
   if (byDepth <= 0) return 0;
   const n = mxNoise(x * 0.035 + 41, z * 0.035) * 0.7 + mxNoise(x * 0.12 - 7, z * 0.12) * 0.3;
   let patch = smooth(-0.05, 0.25, n);
@@ -148,11 +148,13 @@ export interface GrassQuality {
   range: number;
   density: number;
   fromAbove: boolean;
+  /** Tufts round the keys too (their meadows are painted on the seabed either way); off on Low, whose triangles the keys' reefs already fill. */
+  keys: boolean;
 }
 export function grassQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): GrassQuality {
-  if (tier === 'low') return { range: 13, density: 2.2, fromAbove: false };
-  if (tier === 'medium') return { range: 21, density: 3.4, fromAbove: refraction };
-  return { range: 28, density: 4, fromAbove: refraction };
+  if (tier === 'low') return { range: 13, density: 2.2, fromAbove: false, keys: false };
+  if (tier === 'medium') return { range: 21, density: 3.4, fromAbove: refraction, keys: true };
+  return { range: 28, density: 4, fromAbove: refraction, keys: true };
 }
 
 /** Cells the clumps are grown in (m). */
@@ -246,7 +248,7 @@ export class Seagrass {
       const yaw = rnd() * Math.PI * 2;
       const size = 0.7 + rnd() * 0.6;
       const bay = x >= west && x <= east && z >= north && z <= south;
-      const keys = !bay && x >= CAY_BANK_BOUNDS.west && x <= CAY_BANK_BOUNDS.east && z >= CAY_BANK_BOUNDS.north && z <= CAY_BANK_BOUNDS.south;
+      const keys = !bay && this.quality.keys && x >= CAY_BANK_BOUNDS.west && x <= CAY_BANK_BOUNDS.east && z >= CAY_BANK_BOUNDS.north && z <= CAY_BANK_BOUNDS.south;
       if (!bay && !keys) continue;
       let bed: number;
       if (bay) {

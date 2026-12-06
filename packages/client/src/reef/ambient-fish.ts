@@ -178,9 +178,9 @@ export class AmbientFish {
     this.group.visible = false;
     const rng = createRng(0xf154);
     REEF_SITES.forEach((site) => {
-      // The keys' shallow snorkel reefs swarm more thickly than the bay's deeper patch reefs (and are the last sites, so
-      // their extra draws move no other site's schools).
-      const n = site.style === 'reef' ? Math.round(site.radius / (site.snorkel ? 2.4 : 4)) : 2;
+      // The keys' shallow snorkel reefs swarm more thickly than the bay's deeper patch reefs (they are the last sites, so
+      // their extra draws move no other site's schools), except on Low, whose triangle budget the reef already fills.
+      const n = site.style === 'reef' ? Math.round(site.radius / (site.snorkel && keep >= 1 ? 2.4 : 4)) : 2;
       for (let i = 0; i < n; i++) {
         const a = rng.next() * Math.PI * 2;
         const r = Math.sqrt(rng.next()) * site.radius * 0.8;
