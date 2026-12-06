@@ -189,6 +189,21 @@ export function buildingTint(b: Footprint): number {
   return LANDMARK[styleFor(b)]?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
 }
 
+const PLANNED = new WeakMap<BlockLayout, WeakMap<Footprint, readonly Placement[]>>();
+
+/**
+ * A building's kit pieces with nothing kept clear, planned once per layout: the walk-in plan's doorways and balcony
+ * doors, the balconies' fixtures and the glass all read the same plan, and each used to plan it again (most of a room's
+ * opening time went to repeats). Read only: anything that changes pieces plans its own with planBuilding.
+ */
+export function plannedPieces(b: Footprint, layout: BlockLayout): readonly Placement[] {
+  let byBuilding = PLANNED.get(layout);
+  if (!byBuilding) PLANNED.set(layout, (byBuilding = new WeakMap()));
+  let pieces = byBuilding.get(b);
+  if (!pieces) byBuilding.set(b, (pieces = planBuilding(b, layout)));
+  return pieces;
+}
+
 export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: readonly { x0: number; x1: number; z0: number; z1: number }[] = []): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));

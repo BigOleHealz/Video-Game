@@ -494,11 +494,21 @@ const DEFS: Record<string, Def> = {
       b.box('metal', [0, 5.3, -0.03], [1.6, 5.36, 0.03]);
       const head = (x: number, top: number) => {
         b.box('metal', [x - 0.18, top - 1.0, -0.15], [x + 0.18, top, 0.15]);
+        // A backplate framing the head (so it reads against the sky), and the rear door's bulge behind the housing,
+        // so from behind it's a framed head with depth rather than a flat slab.
+        b.box('metal', [x - 0.31, top - 1.11, -0.01], [x + 0.31, top + 0.08, 0.01], ['py', 'ny']);
+        b.box('metal', [x - 0.13, top - 0.93, -0.22], [x + 0.13, top - 0.07, -0.15], ['pz']);
         const lenses: [KitMaterial, number][] = [['signal-red', top - 0.18], ['signal-amber', top - 0.5], ['signal-green', top - 0.82]];
+        // A domed lens (a shallow cone of 12 facets, so it catches the light across its face instead of reading as a flat
+        // octagon sticker up close, #936) under a tunnel visor: a hood over the top and down both sides.
+        const L = 12;
+        const rim = (y: number, i: number): V3 => [x + Math.cos((i / L) * Math.PI * 2) * 0.12, y + Math.sin((i / L) * Math.PI * 2) * 0.12, 0.151];
         for (const [m, y] of lenses) {
-          b.poly(m, Array.from({ length: N }, (_, i) => [x + Math.cos((i / N) * Math.PI * 2) * 0.12, y + Math.sin((i / N) * Math.PI * 2) * 0.12, 0.151] as V3));
-          // Visor over each lamp.
-          b.box('metal', [x - 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.14, 0.27], []);
+          for (let i = 0; i < L; i++) b.poly(m, [rim(y, i), rim(y, i + 1), [x, y, 0.178]]);
+          b.box('metal', [x - 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.14, 0.29], ['nz']);
+          // The hood's cheeks: one thin plate each side, facing out (two triangles apiece, the budget is per piece).
+          b.poly('metal', [[x - 0.14, y - 0.05, 0.15], [x - 0.14, y - 0.05, 0.27], [x - 0.14, y + 0.12, 0.27], [x - 0.14, y + 0.12, 0.15]]);
+          b.poly('metal', [[x + 0.14, y - 0.05, 0.27], [x + 0.14, y - 0.05, 0.15], [x + 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.12, 0.27]]);
         }
       };
       head(3.0, 5.6);
