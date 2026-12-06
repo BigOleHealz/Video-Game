@@ -12,5 +12,8 @@ export default defineConfig({
     // instead of once per file. This halves the run (22 s to 10 s locally, all 643 tests pass in any file order).
     // A test must not leave module-level state behind for the next file; reset what it changes in afterEach.
     isolate: false,
+    // Builds the world's per-process caches (ground fields, coast distances) once per worker before any test, so the
+    // first test to build a room doesn't pay for them inside its time limit (packages/server/src/test-warmup.ts).
+    setupFiles: ['packages/server/src/test-warmup.ts'],
   },
 });
