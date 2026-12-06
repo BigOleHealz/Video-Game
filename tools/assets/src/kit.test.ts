@@ -68,4 +68,14 @@ describe('building kit', () => {
     expect(nodes.map((n) => n.getName()).sort()).toEqual([...kit.keys()].sort());
     expect(nodes.find((n) => n.getName() === 'wall-window')!.getExtras()).toMatchObject({ kind: 'wall', w: MODULE });
   });
+  it('gives each traffic-signal head a backplate and a rear housing, not a flat slab from behind', () => {
+    const metal = kit.get('traffic-signal')!.parts.get('metal')!;
+    const pts = Array.from({ length: metal.position.length / 3 }, (_, i) => [metal.position[i * 3]!, metal.position[i * 3 + 1]!, metal.position[i * 3 + 2]!] as const);
+    for (const [x, top] of [[3.0, 5.6], [4.9, 5.6], [0.34, 3.9]] as const) {
+      // The backplate reaches past the housing's sides (0.18 m).
+      expect(pts.some(([px, py, pz]) => Math.abs(px - x) > 0.28 && Math.abs(px - x) < 0.35 && py < top && py > top - 1.2 && Math.abs(pz) < 0.02), `plate at ${x}`).toBe(true);
+      // The rear door stands out behind the housing's back (z -0.15).
+      expect(pts.some(([px, py, pz]) => Math.abs(px - x) < 0.15 && py < top && py > top - 1 && pz < -0.2), `rear at ${x}`).toBe(true);
+    }
+  });
 });
