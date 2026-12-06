@@ -51,4 +51,14 @@ describe('boardPrompt on the destroyer\'s deck', () => {
     expect(boardPrompt(ship, 0, false, true)).toBe('Press E to take a station');
     expect(boardPrompt(ship, 0, false)).toContain('helm');
   });
+
+  it('offers a free battery gun to man, says how to fire it and step off, and nothing once it is manned', () => {
+    const gun = { id: 94, model: VehicleModel.CoastalGun, police: false, driver: 0, occupant: 0 };
+    expect(boardPrompt(gun, 0, false)).toBe('Press E to man the gun');
+    expect(boardPrompt(gun, 0, true)).toBe('Tap ENTER to man the gun');
+    expect(boardPrompt({ ...gun, driver: 2 }, 0, false)).toBeNull();
+    const aboard = aboardPrompt(gun, true, true, true)!;
+    expect(aboard).toContain('to fire');
+    expect(aboard).toContain('to step off');
+  });
 });

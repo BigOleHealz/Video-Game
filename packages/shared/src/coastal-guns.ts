@@ -4,7 +4,7 @@ import type { LandShape } from './armor';
 import type { CarSpec, VehicleState } from './vehicle';
 
 /**
- * Turtle Rocks battery's guns (docs/PLAN.md, "Turtle Rocks battery", issue #809, phase 2): the two 3-inch quick-firers
+ * Turtle Rocks battery's guns (docs/PLAN.md, "Turtle Rocks battery"; issue #809, phase 2): the two 3-inch quick-firers
  * on their pedestals in the gun pits (world/turtle-battery.ts `batteryGuns`), manned like a vehicle with one seat. The
  * gunner stands at the breech and the gun follows their view at its handwheels' rates, inside its arc over the parapet;
  * the trigger fires a shell on the destroyer's 5-inch arc (warship-guns.ts NAVAL_SHELL_KIND), one every 4 s from the
