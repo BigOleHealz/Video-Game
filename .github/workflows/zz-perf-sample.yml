@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -20,3 +20,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: nproc; grep -m1 "model name" /proc/cpuinfo
       - run: pnpm perf:server || true
+      - run: cd packages/server && node --import tsx perf/calibrate-sample.ts
+      - run: pnpm perf:server || true
+      - run: cd packages/server && node --import tsx perf/calibrate-sample.ts
