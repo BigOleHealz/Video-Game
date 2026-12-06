@@ -80,6 +80,37 @@ describe('account service', () => {
     expect(await service.identify(refreshed!)).toBeTruthy();
   });
 
+  it('signs out everywhere: tokens issued before are refused, a new sign-in works', async () => {
+    const { service, advance } = setup();
+    const id = randomUUID();
+    const phone = (await service.devSignIn(id)).token;
+    advance(3_000);
+    const laptop = (await service.devSignIn(id)).token;
+    const account = await service.identify(laptop);
+    advance(1_000);
+    await service.signOutEverywhere(account);
+    await expectError(service.identify(phone), 401);
+    await expectError(service.identify(laptop), 401);
+    advance(1_000);
+    const again = (await service.devSignIn(id)).token;
+    expect((await service.identify(again)).id).toBe(account.id);
+  });
+
+  it('stops refreshing a session 180 days after the real sign-in, so a stolen token dies', async () => {
+    const { service, advance } = setup();
+    let { token } = await service.devSignIn(randomUUID());
+    // Used every day or so: refreshed each time, until the sign-in is 180 days old.
+    for (let day = 0; day < 179; day += 2) {
+      advance(2 * DAY);
+      token = (await service.identifySession(token)).refreshed ?? token;
+    }
+    advance(2 * DAY);
+    expect((await service.identifySession(token)).refreshed).toBeUndefined();
+    // The last token runs out 60 days after it was issued.
+    advance(60 * DAY);
+    await expectError(service.identify(token), 401);
+  });
+
   it('makes the OWNER_EMAIL Google account the owner as it signs in (verified email only), audited', async () => {
     const { service, store } = setup('google', 'Boss@Example.com');
     const boss = await service.signInWithGoogle('2001|boss@example.com');

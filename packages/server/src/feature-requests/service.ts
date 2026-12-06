@@ -11,6 +11,9 @@ import type { FeatureRequestStore, FrPayment, FrRecord } from './store';
 import type { Triage } from './triage';
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+/** Checkouts one request may start in an hour. */
+export const MAX_CHECKOUTS_PER_HOUR = 5;
 
 /** Tunable limits and prices (docs/FEATURE-REQUESTS.md, "Caps and quotas"). Money is integer cents. */
 export interface FrConfig {
@@ -257,7 +260,11 @@ export class FeatureRequestService {
     const pays = await this.store.paymentsFor(r.id);
     if (pays.some((p) => p.status === 'paid')) throw new AccountError(409, 'Already paid');
     if (pays.some((p) => p.status === 'disputed') || (await this.disputed(account.id))) throw new AccountError(403, 'Payments are paused on this account. Contact the owner.');
-    const spent = await this.store.spentSince(account.id, this.now() - 30 * DAY_MS);
+    // Checkouts this request opened in the last hour: each makes a Stripe session, so a script can't make thousands.
+    const recent = pays.filter((p) => p.createdAt > this.now() - HOUR_MS).length;
+    if (recent >= MAX_CHECKOUTS_PER_HOUR) throw new AccountError(429, 'Too many checkouts started for this request. Try again in an hour.');
+    // Open checkouts on the account's other requests count too: paying several at once mustn't pass the 30-day limit.
+    const spent = (await this.store.spentSince(account.id, this.now() - 30 * DAY_MS)) + (await this.openCheckoutCents(account.id, r.id));
     if (spent + r.priceCents > this.config.spendCap30dCents) throw new AccountError(429, `That would pass the ${formatCents(this.config.spendCap30dCents)} limit for 30 days`);
     const payment = await this.store.createPayment({
       requestId: r.id, accountId: account.id, provider: this.payments.name, sessionId: null, amountCents: r.priceCents,
@@ -271,6 +278,17 @@ export class FeatureRequestService {
     await this.store.updatePayment(payment.id, 'open', { sessionId: session.sessionId });
     await this.store.update(r.id, 'awaiting_payment', {}, { actor: account.id, note: `Checkout started (${formatCents(r.priceCents)})`, at: this.now() });
     return { url: session.url };
+  }
+
+  /** What the account's other requests have in checkouts opened in the last hour and not yet paid (Stripe sessions live 24 h, but are paid within minutes). */
+  private async openCheckoutCents(accountId: string, except: string): Promise<number> {
+    let sum = 0;
+    for (const other of await this.store.list({ accountId, statuses: ['awaiting_payment'] })) {
+      if (other.id === except) continue;
+      const open = (await this.store.paymentsFor(other.id)).find((p) => p.status === 'open' && p.createdAt > this.now() - HOUR_MS);
+      if (open) sum += open.amountCents;
+    }
+    return sum;
   }
 
   private async disputed(accountId: string): Promise<boolean> {
@@ -480,7 +498,7 @@ export class FeatureRequestService {
       return;
     }
     // refunded / disputed come by payment intent.
-    const payment = await this.paymentByIntent(event.paymentIntent);
+    const payment = await this.store.paymentByIntent(event.paymentIntent);
     if (!payment) return;
     if (event.type === 'refunded' && payment.status === 'paid') await this.store.updatePayment(payment.id, 'paid', { status: 'refunded', refundedAt: this.now() });
     if (event.type === 'disputed') {
@@ -488,15 +506,6 @@ export class FeatureRequestService {
       const r = await this.store.get(payment.requestId);
       if (done && r) await this.store.update(r.id, r.status, {}, { actor: 'payments', note: 'Payment disputed: paid requests paused for this account', at: this.now() });
     }
-  }
-
-  private async paymentByIntent(intent: string): Promise<FrPayment | null> {
-    // Few payments are in flight at once; the requests that can have one are the paid-path states.
-    for (const r of await this.store.list({ limit: 500 })) {
-      const hit = (await this.store.paymentsFor(r.id)).find((p) => p.paymentIntent === intent);
-      if (hit) return hit;
-    }
-    return null;
   }
 
   /** A build finished (the signed callback or the fake runner). Applied only to the run it belongs to. */

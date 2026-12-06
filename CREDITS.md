@@ -541,6 +541,7 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
 | Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
 | F-35B engine (`vehicles/jet-f35`) | [F-35B Jet Vertical Landing by qubodup](https://freesound.org/people/qubodup/sounds/162439/) (CC0 1.0), fetched through the LAION Freesound mirror | Took the steady full-power hover roar (2 to 14 s), high-passed at 25 Hz, levelled to -16 dB RMS and crossfaded the last 0.6 s into the start to make an 11.4-second loop. The game layers it with the existing `jet-whine` and `jet-roar` loops and changes pitch and tone with the throttle. |
+| A tower giving way (`impacts/topple-creak-*`) | [Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, [RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) and [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, and [Cracking Earthquake (cracking soil, cracking stone)](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu (all CC0 1.0), fetched through the LAION Freesound mirror | Two 5.4-second takes: the metal groan pitched down to 0.68x and low-passed, the rock cracks pitched down to about 0.7x with a deeper snap at the start, and the earthquake's rumble low-passed under them, soft-clipped and normalized, encoded as Opus and AAC. Built by `reference/tools/sfx-build/build_topple.py`. Attribution is not required. |
 | Crushed under rubble (`impacts/body-crush-*`) | [bone flesh crush/ punch by satanicupsman](https://freesound.org/people/satanicupsman/sounds/144015/), [bonebreaker by morgothFLOW](https://freesound.org/people/morgothFLOW/sounds/124971/), [Bones Breaking 2](https://freesound.org/people/Gammelsmurfen778/sounds/474002/) and [Bones Breaking 3 by Gammelsmurfen778](https://freesound.org/people/Gammelsmurfen778/sounds/474003/), [Bones crunch human bone by Bonniefan2004](https://freesound.org/people/Bonniefan2004/sounds/573051/) and [goreSplat by ThefitzyG](https://freesound.org/people/ThefitzyG/sounds/414296/) (all CC0 1.0), fetched through the LAION Freesound mirror | Three 1.3-second takes, each a flesh thud (the punch, slowed to 0.8x and low-passed) under a different wet bone crunch and a splat, high-passed at 60 Hz, soft-clipped and normalized, encoded as Opus and AAC. Built by `reference/tools/sfx-build/build_body_crush.py`. Attribution is not required. |
 | Jet ski engine (`vehicles/jetski-idle`, `jetski-run`, `jetski-hard`) | [jetski by sagetyrtle](https://freesound.org/people/sagetyrtle/sounds/36169/) (CC0 1.0), fetched through the LAION Freesound mirror | A real two-stroke personal watercraft on a lake. The steady stretch (13.5 to 29 s) high-passed at 30 Hz, levelled and crossfaded into a 14.5-second loop (`jetski-run`); the brighter, harder-revved stretch (77.4 to 89.6 s) as an 11.2-second loop (`jetski-hard`); and the run loop slowed to half speed and rolled off above 1.4 kHz as the idle (`jetski-idle`). The game crossfades the three by the throttle and pitches them with the revs. Built by `reference/tools/sfx-build/build_jetski.py`. Attribution is not required. |
 | Military helicopter rotor (`vehicles/military-rotor`) | [MH-60S Sea Hawk Test Flight Rotor Loop by qubodup](https://freesound.org/people/qubodup/sounds/162437/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8 s of steady flight (62 to 70 s), high-passed at 25 Hz, levelled to -17.5 dB RMS and crossfaded 0.5 s into the start to make a 7.5-second loop for the Apache and the Black Hawk. |
@@ -1973,6 +1974,24 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
+## cays/coastal-battery
+
+"Fort Flagler Battery Downes" by Peter54
+https://sketchfab.com/3d-models/cf45e4de4de94c04a291c8668cbe087e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Turtle Rocks' coastal battery (packages/client/src/cays-battery.ts). Decimated from 499k to 60k triangles with Blender (tools/rig/decimate.py), normals rebuilt and its green earth cover graded to dry scrub in the shader (tools/assets/src/make-coastal-battery.ts); its walkable surfaces and walls are measured off it.
+
+## cays/coastal-gun
+
+"Three Inch Mounting And Gun" by artfletch
+https://sketchfab.com/3d-models/bae46d711bf7455089b5f273d1903212
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The battery's two guns. Decimated from 540k to 30k triangles with Blender, scaled to 5.6 m, turned muzzle to -z and its barrel and cradle cut out to elevate on the trunnions (tools/assets/src/make-coastal-battery.ts).
+
 ## cays/rock-jagged
 
 "Beach rock" by stuff scanner (boypuff)
@@ -2016,7 +2035,14 @@ https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The red mangroves on Mangrove Key (packages/client/src/mangrove-key-view.ts): the tree's trunk, prop roots and branches, scaled to 7.5 m with the lowest root at the ground and simplified to about 8,700 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts).
+The red mangroves on Mangrove Key and Sawgrass Island (packages/client/src/mangrove-key-view.ts, glades-flora.ts): the tree's trunk and branches above its root skirt, scaled to 7.5 m and simplified to about 3,300 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts). The scan's own roots are hair-thin, so below the crown the trunk, prop roots and drop roots are built in code (tools/assets/src/mangrove-roots.ts) and wear this bark:
+
+"Sakura Bark" by Charlotte Baglioni, from Poly Haven
+https://polyhaven.com/a/sakura_bark
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Its 1k colour and normal maps, at 512 px.
 
 ## cays/red-mangrove-crown
 
@@ -2025,4 +2051,4 @@ https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud), and the whole tree drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
