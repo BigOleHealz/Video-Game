@@ -48,8 +48,8 @@ const fireAt = process.env.FIRE_AT && [fx, fy, fz, fs].every(Number.isFinite) ? 
 // The smuggling run's drops (Free Roam): on unless SMUGGLING=0. SMUGGLE_AT=x,z,seconds forces one over that spot that long
 // after each room opens (screenshots, e2e).
 const smuggling = process.env.SMUGGLING !== '0';
-// Warships per Free Roam room (the destroyer at her anchorage, warship.ts). Off until her model lands; WARSHIPS=1 sails one.
-const warships = Number(process.env.WARSHIPS ?? 0) || 0;
+// Warships per Free Roam room (the destroyer at her anchorage, warship.ts). One by default; WARSHIPS=0 leaves her out.
+const warships = Math.max(0, Number(process.env.WARSHIPS ?? 1) || 0);
 const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
 const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;

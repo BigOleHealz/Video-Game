@@ -4,7 +4,7 @@ import type { CarPose } from './car-fleet';
 import { driverFit, STYLES, styleFor } from './car-styles';
 import { POLICE_LOOK } from '@game/shared';
 import { officerCast, PED_CAST, POLICE_CAST } from './pedestrians-view';
-import { beheadBody, defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpBody, type DriverFit } from './seated-pose';
+import { beheadBody, defaultFit, fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpAim, slumpFromPush, slumpSpring, slumpTo, type DriverFit, type SlumpAim } from './seated-pose';
 import { releaseClone } from './release';
 import { DriverHaul } from './carjack-view';
 
@@ -56,6 +56,8 @@ interface Seated {
   fitted?: number;
   /** Being hauled out by a carjacker (the body is spent afterwards: it isn't pooled). */
   haul?: DriverHaul;
+  /** Seen sitting up (not already dead when first drawn): its slump is sprung into, not snapped. */
+  sawUpright?: boolean;
   /** Frames a hauled body is still drawn after the server has let go of them (the car's seat shows empty). */
   hold?: number;
 }
@@ -85,6 +87,8 @@ export class DriversView {
   private spareCount = 0;
   /** Cars whose dead driver took a killing headshot. */
   private headless = new Set<number>();
+  /** The way the last round through each car's glass was flying, in the car's frame: which way its driver goes down. */
+  private pushed = new Map<number, { x: number; z: number; at: number }>();
   drawn = 0;
 
   constructor(
@@ -253,6 +257,16 @@ export class DriversView {
     return this.spareCount;
   }
 
+  /** A round (flying along `push` in the car's frame: +x its right, -z its front) went through the driver of car `id`. */
+  push(id: number, push: { x: number; z: number }): void {
+    this.pushed.set(id, { ...push, at: performance.now() });
+  }
+
+  /** Screenshots: drops car `id`'s drawn driver, so the next frame seats a fresh one (upright again after a slump). */
+  forget(id: number): void {
+    this.remove(id);
+  }
+
   /** A killing headshot through the glass took the head off the driver of car `id`. */
   behead(id: number): void {
     this.headless.add(id);
@@ -275,6 +289,8 @@ export class DriversView {
       if (!keep.has(id) || (car && car.occupant! - 1 !== seat.look && !(seat.haul && !car.occupant))) this.remove(id);
     }
     for (const id of this.headless) if (!cars.some((c) => c.id === id && c.slumped)) this.headless.delete(id);
+    // A round's direction is kept for the few seconds the snapshot takes to say the driver is down.
+    for (const [id, p] of this.pushed) if (performance.now() - p.at > 10_000) this.pushed.delete(id);
     for (const { c } of near) {
       const seat = this.seated.get(c.id) ?? this.create(c.id, c.occupant! - 1, c);
       const fit = this.fitOf(c);
@@ -289,7 +305,21 @@ export class DriversView {
       }
       if (seat.body && !seat.haul && (seat.fitted === undefined || Math.abs((seat.seat.roof ?? this.roofOf(c)) - seat.fitted) > 0.005)) this.sit(seat, c);
       // Shot dead at the wheel: slumped over it (and headless after a killing headshot).
-      if (seat.body?.userData.hip && c.slumped && !seat.body.userData.slumped) slumpBody(seat.body, c.id % 2 ? 1 : -1);
+      const body = seat.body;
+      if (body?.userData.hip && !c.slumped) seat.sawUpright = true;
+      if (body?.userData.hip && c.slumped && !body.userData.slumped) {
+        // Down the way the round pushed them (else forward, to a side by car), springing into it if we watched them sit up.
+        const push = this.pushed.get(c.id);
+        const aim: SlumpAim = push ? slumpFromPush(push, c.id % 2 ? 1 : -1) : slumpAim(c.id % 2 ? 1 : -1);
+        body.userData.slumped = true;
+        body.userData.slumpAnim = { aim, t0: seat.sawUpright ? performance.now() : -Infinity };
+      }
+      const anim = body?.userData.slumpAnim as { aim: SlumpAim; t0: number } | undefined;
+      if (body && anim) {
+        const t = (performance.now() - anim.t0) / 1000;
+        slumpTo(body, anim.aim, slumpSpring(t));
+        if (t >= 1) delete body.userData.slumpAnim;
+      }
       if (seat.body?.userData.hip && c.slumped && this.headless.has(c.id) && !seat.body.userData.headless) beheadBody(seat.body);
       // A carjacker at the door: the flinch as it comes open, then hauled out over the sill.
       if (c.jack !== undefined && seat.body?.userData.hip) this.haul(seat, c, c.jack);
