@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel, helmLabel, missileReadout, mountLine } from './hud';
+import { ammoLine, crosshairShown, depthLabel, flightLines, fuelLabel, helmLabel, missileReadout, mountLine, weaponPanel } from './hud';
 
 describe('submarine depth gauge', () => {
   it('reads SURFACED afloat and whole metres under', () => {
@@ -88,5 +88,15 @@ describe('missileReadout', () => {
     expect(missileReadout({ mode: 1, rounds: 8, rearm: 0, lock: 1 }).line).toBe('ANTI-AIR 8 · LOCKED');
     expect(missileReadout({ mode: 2, rounds: 0, rearm: 0.25 }).line).toBe('TORPEDO 0 · EMPTY: RE-ARM AT THE BUOY · RE-ARMING 25%');
     expect(missileReadout({ mode: 2, rounds: 6, rearm: 0, touch: true }).hint).toBe('FIRE: TORPEDO · RELOAD: MODE');
+  });
+});
+
+describe('weapon panel with the rod out (#962)', () => {
+  it('names the rod instead of the gun\'s ammo, and never shows it as out', () => {
+    const rod = weaponPanel({ weapon: 1, ammo: 30, reserve: 0, reloading: false, rod: true });
+    expect(rod.html).toContain('FISHING ROD');
+    expect(rod.html).not.toContain('30');
+    expect(rod.out).toBe(false);
+    expect(weaponPanel({ weapon: 1, ammo: 30, reloading: false }).html).not.toContain('ROD');
   });
 });
