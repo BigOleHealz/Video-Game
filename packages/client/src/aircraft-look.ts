@@ -82,6 +82,33 @@ export function f35Material(m: THREE.Material): THREE.Material | null {
   return null;
 }
 
+/** Olive drab per unit of the Black Hawk texture's brightness (linear): FS 34031-ish once its mid grey is put through it. */
+const OLIVE_DRAB = vec3(0.34, 0.37, 0.24);
+
+/**
+ * The Black Hawk's paint. Its model's skin textures are a light neutral grey, so up close it read as a grey plastic kit
+ * beside the olive Apache; the Army's Black Hawks are a dark, flat olive drab (FS 34031/34052). The texture's own shading,
+ * rivets, panel lines and stencils are kept, tinted olive and darkened, on a matt finish.
+ */
+export function blackHawkMaterial(m: THREE.Material): THREE.Material | null {
+  const base = m as THREE.MeshStandardMaterial;
+  // Its skin, panels and pylons (the opaque greys); the glass (see-through greys) and the pilots stay.
+  if (!/fuselage|panel|pal\.jpg|default-grey/i.test(m.name) || base.transparent || base.opacity < 1) return null;
+  const out = new THREE.MeshStandardNodeMaterial();
+  out.name = `${base.name} (olive drab)`;
+  out.side = base.side;
+  out.map = base.map;
+  if (base.map) {
+    const c = texture(base.map, uv()).rgb;
+    const lum = c.dot(vec3(0.2126, 0.7152, 0.0722));
+    // Shade by the texture's own brightness, coloured olive, with a little of its own hue left for stencils and wear.
+    out.colorNode = mix(vec3(lum).mul(OLIVE_DRAB), c.mul(0.45), 0.18);
+  } else out.color.copy(base.color).multiply(new THREE.Color(0.17, 0.185, 0.12));
+  out.roughness = 0.62;
+  out.metalness = 0.05;
+  return out;
+}
+
 /** A palette material with its bright greens (the F-35's tyres) turned to black rubber. */
 function noGreen(base: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial();

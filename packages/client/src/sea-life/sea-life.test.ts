@@ -247,3 +247,26 @@ describe('manatees', () => {
     life.dispose();
   });
 });
+
+describe('alligator calls', () => {
+  it('growls as it lunges and as it rolls, hisses as it slides off its bank, and says nothing while it just swims', () => {
+    const life = new SeaLife(null, { count: 5, range: 100, lod: 0 });
+    const calls: string[] = [];
+    life.onGatorCall = (_at, kind) => calls.push(kind);
+    const cam = camera();
+    const gator = (phase: MarinePhase) => [shark({ species: Species.Alligator, phase })];
+    life.update(gator(MarinePhase.Bask), cam, 1 / 60);
+    life.update(gator(MarinePhase.Retreat), cam, 1 / 60);
+    life.update(gator(MarinePhase.Cruise), cam, 1 / 60);
+    life.update(gator(MarinePhase.Stalk), cam, 1 / 60);
+    life.update(gator(MarinePhase.Charge), cam, 1 / 60);
+    life.update(gator(MarinePhase.Bite), cam, 1 / 60);
+    life.update(gator(MarinePhase.Feed), cam, 1 / 60);
+    // After a bite it swims off without a sound, and a shark's charge is silent.
+    life.update(gator(MarinePhase.Retreat), cam, 1 / 60);
+    life.update([shark({ id: 2, phase: MarinePhase.Cruise })], cam, 1 / 60);
+    life.update([shark({ id: 2, phase: MarinePhase.Charge })], cam, 1 / 60);
+    expect(calls).toEqual(['hiss', 'growl', 'growl']);
+    life.dispose();
+  });
+});

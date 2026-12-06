@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
   BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
@@ -642,12 +642,22 @@ export class CaysView {
       const pool = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
       const facing = cameraPosition.sub(positionWorld).normalize().y.clamp(0, 1);
       const poolSky = attribute<'vec2'>('sky', 'vec2').x;
-      // Looked down into (it's shallow and clear), the pale floor shows through, tinted; at a glance along it, the
-      // dark cave's reflection (Fresnel).
-      const poolColor = mix(vec3(0.05, 0.08, 0.085), vec3(0.3, 0.29, 0.23), facing.pow(1.5));
+      const poolDepth = attribute<'vec2'>('sky', 'vec2').y;
+      // Still, clear sea water (#907): shallow at the rim the pale floor shows through, deepening to dark teal; a slow
+      // ripple wobbles the view angle; at a glance it mirrors the pale cave and, where the skylight sees it, a soft sheen
+      // of the sky. All colour and emissive, no environment map (which reads as a bright blue disc in a cave).
+      const ripple = mx_noise_float(vec3(positionWorld.x.mul(1.4), positionWorld.z.mul(1.4), time.mul(0.25)))
+        .add(mx_noise_float(vec3(positionWorld.x.mul(4.2), positionWorld.z.mul(3.6), time.mul(0.6))).mul(0.4));
+      const look = facing.add(ripple.mul(0.06)).clamp(0, 1);
+      const shallow = float(1).sub(smoothstep(float(0.04), float(0.55), poolDepth));
+      const through = mix(vec3(0.012, 0.045, 0.05), vec3(0.28, 0.26, 0.19), shallow.pow(1.5));
+      const glance = float(1).sub(look).pow(4);
+      const poolColor = mix(through.mul(look.pow(0.6).mul(0.8).add(0.2)), vec3(0.11, 0.115, 0.105), glance.mul(0.5));
+      const sheen = smoothstep(float(0.2), float(0.75), ripple.mul(0.5).add(0.5)).mul(glance.mul(0.7).add(0.15));
       pool.colorNode = poolColor;
       pool.aoNode = poolSky.mul(0.6).add(0.06);
-      pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
+      pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4))
+        .add(vec3(0.55, 0.62, 0.66).mul(sheen).mul(poolSky.mul(poolSky)).mul(this.daylight).mul(0.12));
       this.materials.push(pool);
       const detail = { rock: caveRockMaterial(this.palmTex, this.daylight, true), formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
       this.materials.push(detail.rock, detail.formation, detail.crystal, detail.root);
