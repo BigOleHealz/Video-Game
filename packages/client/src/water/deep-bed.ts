@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { deepSeabedY, SHELF_BOUNDS, WALL_SHAPED_TO } from '@game/shared';
+import { openSeabedY, SHELF_BOUNDS, WALL_SHAPED_TO } from '@game/shared';
 
 /**
  * Distances out from the plateau's edge (m) where the deep seabed has a ring of vertices: from the reef wall's foot
@@ -11,7 +11,7 @@ export const DEEP_RINGS: readonly number[] = [WALL_SHAPED_TO, 76, 95, 125, 170, 
 const CORNER_SEGMENTS = 8;
 
 /**
- * The seabed past the plateau's edge (shared deepSeabedY): concentric rounded rings round the plateau, each at the
+ * The seabed past the plateau's edge (shared openSeabedY: Sawgrass Island draws its own bed): concentric rounded rings round the plateau, each at the
  * depth the drop-off has that far out. The depth depends only on the distance out, so the long straight sides need no
  * vertices between the corners: under 1k triangles for the whole open sea. Faces up; its inner ring meets the reef
  * wall's outer edge.
@@ -33,7 +33,7 @@ export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS): THREE.Bu
         const a = a0 + (s / CORNER_SEGMENTS) * (Math.PI / 2);
         const x = cx + Math.cos(a) * o;
         const z = cz + Math.sin(a) * o;
-        positions.push(x, deepSeabedY(x, z), z);
+        positions.push(x, openSeabedY(x, z), z);
       }
     }
   }

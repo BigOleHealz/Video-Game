@@ -1179,6 +1179,24 @@ export class GameAudio {
     if (shattered) this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.35 });
   }
 
+  /**
+   * Someone going out through a windscreen: the laminated glass tearing (a dull crunch, lower than a side window's
+   * tempered burst) and the thud of the body against it.
+   */
+  windscreenThrow(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('plate-glass', at, PROFILES.impact, { level: 1.1, rate: 0.72 });
+    this.play('bullet-glass', at, PROFILES.impact, { level: 0.9, rate: 0.6 });
+    this.play('bullet-body', at, PROFILES.impact, { level: 1.2, rate: 0.7 });
+  }
+
+  /** The seatbelt buckling itself once we've sat still in a car for a moment (eject.ts BELT_TICKS): a quiet latch click. */
+  buckle(): void {
+    const l = this.listener;
+    if (!l) return;
+    this.play('metal-hit', { x: l.x, y: l.y + 0.9, z: l.z }, PROFILES.melee, { own: true, level: 0.22, rate: 3.1 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     this.selfId = selfId;

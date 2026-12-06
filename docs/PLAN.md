@@ -2132,9 +2132,29 @@ An Iowa-class battleship (USS New Jersey model above, 270 m, keel 11 m, three tr
 6. **NPC warships.** The spec is players only. An AI-crewed enemy ship that patrols and fires back would be a separate feature.
 7. **Sound sources.** The best recordings of this ship's gun and missile launches are public-domain US Navy videos on DVIDS, which cloud threads can't reach. Are you willing to download two or three videos when phase 3 starts? The fallback is reworking our tank and rocket recordings.
 
-### Windscreen ejection on hard crashes (spec only: not built until the owner says go)
+### Windscreen ejection on hard crashes (phase 1 built)
 
-The owner asked on 2026-12-05: "if I run into something really hard, I get thrown out of the car through the windshield and land on the ground like I ragdoll through the windshield." This section specs it. Nothing here is built until the owner says go.
+The owner asked on 2026-12-05: "if I run into something really hard, I get thrown out of the car through the windshield and land on the ground like I ragdoll through the windshield." This section specs it. The owner said go on 2026-12-06 (issue #779).
+
+**Built in phase 1 (branch `windscreen-ejection`).** Players only, in both static-world and car-vs-car head-on crashes (the car-vs-car path already fed `sim.onCrash` with a mass-weighted speed, so it came for free).
+
+- `shared/eject.ts` holds the rule, the launch, the damage table and the belt step. The numbers are as specced, with one change: launch speed is 0.75 x the impact speed, not 0.75 x the car's speed before the hit. Reconstructing the pre-hit speed in a car-vs-car hit threw bodies too fast and too far.
+- The throw is a plain fall with its own `vy` (`fall.ts` `startThrow`/`isThrown`/`endThrow`). The wire carries `vy` for every plain fall (protocol 122), so the thrower's own prediction follows the same arc. That replaces the `Ejected` message the spec planned. The body flies through cars on the server (`moveAirborne` ignores them), and run-overs skip it until it lands.
+- `server/src/ejections.ts` owns the belts (they buckle after 1.5 s under 2 m/s, and at any later 1.5 s stop), queues ejections from `onCrash`, and flushes them after the driving step. It hurts the body on landing: the glass damage, plus the slide unless the body lands in water.
+- A crash now webs the windscreen. Only an ejection shatters it, and that throws no pebbles. Belted occupants stay in, take `beltDamage`, and get a webbed windscreen.
+- Rear passengers stay in the car and take the glass damage.
+- A body killed in mid-air keeps falling instead of hanging there.
+- On the client, the ragdoll leaves from the seat. It turns over forward about 6 rad/s, with the head and shoulders leading and the legs trailing, and car contact stays off until it lands. The thrower hears glass, and the local player hears a quiet buckle click.
+- Checked in the real game with lock-step headless captures (side and chase views, `/mnt/project-files/windscreen-ejection/`).
+
+**Not built yet:**
+
+- NPC traffic and police ejection (phase 2).
+- A dead driver (`corpse`) thrown out.
+- The camera FOV punch.
+- The torn windscreen hole decal, blood on the glass, and the crunch sound (phase 3).
+- The belt strap and airbags.
+- `pnpm perf:server` was not run before and after. The added per-tick work is one belt entry per seated player.
 
 **Short version.** A head-on crash into something solid at 20 m/s (45 mph) or more throws an unbelted driver or front passenger out through the windscreen. The seatbelt buckles itself after you've sat in the car for 1.5 s, so only someone who peeled off at once goes through the glass. A belted occupant stays in the seat and takes a smaller injury instead. They fly in a low arc carrying most of the car's speed, land, and tumble. Between 45 and about 65 mph you usually live, badly hurt. Above about 67 mph it kills you. Everything is built on systems we already have: the crash handler, car glass, seats, the fall, the bail tumble and the client ragdoll. Nothing new needs to be downloaded.
 
@@ -2280,7 +2300,7 @@ Two hits: the windscreen, then the ground.
 
 #### Open questions for the owner
 
-1. **Seatbelt.** Answered 2026-12-05: there's no button, and the belt buckles itself after 1.5 s in the seat. Still open: should a later 1.5 s stop buckle it too (as specced), or only the first 1.5 s after getting in?
+1. **Seatbelt.** Answered 2026-12-05: there's no button, and the belt buckles itself after 1.5 s in the seat. Built with a later 1.5 s stop also buckling it. Still open: keep that, or buckle only in the first 1.5 s after getting in?
 2. **Thresholds.** Answered 2026-12-05: thrown out from 45 mph head-on, dead from about 67 mph, as specced.
 3. **Rear passengers.** They stay in the car in this build (in real crashes they hit the front seats). Should they fly out too, past a higher speed?
 4. **Rollovers and side hits.** Real ejections often happen in rollovers, through the side windows. Add them later (phase 4)?

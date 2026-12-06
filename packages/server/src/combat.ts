@@ -114,6 +114,8 @@ import {
   toCarFrame,
   fromCarFrame,
   Pane,
+  WEBBED,
+  isThrown,
   SHATTERED,
   ALL_SHATTERED,
   PED_HEALTH,
@@ -649,13 +651,19 @@ export class Combat {
     });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
+      // A hard head-on hit throws the unbelted out through the windscreen (ejections.ts; done after the step).
+      this.onOccupantCrash?.(v, incoming, nx, nz);
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, crashDamage(incoming), this.clock(), 0, 'crash');
       // Driven (or thrown) into a shopfront: the glass the car body reaches goes, at the height it hit.
       if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, v.y + CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
       // A hard hit takes out the car's own window on that side.
-      if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
+      // A windscreen is laminated: it spider-webs in the frame, and only tears open when someone goes through it (ejections.ts).
+      if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) {
+        const pane = crashPane(v.yaw, -nx, -nz);
+        v.glass = withPane(v.glass, pane, pane === Pane.Windscreen ? Math.max(WEBBED, paneLevel(v.glass, pane)) : SHATTERED);
+      }
     };
     this.throwables = new Throwables(sim, {
       blast: (x, y, z, tick, source, attacker, power) => this.blast(x, y, z, tick, source, attacker, power),
@@ -679,6 +687,15 @@ export class Combat {
     };
     sim.onChunksFallen = (fallen, broken, by) => this.collapse(fallen, broken, by, this.clock());
     this.topples = new Topples(sim, (spots, by, tick) => this.crushLanding(spots, by, tick));
+  }
+
+  /** Told of every land or water vehicle's crash, for what it does to the people inside (the room's Ejections). */
+  onOccupantCrash?: (v: VehicleState, incoming: number, nx: number, nz: number) => void;
+
+  /** Keeps someone the sim has down held there for at least `ticks` from `tick` (a body thrown through a windscreen). */
+  holdFor(id: number, ticks: number, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms) arms.downUntil = Math.max(arms.downUntil, tick + ticks);
   }
 
   add(id: number): void {
@@ -2250,11 +2267,11 @@ export class Combat {
    * A wingsuit flight that ended against the ground or a wall (wingsuit.ts): the sim already has them down. Hurt by the
    * impact speed; fast enough, the body comes apart as under rubble (the squashed list's gore).
    */
-  wingCrash(id: number, speed: number, tick: number): void {
+  wingCrash(id: number, speed: number, tick: number, gore = true): void {
     const p = this.sim.players.get(id);
     const alive = !!p && !isDead(p);
     this.holdDown(id, wingCrashDamage(speed), tick);
-    if (alive && p && isDead(p) && speed >= WING_GORE_SPEED && this.squashed.length < 255) this.squashed.push(id);
+    if (gore && alive && p && isDead(p) && speed >= WING_GORE_SPEED && this.squashed.length < 255) this.squashed.push(id);
   }
 
   /** Someone the sim already put down: held down for a knockdown, and hurt by `damage`. */
@@ -2638,7 +2655,8 @@ export class Combat {
       // A swimmer deep enough to pass under a hull is missed.
       for (const id of this.sim.players.keys()) {
         const p = this.sim.players.get(id)!;
-        if (p.vehicle || isDead(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
+        // A body thrown out through a windscreen is over the bonnets and roofs, not under the wheels, until it lands.
+        if (p.vehicle || isDead(p) || isThrown(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
         const dx = p.x - v.x;
         const dz = p.z - v.z;
         if (Math.abs(dx * fx + dz * fz) > reachAlong || Math.abs(dx * -fz + dz * fx) > reachSide) continue;
@@ -2685,7 +2703,7 @@ export class Combat {
   private bumpOverBodies(): void {
     const lying = this.lyingNow;
     lying.length = 0;
-    for (const [id, p] of this.sim.players) if (!p.vehicle && (isDead(p) || p.down)) lying.push({ id, x: p.x, y: p.y, z: p.z });
+    for (const [id, p] of this.sim.players) if (!p.vehicle && (isDead(p) || p.down) && !isThrown(p)) lying.push({ id, x: p.x, y: p.y, z: p.z });
     this.peds?.lying(lying);
     this.police?.lying(lying);
     this.zombies?.lying(lying);
