@@ -10,6 +10,7 @@ import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
+import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX, gunStoreCounter, GUN_STORE } from '@game/shared';
 import { GunStoreUi, spareOf } from './gun-store-ui';
@@ -1181,7 +1182,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   /** Players' looks as the server last sent them (character customization); ours is `myLook` until it echoes back. */
-  const looks = new Map<number, Look>();
+  const looks = new RemoteLooks();
   /** The look each avatar was built (or is being built) in, as hex, so only a changed look rebuilds a body. */
   const builtBody = new Map<number, string>();
   /** The kill cam draws our own body as a stand-in under this id (the real one is dead where it fell): it wears our look. */
@@ -1281,7 +1282,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.remove(avatar);
     avatars.delete(id);
     builtBody.delete(id);
-    looks.delete(id);
+    // Not their look (remote-looks.ts): it goes when they leave the room.
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
@@ -2839,6 +2840,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSnapshot(snapshot) {
       snapshotCount++;
+      looks.keepOnly(snapshot.players);
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       // The smuggling run's buyer stands on his boat's deck, drawn with the pedestrians (he isn't one on the server).
