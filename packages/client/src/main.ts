@@ -3405,6 +3405,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
+    /** How far inside a walk-in building the camera is (0..1) and the light levels it gives (World.setRoomShade). */
+    get roomShade() { return { shade: world.roomShadeLevel, ...world.lightLevels }; },
     get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
     /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
@@ -4128,6 +4130,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let swimBase = 0;
   /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
   const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
+  /** How far inside a walk-in building the camera is, eased (World.setRoomShade). */
+  let roomShade = 0;
   const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
     const room = walkInRoomAt(walkInPlans, x, z, y);
     return room ? { room } : null;
@@ -5323,6 +5327,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const cam = camera.position;
     const sunbreakDim = nearSunbreak(cam.x, cam.z) && inSunbreak(cam.x, cam.y, cam.z, palmGround) ? sunbreakDark(cam.x, cam.z, palmGround) : 0;
     world.setCaveDark(Math.max(underwater.caveDark, sunbreakDim));
+    {
+      // In a walk-in building (shop, home, office, the bank, a mansion) the room stands in its own bounced light, not the
+      // open sky's (World.setRoomShade); eased over about a third of a second through the door.
+      const bank = bankRoomAt(cam.x, cam.z);
+      const inRoom = !!walkInRoomAt(walkInPlans, cam.x, cam.z, cam.y) || !!houseAt(cam.x, cam.z, cam.y) || (!!bank && cam.y < bank.ceiling);
+      roomShade += Math.sign((inRoom ? 1 : 0) - roomShade) * Math.min(Math.abs((inRoom ? 1 : 0) - roomShade), frameDt * 3);
+      world.setRoomShade(roomShade);
+    }
     {
       // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
       const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });

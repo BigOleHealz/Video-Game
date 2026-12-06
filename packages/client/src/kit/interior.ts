@@ -132,7 +132,8 @@ const WHITE = [1, 1, 1] as const;
 const lin = (hex: number): readonly number[] => hexToLinear(hex);
 
 /** Room wall paints (warm whites, sand, sage, blush, lilac), one per building storey: bare white read as an unfinished model. */
-const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xd5ddd0, 0xebd3c3, 0xd9d2e3, 0xe8dcbf].map(lin);
+// Warm whites, sand, a soft sage and blush: the colours of Miami flats. (A lavender grey read cold and dead indoors.)
+const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xdfe0cf, 0xebd3c3, 0xf3ede2, 0xe8dcbf].map(lin);
 /** Floors: a stone tile on shop floors, warm wood tones (on the tile's grain) in homes and offices. */
 const SHOP_FLOOR = lin(0xcfc8bb);
 const WOOD_FLOORS = [0xa77c56, 0x8f6a4b, 0xb98f63].map(lin);
@@ -165,6 +166,7 @@ export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
 
 export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
   const soup = new Soup();
+  const lean = modelled.lean === true;
   for (const { plan, index } of buildings) {
     const fixed = (storey: number) => fixedKey(index, storey);
     const id = plan.building.id;
@@ -175,15 +177,22 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const home = householdOf(id);
     const flats = tenantOf(plan.building) === 'residential' && plan.building.kind !== 'house';
     const floor = (storey: number) => (storey === 0 && (venue || home) ? lin((venue ?? home)!.floor) : storey > 0 && flats && plan.rooms.some((r) => r.storey === storey && r.use !== 'office') ? lin(flatStyleOf(id, storey).floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
+    // Homes, flats and the other wood floors are laid in planks (Medium and up); shops, offices and venues keep the stone
+    // tile (venues lay their own floors over it: walk-in-venues.ts).
+    const planked = (storey: number) => !lean && !(storey === 0 && venue) && (storey === 0 && home ? true : !plan.rooms.some((r) => r.storey === storey && (SHOP_USES.has(r.use) || r.use === 'office' || r.use === 'lobby')));
+    const floorQuad = (key: number, storey: number, ax0: number, ax1: number, az0: number, az1: number, y: number) => {
+      if (planked(storey)) planks(soup, key, ax0, ax1, az0, az1, y, floor(storey));
+      else soup.quad('tile', key, [[ax0, y, az1], [ax1, y, az1], [ax1, y, az0], [ax0, y, az0]], [0, 1, 0], floor(storey));
+    };
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
-    if (plan.building.kind !== 'cafe') soup.quad('tile', fixed(0), [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
+    if (plan.building.kind !== 'cafe') floorQuad(fixed(0), 0, x0, x1, z0, z1, 0.015);
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
       if (c.kind === 'slab' || c.kind === 'roof') {
         if (c.kind === 'slab') {
           // Tiled floor on top, plaster ceiling under.
-          soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
+          floorQuad(c.id, c.storey, cx0, cx1, cz0, cz1, cy1);
         }
         soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
         // Its edge round the stairwell's opening.
@@ -237,6 +246,44 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     });
   }
   return soup.build();
+}
+
+/** A plank floor's boards: width across the grain, and the shortest and longest board. */
+const PLANK = 0.18;
+const PLANK_LEN: readonly [number, number] = [1.4, 3.0];
+
+/** A repeatable 0..1 hash of two integers (plank rows and boards laid in world coordinates). */
+function hash2(a: number, b: number): number {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * A wood floor over x0..x1, z0..z1 at height y: boards PLANK wide running along x in staggered lengths, each a little
+ * lighter or darker, over a dark underlay that shows in the gaps between rows. Rows and joints are laid on a world grid,
+ * so a floor cut into slab chunks (each its own key, to fall with its slab) joins up seamlessly across the cuts.
+ */
+function planks(soup: Soup, key: number, x0: number, x1: number, z0: number, z1: number, y: number, tint: readonly number[]): void {
+  const up = [0, 1, 0];
+  soup.quad('paint', key, [[x0, y - 0.002, z1], [x1, y - 0.002, z1], [x1, y - 0.002, z0], [x0, y - 0.002, z0]], up, tint.map((c) => c * 0.25));
+  for (let row = Math.floor(z0 / PLANK); row * PLANK < z1 - 1e-6; row++) {
+    const za = Math.max(z0, row * PLANK + 0.004);
+    const zb = Math.min(z1, (row + 1) * PLANK - 0.004);
+    if (zb - za < 0.004) continue;
+    // Board joints: each placed by its own row and number (so any span of the floor gives the same joints), the rows'
+    // joints staggered by the row's own offset.
+    const mean = (PLANK_LEN[0] + PLANK_LEN[1]) / 2;
+    const shift = hash2(row, 104729) * mean;
+    const joint = (n: number) => n * mean + shift + (hash2(row, n) - 0.5) * (PLANK_LEN[1] - PLANK_LEN[0]) * 0.6;
+    for (let n = Math.floor((x0 - shift) / mean) - 1; joint(n) < x1; n++) {
+      const bx0 = Math.max(x0, joint(n) + 0.004);
+      const bx1 = Math.min(x1, joint(n + 1) - 0.004);
+      if (bx1 <= bx0) continue;
+      const k = 0.84 + hash2(row * 31 + 5, n) * 0.28;
+      soup.quad('paint', key, [[bx0, y, zb], [bx1, y, zb], [bx1, y, za], [bx0, y, za]], up, tint.map((c) => c * k));
+    }
+  }
 }
 
 /** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
