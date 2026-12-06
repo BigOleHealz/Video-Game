@@ -1,5 +1,6 @@
 import type { Ray } from './combat';
 import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, type VehicleState } from './vehicle';
+import { DESTROYER_HELM } from './warship';
 
 /**
  * Car glass, and the people behind it. Every car shares the Cheetah's collision box for driving, but a bullet meets the
@@ -401,6 +402,8 @@ export const BOAT_RIDERS: Readonly<Record<number, BoatRider>> = {
   2: { kind: 'straddle', at: [0, 0.62, 0.3] },
   3: { kind: 'seat', at: [0.5, 0.55, 0.6] },
   4: { kind: 'stand', at: [0, -0.1, 1.45] },
+  // The destroyer's helmsman, inside the bridge (warship.ts).
+  12: { kind: 'stand', at: DESTROYER_HELM },
 };
 /** A patrol boat is drawn as the police RHIB: its helmsman stands to port of the console. */
 export const POLICE_BOAT_RIDER: BoatRider = { kind: 'stand', at: [-0.29, 0.18, 1.85] };

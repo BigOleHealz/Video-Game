@@ -1837,7 +1837,7 @@ How it's made, for anyone extending it:
 - **The cache** (`SUNBREAK_CACHE`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
-### Warship: a guided-missile destroyer (spec only: not built until the owner says go)
+### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 
 The owner asked on 2026-12-05: "Are we going to be able to add battleships now?" Yes. The sea now runs 4.6 km east to Isla Larga, and the cruise channel under the high bridge (x 2400..2600) is held at least 15 m deep and 80.9 m clear, so a warship has room to sail, turn and pass the bridge.
 
@@ -2080,6 +2080,11 @@ Rejected sounds:
 - **Memory:** the ship's textures as KTX2 come to about 12 MB of GPU memory when loaded, against Medium's 600 MB. Everything unloads with its cell and on leaving the room (client systems belong to the world session).
 
 #### Phases (each its own PR, merged on CI)
+
+**Build status.**
+- Phase 1 (it sails) is built: `shared/warship.ts` (telegraph lever in `pitchRate`, sub-grid speed carry in `rollRate`, rudder in `steer`), `VehicleModel.Destroyer` 12 on the boat path, ids from `WARSHIP_ID_BASE` (96: under the traffic's 100, which traffic clears once abandoned), Room option `warships` (server env `WARSHIPS`, off until phase 2), protocol 122. Measured from the model: 152 m, beam 20.8 m, keel 9.4 m, masthead 41.5 m.
+- The anchorage moved to (3300, 270) with a 160 m swing circle: the sea's south wall (`BAY_BOUNDS`, z 520) leaves only 529 m between the highway and the wall, so the spec's 250 m circle didn't fit.
+- Boarding is from the water anywhere within 3 m of the hull for now (the ladder comes with the deck in phase 5). Riders get the two bridge wings; the gun stations arrive with their weapons.
 
 1. **It sails (shared and server).**
    - `warship.ts` handling, the grounding and bridge-collision rules, and the anchorage check.
