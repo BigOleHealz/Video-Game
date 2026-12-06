@@ -53,7 +53,7 @@ export const LOCK_BORDERS: ReadonlySet<string> = new Set(['characters/civilian-6
  * (20 cm) folded the Black Hawk's cockpit frames into shards and its wheels into polygons, and a hundredth of the tank
  * (with its long gun) shredded its fenders and engine grille.
  */
-export const NEAR_LOD_ERRORS: Readonly<Record<string, number>> = { 'military/uh-60-black-hawk': 0.002, 'military/ah-64-apache': 0.002, 'simple-tank': 0.003 };
+export const NEAR_LOD_ERRORS: Readonly<Record<string, number>> = { 'military/uh-60-black-hawk': 0.002, 'military/ah-64-apache': 0.002, 'military/m1-abrams': 0.003 };
 
 /** The simplifier's error bound for a model's regular LOD: tight near, loose on the last (seen from far away). */
 export function lodError(id: string, lod: number): number {

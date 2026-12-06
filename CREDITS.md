@@ -467,18 +467,6 @@ The game adaptation removes the museum display base, fits the figure to the
 fountain plinth, and adds the Tide Bearer’s gilded palmetto. The close model
 uses reduced bronze color and normal maps. The distant model uses vertex colors.
 
-## tank
-
-Simple Tank by Haider Al_Asady (@haiderhabbeb313)
-https://sketchfab.com/3d-models/simple-tank-db0f1bde8e1648d2963f16b372d069ed
-Creative Commons Attribution 4.0 International
-https://creativecommons.org/licenses/by/4.0/
-
-Goy Theft Auto changes: reduced color maps to 1024 pixels and normal and material
-maps to 512 pixels, separated the turret and cannon for the game's aiming
-controls, added moving links over the source tracks, and fitted the model to
-the existing vehicle scale and collision.
-
 ## Lounge chair
 
 The penthouse lounge chair uses Kuutti Siitonen’s [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) under [CC0](https://polyhaven.com/license). This local preview uses 512 px textures from the 1K glTF. The footstool reuses the original seat cushion and metal pedestal. The chair and footstool share one mesh primitive and one material.
@@ -1504,6 +1492,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable M142 HIMARS rocket truck, 7 m long. Changes: the six wheels and the launcher pod were cut out into their own nodes so they roll, steer and raise; the mesh was decimated; the flat grey colour maps were replaced by olive-drab paint colours.
+
+## military/m1-abrams
+
+"M1 Abrams" by Artem Goyko
+https://sketchfab.com/3d-models/m1-abrams-2577a4eccbc74b2da6dba5bfd09b7511
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable tank, 9.77 m long with its gun. Changes: turned nose to -Z and scaled to the real tank's size; cut into hull, turret and gun on their own pivots so the turret traverses and the gun elevates; the track links drawn cut out instead of blended, and the paint's metal cut to a trace. Nothing was remodelled or repainted.
 
 ## military/fim-92-stinger
 
