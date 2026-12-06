@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { float, normalView, positionViewDirection, pow, vertexColor } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, knockableProps, LOUNGER, PropKind, shoreEdges, type BlockLayout, type KnockableProp, type Land, type PropPose } from '@game/shared';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PropMeshes } from './props-mesh';
 
 /** Metres from the beach's edge beyond which the dressing isn't drawn. */
@@ -9,6 +11,15 @@ const DRESSING_RANGE = 130;
 /** Canopy colours, alternating with white panels: teal, coral, navy and sun yellow. */
 const CANOPIES = [0x2a9d9a, 0xe8705a, 0x22406e, 0xf2c14e] as const;
 const WHITE = new THREE.Color(0xf4f1ea);
+/** Powder-coated aluminium (a warm off-white, a shade under the canopy's white so it doesn't glare) and the cushions' piping. */
+const FRAME = new THREE.Color(0xe6e2d8);
+const PIPING = new THREE.Color(0xefebe2);
+/** The backrest's lift (40°): negative turns -x (the head) upward. */
+export const BACK_TILT = -0.7;
+const FABRIC_FACE = float(0.9);
+const FABRIC_SHEEN = float(0.35);
+/** 0 face-on, 1 edge-on. */
+const fresnel = () => pow(float(1).sub(normalView.dot(positionViewDirection).abs()), 3);
 
 /** Paints vertex colour onto a geometry (non-indexed or indexed, every vertex the same). */
 function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
@@ -21,22 +32,43 @@ function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
-/** One lounger in local space (head at -x): white frame and legs, and a cushion with a raised back. */
-function lounger(): { frame: THREE.BufferGeometry[]; cushion: THREE.BufferGeometry[] } {
+/** A box with rounded edges (smooth normals), so cushions and rails don't read as hard-edged blocks. */
+const soft = (w: number, h: number, d: number, r: number, segments: number, x: number, y: number, z: number): THREE.BufferGeometry =>
+  new RoundedBoxGeometry(w, h, d, segments, Math.min(r, h / 2 - 0.001, w / 2 - 0.001, d / 2 - 0.001)).translate(x, y, z);
+
+/**
+ * One lounger in local space (head at -x): a powder-coated frame (deep side rails, round legs, wheels at the head) and
+ * a padded cushion with rounded edges, piped round its seam, with a raised back. `segments` is the edge rounding's
+ * subdivision (1 on Low).
+ */
+export function lounger(segments = 2): { frame: THREE.BufferGeometry[]; cushion: THREE.BufferGeometry[]; piping: THREE.BufferGeometry[] } {
   const L = LOUNGER.length;
   const W = LOUNGER.width;
   const seat = LOUNGER.height - 0.09;
+  const leg = (x: number, z: number, h: number) => new THREE.CylinderGeometry(0.018, 0.018, h, 8, 1, true).translate(x, h / 2, z);
+  const wheel = (z: number) => new THREE.CylinderGeometry(0.055, 0.055, 0.03, 12).rotateX(Math.PI / 2).translate(-L / 2 + 0.12, 0.055, z);
   const frame = [
-    box(L, 0.05, 0.05, 0, seat, -W / 2 + 0.03),
-    box(L, 0.05, 0.05, 0, seat, W / 2 - 0.03),
-    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => box(0.05, seat, 0.05, sx * (L / 2 - 0.1), seat / 2, sz * (W / 2 - 0.03)))),
+    soft(L, 0.08, 0.035, 0.012, 1, 0, seat - 0.01, -W / 2 + 0.03),
+    soft(L, 0.08, 0.035, 0.012, 1, 0, seat - 0.01, W / 2 - 0.03),
+    // Slats between the rails, seen in the gap under the cushion.
+    ...[-0.6, -0.2, 0.2, 0.6].map((x) => box(0.06, 0.015, W - 0.08, x * (L - 0.8) / 1.2 + 0.35, seat + 0.01, 0)),
+    ...[-1, 1].map((sz) => leg(L / 2 - 0.1, sz * (W / 2 - 0.03), seat - 0.04)),
+    ...[-1, 1].map((sz) => leg(-L / 2 + 0.12, sz * (W / 2 - 0.03), seat - 0.04).translate(0, 0.05, 0)),
+    ...[-1, 1].map((sz) => wheel(sz * (W / 2 + 0.005))),
   ];
   // Back rest: 0.7 m of the frame and cushion tilted up 40° at the head.
   const back = 0.7;
-  const tilt = (g: THREE.BufferGeometry) => g.translate(back / 2, 0, 0).rotateZ(-0.7).translate(-L / 2 + 0.05, seat + 0.05, 0);
-  const cushion = [box(L - back - 0.05, 0.08, W - 0.04, back / 2 + 0.02, seat + 0.07, 0), tilt(box(back, 0.08, W - 0.04, 0, 0.02, 0))];
-  frame.push(tilt(box(back, 0.04, W, 0, -0.03, 0)));
-  return { frame, cushion };
+  // Hinged where the seat cushion starts and raised toward the head (it used to slope down into the sand).
+  const tilt = (g: THREE.BufferGeometry) => g.translate(-back / 2, 0, 0).rotateZ(BACK_TILT).translate(-L / 2 + back, seat + 0.05, 0);
+  const T = 0.1;
+  const seatLen = L - back - 0.05;
+  const cushion = [soft(seatLen, T, W - 0.04, 0.035, segments, back / 2 + 0.02, seat + 0.07, 0), tilt(soft(back, T, W - 0.04, 0.035, segments, 0, 0.02, 0))];
+  // Piping: a thin welt round each cushion's seam, a touch proud of the fabric.
+  const piping = [soft(seatLen + 0.008, 0.012, W - 0.032, 0.006, 1, back / 2 + 0.02, seat + 0.07, 0), tilt(soft(back + 0.008, 0.012, W - 0.032, 0.006, 1, 0, 0.02, 0))];
+  // The backrest's frame: two rails and cross slats under its cushion, not a solid board.
+  for (const sz of [-1, 1]) frame.push(tilt(soft(back, 0.05, 0.035, 0.012, 1, 0, -0.03, sz * (W / 2 - 0.03))));
+  for (const x of [-0.25, 0, 0.25]) frame.push(tilt(box(0.06, 0.015, W - 0.08, x, -0.04, 0)));
+  return { frame, cushion, piping };
 }
 
 /** An umbrella's canopy: eight panels, alternately white and `tint`, with a short valance, over the pole. */
@@ -141,10 +173,11 @@ export class BeachView {
       const frames: THREE.BufferGeometry[] = [];
       const fabric: THREE.BufferGeometry[] = [];
       if (prop.kind === PropKind.Lounger) {
-        const l = lounger();
-        for (const f of l.frame) frames.push(paint(f.toNonIndexed(), WHITE));
-        for (const c of l.cushion) fabric.push(paint(c.toNonIndexed(), tint));
-        for (const g of [...l.frame, ...l.cushion]) g.dispose();
+        const l = lounger(quality.tier === 'low' ? 1 : 2);
+        for (const f of l.frame) frames.push(paint(f.index ? f.toNonIndexed() : f.clone(), FRAME));
+        for (const c of l.cushion) fabric.push(paint(c.index ? c.toNonIndexed() : c.clone(), tint));
+        for (const c of l.piping) fabric.push(paint(c.index ? c.toNonIndexed() : c.clone(), PIPING));
+        for (const g of [...l.frame, ...l.cushion, ...l.piping]) g.dispose();
       } else {
         const pole = new THREE.CylinderGeometry(0.025, 0.025, BEACH_UMBRELLA.height, 6, 1, true).translate(0, BEACH_UMBRELLA.height / 2, 0);
         frames.push(paint(pole.toNonIndexed(), new THREE.Color(0xd9d4c7)));
@@ -156,7 +189,10 @@ export class BeachView {
       return [frames, fabric];
     };
     const frameMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2 });
-    const fabricMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+    const fabricMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+    // Woven outdoor fabric: a little duller face-on and a soft lift at grazing angles (fibres catching light), so the
+    // cushions read as cloth rather than painted plastic.
+    fabricMat.colorNode = vertexColor().rgb.mul(FABRIC_FACE.add(FABRIC_SHEEN.mul(fresnel())));
     this.materials.push(frameMat, fabricMat);
     this.sunbeds = new PropMeshes(props, [frameMat, fabricMat], parts, ['beach-sunbed-frames', 'beach-sunbed-fabric']);
     for (const mesh of this.sunbeds.meshes) {

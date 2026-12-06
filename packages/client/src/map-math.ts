@@ -25,11 +25,13 @@ const BY_KIND: Record<string, PoiStyle> = {
   stunt: { glyph: '🏍️', colour: '#e0602f' },
   airport: { glyph: '✈️', colour: '#3f6fb0' },
   town: { glyph: '🏝️', colour: '#3f8f8a' },
+  ship: { glyph: '🚢', colour: '#4a5a6a' },
   guns: { glyph: '🔫', colour: '#8a5a2b' },
 };
 const BY_ID: Record<string, PoiStyle> = {
   'fish-market': { glyph: '🐠', colour: '#e0a73a' },
   volleyball: { glyph: '🏐', colour: '#d1702f' },
+  'turtle-battery': { glyph: '🎖️', colour: '#5b6b3a' },
 };
 const FALLBACK: PoiStyle = { glyph: '•', colour: '#999' };
 
