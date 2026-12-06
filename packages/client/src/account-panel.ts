@@ -181,6 +181,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
           ...(client?.featureRequests && (a.role === 'owner' || a.role === 'admin') ? [link('Review requests', () => window.open(adminUrl(), '_blank', 'noopener'), 'acct-fr-admin')] : []),
           link('Change name', () => { view = 'rename'; say(a.renameAt ? `You can change it again on ${new Date(a.renameAt).toLocaleDateString()}.` : ''); render(); }),
           link('Sign out', () => void signOut()),
+          link('Sign out everywhere', () => void signOutEverywhere(), 'acct-everywhere'),
           link('Delete account', () => { view = 'delete'; say(''); render(); }));
         box.append(who, stats, links, msg());
         gate(true);
@@ -222,6 +223,18 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     me = null;
     view = 'guest';
     say('Signed out. You’re playing as a guest.');
+    render();
+  };
+
+  const signOutEverywhere = async (): Promise<void> => {
+    try {
+      await client?.signOutEverywhere();
+    } catch (error) {
+      return say(error instanceof Error ? error.message : 'Could not sign out everywhere', 'bad');
+    }
+    me = null;
+    view = 'guest';
+    say('Signed out on every device. You’re playing as a guest.');
     render();
   };
 
