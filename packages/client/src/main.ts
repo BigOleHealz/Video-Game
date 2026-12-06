@@ -2013,7 +2013,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   });
   propsView.onSplash = (id, x, z) => fx.waterImpact(x, z, propMass(sim.props.props[id]!.kind), 5);
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
-  const skateParkView = new SkateParkView();
+  const skateParkView = new SkateParkView(kit ? kit.material('concrete') : null);
   world.scene.add(skateParkView.group);
   const ridesView = new RidesView(profile);
   world.scene.add(ridesView.group);
