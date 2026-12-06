@@ -46,3 +46,6 @@ export function insideBoxFraction(from: V3, offset: V3, min: V3, max: V3): numbe
 
 /** At the destroyer's helm the orbit's point rides this far over the bridge (m), so the camera looks down the length of her. */
 export const SHIP_ORBIT_LIFT = 16;
+
+/** At the destroyer's 5-inch, the orbit's point rides this far over the gun mount's deck (m). */
+export const NAVAL_EYE = 5;

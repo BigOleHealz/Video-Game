@@ -509,8 +509,8 @@ const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2 + 1;
 const SALVO_BYTES = 2 + 2 + 4 * 3 + 2 * 3 + 2 + 1;
 /** An aircraft's flares left, after its other fields. */
 const FLARE_COUNT_BYTES = 1;
-/** A tank's turret and gun, or a HIMARS's pod traverse and elevation (himars.ts): the turret bytes follow its other fields. */
-const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars;
+/** A tank's turret and gun, a HIMARS's pod traverse and elevation (himars.ts), or the destroyer's 5-inch mount (warship-guns.ts): the turret bytes follow its other fields. */
+const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars || m === VehicleModel.Destroyer;
 const flying = (m: number | undefined): boolean => m === VehicleModel.Apache || m === VehicleModel.BlackHawk || m === VehicleModel.F35B || m === VehicleModel.Tank;
 /** A wrecked boat carries how long ago it went up, in quarter seconds (to WRECK_AGE_MAX), so every client sees its wreck at the same point. */
 const WRECK_AGE_BYTES = 1;

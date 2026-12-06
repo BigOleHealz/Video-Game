@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, type BoatSpec, isSub, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, isSub, MK45_MODEL_ELEVATION, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
+import { carveParts, DESTROYER_PARTS, shipParts, type ShipParts } from './warship-parts';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
@@ -580,6 +581,8 @@ interface BoatView {
   /** As drawn this frame: how far the hull is raised off its waterline (m), and its bow-up pitch (rad), for the water mask. */
   lift: number;
   bowUp: number;
+  /** The destroyer's moving parts on the model it's dressed with (warship-parts.ts), or null. */
+  parts: ShipParts | null;
 }
 
 /** A jet ski hitting the water after a hop (impact in m/s), or throwing its rooster tail (per frame). */
@@ -800,7 +803,12 @@ export class Marine {
     if (BIG_HULLS[b.model]) {
       // A big hull is its LOD or nothing (the far silhouette draws it while it loads): never a 150 m grey box.
       const m = b.bigLod >= 0 ? this.bigModels.get(b.model * 8 + b.bigLod) : null;
-      if (m) b.hull.add(m.clone());
+      b.parts = null;
+      if (m) {
+        const clone = m.clone();
+        b.hull.add(clone);
+        b.parts = shipParts(clone);
+      }
       return;
     }
     const farModel = far ? this.farModels.get(b.model) : null;
@@ -848,6 +856,8 @@ export class Marine {
       .then((loaded) => {
         if (this.disposed) return disposeObject(loaded);
         this.place(model, loaded);
+        // Her 5-inch mount and barrel cut out to turn (before the shadow merge reads the meshes).
+        if (model === VehicleModel.Destroyer) carveParts(loaded, DESTROYER_PARTS);
         // Only the near LOD casts (the sun's shadow box is a few tens of metres: a far hull's shadow is never drawn).
         if (this.shadows && lod === Math.max(lods[0]![1], this.bigLodFloor)) this.mergeHullShadows(loaded);
         else loaded.traverse((o) => (o.castShadow = false));
@@ -886,7 +896,7 @@ export class Marine {
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, lift: 0, bowUp: 0, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, lift: 0, bowUp: 0, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -984,6 +994,9 @@ export class Marine {
         if (wantFar !== b.far) this.dress(b, wantFar);
       }
       if (v.wrecked) this.wrecked(b, v, spec, age, dt);
+      // The 5-inch mount where its gunner has turned it (the turret and gun fields, warship-guns.ts).
+      if (b.parts?.mount) b.parts.mount.rotation.y = v.turret ?? 0;
+      if (b.parts?.barrel) b.parts.barrel.rotation.x = (v.gun ?? 0) - MK45_MODEL_ELEVATION;
       b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.

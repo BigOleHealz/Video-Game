@@ -4,7 +4,7 @@
  * remembers where the player left it.
  */
 
-export type ZoomMode = 'foot' | 'indoor' | 'car' | 'armor' | 'tank' | 'boat' | 'ship' | 'heli' | 'jet' | 'gunner' | 'cave';
+export type ZoomMode = 'foot' | 'indoor' | 'car' | 'armor' | 'tank' | 'boat' | 'ship' | 'naval' | 'heli' | 'jet' | 'gunner' | 'cave';
 
 /** Default distance (what the camera did before zoom existed), and how near and far it may go, per mode. */
 export const ZOOM_RANGES: Record<ZoomMode, { base: number; min: number; max: number }> = {
@@ -16,6 +16,8 @@ export const ZOOM_RANGES: Record<ZoomMode, { base: number; min: number; max: num
   boat: { base: 13, min: 7, max: 30 },
   // At the destroyer's helm: back over her stern so the whole 150 m ship and her wake are in view, or in over the bridge.
   ship: { base: 165, min: 30, max: 320 },
+  // At the destroyer's 5-inch: over the gun mount on the foredeck, looking out along the barrel.
+  naval: { base: 26, min: 10, max: 90 },
   heli: { base: 19, min: 10, max: 45 },
   jet: { base: 21, min: 11, max: 50 },
   // A Black Hawk's door gunner: close behind their head, over the minigun.
@@ -43,7 +45,7 @@ export function wheelFactor(deltaY: number, deltaMode: number, pinch: boolean): 
 }
 
 export class CameraZoom {
-  private factor: Record<ZoomMode, number> = { foot: 1, indoor: 1, car: 1, armor: 1, tank: 1, boat: 1, ship: 1, heli: 1, jet: 1, gunner: 1, cave: 1 };
+  private factor: Record<ZoomMode, number> = { foot: 1, indoor: 1, car: 1, armor: 1, tank: 1, boat: 1, ship: 1, naval: 1, heli: 1, jet: 1, gunner: 1, cave: 1 };
   /** The factor as drawn, easing toward the chosen one. */
   private shown: Record<ZoomMode, number> = { ...this.factor };
   private lastMode: ZoomMode | null = null;
