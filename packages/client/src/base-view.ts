@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { litPoolMaterial } from './lit-pool';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uniform, vec3, vertexColor } from 'three/tsl';
 import {
@@ -352,22 +353,6 @@ function flagTexture(): THREE.CanvasTexture {
   return t;
 }
 
-/** A soft round pool of light on the ground, for floodlit concrete at night (additive). */
-function poolTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,236,200,1)');
-  g.addColorStop(0.45, 'rgba(255,226,180,0.45)');
-  g.addColorStop(1, 'rgba(255,220,170,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(canvas);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 /** Window glow for a building: about this share lit at night, each at its own seeded brightness. */
 function litLevel(seed: number, share: number): number {
   const h = Math.abs(Math.sin(seed * 127.1 + 311.7) * 43758.5453) % 1;
@@ -698,9 +683,9 @@ export class BaseView {
     this.geometries.push(flag);
     this.owned.push(flagTex, flagMat);
 
-    // Floodlit pools on the concrete at night, one instanced quad each.
-    const pools = poolTexture();
-    this.poolMaterial = new THREE.MeshBasicNodeMaterial({ map: pools, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 });
+    // Floodlit pools on the concrete at night, one instanced quad each: light that multiplies the ground (lit-pool.ts),
+    // not the flat additive discs that sat on grass and roofs alike. Floodlights run whiter than street lamps.
+    this.poolMaterial = litPoolMaterial({ name: 'base-light-pools', warmth: new THREE.Color(1, 0.9, 0.78) });
     const poolGeom = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const poolMesh = new THREE.InstancedMesh(poolGeom, this.poolMaterial, FLOODLIGHTS.length + 1);
     const m = new THREE.Matrix4();
@@ -718,7 +703,7 @@ export class BaseView {
     poolMesh.visible = false;
     this.group.add(poolMesh);
     this.geometries.push(poolGeom);
-    this.owned.push(pools, this.poolMaterial);
+    this.owned.push(this.poolMaterial);
   }
 
   private modelsAsked = false;
@@ -1091,7 +1076,7 @@ export class BaseView {
   setNight(night: number): void {
     this.lampGlow.value = night * 7;
     this.signMaterial.emissiveIntensity = night * 0.9;
-    this.poolMaterial.opacity = night * 0.55;
+    this.poolMaterial.opacity = night * 0.6;
     const pools = this.group.getObjectByName('base-light-pools');
     if (pools) pools.visible = night > 0.05;
   }
