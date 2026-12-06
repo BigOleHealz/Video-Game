@@ -88,9 +88,14 @@ export class InputSampler {
   private recentre = 0;
   /** 1-5: straight to that weapon (sent once). */
   private select: number | undefined;
-  /** Tab, held: the holster selector (holster-ui.ts). Called on the press and the release. */
-  onHolster: ((down: boolean) => void) | null = null;
-  /** While set, mouse movement goes here instead of turning the view (the holster selector's flicks). */
+  /** Tab, held: the weapon selector (weapon-select-ui.ts). Called on the press and the release. */
+  onWeaponMenu: ((down: boolean) => void) | null = null;
+  /**
+   * A number key, 1 to 9 and 0 as 10: what it selects (a weapon, or a seat in a crewed aircraft), or undefined for
+   * nothing. The game decides (weapon-select.ts cycleIn on foot, the seat in a Black Hawk, the open menu's column).
+   */
+  onNumber: ((n: number) => number | undefined) | null = null;
+  /** While set, mouse movement goes here instead of turning the view (the weapon selector's flicks). */
   lookSink: ((dx: number, dy: number) => void) | null = null;
   /** Right mouse held. At the wheel it holds the sidearm out of the window (drive-by); on foot the body faces the aim. */
   aiming = false;
@@ -403,7 +408,7 @@ export class InputSampler {
       if (code === 'KeyZ') this.pronePressed = true;
       if (code === 'KeyR') this.reloadPressed = true;
       if (code === 'KeyQ') this.switchPressed = true;
-      if (code === 'Tab') this.onHolster?.(true);
+      if (code === 'Tab') this.onWeaponMenu?.(true);
       if (code === 'KeyX') this.flarePressed = true;
       if (code === 'KeyG') this.detonatePressed = true;
       if (code === 'Mouse2') this.rightDown();
@@ -417,14 +422,12 @@ export class InputSampler {
         const next = this.nextThrowable?.();
         if (next !== undefined) this.select = next;
       }
-      // 1 to 9 pick the first nine weapons and 0 the tenth.
+      // The number row: a weapon column (press again to cycle through it), or a seat in a crewed aircraft.
       const digit = /^Digit([0-9])$/.exec(code);
-      if (digit) this.select = (Number(digit[1]) + 9) % 10;
-      // Past the number row's ten: minus, equals and the right bracket pick the eleventh to thirteenth (the mortar, C4
-      // and the landmine).
-      if (code === 'Minus') this.select = 10;
-      if (code === 'Equal') this.select = 11;
-      if (code === 'BracketRight') this.select = 12;
+      if (digit) {
+        const pick = this.onNumber?.(Number(digit[1]) || 10);
+        if (pick !== undefined) this.select = pick;
+      }
       // J and K: the camera drone and the bomb drone (up from the remote, and back to the body on the same key).
       if (code === 'KeyJ') this.select = DRONE_KEYS.camera;
       if (code === 'KeyK') this.select = DRONE_KEYS.bomb;
@@ -434,7 +437,7 @@ export class InputSampler {
       if (code === 'Escape' && this.droneKey !== null) this.select = this.droneKey;
     }
     if (!down && code === 'Mouse2') this.rightUp();
-    if (!down && code === 'Tab' && this.keys.has('Tab')) this.onHolster?.(false);
+    if (!down && code === 'Tab' && this.keys.has('Tab')) this.onWeaponMenu?.(false);
     if (down) this.keys.add(code);
     else this.keys.delete(code);
   }
@@ -494,7 +497,7 @@ export class InputSampler {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    // Space is the handbrake: don't let it scroll the page or press a focused button. Tab is the holster selector, not
+    // Space is the handbrake: don't let it scroll the page or press a focused button. Tab is the weapon selector, not
     // the browser's focus.
     if (e.code === 'Space' || (e.code === 'Tab' && !e.metaKey && !e.altKey && !e.ctrlKey)) e.preventDefault();
     // Back from another window: the first key press takes the mouse back too, so look and fire work again at once.
@@ -506,7 +509,7 @@ export class InputSampler {
   /** The right button aims, so it never opens the browser's menu over the game. */
   private onContextMenu = (e: Event): void => e.preventDefault();
   private onKeyUp = (e: KeyboardEvent): void => {
-    if (e.code === 'Tab' && this.keys.has('Tab')) this.onHolster?.(false);
+    if (e.code === 'Tab' && this.keys.has('Tab')) this.onWeaponMenu?.(false);
     this.keys.delete(e.code);
     // macOS sends no keyup for keys released while Cmd is down (Cmd+Shift+4, Cmd+Tab): drop everything with it, or
     // a key the browser never saw come up stays held for good.
@@ -514,7 +517,7 @@ export class InputSampler {
   };
   /** Lets go of every held key and button (photo mode too, on the way in and out: it swallows the key-ups). */
   releaseAll(): void {
-    if (this.keys.has('Tab')) this.onHolster?.(false);
+    if (this.keys.has('Tab')) this.onWeaponMenu?.(false);
     this.keys.clear();
     this.aiming = false;
     this.aimToggled = false;

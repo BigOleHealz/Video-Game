@@ -1,4 +1,4 @@
-import { edgeOf, insideLand, polygonDistance, shoreEdges, type Bounds, type Land } from './world/block';
+import { edgeOf, insideLand, polygonDistance, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 
@@ -485,6 +485,8 @@ export function distanceOut(l: Land, x: number, z: number): number {
     const bx = Math.max(l.west - x, 0, x - l.east);
     const bz = Math.max(l.north - z, 0, z - l.south);
     if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+    // Inside, the answer is 0 whatever the distance: the inside test alone is far cheaper than finding the nearest edge.
+    if (polygonInside(l.outline, x, z)) return 0;
     return Math.max(0, polygonDistance(l.outline, x, z));
   }
   const dx = Math.max(l.west - x, 0, x - l.east);
@@ -559,7 +561,7 @@ export function isleGroundY(l: Land, x: number, z: number): number {
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {
-  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonDistance(l.outline, x, z) <= pad));
+  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= pad));
 }
 
 /** The nearest shore edge to a point, as the land it bounds, which side, and how far the point is from the edge (+ out to sea). */
