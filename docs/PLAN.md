@@ -1747,6 +1747,8 @@ The owner's brief (2026-12-04): a long fixed highway east from the mainland to a
 
 **Floating-point precision at 4.8 km is not a real risk.** float32 resolves 0.5 mm there, positions are float32 on the wire, and bridge meshes are built in cell-local coordinates. Nothing needs re-centring.
 
+**Airport facilities (built, #854 item 10):** `shared/world/airport.ts` holds the terminal, control tower and three hangars (bespoke footprints of kind `airport`, last in `CITY.buildings`), the jet bridge, canopy, fence, floodlight masts, windsock, car parks and what stands parked (an ATR 72, two business jets, three Cessna 172s, tugs, baggage carts, a refueller, airstairs, cars) with the solids the server collides (`airportStatics`). `client/airport-view.ts` draws it merged per material, with the airfield's paint and emissive lights; its models download only within `AIRPORT_MODEL_RANGE` (200 m) of the island, code-built stand-ins show the aircraft until then, and Low draws it from past 150 m as one flat mesh beside the lamps.
+
 #### Airport interchange: a trumpet (diagram panel B)
 
 The airport is a single spur off the highway, so the textbook answer is a trumpet. It serves all four movements with free-flowing ramps and only merges and diverges, never a crossing at road level. It also uses what the high highway gives us for free: the spur passes straight under it.
