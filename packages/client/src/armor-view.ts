@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { isHimars, isTank, POD_HINGE, POD_TURNTABLE_Z, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { toFloat } from './heli-view';
+import { bakePaintFrame, humveeMaterial, tankMaterial, weatheredPaint } from './armor-look';
 
 /**
  * The military base's Humvees, tank and HIMARS, one drawn copy each (there are five in a room, so plain meshes beat
@@ -260,14 +261,17 @@ export class ArmorView {
     this.loading.add(id);
     if (kind === 'himars') {
       void this.assets.instantiate(HIMARS_MODEL).then((model) => {
+        bakePaintFrame(model);
+        restyleModel(model, himarsMaterial);
         this.himars = model;
       }).catch((e: unknown) => console.warn('himars model failed to load', e));
     } else if (kind === 'tank') {
       void this.assets.gltf(TANK_MODEL, this.tankLod).then((gltf) => {
-        this.tank = cutTank(gltf.scene);
+        this.tank = cutTank(gltf.scene, new Map());
       }).catch((e: unknown) => console.warn('tank model failed to load', e));
     } else {
       void this.assets.instantiate(HUMVEE_MODEL).then((model) => {
+        restyleModel(model, humveeMaterial);
         this.humvee = model;
       }).catch((e: unknown) => console.warn('humvee model failed to load', e));
     }
@@ -396,11 +400,36 @@ export class ArmorView {
   }
 }
 
+/** Restyles a loaded model's materials in place (one restyled copy per material), where `look` gives one. */
+function restyleModel(model: THREE.Object3D, look: (m: THREE.Material) => THREE.Material | null): void {
+  const done = new Map<THREE.Material, THREE.Material>();
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    let out = done.get(mesh.material);
+    if (!out) done.set(mesh.material, (out = look(mesh.material) ?? mesh.material));
+    mesh.material = out;
+  });
+}
+
+/**
+ * The HIMARS's materials weathered (armor-look.ts): its olive paint and dark fittings, and its tyres (Protecror) lightly dusted.
+ * The lamps, glass and black trim are left as they are.
+ */
+function himarsMaterial(m: THREE.Material): THREE.Material | null {
+  const base = m as THREE.MeshStandardMaterial;
+  if (!base.color) return null;
+  if (/^(lambert1|Kolpak)$/.test(m.name)) return weatheredPaint(base);
+  if (m.name === 'Protecror') return weatheredPaint(base, 0.25);
+  if (/^(material|FaraCorpus|Provoda)$/.test(m.name)) return weatheredPaint(base, 0.6);
+  return null;
+}
+
 /**
  * Cuts the tank model (its scene as loaded: ten meshes, one per material, no moving parts) into the hull, the turret,
  * the gun and the two belts, each geometry baked into the model's own units (centimetres, nose +Z).
  */
-function cutTank(scene: THREE.Object3D): TankParts {
+function cutTank(scene: THREE.Object3D, painted: Map<THREE.Material, THREE.Material>): TankParts {
   const parts: TankParts = { hull: [], turret: [], barrel: [], belts: [] };
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
@@ -408,7 +437,8 @@ function cutTank(scene: THREE.Object3D): TankParts {
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
     const name = mesh.material.name;
     const g = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
-    const material = mesh.material;
+    let material = painted.get(mesh.material);
+    if (!material) painted.set(mesh.material, (material = tankMaterial(mesh.material)));
     if (name.startsWith('Tracks')) {
       const { left, right } = splitBelts(g);
       if (left) parts.belts.push({ geometry: left, material, side: -1 });
