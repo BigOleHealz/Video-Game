@@ -5607,6 +5607,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lanternCafe?.update(camera.position);
     rentalShack?.update(performance.now() / 1000);
     terrace.update(frameDt, camera.position);
+    forecourt.wake(camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
