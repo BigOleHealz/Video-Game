@@ -14,6 +14,7 @@ import {
   WATER_LEVEL,
   type Land,
 } from '@game/shared';
+import { float } from 'three/tsl';
 import type { AssetLibrary } from './assets';
 import { buildDocks } from './dock-view';
 import { releaseClone } from './release';
@@ -169,10 +170,11 @@ export class GladesCampView {
       }
       let mat = swapped.get(old);
       if (!mat) {
-        const m2 = old.clone();
-        m2.color.multiply(new THREE.Color(0.42, 0.45, 0.33));
-        m2.roughness = 0.95;
-        m2.metalness = 0.05;
+        // White paint under years of swamp: algae-dark and matte. The sky's reflection (about a tenth of the light on
+        // any surface) had kept even a dark tint a pale olive, so the indirect light is dimmed like the flat guns'.
+        const m2 = new THREE.MeshStandardNodeMaterial({ map: old.map, side: old.side, roughness: 1, metalness: 0 });
+        m2.color.copy(old.color).multiply(new THREE.Color(0.12, 0.13, 0.08));
+        m2.aoNode = float(0.35);
         swapped.set(old, m2);
         this.owned.push(m2);
         mat = m2;
