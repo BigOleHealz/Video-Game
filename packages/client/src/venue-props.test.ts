@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GARAGE_CAR, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
 import { furnitureOwners } from '@game/shared';
 import { homeModelled } from './kit/interior';
 
@@ -125,5 +125,13 @@ describe('venue props', () => {
     expect(homeNear(house, 0.1, f.x, 1.7, f.z + f.d / 2 + 20, false)).toBe(false);
     const tower = d.buildings.find((b) => b.id === 'tower-c2')!;
     expect(homeNear(tower, 4.5, tower.footprint.x, 6, tower.footprint.z, false)).toBe(true);
+  });
+  it('parks real sedans in the garage, one up on the lift, only where asked', () => {
+    const b = d.buildings.find((x) => x.id === 'garage')!;
+    const cars = venueModelPlacements(b, { chairs: true, tills: true, pool: true, cars: true }).get(GARAGE_CAR) ?? [];
+    expect(cars).toHaveLength(2);
+    expect(cars.filter((c) => (c.y ?? 0) > 1).length).toBe(1);
+    expect(cars.every((c) => (c.scale ?? 1) > 0.8 && (c.scale ?? 1) <= 1)).toBe(true);
+    expect(venueModelPlacements(b).get(GARAGE_CAR)).toBeUndefined();
   });
 });

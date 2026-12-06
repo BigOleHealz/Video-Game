@@ -248,7 +248,7 @@ export const ISLA_HEDGES: readonly IslaHedge[] = [
   // The north row's strips along the avenues and between the flats and the shops.
   { x0: 4689, z0: -66, x1: 4689, z1: -44 },
   { x0: 4766, z0: -66, x1: 4766, z1: -54 },
-  { x0: 4708, z0: -33.5, x1: 4726, z1: -33.5 },
+  { x0: 4708, z0: -34.3, x1: 4726, z1: -34.3 },
   // The courtyards' edges.
   { x0: 4742, z0: 34, x1: 4742, z1: 18 },
   { x0: 4766.2, z0: 35, x1: 4766.2, z1: 51.5 },

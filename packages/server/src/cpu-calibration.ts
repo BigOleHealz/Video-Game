@@ -22,9 +22,16 @@ export function calibrationWork(): number {
 }
 
 /**
- * Runs `step` `blocks * perBlock` times, alternating each block with as many calibration runs, and returns the median
- * over blocks of (time per step) / (time per calibration run). The median ignores the blocks a GC pause or a
- * neighbouring process hit.
+ * Runs `step` `blocks * perBlock` times in blocks, following each block with calibration runs for as long as the block
+ * took, and returns the median over blocks of (time per step) / (time per calibration run). The median ignores the
+ * blocks a GC pause or a neighbouring process hit.
+ *
+ * Each calibration block lasts as long as the step block before it, whatever their counts. A busy machine (2 cores on
+ * a CI runner, shared by typecheck, lint and other test files) takes the CPU away from this process in slices of a few
+ * milliseconds; a block that runs longer is hit by more of them. Before, a fixed count of calibration runs (well under
+ * a millisecond) against a 20 ms step block made the step look 6x dearer on a busy machine than a quiet one (Destruction
+ * build: 85-110 units quiet, 570-780 with four busy processes on two cores), which no budget could absorb. With the
+ * blocks the same length, both sides lose the same share of their time (now 73-100 quiet, 71-94 busy).
  */
 export function relativeCost(step: (i: number) => void, blocks = 30, perBlock = 10): number {
   const now = () => performance.now();
@@ -36,11 +43,18 @@ export function relativeCost(step: (i: number) => void, blocks = 30, perBlock = 
     const t0 = now();
     for (let k = 0; k < perBlock; k++) step(i++);
     const t1 = now();
-    for (let k = 0; k < perBlock; k++) sink += calibrationWork();
-    const t2 = now();
-    ratios.push((t1 - t0) / Math.max(t2 - t1, 1e-3));
+    const span = Math.max(t1 - t0, 0.25);
+    let runs = 0;
+    let t2 = t1;
+    while (t2 - t1 < span) {
+      sink += calibrationWork();
+      runs++;
+      t2 = now();
+    }
+    ratios.push((t1 - t0) / perBlock / ((t2 - t1) / runs));
   }
   if (Number.isNaN(sink)) throw new Error('calibration workload returned NaN');
   ratios.sort((a, b) => a - b);
   return ratios[Math.floor(ratios.length / 2)]!;
 }
+

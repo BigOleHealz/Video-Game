@@ -120,6 +120,10 @@ export const MARE_MAIN = { west: 17, east: 45, north: -473, south: -459 } as con
 export const MARE_HALL = { west: 25, east: 35 } as const;
 /** The west wing (library, then the garage) and the east pool pavilion. */
 export const MARE_WING = { west: 9, east: 17, north: -470, south: -452, top: 5.4 } as const;
+/** The pool cabanas' centres (x) and their shared z, and the daybed in each: half-width, half-depth and mattress top. */
+export const MARE_CABANA_XS = [49.6, 54.4] as const;
+export const MARE_CABANA_Z = -484.2;
+export const MARE_DAYBED = { hw: 1.2, hd: 1.0, top: 0.62 } as const;
 export const MARE_PAVILION = { west: 45, east: 55, north: -473, south: -462 } as const;
 /** The arcaded loggia along the bay front, with the primary suite's terrace on its roof. */
 export const MARE_LOGGIA = { north: -476.6, south: -473 } as const;
@@ -831,9 +835,10 @@ function buildGrounds(b: Builder): void {
   b.box('none', Sp.x - Sp.r * 0.75, Sp.x + Sp.r * 0.75, Sp.z - Sp.r * 0.75, Sp.z + Sp.r * 0.75, 0, Sp.height, true);
   b.add({ mat: 'water', shape: 'disc', x: Sp.x, z: Sp.z, w: (Sp.r - 0.3) * 2, d: (Sp.r - 0.3) * 2, bottom: Sp.height - 0.12, top: Sp.height - 0.1, solid: false, r: Sp.r - 0.3 });
 
-  // The cabanas east of the pool: four teak posts under a canvas roof, a daybed inside.
-  for (const cx of [49.6, 54.4]) {
-    const [cz, hw, hd] = [-484.2, 1.9, 2.4];
+  // The cabanas east of the pool: four teak posts under a canvas roof, a daybed inside (drawn by the client, which
+  // rounds its mattress and dresses it with pillows: here it is the collider).
+  for (const cx of MARE_CABANA_XS) {
+    const [cz, hw, hd] = [MARE_CABANA_Z, 1.9, 2.4];
     for (const [px, pz] of [
       [cx - hw, cz - hd],
       [cx + hw, cz - hd],
@@ -842,8 +847,7 @@ function buildGrounds(b: Builder): void {
     ] as const) b.box('teak', px - 0.08, px + 0.08, pz - 0.08, pz + 0.08, 0, 2.65, true);
     b.box('teak', cx - hw - 0.1, cx + hw + 0.1, cz - hd - 0.1, cz + hd + 0.1, 2.65, 2.78, false);
     b.roof('pyramid', cx - hw - 0.35, cx + hw + 0.35, cz - hd - 0.35, cz + hd + 0.35, 2.78, 0.32);
-    b.box('canvas', cx - 1.2, cx + 1.2, cz - 1.0, cz + 1.0, 0.06, 0.48, true);
-    b.box('linen', cx - 1.15, cx + 1.15, cz - 0.95, cz + 0.95, 0.48, 0.62, false);
+    b.box('none', cx - MARE_DAYBED.hw, cx + MARE_DAYBED.hw, cz - MARE_DAYBED.hd, cz + MARE_DAYBED.hd, 0.06, MARE_DAYBED.top, true);
   }
 
   // --- The parterre along the marina: box-edged beds on travertine walks, a pergola walk on the shore. The boxwood, the

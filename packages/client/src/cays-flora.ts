@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { abs, cameraPosition, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { abs, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
+import { bankNoise, cayInland, cayNaturalHeight, createRng, hammockTrees, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
+import { OAK_FAR_MODEL, OAK_MODEL, treeMaterial } from './glades-flora';
 import { palmSets, PALM_DISTANT_MODEL, PALM_FAR_MODEL, PALM_MODEL } from './props';
 import { PROFILES, type QualityTier } from './quality';
 
@@ -45,7 +46,7 @@ export interface FloraPlan {
 export type CoverFn = (x: number, z: number, h: number, inland: number) => { sand: number; scrub: number; rock: number; mud: number };
 
 /** Metres kept clear each side of a trail's centre line, round a landing's root, and round a lookout or pool. */
-const TRAIL_CLEAR = 2.4;
+const TRAIL_CLEAR = 3;
 const LANDING_CLEAR = 14;
 const SIGHT_CLEAR = 7;
 /** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
@@ -105,7 +106,7 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
   };
 
   const scrub: ScrubPlace[] = [];
-  const step = thin ? 4.2 : 3.0;
+  const step = thin ? 3.6 : 2.5;
   for (let x = x0; x < x0 + f.sizeX; x += step) {
     for (let z = z0; z < z0 + f.sizeZ; z += step) {
       const [px, pz] = [x + (rng.next() - 0.5) * step * 0.9, z + (rng.next() - 0.5) * step * 0.9];
@@ -116,12 +117,12 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
       const cv = cover(px, pz, h, inland);
       // Thickets where the cover is scrub, thinning out into the sand and the rock, with open glades among them.
       const glade = bankNoise(px / 38, pz / 38, c.seed + 5) * 0.7 + bankNoise(px / 13, pz / 13, c.seed + 6) * 0.3;
-      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.35) * 1.8)) * (glade < -0.3 ? 0.08 : glade < -0.12 ? 0.5 : 0.95);
+      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97);
       if (rng.next() > chance) continue;
       if (!clearOf(px, pz, TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
       const shelter = Math.min(1, inland / 25);
-      const s = (0.42 + 0.28 * shelter + rng.next() * 0.22) * (thin ? 1.2 : 1);
+      const s = (0.42 + 0.28 * shelter + rng.next() * 0.24) * (thin ? 1.15 : 1);
       scrub.push({
         x: px, y: h - 0.05, z: pz, yaw: rng.next() * Math.PI * 2, scale: s, kind: rng.int(0, 4),
         tint: Math.min(1, Math.max(0, 0.45 + bankNoise(px / 60, pz / 60, c.seed + 7) * 0.6 + (1 - shelter) * 0.25 + (rng.next() - 0.5) * 0.3)),
@@ -202,7 +203,12 @@ interface KeyFlora {
   far: PalmPart[];
   distant: PalmPart[];
   lastEye: THREE.Vector3;
+  /** The hammock's trees (Palm Cay): the full tree near, its crossed cards further off. */
+  trees: { at: THREE.Sphere[]; base: THREE.Matrix4[]; near: PalmPart[]; far: PalmPart[]; lastEye: THREE.Vector3 };
 }
+
+/** The hammock trees' full tree out to the first distance (m), their cards out to the second, by tier. */
+const TREE_REACH: Record<QualityTier, [number, number]> = { low: [22, 160], medium: [50, 260], high: [85, 340] };
 
 /**
  * The keys' flora drawn: per key, one instanced draw per thicket kind, and the
@@ -241,7 +247,7 @@ export class CayFlora {
 
   /** Plants a key into `group` (its near group, shown and hidden with its ground). */
   add(c: CayDef, plan: FloraPlan, group: THREE.Group): void {
-    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0) };
+    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0), trees: { at: [], base: [], near: [], far: [], lastEye: new THREE.Vector3(Infinity, 0, 0) } };
     this.keys.push(flora);
     this.counts.scrub += plan.scrub.length;
     this.counts.palms += plan.palms.length;
@@ -250,6 +256,73 @@ export class CayFlora {
       if (m.scrub) this.plantScrub(c, plan, m.scrub, group);
       if (m.palm) this.plantPalms(flora, plan.palms, m);
     });
+    const trees = hammockTrees(c);
+    if (trees.length) {
+      void this.loadTrees().then((m) => {
+        if (!this.disposed && m.near) this.plantTrees(flora, trees, m.near, m.far);
+      });
+    }
+  }
+
+  private treeModels: Promise<{ near: GLTF | null; far: GLTF | null }> | null = null;
+  private loadTrees() {
+    const a = this.assets;
+    const get = (id: string) => (a && a.has(id) ? a.gltf(id, Math.min(this.tier === 'high' ? 0 : 1, Math.max(0, a.lods(id) - 1))).catch(() => null) : Promise.resolve(null));
+    this.treeModels ??= Promise.all([get(OAK_MODEL), get(OAK_FAR_MODEL)]).then(([near, far]) => ({ near, far }));
+    return this.treeModels;
+  }
+
+  /**
+   * The hammock (shared world/palm-cay-hammock.ts): Sawgrass Island's hammock oak, scaled to each tree's height and
+   * turned about its trunk, its leaves cut out and lit as one mass as on Sawgrass; the full tree near, its baked cards
+   * past TREE_REACH[0].
+   */
+  private plantTrees(flora: KeyFlora, trees: readonly { x: number; y: number; z: number; yaw: number; height: number }[], near: GLTF, far: GLTF | null): void {
+    const box = new THREE.Box3().setFromObject(near.scene);
+    const native = Math.max(0.1, box.max.y - box.min.y);
+    const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+    const t = flora.trees;
+    const q = new THREE.Quaternion();
+    t.base = trees.map((p) => {
+      const s = p.height / native;
+      return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y - 0.15, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(s, s, s));
+    });
+    t.at = trees.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, p.y + p.height / 2, p.z), Math.max(p.height / 2, (radius * p.height) / native)));
+    const mats = new Map<THREE.Material, THREE.Material>();
+    const parts = (model: GLTF | null, into: PalmPart[], isFar: boolean, shadows: boolean): void => {
+      if (!model) return;
+      model.scene.updateMatrixWorld(true);
+      model.scene.traverse((o) => {
+        const src = o as THREE.Mesh;
+        if (!src.isMesh) return;
+        const srcMat = src.material as THREE.MeshStandardMaterial;
+        let mat = mats.get(srcMat);
+        if (!mat) {
+          mat = treeMaterial(srcMat, isFar);
+          if (mat !== srcMat) {
+            this.mine.push(mat);
+            // The live oak's leaves are a cool, dark green that the open sky over a key turned teal: warmed and
+            // yellowed toward a coppice's olive (buttonwood, gumbo limbo), and kept off the sky's fill inside the crown.
+            const leaf = mat as THREE.MeshStandardNodeMaterial;
+            if (leaf.colorNode) leaf.colorNode = (leaf.colorNode as THREE.Node<"vec3">).mul(vec3(1.08, 1.02, 0.62));
+            leaf.aoNode = float(0.7);
+          }
+          mats.set(srcMat, mat);
+        }
+        const inst = new THREE.InstancedMesh(src.geometry, mat, trees.length);
+        inst.name = isFar ? 'cay-hammock-far' : 'cay-hammock';
+        inst.count = 0;
+        inst.castShadow = shadows;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
+        into.push({ mesh: inst, src: src.matrixWorld.clone() });
+        flora.group.add(inst);
+        this.mine.push(inst);
+      });
+    };
+    parts(near, t.near, false, this.profile.propShadows);
+    parts(far, t.far, true, false);
+    t.lastEye.set(Infinity, 0, 0);
   }
 
   private plantScrub(c: CayDef, plan: FloraPlan, gltf: GLTF, group: THREE.Group): void {
@@ -282,9 +355,10 @@ export class CayFlora {
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
       inst.name = `cay-${c.id}-scrub-${k}`;
-      // Shadows on the tiers that draw card shadows, cut to the leaves by maskShadowNode (without it the shadow pass drew
-      // each card whole and the flat top card darkened its bush as a square).
-      inst.castShadow = this.profile.cardShadows;
+      // No sun shadow: the shadow pass drew each card whole (its leaf cut-out didn't reach the shadow pass), stamping
+      // hard-edged dark squares and wedges on the ground inside the shadow map's box and none past it (#911). The soft
+      // contact shade under each bush (plantBlobs) grounds them instead, on every tier and at every distance.
+      inst.castShadow = false;
       inst.receiveShadow = true;
       group.add(inst);
       this.mine.push(inst);
@@ -293,9 +367,8 @@ export class CayFlora {
   }
 
   /**
-   * A soft dark disc on the ground under each bush. The sun's shadow map covers only about 40 m round the player, so
-   * past it the scrub stood on bright ground with no shadow and a hard line showed where real shadows stopped. The discs
-   * fade in from 28 to 40 m (inside, the real shadow does the job) and stay at full strength on tiers without card shadows.
+   * A soft dark disc on the ground under each bush: its contact shade, the scrub's only shadow (it casts none, see
+   * plantScrub), the same near and far so no line shows where the sun's shadow map ends.
    */
   private plantBlobs(c: CayDef, scrub: FloraPlan['scrub'], kinds: THREE.Mesh[], group: THREE.Group): void {
     if (!scrub.length) return;
@@ -314,9 +387,8 @@ export class CayFlora {
       m.name = 'cay-scrub-blob';
       const d = uv().sub(0.5).length().mul(2);
       const soft = float(1).sub(smoothstep(0.25, 1, d));
-      const far = this.profile.cardShadows ? smoothstep(28, 40, positionWorld.sub(cameraPosition).length()) : float(1);
       m.colorNode = vec3(0.02, 0.025, 0.01);
-      m.opacityNode = soft.mul(soft).mul(far).mul(0.42);
+      m.opacityNode = soft.mul(soft).mul(0.5);
       this.blobMat = m;
       this.mine.push(m);
     }
@@ -374,6 +446,14 @@ export class CayFlora {
   /** Once a frame: each shown key's palms as the full, lighter or lightest palm by distance from the camera. */
   update(eye: THREE.Vector3): void {
     for (const k of this.keys) {
+      if (k.group.visible && k.trees.near.length && k.trees.lastEye.distanceToSquared(eye) >= 9) {
+        const t = k.trees;
+        t.lastEye.copy(eye);
+        const [near, far] = TREE_REACH[this.tier];
+        const sets = palmSets(t.at, eye, far, near, t.far.length > 0, () => true, this.treeSets);
+        this.writeParts(sets.near, t.near, t.base);
+        this.writeParts(sets.far, t.far, t.base);
+      }
       if (!k.group.visible || !k.near.length) continue;
       if (k.lastEye.distanceToSquared(eye) < 16) continue;
       k.lastEye.copy(eye);
@@ -391,6 +471,17 @@ export class CayFlora {
       write(sets.near, k.near);
       write(sets.far, k.far);
       write(sets.distant, k.distant);
+    }
+  }
+
+  private readonly treeSets = { near: [] as number[], far: [] as number[] };
+  private writeParts(list: readonly number[], parts: readonly PalmPart[], base: readonly THREE.Matrix4[]): void {
+    list.forEach((i, n) => {
+      for (const part of parts) part.mesh.setMatrixAt(n, this.scratch.copy(base[i]!).multiply(part.src));
+    });
+    for (const part of parts) {
+      part.mesh.count = list.length;
+      part.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 

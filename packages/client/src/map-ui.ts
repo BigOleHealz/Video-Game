@@ -1,13 +1,13 @@
-import { CHANNEL, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
+import { CHANNEL, POCKET_ZONE, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
 import { bakeMap, disposeBake, MAP_COLOURS, type BakedMap } from './map-bake';
-import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
+import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapShown, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
-.mm{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px);z-index:11;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8);transition:opacity .2s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.mm{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px);z-index:11;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35);transition:opacity .2s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
 .mm.off{opacity:0;pointer-events:none}
 .mm canvas{display:block;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:#16394f;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .mm-label{max-width:150px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mm-hint{margin-top:3px;opacity:.7;letter-spacing:.06em}
+.mm-hint{margin-top:3px;color:rgba(255,255,255,.82);letter-spacing:.06em}
 @media (pointer:coarse){.mm-hint{display:none}}
 @media (max-width:420px){.mm{display:none}}
 .mp{position:fixed;inset:0;z-index:25;display:none;background:#0d2433;font:600 14px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -404,9 +404,8 @@ export class MapUi {
   update(frame: MapFrame | null, dt: number): void {
     this.frame = frame;
     const f = frame;
-    // Indoors (the casino, the bank and tower rooms sit off the map) there is nothing to draw.
-    const b = this.layout.bounds;
-    const inside = !!f && f.x > b.west - 6 && f.x < b.east + 6 && f.z > b.north - 6 && f.z < b.south + 6;
+    // In the pocket rooms (the casino and the towers' floors stand off the map) there is nothing to draw.
+    const inside = !!f && minimapShown(f.x, f.z, POCKET_ZONE);
     this.mini.classList.toggle('off', !inside);
     if (f) this.speed = f.speed;
 
