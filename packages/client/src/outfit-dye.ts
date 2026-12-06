@@ -105,7 +105,7 @@ function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | 
   const g = pow(max(lin, vec3(0)), vec3(1 / 2.2));
   const c = ycc(g);
   // Every number that differs between bodies is a uniform too, so all dyed bodies share one shader.
-  const [sy, scb, scr] = (t.skinYcc as [number, number, number]).map((v) => u(v)) as [Node<'float'>, Node<'float'>, Node<'float'>];
+  const [scb, scr] = [u(t.skinYcc[1]!), u(t.skinYcc[2]!)];
   const chroma = c.cb.sub(scb).mul(c.cb.sub(scb)).add(c.cr.sub(scr).mul(c.cr.sub(scr))).sqrt();
   const ratio = c.y.div(u(Math.max(t.skinYcc[0]!, 1e-3)));
   const skin = clamp(float(1).sub(chroma.sub(0.03).div(0.04)), 0, 1).mul(clamp(ratio.sub(0.25).div(0.15), 0, 1)).mul(clamp(float(1.6).sub(ratio).div(0.2), 0, 1));
