@@ -3,6 +3,7 @@ import { seabedY, WATER_LEVEL } from './water';
 import { CROSSING_Z } from './world/isla-larga';
 import { girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH } from './world/isla-highway';
 import type { Land } from './world/block';
+import { floodAttitude, floodSpeedFactor } from './warship-damage';
 
 /**
  * The destroyer (docs/PLAN.md, "Warship: a guided-missile destroyer"): an Arleigh Burke Flight III, the USS Jack H.
@@ -226,7 +227,7 @@ export interface WarshipHull {
  * Returns whether she was stopped by the seabed or the girder this step.
  */
 export function stepDestroyerHelm(
-  v: { x: number; z: number; yaw: number; speed: number; lateral: number; spin: number; steer: number; pitch: number; roll: number; pitchRate: number; rollRate: number; y: number },
+  v: { x: number; z: number; yaw: number; speed: number; lateral: number; spin: number; steer: number; pitch: number; roll: number; pitchRate: number; rollRate: number; y: number; dents?: number[] | undefined },
   input: HelmInput,
   dt: number,
   hull: WarshipHull,
@@ -236,7 +237,8 @@ export function stepDestroyerHelm(
 ): 'seabed' | 'girder' | null {
   v.pitchRate = moveTelegraph(v.pitchRate, clamp(input.throttle, -1, 1), dt);
   v.steer = moveRudder(v.steer, input.steer, dt);
-  const target = telegraphSpeed(v);
+  // Flooding slows her (warship-damage.ts): the telegraph's order is a share of what it would be.
+  const target = telegraphSpeed(v) * floodSpeedFactor(v.dents);
   // Astern against her way (or ahead against sternway): the screws bite hard. Asking for more: they drive her up to it.
   // Easing off to a slower order the same way: she only coasts down on the water's drag.
   const rate = target * v.speed < 0 ? BRAKE : Math.abs(target) > Math.abs(v.speed) ? THRUST : DRAG + DRAG_SPEED * Math.abs(v.speed);
@@ -278,8 +280,10 @@ export function stepDestroyerHelm(
     hooks?.ground?.(into, stopped);
   }
 
-  const pitchTarget = -TRIM * clamp(v.speed / 15, -0.4, 1);
-  const rollTarget = clamp(-v.spin * v.speed * HEEL, -MAX_HEEL, MAX_HEEL);
+  // Trim and heel from her way and turning, plus the trim and list her flooding gives her.
+  const flood = floodAttitude(v.dents);
+  const pitchTarget = -TRIM * clamp(v.speed / 15, -0.4, 1) + flood.pitch;
+  const rollTarget = clamp(-v.spin * v.speed * HEEL, -MAX_HEEL, MAX_HEEL) + flood.roll;
   const k = 1 - Math.exp(-ATTITUDE_RATE * dt);
   v.pitch = approach(v.pitch, pitchTarget, k, ATTITUDE_GRID);
   v.roll = approach(v.roll, rollTarget, k, ATTITUDE_GRID);
@@ -289,8 +293,12 @@ export function stepDestroyerHelm(
 }
 
 /** True while the destroyer is under way, turning or settling (an empty one needs stepping). */
-export const destroyerActive = (v: { speed: number; lateral: number; spin: number; pitch: number; roll: number; pitchRate: number; steer: number }): boolean =>
-  v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitch !== 0 || v.roll !== 0 || v.pitchRate !== 0 || (v.steer !== 0 && v.speed !== 0);
+export function destroyerActive(v: { speed: number; lateral: number; spin: number; pitch: number; roll: number; pitchRate: number; steer: number; dents?: number[] | undefined }): boolean {
+  if (v.speed !== 0 || v.lateral !== 0 || v.spin !== 0 || v.pitchRate !== 0 || (v.steer !== 0 && v.speed !== 0)) return true;
+  // Settled means at the trim and list her flooding gives her (level when she's dry).
+  const flood = floodAttitude(v.dents);
+  return v.pitch !== grid(flood.pitch, ATTITUDE_GRID) || v.roll !== grid(flood.roll, ATTITUDE_GRID);
+}
 
 /** Knots, for the helm's HUD. */
 export const knots = (speed: number): number => speed * 1.943844;

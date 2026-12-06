@@ -138,3 +138,30 @@ export interface ShipParts {
 export function shipParts(clone: THREE.Object3D): ShipParts {
   return { mount: clone.getObjectByName(MK45_MOUNT_PART) ?? null, barrel: clone.getObjectByName(MK45_BARREL_PART) ?? null };
 }
+
+/** A fire on her deck: metres aft of her middle (negative forward), across from the centreline, and how hard it burns. */
+export interface ShipFire {
+  along: number;
+  across: number;
+  heat: number;
+}
+
+/** Where each zone's fire burns on deck (hull frame): the foredeck, amidships by the funnels, the flight deck. */
+const ZONE_FIRES: readonly (readonly [number, number])[] = [[-52, 2], [4, -3], [58, 1.5]];
+
+/**
+ * The fires on the destroyer's deck for her flooding (warship-damage.ts: bow, midships, stern, 0..255): one in each zone
+ * that has taken real damage, burning harder the worse it is, and one more amidships once she's going down. Never more
+ * than four (docs/PLAN.md caps her deck fires at four emitters).
+ */
+export function shipFires(flood: readonly number[] | undefined, sinking: boolean, out: ShipFire[] = []): ShipFire[] {
+  out.length = 0;
+  for (let zone = 0; zone < 3; zone++) {
+    const f = (flood?.[zone] ?? 0) / 255;
+    if (f < 0.15 && !sinking) continue;
+    const [along, across] = ZONE_FIRES[zone]!;
+    out.push({ along, across, heat: sinking ? 1 : Math.min(1, 0.35 + f) });
+  }
+  if (sinking) out.push({ along: -20, across: 4, heat: 0.8 });
+  return out.slice(0, 4);
+}

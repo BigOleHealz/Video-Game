@@ -316,6 +316,8 @@ export interface DeckFireFx {
   x: number; y: number; z: number;
   heat: number;
   width: number;
+  /** A ship's fire (the destroyer's): its smoke climbs higher and lives longer, a column leaning off on the wind. */
+  plume?: boolean;
 }
 
 /** The burning slick round a boat wreck (Effects.slickFire). */
@@ -986,13 +988,13 @@ export class Effects {
       f.c1.set(0x6a1e05);
     }
     this.airFlames.set(key, lick);
-    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * this.detail * dt;
+    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * (p.plume ? 1.3 : 1) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
       const sm = this.smoke.spawn();
       Object.assign(sm, {
-        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7, vy: 2 + this.r() * 1.6, vz: (this.r() - 0.5) * 0.7,
-        life: 5 + this.r() * 3, s0: 1 + p.width * 0.5, s1: 4.5 + p.width * 2 + this.r() * 2, alpha: 0.85, lift: 0.6, drag: 0.5, spin: (this.r() - 0.5) * 0.5,
+        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7 + (p.plume ? 1.6 : 0), vy: (2 + this.r() * 1.6) * (p.plume ? 1.8 : 1), vz: (this.r() - 0.5) * 0.7 + (p.plume ? 0.8 : 0),
+        life: (5 + this.r() * 3) * (p.plume ? 2.2 : 1), s0: 1 + p.width * 0.5, s1: (4.5 + p.width * 2 + this.r() * 2) * (p.plume ? 1.4 : 1), alpha: 0.85, lift: 0.6, drag: p.plume ? 0.15 : 0.5, spin: (this.r() - 0.5) * 0.5,
         floor: WATER_LEVEL + 0.3, e0: 0, e1: 0.5,
       });
       sm.rot = (this.r() - 0.5) * 0.8;

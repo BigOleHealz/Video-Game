@@ -63,6 +63,7 @@ import {
   onLedge,
   isTank,
   isDestroyer,
+  WARSHIP_ID_BASE,
   isHimars,
   isClubKind,
   TANK_CRUSH_SPEED,
@@ -292,10 +293,12 @@ export class Room {
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
+  private shipHits: { count: number; tick: number } | null;
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -325,6 +328,7 @@ export class Room {
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.blastAt = options.blastAt ?? null;
+    this.shipHits = options.shipHits ?? null;
     this.fireAt = options.fireAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
     this.dogs = new Dogs(this.sim, {
@@ -867,6 +871,16 @@ export class Room {
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
+    if (this.shipHits && this.tick === this.shipHits.tick) {
+      // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
+      const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
+      for (let i = 0; ship && i < this.shipHits.count; i++) {
+        const along = ((i % 3) - 1) * 50;
+        const c = Math.cos(ship.yaw);
+        const s = Math.sin(ship.yaw);
+        this.combat.blast(ship.x + 10.4 * c + along * s, 3, ship.z - 10.4 * s + along * c, this.tick);
+      }
+    }
     if (this.fireAt && this.tick === this.fireAt.tick) this.buildingFire.light(this.buildingFire.cells.nearest(this.fireAt.x, this.fireAt.y, this.fireAt.z, 4), this.tick);
     // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
     if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
