@@ -130,3 +130,19 @@ describe('the carriageways\' road beside the ramps', () => {
     }
   });
 });
+
+describe('cable-stayed span lamps', () => {
+  it('light the main span from the outer parapets, clear of the pylons, so it is not the one dark stretch at night', async () => {
+    const { spanLampXs, lampSpots } = await import('./highway-view');
+    const { ANCHOR_PIERS, PYLONS } = await import('@game/shared');
+    const xs = spanLampXs();
+    expect(xs.length).toBeGreaterThanOrEqual(10);
+    for (const x of xs) {
+      expect(x).toBeGreaterThan(ANCHOR_PIERS[0]);
+      expect(x).toBeLessThan(ANCHOR_PIERS[1]);
+      for (const p of PYLONS) expect(Math.abs(x - p)).toBeGreaterThan(14);
+    }
+    // Two heads a lamp, each with a pool on the deck.
+    expect(lampSpots().filter((s) => xs.includes(s.x))).toHaveLength(xs.length * 2);
+  });
+});
