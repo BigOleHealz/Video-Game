@@ -240,7 +240,7 @@ function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeMaterial
 }
 
 /** A tree's material from its model: leaves and moss cut out and lit as a mass, bark as it comes. */
-function treeMaterial(src: THREE.MeshStandardMaterial, far: boolean): THREE.Material {
+export function treeMaterial(src: THREE.MeshStandardMaterial, far: boolean): THREE.Material {
   const cut = src.alphaTest > 0 || src.transparent || far;
   if (!cut) return src;
   const m = new THREE.MeshStandardNodeMaterial({ map: src.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });

@@ -138,6 +138,29 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     expect(await fr.votesFor(r.id)).toEqual([]);
   });
 
+  it('keeps an inbox per account: newest first, unread count, read up to an id, gone with the account', async () => {
+    const { store, fr, account } = await fresh();
+    const a = await account();
+    const b = await account();
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    await fr.addInbox([]);
+    await fr.addInbox([{ accountId: a, requestId: r.id, kind: 'on_board', at: 1 }, { accountId: b, requestId: r.id, kind: 'on_board', at: 1 }]);
+    await fr.addInbox([{ accountId: a, requestId: r.id, kind: 'building', at: 2 }]);
+    const rows = await fr.inbox(a, 50);
+    expect(rows.map((e) => e.kind)).toEqual(['building', 'on_board']);
+    expect(rows[0]).toMatchObject({ accountId: a, requestId: r.id, at: 2, readAt: null });
+    expect(await fr.inbox(a, 1)).toHaveLength(1);
+    expect(await fr.unreadInbox(a)).toBe(2);
+    await fr.markInboxRead(a, rows[1]!.id, 5);
+    expect(await fr.unreadInbox(a)).toBe(1);
+    expect((await fr.inbox(a, 50))[1]!.readAt).toBe(5);
+    await fr.markInboxRead(a, null, 6);
+    expect(await fr.unreadInbox(a)).toBe(0);
+    expect(await fr.unreadInbox(b)).toBe(1);
+    await store.deleteAccount(b);
+    expect(await fr.inbox(b, 50)).toEqual([]);
+  });
+
   it('keeps the automatic queue fields and owner settings', async () => {
     const { store, fr, account } = await fresh();
     const a = await account();
@@ -153,10 +176,12 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     await fr.setSetting(key, { paused: false });
     expect(await fr.setting(key)).toEqual({ paused: false });
     // Active players: saved since, with enough play time and old enough.
-    const before = await store.activePlayers(1_800_000_000_000, 3600, 1_800_000_000_000);
+    // A shared test database keeps earlier runs' rows, so each query compares with its own baseline.
+    const count = (since: number, minSeconds: number) => store.activePlayers(since, minSeconds, 1_800_000_000_000);
+    const before = await Promise.all([count(1_800_000_000_000, 3600), count(1_800_000_000_000, 9000), count(1_800_000_001_000, 3600)]);
     await store.saveProgress(a, { cash: 0, kills: 0, deaths: 0, secondsPlayed: 7200, unlocks: [], version: 0 }, 1_800_000_000_500);
-    expect(await store.activePlayers(1_800_000_000_000, 3600, 1_800_000_000_000)).toBe(before + 1);
-    expect(await store.activePlayers(1_800_000_000_000, 9000, 1_800_000_000_000)).toBe(before);
-    expect(await store.activePlayers(1_800_000_001_000, 3600, 1_800_000_000_000)).toBeLessThanOrEqual(before);
+    expect(await count(1_800_000_000_000, 3600)).toBe(before[0]! + 1);
+    expect(await count(1_800_000_000_000, 9000)).toBe(before[1]);
+    expect(await count(1_800_000_001_000, 3600)).toBe(before[2]);
   });
 });
