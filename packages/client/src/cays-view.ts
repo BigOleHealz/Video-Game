@@ -581,14 +581,19 @@ export class CaysView {
     if (palm) {
       const cave = caveRockMaterial(this.palmTex, this.daylight);
       this.materials.push(cave);
-      // The caves' pools: still, dark sea water, opaque (a little over the sea's level, over the bay's own surface and
-      // its waves, which runs under the key and would mirror the open sky). Diffuse only: a glossy material mirrors the
-      // open sky's environment, which in a cave reads as a bright blue disc; this one takes the torch and the sun's
-      // patch and goes dark with the cave.
-      const pool = new THREE.MeshLambertNodeMaterial();
+      // The caves' pools: still sea water, opaque (a little over the sea's level, over the bay's own surface and its
+      // waves, which runs under the key and would mirror the open sky). Rough, and lit like the floor round it by the
+      // sky it can see (its 'sky' per vertex, as the rock's): a glossy surface mirrors the open sky's environment, which
+      // in a cave reads as a bright blue disc, and a plain diffuse one goes black (the cave has no lights of its own).
+      const pool = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
       const facing = cameraPosition.sub(positionWorld).normalize().y.clamp(0, 1);
-      pool.colorNode = mix(vec3(0.07, 0.1, 0.1), vec3(0.025, 0.06, 0.065), facing.pow(0.5));
-      pool.aoNode = float(0.3);
+      const poolSky = attribute<'vec2'>('sky', 'vec2').x;
+      // Looked down into (it's shallow and clear), the pale floor shows through, tinted; at a glance along it, the
+      // dark cave's reflection (Fresnel).
+      const poolColor = mix(vec3(0.05, 0.08, 0.085), vec3(0.3, 0.29, 0.23), facing.pow(1.5));
+      pool.colorNode = poolColor;
+      pool.aoNode = poolSky.mul(0.6).add(0.06);
+      pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
       this.materials.push(pool);
       this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low');
       palm.near.add(this.sunbreak.group);
