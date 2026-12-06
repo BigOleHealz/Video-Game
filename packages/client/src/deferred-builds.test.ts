@@ -295,6 +295,31 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it('builds a mesh with the lights its pass drew with, not the empty list three leaves on the lights node between renders', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    // three's lights node holds the scene's lights only during a render (Lighting.beginRender / finishRender).
+    let lights: unknown[] = [];
+    const lightsNode = { getLights: () => lights, setLights: (l: unknown[]) => { lights = l; return lightsNode; } };
+    const get = r._objects.get;
+    r._objects.get = (object, material) => Object.assign(get(object, material), { lightsNode });
+    let saw: unknown[] | null = null;
+    const build = r._nodes.getForRender;
+    r._nodes.getForRender = (ro: RO) => {
+      saw ??= [...lights];
+      return build(ro);
+    };
+    const inRender = ['sun', 'sky'];
+    lights = inRender;
+    draw(r, mesh('ground'), { name: 'ironshore', side: 0 });
+    lights = [];
+    await frames(20);
+    expect(saw).toEqual(['sun', 'sky']);
+    expect(lights).toEqual([]);
+    builds.dispose();
+  });
+
   it("builds a mesh met in an override pass (the sun's shadows) with that mesh's own override values (#911)", async () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
