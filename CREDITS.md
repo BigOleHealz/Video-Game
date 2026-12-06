@@ -1711,6 +1711,60 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
 
+## props/home/armchair
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The armchair in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/armchair-modern converted again with 128 px textures, so the flats by the spawn cost little to download. 1k glTF, floor at y = 0, front facing +Z. Converted by tools/assets/src/import-model.ts.
+
+## props/home/coffee-table
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The coffee table in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/coffee-table-modern converted again with 128 px textures. 1k glTF, floor at y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/home/sofa-grey
+
+"Sofá - IKEA NOCKEBY" by Filipe.Soares
+https://sketchfab.com/3d-models/sofa-ikea-nockeby-db5d6bbf7f34482ca1be89456fcc4070
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A grey-blue fabric sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated to 3,500 triangles and sized to 2.1 m long with tools/assets/src/import-model.ts (128 px textures). Nothing was remodelled or repainted.
+
+## props/home/sofa-corner
+
+"Scandinavian Corner Sofa" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/scandinavian-corner-sofa-e106818c22574e16aebbd7d2ce4d2599
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A cream three-seat sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated from 29,902 to 3,800 triangles and sized to 2.3 m long with tools/assets/src/import-model.ts (128 px textures).
+
+## props/home/plant-monstera
+
+"Monstera Deliciosa Potted Mid-Century plant" by Giora (ChubbyPanda)
+https://sketchfab.com/3d-models/monstera-deliciosa-potted-mid-century-plant-1ab9bf841df04c07b1819be596327629
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The floor plant in walk-in homes, offices, shops and lobbies (packages/client/src/venue-props.ts). Decimated from 9,310 to 2,600 triangles with tools/assets/src/import-model.ts (192 px textures). Nothing was remodelled or repainted.
+
+## props/home/bed-velvet
+
+"Double Bed 160x200 cm Midnight Blue Velvet" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/double-bed-160x200-cm-midnight-blue-velvet-d11b7ff1ea984b808c0a31003eeb9b5d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -1719,7 +1773,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The chairs in Sal's Cuts (packages/client/src/venue-props.ts). 1k glTF, floor at y = 0, front facing +Z, 4,280 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (256 px textures).
 
 ## props/shop/cash-register
 
@@ -1729,7 +1783,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (128 px textures: it is a small thing on a counter).
 
 ## props/bar/pool-table
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { furnitureOwners } from '@game/shared';
+import { homeModelled } from './kit/interior';
 
 describe('venue props', () => {
   const d = new Destruction(CITY);
@@ -67,4 +69,31 @@ describe('venue props', () => {
     const plain = venueModelPlacements(b, { chairs: true, tills: true, pool: true });
     expect(GUN_MODELS.some((id) => plain.has(id))).toBe(false);
   });
+  it('furnishes homes, flats and lobbies with real models only where asked, each piece with the chunk it stands on', () => {
+    const b = d.buildings.find((x) => x.id === 'tower-c2')!;
+    const homes = { chairs: true, tills: true, pool: true, homes: true };
+    const owners = furnitureOwners(b.plan, d.chunks.slice(b.first, b.first + b.count));
+    const placed = venueModelPlacements(b, homes, owners);
+    const modelled = b.plan.furniture.filter((f) => homeModelled(f));
+    expect(modelled.length).toBeGreaterThan(10);
+    const all = HOME_MODEL_IDS.flatMap((id) => placed.get(id) ?? []);
+    expect(all).toHaveLength(modelled.length);
+    // Upper floors' pieces stand on a slab chunk; the street floor's are fixed (-1).
+    expect(all.some((p) => (p.owner ?? -1) >= 0)).toBe(true);
+    for (const p of all) expect(p.owner).not.toBeUndefined();
+    // A plan's double bed becomes the bed model, fitted to its footprint.
+    const bed = b.plan.furniture.find((f) => f.kind === 'bed' && homeModelled(f))!;
+    const model = placed.get(HOME_MODELS.bed)!.find((p) => p.x === bed.x && p.z === bed.z)!;
+    expect(model.stretch!.x).toBeGreaterThan(0.8);
+    expect(model.stretch!.z).toBeGreaterThan(0.8);
+    // Without the flag (Low) nothing of the home set is placed.
+    const low = venueModelPlacements(b, { chairs: false, tills: true, pool: true });
+    expect(HOME_MODEL_IDS.some((id) => low.has(id))).toBe(false);
+  });
+  it('keeps twin beds and floor mattresses as boxes (a double bed squeezed to a single reads wrong)', () => {
+    expect(homeModelled({ kind: 'bed', w: 0.95, h: 0.6 })).toBe(false);
+    expect(homeModelled({ kind: 'bed', w: 1.4, h: 0.42 })).toBe(false);
+    expect(homeModelled({ kind: 'bed', w: 1.6, h: 0.6 })).toBe(true);
+  });
 });
+

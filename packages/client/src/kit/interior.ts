@@ -141,6 +141,10 @@ const CEILING = lin(0xe6e1d8);
 /** The roof bulkhead over the stairs. */
 const BULKHEAD_PAINT = lin(0xe3ddd0);
 const SHOP_USES = new Set(['shop', 'workshop', 'stock']);
+/** Rooms with a stone or carpet-tile floor rather than planks. */
+const TILED_USES = new Set(['office', 'open-office', 'boardroom', 'lobby', 'kitchen']);
+/** Tile colours by room in a storey of mixed rooms: grey carpet tiles in offices, pale stone in kitchens. */
+const TILE_TINTS: Partial<Record<string, readonly number[]>> = { office: lin(0x8c8f92), 'open-office': lin(0x8c8f92), boardroom: lin(0x6f7378), kitchen: lin(0xdcd5c6) };
 
 function idHash(id: string): number {
   let h = 0;
@@ -161,8 +165,29 @@ export interface Modelled {
   guns?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
+  /** Homes', flats' and lobbies' sofas, armchairs, coffee tables, floor plants and double beds as real models (venue-props.ts). */
+  homes?: boolean;
 }
 export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
+
+/**
+ * Whether a piece is drawn as a real model where `Modelled.homes` is on (venue-props.ts HOME_MODELS), so the room soup
+ * leaves its box out: sofas, armchairs, coffee tables, floor plants and double beds (twin beds and floor mattresses
+ * stay boxes: a double bed squeezed to a single reads wrong).
+ */
+export function homeModelled(f: Pick<Furniture, 'kind' | 'w' | 'h'>): boolean {
+  switch (f.kind) {
+    case 'sofa':
+    case 'armchair':
+    case 'coffee-table':
+    case 'plant':
+      return true;
+    case 'bed':
+      return f.w >= 1.3 && f.h >= 0.5;
+    default:
+      return false;
+  }
+}
 
 export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
   const soup = new Soup();
@@ -179,10 +204,16 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const floor = (storey: number) => (storey === 0 && (venue || home) ? lin((venue ?? home)!.floor) : storey > 0 && flats && plan.rooms.some((r) => r.storey === storey && r.use !== 'office') ? lin(flatStyleOf(id, storey).floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
     // Homes, flats and the other wood floors are laid in planks (Medium and up); shops, offices and venues keep the stone
     // tile (venues lay their own floors over it: walk-in-venues.ts).
-    const planked = (storey: number) => !lean && !(storey === 0 && venue) && (storey === 0 && home ? true : !plan.rooms.some((r) => r.storey === storey && (SHOP_USES.has(r.use) || r.use === 'office' || r.use === 'lobby')));
+    // A slab tile takes the floor of the room over its middle (a flat's office keeps its tile beside the planked living
+    // room); the street floor's single quad is planked only if no room on it is a shop, office or lobby.
+    const tiled = (r: { use: string }) => SHOP_USES.has(r.use) || TILED_USES.has(r.use);
+    const roomAt = (storey: number, x: number, z: number) => plan.rooms.find((r) => r.storey === storey && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
     const floorQuad = (key: number, storey: number, ax0: number, ax1: number, az0: number, az1: number, y: number) => {
-      if (planked(storey)) planks(soup, key, ax0, ax1, az0, az1, y, floor(storey));
-      else soup.quad('tile', key, [[ax0, y, az1], [ax1, y, az1], [ax1, y, az0], [ax0, y, az0]], [0, 1, 0], floor(storey));
+      const whole = key === fixed(storey);
+      const at = whole ? undefined : roomAt(storey, (ax0 + ax1) / 2, (az0 + az1) / 2);
+      const plank = !lean && !(storey === 0 && venue) && ((storey === 0 && home) || (at ? !tiled(at) : !plan.rooms.some((r) => r.storey === storey && tiled(r))));
+      if (plank) planks(soup, key, ax0, ax1, az0, az1, y, floor(storey));
+      else soup.quad('tile', key, [[ax0, y, az1], [ax1, y, az1], [ax1, y, az0], [ax0, y, az0]], [0, 1, 0], (at && TILE_TINTS[at.use]) || floor(storey));
     };
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
@@ -237,6 +268,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
+      if (modelled.homes && homeModelled(f)) return;
       // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
       // takes off only the part whose wall or ceiling fell (docs/DESTRUCTION.md).
       const split: Split = {};
@@ -288,6 +320,9 @@ function planks(soup: Soup, key: number, x0: number, x1: number, z0: number, z1:
 
 /** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
 const SEAM = 0.06;
+
+/** Accent colours for the wall prints. */
+const ART_ACCENTS = [0xe8b04a, 0xe0735a, 0xf2ede2, 0x2f7f8a, 0x1f2f45, 0xc9d6cf];
 
 const BOTTLES = [0x3e7a3a, 0x7a4a1e, 0xd9c79a, 0x2e4e7a, 0xb8c9c4, 0x8a2a2a, 0xc98a3a];
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
@@ -1508,6 +1543,50 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       for (let x = -w + 0.5; x <= w - 0.5 + 1e-6; x += (2 * w - 1) / Math.max(1, Math.round((2 * w - 1) / 0.8))) {
         seat(x, -d - 0.35, -1);
         seat(x, d + 0.35, 1);
+      }
+      break;
+    }
+    case 'wall-art': {
+      // A framed print: a thin frame (black, white or oak), a white mat, and an abstract coastal composition on the
+      // canvas: a wash of the picture's colour with a horizon band and a few blocks of its neighbours in the palette.
+      const frames = [0x1d1d1f, 0xf2efe8, 0x9a7350];
+      const frame = lin(frames[Math.floor(rng.next() * frames.length)]!);
+      const fw = 0.035;
+      box('paint', -w, 0, -d, w, h, d, frame);
+      const mat = 0.06 + rng.next() * 0.05;
+      box('paint', -w + fw, fw, d, w - fw, h - fw, d + 0.003, lin(0xf4f1ea), 'nz');
+      const [x0, x1, y0, y1] = [-w + fw + mat, w - fw - mat, fw + mat, h - fw - mat];
+      const z = d + 0.006;
+      const base = tint;
+      const quad = (ax: number, ay: number, bx: number, by: number, rgb: readonly number[], dz = 0) =>
+        soup.quad('paint', key, [fr.point(ax, ay, z + dz), fr.point(bx, ay, z + dz), fr.point(bx, by, z + dz), fr.point(ax, by, z + dz)], fr.normal(0, 0, 1), rgb);
+      quad(x0, y0, x1, y1, base.map((c) => c * 0.9 + 0.08));
+      const style = Math.floor(rng.next() * 3);
+      const accent = lin(ART_ACCENTS[Math.floor(rng.next() * ART_ACCENTS.length)]!);
+      const deep = base.map((c) => c * 0.45);
+      if (style === 0) {
+        // Sea and sky: a horizon a third up, a darker sea under it, a sun disc as a small square.
+        const hy = y0 + (y1 - y0) * (0.3 + rng.next() * 0.15);
+        quad(x0, y0, x1, hy, deep, 0.001);
+        const s = (x1 - x0) * 0.12;
+        const sx = x0 + (x1 - x0) * (0.2 + rng.next() * 0.6);
+        quad(sx - s / 2, hy + s * 0.8, sx + s / 2, hy + s * 1.8, accent, 0.001);
+      } else if (style === 1) {
+        // Colour field: two or three stacked blocks.
+        const n = 2 + Math.floor(rng.next() * 2);
+        for (let i = 0; i < n; i++) {
+          const ya = y0 + ((y1 - y0) * i) / n + 0.02;
+          const yb = y0 + ((y1 - y0) * (i + 1)) / n - 0.02;
+          quad(x0 + 0.03, ya, x1 - 0.03, yb, i % 2 ? accent : deep, 0.001);
+        }
+      } else {
+        // Abstract shapes: a big block and two small ones off-centre.
+        const bw = (x1 - x0) * (0.4 + rng.next() * 0.2);
+        const bx = x0 + (x1 - x0 - bw) * rng.next();
+        quad(bx, y0 + (y1 - y0) * 0.15, bx + bw, y0 + (y1 - y0) * 0.75, deep, 0.001);
+        const sw = (x1 - x0) * 0.18;
+        const sx = x0 + (x1 - x0 - sw) * rng.next();
+        quad(sx, y0 + (y1 - y0) * 0.55, sx + sw, y0 + (y1 - y0) * 0.9, accent, 0.002);
       }
       break;
     }
