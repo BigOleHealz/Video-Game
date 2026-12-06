@@ -172,6 +172,10 @@ export interface Modelled {
   pool: boolean;
   /** The gun store's long guns on its wall and the guns in its display cases (real weapon models, not tiers that keep boxes). */
   guns?: boolean;
+  /** The garage's cars (the traffic sedan model on the lift and in the bay; the lift itself stays in the soup). */
+  cars?: boolean;
+  /** The boat yard's tender on its cradle (a model; the cradle stays in the soup). */
+  boats?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
   /** Homes', flats' and lobbies' sofas, armchairs, coffee tables, floor plants and double beds as real models (venue-props.ts). */
@@ -274,9 +278,12 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const tills = modelled.tills && !!venue;
     const pool = modelled.pool && !!venue;
     const guns = modelled.guns === true && !!venue;
+    const cars = modelled.cars === true && !!venue;
+    const boats = modelled.boats === true && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
+      if (cars && f.storey === 0 && f.kind === 'car-shell') return;
       // With the home models, those pieces' boxes go in their own parts: drawn from afar, hidden once the models load.
       soup.prefix = modelled.homes && homeModelled(f) ? HOME_PART : '';
       // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
@@ -284,7 +291,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0, !(f.storey === 0 && ((cars && f.kind === 'car-lift') || (boats && f.kind === 'rib-boat'))));
       soup.prefix = '';
     });
   }
@@ -526,7 +533,7 @@ interface Split {
   ceiling?: (x: number, z: number) => number;
 }
 
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false, car = true): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -686,13 +693,61 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -0.006, 0.05, d, 0.006, h - 0.05, d + 0.005, lin(0x3a2c20), 'ny');
       for (const sx of [-1, 1]) box('paint', sx * 0.06 - 0.01, h * 0.45, d, sx * 0.06 + 0.01, h * 0.6, d + 0.03, steel, 'ny');
       break;
-    case 'desk':
+    case 'desk': {
       box('paint', -w, h - 0.04, -d, w, h, d, tint);
       for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.04 : -w, 0, -d + 0.02, sx > 0 ? w : -w + 0.04, h - 0.04, d - 0.02, tint, 'ny');
+      // A modesty panel, a drawer pedestal, the monitor on its stand with a lit screen, a keyboard, a mouse.
+      box('paint', -w + 0.04, 0.3, -d + 0.03, w - 0.04, h - 0.04, -d + 0.05, tint, 'ny');
+      box('paint', w - 0.46, 0, -d + 0.08, w - 0.06, h - 0.05, d - 0.08, tint, 'ny');
+      for (const y of [0.2, 0.42, 0.62]) box('metal', w - 0.32, y, d - 0.08, w - 0.2, y + 0.015, d - 0.07, steel, 'ny');
       box('paint', -0.3, h + 0.08, -d + 0.1, 0.3, h + 0.45, -d + 0.13, dark, 'ny');
+      box('paint', -0.28, h + 0.1, -d + 0.13, 0.28, h + 0.43, -d + 0.131, lin(0x2c4a66), 'pzny');
       box('paint', -0.04, h, -d + 0.12, 0.04, h + 0.1, -d + 0.2, dark, 'ny');
+      box('paint', -0.12, h, -d + 0.1, 0.12, h + 0.012, -d + 0.26, dark, 'ny');
       box('paint', -0.22, h, -0.02, 0.22, h + 0.02, 0.12, dark, 'ny');
+      box('paint', 0.3, h, 0.0, 0.36, h + 0.02, 0.09, dark, 'ny');
+      // Papers or a mug, by the building's seed.
+      if (rng.next() < 0.6) box('paint', -w + 0.12, h, -0.1, -w + 0.42, h + 0.025, 0.12, WHITE, 'ny');
+      if (rng.next() < 0.5) soup.prism('paint', key, fr, -w + 0.55, 0.15, 0.04, h, h + 0.1, lin([0xe9e4d6, 0xc9402e, 0x2f5d8a][Math.floor(rng.next() * 3)]!), 6);
       break;
+    }
+    case 'office-chair': {
+      // A swivel chair: a five-point base on a gas column, a padded seat, a mesh back on a spine, armrests.
+      const c = 0.025;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const ex = Math.cos(a) * 0.27;
+        const ez = Math.sin(a) * 0.27;
+        const nx = -Math.sin(a) * c;
+        const nz = Math.cos(a) * c;
+        soup.quad('metal', key, [fr.point(nx, 0.07, nz), fr.point(ex + nx, 0.05, ez + nz), fr.point(ex - nx, 0.05, ez - nz), fr.point(-nx, 0.07, -nz)], fr.normal(0, 1, 0), dark);
+        box('paint', ex - 0.025, 0, ez - 0.025, ex + 0.025, 0.05, ez + 0.025, dark, 'ny');
+      }
+      soup.prism('metal', key, fr, 0, 0, 0.025, 0.06, 0.42, steel, 5, false);
+      box('paint', -0.24, 0.42, -0.22, 0.24, 0.5, 0.24, tint);
+      box('paint', -0.035, 0.42, -0.26, 0.035, 0.6, -0.22, dark, 'ny');
+      box('paint', -0.22, 0.58, -0.28, 0.22, h, -0.24, tint);
+      for (const sx of [-1, 1]) {
+        box('paint', sx * 0.24 - 0.015, 0.5, -0.05, sx * 0.24 + 0.015, 0.66, -0.01, dark, 'ny');
+        box('paint', sx * 0.24 - 0.03, 0.66, -0.16, sx * 0.24 + 0.03, 0.69, 0.12, dark);
+      }
+      break;
+    }
+    case 'whiteboard': {
+      // A whiteboard on the wall: an aluminium frame, the white face with a few marker lines, a pen tray along the bottom.
+      box('metal', -w, 0, -d, w, h, d - 0.01, steel, 'ny');
+      box('paint', -w + 0.03, 0.03, d - 0.01, w - 0.03, h - 0.03, d, lin(0xf6f7f4), 'ny');
+      const ink = [0x2f5d8a, 0xc9402e, 0x2a2b2d];
+      let y = h - 0.15;
+      while (y > 0.2) {
+        const x0 = -w + 0.12 + rng.next() * 0.2;
+        const len = (w * 2 - 0.4) * (0.25 + rng.next() * 0.55);
+        box('paint', x0, y, d, x0 + len, y + 0.012, d + 0.002, lin(ink[Math.floor(rng.next() * ink.length)]!), 'ny');
+        y -= 0.09 + rng.next() * 0.1;
+      }
+      box('metal', -w * 0.7, -0.04, d - 0.02, w * 0.7, -0.01, d + 0.06, steel);
+      break;
+    }
     case 'filing':
       box('paint', -w, 0, -d, w, h, d, tint, 'ny');
       for (let y = h / 4; y < h - 0.05; y += h / 4) box('paint', -w + 0.03, y - 0.008, d, w - 0.03, y + 0.008, d + 0.005, dark, 'ny');
@@ -802,7 +857,13 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         while (x < w - 0.12) {
           const bw = 0.06 + rng.next() * 0.04;
           const bh = 0.22 + rng.next() * 0.12;
-          box('paint', x, y, -d + 0.12, x + bw, y + bh, -d + 0.12 + bw, lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!), 'nzny');
+          // A round bottle (six sides) with a shoulder and a neck, so a shelf reads as liquor, not books.
+          const rgb = lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!);
+          const r = bw / 2;
+          const cx = x + r;
+          const cz = -d + 0.12 + r;
+          soup.prism('paint', key, fr, cx, cz, r, y, y + bh * 0.68, rgb, 6);
+          soup.prism('paint', key, fr, cx, cz, r * 0.38, y + bh * 0.68, y + bh, rgb, 5);
           x += bw + 0.03 + rng.next() * 0.04;
         }
       }
@@ -1179,7 +1240,9 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       // A station: a mirror on the wall over a narrow counter with bottles and a sterilising jar.
       box('paint', -w, 0, -d, w, h - 0.08, d, lin(0x2d2a27), 'ny');
       box('paint', -w, h - 0.08, -d, w, h, d + 0.02, tint);
-      box('paint', -w + 0.1, h + 0.2, -d, w - 0.1, h + 1.3, -d + 0.03, lin(0xb8c9cf), 'ny');
+      // The glass reads as the room behind it: a cool mid grey with a paler diagonal sheen, not a white sheet.
+      box('paint', -w + 0.1, h + 0.2, -d, w - 0.1, h + 1.3, -d + 0.03, lin(0x6c7a80), 'ny');
+      soup.quad('paint', key, [fr.point(-w + 0.25, h + 0.2, -d + 0.032), fr.point(-w + 0.55, h + 0.2, -d + 0.032), fr.point(-w + 1.0, h + 1.3, -d + 0.032), fr.point(-w + 0.7, h + 1.3, -d + 0.032)], fr.normal(0, 0, 1), lin(0x8d9ba1));
       box('paint', -w + 0.06, h + 0.14, -d, w - 0.06, h + 0.2, -d + 0.05, lin(0x2d2a27));
       box('paint', -w + 0.06, h + 1.3, -d, w - 0.06, h + 1.36, -d + 0.05, lin(0x2d2a27));
       soup.prism('paint', key, fr, -w + 0.3, 0, 0.06, h, h + 0.22, lin(0x3d9ad9), 8);
@@ -1225,8 +1288,25 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const FISH = [0xb8c4cc, 0xd9826a, 0xc9b8a0, 0x8a9aa6, 0xe8a088];
       for (let x = -w + 0.18; x < w - 0.2; x += 0.24) {
         for (const z of [-d * 0.5, d * 0.3]) {
+          // A whole fish on its side in the ice, laid on the slant like a fishmonger's display: a ridged lozenge with a
+          // darker back, a forked tail fin and an eye.
           const c = lin(FISH[Math.floor(rng.next() * FISH.length)]!);
-          box('paint', x - 0.06, h + 0.08, z - 0.16, x + 0.06, h + 0.13, z + 0.16, c, 'ny');
+          const back = c.map((v) => v * 0.55);
+          const y = h + 0.08;
+          const turn = (z > 0 ? 0.55 : -0.55) + (rng.next() - 0.5) * 0.2;
+          const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
+          const at = (u: number, v: number, dy = 0) => fr.point(x + u * ca + v * sa, y + dy, z - u * sa + v * ca);
+          const nose = at(0, 0.17);
+          const tail = at(0, -0.13);
+          const l = at(-0.06, 0.02);
+          const r = at(0.06, 0.02);
+          const top = at(0, 0.03, 0.055);
+          soup.quad('paint', key, [nose, top, l, l], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [nose, r, top, top], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, l, top, top], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [tail, top, r, r], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, at(0.055, -0.22, 0.004), at(0, -0.18, 0.004), at(-0.055, -0.22, 0.004)], fr.normal(0, 1, 0), back);
+          soup.quad('paint', key, [at(-0.03, 0.115, 0.026), at(-0.03, 0.135, 0.026), at(-0.01, 0.135, 0.03), at(-0.01, 0.115, 0.03)], fr.normal(-0.5, 0.8, 0), lin(0x111214));
         }
         if (rng.next() < 0.35) box('paint', x - 0.04, h + 0.08, d - 0.1, x + 0.04, h + 0.18, d - 0.09, WHITE, 'ny');
       }
@@ -1263,6 +1343,32 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
           soup.quad('paint', key, [fr.point(0, cy, d + 0.008), p(a0, r * 0.75), p(a1, r * 0.75), fr.point(0, cy, d + 0.008)], fr.normal(0, 0, 1), lin(0x30383c));
         }
         box('paint', -w + 0.04, (u + 1) * uh - 0.12, d, w - 0.04, (u + 1) * uh - 0.03, d + 0.01, lin(0x30383c), 'ny');
+      }
+      break;
+    }
+    case 'laundry-cart': {
+      // A wire laundry cart: a chrome basket on four posts and casters, a hanging rail over it, a few clothes inside.
+      const base = 0.18;
+      const top = h * 0.62;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('metal', sx * w - (sx > 0 ? 0.03 : 0), 0.06, sz * d - (sz > 0 ? 0.03 : 0), sx * w + (sx < 0 ? 0.03 : 0), h, sz * d + (sz < 0 ? 0.03 : 0), steel, 'ny');
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('paint', sx * (w - 0.03) - 0.025, 0, sz * (d - 0.03) - 0.025, sx * (w - 0.03) + 0.025, 0.06, sz * (d - 0.03) + 0.025, dark);
+      // The basket: a floor and four sides of wire, drawn as see-through grey bands.
+      box('metal', -w, base, -d, w, base + 0.02, d, steel, 'ny');
+      for (let y = base + 0.1; y < top; y += 0.11) {
+        box('metal', -w, y, -d, w, y + 0.012, -d + 0.012, steel, 'ny');
+        box('metal', -w, y, d - 0.012, w, y + 0.012, d, steel, 'ny');
+        box('metal', -w, y, -d, -w + 0.012, y + 0.012, d, steel, 'ny');
+        box('metal', w - 0.012, y, -d, w, y + 0.012, d, steel, 'ny');
+      }
+      // The rail across the top, along the cart's length.
+      box('metal', -0.012, h - 0.03, -d, 0.012, h, d, steel, 'ny');
+      // A heap of laundry in the basket.
+      const cloth = [0xe9e4d6, 0x5a7fa8, 0xc9564a, 0x7a8a5a];
+      for (let i = 0; i < 3; i++) {
+        const c = lin(cloth[Math.floor(rng.next() * cloth.length)]!);
+        const x0 = -w + 0.05 + rng.next() * (w - 0.1);
+        const z0 = -d + 0.05 + rng.next() * (d - 0.1);
+        box('paint', x0, base + 0.02, z0, x0 + w * 0.9, base + 0.12 + rng.next() * 0.18, z0 + d * 0.9, c, 'ny');
       }
       break;
     }
@@ -1310,6 +1416,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         // Oil drained into a pan under it.
         box('paint', -0.35, 0, -0.35, 0.35, 0.12, 0.35, lin(0x30383c), 'ny');
       }
+      // With the car models (venue-props.ts), the car on the lift is a model: only the lift is drawn here.
+      if (!car) break;
       const glass = lin(0x1d2326);
       box('paint', -cw, y0 + 0.28, -cd, cw, y0 + 0.85, cd, paint, lift ? '' : 'ny');
       box('paint', -cw + 0.12, y0 + 0.85, -cd * 0.45, cw - 0.12, y0 + 1.38, cd * 0.3, paint, 'ny');
@@ -1359,6 +1467,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         for (const sx of [-1, 1]) box('metal', sx * w * 0.55 - 0.05, 0.08, sz * d * 0.45 - 0.05, sx * w * 0.55 + 0.05, 0.62, sz * d * 0.45 + 0.05, lin(0x3d7dd9), 'ny');
         box('paint', -0.15, 0, sz * d * 0.3 - 0.15, 0.15, 0.55, sz * d * 0.3 + 0.15, lin(0x6e5038), 'ny');
       }
+      // With the boat model (venue-props.ts) only the cradle is drawn here.
+      if (!car) break;
       // The hull: a white block from the transom, narrowing in two steps to the bow; the grey tube a U round it.
       const tube = lin(0x4a4f55);
       const bow = d * 0.45;

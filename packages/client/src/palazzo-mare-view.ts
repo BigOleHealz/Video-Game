@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
+import { coveredShade, type Cover } from './cover-shade';
 import { buildEstateSafe } from './estate-safe';
-import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
+import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED, MARE_DOCK, MARE_LEVELS, MARE_LOGGIA, MARE_LOT, MARE_MAIN, MARE_PORTICO, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
 import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
@@ -164,6 +165,10 @@ class Palette {
     const tile = lib.surface('tile', 0x3f9fa8, { color: 0x6fc4c4, roughness: 0.25 });
     tile.emissiveNode = color(0x1fa8d8).mul(this.night.mul(0.55));
     m.set('poolTile', tile);
+    // Under the loggia and the portico the stone only sees a sliver of sky: damp the sky fill there (sunlight keeps
+    // its own shadows), or the shade reads a pale washed blue.
+    const shade = coveredShade(mareCovers());
+    for (const k of ['stucco', 'travertine', 'coral', 'pavers', 'court', 'plaster'] as const) (m.get(k) as THREE.MeshStandardNodeMaterial).aoNode = shade;
     // The kitchen: painted cabinetry in a deeper shade of the shutters' green, cream paint and enamel, unlacquered
     // brass, copper, glazed cream zellige.
     const glow = lib.plain(0xffe2b0, { roughness: 0.6, emissive: 0xffb860, emissiveIntensity: 1.3 });
@@ -1209,6 +1214,15 @@ function glowChandelier(m: THREE.MeshStandardMaterial): void {
  * A floor inside: it reflects the room, not the open sky the environment map holds, so its sky reflection is turned
  * well down (a dark stone at a grazing angle otherwise reads navy).
  */
+/** The Palazzo's covered spaces: the arcaded loggia on the bay (open north) and the two-storey portico (open south). */
+export function mareCovers(): Cover[] {
+  const M = MARE_MAIN, L = MARE_LOGGIA, P = MARE_PORTICO, G = MARE_LEVELS;
+  return [
+    { x0: M.west - 0.45, x1: M.east + 0.45, z0: L.north, z1: M.north, ceiling: G.groundCeiling, open: L.north, front: 0.72, back: 0.38 },
+    { x0: P.west, x1: P.east, z0: M.south, z1: P.south, ceiling: G.upperCeiling - 0.35, open: P.south, front: 0.85, back: 0.55 },
+  ];
+}
+
 function indoors(m: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {
   m.envMapIntensity = 0.2;
   return m;
