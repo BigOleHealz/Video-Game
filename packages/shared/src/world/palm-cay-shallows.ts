@@ -23,8 +23,8 @@ const STONES = new WeakMap<CayDef, readonly Stone[]>();
 /** The ironshore's foot only along the outer shore between these x, north of this z (the reef's stretch, west of the caves' notch). */
 const RUBBLE_SHORE = { west: 945, east: 1235, north: -425 } as const;
 /** Metres along the coast between fallen blocks, and how far out on the sand they lie. */
-const RUBBLE_STEP = 5.5;
-const RUBBLE_OUT: readonly [number, number] = [9, 22];
+const RUBBLE_STEP = 3.2;
+const RUBBLE_OUT: readonly [number, number] = [7, 20];
 /** Highest a submerged stone's top may stand: a hand's breadth under the surface, so none breaks it. */
 const TOP_UNDER = WATER_LEVEL - 0.4;
 
