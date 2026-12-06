@@ -140,9 +140,10 @@
     }
   },
   "sloppy": {
-    "Car_wheels_rubber": 0.08,
-    "plastic_rough_plus": 0.35,
-    "wheel": 0.45
+    "Car_wheels_rubber": [
+      0.12,
+      0.06
+    ]
   },
   "fill": [
     {
@@ -155,5 +156,38 @@
         1.66
       ]
     }
-  ]
+  ],
+  "simplify": {
+    "carpaint": 0.3,
+    "black_rougness": 0.2,
+    "pearl_paint": [
+      0.1,
+      0.1
+    ],
+    "plastic_textured": [
+      0.1,
+      0.1
+    ],
+    "blk_Paint": 0.2,
+    "plastic_rough_plus": [
+      0.2,
+      0.045
+    ],
+    "plastic_smooth": 0.2,
+    "blackChrome": 0.2,
+    "material": 0.2,
+    "Aluminium_-_Brushed": 0.2,
+    "Aluminium_brush": 0.2,
+    "chrome": [
+      0.15,
+      0.08
+    ],
+    "metal_paint": 0.2,
+    "Mirror": 0.3,
+    "lights": 0.2,
+    "wheel": [
+      0.25,
+      0.08
+    ]
+  }
 }

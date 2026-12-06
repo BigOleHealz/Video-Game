@@ -858,8 +858,8 @@ Downloaded from Sketchfab's download API.
 
 A modern compact SUV of the author's own generic design (no maker's badges), drawn as civilian traffic in the wagon's slot. Prepared by
 tools/assets/src/prep-car.ts with tools/assets/cars/generic-suv.json: its parts named for the car layout, the engine,
-suspension, brakes, chassis, exhaust, door cards, wipers, pedals and roof lining dropped, its materials folded into 9
-flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion
+suspension, brakes, chassis, exhaust, door cards, wipers, pedals and roof lining dropped, the black cladding painted into its
+paint's colour map split off as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion
 baked into the paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.5
 --ground --tris 24000 --error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000
 triangles with the paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
@@ -893,8 +893,8 @@ Downloaded from Sketchfab's download API.
 
 A modern two-door sport coupé of the author's own generic design (no maker's badges), drawn as civilian traffic in the compact's slot.
 Prepared by tools/assets/src/prep-car.ts with tools/assets/cars/generic-coupe.json: its parts named for the car layout,
-the floor pan, engine, radiator, dampers, exhaust, wipers and door cards dropped, its materials folded into 9 flat-factor
-ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion baked into the
+the floor pan, engine, radiator, dampers, exhaust, wipers and door cards dropped, the black vents and sills painted into its paint's colour map split off
+as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion baked into the
 paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.6 --ground --tris 24000
 --error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 26,000 triangles with the
 paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
@@ -927,11 +927,11 @@ Downloaded from Sketchfab's download API.
 
 A full-size four-door crew-cab pickup with a modelled interior, drawn as civilian traffic. Prepared by
 tools/assets/src/prep-car.ts with tools/assets/cars/pickup-4x4.json: the maker's badges on the grille and tailgate and
-the model name above the grille cut away (no real maker's marks are drawn), the tyre treads and black plastics thinned
-(they would not simplify), and its materials folded into flat-factor paint, glass, lenses, black trim, chrome, tail
+the model name above the grille cut away (no real maker's marks are drawn), its paint, plastics, chrome and rims simplified
+keeping their normals and the tyre treads thinned, and its materials folded into flat-factor paint, glass, lenses, black trim, chrome, tail
 lights, interior, tyre and rim. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.7 --ground
---tris 24000 --error 0.01): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 42,000 triangles
-with the paint's normals worked out again after simplifying (body-normals.ts). Flat colours only, no textures.
+--tris 100000, so no second simplifying pass): oriented nose to -Z and the wheels moved under hub pivots, about
+56,000 triangles. Flat colours only, no textures.
 
 ## vehicle-person-hit
 
