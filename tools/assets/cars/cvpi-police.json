@@ -1,0 +1,156 @@
+{
+  "rename": [
+    [
+      "^Wheel_FL",
+      "Wheel_FL"
+    ],
+    [
+      "^Wheel_FR",
+      "Wheel_FR"
+    ],
+    [
+      "^Wheel_RL",
+      "Wheel_RL"
+    ],
+    [
+      "^Wheel_RR",
+      "Wheel_RR"
+    ],
+    [
+      "^fs_vector",
+      "DROP"
+    ],
+    [
+      ".*",
+      "Body"
+    ]
+  ],
+  "paint": [
+    {
+      "material": "wheels_and_parts",
+      "box": [
+        -0.1,
+        0.1,
+        0.15,
+        0.3,
+        -2.9,
+        -2.82
+      ],
+      "color": "#2b2c2e"
+    },
+    {
+      "material": "wheels_and_parts",
+      "box": [
+        -0.17,
+        0.17,
+        -0.1,
+        0.09,
+        3.2,
+        3.3
+      ],
+      "color": "#1c1d1f"
+    }
+  ],
+  "split": {
+    "lamps": {
+      "from": "glass",
+      "uv": [
+        [
+          0.78,
+          0,
+          1,
+          0.56
+        ],
+        [
+          0.6,
+          0.57,
+          1,
+          0.83
+        ],
+        [
+          0.4,
+          0.57,
+          0.62,
+          0.82
+        ]
+      ],
+      "keep": [
+        -1.1,
+        1.1,
+        -2,
+        3,
+        -1.0,
+        1.25
+      ]
+    }
+  },
+  "materials": {
+    "Police_Body": {
+      "from": [
+        "main_frame"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Police_Glass": {
+      "from": [
+        "glass"
+      ],
+      "color": "#3c4347",
+      "alpha": 0.35,
+      "blend": true,
+      "texture": false
+    },
+    "Police_Interior": {
+      "from": [
+        "interior2"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Police_Cabin": {
+      "from": [
+        "interior_bottom"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Police_Plate": {
+      "from": [
+        "plate"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Police_Wheels": {
+      "from": [
+        "wheels_and_parts"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Police_Lens": {
+      "from": [
+        "lamps"
+      ],
+      "texture": true,
+      "color": "#ffffff",
+      "alpha": 1,
+      "blend": false
+    }
+  },
+  "bake": {
+    "Police_Body": {
+      "ao": true
+    },
+    "Police_Interior": {
+      "ao": true
+    },
+    "Police_Cabin": {
+      "ao": true
+    },
+    "Police_Wheels": {
+      "ao": true
+    }
+  }
+}
