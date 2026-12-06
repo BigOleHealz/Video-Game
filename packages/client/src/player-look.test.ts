@@ -15,7 +15,11 @@ describe('player look', () => {
     expect(first.body).not.toBe(0);
     // Saved: the next visit is the same guest whatever the dice say.
     expect(loadLook('', s, () => 0)).toEqual(first);
-    for (let i = 0; i < 50; i++) expect(PLAYER_BODIES[guestLook(() => i / 50).body]!.hidden).toBeFalsy();
+    for (let i = 0; i < 50; i++) {
+      const body = PLAYER_BODIES[guestLook(() => i / 50).body]!;
+      expect(body.hidden).toBeFalsy();
+      expect(body.style).not.toBe('sporty');
+    }
   });
 
   it('defaults to the first body, and saves and loads', () => {
