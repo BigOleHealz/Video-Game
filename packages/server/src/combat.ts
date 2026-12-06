@@ -177,7 +177,7 @@ import {
   isDestroyer,
   isDestroyerGunner,
   shipMount,
-  mountAim,
+  mountPose,
   mountRay,
   newPhalanxHeat,
   phalanxTick,
@@ -1972,15 +1972,16 @@ export class Combat {
       }
       if (!phalanxTick(heat, true)) return;
       cool(arms, m.weapon.interval, tick);
-      const [traverse, elevation] = ship.mounts ?? [PHALANX.centre, 0];
+      const { traverse, elevation } = mountPose(ship.mounts, m);
       // A Gatling's spread: a seeded scatter, the same for a given ship and tick.
       const a = Math.sin(tick * 12.9898 + ship.id * 78.233) * 43758.5453;
       const b = Math.sin(tick * 39.346 + ship.id * 11.135) * 24634.6345;
-      ray = mountRay(ship, m, traverse! + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation! + ((b - Math.floor(b)) * 2 - 1) * 0.004);
+      ray = mountRay(ship, m, traverse + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation + ((b - Math.floor(b)) * 2 - 1) * 0.004);
     } else {
       if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       cool(arms, m.weapon.interval, tick);
-      const aim = mountAim(m, ship.yaw, input.yaw, input.pitch ?? 0);
+      // Along where the mount points now (it slews after the gunner's view, warship-mounts.ts).
+      const aim = mountPose(ship.mounts, m);
       ray = mountRay(ship, m, aim.traverse, aim.elevation);
     }
     const round = this.round(id, input, tick, m.weapon, ray, ship.id, true);

@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, isDestroyer, isSub, MK45_MODEL_ELEVATION, SUB_DOME, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
-import { carveParts, DESTROYER_PARTS, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
+import { carveParts, DESTROYER_PARTS, MK38_PORT_MODEL_TRAVERSE, MK38_STARBOARD_MODEL_TRAVERSE, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
@@ -1075,6 +1075,8 @@ export class Marine {
       if (b.parts?.barrel) b.parts.barrel.rotation.x = (v.gun ?? 0) - MK45_MODEL_ELEVATION;
       // The Phalanx where its gunner has it (the mounts field, warship-mounts.ts).
       if (b.parts?.phalanx) b.parts.phalanx.rotation.y = (v.mounts?.[0] ?? PHALANX_MODEL_TRAVERSE) - PHALANX_MODEL_TRAVERSE;
+      if (b.parts?.mk38Port) b.parts.mk38Port.rotation.y = (v.mounts?.[2] ?? MK38_PORT_MODEL_TRAVERSE) - MK38_PORT_MODEL_TRAVERSE;
+      if (b.parts?.mk38Starboard) b.parts.mk38Starboard.rotation.y = (v.mounts?.[4] ?? MK38_STARBOARD_MODEL_TRAVERSE) - MK38_STARBOARD_MODEL_TRAVERSE;
       b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
