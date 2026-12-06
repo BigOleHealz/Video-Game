@@ -110,10 +110,11 @@ export const RENTAL_BERTHS: Mooring[] = [
  */
 export const SUB_BERTHS: Mooring[] = [{ x: 97.5 + BERTH_GAP + SUB.halfWidth, z: -425.5, yaw: 0, model: VehicleModel.Sub }];
 /**
- * Sawgrass Island's airboats (boat.ts AIRBOAT), free to take: two down the ranger station dock's west face (GLADE_DOCK),
- * port side to it, bow south toward the entry channel. Left adrift they come back here like any mooring (marina.ts).
+ * Sawgrass Island's airboats (boat.ts AIRBOAT), free to take: one either side of the ranger station dock (GLADE_DOCK),
+ * bow south toward the entry channel, so each has clear water ahead (two down one face put the inner boat's bow on the
+ * outer's stern). Left adrift they come back here like any mooring (marina.ts).
  */
-export const AIRBOAT_BERTHS: Mooring[] = [-1036, -1027].map((z) => ({ x: GLADE_DOCK.west - BERTH_GAP - AIRBOAT.halfWidth, z, yaw: Math.PI, model: VehicleModel.Airboat }));
+export const AIRBOAT_BERTHS: Mooring[] = [GLADE_DOCK.west - BERTH_GAP - AIRBOAT.halfWidth, GLADE_DOCK.east + BERTH_GAP + AIRBOAT.halfWidth].map((x) => ({ x, z: -1031, yaw: Math.PI, model: VehicleModel.Airboat }));
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
 /**

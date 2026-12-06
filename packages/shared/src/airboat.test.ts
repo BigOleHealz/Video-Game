@@ -4,6 +4,7 @@ import { TICK_DT } from './constants';
 import { initPhysics, PhysicsWorld } from './physics';
 import { seabedY, WATER_LEVEL } from './water';
 import { AIRBOAT_BERTHS, CITY } from './world/city';
+import type { Mooring } from './world/block';
 import type { VehicleState } from './vehicle';
 
 beforeAll(() => initPhysics());
@@ -25,6 +26,9 @@ describe('the airboat', () => {
       expect(b.model).toBe(VehicleModel.Airboat);
       expect(seabedY(CITY.lands, b.x, b.z)).toBeLessThan(AIRBOAT.keel);
     }
+    // Side by side, either side of the dock: each has open water ahead, not the other's stern.
+    const [a, b] = AIRBOAT_BERTHS as [Mooring, Mooring];
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(2 * AIRBOAT.halfWidth + 2);
     expect(isAirboat({ model: VehicleModel.Airboat })).toBe(true);
   });
 
