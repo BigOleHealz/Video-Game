@@ -206,7 +206,7 @@ export class WhalesView {
     if (squidSeen) this.squid.set(0, sq, seconds);
     this.squid.show(squidSeen ? 1 : 0);
     // Effects, from the clock's step this frame (a jump, like a dev shift or a long stall, plays nothing).
-    if (prev !== null && seconds > prev && seconds - prev < 1 && this.effects) this.events(prev, seconds, c);
+    if (prev !== null && seconds > prev && seconds - prev < 2.5 && this.effects) this.events(prev, seconds, c);
   }
 
   private events(prev: number, now: number, c: THREE.Vector3): void {
@@ -333,7 +333,7 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
   const near = float(1).sub(smoothstep(10, 40, positionView.z.negate()));
   let col: V3;
   let relief: F;
-  let rough: F = float(0.45);
+  let rough: F;
   if (kind === 'humpback') {
     const eye = smoothstep(0.75, 0.85, a.z);
     const flipper = a.w;
@@ -343,17 +343,17 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
     const under = smoothstep(0.62, 0.72, line).mul(float(1).sub(smoothstep(0.55, 0.8, t).mul(0.8)));
     const back = mix(color(0x15181b), color(0x23272a), mx_fractal_noise_float(p.mul(5), 3, 2, 0.5).mul(0.5).add(0.5));
     const mottle = smoothstep(0.1, 0.35, mx_noise_float(p.mul(18).add(2.2)).add(n2.mul(0.25)));
-    const white = mix(color(0xc9ccc8), color(0x2a2e31), mottle.mul(0.55));
+    const white = mix(color(0x9c9f9b), color(0x2a2e31), mottle.mul(0.55));
     col = mix(back, white, under);
     const pleatZone = smoothstep(0.75, 0.85, belly).mul(float(1).sub(smoothstep(0.4, 0.5, t))).mul(float(1).sub(flipper));
     const pleats = smoothstep(0.55, 0.95, sin(p.x.mul(220).add(n1.mul(2))).mul(0.5).add(0.5)).mul(pleatZone);
     col = mix(col, color(0x3a3c3d), pleats.mul(0.7));
     // The long flippers: white below and along the leading edge, grey-black on top near the root.
     const flipTop = smoothstep(0.1, 0.5, up).mul(smoothstep(0.08, 0.04, abs(p.x).sub(0.08)));
-    col = mix(col, mix(color(0xd2d4d0), color(0x30353a), flipTop.mul(0.8)), flipper);
+    col = mix(col, mix(color(0x8e918d), color(0x30353a), flipTop.mul(0.8)), flipper);
     // The flukes' undersides: white with a black margin and splashes.
     const flukes = smoothstep(0.88, 0.92, t).mul(smoothstep(0.1, 0.4, up.negate()));
-    col = mix(col, mix(color(0xd0d2ce), color(0x1d2023), smoothstep(-0.1, 0.2, n1.add(abs(p.x).mul(-2)))), flukes);
+    col = mix(col, mix(color(0xa2a5a1), color(0x1d2023), smoothstep(-0.1, 0.2, n1.add(abs(p.x).mul(-2)))), flukes);
     // Barnacles: crusty pale clusters on the chin, the tip of the jaw and the flippers' edges.
     const crust = smoothstep(0.45, 0.2, mx_worley_noise_float(p.mul(260))).mul(smoothstep(0.2, 0.6, n1.add(0.2)));
     const where = float(1).sub(smoothstep(0.06, 0.12, t)).add(flipper.mul(0.6)).add(smoothstep(0.82, 0.95, belly).mul(float(1).sub(smoothstep(0.1, 0.2, t)))).clamp(0, 1);
@@ -361,7 +361,7 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
     col = mix(col, color(0xa9a59c), barnacles.mul(0.85));
     col = mix(col, color(0x050607), eye);
     relief = mx_worley_noise_float(p.mul(500)).mul(0.002).mul(near).add(barnacles.mul(0.01)).sub(pleats.mul(0.012));
-    rough = float(0.4).add(barnacles.mul(0.5)).sub(eye.mul(0.3));
+    rough = float(0.62).add(barnacles.mul(0.3)).sub(eye.mul(0.4));
   } else if (kind === 'sperm') {
     const eye = smoothstep(0.75, 0.85, a.z);
     // Dark slate brown-grey all over, a little paler under; the head scarred white (old squid sucker rings and
@@ -372,24 +372,26 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
     const head = float(1).sub(smoothstep(0.3, 0.38, t));
     // Sucker scars: rings, a few centimetres across, in loose trails.
     const cell = mx_worley_noise_float(p.mul(vec3(90, 90, 70)).add(4.4));
-    const rings = smoothstep(0.08, 0.03, abs(cell.sub(0.32))).mul(smoothstep(0.0, 0.35, mx_noise_float(p.mul(9).add(1.7))));
+    const rings = smoothstep(0.05, 0.02, abs(cell.sub(0.32))).mul(smoothstep(0.0, 0.35, mx_noise_float(p.mul(9).add(1.7))));
     const rake = smoothstep(0.02, 0.0, abs(mx_noise_float(p.mul(vec3(4, 30, 3)).add(9.1)))).mul(smoothstep(0.2, 0.5, mx_noise_float(p.mul(6))));
-    const scars = rings.max(rake.mul(0.8)).mul(head.mul(0.8).add(0.12));
-    col = mix(col, color(0x9c968c), scars.mul(0.7));
-    const lips = smoothstep(0.86, 0.95, belly).mul(float(1).sub(smoothstep(0.28, 0.33, t)));
-    col = mix(col, color(0xd8d4cc), lips.mul(0.9));
+    const scars = rings.mul(smoothstep(0.55, 0.8, mx_noise_float(p.mul(3).add(5.5)))).max(rake.mul(0.8)).mul(head.mul(0.8).add(0.12));
+    col = mix(col, color(0x7d7870), scars.mul(0.35));
+    // The lips: a pale line along the narrow lower jaw only, not the whole underside of the head.
+    const lips = smoothstep(0.93, 0.98, belly).mul(float(1).sub(smoothstep(0.2, 0.26, t))).mul(smoothstep(0.02, 0.06, t));
+    col = mix(col, color(0x9f9a92), lips.mul(0.8));
     col = mix(col, color(0x050505), eye);
     const folds = sin(p.z.mul(260).add(n1.mul(5)).add(p.y.mul(30))).mul(0.5).add(0.5);
     const body = smoothstep(0.32, 0.4, t).mul(float(1).sub(smoothstep(0.86, 0.92, t)));
     relief = folds.mul(0.006).mul(body).add(n3.mul(0.0015).mul(near)).add(scars.mul(0.002));
-    rough = float(0.5).sub(eye.mul(0.35));
+    // Matte: a smooth sculpted head otherwise mirrors the bright water above in a pale band.
+    rough = float(0.78).sub(eye.mul(0.5));
   } else {
     const eye = smoothstep(0.75, 0.85, a.w);
     const arm = a.z;
     // Deep red-brown, the chromatophores freckling it darker, paler and pinker underneath and on the arms' inner
     // faces (the suckers); the huge eye black and glassy.
     const freckles = smoothstep(0.32, 0.12, mx_worley_noise_float(p.mul(320)));
-    const base = mix(color(0x6e2620), color(0x8b3a2c), mx_fractal_noise_float(p.mul(9), 3, 2, 0.5).mul(0.5).add(0.5));
+    const base = mix(color(0x8a2a20), color(0xa8432f), mx_fractal_noise_float(p.mul(9), 3, 2, 0.5).mul(0.5).add(0.5));
     col = mix(base, color(0x3d1310), freckles.mul(0.5));
     const pale = smoothstep(0.55, 0.85, belly).mul(float(1).sub(arm.mul(0.4)));
     col = mix(col, color(0xc79a8c), pale.mul(0.7));

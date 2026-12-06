@@ -231,6 +231,8 @@ export const FIGHT_FOR = 80;
 export const SQUID_SPELL = 540;
 /** Seconds after a fight it's lost that the squid is still drawn in the whale's grip, going down. */
 const SQUID_LINGER = 12;
+/** Where the squid model's arms leave its head: this share of its length from its centre towards the mantle tip. */
+const SQUID_ROOT = 0.085;
 /** Depth (m) of the fight's centre; the squid hangs a little deeper before it. */
 const FIGHT_DEPTH = 24;
 const SQUID_DEPTH = 34;
@@ -374,12 +376,13 @@ export function spermWhalePose(seconds: number, out: WhalePose = newWhalePose())
 }
 
 /**
- * Where the squid grips him, in his body frame (m: x right, y up, z towards the tail; his nose at -L/2): its arms over
- * his head and lower jaw, its mantle out ahead of and below his snout. And which way its mantle points (unit, his frame).
+ * Where the squid's arms meet its head as it grips him, in his body frame (m: x right, y up, z towards the tail; his
+ * nose at -L/2): low on the right side of his head by the jaw, its arms reaching forward over his head and lower jaw
+ * and its mantle lying back along his flank. And which way its mantle points (unit, his frame).
  */
-const GRIP = { x: 1.2, y: -1.4, z: -SPERM_WHALE.length / 2 + 1.5 } as const;
+const GRIP = { x: 1.25, y: -0.9, z: -SPERM_WHALE.length / 2 + 4.6 } as const;
 const GRIP_DIR = (() => {
-  const d = [0.35, -0.45, -1];
+  const d = [0.3, -0.35, 1];
   const l = Math.hypot(d[0]!, d[1]!, d[2]!);
   return d.map((v) => v / l) as [number, number, number];
 })();
@@ -429,9 +432,9 @@ export function giantSquidPose(seconds: number, out: WhalePose = newWhalePose(),
   spermWhalePose(seconds, whale);
   const [gx, gy, gz] = rotate(GRIP.x, GRIP.y, GRIP.z, whale.pitch, whale.yaw, whale.roll);
   const [dx, dy, dz] = rotate(GRIP_DIR[0], GRIP_DIR[1], GRIP_DIR[2], whale.pitch, whale.yaw, whale.roll);
-  // The squid's mantle tip is its -Z: its centre sits half its body ahead of where its arms meet his head.
+  // The squid's mantle tip is its -Z; where its arms meet its head is ROOT of its length ahead of its centre.
   const L = GIANT_SQUID.length;
-  const mantle = 0.3 * L;
+  const mantle = -SQUID_ROOT * L;
   const cx = whale.x + gx + dx * mantle;
   const cy = whale.y + gy + dy * mantle;
   const cz = whale.z + gz + dz * mantle;
