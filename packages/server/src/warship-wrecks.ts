@@ -73,6 +73,8 @@ export class WarshipWrecks {
       v.y = pose.y;
       v.pitch = pose.pitch;
       v.roll = pose.roll;
+      // Her hull and deck go down with her and stay solid on the bottom (the sub, divers and shots meet the wreck).
+      this.sim.poseWreck(v);
     }
   }
 }
