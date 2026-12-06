@@ -297,14 +297,22 @@ import {
   isWing,
   reserveFull,
   reserveStart,
+  finiteAmmo,
+  spareCap,
+  BOUGHT_SPARE_MAGS,
   type KillHow, DeathCause, type DeathCauseId, } from '@game/shared';
 
 export interface Arms {
   weapon: number;
   /** Rounds in each weapon's magazine. */
   ammo: number[];
-  /** Spare rounds per weapon under the zombies armory (finite reloads); undefined elsewhere, where reloads are free. */
+  /**
+   * Spare rounds per weapon, for the weapons whose reloads are finite in this room (finiteAmmo: every gun in a zombie
+   * room; the gun store's stock in Free Roam unless the armory starts everyone with it). Free reloads ignore it.
+   */
   reserve?: number[];
+  /** Weapons bought at the gun store (a bit per WEAPONS index): kept through death, respawned with one magazine each. */
+  bought: number;
   /** Tick a reload finishes, 0 when not reloading. */
   reloadUntil: number;
   /** The room tick the trigger is next ready on (or `nextShotClock` on `clock`, whichever comes first: see `ready`). */
@@ -559,6 +567,13 @@ export class Combat {
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
+  /** Body armor (the gun store's, gun-store.ts): takes a round's damage to a player and returns what gets through. */
+  soak?: (id: number, amount: number, tick: number) => number;
+
+  /** A round's damage to `id` after their body armor (players only; anyone else takes it all). */
+  armored(id: number, amount: number, tick: number): number {
+    return this.soak && this.sim.players.has(id) ? this.soak(id, amount, tick) : amount;
+  }
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
   /** Dogs on leashes: shot, blown up, run over and beaten like people, traced by their own shape. */
@@ -700,7 +715,7 @@ export class Combat {
 
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), ...this.startReserve(start.owned), reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), ...this.startReserve(start.owned), bought: 0, reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -981,9 +996,20 @@ export class Combat {
    * Under the zombies armory, reloads draw on spare rounds: the starting guns carry just one spare magazine (ammo is
    * scarce; kills drop more, see scavenge). Elsewhere, nothing (free reloads).
    */
-  private startReserve(owned: number): { reserve?: number[] } {
-    if (this.armory !== 'zombies') return {};
+  private startReserve(owned: number): { reserve: number[] } {
+    // Free Roam: nothing spare to start with. The starting kit reloads free; a bought gun comes back with one magazine.
+    if (this.armory !== 'zombies') return { reserve: WEAPONS.map(() => 0) };
     return { reserve: WEAPONS.map((_, w) => (owned & weaponBit(w) ? reserveStart(w) : 0)) };
+  }
+
+  /** Whether a weapon's reloads draw on spare rounds in this room. */
+  finite(weapon: number): boolean {
+    return finiteAmmo(this.armory, weapon);
+  }
+
+  /** Spare rounds a weapon carries when full, in this room. */
+  private cap(weapon: number): number {
+    return this.armory === 'zombies' ? reserveFull(weapon) : spareCap(weapon);
   }
 
   /**
@@ -992,7 +1018,7 @@ export class Combat {
    */
   scavenge(id: number): boolean {
     const arms = this.arms.get(id);
-    if (!arms?.reserve) return false;
+    if (!arms?.reserve || this.armory !== 'zombies') return false;
     const room = (w: number): number => (arms.owned & weaponBit(w) ? reserveFull(w) - (arms.reserve![w] ?? 0) : 0);
     let pick = room(arms.weapon) > 0 ? arms.weapon : -1;
     if (pick < 0) {
@@ -1005,8 +1031,8 @@ export class Combat {
   }
 
   private reload(arms: Arms, slot: number, tick: number): void {
-    // Out of spare rounds (zombie rooms): no reload, the trigger just clicks.
-    if (arms.reserve && reserveFull(slot) > 0 && (arms.reserve[slot] ?? 0) <= 0) return;
+    // Out of spare rounds (finite ammo): no reload, the trigger just clicks.
+    if (arms.reserve && this.finite(slot) && (arms.reserve[slot] ?? 0) <= 0) return;
     arms.reloadUntil = tick + WEAPONS[slot]!.reloadTicks;
     arms.reloadSlot = slot;
   }
@@ -1031,32 +1057,48 @@ export class Combat {
     if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
     arms.owned |= weaponBit(weapon);
     arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
-    if (arms.reserve) arms.reserve[weapon] = reserveFull(weapon);
+    if (arms.reserve) arms.reserve[weapon] = this.cap(weapon);
     if (arms.weapon === Weapon.Fists) this.equip(arms, weapon, tick);
     return true;
   }
 
-  /** Puts a weapon straight into someone's hands (a gun bought in a zombie room). */
-  draw(id: number, weapon: number, tick: number): void {
+  /**
+   * A weapon bought at the gun store: carried from now on and through death. A gun comes loaded with a spare magazine
+   * (BOUGHT_SPARE_MAGS), a throwable as the one in hand. It goes into their hands, as a purchase should. False if they
+   * already carry it or can't take it (dead, in a vehicle).
+   */
+  buy(id: number, weapon: number, tick: number): boolean {
     const arms = this.arms.get(id);
-    if (arms && arms.owned & weaponBit(weapon) && !this.sim.players.get(id)?.vehicle) this.equip(arms, weapon, tick);
-  }
-
-  /** Fills a carried gun's magazine and spare rounds (a zombie room's ammo buy). False if it was full or isn't carried. */
-  refill(id: number, weapon: number): boolean {
-    const arms = this.arms.get(id);
-    const full = reserveFull(weapon);
-    if (!arms?.reserve || !full || !(arms.owned & weaponBit(weapon))) return false;
-    if (arms.reserve[weapon]! >= full && arms.ammo[weapon]! >= WEAPONS[weapon]!.magazine) return false;
-    arms.reserve[weapon] = full;
-    arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
+    const def = WEAPONS[weapon]!;
+    arms.owned |= weaponBit(weapon);
+    arms.bought |= weaponBit(weapon);
+    arms.ammo[weapon] = def.magazine;
+    if (arms.reserve) arms.reserve[weapon] = def.kind === 'throw' ? 0 : Math.min(this.cap(weapon), def.magazine * BOUGHT_SPARE_MAGS);
+    this.equip(arms, weapon, tick);
     return true;
   }
 
-  /** What someone carries, the weapon in hand, and their spare rounds (null where reloads are free). */
-  kit(id: number): { owned: number; weapon: number; reserve: readonly number[] | null } | null {
+  /** Adds spare rounds to a carried, finite weapon, up to its cap. Returns the rounds added. */
+  addSpare(id: number, weapon: number, rounds: number): number {
     const arms = this.arms.get(id);
-    return arms ? { owned: arms.owned, weapon: arms.weapon, reserve: arms.reserve ?? null } : null;
+    if (!arms?.reserve || !(arms.owned & weaponBit(weapon)) || !this.finite(weapon) || rounds <= 0) return 0;
+    const before = arms.reserve[weapon] ?? 0;
+    arms.reserve[weapon] = Math.min(this.cap(weapon), before + rounds);
+    const added = arms.reserve[weapon]! - before;
+    // A throwable with none in hand (the last one thrown, out of spares): the new one comes straight into the hand.
+    if (WEAPONS[weapon]!.kind === 'throw' && arms.ammo[weapon]! <= 0 && arms.reserve[weapon]! > 0) {
+      arms.reserve[weapon]!--;
+      arms.ammo[weapon] = 1;
+    }
+    return added;
+  }
+
+  /** What someone carries, the weapon in hand, and their spare rounds (null where reloads are free). */
+  kit(id: number): { owned: number; bought: number; weapon: number; reserve: readonly number[] | null } | null {
+    const arms = this.arms.get(id);
+    return arms ? { owned: arms.owned, bought: arms.bought, weapon: arms.weapon, reserve: arms.reserve ?? null } : null;
   }
 
   /** The tick a shooter's client was drawing others at, clamped to how far the server rewinds. */
@@ -1273,7 +1315,7 @@ export class Combat {
       return { shot, t, killed: false };
     } else if (hit) {
       this.jetHit(hit.id, ray, zone, tick, id);
-      const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id, hit.head ? 'head' : 'body');
+      const killed = this.hurt(hit.id, this.armored(hit.id, damage * (hit.head ? weapon.headshot : 1), tick), tick, id, hit.head ? 'head' : 'body');
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
     } else if (wall?.vehicle !== undefined) {
@@ -1437,7 +1479,7 @@ export class Combat {
     const victim = seat ? rider : v.driver;
     if (victim) {
       shot.target = victim;
-      const killed = this.hurt(victim, amount, tick, attacker);
+      const killed = this.hurt(victim, this.armored(victim, amount, tick), tick, attacker);
       if (killed && head) shot.sever = true;
       return { shot, t, killed };
     }
@@ -2352,10 +2394,11 @@ export class Combat {
     arms.diedAt = tick;
     arms.reloadUntil = 0;
     arms.swing = null;
-    // Picked-up weapons are lost on death; the one in hand falls where they stood.
+    // Picked-up weapons are lost on death; the one in hand falls where they stood. Bought ones are kept.
     const start = LOADOUTS[this.armory];
-    if (!(start.owned & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
-    arms.owned = start.owned;
+    const kept = start.owned | arms.bought;
+    if (!(kept & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
+    arms.owned = kept;
     if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = start.weapon;
     arms.downUntil = 0;
     p.down = false;
@@ -2907,7 +2950,8 @@ export class Combat {
           const at = this.respawn(id);
           this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH, down: false });
           arms.ammo = WEAPONS.map((w) => w.magazine);
-          if (arms.reserve) arms.reserve = this.startReserve(arms.owned).reserve ?? arms.reserve;
+          // A bought gun comes back loaded with nothing spare: dying costs the ammo, not the gun.
+          arms.reserve = this.startReserve(arms.owned).reserve;
           arms.lastHit = -Infinity;
         }
         continue;
@@ -2921,7 +2965,7 @@ export class Combat {
       if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
         const slot = arms.reloadSlot ?? arms.weapon;
-        if (arms.reserve && reserveFull(slot) > 0) {
+        if (arms.reserve && this.finite(slot)) {
           // Finite spare rounds: what the magazine lacks comes out of the reserve, as far as it goes.
           const take = Math.min(WEAPONS[slot]!.magazine - arms.ammo[slot]!, arms.reserve[slot]!);
           arms.ammo[slot]! += take;
