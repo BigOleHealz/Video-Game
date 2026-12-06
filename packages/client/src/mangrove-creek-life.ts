@@ -385,10 +385,10 @@ interface RootSample {
 
 /**
  * Where a tree's oysters sit (world matrices): on root vertices whose world height is in the tide band, a deterministic
- * few of them (seeded by the tree and the vertex), at least 0.25 m apart, each clump turned so its foot is on the root and
+ * few of them (seeded by the tree and the vertex), at least 0.22 m apart, each clump turned so its foot is on the root and
  * its body stands out along the root's normal, sunk a little into the bark. At most `max` per tree.
  */
-export function oysterMatrices(samples: readonly RootSample[], base: THREE.Matrix4, seed: number, max = 9): THREE.Matrix4[] {
+export function oysterMatrices(samples: readonly RootSample[], base: THREE.Matrix4, seed: number, max = 12): THREE.Matrix4[] {
   const out: THREE.Matrix4[] = [];
   const placed: THREE.Vector3[] = [];
   const p = new THREE.Vector3();
@@ -403,8 +403,8 @@ export function oysterMatrices(samples: readonly RootSample[], base: THREE.Matri
     const s = samples[(start + k * 7919) % samples.length]!;
     p.copy(s.p).applyMatrix4(base);
     if (p.y < OYSTER_BAND.low || p.y > OYSTER_BAND.high) continue;
-    if (rng.next() > 0.35) continue;
-    if (placed.some((o) => o.distanceTo(p) < 0.25)) continue;
+    if (rng.next() > 0.5) continue;
+    if (placed.some((o) => o.distanceTo(p) < 0.22)) continue;
     n.copy(s.n).applyMatrix3(nm).normalize();
     // Mostly out to the side; a clump never hangs upside down.
     if (n.y < -0.5) n.y = -0.5;
@@ -414,7 +414,7 @@ export function oysterMatrices(samples: readonly RootSample[], base: THREE.Matri
     q.multiply(twist);
     // Lower in the band, bigger clumps (more time under water to grow).
     const lowness = 1 - (p.y - OYSTER_BAND.low) / (OYSTER_BAND.high - OYSTER_BAND.low);
-    const size = (0.32 + rng.next() * 0.3) * (0.7 + 0.5 * lowness);
+    const size = (0.38 + rng.next() * 0.34) * (0.75 + 0.5 * lowness);
     const at = p.clone().addScaledVector(n, -0.03);
     out.push(new THREE.Matrix4().compose(at, q.clone(), new THREE.Vector3(size, size, size)));
     placed.push(p.clone());
@@ -692,7 +692,8 @@ export class MangroveCreekLife {
         f.z /= l;
       }
       f.level = close ? Math.min(1, f.level + dt * 3) : Math.max(0, f.level - dt * 0.25);
-      for (let i = 0; i < s.count; i++) {
+      // (Low draws every other fish: a 2,000-triangle body each, and Low keeps the key under its budget.)
+      for (let i = 0; i < s.count; i += this.tier === 'low' ? 2 : 1) {
         mulletPose(s, i, t, this.pose);
         let [x, z, yaw] = [this.pose.x, this.pose.z, this.pose.yaw];
         if (f.level > 0) {

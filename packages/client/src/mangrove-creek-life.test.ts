@@ -86,7 +86,7 @@ describe('Mangrove Key creek life', () => {
     const base = new THREE.Matrix4().makeTranslation(1800, WATER_LEVEL - 0.5, -370);
     const ms = oysterMatrices(samples, base, 7);
     expect(ms.length).toBeGreaterThan(2);
-    expect(ms.length).toBeLessThanOrEqual(9);
+    expect(ms.length).toBeLessThanOrEqual(12);
     const at = ms.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
     for (const p of at) {
       expect(p.y).toBeGreaterThan(OYSTER_BAND.low - 0.05);
