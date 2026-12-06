@@ -33,7 +33,19 @@ export const LOD_ERRORS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0
  * Models whose LODs are set by hand. The traffic sedan's Low LOD (the last) at the default tenth tore its boot lid and
  * squared its tyres; at 22% (about the old 1980s sedan's Low triangles) it keeps its shape.
  */
-export const LOD_RATIOS: Readonly<Record<string, readonly number[]>> = { 'traffic-sedan': [1, 0.44, 0.2], 'traffic-police': [1, 0.44, 0.3], 'traffic-taxi': [1, 0.44, 0.3] };
+export const LOD_RATIOS: Readonly<Record<string, readonly number[]>> = {
+  'traffic-sedan': [1, 0.44, 0.2], 'traffic-police': [1, 0.44, 0.3], 'traffic-taxi': [1, 0.44, 0.3],
+  // The patrol officer's scan is the heaviest person on Low (about 5k triangles where the rest of the cast is 2.6-3.6k),
+  // and Low's triangle check counts every capped person at the heaviest body they can wear. 32% (about 4k) with locked
+  // borders keeps the face and collar clean; lower ratios start to seam the cheek.
+  'characters/civilian-6': [1, 0.4, 0.32],
+};
+
+/**
+ * Models simplified with their mesh borders locked: the patrol officer's shirt collar is an open edge round the neck, and
+ * a free border folds it into a jagged white zigzag on the Low LOD.
+ */
+export const LOCK_BORDERS: ReadonlySet<string> = new Set(['characters/civilian-6']);
 
 /** The simplifier's error bound for a model's regular LOD: tight near, loose on the last (seen from far away). */
 export function lodError(id: string, lod: number): number {
