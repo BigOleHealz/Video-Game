@@ -244,7 +244,7 @@ export class WhaleSharkView {
   private disposed = false;
   private rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage));
   private poseAttr = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage);
-  private pose: WhaleSharkPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0 };
+  private pose: WhaleSharkPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0, gape: 0 };
   drawn = 0;
   frozen: number | null = null;
   private clock = 0;
@@ -276,7 +276,7 @@ export class WhaleSharkView {
     matrix.compose(at.set(p.x, p.y, p.z), quat, scl.setScalar(WHALE_SHARK.length));
     const e = matrix.elements;
     for (let k = 0; k < 3; k++) this.rows[k]!.setXYZW(0, e[k]!, e[k + 4]!, e[k + 8]!, e[k + 12]!);
-    this.poseAttr.setXYZW(0, p.phase, seconds % 3600, 0, 0);
+    this.poseAttr.setXYZW(0, p.phase, seconds % 3600, p.gape, 0);
     for (const a of [...this.rows, this.poseAttr]) a.needsUpdate = true;
     this.escorts?.update(p, seconds);
   }
@@ -455,9 +455,12 @@ export class Escorts {
         const f = (i * 0.618034) % 1;
         const g = (i * 0.754877) % 1;
         const w = seconds * (0.5 + f * 0.4) + i * 2.4;
-        x = (f - 0.5) * 1.5 + Math.sin(w) * 0.25;
-        y = -0.35 + (g - 0.5) * 0.9 + Math.sin(w * 0.7 + 1) * 0.12;
-        z = -L / 2 - 0.35 - g * 0.9 + Math.cos(w * 0.9) * 0.2;
+        // While it feeds they open out round the gape (above and to the sides, a little further ahead), clear of the
+        // water pouring in.
+        const g2 = shark.gape;
+        x = (f - 0.5) * (1.5 + g2 * 1.6) + Math.sign(f - 0.5) * g2 * 0.5 + Math.sin(w) * 0.25;
+        y = -0.35 + (g - 0.5) * 0.9 + g2 * 0.75 + Math.sin(w * 0.7 + 1) * 0.12;
+        z = -L / 2 - 0.35 - g * 0.9 - g2 * 0.5 + Math.cos(w * 0.9) * 0.2;
         yaw = Math.sin(w * 1.3) * 0.25 + Math.sin(seconds * (6 + (i % 4)) + i) * 0.12;
         size = 0.26 + f * 0.14;
       } else {
@@ -490,6 +493,13 @@ export class Escorts {
 /** The sideways bend at body position t (0 nose .. 1 tail tip) for stroke phase `phase`. */
 const bend = (t: F, phase: F): F => smoothstep(0.25, 1.05, t).pow(1.6).mul(0.075).mul(sin(phase.sub(t.mul(5.2)))).add(sin(phase.sub(1.2)).mul(0.006));
 
+/** The lower jaw's hinge (z, behind the mouth's corners) and how far (rad) it drops wide open. */
+const JAW_HINGE = -0.425;
+const JAW_OPEN = 0.6;
+/** How much of the jaw's drop a point takes: all of it under the lips ahead of the corners, none above or behind. */
+const jawBelow = (p: THREE.Node<'vec3'>): F => float(1).sub(smoothstep(MOUTH_Y - 0.003, MOUTH_Y + 0.001, p.y));
+const jawShare = (p: THREE.Node<'vec3'>): F => float(1).sub(smoothstep(-0.455, JAW_HINGE, p.z)).mul(jawBelow(p));
+
 /** What differs between the sculpt and the stand-in: whether the face is sculpted (else painted on), and where the eye is. */
 export interface WhaleSharkLook {
   sculpted: THREE.UniformNode<'float', number>;
@@ -514,8 +524,17 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
     const slope = bend(t.add(0.01), phase).sub(bend(t.sub(0.01), phase)).div(0.02);
     // Pectorals rise and fall slowly as it cruises.
     const flap = att.w.mul(abs(p.x).sub(0.08).max(0)).mul(sin(clock.mul(0.5)).mul(0.25));
-    const local = vec3(p.x.add(dx), p.y.add(flap), p.z);
-    const nl = vec3(n.x, n.y, n.z.sub(slope.mul(n.x)));
+    // Feeding, the lower jaw drops: everything under the lips ahead of the hinge (behind the mouth's corners) turns
+    // down about it, the cheeks stretching between. The stretched skin across the gape is shaded as the open mouth.
+    const drop = jawShare(p).mul(state.z).mul(look.sculpted).mul(JAW_OPEN);
+    const cj = drop.cos();
+    const sj = drop.sin();
+    const hy = p.y.sub(MOUTH_Y);
+    const hz = p.z.sub(JAW_HINGE);
+    const jy = hy.mul(cj).add(hz.mul(sj)).add(MOUTH_Y);
+    const jz = hz.mul(cj).sub(hy.mul(sj)).add(JAW_HINGE);
+    const local = vec3(p.x.add(dx), jy.add(flap), jz);
+    const nl = vec3(n.x, n.y.mul(cj).add(n.z.mul(sj)), n.z.mul(cj).sub(n.y.mul(sj)).sub(slope.mul(n.x)));
     const kx = dot(r0.xyz, r0.xyz);
     const ky = dot(r1.xyz, r1.xyz);
     const kz = dot(r2.xyz, r2.xyz);
@@ -632,6 +651,14 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   // round to the corners, so the mouth reads from any side.
   const gape = float(1).sub(smoothstep(0.0012, 0.003, abs(p.y.sub(MOUTH_Y)))).mul(float(1).sub(smoothstep(-0.466, -0.458, p.z))).mul(sculpted);
   col = mix(col, color(0x101316), gape.mul(0.9));
+  // Open, the gape (the skin stretched from lip to jaw) is the mouth's dark inside: a hint of the gill rakers' grey
+  // striping deep in it, nothing lit.
+  const gaping = state.z.toVarying('vWsGape');
+  // Per vertex 0 (upper head) or 1 (jaw), interpolated: in between only on the triangles that span the gape.
+  const across = jawBelow(positionGeometry).toVarying('vWsJaw');
+  const inside = smoothstep(0.005, 0.03, across).mul(float(1).sub(smoothstep(0.97, 0.997, across))).mul(float(1).sub(smoothstep(-0.46, -0.43, p.z))).mul(smoothstep(0.05, 0.2, gaping)).mul(sculpted);
+  const rakers = smoothstep(0.3, 0.9, sin(p.x.mul(900)).mul(0.5).add(0.5)).mul(0.25).add(0.75);
+  col = mix(col, color(0x2a2224).mul(rakers), inside);
   m.colorNode = throughWater(col);
   // The skin's relief, in metres: thick, rough hide, finely pitted, with shallow folds, the ridges standing a few
   // centimetres proud, the gill flaps overlapping and the scratches pressed in. The fine detail fades out with
@@ -643,7 +670,7 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const relief = pits.add(folds).sub(scratch.mul(0.002)).mul(near).add(ridgeTall.mul(0.035)).add(gillStep);
   m.normalNode = bumpMap(relief, float(1));
   // Wet but not glossy: denticles keep the hide fairly matte, a little shinier where it's smoother.
-  m.roughnessNode = n2.mul(0.06).add(0.52).sub(scratch.mul(0.05));
+  m.roughnessNode = n2.mul(0.06).add(0.52).sub(scratch.mul(0.05)).max(inside);
   m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.08));
   m.side = THREE.DoubleSide;
   return m;
