@@ -172,6 +172,8 @@ export class SeaLife {
   onBite?: (x: number, y: number, z: number, amount: number) => void;
   /** A manatee's nostrils broke the surface for a breath (for a splash and a puff). */
   onBreath?: (x: number, z: number, size: number) => void;
+  /** An alligator's call: a growl as it lunges or starts its death roll, a hiss as it slides off its bank. */
+  onGatorCall?: (at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss') => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
   onChurn?: (x: number, z: number, size: number) => void;
   /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
@@ -414,6 +416,10 @@ export class SeaLife {
     } else v.last = p.clone();
     // Blood in the water: a bite, and more when it kills and holds on.
     if (a.phase !== v.phase) {
+      if (a.species === Species.Alligator) {
+        if (a.phase === MarinePhase.Charge || a.phase === MarinePhase.Feed) this.onGatorCall?.(a, 'growl');
+        else if (a.phase === MarinePhase.Retreat && v.phase === MarinePhase.Bask) this.onGatorCall?.(a, 'hiss');
+      }
       // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
       if (a.phase === MarinePhase.Bite) this.bite(a, 1);
       if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);

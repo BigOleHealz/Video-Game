@@ -2427,6 +2427,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fx.thrash(x, z, size);
     if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
   };
+  seaLife.onGatorCall = (at, kind) => audio.gatorCall(at, kind);
   seaLife.onSnap = (x, y, z) => {
     if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
   };
