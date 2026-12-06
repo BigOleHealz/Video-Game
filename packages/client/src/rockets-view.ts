@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RocketSound } from './audio/rockets';
-import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, isNavalShell, mk45Muzzle, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
+import { BOOST_TICKS, isAirMissile, isLandMissile, isTorpedo, WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, isNavalShell, mk45Muzzle, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
 import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
@@ -27,6 +27,8 @@ interface Flying {
   rebased?: boolean;
   /** What's left of the jump between where it was drawn and where the new launch puts it (m), fading out. */
   offset?: { x: number; y: number; z: number };
+  /** The tick it was first seen at (a steered missile's launch moves up, so its own tick doesn't say how long it has flown). */
+  born?: number;
 }
 
 /** Where the Stinger missile's tail sits behind the rocket's point (m), by the motor flame (fx.rocketTrail). */
@@ -51,6 +53,8 @@ export class RocketsView {
   private seen = new Set<number>();
   /** Where HIMARS rockets went out of the server's list in the last sync (they burst there: the blast is in the same snapshot). */
   readonly landed: { x: number; y: number; z: number }[] = [];
+  /** Torpedoes that went off since the last sync (where each was last drawn), for the tall column of water over the burst. */
+  readonly torpedoes: { x: number; y: number; z: number }[] = [];
   /** Server rockets seen so far (tests). */
   served = 0;
   /**
@@ -89,7 +93,8 @@ export class RocketsView {
 
   /** The warhead (in the launcher model's frame, its middle WARHEAD_Z down the bore) centred on the rocket, and its motor behind. */
   private mesh(kind: number = RocketKind.Rpg): THREE.Object3D {
-    if (isHimarsRocket(kind)) {
+    // The destroyer's missiles are drawn with the HIMARS rocket's body (a long finned round); a torpedo runs unseen under water.
+    if (isHimarsRocket(kind) || isLandMissile(kind) || isAirMissile(kind) || isTorpedo(kind)) {
       const rocket = new THREE.Mesh(this.gmlrsGeometry, this.gmlrsMaterial);
       rocket.castShadow = true;
       this.group.add(rocket);
@@ -187,19 +192,22 @@ export class RocketsView {
         this.predicted = null;
         continue;
       }
-      this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
-      // An aircraft's (and a HIMARS's) rockets aren't predicted, so our own launch flashes here too.
-      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind)) {
+      this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null, born: r.tick });
+      // An aircraft's (and a HIMARS's, and the destroyer's missiles) rockets aren't predicted, so our own launch flashes here too.
+      const shipLaunch = isLandMissile(r.kind) || isAirMissile(r.kind) || isTorpedo(r.kind);
+      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind) || shipLaunch) {
         if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
-        else if (!isBallistic(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
+        else if (!isBallistic(r.kind) && !shipLaunch) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
         this.onLaunch(r);
       }
     }
     // Gone from the server's list: it burst (the blast comes in the same snapshot).
     this.landed.length = 0;
+    this.torpedoes.length = 0;
     for (const [id, f] of this.flying) {
       if (this.seen.has(id)) continue;
-      if (isHimarsRocket(f.rocket.kind) && f.last) this.landed.push({ x: f.last.x, y: f.last.y, z: f.last.z });
+      if ((isHimarsRocket(f.rocket.kind) || isLandMissile(f.rocket.kind)) && f.last) this.landed.push({ x: f.last.x, y: f.last.y, z: f.last.z });
+      if (isTorpedo(f.rocket.kind) && f.last) this.torpedoes.push({ x: f.last.x, y: f.last.y, z: f.last.z });
       this.drop(f);
       this.flying.delete(id);
     }
@@ -267,6 +275,8 @@ export class RocketsView {
     // Crossing the surface: a splash going in, and the rocket is out of sight (no trail) while it runs under water.
     const under = at.y < WATER_LEVEL;
     if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
+    // A torpedo's run: a faint line of bubbles breaking the surface over it.
+    if (under && isTorpedo(r.kind) && f.last && Math.hypot(at.x - f.last.x, at.z - f.last.z) > 0.05 && Math.random() < 0.5) this.fx.bubbles(at.x, WATER_LEVEL - 0.4, at.z, 1, 0.3);
     f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
     // A mortar bomb or a HIMARS rocket noses over along its arc; everything else flies straight.
@@ -281,11 +291,14 @@ export class RocketsView {
     }
     if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else if (isMortar(r.kind)) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
-    else if (isHimarsRocket(r.kind)) {
+    else if (isHimarsRocket(r.kind) || isAirMissile(r.kind) || (isLandMissile(r.kind) && tick - (f.born ?? r.tick) < BOOST_TICKS + 6)) {
+      // A HIMARS rocket's motor, an anti-air missile's, and a land attack missile's booster out of its cell: the thick
+      // white exhaust. The land attack missile's cruise engine after that only leaves a thin trail (below).
       const d = this.p.set(at.x - from.x, at.y - from.y, at.z - from.z);
       const len = d.length();
       if (len > 1e-4) d.divideScalar(len);
-      this.fx.himarsTrail(from.x, from.y, from.z, at.x, at.y, at.z, d.x, d.y, d.z, (Math.max(r.tick, tick) - r.tick) * TICK_DT < HIMARS_BURN);
+      const burning = isHimarsRocket(r.kind) ? (Math.max(r.tick, tick) - r.tick) * TICK_DT < HIMARS_BURN : true;
+      this.fx.himarsTrail(from.x, from.y, from.z, at.x, at.y, at.z, d.x, d.y, d.z, burning);
     }
     else this.fx.rocketTrail(from.x, from.y, from.z, at.x, at.y, at.z, r.dx, r.dy, r.dz);
     f.last = at;
