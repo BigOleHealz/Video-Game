@@ -806,7 +806,13 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         while (x < w - 0.12) {
           const bw = 0.06 + rng.next() * 0.04;
           const bh = 0.22 + rng.next() * 0.12;
-          box('paint', x, y, -d + 0.12, x + bw, y + bh, -d + 0.12 + bw, lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!), 'nzny');
+          // A round bottle (six sides) with a shoulder and a neck, so a shelf reads as liquor, not books.
+          const rgb = lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!);
+          const r = bw / 2;
+          const cx = x + r;
+          const cz = -d + 0.12 + r;
+          soup.prism('paint', key, fr, cx, cz, r, y, y + bh * 0.68, rgb, 6);
+          soup.prism('paint', key, fr, cx, cz, r * 0.38, y + bh * 0.68, y + bh, rgb, 5);
           x += bw + 0.03 + rng.next() * 0.04;
         }
       }
