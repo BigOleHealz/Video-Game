@@ -67,6 +67,7 @@ import { GladesView } from './glades-view';
 import { GladesFlora, shellReach } from './glades-flora';
 import { GladePads } from './glades-pads';
 import { GladesWorksView } from './glades-works-view';
+import { HouseRoofs } from './house-roofs';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -679,6 +680,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let baseView: BaseView | null = null;
   let airportView: AirportView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
+  let houseRoofs: HouseRoofs | null = null;
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
   const lod = { distance: profile.lodDistance };
@@ -938,6 +940,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;
+    // The houses' hipped tile roofs: off while a house is damaged (its roof or walls down), back on with the rebuild.
+    const roofs = new HouseRoofs(layout.buildings.filter((b) => b.kind === 'house'), haveAssets ? assets : null, profile.tier !== 'low');
+    houseRoofs = roofs;
+    world.scene.add(roofs.group);
+    disposers.push(() => roofs.dispose());
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) if (b.footprint.kind === 'house') roofs.setHeld(b.id, sim.destruction.downIn(b) === 0); } });
     destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } shopProps?.refresh(); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
@@ -5657,6 +5665,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.follow(debug.view ? viewTarget.fromArray(debug.view, 3) : target, camera);
     const cx = camera.position.x;
     const cz = camera.position.z;
+    houseRoofs?.update(camera.position);
     if (dockWake && dockWake.decks.some((d) => Math.hypot(Math.max(d.west - cx, 0, cx - d.east), Math.max(d.north - cz, 0, cz - d.south)) < profile.drawDistance)) {
       dockWake.wake();
       dockWake = null;

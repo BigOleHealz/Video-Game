@@ -407,7 +407,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
   }
   // A walk-in building with stairs has its own roof bulkhead (walk-in.ts), so no decorative one; the other units keep clear of it.
   const bulkhead = b.destructible && s.floors > 0;
-  const props = style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
+  // A house's hip roof (client house-roofs.ts) covers its flat roof: nothing stands on it.
+  const props = style === 'house' ? [] : style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
   props.forEach((piece, i) => {
     // Up to a few tries for a spot clear of `keepClear` (a unit is 3 m across at most, whichever way it faces).
     let px = 0;

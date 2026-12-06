@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { treasureSpots } from './reef';
-import { CoralKind, REEF_SITES, reefPieces, reefSpurs, SPUR_RISE, spurRise, waterClarity, WRECKS } from './reefs';
+import { CoralKind, REEF_SITES, reefPieces, reefSpurs, SPUR_PIECE_SINK, spurRise, waterClarity, WRECKS } from './reefs';
+import { SPUR_RISE } from './world/spur-groove';
 import { onLandOrWall, seabedY, WATER_LEVEL } from './water';
 import { CITY } from './world/city';
 import { CAY_ISLES } from './world/cays';
@@ -19,10 +20,10 @@ describe('reef placement', () => {
     expect(pieces.length).toBeGreaterThan(250);
     for (const p of pieces) {
       expect(onLandOrWall(CITY.lands, p.x, p.z, 3), `${p.x},${p.z}`).toBe(false);
-      // On the bed, or on top of a spur's rock on a spur-and-groove reef (Turtle Rocks').
+      // On the bed (a spur-and-groove reef's spurs are the bed's own relief there, and its pieces are let into it a little).
       const floor = seabedY(CITY.lands, p.x, p.z);
       expect(WATER_LEVEL - floor).toBeGreaterThanOrEqual(2);
-      expect(p.y).toBeCloseTo(floor + spurRise(reefSpurs(REEF_SITES[p.site]!), p.x, p.z) * 0.85, 6);
+      expect(p.y).toBeCloseTo(REEF_SITES[p.site]!.spurs ? floor - SPUR_PIECE_SINK : floor, 6);
     }
   });
 
@@ -105,9 +106,12 @@ describe("Turtle Rocks' spur-and-groove reef", () => {
     // Most heads crown a spur's rock; the grooves between are open sand.
     const onSpur = pieces.filter((p) => spurRise(spurs, p.x, p.z) > SPUR_RISE * 0.3).length;
     expect(onSpur / pieces.length).toBeGreaterThan(0.7);
-    // Elkhorn is the crest's commonest coral there, and fans are scarce.
+    // Elkhorn is the crest's commonest coral there, and with the big brain and star heads makes up most of it; sea fans
+    // and rods stand among them.
     const count = (k: number) => pieces.filter((p) => p.kind === k).length;
-    expect(count(CoralKind.Elkhorn)).toBeGreaterThan(count(CoralKind.SeaFan) * 2);
+    for (const k of [CoralKind.BrainCoral, CoralKind.BoulderStar, CoralKind.SeaFan, CoralKind.SeaRod, CoralKind.Staghorn]) expect(count(CoralKind.Elkhorn)).toBeGreaterThan(count(k));
+    expect(count(CoralKind.Elkhorn) + count(CoralKind.BrainCoral) + count(CoralKind.BoulderStar) + count(CoralKind.LobedStar)).toBeGreaterThan(pieces.length * 0.45);
+    expect(count(CoralKind.SeaFan)).toBeGreaterThan(0);
   });
 
   it('runs its spurs in toward the key, so following a groove leads back to shore', () => {

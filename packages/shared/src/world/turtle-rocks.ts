@@ -1,6 +1,7 @@
 import { createRng } from '../rng';
-import { REEF_SITES, reefSpurs, SPUR_RISE, type ReefSite } from '../reefs';
+import { reefSpurs, type ReefSite } from '../reefs';
 import { cayBankY } from './cay-bank';
+import { spurSection, TURTLE_REEF, TURTLE_SPURS } from './spur-groove';
 import { batteryOutside, batteryStand } from './turtle-battery';
 import { isleField, isleFieldAt } from '../viaduct-physics';
 import { WATER_LEVEL } from '../water';
@@ -187,18 +188,49 @@ export function turtleStoneBoxes(): StoneBox[] {
 }
 
 /**
- * The snorkel reef's spurs (reefs.ts, Turtle Rocks reef `spurs`): each a line of the jagged beach rock and broken
- * blocks laid end to end on the sand, standing about SPUR_RISE over it, for the corals to crown. Drawn only (a swimmer
- * passes over them; nothing here is deep enough to walk).
+ * Loose lumps on the snorkel reef (world/spur-groove.ts): broken-off blocks of framework and boulders lying at the foot
+ * of the spurs' flanks and out in the grooves, half buried in the sand and crusted over. The spurs themselves are the
+ * seabed's relief, not stones. Drawn only (a swimmer passes over them; nothing here is deep enough to walk).
  */
 export function turtleReefStones(): readonly Stone[] {
   let s = REEF_STONES.get(TURTLE_ROCKS);
-  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = reefSpurStones(REEF_SITES.find((r) => r.name === 'Turtle Rocks reef')!, 0x5b0e)));
+  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = planReefStones()));
   return s;
 }
 const REEF_STONES = new WeakMap<CayDef, readonly Stone[]>();
 
-/** A spur-and-groove site's spurs as lines of broken blocks and boulders on the sand, seeded by `seed`. */
+function planReefStones(): Stone[] {
+  const rng = createRng(0x5b0e);
+  const out: Stone[] = [];
+  for (const sp of TURTLE_SPURS) {
+    const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];
+    const len = Math.hypot(ex, ez);
+    const [dx, dz] = [ex / len, ez / len];
+    for (let d = rng.next() * 4; d < len; d += 4.2 + rng.next() * 3.5) {
+      const sec = spurSection(sp, d);
+      // At the foot of a flank (fallen off it), or out in the groove.
+      const side = rng.next() < 0.5 ? -1 : 1;
+      const w = side * (rng.next() < 0.65 ? sec.half * (0.95 + rng.next() * 0.35) : TURTLE_REEF.spurs.gap * (0.35 + rng.next() * 0.25));
+      const [x, z] = [sec.x - dz * w, sec.z + dx * w];
+      const roll = rng.next();
+      // Never the jagged beach rock (its sharp facets read as low-poly under water).
+      const kind = roll < 0.45 ? StoneKind.Boulder : roll < 0.75 ? StoneKind.Pitted : StoneKind.Blocks;
+      const scale = kind === StoneKind.Blocks ? 0.6 + rng.next() * 0.35 : 0.9 + rng.next() * 0.6;
+      const h = STONE_SIZE[kind]!.h * scale;
+      // Half buried: a third to two thirds of it under the sand.
+      out.push({ kind, x, z, y: cayBankY(x, z) - h * (0.35 + rng.next() * 0.3), yaw: rng.next() * Math.PI * 2, scale, shore: false });
+    }
+  }
+  return out;
+}
+
+/** How far (m) the stone-line spurs (reefSpurStones) stand over the sand. */
+const SPUR_STONE_RISE = 0.8;
+
+/**
+ * A spur-and-groove site's spurs as lines of broken blocks and boulders on the sand, seeded by `seed` (Palm Cay's reef:
+ * Turtle Rocks' spurs are the seabed's own relief instead, world/spur-groove.ts).
+ */
 export function reefSpurStones(site: ReefSite, seed: number): Stone[] {
   const rng = createRng(seed);
   const out: Stone[] = [];
@@ -216,7 +248,7 @@ export function reefSpurStones(site: ReefSite, seed: number): Stone[] {
       const scale = blocks ? 1.3 + rng.next() * 0.7 : 1.6 + rng.next() * 0.8;
       // Sunk so its top stands about SPUR_RISE over the sand.
       const top = STONE_SIZE[kind]!.h * scale;
-      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (blocks ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.6, scale, shore: false });
+      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_STONE_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (blocks ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.6, scale, shore: false });
     }
   }
   return out;
