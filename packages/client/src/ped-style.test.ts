@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EYEWEAR, HATS } from '@game/shared';
-import { CASUAL_COLOURS, HAIR_SHADES, OUTFITS, pedStyle, roll, SUIT_COLOURS } from './ped-style';
+import { CASUAL_COLOURS, HAIR_SHADES, OUTFITS, pedStyle, roll, STAFF_OUTFITS, SUIT_COLOURS } from './ped-style';
 import { PED_CAST } from './pedestrians-view';
 
 const IDS = Array.from({ length: 2000 }, (_, i) => 1000 + i);
@@ -55,5 +55,22 @@ describe('passer-by styles', () => {
     expect(share((s) => s.eyes > 0)).toBeGreaterThan(0.25);
     expect(share((s) => s.hat > 0)).toBeGreaterThan(0.08);
     expect(share((s) => !s.dye.first && !s.dye.second)).toBeGreaterThan(0.2);
+  });
+
+  it('dresses people at work for the job: no hats or sunglasses, work colours', () => {
+    const shades = new Set(EYEWEAR.flatMap((e, i) => (e.kind === 'shades' || e.kind === 'aviators' ? [i + 1] : [])));
+    for (const { model, clips } of PED_CAST) {
+      const female = clips === 'rocketbox/female';
+      for (const id of IDS.slice(0, 200)) {
+        const staff = pedStyle(id, model, female, 'indoors', 'staff');
+        expect(staff.hat).toBe(0);
+        expect(shades.has(staff.eyes)).toBe(false);
+        expect(staff.dye.first ?? staff.dye.second, `${model} staff dyed`).toBeTruthy();
+        const work = [...SUIT_COLOURS, ...STAFF_OUTFITS.flatMap((o) => [o.first, o.second])];
+        for (const c of [staff.dye.first, staff.dye.second]) if (c) expect(work).toContain(c);
+      }
+      const outfits = new Set(IDS.map((id) => JSON.stringify(pedStyle(id, model, female, 'indoors', 'staff').dye)));
+      expect(outfits.size).toBeLessThanOrEqual(STAFF_OUTFITS.length);
+    }
   });
 });
