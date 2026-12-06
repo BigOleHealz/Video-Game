@@ -487,11 +487,11 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   const accountRoutes = createAccountRoutes(service ?? null, cors);
-  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? []) : null;
-  options.featureRequests?.start();
-  const gate = createAccessGate(options.accessCode);
   /** The caller's address: Render's proxy puts it first in X-Forwarded-For. */
   const addressOf = (req: IncomingMessage): string => String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? [], addressOf) : null;
+  options.featureRequests?.start();
+  const gate = createAccessGate(options.accessCode);
   const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';

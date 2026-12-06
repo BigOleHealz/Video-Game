@@ -7,16 +7,16 @@ import { AccountService } from '../accounts/service';
 import { MemoryStore } from '../accounts/store';
 import { FakePayments } from './payments';
 import { createFeatureRequestRoutes } from './http';
-import { FeatureRequestService } from './service';
+import { FeatureRequestService, type FrConfig } from './service';
 import { FakeTriage } from './triage';
 
 let server: Server | undefined;
 afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
 
-async function setup() {
+async function setup(config: Partial<FrConfig> = {}) {
   const store = new MemoryStore();
   const accounts = new AccountService({ store, sessions: new SessionTokens('session-key'), joinSecret: 'join', config: { auth: 'dev' } });
-  const fr = new FeatureRequestService({ store: store.featureRequests(), accounts: { account: (id) => store.account(id) }, triage: new FakeTriage(), payments: new FakePayments(), builds: null, log: () => {} });
+  const fr = new FeatureRequestService({ store: store.featureRequests(), accounts: { account: (id) => store.account(id) }, triage: new FakeTriage(), payments: new FakePayments(), builds: null, log: () => {}, config });
   const routes = createFeatureRequestRoutes(fr, accounts, () => ({}), ['http://client.test']);
   server = createServer((req, res) => {
     const path = req.url?.split('?')[0] ?? '/';
@@ -96,5 +96,37 @@ describe('feature request API', () => {
     expect((await call('/api/fr', owner, { title: 'x', body: 'y'.repeat(40_000) })).status).toBe(413);
     expect((await call('/api/stripe/webhook', null, { type: 'checkout.session.completed' })).status).toBe(400);
     expect((await call('/api/fr/build-callback', null, {})).status).toBe(404);
+  });
+
+  it('serves the board to guests and votes, unvotes and reports for signed-in players', async () => {
+    const { call, signIn, fr, base } = await setup({ board: true, voteMinAccountDays: 0, voteMinPlaySeconds: 0 });
+    const player = await signIn();
+    const voter = await signIn();
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    const guest = await call('/api/fr/board?sort=new', null);
+    expect(guest.status).toBe(200);
+    expect(guest.json).toMatchObject({ sort: 'new', canVote: false, whyNot: 'Sign in to vote', signedIn: false });
+    expect(guest.json.items[0]).toMatchObject({ id, title: 'Fishing pier', votes: 0 });
+    // A stale token still sees the board, as a guest.
+    expect((await call('/api/fr/board', 'stale')).json.signedIn).toBe(false);
+    expect((await call(`/api/fr/${id}/vote`, null, {})).status).toBe(401);
+    expect((await call(`/api/fr/${id}/vote`, voter, { installId: 'install-123456' })).json).toEqual({ votes: 1, voted: true, votesLeft: 9 });
+    expect((await call('/api/fr/board', voter)).json.items[0]).toMatchObject({ voted: true, votes: 1 });
+    const preflight = await fetch(`${base}/api/fr/${id}/vote`, { method: 'OPTIONS' });
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('DELETE');
+    const unvote = await fetch(`${base}/api/fr/${id}/vote`, { method: 'DELETE', headers: { authorization: `Bearer ${voter}` } });
+    expect(await unvote.json()).toEqual({ votes: 0, voted: false, votesLeft: 10 });
+    expect((await call(`/api/fr/${id}/report`, voter, { reason: 'spam' })).json).toEqual({ reported: true });
+    const owner = await signIn('owner');
+    expect((await call(`/api/fr/admin/votes/${id}`, voter)).status).toBe(403);
+    expect((await call(`/api/fr/admin/votes/${id}`, owner)).json.voters).toEqual([]);
+    expect((await call(`/api/fr/admin/${id}/hide`, owner, { reason: 'look' })).json.status).toBe('review');
+    expect((await call(`/api/fr/admin/${id}/open-voting`, owner, { publicTitle: 'A fishing pier', publicSummary: 'A wooden pier on Harbor Key for fishing.' })).json).toMatchObject({ status: 'voting', publicTitle: 'A fishing pier' });
+  });
+
+  it('has no board unless it is switched on', async () => {
+    const { call } = await setup();
+    expect((await call('/api/fr/board', null)).status).toBe(404);
   });
 });

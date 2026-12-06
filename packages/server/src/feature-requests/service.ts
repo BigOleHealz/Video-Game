@@ -1,6 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto';
 import {
-  FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS, FR_TITLE_MAX, FR_TITLE_MIN,
-  frSummary, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrPlayerList, type FrPlayerView, type FrStatus, type FrTier, type Role,
+  FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
+  FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
+  type FrBoardItem, type FrBoardSort, type FrPlayerList, type FrPlayerView, type FrStatus, type FrTier, type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
 import { AccountError } from '../accounts/errors';
@@ -32,6 +34,15 @@ export interface FrConfig {
   /** How long an approved request waits for payment. */
   payWindowMs: number;
   currency: string;
+  /** The public board and votes (Part 2, FR6; `FR_BOARD=1`). */
+  board: boolean;
+  /** Who may vote: play time (seconds) and account age (days). */
+  voteMinPlaySeconds: number;
+  voteMinAccountDays: number;
+  /** Live votes one account may hold on requests that aren't closed. */
+  votesPerAccount: number;
+  /** How long a request stays on the board before it closes. */
+  votingDays: number;
 }
 
 export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
@@ -49,11 +60,24 @@ export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
   maxConcurrentBuilds: 1,
   payWindowMs: 7 * DAY_MS,
   currency: 'usd',
+  board: false,
+  voteMinPlaySeconds: 2 * 3600,
+  voteMinAccountDays: 7,
+  votesPerAccount: 10,
+  votingDays: 60,
 });
 
 /** How the service reaches accounts (the account service in production). */
 export interface FrAccounts {
   account(id: string): Promise<Account | null>;
+  /** Saved play time, for vote eligibility. Without it nobody passes a play-time rule above zero. */
+  progress?(id: string): Promise<{ secondsPlayed: number }>;
+}
+
+/** Where a vote came from, for spotting clusters later (FR11). Stored hashed and as given. */
+export interface VoteOrigin {
+  ip: string;
+  installId: unknown;
 }
 
 export interface FeatureRequestServiceOptions {
@@ -68,6 +92,8 @@ export interface FeatureRequestServiceOptions {
   builds?: BuildRunner | null;
   now?: () => number;
   log?: (message: string) => void;
+  /** Secret mixed into the IP hash at vote time (AUTH_SECRET in production); random per process when unset. */
+  hashSalt?: string;
 }
 
 /** One HTTP request's context the service needs for checkout URLs. */
@@ -107,6 +133,7 @@ export class FeatureRequestService {
   private timer: NodeJS.Timeout | undefined;
   private triageDay = { day: -1, count: 0 };
   private sweeping = false;
+  private readonly hashSalt: string;
 
   constructor(options: FeatureRequestServiceOptions) {
     this.config = { ...DEFAULT_FR_CONFIG, ...options.config };
@@ -117,13 +144,14 @@ export class FeatureRequestService {
     this.builds = options.builds ?? null;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.log(m));
+    this.hashSalt = options.hashSalt ?? randomBytes(16).toString('hex');
     const fake = this.builds as { onResult?: (r: BuildResult) => void } | null;
     if (fake && 'onResult' in fake) fake.onResult = (r) => void this.track(this.applyBuildResult(r).catch((e: unknown) => this.log(`feature request build result failed: ${String(e)}`)));
   }
 
   /** What /api/config tells the home screen. */
-  get publicConfig(): { paid: boolean } {
-    return { paid: this.payments !== null };
+  get publicConfig(): { paid: boolean; board: boolean } {
+    return { paid: this.payments !== null, board: this.config.board };
   }
 
   /** Starts the sweep timer (expiry, dispatch, build timeouts). */
@@ -177,10 +205,12 @@ export class FeatureRequestService {
 
   private async playerView(r: FrRecord, payments?: FrPayment[]): Promise<FrPlayerView> {
     const pays = payments ?? (await this.store.paymentsFor(r.id));
-    const approved = !['submitted', 'triaging', 'review', 'rejected'].includes(r.status) || (r.status === 'rejected' && r.approvedAt !== null);
+    const approved = !['submitted', 'triaging', 'review', 'rejected', 'voting', 'closed'].includes(r.status) || (r.status === 'rejected' && r.approvedAt !== null);
+    const board = r.status === 'voting' || r.status === 'closed';
     return {
       id: r.id, number: r.number, title: r.title, body: r.body, location: r.location, status: r.status,
-      summary: approved ? frSummary(r.spec) : null, tier: approved ? r.tier : null, priceCents: approved ? r.priceCents : null, free: r.free,
+      summary: approved ? frSummary(r.spec) : board ? r.publicSummary : null, tier: approved || board ? r.tier : null, priceCents: approved ? r.priceCents : null, free: r.free,
+      votes: r.voteCount,
       rejectReason: r.rejectReason, refunded: pays.some((p) => p.status === 'refunded'), paid: pays.some((p) => p.status === 'paid' || p.status === 'refunded' || p.status === 'disputed'),
       createdAt: r.createdAt, updatedAt: r.updatedAt,
     };
@@ -227,11 +257,132 @@ export class FeatureRequestService {
     if (!started) return;
     try {
       const triage = await this.triage.run({ title: r.title, body: r.body, location: r.location });
-      await this.move(started, 'triaged', 'triage', `${triage.verdict} (${triage.tier})`, { triage, spec: triage.spec, tier: triage.tier, priceCents: this.config.prices[triage.tier] });
+      const fields = { triage, spec: triage.spec, tier: triage.tier, priceCents: this.config.prices[triage.tier], publicTitle: triage.publicTitle || null, publicSummary: triage.publicSummary || null };
+      const why = await this.publishBlock(started, triage);
+      if (!why) await this.move(started, 'publish', 'triage', `${triage.verdict} (${triage.tier}): on the board`, { ...fields, ...this.votingWindow() });
+      else await this.move(started, 'triaged', 'triage', `${triage.verdict} (${triage.tier})${this.config.board ? `: ${why}` : ''}`, fields);
     } catch (error) {
       this.log(`feature request #${r.number} triage failed: ${error instanceof Error ? error.message : String(error)}`);
       await this.move(started, 'triaged', 'triage', 'Triage failed: no draft', {});
     }
+  }
+
+  /**
+   * Why a freshly triaged request doesn't go straight on the board, or null when it does (docs/FEATURE-REQUESTS.md,
+   * "Getting on the board"): triage says ok with no risk notes, small or medium, public text written, and the requester
+   * could vote. A requester with free (role) requests left goes to the owner instead, as before.
+   */
+  private async publishBlock(r: FrRecord, triage: { verdict: string; riskNotes: string[]; tier: FrTier; publicTitle?: string; publicSummary?: string }): Promise<string | null> {
+    if (!this.config.board) return 'board off';
+    if (triage.verdict !== 'ok') return 'triage verdict';
+    if (triage.riskNotes.length) return 'risk notes';
+    if (triage.tier === 'large') return 'large: owner review';
+    if (!triage.publicTitle || !triage.publicSummary) return 'no public summary';
+    const requester = r.accountId ? await this.accounts.account(r.accountId) : null;
+    if (!requester) return 'account gone';
+    if ((await this.freeLeft(requester)) !== 0) return 'free request: owner review';
+    const block = await this.voteBlock(requester);
+    return block ? 'requester not yet eligible to vote' : null;
+  }
+
+  private votingWindow(): { votingOpenedAt: number; votingClosesAt: number } {
+    const at = this.now();
+    return { votingOpenedAt: at, votingClosesAt: at + this.config.votingDays * DAY_MS };
+  }
+
+  // ---------- the board (Part 2, FR6) ----------
+
+  /** Why this account can't vote right now, or null (docs/FEATURE-REQUESTS.md, "Voting rules"). */
+  async voteBlock(account: Account): Promise<string | null> {
+    if (!account.username) return 'Pick a username first';
+    const ageDays = (this.now() - account.createdAt) / DAY_MS;
+    if (ageDays < this.config.voteMinAccountDays) return `Votes open once your account is ${this.config.voteMinAccountDays} days old.`;
+    const played = this.config.voteMinPlaySeconds > 0 ? ((await this.accounts.progress?.(account.id))?.secondsPlayed ?? 0) : 0;
+    if (played < this.config.voteMinPlaySeconds) {
+      const need = Math.ceil((this.config.voteMinPlaySeconds - played) / 60);
+      return `Play ${need >= 60 ? `${Math.floor(need / 60)} h ${need % 60} min` : `${need} min`} more to vote.`;
+    }
+    if (await this.disputed(account.id)) return 'Voting is paused on this account. Contact the owner.';
+    return null;
+  }
+
+  private boardOn(): void {
+    if (!this.config.board) throw new AccountError(404, 'The request board is off');
+  }
+
+  private boardItem(r: FrRecord, me: { voted: Set<string>; reported: Set<string>; id: string | null }): FrBoardItem {
+    return {
+      id: r.id, number: r.number, title: r.publicTitle ?? '', summary: r.publicSummary ?? '', tier: r.tier, status: r.status, votes: r.voteCount,
+      voted: me.voted.has(r.id), mine: me.id !== null && r.accountId === me.id, reported: me.reported.has(r.id),
+      openedAt: r.votingOpenedAt, closesAt: r.status === 'voting' ? r.votingClosesAt : null,
+    };
+  }
+
+  /** The public board: requests on it now, building, or shipped, by their triage-written text only. */
+  async board(account: Account | null, sortParam: unknown): Promise<FrBoard> {
+    this.boardOn();
+    const sort: FrBoardSort = isFrBoardSort(sortParam) ? sortParam : 'top';
+    const statuses: FrStatus[] = sort === 'building' ? ['queued', 'building', 'built'] : sort === 'shipped' ? ['shipped'] : ['voting'];
+    const records = (await this.store.list({ statuses, limit: 300 })).filter((r) => r.publicTitle && r.publicSummary);
+    const by: Record<FrBoardSort, (a: FrRecord, b: FrRecord) => number> = {
+      top: (a, b) => b.voteCount - a.voteCount || (a.votingOpenedAt ?? 0) - (b.votingOpenedAt ?? 0),
+      new: (a, b) => (b.votingOpenedAt ?? 0) - (a.votingOpenedAt ?? 0),
+      building: (a, b) => b.updatedAt - a.updatedAt,
+      shipped: (a, b) => (b.shippedAt ?? 0) - (a.shippedAt ?? 0),
+    };
+    records.sort(by[sort]);
+    const voted = new Set(account ? await this.store.votedBy(account.id) : []);
+    const reported = new Set(account ? await this.store.reportedBy(account.id) : []);
+    const whyNot = account ? await this.voteBlock(account) : 'Sign in to vote';
+    const open = account ? await this.store.openVotes(account.id) : 0;
+    return {
+      sort, items: records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null })),
+      canVote: whyNot === null, whyNot, votesLeft: Math.max(0, this.config.votesPerAccount - open), votesPerAccount: this.config.votesPerAccount, signedIn: account !== null,
+    };
+  }
+
+  private async onBoard(id: string): Promise<FrRecord> {
+    const r = await this.store.get(id);
+    if (!r || r.status !== 'voting') throw new AccountError(404, 'That request isn’t on the board');
+    return r;
+  }
+
+  private ipHash(ip: string): string | null {
+    return ip ? createHash('sha256').update(`${this.hashSalt}|${ip}`).digest('hex').slice(0, 32) : null;
+  }
+
+  async vote(account: Account, id: string, origin: VoteOrigin): Promise<{ votes: number; voted: boolean; votesLeft: number }> {
+    this.boardOn();
+    const r = await this.onBoard(id);
+    const block = await this.voteBlock(account);
+    if (block) throw new AccountError(403, block);
+    if ((await this.store.votedBy(account.id)).includes(r.id)) throw new AccountError(409, 'You already voted for this');
+    const open = await this.store.openVotes(account.id);
+    if (open >= this.config.votesPerAccount) throw new AccountError(429, `You have ${this.config.votesPerAccount} votes out. One comes back when a request you voted for ships or closes, or take one back.`);
+    const installId = typeof origin.installId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(origin.installId) ? origin.installId : null;
+    if (!(await this.store.castVote({ requestId: r.id, accountId: account.id, now: this.now(), ipHash: this.ipHash(origin.ip), installId }))) throw new AccountError(409, 'You already voted for this');
+    const after = await this.store.get(r.id);
+    return { votes: after?.voteCount ?? r.voteCount + 1, voted: true, votesLeft: Math.max(0, this.config.votesPerAccount - open - 1) };
+  }
+
+  async unvote(account: Account, id: string): Promise<{ votes: number; voted: boolean; votesLeft: number }> {
+    this.boardOn();
+    const r = await this.onBoard(id);
+    if (!(await this.store.removeVote(r.id, account.id))) throw new AccountError(409, 'You haven’t voted for this');
+    const after = await this.store.get(r.id);
+    const open = await this.store.openVotes(account.id);
+    return { votes: after?.voteCount ?? 0, voted: false, votesLeft: Math.max(0, this.config.votesPerAccount - open) };
+  }
+
+  async reportRequest(account: Account, id: string, reason: unknown): Promise<{ reported: boolean }> {
+    this.boardOn();
+    if (!account.username) throw new AccountError(403, 'Pick a username first');
+    if (!isFrReportReason(reason)) throw new AccountError(400, 'Pick a reason');
+    const r = await this.onBoard(id);
+    if (await this.store.report(r.id, account.id, reason, this.now())) {
+      await this.store.update(r.id, r.status, {}, { actor: account.id, note: `Reported: ${reason}`, at: this.now() });
+    }
+    return { reported: true };
   }
 
   private async mine(account: Account, id: string): Promise<FrRecord> {
@@ -297,6 +448,7 @@ export class FeatureRequestService {
       triage: r.triage, spec: r.spec, buildRun: r.buildRun, buildUrl: r.buildRun ? (this.builds?.runUrl(r.buildRun) ?? null) : null,
       prNumber: r.prNumber, prUrl: r.prNumber ? (this.builds?.prUrl(r.prNumber) ?? null) : null, buildCostCents: r.buildCostCents, events,
       payment: latest ? { status: latest.status, amountCents: latest.amountCents, sessionId: latest.sessionId } : null,
+      publicTitle: r.publicTitle, publicSummary: r.publicSummary, votes: r.voteCount, reports: await this.store.reportCount(r.id), votingClosesAt: r.votingClosesAt,
     };
   }
 
@@ -310,7 +462,43 @@ export class FeatureRequestService {
       monthBudgetCents: this.config.monthlyBuildBudgetCents,
       services: { triage: this.triage?.name ?? 'off', payments: this.payments?.name ?? 'off', builds: this.builds?.name ?? 'manual' },
       owner: account.role === 'owner',
+      board: this.config.board,
     };
+  }
+
+  /** The owner opens a request in review for voting, with a public title and summary they've read (or edited). */
+  async openVoting(account: Account, id: string, input: { publicTitle?: unknown; publicSummary?: unknown }): Promise<FrAdminView> {
+    this.owner(account);
+    this.boardOn();
+    const title = clean(input.publicTitle, FR_PUBLIC_TITLE_MAX + 1).replace(/\s+/g, ' ');
+    const summary = clean(input.publicSummary, FR_PUBLIC_SUMMARY_MAX + 1).replace(/\s+/g, ' ');
+    if (title.length < 4 || title.length > FR_PUBLIC_TITLE_MAX) throw new AccountError(400, `Public title: 4 to ${FR_PUBLIC_TITLE_MAX} characters`);
+    if (summary.length < 20 || summary.length > FR_PUBLIC_SUMMARY_MAX) throw new AccountError(400, `Public summary: 20 to ${FR_PUBLIC_SUMMARY_MAX} characters`);
+    const r = await this.any(id);
+    const moved = await this.move(r, 'open_voting', account.id, 'Opened for voting', { publicTitle: title, publicSummary: summary, ...this.votingWindow() });
+    if (!moved) throw new AccountError(409, 'Only requests in review can go on the board');
+    return this.adminView(moved);
+  }
+
+  /** The owner or an admin takes a request off the board, back to review. Its votes stay. */
+  async hide(account: Account, id: string, reason: unknown): Promise<FrAdminView> {
+    this.staff(account);
+    const r = await this.any(id);
+    const note = clean(reason, FR_REASON_MAX);
+    const moved = await this.move(r, 'hide', account.id, note ? `Hidden from the board: ${note}` : 'Hidden from the board', {});
+    if (!moved) throw new AccountError(409, 'Only requests on the board can be hidden');
+    return this.adminView(moved);
+  }
+
+  /** Who voted for a request, with account age and play time, so a cluster of fresh accounts shows (owner and admins). */
+  async voters(account: Account, id: string): Promise<FrVoter[]> {
+    this.staff(account);
+    const r = await this.any(id);
+    const votes = await this.store.votesFor(r.id);
+    return Promise.all(votes.map(async (v) => {
+      const [who, progress] = await Promise.all([this.accounts.account(v.accountId), this.accounts.progress?.(v.accountId)]);
+      return { accountId: v.accountId, username: who?.username ?? null, createdAt: who?.createdAt ?? null, secondsPlayed: progress?.secondsPlayed ?? 0, votedAt: v.createdAt, voided: v.voidedAt !== null };
+    }));
   }
 
   private async any(id: string): Promise<FrRecord> {
@@ -333,8 +521,8 @@ export class FeatureRequestService {
   async saveDraft(account: Account, id: string, input: { spec?: unknown; tier?: unknown; priceCents?: unknown }): Promise<FrAdminView> {
     this.staff(account);
     const r = await this.any(id);
-    if (r.status !== 'review') throw new AccountError(409, 'Only requests in review can be edited');
-    const updated = await this.store.update(r.id, 'review', this.specInput(input), { actor: account.id, note: 'Draft saved', at: this.now() });
+    if (r.status !== 'review' && r.status !== 'voting') throw new AccountError(409, 'Only requests in review or on the board can be edited');
+    const updated = await this.store.update(r.id, r.status, this.specInput(input), { actor: account.id, note: 'Draft saved', at: this.now() });
     if (!updated) throw new AccountError(409, 'It changed meanwhile; reload');
     return this.adminView(updated);
   }
@@ -343,7 +531,7 @@ export class FeatureRequestService {
   async approve(account: Account, id: string, input: { spec?: unknown; tier?: unknown; priceCents?: unknown }): Promise<FrAdminView> {
     this.owner(account);
     const r = await this.any(id);
-    if (r.status !== 'review') throw new AccountError(409, 'Only requests in review can be approved');
+    if (r.status !== 'review' && r.status !== 'voting') throw new AccountError(409, 'Only requests in review or on the board can be approved');
     const fields = this.specInput(input);
     const requester = r.accountId ? await this.accounts.account(r.accountId) : null;
     if (!requester) throw new AccountError(409, 'The player’s account is gone; reject it instead');
@@ -532,6 +720,9 @@ export class FeatureRequestService {
       const now = this.now();
       for (const r of await this.store.list({ statuses: ['awaiting_payment'] })) {
         if (r.approvedAt !== null && now - r.approvedAt > this.config.payWindowMs) await this.move(r, 'expire', 'system', 'Not paid in time', {});
+      }
+      for (const r of await this.store.list({ statuses: ['voting'], limit: 1000 })) {
+        if (r.votingClosesAt !== null && now >= r.votingClosesAt) await this.move(r, 'close_voting', 'system', `Voting closed with ${r.voteCount} votes`, {});
       }
       for (const r of await this.store.list({ statuses: ['building'] })) {
         const limit = ((r.tier ? this.config.timeoutMinutes[r.tier] : 120) + 15) * 60_000;

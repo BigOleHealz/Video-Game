@@ -16,18 +16,23 @@ export type FrAction =
   | 'mark_built'
   | 'ship'
   | 'reject_result'
-  | 'retry';
+  | 'retry'
+  | 'publish'
+  | 'open_voting'
+  | 'hide'
+  | 'close_voting';
 
 /** From state → to state, per action. Anything not listed is refused. */
 const TRANSITIONS: Readonly<Record<FrAction, Partial<Record<FrStatus, FrStatus>>>> = {
   triage_start: { submitted: 'triaging' },
   // Triage done, failed, or off: the request waits for the owner either way.
   triaged: { submitted: 'review', triaging: 'review' },
-  approve_paid: { review: 'awaiting_payment' },
-  approve_free: { review: 'queued' },
+  // Votes only rank the owner's queue (FR6), so the owner can approve a board request like one in review.
+  approve_paid: { review: 'awaiting_payment', voting: 'awaiting_payment' },
+  approve_free: { review: 'queued', voting: 'queued' },
   // The owner can still say no before any money or build is spent.
-  reject: { submitted: 'rejected', triaging: 'rejected', review: 'rejected', awaiting_payment: 'rejected' },
-  cancel: { submitted: 'cancelled', triaging: 'cancelled', review: 'cancelled', awaiting_payment: 'cancelled' },
+  reject: { submitted: 'rejected', triaging: 'rejected', review: 'rejected', voting: 'rejected', awaiting_payment: 'rejected' },
+  cancel: { submitted: 'cancelled', triaging: 'cancelled', review: 'cancelled', voting: 'cancelled', awaiting_payment: 'cancelled' },
   expire: { awaiting_payment: 'expired' },
   paid: { awaiting_payment: 'queued' },
   dispatch: { queued: 'building' },
@@ -38,6 +43,13 @@ const TRANSITIONS: Readonly<Record<FrAction, Partial<Record<FrStatus, FrStatus>>
   ship: { built: 'shipped' },
   reject_result: { built: 'failed' },
   retry: { failed: 'queued' },
+  // The board (Part 2): triage put it straight on the board, or the owner opened it from review.
+  publish: { triaging: 'voting' },
+  open_voting: { review: 'voting' },
+  // Owner or admin takes it off the board for a look.
+  hide: { voting: 'review' },
+  // Voting window over without reaching the threshold.
+  close_voting: { voting: 'closed' },
 };
 
 /** The state `action` moves a request in `from` to, or null when the lifecycle doesn't allow it. */

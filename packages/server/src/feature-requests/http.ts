@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_JSON = 32 * 1024;
 /** Stripe events are a few kB; a build callback is tiny. */
 const MAX_RAW = 256 * 1024;
-const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund']);
+const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide']);
 
 async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
   let size = 0;
@@ -66,7 +66,8 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.ch
 /**
  * The feature-request API (docs/FEATURE-REQUESTS.md, "API"). Returns false for paths it doesn't own.
  * - `GET /api/fr`, `POST /api/fr`, `POST /api/fr/:id/cancel`, `POST /api/fr/:id/checkout`: players.
- * - `GET /api/fr/admin[?status=]`, `POST /api/fr/admin/:id/<action>`: owner and admins.
+ * - `GET /api/fr/board[?sort=]` (anyone), `POST|DELETE /api/fr/:id/vote`, `POST /api/fr/:id/report`: the public board (FR6).
+ * - `GET /api/fr/admin[?status=]`, `POST /api/fr/admin/:id/<action>`, `GET /api/fr/admin/votes/:id`: owner and admins.
  * - `POST /api/stripe/webhook`: the payment provider (signature checked).
  * - `POST /api/fr/build-callback`: the build workflow (signature checked).
  * - `GET /api/fr/dev/checkout`, `POST /api/fr/dev/checkout`: the fake provider's checkout page (dev only).
@@ -76,6 +77,7 @@ export function createFeatureRequestRoutes(
   accounts: AccountService,
   headers: (req: IncomingMessage) => Record<string, string>,
   allowedOrigins: readonly string[] = [],
+  addressOf: (req: IncomingMessage) => string = (req) => req.socket.remoteAddress ?? '',
 ): (req: IncomingMessage, res: ServerResponse, path: string) => boolean {
   return (req, res, path) => {
     if (!(path === '/api/fr' || path.startsWith('/api/fr/') || path === '/api/stripe/webhook')) return false;
@@ -85,7 +87,7 @@ export function createFeatureRequestRoutes(
       res.end(JSON.stringify(body));
     };
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { ...headers(req), 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' });
+      res.writeHead(204, { ...headers(req), 'access-control-allow-methods': 'GET, POST, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' });
       res.end();
       return true;
     }
@@ -117,11 +119,26 @@ export function createFeatureRequestRoutes(
       }
       if (path === '/api/fr/dev/checkout') return devCheckout(req, res, fr);
 
+      // The board is public: guests see it (and are told to sign in to vote).
+      if (path === '/api/fr/board' && method === 'GET') {
+        const token = bearer(req);
+        const viewer = token ? await accounts.identify(token).catch(() => null) : null;
+        return send(200, await fr.board(viewer, new URL(req.url ?? '/', 'http://x').searchParams.get('sort')));
+      }
+
       const { account } = await accounts.identifySession(bearer(req));
       if (path === '/api/fr' && method === 'GET') return send(200, await fr.list(account));
       if (path === '/api/fr' && method === 'POST') return send(200, await fr.submit(account, await readJson(req)));
       if (path === '/api/fr/admin' && method === 'GET') return send(200, await fr.adminList(account, new URL(req.url ?? '/', 'http://x').searchParams.get('status')));
       const parts = path.split('/').slice(3); // after /api/fr/
+      if (parts[0] === 'admin' && parts[1] === 'votes' && parts.length === 3 && method === 'GET') {
+        if (!UUID.test(parts[2]!)) return send(404, { error: 'Not found' });
+        return send(200, { voters: await fr.voters(account, parts[2]!) });
+      }
+      if (parts.length === 2 && UUID.test(parts[0]!) && parts[1] === 'vote') {
+        if (method === 'POST') return send(200, await fr.vote(account, parts[0]!, { ip: addressOf(req), installId: (await readJson(req)).installId }));
+        if (method === 'DELETE') return send(200, await fr.unvote(account, parts[0]!));
+      }
       if (parts[0] === 'admin' && parts.length === 3 && method === 'POST') {
         const [, id, action] = parts as [string, string, string];
         if (!UUID.test(id) || !ADMIN_ACTIONS.has(action)) return send(404, { error: 'Not found' });
@@ -133,11 +150,14 @@ export function createFeatureRequestRoutes(
         if (action === 'built') return send(200, await fr.markBuilt(account, id, body.prNumber));
         if (action === 'ship') return send(200, await fr.ship(account, id));
         if (action === 'reject-result') return send(200, await fr.rejectResult(account, id, body.reason));
+        if (action === 'open-voting') return send(200, await fr.openVoting(account, id, body));
+        if (action === 'hide') return send(200, await fr.hide(account, id, body.reason));
         return send(200, await fr.refund(account, id));
       }
       if (parts.length === 2 && UUID.test(parts[0]!) && method === 'POST') {
         const id = parts[0]!;
         if (parts[1] === 'cancel') return send(200, await fr.cancel(account, id));
+        if (parts[1] === 'report') return send(200, await fr.reportRequest(account, id, (await readJson(req)).reason));
         if (parts[1] === 'checkout') {
           const body = await readJson(req);
           return send(200, await fr.checkout(account, id, body.acceptTerms, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));
