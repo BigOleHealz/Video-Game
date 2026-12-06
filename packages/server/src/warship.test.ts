@@ -53,6 +53,25 @@ function aboard() {
   return { room, a, ship, send };
 }
 
+describe("the destroyer's horn", () => {
+  it('sounds while the helm holds Space (the HORN button), and stops on release or leaving the helm', () => {
+    const { room, a, ship, send } = aboard();
+    expect(ship.driver).toBe(a.id);
+    const horn = () => room.snapshotVehicles().find((v) => v.id === ship.id)!.horn;
+    send({ buttons: Buttons.Handbrake }, 3);
+    expect(horn()).toBe(true);
+    send({}, 2);
+    expect(horn()).toBe(false);
+    // Held as she moves to another station: it stops with no one at the helm.
+    send({ buttons: Buttons.Handbrake }, 2);
+    expect(horn()).toBe(true);
+    send({ buttons: Buttons.Handbrake, select: DESTROYER_GUN_SEAT });
+    send({ buttons: Buttons.Handbrake }, 2);
+    expect(room.sim.players.get(a.id)!.seat).toBe(DESTROYER_GUN_SEAT);
+    expect(horn()).toBe(false);
+  });
+});
+
 describe("the destroyer's 5-inch gun", () => {
   it('takes her stations by number key and SEAT, the helm included', () => {
     const { room, a, ship, send } = aboard();
