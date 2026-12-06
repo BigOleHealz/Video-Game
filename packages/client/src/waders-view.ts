@@ -3,13 +3,13 @@ import { birdKey, BirdKind, birdPose, FLOCKS, isWader, liveScare, TICK_HZ, WATER
 import type { AssetLibrary } from './assets';
 
 /**
- * Sawgrass Island's wading birds (shared/birds.ts egret and heron flocks), posed from the tick like the gulls: one
+ * Sawgrass Island's and Mangrove Key's wading birds (shared/birds.ts egret and heron flocks), posed from the tick like the gulls: one
  * instanced draw of bodies per species, and two of wings for the ones in the air.
  *
  * The bodies are the sourced birds standing at rest (glades/egret, glades/heron; tools/assets/src/make-wading-bird.ts),
  * stood on the bed in the shallows and turned the way the pose stalks. In the air the same body is laid forward, bill
  * ahead and legs trailing, as a heron or egret flies, and broad wings (authored here at the species' real span and
- * colours) beat slow and deep from its shoulders. Nothing loads until the camera is near the island.
+ * colours) beat slow and deep from its shoulders. Nothing loads until the camera is near one of their places.
  */
 
 interface Species {
@@ -37,7 +37,11 @@ const SPECIES: readonly Species[] = [
 const FLIGHT_PITCH = -1.35;
 /** How close the camera comes to the island before the birds load (m past its box). */
 const LOAD_LEAD = 900;
-const ISLAND = { west: 700, east: 2300, north: -3050, south: -950 };
+/** Where waders feed: Sawgrass Island and Mangrove Key (shared/world/mangrove-birds.ts), each a box (world x/z). */
+const AREAS = [
+  { west: 700, east: 2300, north: -3050, south: -950 },
+  { west: 1660, east: 1880, north: -560, south: -260 },
+];
 
 /** One wing, hinged at the origin (the shoulder) and reaching out along +X: a broad rounded arm, the hand fingered at its tip. */
 function wingGeometry(s: Species): THREE.BufferGeometry {
@@ -151,9 +155,8 @@ export class WadersView {
   /** Each frame: the waders at `tick` near `eye`, given the server's birds (scares, who's down). */
   frame(tick: number, eye: THREE.Vector3, state: BirdStateMessage | null): void {
     this.tick = tick;
-    const dx = Math.max(ISLAND.west - eye.x, 0, eye.x - ISLAND.east);
-    const dz = Math.max(ISLAND.north - eye.z, 0, eye.z - ISLAND.south);
-    const away = Math.hypot(dx, dz);
+    let away = Infinity;
+    for (const a of AREAS) away = Math.min(away, Math.hypot(Math.max(a.west - eye.x, 0, eye.x - a.east), Math.max(a.north - eye.z, 0, eye.z - a.south)));
     if (!this.loading && away < this.range + LOAD_LEAD) {
       this.loading = true;
       void this.load();
