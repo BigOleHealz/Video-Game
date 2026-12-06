@@ -43,6 +43,8 @@ import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, typ
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { ISLA_LARGA } from './world/isla-larga';
+import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
@@ -506,6 +508,17 @@ export class PhysicsWorld {
       for (const p of c.palms!) {
         const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
         this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+      }
+    }
+    // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
+    // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
+    if (layout.lands.includes(ISLA_LARGA)) {
+      const dressing = islaDressing();
+      for (const t of islaTrunks(dressing)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
+      for (const b of islaStatics(dressing)) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
       }
     }
     // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
