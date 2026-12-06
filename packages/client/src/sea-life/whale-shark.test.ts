@@ -128,7 +128,7 @@ describe('whale shark (client)', () => {
     const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     mesh.scale.setScalar(WHALE_SHARK.length);
     mesh.updateMatrixWorld();
-    escorts.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0 }, 0);
+    escorts.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0, gape: 0 }, 0);
     const m = new THREE.Matrix4();
     const at = new THREE.Vector3();
     for (let i = escorts.count - 3; i < escorts.count; i++) {
