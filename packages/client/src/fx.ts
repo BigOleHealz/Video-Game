@@ -316,6 +316,8 @@ export interface DeckFireFx {
   x: number; y: number; z: number;
   heat: number;
   width: number;
+  /** A ship's fire (the destroyer's): its smoke climbs higher and lives longer, a column leaning off on the wind. */
+  plume?: boolean;
 }
 
 /** The burning slick round a boat wreck (Effects.slickFire). */
@@ -986,13 +988,13 @@ export class Effects {
       f.c1.set(0x6a1e05);
     }
     this.airFlames.set(key, lick);
-    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * this.detail * dt;
+    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * (p.plume ? 1.3 : 1) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
       const sm = this.smoke.spawn();
       Object.assign(sm, {
-        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7, vy: 2 + this.r() * 1.6, vz: (this.r() - 0.5) * 0.7,
-        life: 5 + this.r() * 3, s0: 1 + p.width * 0.5, s1: 4.5 + p.width * 2 + this.r() * 2, alpha: 0.85, lift: 0.6, drag: 0.5, spin: (this.r() - 0.5) * 0.5,
+        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7 + (p.plume ? 1.6 : 0), vy: (2 + this.r() * 1.6) * (p.plume ? 1.8 : 1), vz: (this.r() - 0.5) * 0.7 + (p.plume ? 0.8 : 0),
+        life: (5 + this.r() * 3) * (p.plume ? 2.2 : 1), s0: 1 + p.width * 0.5, s1: (4.5 + p.width * 2 + this.r() * 2) * (p.plume ? 1.4 : 1), alpha: 0.85, lift: 0.6, drag: p.plume ? 0.15 : 0.5, spin: (this.r() - 0.5) * 0.5,
         floor: WATER_LEVEL + 0.3, e0: 0, e1: 0.5,
       });
       sm.rot = (this.r() - 0.5) * 0.8;
@@ -1660,6 +1662,36 @@ export class Effects {
       this.shake = Math.min(1, Math.max(this.shake, 6 / (d * d * 0.08 + d + 4)));
     }
     if (this.light) this.light.position.set(x, y, z);
+  }
+
+  /**
+   * The destroyer's 5-inch blast on the sea (the flash and smoke are `cannon`'s): the muzzle's pressure wave flattens
+   * the water under it into a ring of mist and spray thrown out from the point below the muzzle, mostly ahead.
+   */
+  navalMuzzle(x: number, y: number, z: number, dx: number, dz: number, camera?: THREE.Camera): void {
+    const h = Math.hypot(dx, dz) || 1;
+    const [fx, fz] = [dx / h, dz / h];
+    // The ring is centred a little ahead of the muzzle, on the water.
+    const cx = x + fx * 6;
+    const cz = z + fz * 6;
+    for (let i = 0, n = this.count(22); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.3;
+      const ox = Math.cos(a);
+      const oz = Math.sin(a);
+      // Thrown hardest the way the gun points.
+      const push = 1 + Math.max(0, ox * fx + oz * fz) * 2;
+      const speed = (6 + this.r() * 6) * push;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: cx + ox * 2, y: WATER_LEVEL + 0.3, z: cz + oz * 2, vx: ox * speed, vy: 0.4 + this.r() * 0.8, vz: oz * speed, life: 1.2 + this.r() * 1, s0: 1, s1: 4 + this.r() * 2, alpha: 0.4, lift: 0.05, drag: 3, spin: (this.r() - 0.5) * 0.5 });
+      s.c0.set(0xe6ecef);
+      s.c1.set(0xf4f6f7);
+      s.floor = WATER_LEVEL;
+    }
+    // A heavier shake than the tank's for anyone near: a 5-inch round is felt across the deck.
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.05 + d + 4)));
+    }
   }
 
   /**

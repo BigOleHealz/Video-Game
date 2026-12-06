@@ -2095,6 +2095,8 @@ Rejected sounds:
 - The anchorage moved to (3300, 270) with a 160 m swing circle: the sea's south wall (`BAY_BOUNDS`, z 520) leaves only 529 m between the highway and the wall, so the spec's 250 m circle didn't fit.
 - Boarding is from the water anywhere within 3 m of the hull for now (the ladder comes with the deck in phase 5). Riders get the two bridge wings; the gun stations arrive with their weapons.
 - Phase 2 (she looks right) is built: `assets/models/destroyer.glb` (hrd4588's DDG-125, CC BY, imported unsimplified at 75k triangles with the parked helicopter's materials dropped by `import-model --drop`; the simplified import mangled the hull bottom). `BIG_HULLS` in `marine.ts` draws her by distance from the camera: LOD0 (LOD1 on Low) near, LOD1 from 250 m, the sloppy 5k LOD3 from 450 m, out to 78 % of the far plane; LODs load only within 2.5 km. Past that `warship-proxy.ts` (about 200 flat triangles, squeezed past the far plane, registered with FarLayers) puts her on the horizon. Her wake is a long `WakeStyle` with a beam-wide propeller wash. At the helm: the 'ship' camera zoom (165 m back, 16 m orbit lift), a HUD line (telegraph, knots, rudder, metres under the keel: amber under 3, red under 1), and GAS/BRAKE read AHEAD/ASTERN on a phone. `WARSHIPS` now defaults to 1. Still to come: night navigation lights, her own engine recording (the inboard stands in).
+- Phase 3a (the 5-inch) is built: `shared/warship-guns.ts`. Seat 2 is the gun station (number keys or SEAT on a phone switch stations aboard; the destroyer never hands out a personal weapon). The gunner's view trains the mount (150 degrees each side of the bow, -15 to +65 degrees, 30 and 20 degrees a second) and rides on the tank's `turret`/`gun` wire fields (protocol 124). FIRE sends a 5-inch shell (`NAVAL_SHELL_KIND`, ballistic at 300 m/s, 1.5x the tank shell's damage and blast) every 3 s from a 20-round drum that reloads in 20 s once empty. Shells pass through her own hull. The client cuts the gunhouse and barrel out of the model by box (`warship-parts.ts`) so they turn, puts the camera over the mount (stopping short of the superstructure), and shows the fall of shot. Phase 3b brings damage and sinking, 3c the Phalanx and the 25 mm mounts.
+- Phase 3b (damage and sinking) is built: `shared/warship-damage.ts` and `server/warship-wrecks.ts`. A blast measures to her steel (hull and superstructure box), not her middle; a rocket bursting on her costs a fifteenth of her health (`DESTROYER_BLAST_SHARE` in `armor.ts`), so about 15 RPGs sink her; bullets, melee and falling buildings do nothing. Her flooding rides in `dents` (bow, midships, stern, port, starboard, 0..255): it trims her by the flooded end, lists her to the flooded side (in `stepDestroyerHelm`, so the helm's prediction agrees) and takes up to 60 % off her speed. At zero health everyone aboard goes into the water and she settles, rolls and slides under over 75 s on the server's `y`/`pitch`/`roll` (`sinkPose`), lies on the seabed 10 minutes (2 in the cruise channel), then a fresh ship comes back to the anchorage. Kill credit is the last attacker's wreck crime, as for vehicles. On the client: up to four deck fires with tall smoke columns where she's been hit, air bubbling up as she goes, and the far silhouette hides once she's under. Local testing: `SHIP_HITS=count@seconds` puts rockets on her side. Not yet: coarse collision on the wreck for divers, scorch decals, the surge that pushes nearby boats away.
 
 1. **It sails (shared and server).**
    - `warship.ts` handling, the grounding and bridge-collision rules, and the anchorage check.
@@ -2145,12 +2147,25 @@ The owner asked on 2026-12-05: "if I run into something really hard, I get throw
 - On the client, the ragdoll leaves from the seat. It turns over forward about 6 rad/s, with the head and shoulders leading and the legs trailing, and car contact stays off until it lands. The thrower hears glass, and the local player hears a quiet buckle click.
 - Checked in the real game with lock-step headless captures (side and chase views, `/mnt/project-files/windscreen-ejection/`).
 
+**Built in phase 2 (branch `npc-windscreen-ejection`).** Traffic and police drivers, and the car that gets hit.
+
+- A quarter of traffic drivers ride unbelted. That's fixed per car (`npcUnbelted`, a hash of its id). Officers and guards are always belted.
+- An unbelted traffic driver goes through the glass as a pedestrian (`Pedestrians.throwOut`). The pedestrian is down at once and is carried over the cars at the launch speed for the arc's air time (`fly` in knockback.ts: no friction, cars ignored, a wall ends the flight). The injury lands as they come down (`onLand`, scaled to `PED_HEALTH`).
+- The snapshot's `ejected` list (protocol 124) gives clients the launch, including `vy`, so the pedestrian's ragdoll flies the same arc a player's does. A belted traffic driver or officer is hurt in the seat (`Combat.hurtDriver`), and dies slumped at the wheel past about 70 m/s.
+- A car hit nose to nose by another (`sim.onBump`) now throws its own unbelted people too, players included. They carry the speed their car was going before the hit (`ejection(..., struckDv)`, at least `EJECT_STRUCK_MIN` 4 m/s), so a parked car's driver tips out over the bonnet.
+- No heat for these crash deaths yet. The spec only charged a player who caused the crash, and police are always belted, so they never go through the glass.
+
+**Built in phase 3 (branch `windscreen-hole`).** The windscreen a body went through.
+
+- When the windscreen goes to shattered, `CarGlassView.tear` swaps the web for a torn sheet that stays in the frame: a generated canvas texture (`tornTexture`) with wandering cracks, rings, a crushed zone and a ragged hole cut clean through, masked to the screen's trapezoid. It's fitted to each car's pane from its `CarCabin` and centred on the driver's side (`TORN_HOLE_U`), mirrored for right-hand-drive cars.
+- Blood (four splashes) goes on the torn rim only when a body went through: not when the screen was shot out or blown in with other panes.
+- No crunch sound yet; the thrown occupant still uses the existing glass break.
+
 **Not built yet:**
 
-- NPC traffic and police ejection (phase 2).
 - A dead driver (`corpse`) thrown out.
 - The camera FOV punch.
-- The torn windscreen hole decal, blood on the glass, and the crunch sound (phase 3).
+- The windscreen crunch sound (phase 3).
 - The belt strap and airbags.
 - `pnpm perf:server` was not run before and after. The added per-tick work is one belt entry per seated player.
 

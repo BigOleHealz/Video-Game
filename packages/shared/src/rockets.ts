@@ -2,6 +2,7 @@ import { TICK_DT } from './constants';
 import { aimRay, BODY_RADIUS, HEAD_Y, type Target } from './combat';
 import { ballisticAt, isMortar, MORTAR_CHARGES, MORTAR_KIND, MORTAR_LIFE_TICKS } from './mortar';
 import { HIMARS_KIND, HIMARS_LIFE_TICKS, HIMARS_SPEEDS, isHimarsRocket } from './himars';
+import { isNavalShell, NAVAL_SHELL_KIND, NAVAL_SHELL_LIFE_TICKS, NAVAL_SHELL_SPEED } from './warship-guns';
 
 /**
  * Rockets, shared so the server's flight and the client's drawing of it agree.
@@ -30,7 +31,7 @@ export const ROCKET_HIT_RADIUS = BODY_RADIUS + 0.1;
  * rocket (himars.ts: Himars is its short motor, the long motor the next kind; it falls on the same arc). One byte on
  * the wire.
  */
-export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3, Stinger: 4, Mortar: MORTAR_KIND, Himars: HIMARS_KIND } as const;
+export const RocketKind = { Rpg: 0, Shell: 1, Hydra: 2, Missile: 3, Stinger: 4, Mortar: MORTAR_KIND, Himars: HIMARS_KIND, NavalShell: NAVAL_SHELL_KIND } as const;
 /** The Stinger's missile (m/s): well over the F-35's top speed (125), so a jet can't simply outrun one. */
 export const STINGER_SPEED = 190;
 /** A tank shell's speed (m/s): far quicker than a rocket (a real one does 1,700), slow enough to see the tracer go. */
@@ -78,10 +79,12 @@ const KINDS: readonly { speed: number; life: number }[] = [
   ...MORTAR_CHARGES.map((speed) => ({ speed, life: MORTAR_LIFE_TICKS })),
   // The HIMARS's rockets, short motor then long (himars.ts): they fly the same plain arc.
   ...HIMARS_SPEEDS.map((speed) => ({ speed, life: HIMARS_LIFE_TICKS })),
+  // The destroyer's 5-inch shell (warship-guns.ts): flat and fast, a slight lob at long range.
+  { speed: NAVAL_SHELL_SPEED, life: NAVAL_SHELL_LIFE_TICKS },
 ];
 
 /** Whether a rocket kind falls on a ballistic arc (a mortar shell or a HIMARS rocket) rather than flying straight. */
-export const isBallistic = (kind: number | undefined): boolean => isMortar(kind) || isHimarsRocket(kind);
+export const isBallistic = (kind: number | undefined): boolean => isMortar(kind) || isHimarsRocket(kind) || isNavalShell(kind);
 const kindOf = (r: Pick<Rocket, 'kind'>) => KINDS[r.kind ?? 0] ?? KINDS[0]!;
 export const rocketSpeed = (r: Pick<Rocket, 'kind'>): number => kindOf(r).speed;
 export const rocketLife = (r: Pick<Rocket, 'kind'>): number => kindOf(r).life;

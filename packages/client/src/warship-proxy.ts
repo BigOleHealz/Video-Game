@@ -46,7 +46,7 @@ export class WarshipProxy {
         this.meshes.set(v.id, mesh);
         this.group.add(mesh);
       }
-      mesh.visible = !drawn(v.id) && sunk(v.id) < 2;
+      mesh.visible = !drawn(v.id) && sunk(v.id) < 2 && (v.y ?? WATER_LEVEL) > WATER_LEVEL - 2;
       if (!mesh.visible) continue;
       mesh.matrix.makeRotationY(v.yaw).setPosition(v.x, (v.y ?? WATER_LEVEL) - sunk(v.id), v.z);
       mesh.matrixWorldNeedsUpdate = true;

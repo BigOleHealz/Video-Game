@@ -2,6 +2,7 @@ import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
+import { isDestroyerGunner, stepMk45 } from './warship-guns';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
@@ -844,11 +845,25 @@ export class Simulation {
     if (v && input.select !== undefined && seatKeys(v)) this.switchSeat(id, p, v, input.select);
     // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
     // seat; a door gunner faces where they aim.
+    // Aboard the destroyer Q (SEAT on a phone) moves along to her next free station, the helm included.
+    if (v && isDestroyer(v) && input.buttons & Buttons.Switch && (p.seat || v.driver === id)) {
+      const from = p.seat ?? 0;
+      const count = seatCount(v);
+      for (let k = 1; k < count; k++) {
+        const seat = (from + k) % count;
+        if (seat === 0 ? v.driver === 0 : !this.seatTaken(v, seat)) {
+          this.switchSeat(id, p, v, seat);
+          break;
+        }
+      }
+    }
     if (p.seat) {
       if (v && isAircraft(v) && input.buttons & Buttons.Switch) {
         const next = this.nextSeat(v, p.seat);
         if (next) p.seat = next;
       }
+      // At the destroyer's 5-inch: the mount slews after the gunner's view (warship-guns.ts).
+      if (v && isDestroyerGunner(v, p.seat) && !v.wrecked) stepMk45(v, input.yaw, input.pitch ?? 0, dt);
       if (v) this.seatPassenger(p, v, doorGun(v, p.seat) ? input.yaw : undefined);
       else this.unseat(p);
       return;

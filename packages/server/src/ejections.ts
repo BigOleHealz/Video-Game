@@ -2,6 +2,7 @@ import {
   beltDamage,
   beltStep,
   BELT_TICKS,
+  ejectAirTicks,
   ejectGlassDamage,
   ejectingCrash,
   ejection,
@@ -11,6 +12,8 @@ import {
   isDead,
   isFalling,
   KNOCKDOWN_TICKS,
+  npcUnbelted,
+  POLICE_LOOK,
   Pane,
   SHATTERED,
   TICK_DT,
@@ -26,6 +29,10 @@ export interface EjectionHooks {
   hurt: (id: number, amount: number, tick: number) => void;
   /** Holds a thrown body down for at least `ticks` from `tick` (the knockdown, and the get-up after it). */
   hold: (id: number, ticks: number, tick: number) => void;
+  /** Throws car `v`'s traffic driver out through the windscreen with `launch`, and hurts them by `damage` (on a player's scale). */
+  throwDriver?: (v: VehicleState, launch: Ejection, damage: number, tick: number) => void;
+  /** Hurts car `v`'s belted traffic or police driver by `amount` (on a player's scale) where they sit. */
+  hurtDriver?: (v: VehicleState, amount: number, tick: number) => void;
 }
 
 interface Belt {
@@ -38,6 +45,7 @@ interface Belt {
 
 /** An ejection decided in a crash and done once the step that crashed is over (the driving step puts the driver back on the car's position). */
 interface Pending {
+  /** The player, or minus the car's id for its traffic or police driver. */
   id: number;
   vehicle: number;
   /** Through the windscreen with this launch, or null to stay in the seat and only be hurt. */
@@ -55,7 +63,6 @@ interface Flying {
 
 /** A throw that never lands (stuck on something) is settled after this long. */
 const FLYING_TIMEOUT_TICKS = Math.round(8 / TICK_DT);
-const GRAVITY = 9.81;
 
 /**
  * Seatbelts and windscreen ejections (docs/PLAN.md "Windscreen ejection on hard crashes", shared eject.ts). The belt
@@ -97,8 +104,9 @@ export class Ejections {
    * A vehicle hit something (sim.onCrash) at `incoming` m/s with contact normal (nx, nz). For a hard head-on hit, works
    * out what happens to everyone inside; the throws themselves wait for flush(), after the step.
    */
-  crash(v: VehicleState, incoming: number, nx: number, nz: number): void {
+  crash(v: VehicleState, incoming: number, nx: number, nz: number, struckDv?: number): void {
     if (!ejectingCrash(v, incoming, nx, nz)) return;
+    this.crashDriver(v, incoming, nx, nz, struckDv);
     for (const [id, p] of this.sim.players) {
       if (p.vehicle !== v.id || isDead(p)) continue;
       const seat = p.seat ?? 0;
@@ -111,15 +119,43 @@ export class Ejections {
         continue;
       }
       // The back seat goes into the seats in front: the windscreen's injury, but they stay in the car.
-      const launch = frontSeat(seat) ? ejection(v, incoming, nx, nz, seat) : null;
+      const launch = frontSeat(seat) ? ejection(v, incoming, nx, nz, seat, struckDv) : null;
       this.pending.push({ id, vehicle: v.id, launch: launch && { ...launch }, damage: ejectGlassDamage(incoming) });
     }
+  }
+
+  /**
+   * The driver of a traffic car or a police car (an NPC at the wheel, VehicleState.occupant): a quarter of traffic
+   * drivers ride unbelted (npcUnbelted, fixed per car) and go through the glass; the rest, and every officer, are hurt in
+   * the seat. A dead driver slumped at the wheel stays there.
+   */
+  private crashDriver(v: VehicleState, incoming: number, nx: number, nz: number, struckDv: number | undefined): void {
+    if (!v.occupant || v.slumped || v.driver || this.pending.some((e) => e.id === -v.id)) return;
+    const officer = v.occupant - 1 >= POLICE_LOOK;
+    if (officer || !npcUnbelted(v.id)) {
+      const amount = beltDamage(incoming);
+      if (amount > 0) this.pending.push({ id: -v.id, vehicle: v.id, launch: null, damage: amount });
+      return;
+    }
+    const launch = ejection(v, incoming, nx, nz, 0, struckDv);
+    if (launch) this.pending.push({ id: -v.id, vehicle: v.id, launch: { ...launch }, damage: ejectGlassDamage(incoming) + ejectSlideDamage(Math.hypot(launch.vx, launch.vz)) });
   }
 
   /** Throws out everyone a crash in the step just run decided on. Call after each step that can crash a car. */
   flush(tick: number): void {
     if (!this.pending.length) return;
     for (const e of this.pending) {
+      if (e.id < 0) {
+        const v = this.sim.vehicles.get(e.vehicle);
+        if (!v?.occupant || v.slumped || v.driver) continue;
+        if (!e.launch) {
+          this.hooks.hurtDriver?.(v, e.damage, tick);
+          continue;
+        }
+        v.glass = withPane(v.glass, Pane.Windscreen, SHATTERED);
+        this.hooks.throwDriver?.(v, e.launch, e.damage, tick);
+        continue;
+      }
       const p = this.sim.players.get(e.id);
       if (!p || p.vehicle !== e.vehicle || isDead(p)) continue;
       if (!e.launch) {
@@ -134,7 +170,7 @@ export class Ejections {
       const across = Math.hypot(e.launch.vx, e.launch.vz);
       this.flying.set(e.id, { glass: e.damage, slide: ejectSlideDamage(across), since: tick });
       // Down for the flight (up and back down) and the knockdown after it; a hard landing holds them again from there.
-      const air = Math.ceil((2 * Math.max(0, e.launch.vy)) / GRAVITY / TICK_DT) + 15;
+      const air = ejectAirTicks(e.launch.vy) + 15;
       this.hooks.hold(e.id, air + KNOCKDOWN_TICKS, tick);
     }
     this.pending.length = 0;

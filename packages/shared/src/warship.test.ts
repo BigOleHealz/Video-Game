@@ -100,14 +100,14 @@ describe('the destroyer', () => {
     expect(z + ANCHORAGE_SWING).toBeLessThan(BAY_BOUNDS.south - 40);
   });
 
-  it('seats a helmsman on the bridge and two riders on its wings', () => {
+  it('seats a helmsman on the bridge, the 5-inch gunner beside them and two riders on its wings', () => {
     const v = { id: ID, model: VehicleModel.Destroyer, police: false };
-    expect(seatCount(v)).toBe(3);
+    expect(seatCount(v)).toBe(4);
     const helm = seatPoint(v, 0).at;
     expect(helm[1]).toBeGreaterThan(10);
     expect(helm[2]).toBeLessThan(0);
-    expect(Math.abs(seatPoint(v, 1).at[0])).toBeGreaterThan(8);
-    expect(seatPoint(v, 1).at[0]).toBe(-seatPoint(v, 2).at[0]);
+    expect(Math.abs(seatPoint(v, 2).at[0])).toBeGreaterThan(8);
+    expect(seatPoint(v, 2).at[0]).toBe(-seatPoint(v, 3).at[0]);
   });
 
   it('round-trips on the wire with her telegraph lever and rudder', () => {
