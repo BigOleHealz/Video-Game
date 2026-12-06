@@ -401,7 +401,12 @@ const faceTurn = (fit: { faceZ: number }): THREE.Quaternion => new THREE.Quatern
  * the dye). A look without any leaves the body as loaded.
  */
 export function dressBody(model: THREE.Object3D, look: Look): void {
-  const body = bodyOf(look);
+  dressModel(model, bodyOf(look).model, look);
+}
+
+/** Puts the accessories of `look` (its hat, eyewear and extras; its body is ignored) on a body built from `modelId`. */
+export function dressModel(model: THREE.Object3D, modelId: string, look: Pick<Look, 'hat' | 'eyes' | 'extras'>): void {
+  const body = { model: modelId };
   const t = tonesOf(body.model);
   if (!t?.fit) return;
   const fit = t.fit;

@@ -1130,8 +1130,22 @@ export function encode(message: Message): ArrayBuffer {
   return buffer;
 }
 
-/** Throws ProtocolError on a version mismatch or a malformed message. Never trust client bytes. */
+/**
+ * Throws ProtocolError on a version mismatch or a malformed message, and nothing else:
+ * any other error a sub-decoder hits on hostile bytes (a RangeError past the end of the
+ * view, a codec's own error type) is turned into a ProtocolError, so the caller can close
+ * that one socket instead of letting the error escape and kill the process. Never trust client bytes.
+ */
 export function decode(data: ArrayBuffer | Uint8Array): Message {
+  try {
+    return decodeMessage(data);
+  } catch (error) {
+    if (error instanceof ProtocolError) throw error;
+    throw new ProtocolError(error instanceof Error ? `malformed message: ${error.message}` : 'malformed message');
+  }
+}
+
+function decodeMessage(data: ArrayBuffer | Uint8Array): Message {
   const view = data instanceof Uint8Array ? new DataView(data.buffer, data.byteOffset, data.byteLength) : new DataView(data);
   if (view.byteLength < HEADER) throw new ProtocolError('message too short');
   const version = view.getUint8(0);

@@ -93,12 +93,14 @@ export type FurnitureKind =
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
   | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker' | 'floor-tile'
   | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie'
-  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'booth' | 'ventanita'
+  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'laundry-cart' | 'booth' | 'ventanita'
   | 'car-lift' | 'car-shell' | 'tool-chest' | 'tyre-rack' | 'rib-boat' | 'outboard'
   // Households (venues.ts HOUSEHOLDS).
   | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
   // Lobbies by tenant and offices by company.
   | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table'
+  // A framed picture hung on a partition (homes, offices, lobbies); a round flush light on a home's ceiling.
+  | 'wall-art' | 'flush-light' | 'whiteboard' | 'office-chair'
   // A collision box the kit doesn't draw: a bespoke interior's piece, drawn by its own view (Hotel Maravela's lobby).
   | 'fixture';
 
@@ -546,6 +548,8 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
     // Keep furniture out of the shaft and off the floor in front of its landing.
     blocked.push(sr, rect(end, end + dir * (T + 0.4), back, back + out * (width + 1.4)));
   }
+  // The floor inside each balcony door stays clear, so you can walk out through the shot-out glass.
+  const balconies = balconyDoors(b, layout, lv);
   for (const room of rooms) {
     const venue = room.storey === 0 ? venueOf(b.id) : null;
     if (room.storey === 0 && b.id === HOTEL_BUILDING) {
@@ -557,7 +561,10 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
       furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     }
-    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+    else {
+      furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, [...blocked, ...(balconies.get(room.storey) ?? [])], { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+      lightRoom(room, lv[room.storey]!.ceiling, blocked, furniture);
+    }
   }
   return { building: b, storeys: s, tower, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
@@ -769,10 +776,10 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavou
           { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: 0.72, oz: -0.36, turn: 2 },
           { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: -0.72, oz: 0.36 },
           { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: deskWood, ox: 0.72, oz: 0.36 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: -1.05 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: -1.05 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: 1.05, turn: 2 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: 1.05, turn: 2 },
+          { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: -1.05 },
+          { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: -1.05 },
+          { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.72, oz: 1.05, turn: 2 },
+          { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.72, oz: 1.05, turn: 2 },
         ] });
       }
       for (let i = 0; i < 3; i++) out.push(one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true));
@@ -796,16 +803,22 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavou
         one({ kind: 'cubicle', w: 1.6, d: 1.6, h: 1.3, solid: true, tint: 0x6a7480 }, false),
         one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true),
       ];
-      const out: Group[] = [
-        { w: 1.4, d: 1.3, items: [
-          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: desk, ox: 0, oz: -0.3 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
-        ] },
-        { w: 1.4, d: 1.3, items: [
-          { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: desk, ox: 0, oz: -0.3 },
-          { kind: 'chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
-        ] },
-      ];
+      // A desk each for the people the room holds (about one per 9 m2), a meeting table in a big room, storage.
+      const area = roomW * roomD;
+      const desks = Math.max(2, Math.min(6, Math.round(area / 9)));
+      const out: Group[] = [];
+      for (let i = 0; i < desks; i++) out.push({ w: 1.4, d: 1.3, items: [
+        { kind: 'desk', w: 1.4, d: 0.7, h: 0.75, solid: true, tint: desk, ox: 0, oz: -0.3 },
+        { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0, oz: 0.35, turn: 2 },
+      ] });
+      if (area > 22) out.push({ w: 2.8, d: 2.2, free: true, items: [
+        { kind: 'dining', w: 1.8, d: 0.9, h: 0.75, solid: true, tint: desk, ox: 0, oz: 0 },
+        { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.45, oz: -0.8 },
+        { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.45, oz: -0.8 },
+        { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: -0.45, oz: 0.8, turn: 2 },
+        { kind: 'office-chair', w: 0.5, d: 0.5, h: 0.95, solid: false, tint: 0x2c2f33, ox: 0.45, oz: 0.8, turn: 2 },
+      ] });
+      if (company !== 'law' && company !== 'bank') out.push(one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: 0xd8d2c2 }, true));
       if (company === 'law' || company === 'bank') out.push(one({ kind: 'shelf', w: 1.2, d: 0.35, h: 1.9, solid: true, tint: 0x3a2618 }, true));
       if (company === 'startup') out.push(one({ kind: 'beanbag', w: 0.9, d: 0.9, h: 0.6, solid: false, tint: pick(rng, [0xd94f3d, 0xf2c14e, 0x3d7dd9]) }, false));
       out.push(one({ kind: 'filing', w: 0.5, d: 0.6, h: 1.3, solid: true, tint: 0x8d969c }, true));
@@ -936,6 +949,7 @@ function edgesOf(r: PlanRect, inner: PlanRect): Edge[] {
 
 /** Places a room's furniture against its walls (and, for free-standing pieces, in rows down the middle), clear of doors. */
 function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[], blocked: PlanRect[] = [], flavour: Flavour = {}): void {
+  const first = out.length;
   // The room inside its partitions' faces.
   const half = PARTITION_THICKNESS / 2;
   const r: PlanRect = {
@@ -1067,6 +1081,123 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
       }
     }
   }
+  if (ART_ROOMS.has(room.use)) hangArt(room, floor, r, partitions, edges, out, first);
+}
+
+/**
+ * The ceiling light of a furnished room: fluorescent strips down an office (two in a big one), a round flush light in
+ * the middle of a home's room. Hung from the ceiling (destruction.ts furnitureHold: it goes with the slab over it), and
+ * never over the stairwell's opening.
+ */
+function lightRoom(room: WalkInRoom, ceiling: number, blocked: readonly PlanRect[], out: Furniture[]): void {
+  if (room.use === 'shop' || room.use === 'stock' || room.use === 'workshop' || room.use === 'lobby') return;
+  const office = room.use === 'office' || room.use === 'open-office' || room.use === 'boardroom';
+  const w = room.x1 - room.x0;
+  const d = room.z1 - room.z0;
+  const alongX = w >= d;
+  const n = office && Math.max(w, d) > 7 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = alongX ? room.x0 + w * t : (room.x0 + room.x1) / 2;
+    const z = alongX ? (room.z0 + room.z1) / 2 : room.z0 + d * t;
+    const [lw, ld, lh] = office ? [1.2, 0.3, 0.06] : [0.42, 0.42, 0.12];
+    const r: PlanRect = { x0: x - lw / 2, x1: x + lw / 2, z0: z - ld / 2, z1: z + ld / 2 };
+    if (blocked.some((b) => overlaps(b, r))) continue;
+    out.push({ kind: office ? 'ceiling-light' : 'flush-light', x, y: ceiling - lh - 0.01, z, yaw: alongX ? 0 : Math.PI / 2, w: lw, d: ld, h: lh, storey: room.storey, solid: false, tint: 0xfffbf0 });
+  }
+}
+
+/** Rooms that get pictures on their partitions. */
+/** Rooms whose first hung piece is a whiteboard. */
+const BOARD_ROOMS = new Set<RoomUse>(['office', 'open-office', 'boardroom']);
+const ART_ROOMS = new Set<RoomUse>(['living', 'bedroom', 'office', 'lobby', 'boardroom', 'open-office']);
+/** A picture's bottom edge over the floor. */
+const ART_SILL = 1.3;
+/** Coastal prints: teal, sand, coral, navy, sage, terracotta (the canvas's main colour; the client paints the rest). */
+const ART_TINTS = [0x2f7f8a, 0xd9c49a, 0xe0735a, 0x24405e, 0x8fa88a, 0xb8603e, 0xe8dcc4];
+
+/**
+ * Up to two framed pictures in a room, each in the middle (or a third) of a partition wall run that has no doorway in
+ * the way and nothing standing in front of it taller than the picture's bottom edge. Hung pieces go with the wall behind
+ * them (destruction.ts furnitureHold). Drawn with their own deterministic pick (the room's corner), so the rest of the
+ * plan's random draws are untouched.
+ */
+function hangArt(room: WalkInRoom, floor: number, r: PlanRect, partitions: WalkInPartition[], edges: Edge[], out: Furniture[], first: number): void {
+  let seed = (Math.round(room.x0 * 10) * 73856093) ^ (Math.round(room.z0 * 10) * 19349663) ^ (room.storey * 83492791);
+  const next = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return (seed >>> 0) / 4294967296;
+  };
+  const mine = out.slice(first);
+  // The height a piece's top reaches over the floor (a TV's screen and a desk's monitor stand on them; beds have headboards).
+  const top = (f: Furniture): number => (f.kind === 'tv' ? f.h + 0.8 : f.kind === 'desk' ? f.h + 0.5 : f.kind === 'bed' || f.kind === 'bunk-bed' ? 2 : f.h);
+  let hung = 0;
+  for (const e of edges) {
+    if (hung >= 2) break;
+    if (!e.partition || e.length < 1.8) continue;
+    const alongX = Math.abs(e.dx) > 0.5;
+    const line = alongX ? e.az : e.ax;
+    // The partition panels along this run and their doorways, as distances along the edge: a picture hangs on one panel.
+    const gaps: [number, number][] = [];
+    const panels: [number, number][] = [];
+    const start = alongX ? e.ax : e.az;
+    const dir = alongX ? e.dx : e.dz;
+    const span = (u: number, v: number): [number, number] => [Math.min((u - start) * dir, (v - start) * dir), Math.max((u - start) * dir, (v - start) * dir)];
+    for (const p of partitions) {
+      if (p.storey !== room.storey || p.y0 !== undefined || (p.axis === 'x') !== alongX || Math.abs(p.at - line) > PARTITION_THICKNESS) continue;
+      panels.push(span(p.from, p.to));
+      if (p.door) gaps.push(span(p.door[0], p.door[1]));
+    }
+    // An office's first piece is a whiteboard, lower and wider than a picture.
+    const board = hung === 0 && BOARD_ROOMS.has(room.use);
+    const w = board ? Math.min(1.8, e.length * 0.45) : Math.min(1.3, Math.max(0.6, e.length * 0.35)) * (0.8 + next() * 0.25);
+    const h = board ? 0.9 : Math.min(0.95, w * (0.62 + next() * 0.2));
+    const sill = board ? 1.0 : ART_SILL;
+    for (const t of [0.5, 0.33, 0.67]) {
+      const a = e.length * t;
+      if (a - w / 2 < 0.3 || a + w / 2 > e.length - 0.3) continue;
+      if (gaps.some(([g0, g1]) => a + w / 2 > g0 - 0.25 && a - w / 2 < g1 + 0.25)) continue;
+      if (!panels.some(([p0, p1]) => a - w / 2 > p0 + 0.15 && a + w / 2 < p1 - 0.15)) continue;
+      const cx = e.ax + e.dx * a;
+      const cz = e.az + e.dz * a;
+      // The wall strip in front of the picture, 0.7 m deep.
+      const strip: PlanRect = {
+        x0: Math.min(cx - (Math.abs(e.dx) * w) / 2, cx + e.ix * 0.7), x1: Math.max(cx + (Math.abs(e.dx) * w) / 2, cx + e.ix * 0.7),
+        z0: Math.min(cz - (Math.abs(e.dz) * w) / 2, cz + e.iz * 0.7), z1: Math.max(cz + (Math.abs(e.dz) * w) / 2, cz + e.iz * 0.7),
+      };
+      if (mine.some((f) => top(f) > sill - 0.05 && overlaps(strip, plan2dOf(f)))) continue;
+      if (cx < r.x0 - 0.01 || cx > r.x1 + 0.01 || cz < r.z0 - 0.01 || cz > r.z1 + 0.01) continue;
+      const d = 0.04;
+      out.push({ kind: board ? 'whiteboard' : 'wall-art', x: cx + e.ix * (d / 2 + 0.005), y: floor + sill, z: cz + e.iz * (d / 2 + 0.005), yaw: Math.atan2(e.ix, e.iz), w, d, h, storey: room.storey, solid: false, tint: ART_TINTS[Math.floor(next() * ART_TINTS.length)]! });
+      hung++;
+      break;
+    }
+  }
+}
+
+/** The floor just inside each of the kit's balcony doors (`wall-balcony`), by storey: 1.4 m in, a little wider than the door. */
+function balconyDoors(b: Footprint, layout: BlockLayout, lv: readonly { floor: number }[]): Map<number, PlanRect[]> {
+  const out = new Map<number, PlanRect[]>();
+  if (!b.destructible) return out;
+  for (const p of planBuilding(b, layout)) {
+    if (p.piece !== 'wall-balcony') continue;
+    const storey = lv.findIndex((l) => Math.abs(l.floor - p.y) < 0.6);
+    if (storey < 0) continue;
+    const [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)];
+    const world = (x: number, z: number): [number, number] => [p.x + x * p.sx * c + z * s, p.z - x * p.sx * s + z * c];
+    const [ax, az] = world(0.4, 0);
+    const [bx, bz] = world(2.6, -1.4);
+    (out.get(storey) ?? out.set(storey, []).get(storey)!).push({ x0: Math.min(ax, bx), x1: Math.max(ax, bx), z0: Math.min(az, bz), z1: Math.max(az, bz) });
+  }
+  return out;
+}
+
+/** A piece's plan footprint (quarter turns). */
+function plan2dOf(f: Furniture): PlanRect {
+  const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+  const hw = (turned ? f.d : f.w) / 2;
+  const hd = (turned ? f.w : f.d) / 2;
+  return { x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd };
 }
 
 /**

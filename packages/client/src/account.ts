@@ -70,15 +70,15 @@ function loadGoogle(): Promise<GoogleId> {
 }
 
 export class AccountClient {
-  private constructor(readonly mode: AuthMode, private readonly googleClientId = '', readonly featureRequests: { paid: boolean } | null = null) {}
+  private constructor(readonly mode: AuthMode, private readonly googleClientId = '', readonly featureRequests: { paid: boolean; board: boolean } | null = null) {}
 
   /** Asks the server how to sign in and gets ready. Never throws: if anything fails, accounts are off for this page. */
   static async load(): Promise<AccountClient> {
     try {
       const res = await fetch(`${serverOrigin()}/api/config`, { cache: 'no-store' });
-      const config = res.ok ? ((await res.json()) as { auth?: string; googleClientId?: string; featureRequests?: { paid?: unknown } }) : { auth: 'off' };
-      // Player feature requests (O5): on when the server says so.
-      const fr = config.featureRequests ? { paid: config.featureRequests.paid === true } : null;
+      const config = res.ok ? ((await res.json()) as { auth?: string; googleClientId?: string; featureRequests?: { paid?: unknown; board?: unknown } }) : { auth: 'off' };
+      // Player feature requests (O5) and their public board (FR6): on when the server says so.
+      const fr = config.featureRequests ? { paid: config.featureRequests.paid === true, board: config.featureRequests.board === true } : null;
       if (config.auth === 'google' && config.googleClientId) return new AccountClient('google', config.googleClientId, fr);
       if (config.auth === 'dev') return new AccountClient('dev', '', fr);
     } catch (error) {
@@ -134,6 +134,12 @@ export class AccountClient {
   async signOut(): Promise<void> {
     writeToken(null);
     if (this.mode === 'google') void loadGoogle().then((g) => g.disableAutoSelect(), () => {});
+  }
+
+  /** Ends every session of this account on every device (a lost phone, a shared computer), this one included. */
+  async signOutEverywhere(): Promise<void> {
+    await this.request<null>('POST', '/api/me/sign-out-everywhere');
+    await this.signOut();
   }
 
   /** The signed-in account, or null when signed out (or the sign-in has lapsed). */
@@ -211,8 +217,13 @@ export class AccountClient {
   }
 
   /** A signed request to any account-backed API (feature requests use it). Throws AccountRequestError. */
-  api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  api<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
     return this.request<T>(method, path, body);
+  }
+
+  /** A request that works signed out too (the public board): signed when there's a session. */
+  publicApi<T>(path: string): Promise<T> {
+    return this.request<T>('GET', path, undefined, readToken() !== null);
   }
 
   private post<T>(path: string, body: unknown): Promise<T> {

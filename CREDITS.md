@@ -528,6 +528,10 @@ civilian-32.glb  male-adult-10       (player body)
 civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
 civilian-34.glb  security-male-01    (cash truck guards: repainted in the fictional Bayvault uniform, navy BV shoulder patches, chest tab and back print)
 civilian-35.glb  security-female-01  (cash truck guards: vest recoloured grey, navy cap, Bayvault prints in place of SECURITY)
+civilian-36.glb  female-adult-10     (street cast)
+civilian-37.glb  male-adult-18       (street cast)
+civilian-38.glb  male-adult-17       (street cast)
+civilian-39.glb  business-male-02    (street cast)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -842,32 +846,38 @@ Asset: Freesound's high-quality MP3 preview of the same recording, re-encoded to
 
 ## traffic-sedan
 
-"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+"Generic Sedan Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/58c33766470d46e7b2aed542650494e5
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
-uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
+Downloaded from Sketchfab's download API.
 
-A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern four-door sedan of the author's own generic design (no maker's badges), drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-sedan.json: its parts named for the car layout, the engine,
+suspension, brakes, door cards and wipers dropped, its 25 materials folded into 8 flat-factor ones (paint, glass, black
+trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusion map baked into its colour map. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-police
 
-"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+"2001 Crown Victoria Police Interceptor Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/9f30d360cee343efb5a441978ddb57bd
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+Downloaded from Sketchfab's download API.
 
-A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
-maps only (512 px WebP) with plain material factors.
+A full-size 2000s American patrol sedan with a modelled interior, drawn as the police cruiser. The wheels were cut out
+of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by tools/assets/src/prep-car.ts with
+tools/assets/cars/cvpi-police.json: the model's roof light bar dropped (the game draws its own flashing bar), the
+maker's oval badges on the boot and grille painted out, the lamp lenses split off the window glass, its materials folded
+into body, glass, lenses, interior, cabin, plate and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-wagon
 
@@ -885,17 +895,21 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
+"2001 Crown Victoria Taxi Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/2429a825ff1646568e8e6e1453f9c501
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 9e8f92a215784f3d8aaaaeab1bef54c4)
+Downloaded from Sketchfab's download API.
 
-An old checker-style taxicab (keeps its yellow), drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size 2000s yellow cab with a modelled interior and roof sign, drawn as civilian traffic (it keeps its yellow).
+The wheels were cut out of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/cvpi-taxi.json: the real cab company's door logos replaced with a
+"Bay Cab" label of our own and its rear sticker covered, the maker's oval badges painted out, its materials folded into
+body, glass, lenses, interior, cabin, plate, sign and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-compact
 
@@ -1708,7 +1722,12 @@ Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://git
 ## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
 
 The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
-Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`, `data/023/23_03.bvh`). The kneel is from subject 23, take 23_03 ("A sits, holds face in hands; B kneels, comforts A", subject B).
+
+## animations/rocketbox/female-idles and male-idles (CMU Graphics Lab Motion Capture Database)
+
+The street crowd's idles, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: subject 40, take 40_11 ("wait for bus", 22.6 to 32.6 s), subject 140, take 140_07 ("Idle", 1.9 to 5.9 s), subject 139, take 139_02 ("Shifting Weight", 2.9 to 6.9 s) and subject 113, take 113_21 ("Standing Still", 0.5 to 10.5 s). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/040/40_11.bvh`, `data/140/140_07.bvh`, `data/139/139_02.bvh`, `data/113/113_21.bvh`). Retargeted onto the Rocketbox Bip01 rigs, in place, by `tools/rig/rocketbox.py clips` (see tools/rig/README.md).
 
 ## props/estate/chandelier-grand, props/estate/chandelier-crystal
 
@@ -1739,6 +1758,60 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
 
+## props/home/armchair
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The armchair in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/armchair-modern converted again with 128 px textures, so the flats by the spawn cost little to download. 1k glTF, floor at y = 0, front facing +Z. Converted by tools/assets/src/import-model.ts.
+
+## props/home/coffee-table
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The coffee table in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/coffee-table-modern converted again with 128 px textures. 1k glTF, floor at y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/home/sofa-grey
+
+"Sofá - IKEA NOCKEBY" by Filipe.Soares
+https://sketchfab.com/3d-models/sofa-ikea-nockeby-db5d6bbf7f34482ca1be89456fcc4070
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A grey-blue fabric sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated to 3,500 triangles and sized to 2.1 m long with tools/assets/src/import-model.ts (128 px textures). Nothing was remodelled or repainted.
+
+## props/home/sofa-corner
+
+"Scandinavian Corner Sofa" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/scandinavian-corner-sofa-e106818c22574e16aebbd7d2ce4d2599
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A cream three-seat sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated from 29,902 to 3,800 triangles and sized to 2.3 m long with tools/assets/src/import-model.ts (128 px textures).
+
+## props/home/plant-monstera
+
+"Monstera Deliciosa Potted Mid-Century plant" by Giora (ChubbyPanda)
+https://sketchfab.com/3d-models/monstera-deliciosa-potted-mid-century-plant-1ab9bf841df04c07b1819be596327629
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The floor plant in walk-in homes, offices, shops and lobbies (packages/client/src/venue-props.ts). Decimated from 9,310 to 2,600 triangles with tools/assets/src/import-model.ts (192 px textures). Nothing was remodelled or repainted.
+
+## props/home/bed-velvet
+
+"Double Bed 160x200 cm Midnight Blue Velvet" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/double-bed-160x200-cm-midnight-blue-velvet-d11b7ff1ea984b808c0a31003eeb9b5d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -1747,7 +1820,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The chairs in Sal's Cuts (packages/client/src/venue-props.ts). 1k glTF, floor at y = 0, front facing +Z, 4,280 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (256 px textures).
 
 ## props/shop/cash-register
 
@@ -1757,7 +1830,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (128 px textures: it is a small thing on a counter).
 
 ## props/bar/pool-table
 
@@ -1938,7 +2011,7 @@ https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts) and Palm Cay's hammock (packages/client/src/cays-flora.ts, placed by shared/src/world/palm-cay-hammock.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
 
 ## glades/airboat
 
@@ -1981,6 +2054,88 @@ https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1f
 Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 The stalactites hanging from the Sunbreak Caves' roof (packages/client/src/sunbreak-props.ts). Decimated to 500 triangles and stripped to its shape under the cave's rock material.
+
+## cays/stalagmite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The stalagmites and columns of the Sunbreak Caves, dry and drowned (packages/client/src/sunbreak-props-view.ts). Decimated to 900 triangles and stripped to its shape under the caves' formation material.
+
+## cays/straw
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The soda straws (thin calcite stalactites) hanging in bunches in the Sunbreak Caves: the stalactite above decimated to 60 triangles.
+
+## cays/rubble
+
+"Bored Limestone" by NaRoCreations
+https://sketchfab.com/3d-models/bored-limestone-1c814e0c9143450eb3e1ce97053653ba
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Rubble and grit on the Sunbreak Caves' floors: the fallen-block scan decimated to 135 triangles.
+
+## cays/stalactite-lite
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalactites past a few metres: the stalactite decimated to 150 triangles.
+
+## cays/stalagmite-lite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalagmites past a few metres: the stalagmite decimated to 220 triangles.
+
+## cays/calcite-druse-lite
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The calcite pockets past a few metres: the druse decimated to 450 triangles.
+
+## cays/calcite-druse
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Calcite crystal pockets in the Sunbreak Caves' dark dead ends and chambers. Decimated to 2,500 triangles and stripped to its shape under a calcite material.
+
+## cays/roots
+
+"Crazy Tree Roots Scan" by sixonetwo
+https://sketchfab.com/3d-models/crazy-tree-roots-scan-be10284b4c6e426a914bf10ba6641a08
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Tree roots hanging through the thin rock round the Sunbreak Caves' skylights and ramps (turned upside down). Decimated to 2,200 triangles and stripped to its shape under a root material.
+
+## cays/driftwood
+
+"Driftwood Scan" by HeartOfLines
+https://sketchfab.com/3d-models/driftwood-scan-07422ed79cdd46c88aa5999486403804
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Driftwood the sea has washed into the Sunbreak Caves' wading galleries. Scaled to 2.2 m and decimated to 1,500 triangles.
+
+## cays/bat
+
+"Bat | Kelelawar" by denys4624
+https://sketchfab.com/3d-models/bat-kelelawar-01a0487f34fd4c6598159d2c55259dca
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The bats flitting under the Sunbreak Caves' skylights and roosting in their chambers. Scaled to a 0.34 m wingspan and decimated to about 1,500 triangles; the wings beat in the vertex shader.
 
 ## Palm Cay and Sunbreak Caves materials (Poly Haven, CC0)
 

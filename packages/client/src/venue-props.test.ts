@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GARAGE_CAR, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { furnitureOwners } from '@game/shared';
+import { homeModelled } from './kit/interior';
 
 describe('venue props', () => {
   const d = new Destruction(CITY);
@@ -66,5 +68,70 @@ describe('venue props', () => {
     expect(all.some((p) => p.roll)).toBe(true);
     const plain = venueModelPlacements(b, { chairs: true, tills: true, pool: true });
     expect(GUN_MODELS.some((id) => plain.has(id))).toBe(false);
+  });
+  it('furnishes homes, flats and lobbies with real models only where asked, each piece with the chunk it stands on', () => {
+    const b = d.buildings.find((x) => x.id === 'tower-c2')!;
+    const homes = { chairs: true, tills: true, pool: true, homes: true };
+    const owners = furnitureOwners(b.plan, d.chunks.slice(b.first, b.first + b.count));
+    const placed = venueModelPlacements(b, homes, owners);
+    const modelled = b.plan.furniture.filter((f) => homeModelled(f));
+    expect(modelled.length).toBeGreaterThan(10);
+    const all = HOME_MODEL_IDS.flatMap((id) => placed.get(id) ?? []);
+    expect(all).toHaveLength(modelled.length);
+    // Upper floors' pieces stand on a slab chunk; the street floor's are fixed (-1).
+    expect(all.some((p) => (p.owner ?? -1) >= 0)).toBe(true);
+    for (const p of all) expect(p.owner).not.toBeUndefined();
+    // A plan's double bed becomes the bed model, fitted to its footprint.
+    const bed = b.plan.furniture.find((f) => f.kind === 'bed' && homeModelled(f))!;
+    const model = placed.get(HOME_MODELS.bed)!.find((p) => p.x === bed.x && p.z === bed.z)!;
+    expect(model.stretch!.x).toBeGreaterThan(0.8);
+    expect(model.stretch!.z).toBeGreaterThan(0.8);
+    // Without the flag (Low) nothing of the home set is placed.
+    const low = venueModelPlacements(b, { chairs: false, tills: true, pool: true });
+    expect(HOME_MODEL_IDS.some((id) => low.has(id))).toBe(false);
+  });
+  it('keeps twin beds and floor mattresses as boxes (a double bed squeezed to a single reads wrong)', () => {
+    expect(homeModelled({ kind: 'bed', w: 0.95, h: 0.6 })).toBe(false);
+    expect(homeModelled({ kind: 'bed', w: 1.4, h: 0.42 })).toBe(false);
+    expect(homeModelled({ kind: 'bed', w: 1.6, h: 0.6 })).toBe(true);
+  });
+  it('keeps every home model out of the first download at the spawn (they load at the door: homeNear)', () => {
+    // The mainland spawn (6.5, 36), the chase camera up to 6 m from the player at 1-4 m up, any direction outside walls.
+    const homes = { chairs: true, tills: true, pool: true, homes: true };
+    let checked = 0;
+    for (const b of d.buildings) {
+      const placed = venueModelPlacements(b, homes);
+      const ys = HOME_MODEL_IDS.flatMap((id) => (placed.get(id) ?? []).map((p) => p.y ?? 0));
+      if (!ys.length) continue;
+      const floor = Math.min(...ys);
+      for (let a = 0; a < 16; a++) {
+        for (const r of [0, 3, 6]) for (const y of [1, 2.5, 4]) {
+          const x = 6.5 + Math.cos((a / 16) * Math.PI * 2) * r;
+          const z = 36 + Math.sin((a / 16) * Math.PI * 2) * r;
+          // The camera doesn't go through walls (tower-c2's west wall is 1.8 m from the spawn).
+          if (d.buildings.some((o) => x > o.plan.inner.x0 && x < o.plan.inner.x1 && z > o.plan.inner.z0 && z < o.plan.inner.z1)) continue;
+          expect(homeNear(b, floor, x, y, z, false), `${b.id} from ${x.toFixed(1)},${y},${z.toFixed(1)}`).toBe(false);
+        }
+      }
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  it('loads a house\'s models at its door and a flat\'s up with it', () => {
+    const house = d.buildings.find((b) => b.id === 'house-2')!;
+    const f = house.footprint;
+    expect(homeNear(house, 0.1, f.x, 1.7, f.z + f.d / 2 + 1, false)).toBe(true);
+    expect(homeNear(house, 0.1, f.x, 1.7, f.z + f.d / 2 + 20, false)).toBe(false);
+    const tower = d.buildings.find((b) => b.id === 'tower-c2')!;
+    expect(homeNear(tower, 4.5, tower.footprint.x, 6, tower.footprint.z, false)).toBe(true);
+  });
+  it('parks real sedans in the garage, one up on the lift, only where asked', () => {
+    const b = d.buildings.find((x) => x.id === 'garage')!;
+    const cars = venueModelPlacements(b, { chairs: true, tills: true, pool: true, cars: true }).get(GARAGE_CAR) ?? [];
+    expect(cars).toHaveLength(2);
+    expect(cars.filter((c) => (c.y ?? 0) > 1).length).toBe(1);
+    expect(cars.every((c) => (c.scale ?? 1) > 0.8 && (c.scale ?? 1) <= 1)).toBe(true);
+    expect(venueModelPlacements(b).get(GARAGE_CAR)).toBeUndefined();
   });
 });

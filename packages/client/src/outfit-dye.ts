@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Node } from 'three/webgpu';
-import { clamp, exp, float, max, mix, positionGeometry, pow, smoothstep, step, texture, vec3 } from 'three/tsl';
+import { clamp, exp, float, max, mix, positionGeometry, pow, smoothstep, step, texture, uniform, vec3 } from 'three/tsl';
 import { HAIR_COLOURS, HATS, OUTFIT_COLOURS, type Look } from '@game/shared';
 import TONES from './body-tones.json';
 import { bodyOf } from './player-look';
@@ -69,7 +69,14 @@ function ycc(c: Node<'vec3'>): { y: Node<'float'>; cb: Node<'float'>; cr: Node<'
 
 /** A dye over a texel of luma `y` from a garment colour of luma `from`: the dye's colour, the texel's shading. */
 const dyed = (dye: [number, number, number], y: Node<'float'>, from: number, gain = 0.92): Node<'vec3'> =>
-  vec3(...dye).mul(clamp(y.div(Math.max(from, 0.03)), 0, 2.2).mul(gain));
+  paint(dye).mul(clamp(y.div(u(Math.max(from, 0.03))), 0, 2.2).mul(gain));
+
+/**
+ * A dye colour as a uniform, not a constant: every colour of a body then compiles to the same shader, so a crowd in a
+ * hundred colours builds one pipeline per body rather than one per colour (pedestrians are dyed as they walk into view).
+ */
+const paint = (c: readonly [number, number, number]): Node<'vec3'> => uniform(new THREE.Vector3(c[0], c[1], c[2]));
+const u = (v: number): Node<'float'> => uniform(v);
 
 const cache = new Map<string, THREE.Material>();
 const keys = new WeakMap<THREE.Material, number>();
@@ -97,20 +104,22 @@ function bodyDye(src: THREE.MeshStandardMaterial, t: BodyTones, first: string | 
   // The tones are sRGB; the texture reads linear.
   const g = pow(max(lin, vec3(0)), vec3(1 / 2.2));
   const c = ycc(g);
-  const [sy, scb, scr] = t.skinYcc as [number, number, number];
+  // Every number that differs between bodies is a uniform too, so all dyed bodies share one shader.
+  const [scb, scr] = [u(t.skinYcc[1]!), u(t.skinYcc[2]!)];
   const chroma = c.cb.sub(scb).mul(c.cb.sub(scb)).add(c.cr.sub(scr).mul(c.cr.sub(scr))).sqrt();
-  const ratio = c.y.div(Math.max(sy, 1e-3));
+  const ratio = c.y.div(u(Math.max(t.skinYcc[0]!, 1e-3)));
   const skin = clamp(float(1).sub(chroma.sub(0.03).div(0.04)), 0, 1).mul(clamp(ratio.sub(0.25).div(0.15), 0, 1)).mul(clamp(float(1.6).sub(ratio).div(0.2), 0, 1));
   // How near the texel is to each of the outfit's colours, as shares that add to 1.
-  const near = t.outfit.map(([y, cb, cr]) => exp(c.y.sub(y!).pow(2).mul(0.35).add(c.cb.sub(cb!).pow(2).mul(1.6)).add(c.cr.sub(cr!).pow(2).mul(1.6)).div(-0.004)));
+  const near = t.outfit.map(([y, cb, cr]) => exp(c.y.sub(u(y!)).pow(2).mul(0.35).add(c.cb.sub(u(cb!)).pow(2).mul(1.6)).add(c.cr.sub(u(cr!)).pow(2).mul(1.6)).div(-0.004)));
   const total = near.reduce<Node<'float'>>((a, b) => a.add(b), float(1e-6));
   // Shoes keep their own colour: a dark outfit and dark shoes often share a cluster.
-  const cloth = float(1).sub(skin).mul(smoothstep(shoes.lo, shoes.hi, positionGeometry.y));
+  const cloth = float(1).sub(skin).mul(smoothstep(u(shoes.lo), u(shoes.hi), positionGeometry.y));
   let out: Node<'vec3'> = g;
+  // Both slots are always in the shader, a slot left as scanned weighted out by a uniform: one shader per body for any dye.
   const apply = (slot: number, hex: string | null): void => {
-    if (!hex || !t.outfit[slot]) return;
-    const w = near[slot]!.div(total).mul(cloth);
-    out = mix(out, dyed(srgb(hex), c.y, t.outfit[slot]![0]!), w);
+    if (!t.outfit[slot]) return;
+    const w = near[slot]!.div(total).mul(cloth).mul(u(hex ? 1 : 0));
+    out = mix(out, dyed(srgb(hex ?? '#000000'), c.y, t.outfit[slot]![0]!), w);
   };
   apply(0, first);
   apply(1, second);
@@ -132,25 +141,27 @@ function hairDye(src: THREE.MeshStandardMaterial, t: BodyTones, hex: string | nu
   const g = pow(max(lin, vec3(0)), vec3(1 / 2.2));
   const c = ycc(g);
   const tone = srgb(t.hair ?? '#1a1410');
-  const [hy, hcb, hcr] = [luma(tone), (tone[2] - luma(tone)) * 0.564, (tone[0] - luma(tone)) * 0.713];
-  const shade = clamp(c.y.div(Math.max(hy, 0.03)), 0, 2.2).mul(0.35).add(0.62);
-  const dye = hex ? vec3(...srgb(hex)).mul(shade) : g;
+  const hy = luma(tone);
+  const [hcb, hcr] = [u((tone[2] - hy) * 0.564), u((tone[0] - hy) * 0.713)];
+  const shade = clamp(c.y.div(u(Math.max(hy, 0.03))), 0, 2.2).mul(0.35).add(0.62);
+  // A hat without a dye keeps the hair's own colour, weighted by a uniform so it shares the dyed shader.
+  const dye = mix(g, paint(srgb(hex ?? '#000000')).mul(shade), u(hex ? 1 : 0));
   let out: Node<'vec3'> = dye;
   if (!cards) {
     const chroma = c.cb.sub(hcb).mul(c.cb.sub(hcb)).add(c.cr.sub(hcr).mul(c.cr.sub(hcr))).sqrt();
     // Only over the scalp, or round the back of the head where long hair is painted down to the nape (in the
     // geometry's own units): the eyes share the hair's dark tone.
-    const behind = smoothstep(0, scalp.ramp, positionGeometry.z.sub(scalp.mid).mul(-t.faceZ));
-    const over = max(smoothstep(scalp.lo, scalp.hi, positionGeometry.y), behind);
-    const w = clamp(float(1).sub(chroma.sub(0.02).div(0.03)), 0, 1).mul(clamp(float(hy * 2.4 + 0.04).sub(c.y).div(0.05), 0, 1)).mul(over);
+    const behind = smoothstep(0, u(scalp.ramp), positionGeometry.z.sub(u(scalp.mid)).mul(u(-t.faceZ)));
+    const over = max(smoothstep(u(scalp.lo), u(scalp.hi), positionGeometry.y), behind);
+    const w = clamp(float(1).sub(chroma.sub(0.02).div(0.03)), 0, 1).mul(clamp(u(hy * 2.4 + 0.04).sub(c.y).div(0.05), 0, 1)).mul(over);
     out = mix(g, dye, w);
   }
   const m = nodeMaterial(src, pow(max(out, vec3(0)), vec3(2.2)));
   if (tuck) {
     // Under a hat: the cards over the band and inside the hat's outline aren't drawn.
     const p = positionGeometry;
-    const inside = p.x.sub(tuck.cx).div(tuck.rx).pow(2).add(p.z.sub(tuck.cz).div(tuck.rz).pow(2));
-    const hidden = step(tuck.band, p.y).mul(step(inside, float(1)));
+    const inside = p.x.sub(u(tuck.cx)).div(u(tuck.rx)).pow(2).add(p.z.sub(u(tuck.cz)).div(u(tuck.rz)).pow(2));
+    const hidden = step(u(tuck.band), p.y).mul(step(inside, float(1)));
     m.opacityNode = texture(src.map!).a.mul(float(1).sub(hidden));
     m.alphaTest = Math.max(src.alphaTest, 0.02);
   }
@@ -245,15 +256,32 @@ function shoeLine(geometry: THREE.BufferGeometry, t: BodyTones): Shoes {
   return { lo: at(t.ankle - 0.035), hi: at(t.ankle - 0.012) };
 }
 
+/** The colours to dye a body in (null keeps the scanned colour) and the hat it wears, whose outline hides hair cards. */
+export interface Dye {
+  first: string | null;
+  second: string | null;
+  hair: string | null;
+  hat: 'hat' | 'kippah' | null;
+}
+
 /** Puts a look's colours on a body built from its model (in place; a default look leaves it as loaded). */
 export function dyeBody(model: THREE.Object3D, look: Look): void {
-  const t = tonesOf(bodyOf(look).model);
+  const kind = look.hat ? HATS[look.hat - 1]?.kind : undefined;
+  dyeModel(model, bodyOf(look).model, {
+    first: look.outfit ? OUTFIT_COLOURS[look.outfit - 1] ?? null : null,
+    second: look.outfit2 ? OUTFIT_COLOURS[look.outfit2 - 1] ?? null : null,
+    hair: look.hair ? HAIR_COLOURS[look.hair - 1] ?? null : null,
+    hat: kind ? (kind.startsWith('kippah') ? 'kippah' : 'hat') : null,
+  });
+}
+
+/** Dyes a body built from the model `modelId` (in place; a dye of nulls leaves it as loaded). */
+export function dyeModel(model: THREE.Object3D, modelId: string, dye: Dye): void {
+  const t = tonesOf(modelId);
   if (!t) return;
-  const first = look.outfit ? OUTFIT_COLOURS[look.outfit - 1] ?? null : null;
-  const second = look.outfit2 ? OUTFIT_COLOURS[look.outfit2 - 1] ?? null : null;
-  const hair = look.hair ? HAIR_COLOURS[look.hair - 1] ?? null : null;
-  const hat = look.hat ? hatFit(t.fit) : null;
-  const cap = look.hat && HATS[look.hat - 1]?.kind.startsWith('kippah') ? kippahFit(t.fit, t.faceZ) : null;
+  const { first, second, hair } = dye;
+  const hat = dye.hat ? hatFit(t.fit) : null;
+  const cap = dye.hat === 'kippah' ? kippahFit(t.fit, t.faceZ) : null;
   if (!first && !second && !hair && !hat) return;
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
