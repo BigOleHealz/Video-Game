@@ -1,17 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_HEIGHT, aimRay } from './combat';
-import { DRIVE_BY_BLIND, driveByClear, driveByRay, vehicleEye } from './drive-by';
+import { DRIVE_BY_THROW_BLIND, driveByClear, driveByGlass, driveByRay, driveByThrowFrom, vehicleEye } from './drive-by';
+import { Pane } from './car-glass';
 import { VehicleModel } from './boat';
 
 describe('drive-by', () => {
-  it('shoots anywhere but through the windscreen, across the +-180 seam too', () => {
+  it('shoots along any heading, but will not throw into the windscreen pillar cone, across the +-180 seam too', () => {
+    expect(driveByRay(0, 0, 0, { yaw: 0 }, 0.1, 0)).toBeTruthy();
     expect(driveByClear(0, 0)).toBe(false);
-    expect(driveByClear(0, DRIVE_BY_BLIND * 0.9)).toBe(false);
+    expect(driveByClear(0, DRIVE_BY_THROW_BLIND * 0.9)).toBe(false);
     expect(driveByClear(0, Math.PI / 2)).toBe(true);
-    expect(driveByClear(0, -Math.PI / 2)).toBe(true);
     expect(driveByClear(0, Math.PI)).toBe(true);
     expect(driveByClear(Math.PI - 0.1, -Math.PI + 0.1)).toBe(false);
-    expect(driveByRay(0, 0, 0, { yaw: 0 }, 0.1, 0)).toBeNull();
+    expect(driveByThrowFrom(0, 0, 0, { id: 1, police: false, model: undefined, x: 0, y: 0, z: 0, yaw: 0 } as never, 0.1, 0)).toBeNull();
+  });
+
+  it('goes out through the windscreen forward, the rear glass behind, and the (open) side window sideways', () => {
+    const car = { id: 1, police: false, model: undefined, x: 5, y: 0, z: 9, yaw: 0.8 } as never;
+    for (const seat of [0, 1]) {
+      expect(driveByGlass(car, seat, 0.8, 0.05)).toBe(Pane.Windscreen);
+      expect(driveByGlass(car, seat, 0.8 + Math.PI, 0.05)).toBe(Pane.Rear);
+      expect(driveByGlass(car, seat, 0.8 + Math.PI / 2, 0)).toBeNull();
+      expect(driveByGlass(car, seat, 0.8 - Math.PI / 2, 0)).toBeNull();
+    }
+    // Straight up leaves by the roof: no pane.
+    expect(driveByGlass(car, 0, 0.8, Math.PI / 2 - 0.01)).toBeNull();
   });
 
   it('starts from the height the camera aims over, so the crosshair is on the shot', () => {
