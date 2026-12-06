@@ -14,7 +14,7 @@ export * from '@playwright/test';
 // first snapshot came 16-22 s after its page opened, against 11 s with nobody else drawing, and past the 30 s wait on
 // a slow CI runner. Real players each have a machine of their own. So while a page joins (navigates to a ?play URL and
 // waits for its first snapshots), every page that has already joined holds its frames (`__game.holdFrames`: it draws
-// nothing and its socket still takes snapshots), and goes on once the joiner is in, or after a minute at most. A page
+// nothing and its socket still takes snapshots), and goes on once the joiner has its first snapshot, or after a minute. A page
 // that hasn't joined is never held, so pages joining at the same time don't hold each other.
 const joined = new Set<Page>();
 const joinTimeoutMs = 60_000;
@@ -25,13 +25,23 @@ const hold = (pages: Iterable<Page>, on: boolean): Promise<unknown> =>
   Promise.all([...pages].map((p) => (p.isClosed() ? undefined : p.evaluate((h) => { const g = (window as unknown as { __game?: { holdFrames: boolean } }).__game; if (g) g.holdFrames = h; }, on).catch(() => undefined))));
 async function holdOthersWhileJoining(page: Page): Promise<void> {
   joined.delete(page);
-  const others = [...joined].filter((p) => !p.isClosed());
+  let others = [...joined].filter((p) => !p.isClosed());
   if (others.length) await hold(others, true);
+  const release = async (): Promise<void> => {
+    if (!others.length) return;
+    const held = others;
+    others = [];
+    await hold(held, false);
+  };
   try {
     const until = Date.now() + joinTimeoutMs;
     for (;;) {
       if (page.isClosed()) return;
       const n = await snapshotsOf(page);
+      // The first snapshot comes once the joiner's first frame has drawn (every shader in view built), the costly part
+      // of a join: let the others go on from there, so they have caught up on the newcomer by the time the spec's own
+      // wait (more than two snapshots) ends and it looks for them.
+      if (n >= 1) await release();
       if (n > 2) {
         joined.add(page);
         return;
@@ -40,7 +50,7 @@ async function holdOthersWhileJoining(page: Page): Promise<void> {
       await new Promise((r) => setTimeout(r, 100));
     }
   } finally {
-    if (others.length) await hold(others, false);
+    await release();
   }
 }
 let gotoPatched = false;
