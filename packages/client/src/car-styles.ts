@@ -71,15 +71,15 @@ export const CHEETAH_STYLE: CarStyle = {
  * a 2001 full-size taxi (haoliu95's cruiser prop with its cab livery, CC BY, the same car as the police cruiser): see
  * CREDITS.md. Each seat was measured off a cross-section of the fitted model through the driver's seat (the cushion top,
  * the seatback, the steering wheel's rim, the footwell floor and the toe board), so a seated body fits its own car. The
- * models are scaled to the Cheetah's length and the people are not, so the cabins are snug; the pickup is drawn longer
- * (PICKUP_LENGTH) for that reason.
+ * models are scaled to the Cheetah's length and the people are not, so the cabins are snug; the pickup has its own
+ * longer box (PICKUP_SHAPE) for that reason.
  */
 export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
   { id: 'sedan', model: 'traffic-sedan', body: ['Sedan_Body'], glass: ['Sedan_Glass'], repaint: true, seat: new THREE.Vector3(-0.35, 0.43, -0.14), cabin: { wheel: new THREE.Vector3(-0.35, 0.875, -0.535), spread: 0.14, floor: 0.22, pedals: -0.95, recline: 0.3, roof: 1.31 }, share: 4, door: { front: -1.08, rear: 0.15, sill: 0.26, top: 1.27 } },
   { id: 'wagon', model: 'traffic-wagon', body: ['Suv_Body'], glass: ['Suv_Glass'], repaint: true, seat: new THREE.Vector3(-0.405, 0.69, 0), cabin: { wheel: new THREE.Vector3(-0.405, 1.06, -0.43), spread: 0.15, floor: 0.4, pedals: -0.9, recline: 0.25, roof: 1.58 }, share: 3, door: { front: -0.88, rear: 0.23, sill: 0.42, top: 1.58 } },
   { id: 'compact', model: 'traffic-compact', body: ['Coupe_Body'], glass: ['Coupe_Glass'], repaint: true, seat: new THREE.Vector3(-0.43, 0.48, 0.39), cabin: { wheel: new THREE.Vector3(-0.43, 0.73, 0.02), spread: 0.15, floor: 0.32, pedals: -0.55, recline: 0.36, roof: 1.27 }, share: 3, door: { front: -0.7, rear: 0.9, sill: 0.3, top: 1.22 } },
-  // The crew-cab pickup is fitted to 5.2 m, not the Cheetah's 4.57 (PICKUP_LENGTH): any shorter and nobody fits under its roof.
+  // The crew-cab pickup is fitted to its own 5.2 m box (PICKUP_SHAPE), not the Cheetah's 4.57: any shorter and nobody fits under its roof.
   { id: 'pickup', model: 'traffic-pickup', body: ['Pickup_Body'], glass: ['Pickup_Glass'], repaint: true, length: PICKUP_LENGTH, seat: new THREE.Vector3(-0.387, 0.86, -0.569), cabin: { wheel: new THREE.Vector3(-0.387, 1.116, -0.831), spread: 0.16, floor: 0.535, pedals: -1.139, recline: 0.3, roof: 1.572 }, share: 2, door: { front: -1.196, rear: -0.285, sill: 0.535, top: 1.572 } },
   { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_Body'], glass: ['Taxi_Glass'], repaint: false, seat: new THREE.Vector3(-0.366, 0.53, -0.144), cabin: { wheel: new THREE.Vector3(-0.366, 0.803, -0.454), spread: 0.12, floor: 0.254, pedals: -0.932, recline: 0.3, roof: 1.24 }, share: 1, door: { front: -0.83, rear: 0.166, sill: 0.285, top: 1.19 } },
 ];
