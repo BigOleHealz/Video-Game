@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix } from 'three/tsl';
-import { BEACH_REACH, BEACH_TOE, BEACH_WATERLINE, beachProfile, CLUB_PIT, edgeOf, shoreEdges, type Land, type ShoreEdge } from '@game/shared';
+import { abs, attribute, float, floor, fract, materialColor, materialNormal, mix, mx_noise_float, normalViewGeometry, positionWorld, pow, select, sin, smoothstep, time, vec2, vec3, vertexColor } from 'three/tsl';
+import { BEACH_REACH, BEACH_TOE, BEACH_WATERLINE, beachProfile, CLUB_PIT, edgeOf, shoreEdges, WATER_LEVEL, type Land, type ShoreEdge } from '@game/shared';
 
 /** Wet sand: dark and glossy from just above the waterline (where the swash reaches) down. */
 const wetness = (y: number): number => Math.min(1, Math.max(0, (-0.35 - y) / 0.5));
@@ -283,14 +283,108 @@ export function isleParts(l: Land): { sand: THREE.BufferGeometry[]; grass: THREE
 }
 
 /**
- * The shore's material: the kit's sand textures with the vertex tint, and wet sand glossy.
- * Double-sided, since the swept corners and caps aren't wound consistently from every side.
+ * The swash: each wave that reaches the beach runs up the slope as a thin sheet of water with a line of foam at its
+ * front, stops, and drains back down, leaving the sand it covered dark and glossy. Two wave trains of different periods
+ * overlap (the higher front wins), each wave's reach varies, and the phase drifts along the shore, so the front never
+ * moves as one straight line. Heights are metres above the still water, on the beach's 1:8 slope (0.3 m up is 2.4 m
+ * across the sand).
+ */
+export const SWASH = {
+  /** The highest a wave runs up (m above the water). */
+  reach: 0.3,
+  /** The two trains' periods (s) and their reach, relative to `reach`. */
+  trains: [
+    { period: 7.5, reach: 1, offset: 0 },
+    { period: 11.3, reach: 0.7, offset: 0.37 },
+  ],
+  /** The uprush's share of a cycle: quick up, slow back down. */
+  uprush: 0.3,
+} as const;
+
+/** A wave's reach for its cycle number: 55-100% of the train's (the shader's twin uses the same sine hash). */
+export function swashReach(cycle: number, reach: number): number {
+  const h = Math.sin(cycle * 12.9898) * 43758.5453;
+  return reach * (0.55 + 0.45 * (h - Math.floor(h)));
+}
+
+/** The front's height above the water at phase f (0..1) of a wave reaching `reach`: decelerating uprush, then a slower backwash. */
+export function swashFront(f: number, reach: number): number {
+  const u = SWASH.uprush;
+  if (f < u) return reach * Math.sin(((f / u) * Math.PI) / 2);
+  return reach * Math.pow(1 - (f - u) / (1 - u), 1.6);
+}
+
+type FloatNode = THREE.Node<'float'>;
+
+/** The swash's nodes at this fragment: how much it's under the sheet, foam on it, and how wet the sand it left is. */
+function swashNodes(): { sheet: FloatNode; foam: FloatNode; wet: FloatNode; wrack: FloatNode; wrackTone: THREE.Node<'vec3'> } {
+  const p = positionWorld;
+  // A lobed front (beach cusps, the sheet's fingers) rather than a ruled line.
+  const h = p.y.sub(WATER_LEVEL).add(mx_noise_float(p.xz.mul(0.55)).mul(0.012)).add(mx_noise_float(p.xz.mul(2.1)).mul(0.004));
+  const drift = mx_noise_float(p.xz.mul(0.035)).mul(0.9).add(mx_noise_float(p.xz.mul(0.13)).mul(0.25));
+  const along = mx_noise_float(p.xz.mul(0.08).add(17)).mul(0.25).add(0.95);
+  let front: FloatNode = float(-1);
+  let reached: FloatNode = float(-1);
+  let rushing: FloatNode = float(0);
+  let since: FloatNode = float(1);
+  for (const t of SWASH.trains) {
+    const cycle = time.div(t.period).add(drift).add(t.offset);
+    const f = fract(cycle);
+    const hashed = fract(sin(floor(cycle).mul(12.9898)).mul(43758.5453));
+    const amp = hashed.mul(0.45).add(0.55).mul(SWASH.reach * t.reach).mul(along);
+    const up = sin(f.div(SWASH.uprush).min(1).mul(Math.PI / 2));
+    const back = pow(float(1).sub(f.sub(SWASH.uprush).div(1 - SWASH.uprush).clamp(0, 1)), 1.6);
+    const ft = select(f.lessThan(SWASH.uprush), up, back).mul(amp);
+    const higher = ft.greaterThan(front);
+    rushing = select(higher, float(1).sub(smoothstep(SWASH.uprush * 0.7, SWASH.uprush, f)), rushing);
+    since = select(amp.greaterThan(reached), f, since);
+    front = select(higher, ft, front);
+    reached = reached.max(amp);
+  }
+  // Under the sheet: below the front, fading out under the still water (the bay's own surface takes over there).
+  const sheet = smoothstep(front.add(0.003), front.sub(0.003), h).mul(smoothstep(-0.06, 0, h));
+  const toFront = front.sub(h);
+  // Bubbles: a ragged band at the running front, then a lace of foam streaks left on the draining sheet.
+  const bubbles = smoothstep(0.05, 0.55, mx_noise_float(p.xz.mul(3.2).add(vec2(time.mul(0.15), 0)))).mul(0.6).add(mx_noise_float(p.xz.mul(11)).mul(0.25)).add(0.35);
+  const band = smoothstep(0.04, 0.005, toFront).mul(rushing.mul(0.6).add(0.4));
+  // The lace: thin ridges of a warped noise, in drifting patches rather than an even net.
+  const warp = vec2(mx_noise_float(p.xz.mul(0.7).add(5)), mx_noise_float(p.xz.mul(0.7).add(23))).mul(0.6);
+  const ridges = float(1).sub(smoothstep(0.015, 0.07, abs(mx_noise_float(p.xz.mul(2.4).add(warp)))));
+  const patches = smoothstep(-0.05, 0.45, mx_noise_float(p.xz.mul(0.28).add(vec2(0, time.mul(0.02)))));
+  const lace = ridges.mul(patches).mul(float(1).sub(rushing)).mul(0.5);
+  const foam = band.mul(bubbles).add(lace).clamp(0, 1).mul(sheet);
+  // The sand the last waves reached stays dark and glossy, drying a little before the next one.
+  const wet = smoothstep(reached.add(0.012), reached.sub(0.02), h).mul(mix(float(1), float(0.6), since))
+    // Above it, the band the bigger waves of the last few minutes reached: damp, not shining.
+    .max(smoothstep(SWASH.reach + 0.14, SWASH.reach, h).mul(0.35));
+  // The wrack line: sargassum and sea grass the last high water left along its reach, in clumps and gaps.
+  const line = float(SWASH.reach + 0.07).add(mx_noise_float(p.xz.mul(0.05).add(41)).mul(0.05));
+  const strand = smoothstep(0.045, 0.012, abs(h.sub(line)));
+  const clumps = smoothstep(0.0, 0.35, mx_noise_float(p.xz.mul(0.45).add(7)).add(mx_noise_float(p.xz.mul(3.1)).mul(0.35)));
+  const wrack = strand.mul(clumps).mul(smoothstep(0.1, 0.4, mx_noise_float(p.xz.mul(7.5).add(13)).add(0.3)));
+  const wrackTone = mix(vec3(0.13, 0.09, 0.04), vec3(0.3, 0.22, 0.09), smoothstep(-0.4, 0.5, mx_noise_float(p.xz.mul(1.7).add(29))));
+  return { sheet, foam, wet, wrack, wrackTone };
+}
+
+/**
+ * The shore's material: the kit's sand textures with the vertex tint, wet sand glossy, and the swash running up and
+ * draining off it. Double-sided, since the swept corners and caps aren't wound consistently from every side.
  */
 export function shoreMaterial(sand: THREE.Material): THREE.MeshStandardNodeMaterial {
   const m = (sand as THREE.MeshStandardNodeMaterial).clone();
-  m.vertexColors = true;
+  // The vertex tint goes in by hand, ahead of the swash, so the water and foam aren't tinted like sand.
+  m.vertexColors = false;
   m.side = THREE.DoubleSide;
-  m.roughnessNode = mix(float(1), float(0.3), attribute<'float'>('wet', 'float'));
+  const { sheet, foam, wet, wrack, wrackTone } = swashNodes();
+  const dry = materialColor.rgb.mul(vertexColor().rgb);
+  const damp = mix(dry, dry.mul(vec3(0.55, 0.53, 0.5)), wet);
+  // A film of water a few millimetres deep: the sand shows through darker and a touch green-blue.
+  const film = mix(mix(damp, wrackTone, wrack.mul(0.85)), dry.mul(vec3(0.42, 0.5, 0.52)), sheet);
+  m.colorNode = mix(film, vec3(0.86, 0.87, 0.85), foam);
+  // The film smooths the sand's grain: a mirror-flat sheet, not glossy ripples.
+  m.normalNode = mix(materialNormal, normalViewGeometry, sheet).normalize();
+  const baseRough = mix(float(1), float(0.3), attribute<'float'>('wet', 'float'));
+  m.roughnessNode = mix(mix(baseRough.min(mix(float(1), float(0.28), wet.mul(wet))), float(0.05), sheet), float(0.8), foam);
   m.name = 'shore-sand';
   return m;
 }

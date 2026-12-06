@@ -1925,7 +1925,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const beachClubView = new BeachClubView(profile.tier !== 'low', profile.drawDistance, sim.props.props.filter((p) => isClubKind(p.kind)));
   world.scene.add(beachClubView.group);
   /** Harbor Key beach's sunbeds, umbrellas and dune grass. */
-  const beachView = new BeachView(layout, profile);
+  const beachView = new BeachView(layout, profile, haveAssets ? assets : null);
   world.scene.add(beachView.group);
   /**
    * Knockable props (sunbeds, umbrellas, street lamps, the hoop and the net): the server's knocked list into our
