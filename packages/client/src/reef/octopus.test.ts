@@ -35,9 +35,11 @@ describe('octopus', () => {
     for (let t = 0; t < 120; t += 0.7) {
       for (const probe of [0, 0.8]) {
         poseOctopus(pose({ time: t, probeArm: 3, probe }), a.pos, a.col, a.fx, a.pattern);
-        for (let i = 0; i < OCTO_VERTS * 3; i++) expect(Number.isFinite(a.pos[i]!)).toBe(true);
+        // expect() only on a miss: these run for every vertex of ~340 poses, and a matcher call per value made the test
+        // spend its time (seconds, past the timeout on a slow CI runner) in the matcher instead of the pose.
+        for (let i = 0; i < OCTO_VERTS * 3; i++) if (!Number.isFinite(a.pos[i]!)) expect(Number.isFinite(a.pos[i]!), `t ${t} probe ${probe} value ${i}`).toBe(true);
         // The arm vertices (the first block) stay above the ground less the thinnest arm's girth.
-        for (let i = 1; i < 8 * (20 * 8 + 1) * 3; i += 3) expect(a.pos[i]!).toBeGreaterThan(-0.04 - 0.03);
+        for (let i = 1; i < 8 * (20 * 8 + 1) * 3; i += 3) if (!(a.pos[i]! > -0.04 - 0.03)) expect(a.pos[i]!, `t ${t} probe ${probe} vertex ${(i - 1) / 3}`).toBeGreaterThan(-0.04 - 0.03);
       }
     }
     // Spread over the ground: arms reach a good way out from the crown.
