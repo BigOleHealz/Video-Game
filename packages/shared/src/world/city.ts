@@ -3,7 +3,7 @@ import { CAFE } from './lantern-cafe';
 import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
 import { CAY_LANDINGS, CAY_LANDS } from './cays';
-import { GLADES_LANDS } from './glades';
+import { GLADE_DOCK, GLADES_LANDS } from './glades';
 import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -68,7 +68,7 @@ export const CASA_DOCK: Land[] = [
   { name: 'Casa Luma dock head', kind: 'land', piled: true, west: -88, east: -84, north: -411, south: -393 },
 ];
 /** Every timber deck on piles (dock-view.ts draws them; no paving, lawn or seawall on them). */
-export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, ...CAY_LANDINGS];
+export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, ...CAY_LANDINGS, GLADE_DOCK];
 
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
