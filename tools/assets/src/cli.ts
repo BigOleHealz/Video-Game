@@ -6,7 +6,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
-import { assetId, isFlatNormal, lodError, lodTextureSize, LOD_ERRORS, LOD_RATIOS, modelLodRatios, STREET_LOD, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
+import { assetId, isFlatNormal, lodError, lodTextureSize, LOCK_BORDERS, LOD_ERRORS, LOD_RATIOS, modelLodRatios, STREET_LOD, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildMenu } from './menu';
@@ -69,7 +69,7 @@ async function build(): Promise<void> {
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
-    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}${id.startsWith('props/street/') ? ` street=${STREET_LOD}` : ''}${RENORMAL_MODELS.has(id) ? ' renormal' : ''}${LOD_RATIOS[id] ? ` ratios=${LOD_RATIOS[id].join('/')}` : ''}`).digest('hex');
+    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}${id.startsWith('props/street/') ? ` street=${STREET_LOD}` : ''}${RENORMAL_MODELS.has(id) ? ' renormal' : ''}${LOD_RATIOS[id] ? ` ratios=${LOD_RATIOS[id].join('/')}` : ''}${LOCK_BORDERS.has(id) ? ' lockBorder' : ''}`).digest('hex');
     const cached = cache[id];
     if (cached?.key === key && cached.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
       manifest.models[id] = cached.entry;
@@ -86,7 +86,7 @@ async function build(): Promise<void> {
       // A model whose regular LODs stall gets one more, sloppy simplified (sloppy-lod.ts).
       if (lod >= ratios.length) steps.push(sloppySimplify(MeshoptSimplifier, ratio));
       // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio (lodError).
-      else if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lodError(id, lod) }));
+      else if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lodError(id, lod), ...(LOCK_BORDERS.has(id) ? { lockBorder: true } : {}) }));
       // A car's paint shells need their normals worked out again once simplified (body-normals.ts).
       if (ratio < 1 && RENORMAL_MODELS.has(id)) steps.push(bodyNormals());
       // Lower LODs are seen from further away, so they get smaller textures.
