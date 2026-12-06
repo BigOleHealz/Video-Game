@@ -1,10 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uniform, vec3 } from 'three/tsl';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import {
   ISLA_BENCH,
   ISLA_DRIVES,
   ISLA_LARGA,
+  ISLA_LAMPS,
   ISLA_LOTS,
   ISLA_PAVING,
   ISLA_PICNIC,
@@ -15,6 +17,7 @@ import {
   LIFEGUARD_TOWER,
   LOUNGER,
   LOUNGER_OFFSETS,
+  PARK_LAMP_HEIGHT,
   PLAYGROUND,
   SHELTER_HEIGHT,
   STALL,
@@ -52,11 +55,14 @@ const BUILD_RANGE = 1300;
 const SHOW_RANGE = 1000;
 const DETAIL_RANGE = 260;
 
-/** Ring reaches per tier (m): oaks full then cards; scrub cards; dune grass full then light. */
+/**
+ * Ring reaches per tier (m): oaks full then cards; dune grass full then light; small things (plants, seats);
+ * the palms' full model (nearer than the street palms': the island has two hundred of them) and their lightest.
+ */
 const REACH = {
-  low: { oak: [24, 420], scrub: 220, grass: [12, 34], small: 70, palmDistant: 60 },
-  medium: { oak: [45, 700], scrub: 420, grass: [20, 55], small: 120, palmDistant: 150 },
-  high: { oak: [80, 900], scrub: 600, grass: [28, 80], small: 180, palmDistant: 260 },
+  low: { oak: [24, 420], grass: [12, 34], small: 50, palmNear: 32, palmDistant: 60 },
+  medium: { oak: [45, 700], grass: [20, 55], small: 80, palmNear: 42, palmDistant: 150 },
+  high: { oak: [80, 900], grass: [28, 80], small: 130, palmNear: 70, palmDistant: 260 },
 } as const;
 
 /** The surfaces the island borrows from the building kit (never disposed here). */
@@ -193,6 +199,8 @@ export class IslaDressingView {
   private readonly scratch = new THREE.Matrix4();
   private readonly sets = { near: [] as number[], far: [] as number[], distant: [] as number[] };
   private ringsDirty = true;
+  /** 0 by day, 1 at full dark: the park lamps' glow. */
+  private readonly night = uniform(0);
   /** Hidden whatever the distance (A/B measurements). */
   hidden = false;
 
@@ -431,6 +439,16 @@ export class IslaDressingView {
         big.box(steel, 0.05, 0.05, 2.2, cx + d, y, cz, 0, 0x4caf50);
       }
     }
+    // The park's lamp posts: dark green posts, a lantern on top that glows after dark (no light of its own).
+    const glow = this.own(new THREE.MeshStandardNodeMaterial({ color: 0xf3ead2, roughness: 0.3, metalness: 0 }));
+    glow.name = 'isla-lamp-glass';
+    glow.emissiveNode = vec3(1.0, 0.78, 0.48).mul(this.night.mul(2.2));
+    for (const [x, z] of ISLA_LAMPS) {
+      big.add(steel, metreCylinder(0.07, 0.09, PARK_LAMP_HEIGHT - 0.5, 8), 0x2d3b33, x, (PARK_LAMP_HEIGHT - 0.5) / 2, z);
+      big.add(steel, metreCylinder(0.16, 0.16, 0.25, 8), 0x2d3b33, x, 0.12, z);
+      big.add(glow, metreCylinder(0.17, 0.12, 0.42, 8), 0xffffff, x, PARK_LAMP_HEIGHT - 0.3, z);
+      big.add(steel, new THREE.ConeGeometry(0.26, 0.22, 8), 0x2d3b33, x, PARK_LAMP_HEIGHT + 0.0, z);
+    }
     big.build(this.group, 'isla-solids', shadows, this.geometries);
     small.build(this.detail, 'isla-tables', shadows, this.geometries);
   }
@@ -650,6 +668,11 @@ export class IslaDressingView {
     return m;
   }
 
+  /** 0 by day, 1 at full dark. */
+  setNight(night: number): void {
+    this.night.value = night;
+  }
+
   /** Once a frame. */
   update(camera: THREE.Camera): void {
     const eye = camera.getWorldPosition(new THREE.Vector3());
@@ -669,7 +692,7 @@ export class IslaDressingView {
       const lists: number[][] = k.rings.map(() => []);
       if (k.palms) {
         const range = this.tier === 'low' ? 500 : Infinity;
-        const sets = palmSets(k.at, eye, range, this.profile.palmNear, k.rings.length > 1, (s) => this.frustum.intersectsSphere(s), this.sets, k.rings.length > 2 ? Math.min(this.profile.palmDistant, this.reach.palmDistant) : Infinity);
+        const sets = palmSets(k.at, eye, range, Math.min(this.profile.palmNear, this.reach.palmNear), k.rings.length > 1, (s) => this.frustum.intersectsSphere(s), this.sets, k.rings.length > 2 ? Math.min(this.profile.palmDistant, this.reach.palmDistant) : Infinity);
         lists[0] = sets.near.slice();
         if (lists[1]) lists[1] = sets.far.slice();
         if (lists[2]) lists[2] = sets.distant.slice();

@@ -259,6 +259,17 @@ export const ISLA_HEDGES: readonly IslaHedge[] = [
   { x0: 4612, z0: 7.4, x1: 4612.5, z1: 7.4 },
 ];
 
+/** Lamp posts along the park's walks and at the beach accesses: 4 m, a lantern on top (lit by its own glow, no light). */
+export const PARK_LAMP_HEIGHT = 4;
+export const ISLA_LAMPS: readonly (readonly [x: number, z: number])[] = [
+  ...Array.from({ length: 12 }, (_, i) => {
+    const a = ((i + 0.5) / 12) * Math.PI * 2;
+    return [PARK_LOOP.x + Math.cos(a) * (PARK_LOOP.rx - 2), PARK_LOOP.z + Math.sin(a) * (PARK_LOOP.rz - 2)] as const;
+  }),
+  [4729.4, -90], [4729.4, -137], [4686.5, -98], [4770.5, -98], [4785.5, -110], [4778, -88],
+  [4808, -11.4], [4822, -11.4], [4682.4, 85], [4682.4, 108], [4777.4, 85], [4781.4, 115],
+];
+
 /** A park shelter: a timber-framed roof on four posts over two picnic tables, `w` along its yaw's x. */
 export interface IslaShelter {
   x: number;
@@ -476,6 +487,7 @@ function solidRects(towers: readonly LifeguardTower[]): IslaRect[] {
   });
   out.push(rect(PLAYGROUND.x - PLAYGROUND.w / 2, PLAYGROUND.x + PLAYGROUND.w / 2, PLAYGROUND.z - PLAYGROUND.d / 2, PLAYGROUND.z + PLAYGROUND.d / 2));
   for (const t of towers) out.push(rect(t.x - 3.5, t.x + 3.5, t.z - 3.5, t.z + 3.5));
+  for (const [x, z] of ISLA_LAMPS) out.push(rect(x - 0.5, x + 0.5, z - 0.5, z + 0.5));
   return out;
 }
 
@@ -534,10 +546,10 @@ const SET_STEP = 5.4;
 const ROW_DEPTH = [2.6, 6.2] as const;
 
 /** Thicket and grove zones behind the beach where sea grape, palms and the odd oak grow wild (density 0..1). */
-const GROVES: readonly (IslaRect & { fill: number })[] = [
+const GROVES: readonly (IslaRect & { fill: number; open?: number })[] = [
   // North-west of the park, round the tower's flats.
-  { ...rect(4610, 4664, -152, -70), fill: 0.85 },
-  { ...rect(4604, 4636, -70, -27), fill: 0.6 },
+  { ...rect(4610, 4664, -152, -70), fill: 0.95, open: -0.2 },
+  { ...rect(4604, 4636, -70, -27), fill: 0.9, open: -0.25 },
   // North-east of the park and round the east lot.
   { ...rect(4792, 4834, -142, -78), fill: 0.85 },
   { ...rect(4812, 4840, -78, -28), fill: 0.6 },
@@ -550,7 +562,17 @@ const GROVES: readonly (IslaRect & { fill: number })[] = [
   // The south-east, past the houses.
   { ...rect(4760, 4830, 66, 150), fill: 0.75 },
   // Behind the houses' back walls, over the dune.
-  { ...rect(4689, 4760, 113, 150), fill: 0.9 },
+  { ...rect(4689, 4760, 113, 150), fill: 0.9, open: -0.4 },
+];
+
+/** Planted beds on what would be bare lawn between buildings. */
+const GARDEN_BEDS: readonly IslaRect[] = [
+  rect(4639, 4661, 21, 31),
+  rect(4652, 4670, 48, 52),
+  rect(4614, 4635, -52, -29),
+  rect(4708, 4726, -42, -37),
+  rect(4718, 4741, 27, 36),
+  rect(4783, 4800, 25, 33),
 ];
 
 /** Shade trees placed by hand: the park's, the courtyards', the gardens', in the lots' islands and along the avenues. */
@@ -653,7 +675,7 @@ export function islaDressing(): IslaDressing {
         const roll = rng.next();
         const open = bankNoise(px / 26, pz / 26, 73) * 0.7 + bankNoise(px / 9, pz / 9, 74) * 0.3;
         // Thickets where the noise is high, open ground with the odd palm or oak between them.
-        const thicket = open > -0.05;
+        const thicket = open > (g.open ?? -0.05);
         if (roll > g.fill) continue;
         const kind = thicket ? rng.next() : rng.next() * 0.7;
         if (kind < 0.07) {
@@ -701,6 +723,17 @@ export function islaDressing(): IslaDressing {
     bed('sago', x, z, 0.9);
     bed('bromeliad', x + 0.9, z);
     bed('bromeliad', x - 0.9, z);
+  }
+  // Shrub beds in drifts on the leftover lawns: behind Isla Mart, before the west flats, round the tower's forecourt.
+  for (const r of GARDEN_BEDS) {
+    for (let x = r.w + 1; x < r.e; x += 2.1) {
+      for (let z = r.n + 1; z < r.s; z += 2.1) {
+        const [px, pz] = [x + (rng.next() - 0.5) * 1.4, z + (rng.next() - 0.5) * 1.4];
+        if (bankNoise(px / 7, pz / 7, 75) < -0.1 || !islaClear(px, pz, 0.6, 10)) continue;
+        const roll = rng.next();
+        bed(roll < 0.45 ? 'hibiscus' : roll < 0.75 ? 'elephant-ear' : roll < 0.9 ? 'sago' : 'bromeliad', px, pz, 1.15);
+      }
+    }
   }
   // Hibiscus and elephant ears in the park's beds round the loop's walks.
   for (let i = 0; i < 32; i += 2) {
@@ -811,6 +844,7 @@ export function islaStatics(d: IslaDressing = islaDressing()): StaticBox[] {
   out.push(turned(P.x - 4, P.z + 1.4, 0.35, 1.6, 0, 0.9));
   for (const lx of [-2.2, 2.2]) for (const lz of [-0.9, 0.9]) out.push(turned(P.x + 2.5 + lx, P.z - 2.5 + lz, 0.08, 0.08, 0, 2.4));
   out.push(turned(P.x + 3, P.z + 3, 1.2, 1.2, 0, 1.8));
+  for (const [x, z] of ISLA_LAMPS) out.push(turned(x, z, 0.09, 0.09, 0, PARK_LAMP_HEIGHT));
   for (const b of d.benches) out.push(turned(b.x, b.z, ISLA_BENCH.length / 2, ISLA_BENCH.depth / 2, b.yaw, ISLA_BENCH.height));
   for (const t of d.tables) out.push(turned(t.x, t.z, ISLA_PICNIC.length / 2, ISLA_PICNIC.depth / 2, t.yaw, ISLA_PICNIC.height));
   return out;

@@ -6533,6 +6533,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     estateHouses.setNight(world.night);
     palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
+    islaDressingView?.setNight(world.night);
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     warshipProxy.setNight(world.night);
