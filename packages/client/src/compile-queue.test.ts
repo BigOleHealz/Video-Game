@@ -38,6 +38,17 @@ describe('compile queue (#918)', () => {
     expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled']);
     expect(fake.order).toEqual(['start a', 'end a', 'start b', 'end b']);
   });
+  it('runs an urgent call next, ahead of the ones still waiting, never overlapping the one compiling', async () => {
+    const fake = fakeRenderer();
+    const q = serializeCompileAsync(fake.renderer as never);
+    const c = fake.renderer.compileAsync as unknown as (s: unknown) => Promise<void>;
+    const all = [c({ name: 'a' }), c({ name: 'b' }), c({ name: 'c' }), (q.urgent as unknown as (s: unknown) => Promise<void>)({ name: 'furniture' })];
+    expect(q.inFlight).toBe(4);
+    await Promise.all(all);
+    expect(fake.overlaps()).toBe(0);
+    expect(fake.order).toEqual(['start a', 'end a', 'start furniture', 'end furniture', 'start b', 'end b', 'start c', 'end c']);
+    expect(q.inFlight).toBe(0);
+  });
   it('puts the original back on dispose', () => {
     const fake = fakeRenderer();
     const original = fake.renderer.compileAsync;

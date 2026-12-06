@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE } from '@game/shared';
+import { boatSpec, CITY, RENTAL_BERTHS, RENTAL_DEPOSIT, RENTAL_FEE, SUB_BERTHS, SUB_DEPOSIT, SUB_FEE } from '@game/shared';
 import { dockPrompt, rentalBerths } from './dock-ui';
 
 const [first] = rentalBerths(CITY.boats);
@@ -27,6 +27,14 @@ describe('rental dock prompt', () => {
     // Not from the far end of the jetty, and not for a boat that's away from its berth.
     expect(dockPrompt(moored.x - 12, pier.z, 0, 500, [moored], false)).toBeNull();
     expect(dockPrompt(pier.x, pier.z, 0, 500, [{ ...moored, x: moored.x + 30 }], false)).toBeNull();
+  });
+
+  it('shows the hire only within the hull\'s boarding reach, where E works (#957)', () => {
+    const reach = boatSpec(moored.berth).boardRange;
+    // 2 m from the hull (the playtest's spot on the jetty) is past a jet ski's 1.4 m reach.
+    const edge = moored.z - boatSpec(moored.berth).halfWidth;
+    expect(dockPrompt(moored.x, edge - 2, 0, 500, [moored], false)).toBeNull();
+    expect(dockPrompt(moored.x, edge - reach + 0.1, 0, 500, [moored], false)).not.toBeNull();
   });
 
   it('tells the helmsman to tie up for the deposit once stopped at the berth', () => {
