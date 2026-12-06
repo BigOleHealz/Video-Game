@@ -1,5 +1,5 @@
 import type postgres from 'postgres';
-import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrReportReason, type FrStatus, type FrTriage } from '@game/shared';
+import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
 import type { FeatureRequestStore, FrEventInput, FrFilter, FrPatch, FrPayment, FrRecord, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
 
 /** Migration 3 (appended to MIGRATIONS in accounts/postgres-store.ts): feature requests, their log, payments, webhook ids. */
@@ -97,6 +97,20 @@ export const FEATURE_BOARD_MIGRATION = `
   alter table feature_votes enable row level security;
   alter table feature_reports enable row level security;`;
 
+/** Part 2, FR7: funding, the veto window, automatic builds and the owner's toggles. Appended after the board's migration. */
+export const FEATURE_AUTO_MIGRATION = `
+  alter table feature_requests
+    add column funding text,
+    add column threshold_met_at timestamptz,
+    add column veto_until timestamptz,
+    add column auto boolean not null default false,
+    add column spec_check jsonb;
+  create table fr_settings (
+    key text primary key,
+    value jsonb not null
+  );
+  alter table fr_settings enable row level security;`;
+
 interface RequestRow {
   id: string;
   number: number;
@@ -125,6 +139,11 @@ interface RequestRow {
   voting_opened_at: Date | null;
   voting_closes_at: Date | null;
   vote_count: number;
+  funding: string | null;
+  threshold_met_at: Date | null;
+  veto_until: Date | null;
+  auto: boolean;
+  spec_check: FrSpecCheck | null;
 }
 
 interface PaymentRow {
@@ -155,6 +174,7 @@ const toRecord = (r: RequestRow): FrRecord => ({
   rejectReason: r.reject_reason, approvedBy: r.approved_by, approvedAt: ms(r.approved_at), buildRun: r.build_run,
   buildStartedAt: ms(r.build_started_at), buildCostCents: r.build_cost_cents, prNumber: r.pr_number, shippedAt: ms(r.shipped_at),
   publicTitle: r.public_title, publicSummary: r.public_summary, votingOpenedAt: ms(r.voting_opened_at), votingClosesAt: ms(r.voting_closes_at), voteCount: r.vote_count,
+  funding: (r.funding as FrFunding | null) ?? null, thresholdMetAt: ms(r.threshold_met_at), vetoUntil: ms(r.veto_until), auto: r.auto, specCheck: r.spec_check,
 });
 
 const toPayment = (p: PaymentRow): FrPayment => ({
@@ -184,6 +204,11 @@ function requestColumns(patch: FrPatch): Record<string, unknown> {
     publicSummary: ['public_summary', (v) => v],
     votingOpenedAt: ['voting_opened_at', (v: number | null) => date(v)],
     votingClosesAt: ['voting_closes_at', (v: number | null) => date(v)],
+    funding: ['funding', (v) => v],
+    thresholdMetAt: ['threshold_met_at', (v: number | null) => date(v)],
+    vetoUntil: ['veto_until', (v: number | null) => date(v)],
+    auto: ['auto', (v) => v],
+    specCheck: ['spec_check', (v) => v],
   };
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
@@ -397,5 +422,14 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
   async reportedBy(accountId: string): Promise<string[]> {
     if (!UUID.test(accountId)) return [];
     return (await this.sql<{ request_id: string }[]>`select request_id from feature_reports where account_id = ${accountId}`).map((r) => r.request_id);
+  }
+
+  async setting(key: string): Promise<unknown> {
+    const [row] = await this.sql<{ value: unknown }[]>`select value from fr_settings where key = ${key}`;
+    return row ? row.value : null;
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    await this.sql`insert into fr_settings (key, value) values (${key}, ${this.sql.json(value as postgres.JSONValue)}) on conflict (key) do update set value = excluded.value`;
   }
 }

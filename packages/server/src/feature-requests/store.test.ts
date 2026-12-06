@@ -129,4 +129,26 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     expect((await fr.get(r.id))?.voteCount).toBe(0);
     expect(await fr.votesFor(r.id)).toEqual([]);
   });
+
+  it('keeps the automatic queue fields and owner settings', async () => {
+    const { store, fr, account } = await fresh();
+    const a = await account();
+    const r = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    expect(r).toMatchObject({ funding: null, thresholdMetAt: null, vetoUntil: null, auto: false, specCheck: null });
+    const specCheck = { verdict: 'pass' as const, reasons: ['ok'], model: 'fake', costCents: 1 };
+    const moved = await fr.update(r.id, 'submitted', { status: 'pending_veto', funding: 'community', thresholdMetAt: 1_800_000_000_100, vetoUntil: 1_800_086_400_100, auto: true, specCheck }, null);
+    expect(moved).toMatchObject({ funding: 'community', thresholdMetAt: 1_800_000_000_100, vetoUntil: 1_800_086_400_100, auto: true, specCheck });
+    const key = `test_${randomUUID()}`;
+    expect(await fr.setting(key)).toBeNull();
+    await fr.setSetting(key, true);
+    expect(await fr.setting(key)).toBe(true);
+    await fr.setSetting(key, { paused: false });
+    expect(await fr.setting(key)).toEqual({ paused: false });
+    // Active players: saved since, with enough play time and old enough.
+    const before = await store.activePlayers(1_800_000_000_000, 3600, 1_800_000_000_000);
+    await store.saveProgress(a, { cash: 0, kills: 0, deaths: 0, secondsPlayed: 7200, unlocks: [], version: 0 }, 1_800_000_000_500);
+    expect(await store.activePlayers(1_800_000_000_000, 3600, 1_800_000_000_000)).toBe(before + 1);
+    expect(await store.activePlayers(1_800_000_000_000, 9000, 1_800_000_000_000)).toBe(before);
+    expect(await store.activePlayers(1_800_000_001_000, 3600, 1_800_000_000_000)).toBeLessThanOrEqual(before);
+  });
 });
