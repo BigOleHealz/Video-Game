@@ -227,12 +227,38 @@ export function furnitureHold(f: Furniture, plan: WalkInPlan, chunks: readonly C
 }
 
 /** The ceiling tile over a point of storey `storey`: the slab of the storey above, or the roof deck over the top storey. */
-export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number, z: number): number {
+export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number, z: number, boxes = new Float64Array(chunks.length)): number {
+  return nearestTile(chunks, x, z, (c) => (c.kind === 'slab' && c.storey === storey + 1) || (c.kind === 'roof' && c.storey === storey), boxes);
+}
+
+/**
+ * The first chunk (of those `ok` keeps) nearest a point by box distance in plan, ties broken by centre distance x 1e-3.
+ * Same answer as one pass over the full distance, in two cheaper ones: the box distances first (kept in `boxes`), whose
+ * least bounds the winner's full distance (that tile's own); then the full distance only for chunks within the bound.
+ * A chunk past it can't be the first minimum, and leaving those out doesn't change which one is. (A hypot for every
+ * tile was most of a city build.)
+ */
+function nearestTile(chunks: readonly Chunk[], x: number, z: number, ok: (c: Chunk) => boolean, boxes: Float64Array): number {
+  let least = Infinity;
+  let at = -1;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i]!;
+    const box = ok(c) ? Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) : Infinity;
+    boxes[i] = box;
+    if (box < least) {
+      least = box;
+      at = i;
+    }
+  }
+  if (at < 0) return -1;
+  const bound = least + Math.hypot(x - chunks[at]!.x, z - chunks[at]!.z) * 1e-3;
   let best = -1;
   let bestD = Infinity;
-  for (const c of chunks) {
-    if (!((c.kind === 'slab' && c.storey === storey + 1) || (c.kind === 'roof' && c.storey === storey))) continue;
-    const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
+  for (let i = 0; i < chunks.length; i++) {
+    const box = boxes[i]!;
+    if (box > bound || box >= bestD) continue; // the tie-break term only adds
+    const c = chunks[i]!;
+    const d = box + Math.hypot(x - c.x, z - c.z) * 1e-3;
     if (d < bestD) {
       bestD = d;
       best = c.id;
@@ -268,6 +294,7 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     } else if (c.kind === 'roof') into(ceilings, c.storey, c);
   }
   const none: Chunk[] = [];
+  const boxes = new Float64Array(chunks.length); // nearestTile's scratch: every list below is a part of `chunks`
   return plan.furniture.map((f) => {
     const behind = walls.get(f.storey) ?? none;
     const hold = furnitureHold(f, plan, behind);
@@ -295,23 +322,13 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
       }
       return best;
     }
-    if (hold === 'ceiling') return ceilingOver(ceilings.get(f.storey) ?? none, f.storey, f.x, f.z);
+    if (hold === 'ceiling') return ceilingOver(ceilings.get(f.storey) ?? none, f.storey, f.x, f.z, boxes);
     if (f.storey === 0) return -1;
-    let best = -1;
-    let bestD = Infinity;
     const { x, z } = f.anchor ?? f;
     // Up on the roof (the bulkhead's door and frame): held by the bulkhead's nearest wall, so it goes when that does.
     const roof = plan.storeys.roof;
-    const onRoof = f.y >= roof - 0.01;
-    for (const c of onRoof ? partitions : (slabs.get(f.storey) ?? none)) {
-      if (onRoof ? c.kind !== 'partition' || c.y - c.hy < roof - 0.01 : c.kind !== 'slab' || c.storey !== f.storey) continue;
-      const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
-      if (d < bestD) {
-        bestD = d;
-        best = c.id;
-      }
-    }
-    return best;
+    if (f.y >= roof - 0.01) return nearestTile(partitions, x, z, (c) => c.kind === 'partition' && c.y - c.hy >= roof - 0.01, boxes);
+    return nearestTile(slabs.get(f.storey) ?? none, x, z, (c) => c.kind === 'slab' && c.storey === f.storey, boxes);
   });
 }
 
