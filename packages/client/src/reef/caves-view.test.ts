@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAVE_COLLISION_CELL, CAVE_NODES, caveStone, WATER_LEVEL } from '@game/shared';
 import * as THREE from 'three/webgpu';
-import { beamReach, caveGeometrySteps, DiveLights, diveLightOn, guidelinePoints, inPocketAir } from './caves-view';
+import { beamReach, CAVE_BUDGET_MS, CAVE_NEAR_BUDGET_MS, caveBuildBudget, caveGeometrySteps, DiveLights, diveLightOn, guidelinePoints, inPocketAir } from './caves-view';
 
 const build = (cell: number) => {
   const steps = caveGeometrySteps(cell);
@@ -69,8 +69,43 @@ describe('Blackwater Caves drawn', () => {
     expect(beamReach({ x: 150, y: -12, z: -640 }, 0, 0, -1)).toBeCloseTo(4.5);
   });
 
+  it('spills my lamp back onto me from a free slot, and gives the slot back to another diver', () => {
+    const lights = new DiveLights();
+    const group = lights.group.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight);
+    const d = { x: 0, y: 1, z: 0, dx: 0, dy: 0, dz: -1, reach: 2.4 };
+    lights.update(d, [], { x: 0, y: 1.25, z: 1.5 });
+    expect(lights.lit).toBe(2);
+    const fill = group[2]!;
+    expect(fill.position.z).toBeCloseTo(1.5);
+    expect(fill.distance).toBeLessThan(6);
+    expect(fill.intensity).toBeLessThan(group[0]!.intensity * 0.2);
+    // Another diver's light takes the slot (at full range); with no lamp of mine there's no spill.
+    lights.update(d, [d, d], { x: 0, y: 1.25, z: 1.5 });
+    expect(fill.distance).toBeGreaterThan(10);
+    lights.update(null, [], { x: 0, y: 1.25, z: 1.5 });
+    expect(lights.lit).toBe(0);
+    lights.dispose();
+  });
+
   it('knows a pocket’s air from its water', () => {
     expect(inPocketAir(CAVE_NODES.p1.x, WATER_LEVEL - 21, CAVE_NODES.p1.z)).toBe(true);
     expect(inPocketAir(CAVE_NODES.p1.x, WATER_LEVEL - 23, CAVE_NODES.p1.z)).toBe(false);
+  });
+});
+
+describe('Blackwater Caves built before a diver gets there (#985)', () => {
+  const mouth = CAVE_NODES.mouthA;
+  const a1 = CAVE_NODES.a1;
+  it('starts from the surface on the way, not only once the camera is under', () => {
+    expect(caveBuildBudget(mouth.x, WATER_LEVEL + 1.5, mouth.z - 150)).toBe(CAVE_BUDGET_MS);
+    expect(caveBuildBudget(mouth.x, WATER_LEVEL + 3, mouth.z - 20)).toBe(CAVE_NEAR_BUDGET_MS);
+  });
+  it('hurries near the mouths, and finishes at once with the camera already in a tunnel', () => {
+    expect(caveBuildBudget(mouth.x, mouth.y, mouth.z - 12)).toBe(CAVE_NEAR_BUDGET_MS);
+    expect(caveBuildBudget(a1.x, a1.y, a1.z)).toBe(Infinity);
+  });
+  it('waits far off, and for an aircraft passing over', () => {
+    expect(caveBuildBudget(mouth.x + 400, WATER_LEVEL - 5, mouth.z)).toBe(0);
+    expect(caveBuildBudget(mouth.x, WATER_LEVEL + 120, mouth.z)).toBe(0);
   });
 });
