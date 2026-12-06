@@ -91,8 +91,9 @@ export class StreetProps {
       this.signals.lit = lit;
       const up = new THREE.Vector3(0, 1, 0);
       this.signals.rest = signals.map((s) => new THREE.Matrix4().compose(new THREE.Vector3(s.x, 0, s.z), new THREE.Quaternion().setFromAxisAngle(up, s.yaw), new THREE.Vector3(1, 1, 1)));
-      // The three lamps share one mesh (one draw, not three): each vertex knows its lamp (0 red, 1 amber, 2 green).
-      const lamps = ['signal-red', 'signal-amber', 'signal-green'];
+      // The three lamps and the backplates' yellow border share one mesh (one draw): each vertex knows its part
+      // (0 red, 1 amber, 2 green, 3 border).
+      const lamps = ['signal-red', 'signal-amber', 'signal-green', 'signal-border'];
       const state = instancedBufferAttribute(lit, 'vec2' as const);
       const lampParts: THREE.BufferGeometry[] = [];
       const add = (g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): void => {
@@ -129,7 +130,9 @@ export class StreetProps {
         const m = new THREE.MeshStandardNodeMaterial({ color: 0x111111, roughness: 0.2 });
         // This instance's group picks its lamp state (a one-hot red, amber, green); a signal without power shows nothing.
         const id = attribute<'float'>('signalLamp', 'float');
-        const which = vec3(step(id, 0.5), step(0.5, id).mul(step(id, 1.5)), step(1.5, id));
+        const which = vec3(step(id, 0.5), step(0.5, id).mul(step(id, 1.5)), step(1.5, id).mul(step(id, 2.5)));
+        // The border is retroreflective yellow sheeting, never lit.
+        m.colorNode = mix(color(0x111111), color(0xe8b400), step(2.5, id));
         const on = mix(this.phase[0]!, this.phase[1]!, state.x).mul(which).mul(state.y);
         m.emissiveNode = color(0xff2a12).mul(on.x).add(color(0xffa21a).mul(on.y)).add(color(0x2bff8a).mul(on.z)).mul(4);
         this.disposables.push(m);
