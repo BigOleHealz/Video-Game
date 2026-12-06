@@ -3869,6 +3869,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** For tests and screenshots: where each fish of species `kind` (a FishKind) is as drawn now. */
     fishOfKind: (kind: number) => fishOfKind(kind, input.viewTick, spearUi.latest),
+    /** Screenshots: a small-arms hit now, `metal` (a car's body: pale sparks) or a wall's (dust and chips), at a point struck along (dx, dy, dz). */
+    bulletHit(x: number, y: number, z: number, dx: number, dy: number, dz: number, metal: boolean) {
+      if (metal) fx.gunImpact(x, y, z, dx, dy, dz, y - 1, true);
+      else fx.wallChip(x, y, z, -dx, -dy, -dz, y - 1.5);
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
     /** Screenshot camera following our own body: [right, up, back] (m) in its heading's frame, or null. */
