@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, mx_noise_float, normalMap, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { float, mix, mx_noise_float, normalMap, normalWorld, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { turtleReefStones, turtleStones, WATER_LEVEL, type Stone } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { PROFILES, type QualityTier } from './quality';
+import { causticLight, throughWater } from './reef/water-light';
 
 /**
  * Turtle Rocks' loose stone drawn (shared world/turtle-rocks.ts): the shore's outcrops and the boulders and karst lumps
@@ -50,6 +51,30 @@ function stoneMaterial(src: THREE.MeshStandardMaterial, own: number): THREE.Mesh
   return m;
 }
 
+/**
+ * The reef's loose lumps (shared turtleReefStones): the scan's light and dark under a crust of olive-brown algal turf,
+ * with patches of pink coralline and a paler, cleaner sandy skirt where they sink into the groove sand.
+ */
+function reefStoneMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  const p = positionWorld;
+  const tex = src.map ? texture(src.map, uv()).rgb : vec3(0.5, 0.48, 0.43);
+  const lum = tex.dot(vec3(0.3, 0.55, 0.15)).mul(1.8).clamp(0.3, 1.4);
+  const n = mx_noise_float(vec2(p.x.mul(1.3).add(p.y), p.z.mul(1.3)));
+  const fine = mx_noise_float(vec2(p.x.mul(6.5), p.z.mul(6.5).add(p.y.mul(6.5))));
+  const turf = mix(vec3(0.34, 0.31, 0.17), vec3(0.52, 0.42, 0.24), smoothstep(-0.3, 0.4, n));
+  const coralline = vec3(0.56, 0.33, 0.35);
+  let col = mix(turf, coralline, smoothstep(0.45, 0.7, n).mul(0.75));
+  col = col.mul(lum).mul(fine.mul(0.2).add(1));
+  // What faces down stays bare and dark; what faces up is thickest with turf.
+  col = col.mul(smoothstep(-0.6, 0.6, normalWorld.y).mul(0.35).add(0.65));
+  m.colorNode = throughWater(col);
+  m.emissiveNode = causticLight(1.2).mul(col).mul(smoothstep(0.2, 0.9, normalWorld.y).mul(0.75).add(0.25));
+  if (src.normalMap) m.normalNode = normalMap(texture(src.normalMap, uv()), vec2(1, 1));
+  m.name = 'cay-reef-stone';
+  return m;
+}
+
 export class CayStones {
   private readonly owned: { dispose(): void }[] = [];
   private disposed = false;
@@ -61,8 +86,13 @@ export class CayStones {
     private readonly tier: QualityTier,
   ) {}
 
-  /** Places the stones into `group` once their models load. */
-  build(group: THREE.Group, stones: readonly Stone[] = [...turtleStones(), ...turtleReefStones()]): void {
+  /** Places the stones into `group` once their models load: the shore's and the flats', and the reef's loose lumps. */
+  build(group: THREE.Group, stones: readonly Stone[] = turtleStones(), reef: readonly Stone[] = turtleReefStones()): void {
+    this.place(group, stones, (src, kind) => stoneMaterial(src, OWN_COLOUR[kind]!));
+    this.place(group, reef, (src) => reefStoneMaterial(src), 'reef');
+  }
+
+  private place(group: THREE.Group, stones: readonly Stone[], material: (src: THREE.MeshStandardMaterial, kind: number) => THREE.MeshStandardNodeMaterial, tag = ''): void {
     const a = this.assets;
     if (!a) return;
     const shadows = PROFILES[this.tier].propShadows;
@@ -80,14 +110,14 @@ export class CayStones {
           g.scene.traverse((o) => {
             const src = o as THREE.Mesh;
             if (!src.isMesh) return;
-            const mat = stoneMaterial(src.material as THREE.MeshStandardMaterial, OWN_COLOUR[kind]!);
+            const mat = material(src.material as THREE.MeshStandardMaterial, kind);
             const inst = new THREE.InstancedMesh(src.geometry, mat, mine.length);
             mine.forEach((s, i) => {
               inst.setMatrixAt(i, m.compose(new THREE.Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.yaw), new THREE.Vector3(s.scale, s.scale, s.scale)).multiply(src.matrixWorld));
             });
             inst.instanceMatrix.needsUpdate = true;
             inst.computeBoundingSphere();
-            inst.name = `cay-stones-${kind}`;
+            inst.name = `cay-stones-${tag}${kind}`;
             inst.castShadow = shadows;
             inst.receiveShadow = true;
             group.add(inst);

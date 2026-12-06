@@ -4,9 +4,10 @@
  * deep water (about 59 m); the keys rise from a bank 7 to 11 m down, as the real Florida Keys stand on theirs, and the
  * bank falls away into the deep well short of the ship channel.
  *
- * Kept free of imports (water.ts asks it for the bank's height, and everything else imports water.ts), with the few
- * numbers it shares written here.
+ * Kept free of imports but the spur-and-groove relief's own import-free module (water.ts asks it for the bank's height,
+ * and everything else imports water.ts), with the few numbers it shares written here.
  */
+import { turtleSpurRelief, withSpurs } from './spur-groove';
 
 /** The water's surface (water.ts WATER_LEVEL, repeated here to keep this module import-free). */
 const SURFACE = -0.9;
@@ -40,8 +41,9 @@ export interface CayFlat {
   fall: number;
 }
 export const CAY_FLATS: readonly CayFlat[] = [
-  // North-west of Turtle Rocks' small lobe: a reef patch 2.5 to 4 m down, out of the ship route's way.
-  { x: 2092, z: -386, r: 30, top: SURFACE - 2.6, fall: 22 },
+  // North-west of Turtle Rocks' small lobe, out of the ship route's way: the snorkel reef's sand grooves about 3.8 m
+  // down, its spurs (spur-groove.ts) rising to 2 m under the surface.
+  { x: 2092, z: -386, r: 30, top: SURFACE - 3.8, fall: 22 },
 ];
 
 function hash(i: number, j: number, seed: number): number {
@@ -81,7 +83,8 @@ export function bankEdge(x: number, z: number): number {
 
 /**
  * The bank's seabed at (x, z), world y: its sandy top with a gentle swell, falling into the deep past its edge (the
- * caller takes the higher of this and the open seabed), and the flats on it. -Infinity well clear of it.
+ * caller takes the higher of this and the open seabed), the flats on it and the snorkel reef's spurs. -Infinity well
+ * clear of it.
  */
 export function cayBankY(x: number, z: number): number {
   const box = CAY_BANK_BOUNDS;
@@ -93,7 +96,8 @@ export function cayBankY(x: number, z: number): number {
     const d = Math.hypot(x - f.x, z - f.z);
     if (d > f.r + f.fall) continue;
     const swell = 0.35 * bankNoise(x / 7, z / 7, 35);
-    y = Math.max(y, f.top + swell - (BANK_DEPTH - 2.6) * smooth(f.r, f.r + f.fall, d));
+    y = Math.max(y, f.top + swell + (SURFACE - BANK_DEPTH - f.top) * smooth(f.r, f.r + f.fall, d));
   }
-  return y;
+  // Turtle Rocks' spur-and-groove reef stands on its flat.
+  return withSpurs(y, turtleSpurRelief(x, z));
 }

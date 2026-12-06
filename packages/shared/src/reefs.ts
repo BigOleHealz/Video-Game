@@ -1,6 +1,8 @@
 import { createRng } from './rng';
 import { onLandOrWall, outsideShelf, seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { spurLines, spurRelief, spurSection, TURTLE_REEF, type ReefSpur, type SpurLayout } from './world/spur-groove';
+
 
 /**
  * The bay's reefs, as Biscayne Bay and the upper Keys have them: patch reefs on the sand out in the clearer
@@ -44,11 +46,12 @@ export interface ReefSite {
   /** A shallow snorkelling reef (Turtle Rocks): no shark schools gather over it. */
   snorkel?: boolean;
   /**
-   * Spur-and-groove: the reef grows on `count` low limestone spurs running `yaw` (toward the shore), `gap` metres apart
-   * and `length` long, with sand grooves between (the spurs' rock is drawn by client/cays-stones.ts). The pieces sit
-   * on the spurs, the crest's mix (elkhorn stands and big brain and star heads) rather than the patch reefs'.
+   * Spur-and-groove: the reef grows on `count` ridges of reef framework running `yaw` (toward the shore), `gap` metres
+   * apart and about `length` long, with sand grooves between. The ridges are the seabed's own relief (world/spur-groove.ts,
+   * drawn by client/reef/spur-ground.ts). The pieces crown the spurs, the crest's mix (elkhorn stands and big brain and
+   * star heads) rather than the patch reefs', with a few sponges and rods down in the grooves.
    */
-  spurs?: { count: number; yaw: number; gap: number; length: number };
+  spurs?: SpurLayout;
 }
 
 export const REEF_SITES: readonly ReefSite[] = [
@@ -63,7 +66,7 @@ export const REEF_SITES: readonly ReefSite[] = [
   // Unlike the bay's patch reefs it's spur-and-groove, as a shallow fore-reef off an exposed rock is: limestone spurs
   // running in toward the small lobe's shore, crowned with elkhorn and big heads, sand grooves between them leading
   // a swimmer back to land.
-  { name: 'Turtle Rocks reef', x: 2092, z: -386, radius: 24, style: 'reef', pieces: 130, snorkel: true, spurs: { count: 5, yaw: 0.7, gap: 8.5, length: 34 } },
+  { name: 'Turtle Rocks reef', x: TURTLE_REEF.x, z: TURTLE_REEF.z, radius: 24, style: 'reef', pieces: 160, snorkel: true, spurs: TURTLE_REEF.spurs },
 ];
 
 /** A wreck on the sand: which model, where, and which way its bow points. */
@@ -91,47 +94,20 @@ export interface ReefPiece {
 
 /** Odds of each kind on a living reef and on city rubble (weights, by CoralKind). */
 const REEF_MIX: readonly number[] = [10, 9, 9, 8, 0, 6, 18, 20, 12, 8];
-/** A spur-and-groove crest: elkhorn stands and big brain and star heads, few fans and sponges (the surge). */
-const CREST_MIX: readonly number[] = [14, 13, 6, 28, 0, 2, 6, 7, 12, 2];
+/** A spur-and-groove crest: elkhorn stands and big brain and star heads, with sea fans and rods, a few sponges. */
+const CREST_MIX: readonly number[] = [12, 11, 6, 22, 0, 4, 7, 9, 7, 4];
 
-/** How high (m) a spur's rock stands over the sand at its crest. */
-export const SPUR_RISE = 0.8;
+/** What grows down in a spur-and-groove reef's grooves: a few sponges, rods and small heads on the rubble. */
+const GROOVE_MIX: readonly number[] = [3, 2, 2, 0, 0, 4, 2, 8, 0, 6];
 
-/** How far over the sand a spur's rock stands at (x, z): SPUR_RISE on its crest line, nothing 2 m off it. */
+/** How far over the groove sand the spurs stand at (x, z) (world/spur-groove.ts spurRelief): 0 in the grooves. */
 export function spurRise(spurs: readonly ReefSpur[], x: number, z: number): number {
-  let h = 0;
-  for (const sp of spurs) {
-    const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];
-    const len2 = ex * ex + ez * ez;
-    const t = Math.max(0, Math.min(1, ((x - sp.a[0]) * ex + (z - sp.a[1]) * ez) / len2));
-    const d = Math.hypot(x - (sp.a[0] + ex * t), z - (sp.a[1] + ez * t));
-    h = Math.max(h, SPUR_RISE * Math.max(0, 1 - (d / 2) ** 2));
-  }
-  return h;
+  return spurRelief(spurs, x, z);
 }
 
-/** One spur of a spur-and-groove reef: its seaward end `a` and shoreward end `b`. */
-export interface ReefSpur {
-  a: readonly [number, number];
-  b: readonly [number, number];
-}
-
-/** A site's spurs, side by side across its centre, each a little longer or shorter and bent off true by a few degrees. */
+/** A site's spurs (world/spur-groove.ts), none for a patch reef. */
 export function reefSpurs(site: ReefSite): ReefSpur[] {
-  const sp = site.spurs;
-  if (!sp) return [];
-  const out: ReefSpur[] = [];
-  for (let i = 0; i < sp.count; i++) {
-    const across = (i - (sp.count - 1) / 2) * sp.gap;
-    const yaw = sp.yaw + Math.sin(i * 2.3) * 0.08;
-    const [dx, dz] = [Math.cos(yaw), Math.sin(yaw)];
-    const [cx, cz] = [site.x - Math.sin(sp.yaw) * across, site.z + Math.cos(sp.yaw) * across];
-    const half = (sp.length / 2) * (0.8 + 0.25 * Math.cos(i * 1.7));
-    // Each starts a little further in or out.
-    const shift = Math.sin(i * 3.1) * 4;
-    out.push({ a: [cx + dx * (shift - half), cz + dz * (shift - half)], b: [cx + dx * (shift + half), cz + dz * (shift + half)] });
-  }
-  return out;
+  return site.spurs ? spurLines(site.x, site.z, site.spurs) : [];
 }
 const RUBBLE_MIX: readonly number[] = [0, 3, 2, 0, 0, 7, 0, 10, 0, 9];
 
@@ -171,15 +147,13 @@ export function reefPieces(lands: readonly Land[], avoid: readonly { x: number; 
   const out: ReefPiece[] = [];
   REEF_SITES.forEach((site, s) => {
     const rng = createRng(0x5eef + s * 7919);
-    const mix = site.spurs ? CREST_MIX : site.style === 'reef' ? REEF_MIX : RUBBLE_MIX;
-    // A few clump centres; each piece falls near one of them. On a spur-and-groove reef the clumps run along the spurs.
-    const spurs = reefSpurs(site);
+    if (site.spurs) {
+      spurPieces(lands, site, s, avoid, clear, out);
+      return;
+    }
+    const mix = site.style === 'reef' ? REEF_MIX : RUBBLE_MIX;
+    // A few clump centres; each piece falls near one of them.
     const clumps = Array.from({ length: Math.max(3, Math.round(site.pieces / 12)) }, () => {
-      if (spurs.length) {
-        const sp = spurs[rng.int(0, spurs.length)]!;
-        const t = rng.next();
-        return { x: sp.a[0] + (sp.b[0] - sp.a[0]) * t, z: sp.a[1] + (sp.b[1] - sp.a[1]) * t };
-      }
       const a = rng.next() * Math.PI * 2;
       const r = Math.sqrt(rng.next()) * site.radius * 0.85;
       return { x: site.x + Math.cos(a) * r, z: site.z + Math.sin(a) * r };
@@ -187,7 +161,7 @@ export function reefPieces(lands: readonly Land[], avoid: readonly { x: number; 
     for (let i = 0; i < site.pieces; i++) {
       const c = clumps[rng.int(0, clumps.length)]!;
       const a = rng.next() * Math.PI * 2;
-      const r = Math.pow(rng.next(), 0.8) * site.radius * (spurs.length ? 0.12 : 0.3);
+      const r = Math.pow(rng.next(), 0.8) * site.radius * 0.3;
       const x = c.x + Math.cos(a) * r;
       const z = c.z + Math.sin(a) * r;
       const kind = pick(mix, rng.next());
@@ -197,11 +171,8 @@ export function reefPieces(lands: readonly Land[], avoid: readonly { x: number; 
       const tiltYaw = rng.next() * Math.PI * 2;
       if (onLandOrWall(lands, x, z, 3)) continue;
       if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < clear)) continue;
-      // On a spur, on top of its rock.
-      const floor = seabedY(lands, x, z);
-      const y = floor + (spurs.length ? spurRise(spurs, x, z) * 0.85 : 0);
-      const depth = WATER_LEVEL - floor;
-      if (depth < 2) continue;
+      const y = seabedY(lands, x, z);
+      if (WATER_LEVEL - y < 2) continue;
       const [lo, hi] = SCALE[kind]!;
       const fan = kind === CoralKind.SeaFan;
       out.push({
@@ -220,6 +191,86 @@ export function reefPieces(lands: readonly Land[], avoid: readonly { x: number; 
   });
   return out;
 }
+
+/** How far (m) a spur reef's pieces are let into the rock under them, so none stands on a point. */
+export const SPUR_PIECE_SINK = 0.05;
+
+/**
+ * A spur-and-groove site's pieces: most crowning the spurs (densest along the crest, fewer down the flanks, leaning out
+ * with the slope there), none in a spur's gaps, and a few small sponges, rods and heads down in the grooves.
+ */
+function spurPieces(lands: readonly Land[], site: ReefSite, s: number, avoid: readonly { x: number; z: number }[], clear: number, out: ReefPiece[]): void {
+  const rng = createRng(0x5eef + s * 7919);
+  const spurs = reefSpurs(site);
+  const lens = spurs.map((sp) => Math.hypot(sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]));
+  const total = lens.reduce((a, b) => a + b, 0);
+  for (let n = 0; n < site.pieces; n++) {
+    const groove = rng.next() < 0.14;
+    // A spur by its length, and a place along it where it stands (re-picked a few times past its gaps and broken ends).
+    let k = 0;
+    let sec = spurSection(spurs[0]!, 0);
+    for (let tries = 0; tries < 6; tries++) {
+      let t = rng.next() * total;
+      k = 0;
+      while (k < spurs.length - 1 && t > lens[k]!) t -= lens[k++]!;
+      sec = spurSection(spurs[k]!, rng.next() * lens[k]!);
+      if (sec.height > SPUR_RISE_GROW) break;
+    }
+    const sp = spurs[k]!;
+    const [dx, dz] = [(sp.b[0] - sp.a[0]) / lens[k]!, (sp.b[1] - sp.a[1]) / lens[k]!];
+    const side = rng.next() < 0.5 ? -1 : 1;
+    let x: number;
+    let z: number;
+    let out01: number;
+    if (groove) {
+      // Halfway to the next spur over (or out past the last one's flank), give or take a metre.
+      const gap = site.spurs!.gap;
+      const w = (gap / 2) * side + (rng.next() - 0.5) * 2;
+      x = sec.x - dz * w;
+      z = sec.z + dx * w;
+      out01 = 0;
+    } else {
+      // Crest-heavy: most pieces near the crest line, some out on the flanks.
+      out01 = Math.pow(rng.next(), 1.7) * 0.95;
+      const w = side * out01 * sec.half;
+      x = sec.x - dz * w;
+      z = sec.z + dx * w;
+    }
+    const kind = pick(groove ? GROOVE_MIX : CREST_MIX, rng.next());
+    const yawR = rng.next();
+    const scaleR = rng.next();
+    const tiltR = rng.next();
+    if (onLandOrWall(lands, x, z, 3)) continue;
+    if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < clear)) continue;
+    const floor = seabedY(lands, x, z);
+    if (WATER_LEVEL - floor < 2) continue;
+    // Out on a flank a piece leans out with the slope (the top toward the groove).
+    const [ox, oz] = [-dz * side, dx * side];
+    const flank = smoothstep01((out01 - 0.45) / 0.45);
+    const [lo, hi] = SCALE[kind]!;
+    const fan = kind === CoralKind.SeaFan;
+    out.push({
+      kind,
+      x,
+      y: floor - SPUR_PIECE_SINK,
+      z,
+      // Fans face across the surge (along the spur, which runs into the swell), give or take.
+      yaw: fan ? Math.atan2(dx, dz) + (yawR - 0.5) * 0.6 : yawR * Math.PI * 2,
+      scale: (lo + (hi - lo) * scaleR) * (groove ? 0.7 : 1),
+      tilt: (fan ? tiltR * 0.15 : tiltR * 0.12) + flank * 0.45,
+      tiltYaw: flank > 0 ? Math.atan2(-ox, oz) : tiltR * Math.PI * 2,
+      site: s,
+    });
+  }
+}
+
+/** How high (m) a spur must stand at a place for the crest's corals to grow there (not in its gaps). */
+const SPUR_RISE_GROW = 0.6;
+
+const smoothstep01 = (t: number): number => {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+};
 
 /** How far past the plateau's edge (m) the water takes to clear to open ocean. */
 export const OCEAN_CLEARS = 120;
