@@ -1080,6 +1080,50 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
         free.shift();
       }
     }
+    // A kitchen too narrow for the rows' wide aisles (most flats' are 5 to 6 m) still gets its table: wherever it fits
+    // nearest the middle, 0.6 m of floor round the chairs and clear of the counters, doors and stairs.
+    const table = free[0];
+    if (table && table.items[0]!.kind === 'dining') {
+      // Failing that, a small square table for two.
+      const it = table.items[0]!;
+      const chair = table.items[1]!;
+      const pair: Group = { w: 0.9, d: 1.75, free: true, items: [
+        { ...it, w: 0.8, d: 0.8 },
+        { ...chair, ox: 0, oz: -0.6 },
+        { ...chair, ox: 0, oz: 0.6, turn: 2 },
+      ] };
+      const mx = (r.x0 + r.x1) / 2;
+      const mz = (r.z0 + r.z1) / 2;
+      // Only what stands in or against this room can block it (the storey's other rooms' pieces can't), and a half-metre
+      // grid is plenty: this runs for every kitchen when a room's world is built.
+      const near = taken.filter((t) => overlaps(t, r, 0.6));
+      for (const g of [table, pair]) {
+        let best: [number, number, number, number] | null = null;
+        for (const yaw of [0, Math.PI / 2]) {
+          const f0 = footprint(0, 0, g.w, g.d, yaw);
+          // Out from the middle in half-metre steps.
+          const [lx, hx, lz, hz] = [r.x0 + 0.6 - f0.x0, r.x1 - 0.6 - f0.x1, r.z0 + 0.6 - f0.z0, r.z1 - 0.6 - f0.z1];
+          for (let i = -Math.ceil((mx - lx) / 0.5); mx + i * 0.5 <= hx + 1e-6; i++) {
+            const cx = mx + i * 0.5;
+            if (cx < lx - 1e-6) continue;
+            for (let j = -Math.ceil((mz - lz) / 0.5); mz + j * 0.5 <= hz + 1e-6; j++) {
+              const cz = mz + j * 0.5;
+              if (cz < lz - 1e-6) continue;
+              const dist = (cx - mx) ** 2 + (cz - mz) ** 2;
+              if (best && dist >= best[3] - 1e-9) continue;
+              const f = footprint(cx, cz, g.w, g.d, yaw);
+              if (near.some((t) => overlaps(t, f, 0.6))) continue;
+              best = [cx, cz, yaw, dist];
+            }
+          }
+        }
+        if (!best) continue;
+        taken.push(footprint(best[0], best[1], g.w, g.d, best[2]));
+        emit(g, best[0], best[1], best[2]);
+        free.shift();
+        break;
+      }
+    }
   }
   if (ART_ROOMS.has(room.use)) hangArt(room, floor, r, partitions, edges, out, first);
 }
