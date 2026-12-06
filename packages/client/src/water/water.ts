@@ -41,7 +41,7 @@ import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
 import { BEACH_WATERLINE, GLADE_BOX, GLADE_STEP, gladeField, GladeZone, SHELF_BOUNDS } from '@game/shared';
 import { clarity } from '../reef/water-light';
-import { deepBedGeometry } from './deep-bed';
+import { refractedDeepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
 import { bakeOutlineField, bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
@@ -331,7 +331,7 @@ function buildSeabed(shelves: readonly LandRect[], level: number): { mesh: THREE
   ring({ x0: shelf.west, x1: shelf.east, z0: shelf.north, z1: shelf.south }, floor - 0.02);
   index.push(f, f + 2, f + 1, f, f + 3, f + 2);
   // Past it, the drop-off into the deep: the light gives out on the way down, so from a boat the open sea goes dark blue.
-  const deep = deepBedGeometry();
+  const deep = refractedDeepBedGeometry();
   const d = positions.length / 3;
   const deepPos = deep.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < deepPos.count; i++) positions.push(deepPos.getX(i), deepPos.getY(i) - 0.02, deepPos.getZ(i));
