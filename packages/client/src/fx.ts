@@ -95,7 +95,7 @@ class PuffLayer {
    * `soft` fades each puff out where it meets the scene behind it, so a puff never shows a hard line where it cuts
    * through the street or a wall (it reads the depth buffer the water already copies on the tiers with refraction).
    */
-  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean) {
+  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean, crisp = 1.6) {
     this.fade = new Float32Array(capacity * 3);
     this.fadeAttr = new THREE.InstancedBufferAttribute(this.fade, 3);
     this.fadeAttr.setUsage(THREE.DynamicDrawUsage);
@@ -110,7 +110,7 @@ class PuffLayer {
     const density = clamp(tex.a.sub(erode).div(max(erode.oneMinus(), 0.05)), 0, 1);
     this.material.colorNode = hot ? vec3(tex.a.mul(1.1).add(0.2)) : tex.rgb;
     // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze.
-    let opacity = hot ? clamp(density.mul(1.6), 0, 1) : density;
+    let opacity = hot ? clamp(density.mul(crisp), 0, 1) : density;
     if (soft) {
       const behind = sceneViewZ(screenUV);
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
@@ -380,6 +380,9 @@ export class Effects {
   private geometry = new THREE.PlaneGeometry(1, 1);
   private map = puffAtlas();
   private fire: PuffLayer;
+  /** A burning building's flames: real fire licks (Kenney's Particle Pack, CC0) once their atlas has loaded (setRoomFlame). */
+  private roomFire: PuffLayer | null = null;
+  private readonly soft: boolean;
   private smoke: PuffLayer;
   /** Flares' smoke trails: long-lived and many, so a layer of their own that never eats an explosion's smoke. */
   private trails: PuffLayer;
@@ -436,6 +439,7 @@ export class Effects {
 
   /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene. */
   constructor(private detail: number, withLight: boolean, soft = false) {
+    this.soft = soft;
     this.fire = new PuffLayer(this.geometry, this.map, Math.round(360 * detail), true, true, soft);
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(400 * detail), false, false, soft);
     this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
@@ -452,7 +456,17 @@ export class Effects {
   }
 
   get puffs(): number {
-    return this.fire.active + this.smoke.active + this.trails.active;
+    return this.fire.active + this.smoke.active + this.trails.active + (this.roomFire?.active ?? 0);
+  }
+
+  /**
+   * The room-fire flame atlas (assets fx/room-flame, owned by the asset library): from now on burning rooms draw real
+   * fire licks, soft-edged, instead of the generic puff flames. Only building fires use it, never bullet impacts (#701).
+   */
+  setRoomFlame(map: THREE.Texture): void {
+    if (this.roomFire) return;
+    this.roomFire = new PuffLayer(this.geometry, map, Math.round(240 * this.detail), true, true, this.soft, 1.15);
+    this.group.add(this.roomFire.mesh);
   }
 
   private r(): number {
@@ -1174,6 +1188,7 @@ export class Effects {
     if (heat <= 0) {
       this.airFlames.delete(k);
       this.emit.delete(k);
+      this.emit.delete(k - 0.5);
       return;
     }
     const w = x1 - x0;
@@ -1182,7 +1197,7 @@ export class Effects {
     let lick = (this.airFlames.get(k) ?? 0) + (4 + 12 * heat) * Math.max(0.6, this.detail) * dt;
     while (lick >= 1) {
       lick -= 1;
-      const f = this.fire.spawn();
+      const f = (this.roomFire ?? this.fire).spawn();
       // Most tongues off the floor across the room; some at its edge, leaning out through the window and door gaps.
       const edge = this.r() < 0.45;
       let x = x0 + this.r() * w;
@@ -1193,17 +1208,49 @@ export class Effects {
         const side = this.r() * 4;
         if (side < 1) { x = x0 - 0.2; ox = -1; } else if (side < 2) { x = x1 + 0.2; ox = 1; } else if (side < 3) { z = z0 - 0.2; oz = -1; } else { z = z1 + 0.2; oz = 1; }
       }
-      const size = (0.25 + this.r() * 0.4) * (0.6 + 0.5 * heat);
+      // The real licks are whole flames, drawn upright (no roll or spin), bigger and slower than the generic puffs.
+      const licks = !!this.roomFire;
+      const size = (licks ? 0.7 + this.r() * 0.7 : 0.25 + this.r() * 0.4) * (0.6 + 0.5 * heat);
       Object.assign(f, {
-        x, y: y0 + (edge ? h * (0.35 + this.r() * 0.3) : 0.3 + this.r() * 0.5), z,
-        vx: ox * (0.6 + this.r()) + (this.r() - 0.5) * 0.6, vy: 1.6 + this.r() * 2.2 * heat, vz: oz * (0.6 + this.r()) + (this.r() - 0.5) * 0.6,
-        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.95, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
-        floor: y0, e0: 0, e1: 0.3,
+        x, y: y0 + (edge ? h * (0.35 + this.r() * 0.3) : (licks ? size * 0.4 : 0.3 + this.r() * 0.5)), z,
+        vx: ox * (0.6 + this.r()) + (this.r() - 0.5) * 0.6, vy: (licks ? 0.6 : 1.6) + this.r() * (licks ? 1 : 2.2) * heat, vz: oz * (0.6 + this.r()) + (this.r() - 0.5) * 0.6,
+        life: 0.6 + this.r() * 0.6, s0: size, s1: size * (licks ? 0.6 : 0.35), alpha: licks ? 0.9 : 0.8, lift: licks ? 0.8 : 2, drag: 0.8, spin: licks ? 0 : (this.r() - 0.5) * 2,
+        floor: y0, e0: licks ? 0 : 0.1, e1: licks ? 0.35 : 0.45,
       });
-      f.c0.setRGB(1.6, this.r() < 0.4 ? 0.62 : 0.38, 0.03);
-      f.c1.setRGB(0.6, 0.07, 0);
+      if (licks) f.rot = (this.r() - 0.5) * 0.25;
+      // A room fire burns hot: yellow-white at the tongues' roots, through orange to dark red tips as they rise and thin.
+      // Kenney flame licks: the texture's own white core does the bright part, so keep the tint
+      // deep orange or AgX washes night fires out to peach.
+      if (licks) f.c0.setRGB(1.25, this.r() < 0.45 ? 0.34 : 0.2, 0.01);
+      else if (this.r() < 0.45) f.c0.setRGB(2, 0.95, 0.18);
+      else f.c0.setRGB(1.8, 0.55, 0.05);
+      f.c1.setRGB(0.55, 0.06, 0);
     }
     this.airFlames.set(k, lick);
+    // The room's glow: big, soft, warm puffs filling it (the opening reads as lit from inside, not as a sticker of
+    // flame on dark glass), some out at its gaps spilling onto the frame and the wall round it.
+    let glow = (this.emit.get(k - 0.5) ?? 0) + (3 + 4 * heat) * Math.max(0.6, this.detail) * dt;
+    const room = Math.min(w, d, h);
+    while (glow >= 1) {
+      glow -= 1;
+      const g = this.trails.spawn();
+      const out = this.r() < 0.3;
+      let gx = x0 + (0.2 + this.r() * 0.6) * w;
+      let gz = z0 + (0.2 + this.r() * 0.6) * d;
+      if (out) {
+        const side = this.r() * 4;
+        if (side < 1) gx = x0 - 0.3; else if (side < 2) gx = x1 + 0.3; else if (side < 3) gz = z0 - 0.3; else gz = z1 + 0.3;
+      }
+      const size = room * (out ? 0.45 : 0.8) * (0.7 + 0.4 * heat) * (0.8 + this.r() * 0.4);
+      Object.assign(g, {
+        x: gx, y: y0 + h * (0.35 + this.r() * 0.35), z: gz, vx: 0, vy: 0.3, vz: 0,
+        life: 0.7 + this.r() * 0.5, s0: size, s1: size * 1.15, alpha: (out ? 0.3 : 0.6) * (0.5 + 0.5 * heat), lift: 0, drag: 1, spin: (this.r() - 0.5) * 0.6,
+        floor: y0, e0: 0, e1: 0.25,
+      });
+      g.c0.setRGB(2, 0.85, 0.24);
+      g.c1.setRGB(0.9, 0.24, 0.03);
+    }
+    this.emit.set(k - 0.5, glow);
     let acc = (this.emit.get(k) ?? 0) + (0.8 + 2.2 * heat) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
@@ -2587,6 +2634,7 @@ export class Effects {
     // Flames are HDR-bright so they read against a sunlit street and catch the bloom.
     // The night exposure is about half again the day's (world.ts): flames would wash out pale, so they dim to match.
     this.fire.update(dt, camera, 1.7 / (1 + 0.47 * night));
+    this.roomFire?.update(dt, camera, 1.7 / (1 + 0.47 * night));
     this.smoke.update(dt, camera, tint);
     this.trails.update(dt, camera, tint);
     this.sparks.update(dt, camera);
@@ -2960,6 +3008,7 @@ export class Effects {
 
   dispose(): void {
     this.fire.dispose();
+    this.roomFire?.dispose();
     this.smoke.dispose();
     this.trails.dispose();
     this.sparks.dispose();

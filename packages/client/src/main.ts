@@ -336,6 +336,8 @@ const PLAYER_MODEL = 'characters/civilian-1';
 const PLAYER_CLIPS = 'rocketbox/female';
 /** The high-dive's climb and jump, for the same skeleton: a small set of its own, fetched only once someone is near the tower or on it. */
 const DIVE_CLIPS = 'rocketbox/female-dive';
+/** The flame atlas a burning building's rooms draw with (tools/assets/src/make-room-flame.ts). */
+const ROOM_FLAME_MODEL = 'fx/room-flame';
 /** Within this of the tower, the dive clips are fetched (well before anyone could reach the ladder). */
 const DIVE_CLIPS_RANGE = 160;
 /** The jump's take-off, air and landing, for the same skeleton. Fetched on the first jump seen, or this long into play: after the first download, which they'd push over budget. */
@@ -2147,6 +2149,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
     column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
   }, FIRE_BUDGET[profile.tier]);
+  /** The room-fire flame atlas (assets fx/room-flame), fetched the first time a building burns (83 KB, not on first load). */
+  let roomFlameAsked = false;
+  const askRoomFlame = (): void => {
+    if (roomFlameAsked || !assets.has(ROOM_FLAME_MODEL)) return;
+    roomFlameAsked = true;
+    void assets.gltf(ROOM_FLAME_MODEL).then((g) => {
+      let map: THREE.Texture | null = null;
+      g.scene.traverse((o) => { map ??= ((o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined)?.map ?? null; });
+      if (map) fx.setRoomFlame(map);
+    }).catch(() => {});
+  };
   /** Bullet pocks and blast soot on walls (wall-scars.ts). */
   const wallScars = new WallScars({
     surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
@@ -3338,6 +3351,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sim.applyWalls(state.broken, serverTick(), WALL_GRACE);
     },
     onBuildingFire(message) {
+      if (message.cells.length) askRoomFlame();
       buildingFireView?.apply(message);
     },
     onBounty(message) {

@@ -2031,6 +2031,16 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
 
+## fx/room-flame
+
+"Particle Pack" (flame_01 to flame_04) by Kenney (Kenney Vleugels)
+https://kenney.nl/assets/particle-pack
+Downloaded from the CC0 mirror https://github.com/Calinou/kenney-particle-pack
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The flames in a burning building's rooms (packages/client/src/fx.ts cellFire): four licks of fire packed 2 x 2 into one atlas, their brightness as alpha (tools/assets/src/make-room-flame.ts).
+
 ## cays/limestone-boulder
 
 "Bored Limestone" by NaRoCreations
