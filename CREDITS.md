@@ -387,6 +387,33 @@ For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/mak
 turned nose forward and scaled, its front half widened and its head flattened, reduced from 40,128 to 9,000 triangles,
 and its textures are removed. The skin is shaded procedurally in game.
 
+## humpback
+
+"High-Poly Humbpack Whale" by K9239
+https://sketchfab.com/3d-models/high-poly-humbpack-whale-5a6a09f1c27e4d0f890f2a30c10d7a81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its barnacle clusters, eyes' materials and textures are removed, its body (sculpted mid-stroke) is straightened along the spine, it is turned nose forward, scaled and reduced to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## sperm-whale
+
+"Sperm Whale" by Bluh (amongusgamer)
+https://sketchfab.com/3d-models/sperm-whale-bcbd2c06fd5149e0b767dcc7f070919f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/sperm-whale.glb, built by tools/assets/src/make-whale.ts) it is turned nose forward, scaled and reduced from 257,792 to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## giant-squid
+
+"Sculptjanuary 2019, day 1: Giant Squid" by mvick13497
+https://sketchfab.com/3d-models/sculptjanuary-2019-day-1-giant-squid-1f97e07935bf42e3a9cf1aa02f925d7e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/giant-squid.glb, built by tools/assets/src/make-whale.ts) it is turned mantle forward, its arms drawn out behind it, scaled and reduced from 176,412 to 10,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
 ## ss-minnow
 
 SS Minnow III by gogiart
@@ -815,32 +842,38 @@ Asset: Freesound's high-quality MP3 preview of the same recording, re-encoded to
 
 ## traffic-sedan
 
-"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+"Generic Sedan Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/58c33766470d46e7b2aed542650494e5
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
-uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
+Downloaded from Sketchfab's download API.
 
-A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern four-door sedan of the author's own generic design (no maker's badges), drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-sedan.json: its parts named for the car layout, the engine,
+suspension, brakes, door cards and wipers dropped, its 25 materials folded into 8 flat-factor ones (paint, glass, black
+trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusion map baked into its colour map. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-police
 
-"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+"2001 Crown Victoria Police Interceptor Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/9f30d360cee343efb5a441978ddb57bd
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+Downloaded from Sketchfab's download API.
 
-A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
-maps only (512 px WebP) with plain material factors.
+A full-size 2000s American patrol sedan with a modelled interior, drawn as the police cruiser. The wheels were cut out
+of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by tools/assets/src/prep-car.ts with
+tools/assets/cars/cvpi-police.json: the model's roof light bar dropped (the game draws its own flashing bar), the
+maker's oval badges on the boot and grille painted out, the lamp lenses split off the window glass, its materials folded
+into body, glass, lenses, interior, cabin, plate and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-wagon
 
@@ -858,17 +891,21 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
+"2001 Crown Victoria Taxi Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/2429a825ff1646568e8e6e1453f9c501
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 9e8f92a215784f3d8aaaaeab1bef54c4)
+Downloaded from Sketchfab's download API.
 
-An old checker-style taxicab (keeps its yellow), drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size 2000s yellow cab with a modelled interior and roof sign, drawn as civilian traffic (it keeps its yellow).
+The wheels were cut out of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/cvpi-taxi.json: the real cab company's door logos replaced with a
+"Bay Cab" label of our own and its rear sticker covered, the maker's oval badges painted out, its materials folded into
+body, glass, lenses, interior, cabin, plate, sign and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-compact
 
@@ -1712,6 +1749,60 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
 
+## props/home/armchair
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The armchair in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/armchair-modern converted again with 128 px textures, so the flats by the spawn cost little to download. 1k glTF, floor at y = 0, front facing +Z. Converted by tools/assets/src/import-model.ts.
+
+## props/home/coffee-table
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The coffee table in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/coffee-table-modern converted again with 128 px textures. 1k glTF, floor at y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/home/sofa-grey
+
+"Sofá - IKEA NOCKEBY" by Filipe.Soares
+https://sketchfab.com/3d-models/sofa-ikea-nockeby-db5d6bbf7f34482ca1be89456fcc4070
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A grey-blue fabric sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated to 3,500 triangles and sized to 2.1 m long with tools/assets/src/import-model.ts (128 px textures). Nothing was remodelled or repainted.
+
+## props/home/sofa-corner
+
+"Scandinavian Corner Sofa" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/scandinavian-corner-sofa-e106818c22574e16aebbd7d2ce4d2599
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A cream three-seat sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated from 29,902 to 3,800 triangles and sized to 2.3 m long with tools/assets/src/import-model.ts (128 px textures).
+
+## props/home/plant-monstera
+
+"Monstera Deliciosa Potted Mid-Century plant" by Giora (ChubbyPanda)
+https://sketchfab.com/3d-models/monstera-deliciosa-potted-mid-century-plant-1ab9bf841df04c07b1819be596327629
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The floor plant in walk-in homes, offices, shops and lobbies (packages/client/src/venue-props.ts). Decimated from 9,310 to 2,600 triangles with tools/assets/src/import-model.ts (192 px textures). Nothing was remodelled or repainted.
+
+## props/home/bed-velvet
+
+"Double Bed 160x200 cm Midnight Blue Velvet" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/double-bed-160x200-cm-midnight-blue-velvet-d11b7ff1ea984b808c0a31003eeb9b5d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -1720,7 +1811,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The chairs in Sal's Cuts (packages/client/src/venue-props.ts). 1k glTF, floor at y = 0, front facing +Z, 4,280 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (256 px textures).
 
 ## props/shop/cash-register
 
@@ -1730,7 +1821,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (128 px textures: it is a small thing on a counter).
 
 ## props/bar/pool-table
 
