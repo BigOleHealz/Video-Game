@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { attribute, float, mix, screenUV, sin, smoothstep, uniform, uv, vec2, vec3, viewportSharedTexture } from 'three/tsl';
 import { screenOnly } from './screen-only';
 import {
@@ -41,6 +42,15 @@ import { shadowProxy, type CasterPart } from './shadow-casters';
  * average, so they wait until a player heads this way rather than counting against the first download.
  */
 const WAKE_RANGE = 100;
+/** How far a terrace daybed's backrest is raised at the head (radians). */
+export const DAYBED_BACK_TILT = 0.7;
+/** Length of a terrace daybed's backrest, and the height of its teak base's top. */
+export const DAYBED_BACK = 0.72;
+export const DAYBED_TOP = 0.3;
+/** Places backrest geometry built in hinge space (seat-side edge at the origin, head toward -z) on a daybed at `x`. */
+export function daybedHinge(g: THREE.BufferGeometry, x: number, head: number): THREE.BufferGeometry {
+  return g.rotateX(DAYBED_BACK_TILT).translate(x, DAYBED_TOP + 0.01, head + DAYBED_BACK + 0.02);
+}
 const MIDDLE = { x: -112, z: 52 } as const;
 /** The lattice's spacing along each diagonal family (m), anchored to the world so neighbouring areas line up. */
 const LATTICE = 3;
@@ -188,7 +198,7 @@ export class CasinoTerraceView {
       trav: lazy('marble-white', 0xdcc7a2, { color: 0xe3cda6, roughness: 0.5 }),
       white: lazy('marble-white', 0xf0ebe2, { roughness: 0.16 }),
       black: lazy('marble-black', 0x1c1c20, { color: 0xb0b0b0, roughness: 0.24 }),
-      teak: lazy('walnut', 0x9a6a42, { color: 0xd2a070, roughness: 0.5 }),
+      teak: lazy('walnut', 0x9a6a42, { color: 0xd2a070, roughness: 0.68 }),
       onyx: lazy('onyx', 0xe9c690, { backlit: true, emissive: 0xffb050, emissiveIntensity: 0.55, roughness: 0.18 }),
       gold: plain(0xd9b45a, { roughness: 0.2, metalness: 1 }),
       linen: plain(0xf5f0e6, { roughness: 0.88 }),
@@ -416,19 +426,39 @@ export class CasinoTerraceView {
     for (let x = W.x - W.hx + 0.5; x <= W.x + W.hx - 0.5; x += 0.2) flames.push({ x, y: W.height + 0.01, z: W.z, h: 0.75, w: 0.6 });
   }
 
-  /** Teak daybeds with linen cushions in pairs, facing the water, under cream umbrellas on brass poles. */
+  /**
+   * Teak daybeds with linen cushions in pairs, facing the water, under cream umbrellas on brass poles. Each is a
+   * rounded teak base on a recessed plinth, a padded seat cushion piped in navy, and a backrest hinged at the head on a
+   * slatted teak frame with side props, a navy bolster across its top. Low keeps plain boxes (no extra triangles).
+   */
   private daybeds(b: MergeBuilder, M: Record<string, THREE.Material>): void {
     const D = DAYBED;
+    const lean = !!this.options.lean;
+    const L = D.hz * 2, W = D.hx * 2;
+    const back = DAYBED_BACK, top = DAYBED_TOP, seatLen = L - back - 0.04;
+    const pad = (w: number, h: number, d: number, r: number, x: number, y: number, z: number): THREE.BufferGeometry =>
+      lean ? block(w, h, d, x, y, z) : metreUvs(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, h / 2 - 0.001, w / 2 - 0.001, d / 2 - 0.001)).translate(x, y, z));
     for (const p of DAYBED_PAIRS) {
       for (const s of [-1, 1]) {
         const x = p.x + s * D.offset;
-        b.add(M.teak!, block(D.hx * 2, 0.24, D.hz * 2, x, 0.16, p.z));
-        b.add(M.teak!, block(D.hx * 2 - 0.1, 0.06, D.hz * 2 - 0.1, x, 0.04, p.z));
-        b.add(M.linen!, block(D.hx * 2 - 0.06, 0.12, D.hz * 2 - 0.62, x, 0.34, p.z + 0.28));
-        // The backrest, raised toward the head (north) end, and a rolled towel.
-        b.add(M.linen!, block(D.hx * 2 - 0.06, 0.1, 0.72, x, 0.52, p.z - D.hz + 0.42, 0, 0.62));
-        b.add(M.teak!, block(D.hx * 2, 0.06, 0.74, x, 0.44, p.z - D.hz + 0.38, 0, 0.62));
-        b.add(M.accent!, metreUvs(new THREE.CylinderGeometry(0.08, 0.08, D.hx * 2 - 0.2, 12).rotateZ(Math.PI / 2).translate(x, 0.48, p.z + 0.55)));
+        const head = p.z - D.hz;
+        const hinge = (g: THREE.BufferGeometry) => daybedHinge(g, x, head);
+        b.add(M.teak!, pad(W, 0.24, L, 0.03, x, top - 0.12, p.z));
+        b.add(M.teak!, block(W - 0.14, 0.06, L - 0.14, x, 0.03, p.z));
+        const seatZ = p.z + D.hz - 0.02 - seatLen / 2;
+        b.add(M.linen!, pad(W - 0.05, 0.13, seatLen, 0.05, x, top + 0.065, seatZ));
+        b.add(M.linen!, hinge(pad(W - 0.05, 0.12, back, 0.05, 0, 0.07, -back / 2)));
+        // The backrest's frame: side rails and slats under the cushion, held up by a prop on each side.
+        for (const sx of [-1, 1]) {
+          b.add(M.teak!, hinge(block(0.04, 0.05, back, sx * (W / 2 - 0.04), -0.015, -back / 2)));
+          b.add(M.teak!, block(0.04, 0.3, 0.05, x + sx * (W / 2 - 0.04), top + 0.15, head + 0.3));
+        }
+        if (lean) continue;
+        for (const z of [0.15, 0.36, 0.57]) b.add(M.teak!, hinge(block(W - 0.1, 0.02, 0.07, 0, -0.02, -z)));
+        // Navy piping round each cushion's seam, and a bolster across the top of the backrest.
+        b.add(M.accent!, pad(W - 0.042, 0.014, seatLen + 0.008, 0.007, x, top + 0.065, seatZ));
+        b.add(M.accent!, hinge(pad(W - 0.042, 0.014, back + 0.008, 0.007, 0, 0.07, -back / 2)));
+        b.add(M.accent!, hinge(metreUvs(new THREE.CapsuleGeometry(0.075, W - 0.3, 4, 14).rotateZ(Math.PI / 2).translate(0, 0.2, -back + 0.13))));
       }
       // A little brass table between the heads, and the umbrella over the pair.
       const ux = p.x, uz = p.z - D.hz + 0.15;
