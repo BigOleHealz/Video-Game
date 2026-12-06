@@ -42,8 +42,11 @@ const WEB_SIZE = 1.5;
 const LIFT = 0.012;
 /** Where a shard comes to rest: over the asphalt and paving (laid a few mm proud of the ground). */
 const SHARD_FLOOR = 0.03;
-/** Matte-ish green-grey: shards read as broken glass in the street without flashing like mirrors. */
-const SHARD_COLOR = 0x9db4b1;
+/**
+ * Dark green-grey and glossy: glass lying in the street shows the ground through it and catches the light in glints. A
+ * pale matte colour lit flat by the sun read as white paper confetti (#928).
+ */
+const SHARD_COLOR = 0x33403f;
 const RIM_COLOR = 0xb4cac8;
 
 /** A pane's glass in its own frame: along the facade from the rect's start corner, up from the ground, and out from the facade line. */
@@ -346,7 +349,7 @@ export class GlassView {
     shard.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.1, 1, 0], 3));
     shard.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
     this.owned.push(shard);
-    const shardMaterial = new THREE.MeshStandardNodeMaterial({ color: SHARD_COLOR, roughness: 0.45, metalness: 0, side: THREE.DoubleSide });
+    const shardMaterial = new THREE.MeshStandardNodeMaterial({ color: SHARD_COLOR, roughness: 0.15, metalness: 0, side: THREE.DoubleSide });
     shardMaterial.name = 'glass-shard';
     this.shardMesh = instanced(shard, shardMaterial, this.fx.maxShards, 'glass:shards');
   }
@@ -682,7 +685,7 @@ export class GlassView {
         az: az / n,
         spin: (rng() - 0.5) * 24,
         angle: rng() * Math.PI * 2,
-        s: 0.07 + rng() * rng() * 0.2,
+        s: 0.04 + rng() * rng() * 0.12,
         age: 0,
         resting: false,
       };
