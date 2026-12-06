@@ -842,32 +842,38 @@ Asset: Freesound's high-quality MP3 preview of the same recording, re-encoded to
 
 ## traffic-sedan
 
-"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+"Generic Sedan Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/58c33766470d46e7b2aed542650494e5
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
-uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
+Downloaded from Sketchfab's download API.
 
-A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern four-door sedan of the author's own generic design (no maker's badges), drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-sedan.json: its parts named for the car layout, the engine,
+suspension, brakes, door cards and wipers dropped, its 25 materials folded into 8 flat-factor ones (paint, glass, black
+trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusion map baked into its colour map. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-police
 
-"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+"2001 Crown Victoria Police Interceptor Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/9f30d360cee343efb5a441978ddb57bd
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+Downloaded from Sketchfab's download API.
 
-A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
-maps only (512 px WebP) with plain material factors.
+A full-size 2000s American patrol sedan with a modelled interior, drawn as the police cruiser. The wheels were cut out
+of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by tools/assets/src/prep-car.ts with
+tools/assets/cars/cvpi-police.json: the model's roof light bar dropped (the game draws its own flashing bar), the
+maker's oval badges on the boot and grille painted out, the lamp lenses split off the window glass, its materials folded
+into body, glass, lenses, interior, cabin, plate and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-wagon
 
@@ -885,17 +891,21 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
+"2001 Crown Victoria Taxi Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/2429a825ff1646568e8e6e1453f9c501
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 9e8f92a215784f3d8aaaaeab1bef54c4)
+Downloaded from Sketchfab's download API.
 
-An old checker-style taxicab (keeps its yellow), drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size 2000s yellow cab with a modelled interior and roof sign, drawn as civilian traffic (it keeps its yellow).
+The wheels were cut out of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/cvpi-taxi.json: the real cab company's door logos replaced with a
+"Bay Cab" label of our own and its rear sticker covered, the maker's oval badges painted out, its materials folded into
+body, glass, lenses, interior, cabin, plate, sign and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-compact
 

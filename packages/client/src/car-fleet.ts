@@ -96,9 +96,6 @@ export function crumplePush(dents: readonly number[], x: number, z: number, box:
 /** A front wheel's toe-out (rad) once its corner of the nose is badly crushed: the bent suspension splays it. */
 export const CRUSHED_TOE = 0.14;
 
-/** Police cruisers: a near-black livery so they read as police at a glance among the traffic paints. */
-const POLICE_PAINT = 0x0e1117;
-
 /**
  * The driver's hip point in the fitted car frame (forward -Z, road at y = 0): the left seat, low and
  * a little ahead of the centre, as in a mid-engined car.
@@ -170,6 +167,19 @@ const CRUSHED_DULL = 0.62;
 const BURNT = new THREE.Color(0x161412);
 /** The Cheetah model's fake contact shadow: a quad wider and longer than the car, so it must not set the fit. */
 const SHADOW_MATERIAL = CHEETAH_STYLE.shadow!;
+/** The paint's clear coat (Medium and High): full strength and nearly smooth, like a washed car. */
+const CLEARCOAT = 1;
+const CLEARCOAT_ROUGHNESS = 0.06;
+/** Tyre materials, by name. */
+const TYRE = /tire|tyre/i;
+/**
+ * Cabin materials (seats, dash, door cards), by name. They're lit as if under the roof instead of by the sun's shadow
+ * map: the soft shadow's sampling broke up into speckles on the seats seen through the glass, and the shadow pass
+ * doesn't need the cabin, as the body casts the car's outline.
+ */
+const CABIN = /interior|cabin/i;
+/** How much light reaches a cabin under its roof: its colour scaled down, standing in for the roof's shadow. */
+const CABIN_SHADE = 0.55;
 /** Window opacity: still tinted, but a driver reads through it. */
 const GLASS_OPACITY = 0.3;
 
@@ -178,9 +188,9 @@ const GLASS_OPACITY = 0.3;
  * setting copied), but with its own identity. A node material's program key hashes its nodes, so each copy that takes
  * its own positionNode gets its own program and reads its own buffers.
  */
-export function toNodeMaterial(material: THREE.Material): THREE.MeshStandardMaterial {
+export function toNodeMaterial(material: THREE.Material, physical = false): THREE.MeshStandardMaterial {
   const source = material as THREE.MeshStandardMaterial;
-  const out = (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  const out = physical || (source as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
   const target = out as unknown as Record<string, unknown>;
   for (const key in source) {
     // Its own identity, type and listeners: the copy is disposed on its own.
@@ -703,6 +713,11 @@ export class CarFleet {
      * fewer per style in view, Low). The right wheels' own geometry is dropped; a scanned pair is the same wheel anyway.
      */
     private readonly pairWheels = false,
+    /**
+     * True lays a clear coat over the paint (Medium and High): the sharp second reflection that makes car paint read as
+     * lacquer and not plastic. Low leaves it out (another specular lobe on every painted pixel).
+     */
+    private readonly clearcoat = false,
   ) {
     this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -831,7 +846,22 @@ export class CarFleet {
         // A crumpling body needs a node material of its own: the renderer keys its compiled programs by a plain material's
         // settings alone, so plain clones with a positionNode shared one program across styles, and that program read the
         // dents of whichever style compiled first (a body caved in by another car's dents, its bumper by a third's).
-        mat = crumples ? toNodeMaterial(material) : (material.clone() as THREE.MeshStandardMaterial);
+        const coat = this.clearcoat && body && crumples;
+        mat = crumples ? toNodeMaterial(material, coat) : (material.clone() as THREE.MeshStandardMaterial);
+        if (coat) {
+          const paint = mat as THREE.MeshPhysicalMaterial;
+          // A scan that brings its own coat keeps it; the traffic models' paint gets a glossy lacquer over its base.
+          if (!paint.clearcoat) {
+            paint.clearcoat = CLEARCOAT;
+            paint.clearcoatRoughness = CLEARCOAT_ROUGHNESS;
+          }
+        }
+        // Rubber isn't metal: some models' tyres came with a metallic sheen that drew them as grey plastic.
+        if (TYRE.test(material.name)) {
+          mat.metalness = 0;
+          mat.roughness = Math.max(mat.roughness, 0.85);
+        }
+        if (CABIN.test(material.name) && mat.color) mat.color.multiplyScalar(CABIN_SHADE);
         // The scan's windows are half-opaque smoked glass: light the tint so the driver shows through.
         if (this.style.glass.includes(material.name)) {
           mat.transparent = true;
@@ -843,8 +873,11 @@ export class CarFleet {
           (mat as THREE.MeshPhysicalMaterial).clearcoat = 0;
           // A shattered pane (its bit in the instance's dent attribute) draws nothing.
           if (crumples) {
-            const pane = attribute('carPane', 'float');
-            const mask = this.perCarVec4(PerCar.More).w;
+            // Both rounded: the pane tag and the mask are whole numbers, but they reach the fragment interpolated and came
+            // out a hair off (63.99999), and the bit test below then read a neighbouring bit on scattered pixels: a grid of
+            // holes in whole panes, showing the dark cabin through milky glass as dots.
+            const pane = floor(attribute('carPane', 'float').add(0.5));
+            const mask = floor(this.perCarVec4(PerCar.More).w.add(0.5));
             const gone = step(0, pane).mul(mod(floor(mask.div(exp2(pane.max(0)))), 2));
             mat.opacityNode = float(mat.opacity).mul(float(1).sub(gone));
           }
@@ -866,8 +899,11 @@ export class CarFleet {
       // Clear and tinted glass (windows, lamp lenses) and the scan's fake ground shadow stay out of the sun's shadow pass:
       // a pane at 30% opacity cast a fully dark shadow anyway, the body around it casts the car's outline, and each of
       // those parts was another shadow draw per style in view (a transparent double-sided one is two).
-      mesh.castShadow = mount.kind === 'body' ? castsCarShadow(mat, this.style) : this.wheelShadows;
-      mesh.receiveShadow = true;
+      const cabin = mount.kind === 'body' && CABIN.test(material.name);
+      mesh.castShadow = mount.kind === 'body' ? !cabin && castsCarShadow(mat, this.style) : this.wheelShadows;
+      // Nor do they take the sun's shadow: on a pane at 30% opacity the shadow map's texels showed as a grid of dark dots
+      // (the roof's and pillars' shadow falling across the glass), and real glass shows the shadow on what's behind it.
+      mesh.receiveShadow = !cabin && !(mount.kind === 'body' && mat.transparent);
       mesh.frustumCulled = false;
       this.group.add(mesh);
       const placed: Mount = mount.kind !== 'body' && this.hubs.has(mount.corner) ? mount : { kind: 'body' };
@@ -1036,7 +1072,8 @@ export class CarFleet {
       // In the air or off its wheels (thrown over by a blast) the wheels go round with the body; on them they stay on the road.
       if (car.vy !== undefined || offWheels({ pitch: car.pitch ?? 0, roll: car.roll ?? 0 })) this.base.copy(this.m);
       const turns = this.roll(car, dt);
-      const paint = car.police ? POLICE_PAINT : (this.style.paint ?? (this.style.repaint ? paintFor(car.id) : ORIGINAL));
+      // Police cruisers keep the model's own black-and-white livery (POLICE_STYLE doesn't repaint).
+      const paint = this.style.paint ?? (this.style.repaint && !car.police ? paintFor(car.id) : ORIGINAL);
       const d = car.dents;
       const o = i * PER_CAR;
       per[o + PerCar.Sides] = (d?.[Dent.Front] ?? 0) / DENT_FULL;
