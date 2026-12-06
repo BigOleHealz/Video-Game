@@ -333,6 +333,11 @@ export class Room {
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
       if (options.carAt.driver) v.occupant = options.carAt.driver;
       if (options.carAt.police) v.police = true;
+      // An aircraft stands on whatever is under it: a roof, or the destroyer's flight deck (local testing).
+      if (isAircraft(v)) {
+        const hit = this.sim.physics.raycast(v.x, 80, v.z, 0, -1, 0, 120, v.id, true);
+        if (hit && 80 - hit.t > WATER_LEVEL) this.sim.setVehicle({ ...v, y: Math.fround(80 - hit.t) });
+      }
     }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();

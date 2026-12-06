@@ -1578,14 +1578,15 @@ export class PhysicsWorld {
    * camera pumping in every time a lamp post passes behind is worse than one that slips past it). The third-person camera rides on it, so it stops
    * short of a wall instead of seeing through it. A ball that starts in something can still move out of it.
    */
-  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
+  /** `decks`: ships' decks stop it too (a walker's camera on the destroyer; her stations' cameras pass through her). */
+  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number, decks = false): number {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
     this.ensureSunbreak(ox, oz);
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
-    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
+    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !(decks ? this.vehicleNotDeck(c.handle) : this.boxByHandle.has(c.handle)) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
     return hit ? Math.max(0, Math.min(max, hit.time_of_impact)) : max;
   }
 

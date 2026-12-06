@@ -29,6 +29,8 @@ const ROOF = 26;
 
 /** The flight deck starts this far aft of amidships (m; the hangar's after face is at about 52). */
 const PAD_FROM = 53;
+/** Rail height (m) over the deck at her edge. */
+const RAIL = 1.1;
 
 const png = process.argv.includes('--png') ? process.argv[process.argv.indexOf('--png') + 1] : undefined;
 
@@ -122,6 +124,19 @@ async function main(): Promise<void> {
   // Off the hull (and anything not over the water): down at the keel, so the deck's edge drops away like her side.
   const h = new Float32Array(nx * nz);
   for (let k = 0; k < h.length; k++) h[k] = open[k]! > 0.5 ? open[k]! : FLOOR;
+  // Her rails and lifelines (opened away above, too thin to sample): the deck's outermost samples stand RAIL higher,
+  // too steep to walk up, so nobody walks off her edge where the model shows a rail.
+  const edge: number[] = [];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    if (h[j * nx + i] === FLOOR) continue;
+    let out = false;
+    for (let dj = -1; dj <= 1 && !out; dj++) for (let di = -1; di <= 1; di++) {
+      const ii = i + di, jj = j + dj;
+      if (ii < 0 || jj < 0 || ii >= nx || jj >= nz || h[jj * nx + ii] === FLOOR) out = true;
+    }
+    if (out) edge.push(j * nx + i);
+  }
+  for (const k of edge) h[k] = h[k]! + RAIL;
   if (png) {
     const img = Buffer.alloc(nx * nz);
     for (let k = 0; k < h.length; k++) img[k] = h[k]! > FLOOR ? 40 + Math.min(215, h[k]! * 8) : 0;

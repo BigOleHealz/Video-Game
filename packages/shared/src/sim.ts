@@ -1136,9 +1136,11 @@ export class Simulation {
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
-      if (d < bestDistance) {
+      // Standing on the destroyer's deck, anything else in reach there comes first (a helicopter on her flight deck).
+      const score = isDestroyer(v) && d === 0 && onDeck(v, p.x, p.y, p.z) ? reach : d;
+      if (score < bestDistance) {
         best = v;
-        bestDistance = d;
+        bestDistance = score;
       }
     }
     return best;
@@ -1400,7 +1402,12 @@ export class Simulation {
       checkFall(id, p, this.physics);
       return;
     }
-    p.y = Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
+    // Out onto what it stands on: the ground, or a deck or roof it landed on (the destroyer's flight deck).
+    const ground = this.physics.carGround(out.x, out.z, v.y).y;
+    const hit = this.physics.raycast(out.x, v.y + 1.5, out.z, 0, -1, 0, 3, v.id, true);
+    const floor = hit ? v.y + 1.5 - hit.t : -Infinity;
+    p.y = Math.fround(floor > ground + 0.05 ? floor : ground);
+    if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
   }
 
   /**

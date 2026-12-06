@@ -4098,7 +4098,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const cameraCollision = new CameraCollision();
   const camTarget = new THREE.Vector3();
   const camWanted = new THREE.Vector3();
-  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius);
+  // On foot the destroyer's deck and superstructure keep the camera out (walking her deck); aboard, her stations' views pass through her.
+  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius, !predictor?.state?.vehicle);
   /** In Blackwater Caves the sweeps also stop at the tunnels' stone as its formula has it (camera-collision.ts). */
   const caveSphereCast = withCaveStone(sphereCast);
   /** The camera's distance as drawn while swimming: it glides between the open water's and the tunnels' (cave zoom). */

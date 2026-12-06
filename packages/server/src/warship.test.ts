@@ -443,3 +443,40 @@ describe("walking the destroyer's deck", () => {
     expect(Math.hypot(after.x - pad.x, after.z - pad.z)).toBeGreaterThan(5);
   });
 });
+
+describe("the destroyer's flight deck", () => {
+  it('lets a pilot climb out of a helicopter on it onto her deck, not into the sea', () => {
+    const { room, a, ship, send } = aboard();
+    send({ buttons: Buttons.Use });
+    send({}, 5);
+    const heli = [...room.sim.vehicles.values()].find((v) => v.model === VehicleModel.Apache)!;
+    const pad = fromHull(ship, 0, 67);
+    room.sim.setVehicle({ ...heli, x: pad.x, z: pad.z, y: WATER_LEVEL + 6, vy: 0, yaw: ship.yaw, speed: 0, lateral: 0 });
+    send({}, 30 * 4);
+    // Beside it on the deck, then in and out again.
+    room.sim.setPlayer(a.id, { x: pad.x, y: WATER_LEVEL + deckTop(3.5, 67), z: pad.z + 3.5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({}, 3);
+    send({ buttons: Buttons.Use });
+    send({}, 3);
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(heli.id);
+    send({ buttons: Buttons.Use });
+    send({}, 15);
+    const p = room.sim.players.get(a.id)!;
+    expect(p.vehicle).toBe(0);
+    expect(onDeck(ship, p.x, p.y, p.z)).toBe(true);
+  });
+
+  it('keeps a walker from stepping off her side where the rail is', () => {
+    const { room, a, ship, send } = aboard();
+    send({ buttons: Buttons.Use });
+    send({}, 5);
+    // On her flight deck, walking to port (+Z here) for five seconds.
+    const at = fromHull(ship, 0, 64);
+    room.sim.setPlayer(a.id, { x: at.x, y: WATER_LEVEL + deckTop(0, 64), z: at.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    send({}, 3);
+    send({ moveZ: -1, yaw: ship.yaw + Math.PI / 2 }, 30 * 5);
+    const p = room.sim.players.get(a.id)!;
+    expect(onDeck(ship, p.x, p.y, p.z)).toBe(true);
+    expect(Math.abs(toHull(ship, p.x, p.z).x)).toBeGreaterThan(7);
+  });
+});
