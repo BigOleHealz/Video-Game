@@ -3,7 +3,7 @@ import { venueOf, type DestructibleBuilding, type Furniture } from '@game/shared
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, type Placement } from './interior-kit';
 import { NO_MODELS, type Modelled } from './kit/interior';
-import { CARBINE_MODEL, LMG_MODEL, SHOTGUN_MODEL, SMG_MODEL, SNIPER_MODEL } from './weapons';
+import { CARBINE_MODEL, LMG_MODEL, SHOTGUN_MODEL, SMG_MODEL } from './weapons';
 
 /**
  * Real models for the walk-in shops' pieces where boxes look worst (docs/PLAN.md M6c, "assets"): the barber's chairs and
@@ -21,13 +21,12 @@ export const VENUE_MODELS = [BARBER_CHAIR, CASH_REGISTER, POOL_TABLE] as const;
 
 /**
  * The gun store's stock (gun-store.ts sells these): the game's own weapon models, hung on its gun wall and laid in its
- * display cases. Each is fitted to its real length, turned so its length runs along x, and centred on its middle;
+ * display cases (not the sniper rifle: its model is 37 meshes, so 37 draws for one gun on a wall). Each is fitted to its real length, turned so its length runs along x, and centred on its middle;
  * `thick` is its half width across, to hang it off the slatwall.
  */
 const WALL_GUNS: readonly { id: string; length: number; turn: number; thick: number }[] = [
   { id: CARBINE_MODEL, length: 0.84, turn: 0, thick: 0.04 },
   { id: SHOTGUN_MODEL, length: 1.0, turn: Math.PI / 2, thick: 0.025 },
-  { id: SNIPER_MODEL, length: 1.17, turn: Math.PI / 2, thick: 0.05 },
   { id: LMG_MODEL, length: 1.04, turn: Math.PI / 2, thick: 0.1 },
   { id: SMG_MODEL, length: 0.7, turn: Math.PI / 2, thick: 0.035 },
 ];

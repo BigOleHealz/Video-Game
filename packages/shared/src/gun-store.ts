@@ -216,7 +216,7 @@ export interface GunStoreCounter {
 }
 
 /** Within this of the customer line (on foot, on the shop floor) the counter serves you. */
-export const COUNTER_REACH = 1.6;
+export const GUN_COUNTER_REACH = 1.6;
 /** How far in front of the cases' faces the customer line runs. */
 const FRONT = 0.55;
 
@@ -254,7 +254,7 @@ export function counterDistance(counter: GunStoreCounter, x: number, z: number):
 
 /** Whether a player at (x, y, z) is at the counter: near the customer line, on the shop floor (not upstairs). */
 export function atCounter(counter: GunStoreCounter | null, x: number, y: number, z: number): boolean {
-  return !!counter && Math.abs(y) < 1.5 && counterDistance(counter, x, z) <= COUNTER_REACH;
+  return !!counter && Math.abs(y) < 1.5 && counterDistance(counter, x, z) <= GUN_COUNTER_REACH;
 }
 
 /** Whether (x, y, z) is inside the store's ground-floor room. */
