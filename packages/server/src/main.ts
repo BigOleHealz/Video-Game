@@ -14,7 +14,8 @@ const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
 const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
-const marine = process.env.MARINE !== '0';
+// MARINE=0 empties the sea; MARINE=gators (e2e) keeps only Sawgrass Island's alligators.
+const marine = process.env.MARINE === 'gators' ? 'gators' : process.env.MARINE !== '0';
 // Dogs walked by about a quarter of the pedestrians; DOGS=n sets how many (0 for none).
 const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.floor(Number(process.env.DOGS) || 0));
 const drawbridges = process.env.BRIDGES !== '0';

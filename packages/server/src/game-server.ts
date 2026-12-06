@@ -50,7 +50,7 @@ export interface GameServerOptions {
   /** Whether players start with the police against them (each can switch it; default: follows `police`). */
   policeOn?: boolean;
   /** Sharks, dolphins and manatees in the bay (default none, like traffic). */
-  marine?: boolean;
+  marine?: boolean | 'gators';
   /** Dogs on leashes per room (0 for none). */
   dogs?: number;
   /** One dog tied up there (e2e). */
