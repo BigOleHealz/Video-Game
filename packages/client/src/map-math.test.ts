@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, screenToWorld, worldToScreen, zoomAt } from './map-math';
+import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, screenToWorld, worldToScreen, zoomAt, minimapShown } from './map-math';
+import { POCKET_ZONE } from '@game/shared';
 
 describe('minimap projection', () => {
   it('puts what is ahead at the top, whichever way the player faces', () => {
@@ -65,5 +66,15 @@ describe('distances', () => {
     expect(formatDistance(3)).toBe('5 m');
     expect(formatDistance(412)).toBe('410 m');
     expect(formatDistance(1340)).toBe('1.3 km');
+  });
+});
+
+describe('minimapShown (#901)', () => {
+  it('shows over open sea past the layout (west of the base, the Arches) and hides only in the pocket rooms', () => {
+    expect(minimapShown(-287, -100, POCKET_ZONE)).toBe(true);
+    expect(minimapShown(-356, -408, POCKET_ZONE)).toBe(true);
+    expect(minimapShown(0, 600, POCKET_ZONE)).toBe(true);
+    expect(minimapShown(0, 160, POCKET_ZONE)).toBe(false);
+    expect(minimapShown(Number.NaN, 0, POCKET_ZONE)).toBe(false);
   });
 });
