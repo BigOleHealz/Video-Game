@@ -55,6 +55,7 @@ import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
 import { GladesView } from './glades-view';
+import { GladesFlora, shellReach } from './glades-flora';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -673,6 +674,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let marineGrowth: MarineGrowth | null = null;
   let cays: CaysView | null = null;
   let glades: GladesView | null = null;
+  let gladesFlora: GladesFlora | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
@@ -866,10 +868,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
     // proxy far off.
     if (layout.lands.includes(GLADE_MOUND_LAND)) {
-      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier);
+      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier));
       world.scene.add(glades.group);
       farLayers.add(glades.farGroup);
-      disposers.push(() => glades?.dispose());
+      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier);
+      world.scene.add(gladesFlora.group);
+      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -3234,8 +3238,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts } : null }; },
     caysNow() { cays?.buildAll(); },
     /** Builds Sawgrass Island's ground round the camera now (screenshots). */
-    gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); },
-    get glades() { return glades ? glades.drawn() : null; },
+    gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); gladesFlora?.plantNow(camera.position.x, camera.position.z); },
+    get glades() { return glades ? { ...glades.drawn(), flora: gladesFlora?.drawn } : null; },
     /** The Sunbreak labyrinth's plan (nodes, edges, ways in, the cache), for pilots walking it. */
     sunbreakMaze() { return sunbreakLayout(); },
     /** The debris field: whether the sunken plane is drawn. */
@@ -6133,6 +6137,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     highway?.update(camera.position.x, camera.position.z);
     cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
     glades?.update(camera.position.x, camera.position.z, camera.far);
+    gladesFlora?.update(camera);
     glades?.setNight(world.night);
     cays?.setNight(world.night);
     signs?.setNight(world.night);
