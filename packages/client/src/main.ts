@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
+import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -4888,11 +4888,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
     // Not with the map open (it zooms itself) or seated at a casino table.
     const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
-    // Diving in Blackwater Caves the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
+    // Diving in Blackwater Caves (or at and down a sump in the Sunbreak Caves) the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
-    const caveCam = !inside && !!swimmer && inCave(target.x, target.y, target.z, 1);
-    // Walking in the Sunbreak Caves (under Palm Cay): the indoor zoom, under the cave's roof.
-    const sunbreakRoof = !inside && !swimmer && nearSunbreak(target.x, target.z) && inSunbreak(target.x, feetY + 1, target.z, palmGround) ? sunbreakColumn(target.x, target.z, palmGround(target.x, target.z)).roof : null;
+    const caveCam = !inside && !!swimmer && (inCave(target.x, target.y, target.z, 1) || inSunbreakFlood(target.x, target.y, target.z, 1));
+    // Walking in the Sunbreak Caves (under Palm Cay), or swimming in a pool or a sump's top: the indoor zoom, under the
+    // cave's roof (a swimmer's camera would otherwise rise through it).
+    const sunbreakRoof = !inside && !caveCam && nearSunbreak(target.x, target.z) && inSunbreak(target.x, Math.max(feetY, WATER_LEVEL - 1) + 1, target.z, palmGround) ? sunbreakColumn(target.x, target.z, palmGround(target.x, target.z)).roof : null;
     const atHelmOfShip = onBoat && !!predictor?.vehicle && isDestroyer(predictor.vehicle);
     const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (atHelmOfShip ? 'ship' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
@@ -5164,17 +5165,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           mine = { ...h, dx: d.x, dy: d.y, dz: d.z, reach: beamReach(h, d.x, d.y, d.z) };
         }
       }
-      // A head torch walking in the Sunbreak Caves, where it's dim (or at night).
+      // A head torch walking in the Sunbreak Caves, where it's dim (or at night), and swimming in their pools and at a
+      // sump's top (deeper down, the dive light).
       const torchOn = (p: { x: number; y: number; z: number }) =>
         nearSunbreak(p.x, p.z) && inSunbreak(p.x, p.y + 1, p.z, palmGround) && (world.night > 0.4 || sunbreakDark(p.x, p.z, palmGround) > 0.15);
-      if (!mine && self && !isSwimming(self) && !predictor?.vehicle && torchOn(self)) {
+      if (!mine && self && !predictor?.vehicle && torchOn(self)) {
         const d = camera.getWorldDirection(diveDir);
-        mine = { x: self.x, y: self.y + 1.6, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: 9 };
+        const y = isSwimming(self) ? head(self).y : self.y + 1.6;
+        mine = { x: self.x, y, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: 9 };
       }
       const lit: (Diver & { reach: number })[] = [];
       for (const r of remotes) {
-        if (r.mode !== MoveMode.Swim && !r.vehicle && torchOn(r) && Math.hypot(r.x - camera.position.x, r.z - camera.position.z) < 40) {
-          lit.push({ x: r.x, y: r.y + 1.6, z: r.z, dx: -Math.sin(r.yaw), dy: -0.15, dz: -Math.cos(r.yaw), reach: 9 });
+        const swim = r.mode === MoveMode.Swim;
+        if (!r.vehicle && torchOn(r) && !(swim && diveLightOn(r.x, head(r).y, r.z, WATER_LEVEL)) && Math.hypot(r.x - camera.position.x, r.z - camera.position.z) < 40) {
+          lit.push({ x: r.x, y: swim ? head(r).y : r.y + 1.6, z: r.z, dx: -Math.sin(r.yaw), dy: -0.15, dz: -Math.cos(r.yaw), reach: 9 });
           continue;
         }
         if (r.mode !== MoveMode.Swim) continue;

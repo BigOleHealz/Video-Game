@@ -4,7 +4,8 @@ import { unset } from './shape';
 import { MoveMode, type PlayerState } from './movement';
 import { SLOPE_DROP, type PhysicsWorld } from './physics';
 import { poolFloorAt, poolSurfaceAt } from './pools';
-import { startSwimming, swimRestY } from './swim';
+import { startSwimming, SWIM_REST_Y, swimRestY } from './swim';
+import { inSunbreakSump } from './world/sunbreak-flood';
 import { beachGround, onLandOrWall } from './water';
 import { clearWing, flyWing, foldWing, groundImpact, isJetWing, isWing, KD_BODY, RUN_OUT, SOFT_IMPACT, WALL_CRASH } from './wingsuit';
 import { JET_WING_PARAMS, jetWingAxes, stepJets } from './jet-wing';
@@ -35,7 +36,7 @@ export function fallDistance(tick: number): number {
 export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): boolean {
   // Standing on a land's ground slab (or in a pit's floor): nowhere to fall to. Over open water that floor is only
   // there for the walk: someone left standing on it (out of a ditched aircraft) drops into the bay and swims.
-  if (p.y <= physics.floorAt(p.x, p.z) + STEP_DOWN && !overOpenWater(pid, p, physics, STEP_DOWN)) return false;
+  if (p.y <= physics.floorAt(p.x, p.z, p.y) + STEP_DOWN && !overOpenWater(pid, p, physics, STEP_DOWN)) return false;
   // On a beach's slope into the water or a bridge's deck: the walk stands people on its profile (physics.slopeAt).
   // (Unless it falls away under them: the edge of a cave's open cut.)
   const slope = physics.slopeAt(p.x, p.z, p.y);
@@ -116,7 +117,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     physics.placeCharacter(pid, p.x, p.y, p.z);
     return { drop: 0, floor: false, crash: lost };
   }
-  const floor = physics.floorAt(p.x, p.z);
+  const floor = physics.floorAt(p.x, p.z, p.y);
   if (splashDown(pid, p, physics, down)) return null;
   const drop = down > 0 ? physics.groundBelow(pid, down) : null;
   let landing: Landing | null = null;
@@ -151,7 +152,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
  * out of the sky). They swim from where they meet it, and the water breaks the fall (no landing). Returns true when it did.
  */
 export function splashDown(pid: number, p: PlayerState, physics: PhysicsWorld, down: number): boolean {
-  const floor = physics.floorAt(p.x, p.z);
+  const floor = physics.floorAt(p.x, p.z, p.y);
   // Into the deep end of the Beach Club's pool: swimming from where they meet its swimming depth.
   if (poolSurfaceAt(p.x, p.z) !== undefined && poolFloorAt(p.x, p.z) < swimRestY(p.x, p.z) && p.y - down <= swimRestY(p.x, p.z)) {
     const wing = isWing(p);
@@ -162,6 +163,14 @@ export function splashDown(pid: number, p: PlayerState, physics: PhysicsWorld, d
     p.vz = vz;
     physics.placeCharacter(pid, p.x, p.y, p.z);
     // Water breaks the fall: no landing, so no hard-landing knockdown or damage.
+    return true;
+  }
+  // Down a sump's shaft in the Sunbreak Caves: swimming from where they meet the water.
+  if (p.y - down <= SWIM_REST_Y && p.y > SWIM_REST_Y - 3 && inSunbreakSump(p.x, p.z)) {
+    startSwimming(p, p.x, p.z);
+    p.vx *= 0.3;
+    p.vz *= 0.3;
+    physics.placeCharacter(pid, p.x, p.y, p.z);
     return true;
   }
   // Into the bay (off a bridge's parapet): swimming from where they meet the floor's height, which over open water is
