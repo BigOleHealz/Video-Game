@@ -29,6 +29,7 @@ const CSS = `
 .fm.touch .fm-receipt{right:auto;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 56px);width:min(380px,calc(100vw - 200px))}
 .fm-prize{background:#ffd76a;color:#4a2a00;border-radius:4px;padding:4px 8px;text-align:center;font-weight:800;letter-spacing:.05em;font-family:system-ui,sans-serif}
 @media (pointer:coarse){.fm-card{left:calc(env(safe-area-inset-left) + 118px);transform:none;max-width:calc(100vw - 320px);min-width:0}}
+@media (pointer:coarse) and (max-height:400px){.fm-note{display:none}}
 `;
 
 const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
