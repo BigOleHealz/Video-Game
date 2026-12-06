@@ -161,7 +161,17 @@ export interface RoomPlayer {
   magsSent: number[];
   /** Ticks in a row with no input to apply (QUIET_STEP_TICKS). */
   quiet?: number;
+  /** Inputs this player may still apply (INPUT_CREDIT_CAP). Undefined: a full allowance. */
+  credit?: number;
 }
+
+/**
+ * Input allowance, against speed hacks: each tick earns a player one input, banked up to this many (3 s, the same as
+ * MAX_QUEUED_INPUTS), and each input applied spends one. An honest client sends one input per tick, so its bank stays
+ * full and a stall's backlog still catches up at MAX_INPUTS_PER_TICK exactly as before. A client that sends faster than
+ * the tick rate to keep a backlog (and so move up to 4x speed) empties the bank and is held to one input a tick.
+ */
+export const INPUT_CREDIT_CAP = MAX_QUEUED_INPUTS;
 
 /**
  * After this many ticks with no input from a player (about a second), the server steps them on its own with a stand-in
@@ -907,6 +917,15 @@ export class Room {
     this.sim.applyInput(player.id, { seq: player.ack, moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, TICK_DT);
   }
 
+  /**
+   * Ticks the server skipped (FixedLoop forgave its debt after a long stall): clients kept sending an input for each,
+   * so each player earns them back, or their backlog would wait in the queue for good.
+   */
+  creditSkippedTicks(ticks: number): void {
+    // Over the cap on purpose: the bank was likely full, and these inputs are owed on top of it.
+    for (const player of this.players.values()) player.credit = Math.min(INPUT_CREDIT_CAP + MAX_QUEUED_INPUTS, (player.credit ?? INPUT_CREDIT_CAP) + ticks);
+  }
+
   /** Queues inputs newer than anything already applied or queued. Duplicates from redundant sends are ignored. */
   receiveInputs(id: number, inputs: readonly InputCommand[]): void {
     const player = this.players.get(id);
@@ -951,7 +970,11 @@ export class Room {
         this.quietStep(player);
         this.ejections.flush(this.tick);
       }
-      const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
+      // Earned up to the cap; a bank above it (skipped ticks, creditSkippedTicks) is kept until spent.
+      const banked = player.credit ?? INPUT_CREDIT_CAP;
+      const credit = banked < INPUT_CREDIT_CAP ? Math.min(INPUT_CREDIT_CAP, banked + 1) : banked;
+      const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog, Math.floor(credit));
+      player.credit = credit - count;
       for (let i = 0; i < count; i++) {
         const queued = player.queue.shift()!;
         // Mid-stomp they're held where they stand: nothing moves, nothing is pressed (the client holds itself the same way).

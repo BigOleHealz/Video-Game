@@ -6,9 +6,13 @@ import { dogsFor } from './dogs';
 import { accountsFromEnv } from './accounts/setup';
 import { featureRequestsFromEnv } from './feature-requests/setup';
 import { WARM_UP_TICKS } from './warmup';
+import { DEFAULT_SOCKETS_PER_ADDRESS } from './net-limits';
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// Per-address socket cap (net-limits.ts). TRUST_PROXY_HOPS: proxies that append to X-Forwarded-For (unset: its first entry).
+const socketsPerAddress = Math.max(1, Number(process.env.MAX_SOCKETS_PER_IP ?? DEFAULT_SOCKETS_PER_ADDRESS) || DEFAULT_SOCKETS_PER_ADDRESS);
+const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined || process.env.TRUST_PROXY_HOPS === '' ? undefined : Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS) || 0));
 
 const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
@@ -101,7 +105,7 @@ caveMesh(CAVE_COLLISION_CELL);
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, smuggling, smuggleAt, warships, shipHits, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

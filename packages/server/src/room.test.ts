@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, Simulation, MAINLAND, TICK_DT, type InputCommand } from '@game/shared';
 import { relativeCost } from './cpu-calibration';
-import { Room } from './room';
+import { INPUT_CREDIT_CAP, Room } from './room';
 
 beforeAll(() => initPhysics());
 
@@ -50,6 +50,73 @@ describe('Room', () => {
     check.setPlayer(1, start);
     for (const i of inputs) check.applyInput(1, i, TICK_DT);
     expect(room.state(p.id)).toEqual(check.players.get(1));
+  });
+
+  it('holds a client that sends faster than the tick rate to one input a tick once its bank is spent (speed hack)', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    let seq = 0;
+    let applied = 0;
+    const apply = room.sim.applyInput.bind(room.sim);
+    room.sim.applyInput = (id, cmd, dt) => {
+      if (id === p.id) applied++;
+      return apply(id, cmd, dt);
+    };
+    // Two inputs per tick, for 20 s: a backlog the old catch-up would have drained at up to 4 a tick, forever.
+    for (let t = 0; t < 600; t++) {
+      room.receiveInputs(p.id, [input(++seq), input(++seq)]);
+      room.step();
+    }
+    // One per tick plus the bank, never the 1200 sent (the rest waits, then falls off the queue).
+    expect(applied).toBeLessThanOrEqual(600 + INPUT_CREDIT_CAP);
+    expect(applied).toBeGreaterThanOrEqual(600);
+  });
+
+  it('keeps an honest client\u2019s stall catch-up exactly as before, again and again', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    let seq = 0;
+    for (let round = 0; round < 20; round++) {
+      // 30 steady ticks, then a 1 s stall whose 30 inputs all land at once.
+      for (let t = 0; t < 30; t++) {
+        room.receiveInputs(p.id, [input(++seq)]);
+        room.step();
+      }
+      for (let t = 0; t < 30; t++) room.step();
+      room.receiveInputs(p.id, Array.from({ length: 30 }, () => input(++seq)));
+      for (let t = 0; t < 12; t++) {
+        room.receiveInputs(p.id, [input(++seq)]);
+        room.step();
+      }
+      // Caught up within 12 ticks every round: the bank refills while the stall's ticks pass.
+      expect(p.queue.length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('credits ticks the server skipped after a stall, so that backlog drains too', () => {
+    const room = new Room();
+    const p = room.addPlayer();
+    let seq = 0;
+    for (let t = 0; t < 30; t++) {
+      room.receiveInputs(p.id, [input(++seq)]);
+      room.step();
+    }
+    // The server forgave 80 ticks of debt; the client sent an input for each, with no idle tick to refill the bank.
+    room.receiveInputs(p.id, Array.from({ length: 80 }, () => input(++seq)));
+    room.creditSkippedTicks(80);
+    for (let t = 0; t < 60; t++) {
+      room.receiveInputs(p.id, [input(++seq)]);
+      room.step();
+    }
+    expect(p.queue.length).toBeLessThanOrEqual(2);
+    // And a second stall straight after drains as well.
+    room.receiveInputs(p.id, Array.from({ length: 80 }, () => input(++seq)));
+    room.creditSkippedTicks(80);
+    for (let t = 0; t < 60; t++) {
+      room.receiveInputs(p.id, [input(++seq)]);
+      room.step();
+    }
+    expect(p.queue.length).toBeLessThanOrEqual(2);
   });
 
   it('does not move a player whose input is late', () => {
