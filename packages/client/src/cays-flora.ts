@@ -279,7 +279,7 @@ export class CayFlora {
     });
     kinds.sort((a, b) => a.name.localeCompare(b.name));
     if (!kinds.length) return;
-    this.scrubNearMat ??= this.own(scrubMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub-near'));
+    this.scrubNearMat ??= this.own(scrubMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub-near', true));
     flora.scrub.kinds.forEach((kind, k) => {
       const src = kinds[k];
       if (!src) return;
@@ -565,12 +565,14 @@ const UP = new THREE.Vector3(0, 1, 0);
  * (the bake holds the shade inside and under the bush): a card's own normal swung its leaves from sunlit to sky-blue
  * shadow as it turned, and straight up they caught the sky's glancing reflection and went grey.
  */
-function scrubMaterial(map: THREE.Texture | null, name: string): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+function scrubMaterial(map: THREE.Texture | null, name: string, near = false): THREE.MeshStandardNodeMaterial {
+  // The near cards are single sprigs whose thin leaves sit at the cutoff's edge: a lower cutoff and a narrower edge-on
+  // fade (each stem is a star of four cards, so one always faces the camera) keep the bush as full as its far card.
+  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: near ? 0.32 : 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
   m.name = name;
   if (map) {
     const facing = abs(normalViewGeometry.dot(positionViewDirection));
-    m.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
+    m.opacityNode = texture(map, uv()).a.mul(near ? smoothstep(0.05, 0.3, facing) : smoothstep(0.12, 0.45, facing));
   }
   m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
   return m;

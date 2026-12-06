@@ -333,12 +333,12 @@ console.error(`${out} written`);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The near thickets (assets/models/cays/scrub-near.glb): the same four thickets for the last few tens of metres, where
-// the three big cards per bush read as blurry flat sheets at eye level. Each of a thicket's stems is drawn as a pair of
-// crossed cards (front and side views of its own sprig, from a sprig atlas: four sprigs across, two views down), stood
+// the three big cards per bush read as blurry flat sheets at eye level. Each of a thicket's stems is drawn as a star of
+// four crossed cards (its own sprig seen every 45 degrees, from a sprig atlas: four sprigs across, four views down), stood
 // and leaned exactly as the stem was when the thicket was baked, so the near bush is the far card's bush in depth, at
-// four triangles a stem (a few hundred a bush).
+// eight triangles a stem (a few hundred a bush).
 {
-  const SPRIG_VIEWS = [0, Math.PI / 2];
+  const SPRIG_VIEWS = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
   const sw = CELL * sprigs.length;
   const satlas = new Uint8Array(sw * CELL * SPRIG_VIEWS.length * 4);
   const spans = sprigs.map(({ min, max }) => {
@@ -347,7 +347,7 @@ console.error(`${out} written`);
   });
   sprigs.forEach((sp, k) => {
     SPRIG_VIEWS.forEach((angle, view) => {
-      const px = draw(sp.tris, view, spans[k]!.across, spans[k]!.tall, spans[k]!.height, angle);
+      const px = draw(sp.tris, 0, spans[k]!.across, spans[k]!.tall, spans[k]!.height, angle);
       bleed(px);
       for (let y = 0; y < CELL; y++) satlas.set(px.subarray(y * CELL * 4, (y + 1) * CELL * 4), ((view * CELL + y) * sw + k * CELL) * 4);
     });
