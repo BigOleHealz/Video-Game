@@ -1,4 +1,5 @@
-import { FUEL_FULL, LOW_FUEL, MAX_HEALTH, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
+import { SpeedGauge, type SpeedUnit } from './speedometer';
+import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
@@ -90,6 +91,8 @@ export interface HudState {
   armor?: number | undefined;
   reloading: boolean;
   driving: boolean;
+  /** At the wheel of a car, boat or other non-aircraft vehicle: its forward speed and top speed (m/s), and the unit to show. */
+  speedo?: { speed: number; top: number; unit: SpeedUnit } | undefined;
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
   wanted?: WantedView | undefined;
@@ -133,6 +136,8 @@ export interface HudState {
   pump?: string | undefined;
   /** At a submarine's controls: how deep its keel is (m), shown where a car's fuel is. */
   depth?: number | undefined;
+  /** At the destroyer's helm: the telegraph, her speed, the rudder and the water under her keel, where a car's fuel is. */
+  helm?: HelmView | undefined;
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
@@ -236,6 +241,31 @@ export function flightLines(f: FlightView): { top: string; mode: string } {
   return { top, mode };
 }
 
+/** The destroyer's helm readout: the telegraph notch, speed through the water, the rudder and the water under her keel (m). */
+export interface HelmView {
+  notch: number;
+  speed: number;
+  rudder: number;
+  keel: number;
+}
+
+/** The rudder's full throw (degrees), for the readout. */
+const RUDDER_DEGREES = 35;
+
+/**
+ * The helm's line: "AHEAD FULL · 23 KN · RUDDER 12° STBD · 14 M UNDER KEEL", with how worried to be about the depth:
+ * amber under 3 m of water under the keel, red under 1 m (she's about to touch). Pure, for tests.
+ */
+export function helmLabel(h: HelmView): { text: string; level: 'ok' | 'low' | 'empty' } {
+  const order = (TELEGRAPH_NAMES[h.notch] ?? 'Stop').toUpperCase();
+  const kn = Math.round(Math.abs(knots(h.speed)));
+  const deg = Math.round(Math.abs(h.rudder) * RUDDER_DEGREES);
+  const rudder = deg === 0 ? 'RUDDER AMIDSHIPS' : `RUDDER ${deg}° ${h.rudder > 0 ? 'STBD' : 'PORT'}`;
+  const keel = Math.max(0, h.keel);
+  const depth = keel > 99 ? 'DEEP WATER' : `${keel < 10 ? keel.toFixed(1) : Math.round(keel)} M UNDER KEEL`;
+  return { text: `${order} · ${kn}${h.speed < -0.05 ? ' KN ASTERN' : ' KN'} · ${rudder} · ${depth}`, level: keel < 1 ? 'empty' : keel < 3 ? 'low' : 'ok' };
+}
+
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
 /** The submarine's depth gauge: whole metres under the surface, or SURFACED. Pure, for tests. */
 export function depthLabel(depth: number): string {
@@ -323,6 +353,7 @@ export class Hud {
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
+  private speedo = new SpeedGauge();
 
   constructor() {
     this.style.textContent = CSS;
@@ -373,6 +404,8 @@ export class Hud {
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
     this.mortarHint = q('.hud-mortar small');
+    this.root.appendChild(this.speedo.root);
+    document.head.appendChild(this.speedo.style);
     document.body.appendChild(this.root);
   }
 
@@ -429,9 +462,15 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
-    const fuel = car && (s.fuel !== undefined || s.depth !== undefined) && !s.flight;
+    this.speedo.update(car && s.speedo && !s.flight ? s.speedo : null);
+    const fuel = car && (s.fuel !== undefined || s.depth !== undefined || s.helm !== undefined) && !s.flight;
     this.fuel.style.display = fuel ? 'block' : 'none';
-    if (fuel && s.depth !== undefined) {
+    if (fuel && s.helm) {
+      const h = helmLabel(s.helm);
+      if (h.text !== this.fuelText) this.fuel.textContent = this.fuelText = h.text;
+      this.fuel.classList.toggle('low', h.level === 'low');
+      this.fuel.classList.toggle('empty', h.level === 'empty');
+    } else if (fuel && s.depth !== undefined) {
       const text = depthLabel(s.depth);
       if (text !== this.fuelText) this.fuel.textContent = this.fuelText = text;
       this.fuel.classList.remove('low', 'empty');
@@ -570,5 +609,6 @@ export class Hud {
     for (const t of this.timers) clearTimeout(t);
     this.root.remove();
     this.style.remove();
+    this.speedo.style.remove();
   }
 }

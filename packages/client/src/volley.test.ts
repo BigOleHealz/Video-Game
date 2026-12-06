@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDEAL, Quality, serviceSpot, SPIKE_WINDUP, tickAtHeight, VOLLEY_COURT as C, VOLLEY_STATE_TYPE, VolleyPhase, type VolleyShot, type VolleyStateMessage } from '@game/shared';
-import { netHeading, ringFor, servePower, servingBall, timingCue, touchCall, DIG_FADE, DIG_HOLD, volleyMotion, volleyNews, volleyPrompt, volleyStatus, VOLLEY_CLIP_LENGTH, VOLLEY_CONTACT } from './volley';
+import { netHeading, ringFor, servePower, servingBall, timingCue, touchCall, DIG_FADE, DIG_HOLD, volleyMotion, volleyNews, volleyAlertsVisible, VOLLEY_ALERT_RADIUS, VOLLEY_WATCH_RADIUS, volleyPrompt, volleyStatus, VOLLEY_CLIP_LENGTH, VOLLEY_CONTACT } from './volley';
 
 const base = (over: Partial<VolleyStateMessage> = {}): VolleyStateMessage => ({
   type: VOLLEY_STATE_TYPE,
@@ -157,5 +157,14 @@ describe('volleyMotion', () => {
   it('a player in a slot moves too', () => {
     const f = shot({ kind: 'block', slot: 1, tick: 50 });
     expect(volleyMotion(base({ players: [0, 9, 0, 0] }), f, f, 9, 53)?.clip).toBe('block');
+  });
+});
+
+describe('court alerts', () => {
+  it('show to players in the match or courtside, not to anyone passing', () => {
+    expect(volleyAlertsVisible(false, VOLLEY_WATCH_RADIUS - 1)).toBe(false);
+    expect(volleyAlertsVisible(false, 300)).toBe(false);
+    expect(volleyAlertsVisible(false, VOLLEY_ALERT_RADIUS - 1)).toBe(true);
+    expect(volleyAlertsVisible(true, 300)).toBe(true);
   });
 });

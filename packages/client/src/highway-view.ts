@@ -940,7 +940,8 @@ function highwayMarkings(): THREE.Node<'vec3'> {
   const lane0 = MEDIAN / 2 + INNER_SHOULDER;
   const lane1 = lane0 + LANE_WIDTH;
   const lane2 = lane1 + LANE_WIDTH;
-  const on = smoothstep(float(HIGHWAY_WEST + 1), float(HIGHWAY_WEST + 2), x).mul(float(1).sub(smoothstep(float(HIGHWAY_EAST - 34), float(HIGHWAY_EAST - 33), x)));
+  // From the seawall, where the mouth's paint on the street (block-view.ts) hands over.
+  const on = smoothstep(float(HIGHWAY_WEST - 0.02), float(HIGHWAY_WEST), x).mul(float(1).sub(smoothstep(float(HIGHWAY_EAST - 34), float(HIGHWAY_EAST - 33), x)));
   const yellow = band(w, lane0 - LINE / 2, LINE);
   const laneLine = band(w, lane1, LINE).mul(dashes(x.sub(HIGHWAY_WEST), DASH_CYCLE, DASH));
   // (Where a ramp runs alongside, the shoulder past the edge line is the ramp's road, and its shader paints the lines.)

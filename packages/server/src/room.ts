@@ -21,6 +21,7 @@ import {
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
   CITY_WITH_BASE,
+  WARSHIP_ANCHORAGES,
   MAX_HEALTH,
   LOADOUTS,
   driveByWeapon,
@@ -297,7 +298,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -314,6 +315,8 @@ export class Room {
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
+    // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
+    if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.

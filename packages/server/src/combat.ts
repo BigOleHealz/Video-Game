@@ -13,6 +13,7 @@ import {
   sightsAtEye,
   driveByRay,
   driveByClear,
+  driveByGlass,
   driveByThrowFrom,
   driveByWeapon,
   type WeaponDef,
@@ -850,8 +851,6 @@ export class Combat {
       return;
     }
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
-    // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
-    if (!ray) return;
     if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
@@ -859,6 +858,9 @@ export class Combat {
     }
     arms.ammo[slot]!--;
     cool(arms, weapon.interval, tick);
+    // Out through our own windscreen or rear glass: it goes (the side windows are down). Everyone sees it shattered.
+    const outPane = seat ? driveByGlass(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0) : null;
+    if (seat && outPane !== null) seat.glass = hitPane(seat.glass, outPane, HEAVY_ROUND);
     this.fire(id, input, tick, weapon, ray, seat?.id);
   }
 

@@ -1,9 +1,12 @@
 import { PACKAGE_PRICE, SmugglePhase, type SmuggleStateMessage } from '@game/shared';
+import { ALERT_RADIUS, alertAt, alertPersonal, type AlertScope } from './alerts';
 
 /** What the HUD says about the smuggling run, and how long each line stays (ms). */
 export interface SmuggleNote {
   text: string;
   ms: number;
+  /** Who sees it: the drop warning is local to the zone, the rest are about us. */
+  alert?: AlertScope;
 }
 
 const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
@@ -16,13 +19,13 @@ const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
 export function smuggleNotes(prev: SmuggleStateMessage | null, next: SmuggleStateMessage, me: number, nearZone: string, buyerName: string | null): SmuggleNote[] {
   const out: SmuggleNote[] = [];
   if (next.phase === SmugglePhase.Warning && (!prev || prev.round !== next.round)) {
-    out.push({ text: `DROP INCOMING · A plane is coming in low ${nearZone}. Grab the packages before the police boats do.`, ms: 5200 });
+    out.push({ text: `DROP INCOMING · A plane is coming in low ${nearZone}. Grab the packages before the police boats do.`, ms: 5200, alert: alertAt(next.zone.x, next.zone.z, ALERT_RADIUS.drop) });
   }
   const had = prev?.carriers.find((c) => c.id === me)?.count ?? 0;
   const has = next.carriers.find((c) => c.id === me)?.count ?? 0;
   if (has > had) {
     const where = buyerName ? `Sell to the buyer at ${buyerName}, marked on your map` : 'Sell to the buyer, marked on your map';
-    out.push({ text: `PACKAGE TAKEN · ${has} held · ${where}. The police are after anyone carrying.`, ms: 4200 });
+    out.push({ text: `PACKAGE TAKEN · ${has} held · ${where}. The police are after anyone carrying.`, ms: 4200, alert: alertPersonal });
   }
   return out;
 }

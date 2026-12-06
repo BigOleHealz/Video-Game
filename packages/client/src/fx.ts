@@ -1800,17 +1800,18 @@ export class Effects {
 
   /**
    * A gun round landing at (x, y, z), flying along (dx, dy, dz): `ground` is the terrain height there. Water throws
-   * up a white geyser and a ring; bare ground a spurt of dirt and a dust puff; a wall or roof dust, chips and a few
-   * sparks; a vehicle's metal a spray of sparks. Cheap: a handful of pooled puffs and sparks per round.
+   * up a white geyser and a ring; bare ground a spurt of dirt and a dust puff; a wall or roof dust and chips, no sparks;
+   * a vehicle's metal a few thin pale flecks. Cheap: a handful of pooled puffs and sparks per round.
    */
   gunImpact(x: number, y: number, z: number, dx: number, dy: number, dz: number, ground: number, metal: boolean): void {
     if (metal) {
-      for (let i = 0, n = this.count(8); i < n; i++) {
+      // A few thin pale flecks of steel, gone in a blink: never an ember burst (#782).
+      for (let i = 0, n = this.count(4); i < n; i++) {
         const a = this.r() * Math.PI * 2;
         const up = this.r() * 0.9 - 0.1;
         const flat = Math.sqrt(1 - up * up);
-        const speed = 6 + this.r() * 10;
-        this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 3, up * speed, Math.sin(a) * flat * speed - dz * 3, 0.25 + this.r() * 0.4, ground);
+        const speed = 3 + this.r() * 5;
+        this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 2, up * speed, Math.sin(a) * flat * speed - dz * 2, 0.1 + this.r() * 0.12, ground, true);
       }
       return;
     }
@@ -1844,18 +1845,11 @@ export class Effects {
       this.debrisSeed += 1.618;
       this.debris.spawn(x, y + 0.1, z, Math.cos(a) * flat * speed, up * speed, Math.sin(a) * flat * speed, 0.06 + this.r() * 0.1, 6 + this.r() * 4, ground, this.debrisSeed);
     }
-    if (!onGround) {
-      for (let i = 0, n = this.count(3); i < n; i++) {
-        const a = this.r() * Math.PI * 2;
-        const speed = 4 + this.r() * 6;
-        this.sparks.spawn(x, y, z, Math.cos(a) * speed, this.r() * 4, Math.sin(a) * speed, 0.2 + this.r() * 0.3, ground);
-      }
-    }
   }
 
   /**
    * A small-arms round striking a wall at (x, y, z) whose outward normal is (nx, ny, nz): a puff of render dust blown
-   * back out of the hole, a few chips flicked off, and now and then a spark. Small: a hand gun's, not a cannon's.
+   * back out of the hole and a few chips flicked off. No sparks: concrete and render throw dust. Small: a hand gun's, not a cannon's.
    */
   wallChip(x: number, y: number, z: number, nx: number, ny: number, nz: number, ground: number): void {
     for (let i = 0, n = this.count(2); i < n; i++) {
@@ -1875,7 +1869,6 @@ export class Effects {
       this.debrisSeed += 1.618;
       this.debris.spawn(x + nx * 0.03, y, z + nz * 0.03, (nx + (this.r() - 0.5) * 1.2) * speed, (ny + this.r() * 0.8) * speed, (nz + (this.r() - 0.5) * 1.2) * speed, 0.02 + this.r() * 0.025, 6 + this.r() * 4, ground, this.debrisSeed);
     }
-    if (this.r() < 0.35) this.sparks.spawn(x, y, z, nx * 4 + (this.r() - 0.5) * 3, 1 + this.r() * 2, nz * 4 + (this.r() - 0.5) * 3, 0.12 + this.r() * 0.1, ground);
   }
 
   /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */

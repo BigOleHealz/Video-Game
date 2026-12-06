@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent, VehicleModel } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { robotSlot } from './robot-cadence';
 import { ClubMusic } from './club-music';
@@ -86,6 +86,56 @@ export function nextStation(station: number, count: number = RADIO_STATIONS.leng
 export function radioLabel(station: number, touch: boolean): string {
   const name = station === RADIO_OFF ? 'RADIO OFF' : `RADIO: ${RADIO_STATIONS[station] ?? RADIO_STATIONS[0]}`;
   return touch ? name : `${name} · O`;
+}
+
+/**
+ * Whether a vehicle starts with the radio playing, by VehicleModel: only where a music radio is realistic. Cars (every
+ * Cheetah-model car, police cars, the taxi, pickup and cash van included), the Paloma cruiser and the speedboat do; the
+ * open jet ski and RIB, the military vehicles, the aircraft, the sub and the destroyer don't. O (or RADIO) still turns it on anywhere.
+ * Jetpack, jet wing and diver scooter aren't vehicles: the radio never starts there.
+ */
+export const RADIO_BY_DEFAULT: Record<keyof typeof VehicleModel, boolean> = {
+  Cheetah: true,
+  Paloma: true,
+  JetSki: false,
+  Speedboat: true,
+  Rib: false,
+  Humvee: false,
+  Tank: false,
+  Apache: false,
+  BlackHawk: false,
+  F35B: false,
+  Himars: false,
+  Sub: false,
+  Destroyer: false,
+};
+
+/** Whether a vehicle model starts with the radio on (an unknown or missing model is a car). */
+export function radioOnByDefault(model: number | undefined): boolean {
+  const name = (Object.keys(VehicleModel) as (keyof typeof VehicleModel)[]).find((k) => VehicleModel[k] === model);
+  return name ? RADIO_BY_DEFAULT[name] : true;
+}
+
+/**
+ * The station a ride starts on: the player's saved one ("music or not") in a vehicle that has a radio by default,
+ * otherwise off.
+ */
+export function rideStartStation(saved: number, model: number | undefined): number {
+  return radioOnByDefault(model) ? saved : RADIO_OFF;
+}
+
+/**
+ * A press of O (or RADIO) during a ride: the ride's next station, and the station to remember for the browser session.
+ * In a vehicle with a radio by default that's the same (turning it off there keeps it off in the next car); in one
+ * without, the choice lasts until the player gets out, and turning it on there starts the saved station if it has one.
+ */
+export function pressRadio(ride: number, saved: number, model: number | undefined): { ride: number; saved: number } {
+  if (radioOnByDefault(model)) {
+    const next = nextStation(ride);
+    return { ride: next, saved: next };
+  }
+  if (ride === RADIO_OFF) return { ride: saved !== RADIO_OFF ? saved : nextStation(RADIO_OFF), saved };
+  return { ride: nextStation(ride), saved };
 }
 
 /** Where the station is kept: for the browser session, so a rejoin or a new car keeps it, and a new visit starts with music. */
@@ -267,7 +317,13 @@ export class GameAudio {
   private button = document.createElement('button');
   /** Shown while driving: the station, and a tap changes it (touch has no O key). */
   private radioButton = document.createElement('button');
+  /** The player's station for the browser session ("music or not"). */
   private station = readStation();
+  /** The station of the ride we're on (rideStartStation, then O presses), and that vehicle's model. */
+  private rideStation = RADIO_OFF;
+  private rideModel: number | undefined;
+  private rideId = 0;
+  private rideKnown = false;
   private driving = false;
   private buttonStyle = document.createElement('style');
   private debugBox: HTMLDivElement | null = null;
@@ -461,16 +517,20 @@ export class GameAudio {
 
   /** The next station, or off after the last one. Remembered for the browser session. */
   cycleRadio(): void {
-    this.station = nextStation(this.station);
-    try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    const next = pressRadio(this.rideStation, this.station, this.rideModel);
+    this.rideStation = next.ride;
+    if (next.saved !== this.station) {
+      this.station = next.saved;
+      try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    }
     this.refreshRadio();
   }
 
   private refreshRadio(): void {
     this.radioButton.hidden = !this.driving;
-    const text = radioLabel(this.station, !!this.options.touch);
+    const text = radioLabel(this.rideStation, !!this.options.touch);
     if (this.radioButton.textContent !== text) this.radioButton.textContent = text;
-    this.radioButton.classList.toggle('off', this.station === RADIO_OFF);
+    this.radioButton.classList.toggle('off', this.rideStation === RADIO_OFF);
   }
 
   setMuted(muted: boolean): void {
@@ -1214,8 +1274,19 @@ export class GameAudio {
     this.listener = frame.listener;
     this.indoors = !!frame.indoors;
     const driving = frame.driving !== 0;
-    if (driving !== this.driving) {
+    // A new ride (getting in, or straight from one vehicle into another) starts on that vehicle's default, once its
+    // predicted state (and so its model) is here: until then it stays quiet rather than blip on in an aircraft.
+    if (frame.driving !== this.rideId) {
+      this.rideId = frame.driving;
+      this.rideKnown = false;
+      this.rideStation = RADIO_OFF;
       this.driving = driving;
+      this.refreshRadio();
+    }
+    if (driving && !this.rideKnown && frame.own) {
+      this.rideKnown = true;
+      this.rideModel = frame.own.model;
+      this.rideStation = rideStartStation(this.station, this.rideModel);
       this.refreshRadio();
     }
     if (!this.running || !this.bank) return;
@@ -1243,7 +1314,7 @@ export class GameAudio {
     this.screams?.update(frame.screamers ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
-    this.radio?.setOn(driving && this.station !== RADIO_OFF);
+    this.radio?.setOn(driving && this.rideStation !== RADIO_OFF);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }

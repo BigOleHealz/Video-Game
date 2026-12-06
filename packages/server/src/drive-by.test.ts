@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, DRIVE_BY_WEAPON, driveByRay, initPhysics, MAINLAND, MAX_HEALTH, ThrownKind, VEHICLE_HEALTH, Weapon, WEAPONS, type InputCommand } from '@game/shared';
+import { Buttons, DRIVE_BY_WEAPON, driveByRay, initPhysics, MAINLAND, MAX_HEALTH, Pane, paneLevel, SHATTERED, ThrownKind, VEHICLE_HEALTH, Weapon, WEAPONS, type InputCommand } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -57,13 +57,34 @@ describe('drive-by', () => {
     });
   }
 
-  it('needs the aim held, and never fires through the windscreen', () => {
+  it('needs the aim held to fire', () => {
     const { room, b, send, aimAtB } = scene(-9);
     room.combat.takeShots();
     send({ moveX: 0, moveZ: 0, ...aimAtB(), buttons: Buttons.Fire }, 10);
-    send({ moveX: 0, moveZ: 0, yaw: 0.1, pitch: 0, buttons: Buttons.Aim | Buttons.Fire }, 10);
     expect(room.combat.takeShots()).toHaveLength(0);
     expect(room.state(b.id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('fires forward through the windscreen, shattering it for everyone; a side shot breaks nothing', () => {
+    const { room, send, aimAtB } = scene(-9);
+    const car = room.sim.vehicles.get(1)!;
+    send({ moveX: 0, moveZ: 0, ...aimAtB(), buttons: Buttons.Aim | Buttons.Fire });
+    expect(paneLevel(car.glass, Pane.Windscreen)).toBe(0);
+    room.combat.takeShots();
+    // The car faces -Z: yaw 0 is straight ahead.
+    send({ moveX: 0, moveZ: 0, yaw: 0, pitch: 0.02, buttons: Buttons.Aim | Buttons.Fire }, 10);
+    expect(room.combat.takeShots().length).toBeGreaterThan(0);
+    expect(paneLevel(car.glass, Pane.Windscreen)).toBe(SHATTERED);
+    expect(paneLevel(car.glass, Pane.Rear)).toBe(0);
+    expect(room.snapshotVehicles().find((v) => v.id === 1)?.glass ?? 0).toBeGreaterThan(0);
+  });
+
+  it('fires back through the rear glass', () => {
+    const { room, send } = scene(-9);
+    const car = room.sim.vehicles.get(1)!;
+    send({ moveX: 0, moveZ: 0, yaw: Math.PI, pitch: 0.02, buttons: Buttons.Aim | Buttons.Fire }, 10);
+    expect(paneLevel(car.glass, Pane.Rear)).toBe(SHATTERED);
+    expect(paneLevel(car.glass, Pane.Windscreen)).toBe(0);
   });
 
   it('tells everyone a driver has the sidearm out and where it points, and stops when the aim drops', () => {

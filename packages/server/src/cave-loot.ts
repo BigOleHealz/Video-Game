@@ -1,4 +1,4 @@
-import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, SUNBREAK_CACHE, SUNBREAK_CACHE_REACH, sunbreakPlan, CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
+import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakCache, SUNBREAK_CACHE_REACH, sunbreakPlan, CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
 
 export interface CaveLootHooks {
   give(id: number, amount: number, reason: string): void;
@@ -50,7 +50,7 @@ export class CaveLoot {
     });
     // The Sunbreak Caves' scavenger cache, where the room has Palm Cay.
     if (sim.layout.lands.some((l) => l.name === PALM_CAY.name)) {
-      const c = SUNBREAK_CACHE;
+      const c = sunbreakCache();
       this.items.push({ id: SUNBREAK_CACHE_ID, kind: TreasureKind.ScavengerCache, x: c.x, y: sunbreakPlan(c.x, c.z).floor, z: c.z, walk: true });
     }
   }

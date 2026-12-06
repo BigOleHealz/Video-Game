@@ -8,6 +8,7 @@
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
  *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]] [--color-only] [--paint Material:#rrggbb ...]
  *
+ * --drop Mat_6,Mat_7: drop every primitive with one of those materials first (a parked helicopter, a display stand).
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
  * reef fish: see packages/client/src/reef-fish.ts) and its up on +Y. --length scales the longest axis to that many
  * metres. --ground sits the lowest point at y = 0; without it the model is centred on its bounding box.
@@ -136,6 +137,8 @@ export interface ImportOptions {
    * are a single flat tone (the HIMARS ships grey 1024 px fills under its paint): the paint it should be, and no texture.
    */
   paint?: Record<string, string>;
+  /** Materials whose primitives are dropped before anything else (a parked helicopter on a destroyer's flight deck). */
+  drop?: string[];
 }
 
 export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
@@ -146,6 +149,16 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   const scene = root.listScenes()[0]!;
 
   if (opts.prefix) for (const n of root.listNodes()) if (n.getName().startsWith(opts.prefix)) n.setName(n.getName().slice(opts.prefix.length));
+
+  // Parts of someone else's scene that don't belong in ours, by material (a model's parked helicopter).
+  if (opts.drop?.length) {
+    for (const n of root.listNodes()) {
+      const mesh = n.getMesh();
+      if (!mesh) continue;
+      for (const prim of mesh.listPrimitives()) if (opts.drop.includes(prim.getMaterial()?.getName() ?? '')) mesh.removePrimitive(prim);
+      if (!mesh.listPrimitives().length) n.setMesh(null);
+    }
+  }
 
   // Orientation first, so the bounds are measured in the final axes.
   const orient = mul(rotation(2, opts.rz), mul(rotation(1, opts.ry), rotation(0, opts.rx)));
@@ -404,6 +417,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mirror: args.includes('--mirror'),
     flipU: args.includes('--flip-u'),
     colorOnly: args.includes('--color-only'),
+    drop: args.includes('--drop') ? args[args.indexOf('--drop') + 1]!.split(',') : [],
     paint: Object.fromEntries(args.flatMap((a, i) => (a === '--paint' ? [args[i + 1]!.split(':') as [string, string]] : []))),
   });
   writeFileSync(output, bytes);

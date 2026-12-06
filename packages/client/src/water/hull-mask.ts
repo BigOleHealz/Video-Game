@@ -39,3 +39,34 @@ export function nearestHulls<T extends HullFootprint>(hulls: readonly T[], viewe
   const d = (h: T) => (h.x - viewer.x) ** 2 + (h.z - viewer.z) ** 2;
   return [...hulls].sort((a, b) => d(a) - d(b)).slice(0, max);
 }
+
+/** Water deeper than this (m) under the hull still counts as wetting it: a sliver shallower than this is let go. */
+export const WET_DEPTH = 0.03;
+
+/**
+ * The footprint cut down to where the hull really meets the water as it rides now. The waterline rectangle is drawn for
+ * the hull sitting level at its draft; lifted (a jet ski's hop) or trimmed bow-up (on the plane), part of that rectangle
+ * has nothing under the hull, and a cut-out of missing water there reads as a box drawn under the boat. Along the keel the
+ * depth at `ahead` metres forward of the boat's origin is `draft - lift - ahead·sin(bowUp)`: the footprint keeps the part
+ * where that is over WET_DEPTH, and its beam narrows with the depth at its middle (a vee hull). Null when no water touches
+ * it at all. `h` is the level footprint (centred `centre` metres astern of the boat's origin, as HULL_WATERLINE has it).
+ */
+export function riddenFootprint(h: HullFootprint, centre: number, draft: number, lift: number, bowUp: number): HullFootprint | null {
+  if (lift <= 0 && Math.abs(bowUp) < 1e-4) return h;
+  const deep = draft - Math.max(0, lift) - WET_DEPTH;
+  if (deep <= 0) return null;
+  // The footprint runs from `-centre - halfLength` to `-centre + halfLength` ahead of the origin (+centre is astern).
+  let lo = -centre - h.halfLength;
+  let hi = -centre + h.halfLength;
+  const s = Math.sin(bowUp);
+  if (s > 1e-4) hi = Math.min(hi, deep / s);
+  else if (s < -1e-4) lo = Math.max(lo, deep / s);
+  if (hi - lo < 0.1) return null;
+  const mid = (lo + hi) / 2;
+  const depthMid = draft - Math.max(0, lift) - mid * s;
+  const beam = h.halfWidth * Math.max(0, Math.min(1, depthMid / draft));
+  if (beam < 0.05) return null;
+  // Forward is (-sin yaw, -cos yaw); the footprint's own centre moves by (mid + centre) ahead.
+  const shift = mid + centre;
+  return { x: h.x - Math.sin(h.yaw) * shift, z: h.z - Math.cos(h.yaw) * shift, yaw: h.yaw, halfLength: (hi - lo) / 2, halfWidth: beam };
+}

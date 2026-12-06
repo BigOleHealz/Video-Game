@@ -49,23 +49,47 @@ async function walkTo(page: Page, x: number, z: number, reach = 1, until?: { x: 
   // The last positions polled, for the failure message: circling the target (a lagging page overshooting) and pressing on
   // something in the way look the same in one final position (CI once: stuck 1 m short of the lift-out spot for 90 s).
   const trail: string[] = [];
+  let walking = false;
+  let best = Infinity;
+  let stalled = 0;
   await expect
     .poll(
       async () => {
         const s = (await game(page, (g) => g.self))!;
         trail.push(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
         if (trail.length > 12) trail.shift();
+        const left = Math.hypot(s.x - stop.x, s.z - stop.z);
+        // Close in at walking pace: at a run a lagging page steers late and orbits the point about a metre out (CI: twelve
+        // polls circling (-7.5, -27.75) at 1.0-1.2 m for 90 s). If it still isn't closing in, stop, face it, then go again.
+        const near = left < reach + 2;
+        if (near !== walking) {
+          walking = near;
+          await game(page, near ? (g) => g.press('AltLeft', true) : (g) => g.press('AltLeft', false));
+        }
+        best = Math.min(best, left);
+        stalled = left > best - 0.05 ? stalled + 1 : 0;
+        if (near && stalled >= 8) {
+          await game(page, (g) => g.press('KeyW', false));
+          await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
+          await page.waitForTimeout(400);
+          await game(page, (g) => g.press('KeyW', true));
+          stalled = 0;
+          best = Infinity;
+          return left;
+        }
         await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
-        return Math.hypot(s.x - stop.x, s.z - stop.z);
+        return left;
       },
       { timeout: 90_000, intervals: [100] },
     )
     .toBeLessThan(reach)
     .catch(async (e: Error) => {
       const s = (await game(page, (g) => g.self))!;
+      await game(page, (g) => g.press('AltLeft', false));
       throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z}); last polls ${trail.join(' ')}\n${e.message}`);
     });
   await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
 }
 
 const tapUse = async (page: Page): Promise<void> => {

@@ -90,6 +90,20 @@ export function panePoint(c: CarCabin, pane: number, u: number, v: number): { p:
   return { p: [left ? -c.halfWidth : c.halfWidth, y, z0 + (z1 - z0) * (0.12 + u * 0.76)], n: [left ? -1 : 1, 0, 0] };
 }
 
+/**
+ * How a splat on a pane facing `n` is smeared by a round flying along `d` (both unit, in the car's frame): the longer
+ * the slant, the longer the smear, in the direction the round was travelling over the glass (`spin` is the angle the
+ * mark's long axis is turned by, as the mark's own frame has it: its x axis is `setFromUnitVectors(z, n)` of x).
+ */
+export function splatShape(n: readonly [number, number, number], d: readonly [number, number, number]): { stretch: number; spin: number } {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[1], n[2]));
+  const ex = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const ey = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+  const t = new THREE.Vector3(d[0] - dn * n[0], d[1] - dn * n[1], d[2] - dn * n[2]);
+  return { stretch: Math.min(2.8, 1 / Math.max(Math.abs(dn), 0.36)), spin: t.lengthSq() < 1e-8 ? 0 : Math.atan2(t.dot(ey), t.dot(ex)) };
+}
+
 /** How each pane's level moved between two glass words: the panes that went up, and by how much. */
 export function glassChanges(before: number, after: number): { pane: number; from: number; to: number }[] {
   const out: { pane: number; from: number; to: number }[] = [];
@@ -110,6 +124,8 @@ interface Mark {
   n: [number, number, number];
   size: number;
   spin: number;
+  /** Stretched along its spin by this much (a round coming in at a slant smears its spatter). */
+  stretch?: number;
 }
 
 interface Pebble {
@@ -387,12 +403,34 @@ export class CarGlassView {
         const out = `${car.id}:${hit.outPane}`;
         traced.set(out, [...(traced.get(out) ?? []), at(hit.out)]);
       }
-      // Blood over the glass behind someone shot at the wheel.
+      // Blood over the glass behind someone shot at the wheel: the big smear on the pane the round leaves by, smeared
+      // the way it was flying, a few drops beside it, and a fine back-spray on the glass it came in through.
       if (shot.seated && hit.out !== undefined && hit.outPane !== undefined && paneLevel(car.glass, hit.outPane) !== SHATTERED) {
         const spot = panePoint(c, hit.outPane, 0.5, 0.5);
         const p = at(hit.out);
+        const a0 = at(0);
+        const a1 = at(1);
+        const dc: [number, number, number] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+        const shape = splatShape(spot.n, dc);
         const rng = createRng(shot.shooter * 7 + Math.floor(shot.to[0] * 100));
-        this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: [p[0] - spot.n[0] * LIFT, p[1] - spot.n[1] * LIFT, p[2] - spot.n[2] * LIFT], n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        const lift = (q: [number, number, number]): [number, number, number] => [q[0] - spot.n[0] * LIFT, q[1] - spot.n[1] * LIFT, q[2] - spot.n[2] * LIFT];
+        this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift(p), n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: shape.spin, stretch: shape.stretch });
+        // Drops thrown on past the main splash, along the smear.
+        const tx = Math.cos(shape.spin);
+        const ty = Math.sin(shape.spin);
+        const q0 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(spot.n[0], spot.n[1], spot.n[2]));
+        const ex = new THREE.Vector3(1, 0, 0).applyQuaternion(q0);
+        const ey = new THREE.Vector3(0, 1, 0).applyQuaternion(q0);
+        for (const [along, across, size] of [[0.3, 0.06, 0.16], [-0.22, -0.1, 0.12]] as const) {
+          const off = ex.clone().multiplyScalar(tx * along - ty * across).addScaledVector(ey, ty * along + tx * across);
+          this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift([p[0] + off.x, p[1] + off.y, p[2] + off.z]), n: spot.n, size: size * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        }
+        // The back-spray on the glass it came in through, if that is intact: fine, and small.
+        if (hit.pane !== undefined && hit.pane !== hit.outPane && paneLevel(car.glass, hit.pane) !== SHATTERED) {
+          const inSpot = panePoint(c, hit.pane, 0.5, 0.5);
+          const e = at(hit.t);
+          this.addMark({ car: car.id, pane: hit.pane, blood: true, p: [e[0] - inSpot.n[0] * LIFT, e[1] - inSpot.n[1] * LIFT, e[2] - inSpot.n[2] * LIFT], n: inSpot.n, size: 0.2 * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        }
       }
     }
     for (const car of cars) {
@@ -497,7 +535,7 @@ export class CarGlassView {
       this.bodyMatrix(car, this.m);
       this.n.set(mark.n[0], mark.n[1], mark.n[2]);
       this.q.setFromUnitVectors(this.z, this.n).multiply(this.q2.setFromAxisAngle(this.z, mark.spin));
-      this.local.compose(this.v.set(mark.p[0], mark.p[1], mark.p[2]), this.q, this.s.setScalar(mark.size));
+      this.local.compose(this.v.set(mark.p[0], mark.p[1], mark.p[2]), this.q, this.s.set(mark.size * (mark.stretch ?? 1), mark.size, mark.size));
       this.m.multiply(this.local);
       const i = mesh === this.bloodMesh ? blood++ : mesh === this.webs ? webs++ : holes++;
       mesh.setMatrixAt(i, this.m);
