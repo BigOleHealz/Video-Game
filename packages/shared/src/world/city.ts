@@ -1,6 +1,6 @@
 import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
-import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
+import { AIRBOAT, boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
 import { CAY_LANDINGS, CAY_LANDS } from './cays';
 import { GLADE_DOCK, GLADES_LANDS } from './glades';
@@ -109,6 +109,11 @@ export const RENTAL_BERTHS: Mooring[] = [
  * steps off onto the head beside the rental shack. Hired on the same terms as the jet skis, at SUB_FEE and SUB_DEPOSIT.
  */
 export const SUB_BERTHS: Mooring[] = [{ x: 97.5 + BERTH_GAP + SUB.halfWidth, z: -425.5, yaw: 0, model: VehicleModel.Sub }];
+/**
+ * Sawgrass Island's airboats (boat.ts AIRBOAT), free to take: two down the ranger station dock's west face (GLADE_DOCK),
+ * port side to it, bow south toward the entry channel. Left adrift they come back here like any mooring (marina.ts).
+ */
+export const AIRBOAT_BERTHS: Mooring[] = [-1036, -1027].map((z) => ({ x: GLADE_DOCK.west - BERTH_GAP - AIRBOAT.halfWidth, z, yaw: Math.PI, model: VehicleModel.Airboat }));
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
 /**
@@ -238,8 +243,10 @@ export const CITY: BlockLayout = {
     CASA_BERTH,
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
-    // The submarine at the jetty head (SUB_BERTHS), last so no other boat's id moves.
+    // The submarine at the jetty head (SUB_BERTHS), after the others so no boat's id moves.
     ...SUB_BERTHS,
+    // Sawgrass Island's airboats at the ranger station dock (AIRBOAT_BERTHS), last.
+    ...AIRBOAT_BERTHS,
   ],
   // The crossing's islands light their own streets, after the city's (whose lamps, and the street furniture rolled
   // beside them, keep their places).

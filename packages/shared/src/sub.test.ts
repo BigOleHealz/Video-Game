@@ -14,7 +14,7 @@ import { seatCount, seatPoint } from './seats';
 
 beforeAll(() => initPhysics());
 
-const SUB_ID = BOAT_ID_BASE + (CITY.boats ?? []).length - 1;
+const SUB_ID = BOAT_ID_BASE + (CITY.boats ?? []).findIndex((b) => b.model === VehicleModel.Sub);
 
 function dock() {
   const sim = new Simulation(CITY);
