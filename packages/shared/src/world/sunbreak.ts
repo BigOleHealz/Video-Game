@@ -697,6 +697,14 @@ export function sunbreakOpen(x: number, z: number, ground: number): boolean {
   return nearSunbreakOpening(x, z, 1) && sunbreakColumn(x, z, ground).open;
 }
 
+/**
+ * {@link sunbreakOpen} with the ground worked out only where it matters (near an opening). The key's natural ground is a
+ * coast-distance lookup and noise, and the rim walks round the openings ask about hundreds of thousands of points.
+ */
+export function sunbreakOpenAt(x: number, z: number, ground: (x: number, z: number) => number): boolean {
+  return nearSunbreakOpening(x, z, 1) && sunbreakColumn(x, z, ground(x, z)).open;
+}
+
 /** Metres past the void's wall within which a walker on the surface stands on the natural ground (not the carved field). */
 const RIM = 2.6;
 

@@ -6247,6 +6247,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       smallCull.setRange(palazzoSeats, range);
     }
     smallCull.update(camera);
+    if (bay) bay.holdReflection = !loading.finished && framesSinceSnapshot === 0;
     render();
     if (!connection.started) {
       loading.step('join');

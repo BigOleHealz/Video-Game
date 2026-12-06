@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, cameraPosition, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpen, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { bankNoise, cayInland, cayNaturalHeight, createRng, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { palmSets, PALM_DISTANT_MODEL, PALM_FAR_MODEL, PALM_MODEL } from './props';
@@ -93,7 +93,7 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
     // Nothing grows in a cave's open cuts or on the rock rim round them (the Sunbreak Caves).
     if (c.carve && nearSunbreak(x, z, 3)) {
-      for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpen(x + dx, z + dz, cayNaturalHeight(c, x + dx, z + dz))) return false;
+      for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpenAt(x + dx, z + dz, (px, pz) => cayNaturalHeight(c, px, pz))) return false;
     }
     return true;
   };

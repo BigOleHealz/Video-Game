@@ -7,7 +7,7 @@ import { cayHeight, cayNaturalHeight, PALM_CAY } from './cays';
 import { SWIM_REST_Y } from '../swim';
 import {
   inSunbreak, ROOF_MIN, SUNBREAK_EDGES, SUNBREAK_FLOOR_LOW, SUNBREAK_NODES, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, SUNBREAK_TILE_CELLS, sunbreakCache, sunbreakColumn,
-  sunbreakDark, sunbreakGrid, sunbreakLayout, sunbreakPlan, sunbreakTileMesh, sunbreakTiles, type SunbreakNodeName,
+  sunbreakDark, sunbreakGrid, sunbreakLayout, sunbreakOpen, sunbreakOpenAt, sunbreakPlan, sunbreakTileMesh, sunbreakTiles, type SunbreakNodeName,
 } from './sunbreak';
 import type { PlayerState } from '../movement';
 
@@ -286,5 +286,27 @@ describe('the Sunbreak Caves', () => {
     }
     expect(fell).toBe(true);
     expect(Math.hypot(p.x - sky.x, p.z - sky.z)).toBeLessThan(sky.r + 1);
+  });
+});
+
+describe('sunbreakOpenAt', () => {
+  it('answers as sunbreakOpen with the ground, asking for the ground only near an opening', () => {
+    const l = sunbreakLayout();
+    let asked = 0;
+    let open = 0;
+    const ground = (x: number, z: number): number => {
+      asked++;
+      return cayNaturalHeight(PALM_CAY, x, z);
+    };
+    const points: [number, number][] = [];
+    for (const o of [...l.skylights, ...l.entrances]) for (let dx = -12; dx <= 12; dx += 1.5) for (let dz = -12; dz <= 12; dz += 1.5) points.push([o.x + dx, o.z + dz]);
+    for (let k = 0; k < 400; k++) points.push([1100 + ((k * 37) % 300), -460 + ((k * 53) % 200)]);
+    for (const [x, z] of points) {
+      const at = sunbreakOpenAt(x, z, ground);
+      expect(at).toBe(sunbreakOpen(x, z, cayNaturalHeight(PALM_CAY, x, z)));
+      if (at) open++;
+    }
+    expect(open).toBeGreaterThan(0);
+    expect(asked).toBeLessThan(points.length);
   });
 });

@@ -118,5 +118,18 @@ describe('polygonDistance on a long coast', () => {
       // Right on the coast's own points too.
       for (const [x, z] of poly.slice(0, 50)) expect(polygonDistance(poly, x, z)).toBe(brute(poly, x, z));
     }
+    // A big island (a ragged 700 m disc): deep inside, the rings give up and use each cell's list of edges that can be
+    // nearest. Many points per cell, as a heightfield asks, including the cells' corners and edges.
+    const big: [number, number][] = [];
+    for (let i = 0; i < 2400; i++) {
+      const a = (i / 2400) * Math.PI * 2;
+      const r = 700 + 60 * Math.sin(a * 7) + 25 * Math.sin(a * 31) + 8 * Math.sin(a * 97);
+      big.push([1000 + r * Math.cos(a), -300 + r * Math.sin(a)]);
+    }
+    for (let k = 0; k < 6000; k++) {
+      const [x, z] = [1000 + (rand() - 0.5) * 1800, -300 + (rand() - 0.5) * 1800];
+      expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
+    }
+    for (let x = 900; x <= 1100; x += 4) for (let z = -400; z <= -200; z += 4) expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
   });
 });

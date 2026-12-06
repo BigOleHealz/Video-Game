@@ -224,6 +224,13 @@ export class BayWater {
   private readonly grid: boolean;
   /** The buoy line round the pocket rooms' fenced-off water. */
   private readonly buoys = new PocketBuoys();
+  /**
+   * While true the reflection isn't drawn (the water shows none). The game holds it through the warm-up frame drawn
+   * before joining and the first frame after, under the loading screen where the water can't be seen: on a software GPU
+   * (CI's) the reflection's own pipelines cost seconds there, which only delayed the join. It is drawn from the next frame,
+   * still under the loading screen, which waits for its pipelines like any other's.
+   */
+  holdReflection = false;
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
@@ -389,7 +396,7 @@ export class BayWater {
       this.group.add(mirror.target);
       mirror.uvNode = mirror.uvNode!.add(normal.xz.mul(float(1.6).div(max(distance, 2))));
       material.planarRadiance = mirror.rgb;
-      trimReflection(mirror.reflector, quality.reflectionInterval);
+      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection);
       this.disposables.push(mirror.reflector);
     }
 
@@ -461,8 +468,38 @@ export class BayWater {
 }
 
 interface ReflectorInternals {
-  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera }): unknown;
+  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera; renderer: THREE.WebGPURenderer }): unknown;
   getVirtualCamera(camera: THREE.Camera): THREE.Camera;
+  getRenderTarget(camera: THREE.Camera): THREE.RenderTarget;
+}
+
+/** The parts of three's MRT node this reads: one node per named output (three r187). */
+type MrtInternals = THREE.Node & { outputNodes?: Record<string, unknown> };
+
+/**
+ * Gives the reflection's target the same named outputs as the scene pass's MRT ("output", plus the normal for GTAO), so
+ * the reflection can draw with that MRT instead of none. A material's shader is built from the target's outputs, so with
+ * no MRT every reflected material compiled a second program of its own: about 50 of them at Medium, several seconds of
+ * the first frame on a software GPU (CI's) and a second pipeline each everywhere. With the same outputs, the reflection
+ * reuses the main pass's programs. The extra outputs are written but never read; they are 8-bit to keep them cheap.
+ * Returns false (and changes nothing) when the target can't match, in which case the reflection draws without an MRT.
+ */
+export function matchMrtOutputs(target: THREE.RenderTarget, mrt: MrtInternals | null): boolean {
+  const names = mrt?.outputNodes ? Object.keys(mrt.outputNodes) : [];
+  if (!names.includes('output')) return false;
+  const textures = target.textures;
+  if (textures[0]!.name !== 'output' && textures[0]!.name !== '') return false;
+  textures[0]!.name = 'output';
+  for (const name of names) {
+    if (textures.some((t) => t.name === name)) continue;
+    const extra = textures[0]!.clone();
+    extra.name = name;
+    extra.type = THREE.UnsignedByteType;
+    extra.generateMipmaps = false;
+    extra.minFilter = THREE.LinearFilter;
+    textures.push(extra);
+  }
+  return true;
 }
 
 /** The layer the reflection camera draws: lights and everything tall enough to show in the water. */
@@ -497,12 +534,13 @@ export function reflects(object: THREE.Object3D): boolean {
  * the main view draws instead of drawing them again for its own camera (three.js keys shadow
  * updates per camera), and on tiers that ask for it redraws every other frame.
  */
-function trimReflection(node: unknown, interval: number): void {
+function trimReflection(node: unknown, interval: number, held: () => boolean): void {
   const reflector = node as ReflectorInternals;
   const draw = reflector.updateBefore.bind(reflector);
   let shadows: THREE.LightShadow[] = [];
   let frame = 0;
   reflector.updateBefore = (state) => {
+    if (held()) return undefined;
     // Re-sort every half second or so: cells stream in and out, and lights come and go.
     if (frame % 30 === 0) {
       shadows = [];
@@ -514,12 +552,20 @@ function trimReflection(node: unknown, interval: number): void {
       });
     }
     if (frame++ % interval !== 0) return undefined;
-    reflector.getVirtualCamera(state.camera).layers.set(REFLECTED_LAYER);
+    const virtualCamera = reflector.getVirtualCamera(state.camera);
+    virtualCamera.layers.set(REFLECTED_LAYER);
     const auto = shadows.map((s) => s.autoUpdate);
     for (const s of shadows) s.autoUpdate = false;
+    // Draw with the scene pass's MRT (three's reflector clears it) so the reflected materials share its programs.
+    const renderer = state.renderer;
+    const setMRT = renderer.setMRT;
+    if (matchMrtOutputs(reflector.getRenderTarget(virtualCamera), renderer.getMRT() as MrtInternals | null)) {
+      renderer.setMRT = function (this: THREE.WebGPURenderer, mrt) { return mrt === null ? this : setMRT.call(this, mrt); };
+    }
     try {
       return draw(state);
     } finally {
+      renderer.setMRT = setMRT;
       shadows.forEach((s, i) => { s.autoUpdate = auto[i]!; });
     }
   };
