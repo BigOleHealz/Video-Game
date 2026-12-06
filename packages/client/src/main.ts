@@ -1,14 +1,16 @@
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
+import { serializeCompileAsync } from './compile-queue';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
-import { shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
+import { CASINO_CAST } from './casino-cast';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { RemoteLooks } from './remote-looks';
@@ -359,8 +361,7 @@ const SEAT_CLIPS = 'rocketbox/female-seat';
 const KICK_CLIPS = 'rocketbox/female-kick';
 /** How long (s) the arms take to push a thrown dog out and come back. */
 const DOG_THROW_PUSH = 0.4;
-/** The blackjack dealer is drawn with the player model under this id (player ids start at 1). */
-const DEALER_ID = -1;
+const castMember = (id: number) => (id < 0 ? CASINO_CAST.find((c) => c.id === id) : undefined);
 /** Seated at the blackjack table, how far the view turns either way from facing the dealer, rad. */
 const SEATED_LOOK = 1.75;
 /** Shows or shrinks away an avatar's head (from inside it, the camera would see the inside of the face). */
@@ -509,6 +510,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
+  // Warm-ups call compileAsync side by side; three keeps one precompile state, so they take turns (compile-queue.ts, #918).
+  const compileQueue = serializeCompileAsync(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
   const shaderBuilds = deferShaderBuilds(renderer);
   /** Which textures the memory count is made of, for budget reports (texture-ledger.ts). */
@@ -617,7 +620,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const kit = await kitReady;
   loading.step('build');
   const disposers: (() => void)[] = [];
-  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
+  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose(), () => compileQueue.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);
@@ -1228,7 +1231,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const buildBody = (id: number, holder: THREE.Object3D): void => {
     const look = lookOf(id);
     builtBody.set(id, lookToHex(look));
-    let body = bodyOf(look);
+    let body = castMember(id)?.body ?? bodyOf(look);
     if (!assets.has(body.model)) body = bodyOf(DEFAULT_LOOK);
     const clips = body.sex === 'male' ? (maleAnims ??= assets.clipSet(clipsOf(body)).catch(() => null)) : Promise.resolve(anims);
     void Promise.all([assets.instantiate(body.model, profile.tier === 'low' ? 2 : 0), clips]).then(([model, set]) => {
@@ -2010,7 +2013,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   });
   propsView.onSplash = (id, x, z) => fx.waterImpact(x, z, propMass(sim.props.props[id]!.kind), 5);
   /** Harbor Key Skate Park: the pad and its fun boxes and rails, the boards and bikes, and the run's line and calls. */
-  const skateParkView = new SkateParkView();
+  const skateParkView = new SkateParkView(kit ? kit.material('concrete') : null);
   world.scene.add(skateParkView.group);
   const ridesView = new RidesView(profile);
   world.scene.add(ridesView.group);
@@ -4689,14 +4692,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       avatar.rotation.z = sway ? sway.lean : 0;
       if (sway) avatar.rotation.y += sway.turn;
     }
-    for (const id of [...avatars.keys()]) if (id !== playerId && id !== DEALER_ID && !seen.has(id)) removeAvatar(id);
-    // The dealer stands behind the table while the gaming room is loaded.
+    for (const id of [...avatars.keys()]) if (id !== playerId && !castMember(id) && !seen.has(id)) removeAvatar(id);
+    // The dealer, croupier, pit boss and a few guests stand in their places while the gaming room is loaded.
     if (casinoRoom) {
       casinoRoom.update(frameDt);
-      const dealer = avatarFor(DEALER_ID);
-      dealer.position.set(BLACKJACK_DEALER.x, 0, BLACKJACK_DEALER.z);
-      dealer.rotation.y = BLACKJACK_DEALER.yaw;
-    } else if (avatars.has(DEALER_ID)) removeAvatar(DEALER_ID);
+      for (const c of CASINO_CAST) {
+        const who = avatarFor(c.id);
+        who.position.set(c.x, 0, c.z);
+        who.rotation.y = c.yaw;
+      }
+    } else for (const c of CASINO_CAST) if (avatars.has(c.id)) removeAvatar(c.id);
     // The gaming room, the bank and the tower rooms are pockets south of the map: only people on the same side of the walls are drawn.
     const selfSpace = predictor?.state ? spaceOf(predictor.state.x, predictor.state.z) : '';
     const inTower = predictor?.state ? towerRoomAt(predictor.state.x, predictor.state.z) : null;
@@ -5936,6 +5941,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       jetPose.unpose(id);
       scooterView.unpose(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
+      // A get-up blend writes over the clips each frame: the clips must write every bone again once it's done.
+      else if (modes.get(id) === 'blend') loco.resync();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating, swimmers.has(id) ? swimPitch.climbSpeed(id) : 0, swimmers.has(id) && !!jumper?.scooter);
       // Flying on the jetpack: the body leans into its flight, before the pack and the guns are placed from the bones.
       if (avatar?.visible && jumper && (modes.get(id) ?? 'anim') === 'anim') jetPose.apply(id, avatar, isJetting(jumper), jumper.vx, jumper.vz, frameDt);
