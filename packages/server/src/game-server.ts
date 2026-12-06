@@ -18,7 +18,7 @@ import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
 import type { Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
-import { AddressCounter, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
+import { AddressBudget, AddressCounter, API_BURST, API_RATE, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
 
 export interface GameServerOptions {
   port: number;
@@ -42,6 +42,9 @@ export interface GameServerOptions {
   socketsPerAddress?: number | undefined;
   /** Proxies in front of the server that append to X-Forwarded-For (TRUST_PROXY_HOPS; net-limits.ts clientAddress). */
   trustProxyHops?: number | undefined;
+  /** HTTP API requests a second per address, and the burst banked (net-limits.ts API_RATE/API_BURST); tests lower them. */
+  apiRate?: number | undefined;
+  apiBurst?: number | undefined;
   /** How long a socket opened with `?v=` has to send its Join (default 30 s: a phone building the world can hold its main thread for seconds before the socket's open event runs). */
   joinTimeoutMs?: number | undefined;
   /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
@@ -526,6 +529,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const gate = createAccessGate(options.accessCode);
   const perAddress = new AddressCounter(options.socketsPerAddress ?? Number.POSITIVE_INFINITY);
   const limited = (req: IncomingMessage, address: string): boolean => req.headers['x-forwarded-for'] !== undefined || !LOOPBACK.has(address);
+  const apiBudget = new AddressBudget(options.apiRate ?? API_RATE, options.apiBurst ?? API_BURST);
   /**
    * One-off check of how the hosting proxy fills X-Forwarded-For (append or replace), without logging anyone's address:
    * a request carrying the documentation address 203.0.113.7 logs where that entry sits and which client-IP headers came.
@@ -542,6 +546,16 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';
     if (path === '/api/rooms') probeProxy(req);
+    if (path.startsWith('/api/')) {
+      // Every API call can reach Postgres or Google, so one address hammering it would starve the half CPU the rooms tick on.
+      const address = addressOf(req);
+      if (limited(req, address) && !apiBudget.spend(address, Date.now())) {
+        res.writeHead(429, { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '1', ...cors(req) });
+        res.end(JSON.stringify({ error: 'Too many requests' }));
+        req.resume();
+        return;
+      }
+    }
     if (path.startsWith('/api/') && featureRoutes?.(req, res, path)) return;
     if (path.startsWith('/api/') && accountRoutes(req, res, path)) return;
     const json = (body: unknown): void => {
