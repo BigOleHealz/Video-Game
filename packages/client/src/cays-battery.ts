@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, float, min, mix, mx_noise_float, positionLocal, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { abs, float, min, mix, mx_noise_float, normalWorld, positionLocal, positionView, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { BATTERY_BASE_Y, BATTERY_HALF, batteryGuns, batteryToWorld, TURTLE_BATTERY } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { PROFILES, type QualityTier } from './quality';
@@ -38,7 +38,7 @@ const DOOR_HEIGHT = 1.8;
  * The scan's colour with its green cover turned to a key's salt-burnt scrub (grey-olive, patchy), and its skirts
  * blended into the ironshore round it, so its footprint's straight edge doesn't show from above.
  */
-function batteryMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+function batteryMaterial(src: THREE.MeshStandardMaterial, detail: ((at: THREE.Node) => THREE.TextureNode) | null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   const tex = src.map ? texture(src.map, uv()).rgb : vec3(0.45, 0.43, 0.4);
   const lum = tex.dot(vec3(0.3, 0.55, 0.15));
@@ -47,8 +47,19 @@ function batteryMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardNod
   const n = mx_noise_float(vec2(positionWorld.x.mul(0.35), positionWorld.z.mul(0.35)));
   // Close up the scan's texels are big: a fine grain breaks the blur up.
   const grain = mx_noise_float(positionWorld.mul(3.1)).mul(0.22).add(1);
-  const scrub = mix(vec3(0.19, 0.2, 0.15), vec3(0.29, 0.27, 0.2), smoothstep(-0.4, 0.5, n)).mul(lum.mul(1.5).add(0.35)).mul(grain);
-  const col = mix(tex, scrub, green.mul(0.9));
+  const scrub = mix(vec3(0.16, 0.18, 0.11), vec3(0.27, 0.26, 0.17), smoothstep(-0.4, 0.5, n)).mul(lum.mul(1.3).add(0.3)).mul(grain);
+  let col = mix(tex, scrub, green.mul(0.9));
+  if (detail) {
+    // Close by, the scan's texels are tens of centimetres across: a tiled concrete's grain (projected on the world's three
+    // planes, by the surface's facing) breaks the blur up on the concrete, faded out with distance so it never tiles.
+    const pw = positionWorld.mul(0.42);
+    const nw = normalWorld.abs();
+    const wsum = nw.x.add(nw.y).add(nw.z);
+    const tri = detail(pw.zy).rgb.mul(nw.x).add(detail(pw.xz).rgb.mul(nw.y)).add(detail(pw.xy).rgb.mul(nw.z)).div(wsum);
+    const grainLum = tri.dot(vec3(0.3, 0.55, 0.15)).div(0.2).clamp(0.55, 1.6);
+    const near = smoothstep(45, 12, positionView.z.negate());
+    col = col.mul(mix(float(1), grainLum, near.mul(float(1).sub(green)).mul(0.55)));
+  }
   // The last couple of metres to the footprint's edge, low down: the pale grey limestone of the pad.
   const p = positionLocal;
   const edge = min(float(BATTERY_HALF.x).sub(abs(p.x)), float(BATTERY_HALF.z).sub(abs(p.z)));
@@ -70,12 +81,27 @@ export class CayBattery {
   /** Each gun: what traverses (its whole mount) and what elevates (barrel and cradle). */
   readonly guns: ({ mount: THREE.Object3D; barrel: THREE.Object3D | null } | undefined)[] = [];
   private readonly gunGroup = new THREE.Group();
+  /** The concrete set's colour map, for the near grain (Medium and High); a flat grey until it loads. */
+  private readonly detail: ((at: THREE.Node) => THREE.TextureNode) | null;
+  private readonly detailNodes: THREE.TextureNode[] = [];
+  private detailHeld: THREE.Texture | null = null;
+  private readonly flat = new THREE.DataTexture(new Uint8Array([124, 124, 124, 255]), 1, 1, THREE.RGBAFormat);
 
   constructor(
     private readonly assets: AssetLibrary | null,
     private readonly tier: QualityTier,
   ) {
     this.group.name = 'turtle-battery';
+    this.flat.colorSpace = THREE.SRGBColorSpace;
+    this.flat.needsUpdate = true;
+    this.detail =
+      tier === 'low'
+        ? null
+        : (at) => {
+            const n = texture(this.detailHeld ?? this.flat, at);
+            this.detailNodes.push(n);
+            return n;
+          };
     this.gunGroup.name = 'turtle-battery-guns';
     this.group.add(this.gunGroup);
   }
@@ -85,6 +111,14 @@ export class CayBattery {
     parent.add(this.group);
     const a = this.assets;
     if (!a?.has(BATTERY_MODEL)) return;
+    const set = this.detail ? a.material('concrete') : null;
+    if (set) {
+      void a.setTexture(a.setMaps(set, 1024).color, { srgb: true, tile: 1, anisotropy: 8 }).then((t) => {
+        if (this.disposed) return a.releaseTexture(t);
+        this.detailHeld = t;
+        for (const n of this.detailNodes) n.value = t;
+      }, () => undefined);
+    }
     // The coarsest LOD (sloppy-lod.ts FAR_LODS: the scan stalls the regular ones at half its triangles).
     this.load(9).then((o) => {
       if (!o) return;
@@ -142,7 +176,7 @@ export class CayBattery {
     g.scene.traverse((o) => {
       const src = o as THREE.Mesh;
       if (!src.isMesh) return;
-      const mat = batteryMaterial(src.material as THREE.MeshStandardMaterial);
+      const mat = batteryMaterial(src.material as THREE.MeshStandardMaterial, this.detail);
       const mesh = new THREE.Mesh(src.geometry, mat);
       mesh.applyMatrix4(src.matrixWorld);
       mesh.castShadow = shadows;
@@ -192,5 +226,7 @@ export class CayBattery {
     this.clones.length = 0;
     for (const o of this.owned) o.dispose();
     this.owned.length = 0;
+    if (this.detailHeld) this.assets?.releaseTexture(this.detailHeld);
+    this.flat.dispose();
   }
 }
