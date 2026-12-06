@@ -674,6 +674,10 @@ export class CaysView {
         if (this.disposed) return void assets.releaseTexture(t);
         this.ironHeld.push(t);
         this.ironMaps.normal.value = t;
+        // Rebuilt once the real normal map is in: swapping the flat placeholder's value alone left the compiled ground
+        // drawing with a stale binding (seen on WebGL2: the same shader, but the key read as dark blue-grey slate lit
+        // only by the sky until the material was rebuilt).
+        this.ironGround.needsUpdate = true;
       });
     }
   }
