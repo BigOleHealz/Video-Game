@@ -30,22 +30,24 @@ function stoneMaterial(src: THREE.MeshStandardMaterial, own: number): THREE.Mesh
   const n = mx_noise_float(vec2(p.x.mul(0.35), p.z.mul(0.35)));
   const tex = map ? texture(map, uv()).rgb : vec3(0.5, 0.48, 0.43);
   const lum = tex.dot(vec3(0.3, 0.55, 0.15));
-  // Grey-cream limestone carrying the scan's light and dark, with a little of its own hue.
-  const stone = mix(vec3(0.1, 0.095, 0.085), vec3(0.42, 0.39, 0.33), lum.mul(1.7).clamp(0, 1));
-  const base = mix(stone, tex, own);
+  // Sunlit limestone like the flats round it (turtle-ground.ts): buff-cream faces carrying the scan's light and dark, its
+  // crevices and pits near black with crust, the undersides and overhangs darker, and a little of the scan's own hue.
+  const stone = mix(vec3(0.05, 0.043, 0.034), mix(vec3(0.38, 0.315, 0.215), vec3(0.45, 0.36, 0.235), smoothstep(-0.4, 0.5, n)), smoothstep(0.05, 0.42, lum));
+  const base = mix(stone, tex, own).mul(smoothstep(-0.6, 0.7, normalWorld.y).mul(0.45).add(0.55));
   // The spray zone's black crust (cyanobacteria in the pits), a metre and more over the water, patchy.
-  const spray = smoothstep(WATER_LEVEL + 1.9, WATER_LEVEL + 0.5, p.y.add(n.mul(0.45)));
-  let col = mix(base, base.mul(vec3(0.34, 0.33, 0.3)), spray.mul(0.8));
+  const spray = smoothstep(WATER_LEVEL + 2.0, WATER_LEVEL + 0.6, p.y.add(n.mul(0.45)));
+  let col = mix(base, base.mul(vec3(0.3, 0.29, 0.27)), spray.mul(0.85));
   // Wet and darker in the swash, a green-brown film under the water.
   const wet = smoothstep(WATER_LEVEL + 0.35, WATER_LEVEL - 0.05, p.y);
-  col = mix(col, col.mul(vec3(0.42, 0.46, 0.38)), wet);
+  col = mix(col, col.mul(vec3(0.4, 0.43, 0.36)), wet);
   // Down on the reef's spurs: olive algal turf and patches of pink coralline crust over the rock.
   const turfN = mx_noise_float(vec2(p.x.mul(1.3).add(p.y), p.z.mul(1.3)));
   const fine = mx_noise_float(vec2(p.x.mul(6.5), p.z.mul(6.5).add(p.y.mul(6.5))));
   const turf = mix(mix(vec3(0.16, 0.15, 0.06), vec3(0.3, 0.23, 0.1), smoothstep(-0.3, 0.4, turfN)), vec3(0.42, 0.24, 0.26), smoothstep(0.55, 0.75, turfN).mul(0.7));
   col = mix(col, turf.mul(lum.mul(0.6).add(0.7)).mul(fine.mul(0.25).add(1)), smoothstep(WATER_LEVEL - 0.6, WATER_LEVEL - 1.4, p.y));
   m.colorNode = col;
-  m.roughnessNode = mix(float(0.93), float(0.4), wet);
+  // Wet rock darker rather than glossy: a slick rim glared under the night sky.
+  m.roughnessNode = mix(float(0.93), float(0.78), wet);
   if (src.normalMap) m.normalNode = normalMap(texture(src.normalMap, uv()), vec2(1, 1));
   m.name = 'cay-stone';
   return m;

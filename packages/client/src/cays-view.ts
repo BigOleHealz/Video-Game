@@ -481,7 +481,7 @@ export class CaysView {
     this.stones = new CayStones(assets, tier);
     this.battery = new CayBattery(assets, tier, { concrete: materials.concrete, grass: materials.grass });
     this.trail = trailMaterial(materials, placeholders);
-    this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
+    this.gritTrail = gritTrailMaterial((uv) => this.palmTex.node('coral-grit', uv));
     this.seabed = sandMaterial(null);
     this.seabed.name = 'cay-seabed';
     // The proxy: the cover's colours averaged, hazed into the distance as the far shore and the highway are.
