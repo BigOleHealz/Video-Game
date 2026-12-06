@@ -247,7 +247,7 @@ import { GameAudio } from './audio/game-audio';
 import type { AircraftGunner } from './audio/aircraft-guns';
 import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
-import { Marine, waterlineFootprint } from './marine';
+import { Marine } from './marine';
 import { Underwater, underwaterQuality } from './underwater';
 import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
@@ -6098,7 +6098,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map((v) => marine.waterline(v)).filter((h) => h !== null), camera.position);
     causeway?.setNight(world.night);
     highway?.setNight(world.night);
     baseView?.setNight(world.night);

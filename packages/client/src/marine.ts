@@ -3,7 +3,7 @@ import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, isSub, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
-import type { HullFootprint } from './water/hull-mask';
+import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
 import { disposeSubParts, fitSub, spinSubProps, subProps, type SubProps } from './sub-parts';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
@@ -532,6 +532,9 @@ interface BoatView {
   model: number;
   /** A jet ski's skipping over the chop (null for every other hull). */
   hop: Hop | null;
+  /** As drawn this frame: how far the hull is raised off its waterline (m), and its bow-up pitch (rad), for the water mask. */
+  lift: number;
+  bowUp: number;
 }
 
 /** A jet ski hitting the water after a hop (impact in m/s), or throwing its rooster tail (per frame). */
@@ -596,6 +599,20 @@ export class Marine {
   private warmFrames = 4;
   private v3 = new THREE.Vector3();
   private m4 = new THREE.Matrix4();
+  /**
+   * Where the water is kept out of a boat this frame (water/hull-mask.ts): its waterline footprint, cut down to where the
+   * hull meets the water as drawn (lifted on a hop or trimmed bow-up, less of it does). Null when nothing of it is in the
+   * water, or it isn't drawn (out of draw range): a cut-out with no hull over it reads as a box on the sea.
+   */
+  waterline(v: VehicleSnapshot): HullFootprint | null {
+    const b = this.boats.get(v.id);
+    const level = waterlineFootprint(v);
+    if (!b) return level;
+    if (!b.root.visible) return null;
+    const w = HULL_WATERLINE[hullModel(v)] ?? HULL_WATERLINE[VehicleModel.Paloma]!;
+    return riddenFootprint(level, w.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
+  }
+
   /** Whether a jet ski is clear of the water this frame, for its engine note. */
   airborne(id: number): boolean {
     return this.boats.get(id)?.hop?.air ?? false;
@@ -768,7 +785,7 @@ export class Marine {
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, lift: 0, bowUp: 0, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -846,7 +863,11 @@ export class Marine {
       b.root.rotation.set(0, 0, 0);
       b.root.rotateY(v.yaw);
       // pitch: positive bow down (rotation about +X tips -Z down); roll: positive to starboard.
-      b.root.rotateX(-(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0) + hopTilt);
+      const bowUp = -(v.pitch + sw.pitch * calm) - (sink?.trim ?? 0) + hopTilt;
+      b.root.rotateX(bowUp);
+      // The swell's heave moves the water with the hull, so only the hop and a lift out of the water (aground) count.
+      b.lift = hop + Math.max(0, (v.y ?? WATER_LEVEL) - WATER_LEVEL);
+      b.bowUp = sink ? 0 : bowUp;
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
       b.drop = Math.max(0, sink?.drop ?? 0);
