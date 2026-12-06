@@ -191,10 +191,32 @@ window.bake = async (opts) => {
   // The far cards: the whole tree (bark lit the same way) from three sides 60 degrees apart, and from above.
   const whole = new THREE.Group();
   whole.add(meshOf(tri));
-  const barkMat = new THREE.MeshLambertMaterial({ map: bark[0].material.map, color: 0x9a9088 });
-  for (const m of bark) {
-    const g = m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(T, m.matrixWorld));
-    whole.add(new THREE.Mesh(g, barkMat));
+  // The crown's fill: the same clusters again, turned round the trunk, spread and hung lower (make-red-mangrove.ts).
+  if (opts.fill) {
+    const f = opts.fill;
+    const copy = meshOf(tri);
+    copy.matrixAutoUpdate = false;
+    copy.matrix = new THREE.Matrix4().makeTranslation(0, low + f.dy, 0)
+      .multiply(new THREE.Matrix4().makeScale(f.sx, f.sy, f.sx))
+      .multiply(new THREE.Matrix4().makeTranslation(0, -low, 0))
+      .multiply(new THREE.Matrix4().makeRotationY(f.turn));
+    whole.add(copy);
+  }
+  if (opts.barkUrl) {
+    // The bark as the game draws it (the kept trunk and branches, and the roots built in code), already in tree space.
+    const built = await new GLTFLoader().loadAsync(opts.barkUrl);
+    built.scene.updateMatrixWorld(true);
+    built.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      whole.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: o.material.map, color: /roots/.test(o.material.name) ? 0xb0a498 : 0x9a9088 })));
+    });
+  } else {
+    const barkMat = new THREE.MeshLambertMaterial({ map: bark[0].material.map, color: 0x9a9088 });
+    for (const m of bark) {
+      const g = m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(T, m.matrixWorld));
+      whole.add(new THREE.Mesh(g, barkMat));
+    }
   }
   const box = new THREE.Box3().setFromObject(whole);
   const R = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);

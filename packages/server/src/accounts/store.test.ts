@@ -67,6 +67,14 @@ describe.each(stores)('%s store', (_name, open) => {
     expect((await store.progress(id)).look).toBe('0500000000000000');
   });
 
+  it('records when the account signed out everywhere', async () => {
+    const store = await fresh();
+    const id = (await store.accountForGoogle(gsub(), 0)).id;
+    expect((await store.account(id))?.sessionsValidAfter ?? null).toBeNull();
+    await store.endSessions(id, 1_800_000_000_000);
+    expect((await store.account(id))?.sessionsValidAfter).toBe(1_800_000_000_000);
+  });
+
   it('writes role changes to the audit log, and deletes an account with its progress', async () => {
     const store = await fresh();
     const id = (await store.accountForGoogle(gsub(), 0)).id;

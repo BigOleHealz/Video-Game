@@ -277,3 +277,7 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 | Game sound | Recording and artist | Edit |
 | --- | --- | --- |
 | `ambience/marsh-day` (Sawgrass Island's daytime insects, frogs and birds) | [SummerMorningSwampSoundscapeJune2016 by kvgarlic](https://freesound.org/people/kvgarlic/sounds/348570/) (CC0 1.0) | A 16-second seamless loop from the steady stretch (30 to 49 s), high-passed at 60 Hz and level-matched to the night loop it replaces. Built by `reference/tools/sfx-build/build_marsh_day.py`. |
+
+## A tower giving way (`impacts/topple-creak-*`)
+
+Two 5.4-second takes mixed from four CC0 recordings: the steel frame's groan ([Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, pitched down to 0.68x and low-passed), the structure cracking apart ([RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) or [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, pitched down) and the ground rumbling under it ([Cracking Earthquake](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu, low-passed). Built by `reference/tools/sfx-build/build_topple.py`.
