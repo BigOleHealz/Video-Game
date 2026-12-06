@@ -398,6 +398,26 @@ function finish(pos: number[], uv: number[]): THREE.BufferGeometry {
   return g;
 }
 
+/** A roof's planes seen from below: the same triangles wound the other way and dropped by the tiles' thickness. */
+export function roofUnderside(planes: THREE.BufferGeometry, drop = ROOF_SOFFIT_DROP): THREE.BufferGeometry {
+  const g = planes.clone();
+  g.deleteAttribute('normal');
+  for (const name of ['position', 'uv']) {
+    const a = g.getAttribute(name) as THREE.BufferAttribute;
+    for (let t = 0; t < a.count; t += 3) {
+      for (let k = 0; k < a.itemSize; k++) {
+        const v = a.array[(t + 1) * a.itemSize + k]!;
+        (a.array as Float32Array)[(t + 1) * a.itemSize + k] = a.array[(t + 2) * a.itemSize + k]!;
+        (a.array as Float32Array)[(t + 2) * a.itemSize + k] = v;
+      }
+    }
+  }
+  g.translate(0, -drop, 0);
+  g.computeVertexNormals();
+  return g;
+}
+const ROOF_SOFFIT_DROP = 0.05;
+
 /** A rounded tile cap (half round) along a hip or ridge from a to b. */
 function capGeometry(a: THREE.Vector3, b: THREE.Vector3, r: number): THREE.BufferGeometry {
   const len = a.distanceTo(b);
@@ -652,6 +672,10 @@ export class PalazzoMareView {
       case 'pyramid':
       case 'gable': {
         const { planes, pediment, caps } = roofGeometry(p);
+        // The underside too: the planes are one-sided, so from under the eaves (the street below the house's overhang,
+        // eye level beside a low cabana) the roof vanished and its tile caps and gutters hung in the air. Stucco
+        // soffits on the house, timber boarding under the garden roofs.
+        merge.add(this.palette.of(p.top < 4.5 ? 'teak' : 'stucco'), roofUnderside(planes));
         merge.add(mat, planes);
         const terracotta = this.palette.of('terracotta');
         for (const [a, b] of caps) merge.add(terracotta, capGeometry(a, b, 0.12));
