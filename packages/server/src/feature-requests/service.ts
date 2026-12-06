@@ -107,6 +107,8 @@ export class FeatureRequestService {
   private timer: NodeJS.Timeout | undefined;
   private triageDay = { day: -1, count: 0 };
   private sweeping = false;
+  private dispatching: Promise<void> | null = null;
+  private dispatchAgain = false;
 
   constructor(options: FeatureRequestServiceOptions) {
     this.config = { ...DEFAULT_FR_CONFIG, ...options.config };
@@ -442,17 +444,33 @@ export class FeatureRequestService {
   /** A checked webhook event from the payment provider. Idempotent: an event id is applied once. */
   async applyPaymentEvent(event: PaymentEvent): Promise<void> {
     if (event.type === 'ignored') return;
+    // The claim stops a retry that arrives while this one is still running from applying it twice.
     if (!(await this.store.claimWebhookEvent(event.id, this.now()))) return;
+    try {
+      await this.applyClaimedEvent(event);
+    } catch (error) {
+      // Failed part way (the database blipped): let the provider's retry through instead of answering it "seen".
+      // Every step is a compare-and-set on status, so applying the event again only finishes what this one didn't.
+      await this.store.releaseWebhookEvent(event.id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async applyClaimedEvent(event: Exclude<PaymentEvent, { type: 'ignored' }>): Promise<void> {
     if (event.type === 'paid') {
       const payment = await this.store.paymentBySession(event.sessionId);
       if (!payment) return void this.log(`payment webhook for an unknown session ${event.sessionId}`);
       if (event.amountCents !== payment.amountCents) this.log(`payment ${payment.id}: paid ${event.amountCents}, expected ${payment.amountCents}`);
-      const paid = await this.store.updatePayment(payment.id, 'open', { status: 'paid', paidAt: this.now(), paymentIntent: event.paymentIntent });
+      let paid = await this.store.updatePayment(payment.id, 'open', { status: 'paid', paidAt: this.now(), paymentIntent: event.paymentIntent });
+      // Already paid: a retry of a delivery that marked the payment and then failed before moving the request.
+      const retry = !paid && payment.status === 'paid' && payment.paymentIntent === event.paymentIntent;
+      if (retry) paid = payment;
       if (!paid) return;
       const r = await this.store.get(payment.requestId);
       const moved = r ? await this.move(r, 'paid', 'payments', `Paid ${formatCents(paid.amountCents)}`, {}) : null;
-      // Paid for something that stopped being payable (cancelled or expired meanwhile): give the money back.
-      if (r && !moved) await this.refundPaid(r, 'system');
+      // Paid for something that stopped being payable (cancelled or expired meanwhile): give the money back. On a retry
+      // the request may simply have moved on already (queued, building), which is no reason to refund.
+      if (r && !moved && (!retry || r.status === 'cancelled' || r.status === 'expired')) await this.refundPaid(r, 'system');
       if (moved) void this.track(this.dispatch());
       return;
     }
@@ -495,8 +513,31 @@ export class FeatureRequestService {
     void this.track(this.dispatch());
   }
 
-  /** Starts queued builds while there's a slot and budget. */
-  async dispatch(): Promise<void> {
+  /**
+   * Starts queued builds while there's a slot and budget. One pass at a time: approve, a paid webhook, a build result
+   * and the sweep all call this, and two passes reading the same queue would start the same build twice. A call that
+   * arrives mid-pass waits for it and then runs one more pass, so nothing it was called for is missed.
+   */
+  dispatch(): Promise<void> {
+    if (this.dispatching) {
+      this.dispatchAgain = true;
+      return this.dispatching;
+    }
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          this.dispatchAgain = false;
+          await this.dispatchPass();
+        } while (this.dispatchAgain);
+      } finally {
+        this.dispatching = null;
+      }
+    };
+    this.dispatching = run();
+    return this.dispatching;
+  }
+
+  private async dispatchPass(): Promise<void> {
     if (!this.builds) return;
     const building = await this.store.list({ statuses: ['building'] });
     let slots = this.config.maxConcurrentBuilds - building.length;

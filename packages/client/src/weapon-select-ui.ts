@@ -62,6 +62,7 @@ const CSS = `
 .ws.touch .ws-head{height:26px;font-size:11px;padding:0 4px;gap:4px}
 .ws.touch .ws-head .ws-k{font-size:10px;padding:2px 4px}
 .ws.touch .ws-tile{height:42px}
+@media (max-height:335px){.ws.touch .ws-tile{height:34px}.ws.touch .ws-tile svg{width:22px;height:22px}.ws.touch .ws-head{height:22px;font-size:10px;letter-spacing:0;padding:0 3px;gap:3px}.ws.touch .ws-head .ws-k{font-size:9px;padding:2px 3px}.ws.touch .ws-grid{gap:4px}}
 .ws.touch .ws-tile svg{width:28px;height:28px}
 .ws.touch .ws-tile .ws-k{display:none}
 .ws.touch .ws-tile .ws-nm{font-size:7px;bottom:2px}
