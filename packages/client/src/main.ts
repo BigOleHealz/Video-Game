@@ -1940,6 +1940,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fx.gunImpact(x, y, z, dx, dy, dz, sim.physics.carGround(x, z).y, hit?.vehicle !== undefined);
   };
   const burstIndex = new Map<number, number>();
+  const blastsSeen: { x: number; y: number; z: number; tick: number }[] = [];
   /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
   const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[]; drones?: readonly Drone[] }): { muzzle: [number, number, number]; interval: number; robot?: true } | null => {
     // Walking a robot dog: from the muzzle of its machine gun as it's drawn. Its rounds are rifle-calibre: an ordinary
@@ -2927,6 +2928,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverFlaming = new Set(snapshot.flaming ?? []);
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
+        blastsSeen.push({ x: b.x, y: b.y, z: b.z, tick: snapshot.tick });
+        if (blastsSeen.length > 16) blastsSeen.shift();
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         wallScars.blast(b.x, b.y, b.z);
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
@@ -3541,6 +3544,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    /** The server's last 16 blasts as this client got them (where and at which tick), for two-client e2e checks. */
+    get serverBlasts() { return blastsSeen; },
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
