@@ -13,7 +13,7 @@ export interface GatorHome {
   z: number;
   /** How far round the middle it drifts and patrols (m). */
   radius: number;
-  /** Where it hauls out to bask: the nearest mud bank (GladeZone.Bank), or null where the water has none. */
+  /** Where it hauls out to bask: a mud bank near it (GladeZone.Bank), or null where the water has none. */
   bank: { x: number; z: number } | null;
 }
 
@@ -35,17 +35,22 @@ function centre(outline: readonly number[]): { x: number; z: number; radius: num
   return { x, z, radius: r / n };
 }
 
-/** The nearest bank cell to (x, z), searched on the field's 2 m grid outward in rings. */
-function nearestBank(x: number, z: number): { x: number; z: number } | null {
+/**
+ * The bank to bask on near (x, z): of the bank cells on the field's 2 m grid within BANK_SEARCH, the highest (the
+ * banks' mud lies a few centimetres under the water, so the highest is where most of the animal is out of it), the
+ * nearer of two within a couple of centimetres.
+ */
+function bankNear(x: number, z: number): { x: number; z: number } | null {
   let best: { x: number; z: number } | null = null;
-  let bestD = Infinity;
+  let score = -Infinity;
   for (let dz = -BANK_SEARCH; dz <= BANK_SEARCH; dz += 2) {
     for (let dx = -BANK_SEARCH; dx <= BANK_SEARCH; dx += 2) {
       const d = Math.hypot(dx, dz);
-      if (d >= bestD || d > BANK_SEARCH) continue;
-      if (gladeZoneAt(x + dx, z + dz) === GladeZone.Bank) {
+      if (d > BANK_SEARCH || gladeZoneAt(x + dx, z + dz) !== GladeZone.Bank) continue;
+      const s = gladesBedY(x + dx, z + dz) - d * 0.001;
+      if (s > score) {
         best = { x: x + dx, z: z + dz };
-        bestD = d;
+        score = s;
       }
     }
   }
@@ -65,7 +70,7 @@ export function gatorHomes(): readonly GatorHome[] {
       const c = centre(p);
       return { x: c.x, z: c.z, radius: Math.max(4, c.radius * 0.6) };
     }),
-  ].map((h) => ({ ...h, bank: nearestBank(h.x, h.z) })));
+  ].map((h) => ({ ...h, bank: bankNear(h.x, h.z) })));
 }
 
 /** The bed at a home's middle is under water deep enough to float in (a test, and a check on the data). */

@@ -46,9 +46,12 @@ const BASK_SHARE = 0.45;
 const DRIFT_SPEED = 0.35;
 const CRAWL_SPEED = 0.5;
 const SLIDE_SPEED = 2.2;
-/** The body's middle under the surface when floating (m: eyes and nostrils just out), and over the mud when out. */
-const FLOAT_DEPTH = 0.08;
-const HAUL_LIFT = 0.14;
+/**
+ * The body's middle under the surface when floating (m, for a 3.4 m gator: eyes, nostrils and the ridge of the back just
+ * out), and over the mud when lying in the shallows or hauled out (its belly on the bed).
+ */
+const FLOAT_DEPTH = 0.16;
+const HAUL_LIFT = 0.15;
 /** Water this deep (m) is swum; shallower is crawled; and how high above the water a gator will crawl (a bank's top). */
 const SWIM_DEPTH = SPECIES[Species.Alligator].minDepth;
 const CLIMB = 0.3;

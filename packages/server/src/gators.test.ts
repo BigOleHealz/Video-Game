@@ -98,7 +98,7 @@ describe('alligators', () => {
     expect(room.sim.players.get(id)!.health!).toBeGreaterThanOrEqual(health);
   });
 
-  it('leave anyone out of the water alone, and slide off the bank from someone walking up', () => {
+  it('leave anyone out of the water alone, and slide off the bank from someone close by', () => {
     const room = new Room(CITY, { marine: true });
     const id = room.addPlayer().id;
     const g = gatorsOf(room).find((a) => gatorHome(a.pod).bank)!;
@@ -110,10 +110,10 @@ describe('alligators', () => {
       room.step();
     }
     expect(g.phase).toBe(MarinePhase.Bask);
-    // Up to it on foot (on the bank's mud, out of the water): it goes, and nobody is bitten.
+    // Someone up close, out of the water (on a boardwalk or a hammock's edge): it slides off, and nobody is bitten.
     const x = g.x + GATOR_SHY - 1;
     for (let k = 0; k < ticks(3); k++) {
-      room.sim.setPlayer(id, { x, y: Math.max(gladesBedY(x, g.z), WATER_LEVEL), z: g.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
+      room.sim.setPlayer(id, { x, y: WATER_LEVEL + 0.6, z: g.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
       room.step();
     }
     expect([MarinePhase.Retreat, MarinePhase.Cruise]).toContain(g.phase);
