@@ -2440,6 +2440,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Gulls over the water: posed from the tick; the server says which were shot (they burst in feathers) and when a flock is scared.
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
   birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
+  if (profile.tier !== 'low') void birds.useModel(assets);
   world.scene.add(birds.group);
   // Sawgrass Island's egrets and herons (shared/birds.ts wader flocks): loaded once the camera nears the island.
   const waders = new WadersView(haveAssets ? assets : null, profile.tier === 'low' ? 140 : 220, profile.tier === 'low' ? 1 : 0, profile.tier !== 'low');
