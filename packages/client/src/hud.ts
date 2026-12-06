@@ -103,6 +103,8 @@ export interface HudState {
   sport?: boolean;
   /** Diving with the speargun ready: the crosshair shows for it. */
   spear?: boolean;
+  /** The fishing rod is out (it replaces the gun in the hands): the weapon panel names it instead of the gun's ammo. */
+  rod?: boolean;
   air?: number | undefined;
   /** Wearing scuba in the water: the tank's air left (0..1) and the seconds it stands for. */
   scuba?: { left: number; seconds: number } | undefined;
@@ -356,6 +358,15 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
  * The ammo readout: rounds in the magazine over its size, or over the spare rounds where reloads are finite (zombie
  * rooms), with a nudge to buy more once the gun is dry. Pure, for tests.
  */
+/** The weapon panel's text and whether it shows as out of ammo: the rod when it's out (#962), else the gun in hand. */
+export function weaponPanel(s: Pick<HudState, 'weapon' | 'ammo' | 'reserve' | 'reloading' | 'rod'>): { html: string; out: boolean } {
+  if (s.rod) return { html: '<span>FISHING ROD</span>', out: false };
+  const w = WEAPONS[s.weapon];
+  const name = (w?.name ?? '').toUpperCase();
+  if (w?.kind === 'melee') return { html: `<span>${name}</span>`, out: false };
+  return { html: s.reloading ? `<span>…</span>RELOADING` : ammoLine(s.ammo, w?.magazine ?? 0, s.reserve, name), out: s.reserve !== undefined && s.ammo + s.reserve === 0 };
+}
+
 export function ammoLine(ammo: number, magazine: number, reserve: number | undefined, name: string): string {
   if (reserve === undefined) return `<span>${ammo}</span>/ ${magazine} ${name}`;
   if (ammo + reserve === 0) return `<span>0</span>NO AMMO · BUY MORE ${name}`;
@@ -373,6 +384,8 @@ export class Hud {
   private bar: HTMLElement;
   private health: HTMLElement;
   private ammo: HTMLElement;
+  /** The weapon panel's HTML as last written (rewritten only when it changes). */
+  private ammoHtml = '';
   private armorBox: HTMLElement;
   private armorBar: HTMLElement;
   private car: HTMLElement;
@@ -439,6 +452,7 @@ export class Hud {
     this.armorBox = q('.hud-armor');
     this.armorBar = q('.hud-armor b');
     this.ammo = q('.hud-ammo');
+    this.ammoHtml = '';
     this.car = q('.hud-car');
     this.carBar = q('.hud-car b');
     this.air = q('.hud-air');
@@ -550,11 +564,9 @@ export class Hud {
       this.fuel.classList.toggle('low', s.fuel! <= LOW_FUEL && !s.pump);
       this.fuel.classList.toggle('empty', s.fuel! <= 0 && !s.pump);
     }
-    const w = WEAPONS[s.weapon];
-    const name = (w?.name ?? '').toUpperCase();
-    if (w?.kind === 'melee') this.ammo.innerHTML = `<span>${name}</span>`;
-    else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : ammoLine(s.ammo, w?.magazine ?? 0, s.reserve, name);
-    this.ammo.classList.toggle('out', s.reserve !== undefined && w?.kind !== 'melee' && s.ammo + s.reserve === 0);
+    const panel = weaponPanel(s);
+    if (panel.html !== this.ammoHtml) this.ammo.innerHTML = this.ammoHtml = panel.html;
+    this.ammo.classList.toggle('out', panel.out);
     const armor = !dead && (s.armor ?? 0) > 0;
     this.armorBox.style.display = armor ? 'block' : 'none';
     if (armor) this.armorBar.style.width = `${(s.armor! * 100).toFixed(1)}%`;
