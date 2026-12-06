@@ -167,6 +167,8 @@ export interface FrAdminView extends FrPlayerView {
   vetoUntil: number | null;
   thresholdMetAt: number | null;
   specCheck: FrSpecCheck | null;
+  /** Vote clusters and the velocity hold (FR11); null when it has no votes. */
+  suspicion: FrSuspicion | null;
 }
 
 /** The independent spec check's verdict on an automatic build's spec (FR7). It never sees the player's words. */
@@ -273,6 +275,29 @@ export interface FrVoter {
   secondsPlayed: number;
   votedAt: number;
   voided: boolean;
+  /** Short labels of the hashed-IP and install-id clusters this vote belongs to (FR11), null when it's in none. */
+  ipCluster: string | null;
+  installCluster: string | null;
+}
+
+/** Accounts that voted from one hashed IP or one install (FR11), for the owner's one-click void. */
+export interface FrVoteCluster {
+  kind: 'ip' | 'install';
+  /** A short label (a hash prefix), never the IP or the install id itself. */
+  key: string;
+  accounts: number;
+}
+
+/** What the owner page shows about a request's votes (FR11). */
+export interface FrSuspicion {
+  live: number;
+  /** Live votes from accounts younger than freshAccountDays when they voted. */
+  fresh: number;
+  /** The most live votes inside one burst window. */
+  burst: number;
+  /** Why an automatic build would be held, or null. */
+  hold: string | null;
+  clusters: FrVoteCluster[];
 }
 
 /** What an inbox message is about (FR8). */

@@ -68,6 +68,13 @@ export interface FrVote {
   voidedBy: string | null;
 }
 
+export interface FrReport {
+  requestId: string;
+  accountId: string;
+  reason: FrReportReason;
+  at: number;
+}
+
 export interface FrVoteInput {
   requestId: string;
   accountId: string;
@@ -164,6 +171,12 @@ export interface FeatureRequestStore {
   reportCount(requestId: string): Promise<number>;
   /** Requests the account has reported. */
   reportedBy(accountId: string): Promise<string[]>;
+  /** Every report on a request, oldest first (FR11: report auto-hide counts the ones since it last opened). */
+  reportsFor(requestId: string): Promise<FrReport[]>;
+  /** Voids the given accounts' live votes on a request and recounts; how many it voided (FR11). */
+  voidVotes(requestId: string, accountIds: string[], by: string, now: number): Promise<number>;
+  /** Voids an account's live votes on every request that isn't closed (a ban or mute, O4); the requests it touched. */
+  voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]>;
 
   /** Inbox messages (FR8): adds one per account, newest-first reads, marks read up to an id (all when null). */
   addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void>;
@@ -344,6 +357,34 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
 
   async reportedBy(accountId: string): Promise<string[]> {
     return [...this.reports.values()].filter((r) => r.accountId === accountId).map((r) => r.requestId);
+  }
+
+  async reportsFor(requestId: string): Promise<FrReport[]> {
+    return [...this.reports.values()].filter((r) => r.requestId === requestId).sort((a, b) => a.at - b.at).map((r) => ({ ...r }));
+  }
+
+  async voidVotes(requestId: string, accountIds: string[], by: string, now: number): Promise<number> {
+    let n = 0;
+    for (const id of new Set(accountIds)) {
+      const v = this.votes.get(`${requestId}|${id}`);
+      if (v && v.voidedAt === null) { v.voidedAt = now; v.voidedBy = by; n++; }
+    }
+    const r = this.requests.get(requestId);
+    if (r && n) r.voteCount = this.liveVotes(requestId);
+    return n;
+  }
+
+  async voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]> {
+    const touched: string[] = [];
+    for (const v of this.votes.values()) {
+      const r = this.requests.get(v.requestId);
+      if (v.accountId !== accountId || v.voidedAt !== null || !r || FR_CLOSED.has(r.status)) continue;
+      v.voidedAt = now;
+      v.voidedBy = by;
+      r.voteCount = this.liveVotes(v.requestId);
+      touched.push(v.requestId);
+    }
+    return touched;
   }
 
   async addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void> {

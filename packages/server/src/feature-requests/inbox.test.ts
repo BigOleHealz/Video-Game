@@ -29,7 +29,7 @@ function setup(config: Partial<FrConfig> = {}) {
     payments: new FakePayments(),
     builds: new FakeBuildRunner(5),
     alerts,
-    config: { board: true, autoBuild: true, communityBudgetCents: 2000, voteFloor: 2, minBoardHours: 0, ...config },
+    config: { board: true, autoBuild: true, communityBudgetCents: 2000, voteFloor: 2, minBoardHours: 0, burstMinutes: 0, ...config },
     now: () => now,
     log: () => {},
   });

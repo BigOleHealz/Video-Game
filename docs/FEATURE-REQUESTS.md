@@ -439,6 +439,15 @@ fr_settings                                    -- owner toggles that work withou
 - Not done: pledge charge/decline messages (FR10), "held for suspicious votes" (FR11), email.
 - Tests: `inbox.test.ts`, the store contract, `http.test.ts`, the inbox steps in `e2e/feature-board.spec.ts`.
 
+## Built: FR11 (anti-abuse)
+
+- **Velocity hold** (`suspicion()` in `service.ts`, checked in `autoQueue()` before the content gates): a winner goes to review instead of the veto window, with the reason in the log and a `suspicious` owner alert, when more than half its live votes came from accounts under `freshAccountDays` (14) days old at vote time, or more than half came within one `burstMinutes` (60) window. Either check is off at 0. It only holds automatic builds; votes still rank the owner's queue.
+- **Clusters:** live votes grouped by hashed IP (`clusterMinIp` 3 accounts, since households share an IP) and by install id (`clusterMinInstall` 2). The owner page shows a "suspicious votes" tag and a Vote check box with each cluster and **Void these votes** (`POST /api/fr/admin/:id/void {kind, key}` or `{accountIds}`, owner and admins); the voters list tags each vote's clusters. Labels are hash prefixes, never the IP or the install id. Voided votes stop counting, stay "voted" (no re-vote) and are logged.
+- **Report auto-hide:** `reportHide` (3; `FR_REPORT_HIDE` env or `FR_CONFIG`, 0 is off) reports from vote-eligible accounts since it last went on the board move a request in voting or the veto window back to review, with a `reported` owner alert. Reopening starts the count again.
+- **Bans (O4):** `voidAccountVotes(accountId)` voids an account's open votes everywhere and logs it on each request. O4 doesn't exist yet, so nothing calls it; pledges (FR10) join it.
+- Store: `reportsFor`, `voidVotes`, `voidAccountVotes` (no migration: the vote table already had `voided_at`/`voided_by`).
+- Tests: `abuse.test.ts`, the store contract, the cluster steps in `e2e/feature-board.spec.ts`.
+
 ## Phases (Part 2)
 
 Each is its own PR on `CI passed`; the ones touching the build workflow or e2e also wait for the full suite. Phases are ordered so each one is useful alone.

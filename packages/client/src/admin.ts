@@ -51,7 +51,10 @@ const CSS = `.adm{max-width:960px;margin:0 auto;padding:24px 16px 48px}
 .adm-pub input{width:100%;box-sizing:border-box}
 .adm-pub textarea{min-height:70px;font:14px/1.45 system-ui,sans-serif}
 .adm-voters{font-size:13px}
-.adm-voters li.new{color:#ffb3a8}`;
+.adm-voters li.new{color:#ffb3a8}
+.adm-cluster{flex-wrap:nowrap!important;align-items:center;font-size:13px}
+.adm-cluster span{flex:1;min-width:0}
+.adm-cluster button{flex:none}`;
 
 const TABS: { label: string; statuses: FrStatus[] | null }[] = [
   { label: 'Review', statuses: ['review', 'submitted', 'triaging'] },
@@ -125,6 +128,7 @@ function main(): void {
     if (r.funding) pills.append(' ', el('span', { className: 'adm-pill', textContent: r.funding === 'community' ? 'community budget' : r.funding }));
     if (r.auto) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: 'automatic build' }));
     if (r.reports) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: `${r.reports} ${r.reports === 1 ? 'report' : 'reports'}` }));
+    if (r.suspicion?.hold || r.suspicion?.clusters.length) pills.append(' ', el('span', { className: 'adm-pill warn adm-suspect', textContent: 'suspicious votes' }));
     const top = el('div', { className: 'adm-top' }, el('h2', { textContent: `#${r.number} ${r.title}` }), pills);
     const who = r.account.username
       ? `${r.account.username} · ${r.account.role ?? 'player'} · account ${r.account.createdAt ? days(r.account.createdAt) : '?'} old · ${r.account.requests} requests, ${r.account.rejected} rejected · sent ${when(r.createdAt)}`
@@ -163,6 +167,7 @@ function main(): void {
     if (r.buildUrl) links.append(el('a', { href: r.buildUrl, target: '_blank', rel: 'noopener', textContent: 'Build runs' }));
     if (links.childElementCount) right.append(links);
     if (r.specCheck) right.append(el('h3', { textContent: `Spec check (${r.specCheck.model}): ${r.specCheck.verdict}` }), el('ul', { className: r.specCheck.verdict === 'pass' ? '' : 'adm-risk' }, ...r.specCheck.reasons.map((x) => el('li', { textContent: x }))));
+    if (r.suspicion && (r.suspicion.hold || r.suspicion.clusters.length)) right.append(voteCheck(r));
     if (r.status === 'pending_veto' && r.vetoUntil) right.append(el('p', { className: 'adm-msg bad adm-veto-until', textContent: `Builds automatically at ${when(r.vetoUntil)} unless you veto it. You can edit the spec above until then.` }));
     if (r.status === 'voting') {
       right.append(el('h3', { textContent: 'On the board as' }), el('p', { className: 'adm-raw', textContent: `${r.publicTitle ?? ''}\n\n${r.publicSummary ?? ''}` }));
@@ -231,6 +236,24 @@ function main(): void {
     return node;
   };
 
+  /** FR11: the velocity hold and vote clusters, each cluster with a one-click void (logged). */
+  const voteCheck = (r: FrAdminView): HTMLElement => {
+    const s = r.suspicion!;
+    const box = el('div', { className: 'adm-vote-check' }, el('h3', { textContent: 'Vote check' }),
+      el('p', { className: 'adm-raw-note', textContent: `${s.fresh} of ${s.live} live votes from accounts under 14 days old · at most ${s.burst} within an hour` }));
+    if (s.hold) box.append(el('ul', { className: 'adm-risk' }, el('li', { textContent: `Kept from building automatically: ${s.hold}` })));
+    for (const c of s.clusters) {
+      const b = el('button', { type: 'button', textContent: 'Void these votes' });
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        voters.delete(r.id);
+        act(r, 'void', { kind: c.kind, key: c.key }, `Voided the ${c.kind === 'ip' ? 'IP' : 'install'} cluster’s votes`);
+      });
+      box.append(el('div', { className: 'adm-row adm-cluster' }, el('span', { textContent: `${c.accounts} accounts voted from one ${c.kind === 'ip' ? 'IP address' : 'browser install'} (${c.key})` }), b));
+    }
+    return box;
+  };
+
   /** Who voted, with account age and play time; accounts under 14 days old stand out (a cluster of them is suspicious). */
   const voterList = (r: FrAdminView): HTMLElement => {
     const d = el('details', { className: 'adm-voters' }, el('summary', { textContent: `Voters (${r.votes})` }));
@@ -239,7 +262,7 @@ function main(): void {
     if (typeof got === 'string') d.append(el('p', { textContent: got }));
     else if (got) d.append(el('ul', {}, ...got.map((v) => el('li', {
       className: v.createdAt !== null && Date.now() - v.createdAt < 14 * 86_400_000 ? 'new' : '',
-      textContent: `${v.username ?? 'deleted account'} · account ${v.createdAt ? days(v.createdAt) : '?'} old · ${Math.floor(v.secondsPlayed / 3600)} h ${Math.floor((v.secondsPlayed % 3600) / 60)} min played · voted ${when(v.votedAt)}${v.voided ? ' · voided' : ''}`,
+      textContent: `${v.username ?? 'deleted account'} · account ${v.createdAt ? days(v.createdAt) : '?'} old · ${Math.floor(v.secondsPlayed / 3600)} h ${Math.floor((v.secondsPlayed % 3600) / 60)} min played · voted ${when(v.votedAt)}${v.ipCluster ? ` · IP ${v.ipCluster}` : ''}${v.installCluster ? ` · install ${v.installCluster}` : ''}${v.voided ? ' · voided' : ''}`,
     }))));
     d.addEventListener('toggle', () => {
       // Closing forgets the list, so opening it again fetches fresh votes; a redraw re-opening it doesn't refetch.

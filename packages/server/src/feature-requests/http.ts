@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_JSON = 32 * 1024;
 /** Stripe events are a few kB; a build callback is tiny. */
 const MAX_RAW = 256 * 1024;
-const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide', 'veto', 'release']);
+const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide', 'veto', 'release', 'void']);
 
 async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
   let size = 0;
@@ -155,6 +155,7 @@ export function createFeatureRequestRoutes(
         if (action === 'reject-result') return send(200, await fr.rejectResult(account, id, body.reason));
         if (action === 'open-voting') return send(200, await fr.openVoting(account, id, body));
         if (action === 'hide') return send(200, await fr.hide(account, id, body.reason));
+        if (action === 'void') return send(200, await fr.voidVotes(account, id, body));
         if (action === 'veto') return send(200, await fr.veto(account, id, body.reason));
         if (action === 'release') return send(200, await fr.releaseNow(account, id));
         return send(200, await fr.refund(account, id));

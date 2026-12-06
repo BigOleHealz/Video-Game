@@ -72,7 +72,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   const service = new FeatureRequestService({
     store: accounts.store.featureRequests(),
     accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id), activePlayers: (since, min, before) => accounts.store.activePlayers(since, min, before) },
-    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}) },
+    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}), ...reportHide(env.FR_REPORT_HIDE) },
     specCheck,
     alerts,
     ...(env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim() ? { hashSalt: `fr-vote|${env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim()}` } : {}),
@@ -84,6 +84,12 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   accounts.config.featureRequests = service.publicConfig;
   log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
   return service;
+}
+
+/** FR_REPORT_HIDE: reports that hide a board request (0 turns it off); FR_CONFIG's reportHide otherwise. */
+function reportHide(value: string | undefined): Partial<FrConfig> {
+  const n = value === undefined || value.trim() === '' ? NaN : Number(value);
+  return Number.isInteger(n) && n >= 0 ? { reportHide: n } : {};
 }
 
 /** FR_CONFIG as a partial FrConfig, keeping only keys that exist with the right shape. */

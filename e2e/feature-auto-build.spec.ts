@@ -19,7 +19,7 @@ const freePort = () =>
     });
   });
 
-const CONFIG = { voteMinPlaySeconds: 0, voteMinAccountDays: 0, voteFloor: 1, voteSharePct: 0, minBoardHours: 0, vetoHours: 0.003, communityBudgetCents: 1000, sweepMs: 1000 };
+const CONFIG = { voteMinPlaySeconds: 0, voteMinAccountDays: 0, voteFloor: 1, voteSharePct: 0, minBoardHours: 0, vetoHours: 0.003, communityBudgetCents: 1000, sweepMs: 1000, freshAccountDays: 0, burstMinutes: 0 };
 
 test.beforeAll(async () => {
   const port = await freePort();

@@ -31,7 +31,7 @@ function setup(options: { config?: Partial<FrConfig>; specCheck?: SpecCheck | nu
     specCheck: options.specCheck === undefined ? new FakeSpecCheck() : options.specCheck,
     payments,
     builds,
-    config: { board: true, autoBuild: true, communityBudgetCents: 2000, voteFloor: 2, ...options.config },
+    config: { board: true, autoBuild: true, communityBudgetCents: 2000, voteFloor: 2, burstMinutes: 0, ...options.config },
     now: () => now,
     log: () => {},
   });

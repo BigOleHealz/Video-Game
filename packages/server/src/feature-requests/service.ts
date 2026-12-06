@@ -3,14 +3,14 @@ import {
   FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
   FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
   type FrAutoStatus, type FrBoardItem, type FrInbox, type FrInboxKind, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
-  type FrVoter, type Role,
+  type FrSuspicion, type FrVoteCluster, type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
 import { AccountError } from '../accounts/errors';
 import type { BuildResult, BuildRunner } from './builds';
 import type { PaymentEvent, Payments } from './payments';
 import { nextState, type FrAction } from './state';
-import type { FeatureRequestStore, FrPatch, FrPayment, FrRecord } from './store';
+import type { FeatureRequestStore, FrPatch, FrPayment, FrRecord, FrVote } from './store';
 import type { Triage } from './triage';
 import { scopeCheck, type SpecCheck } from './spec-check';
 import type { OwnerAlertKind, OwnerAlerts } from './alerts';
@@ -61,6 +61,15 @@ export interface FrConfig {
   communityBudgetCents: number;
   /** How often the sweep runs (expiry, voting, the veto window, dispatch). */
   sweepMs: number;
+  /** Anti-abuse (FR11): a winner is held when more than half its live votes came from accounts younger than this at vote time... */
+  freshAccountDays: number;
+  /** ...or when more than half came within one window of this many minutes. 0 turns either check off. */
+  burstMinutes: number;
+  /** Accounts sharing one hashed IP / one install id before the owner page calls it a cluster. */
+  clusterMinIp: number;
+  clusterMinInstall: number;
+  /** Reports from vote-eligible accounts since it went on the board that hide a request until staff look. 0 is off. */
+  reportHide: number;
 }
 
 export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
@@ -92,6 +101,11 @@ export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
   vetoHours: 24,
   communityBudgetCents: 0,
   sweepMs: 30_000,
+  freshAccountDays: 14,
+  burstMinutes: 60,
+  clusterMinIp: 3,
+  clusterMinInstall: 2,
+  reportHide: 3,
 });
 
 const TIER_RANK: Record<FrTier, number> = { small: 0, medium: 1, large: 2 };
@@ -428,8 +442,125 @@ export class FeatureRequestService {
     const r = await this.onBoard(id);
     if (await this.store.report(r.id, account.id, reason, this.now())) {
       await this.store.update(r.id, r.status, {}, { actor: account.id, note: `Reported: ${reason}`, at: this.now() });
+      await this.reportHide(r.id);
     }
     return { reported: true };
+  }
+
+  /**
+   * FR11: enough reports from vote-eligible accounts since it last went on the board hide a request until staff look
+   * (reopening it starts the count again).
+   */
+  private async reportHide(id: string): Promise<void> {
+    if (this.config.reportHide <= 0) return;
+    const r = await this.store.get(id);
+    if (!r || (r.status !== 'voting' && r.status !== 'pending_veto')) return;
+    const since = r.votingOpenedAt ?? 0;
+    let eligible = 0;
+    for (const rep of await this.store.reportsFor(r.id)) {
+      if (rep.at < since) continue;
+      const who = await this.accounts.account(rep.accountId);
+      if (who && !(await this.voteBlock(who))) eligible++;
+    }
+    if (eligible < this.config.reportHide) return;
+    const moved = await this.move(r, 'hide', 'system', `Hidden after ${eligible} reports: waiting for staff to look`, {});
+    if (moved) this.alerts?.send({ kind: 'reported', number: r.number, publicTitle: r.publicTitle });
+  }
+
+  // ---------- anti-abuse (Part 2, FR11) ----------
+
+  /** A short, stable label for a cluster: a hash prefix, so the owner page never shows an IP or an install id. */
+  private clusterKey(kind: 'ip' | 'install', value: string): string {
+    return kind === 'ip' ? value.slice(0, 8) : createHash('sha256').update(`${this.hashSalt}|install|${value}`).digest('hex').slice(0, 8);
+  }
+
+  /** Groups a request's live votes by hashed IP and by install id, keeping groups at or over the cluster sizes. */
+  private clusters(votes: FrVote[]): { clusters: FrVoteCluster[]; members: Map<string, string[]> } {
+    const groups = new Map<string, { kind: 'ip' | 'install'; key: string; ids: string[] }>();
+    for (const v of votes) {
+      if (v.voidedAt !== null) continue;
+      for (const [kind, value] of [['ip', v.ipHash], ['install', v.installId]] as const) {
+        if (!value) continue;
+        const key = this.clusterKey(kind, value);
+        const g = groups.get(`${kind}:${key}`) ?? { kind, key, ids: [] };
+        g.ids.push(v.accountId);
+        groups.set(`${kind}:${key}`, g);
+      }
+    }
+    const clusters: FrVoteCluster[] = [];
+    const members = new Map<string, string[]>();
+    for (const g of groups.values()) {
+      if (g.ids.length < (g.kind === 'ip' ? this.config.clusterMinIp : this.config.clusterMinInstall)) continue;
+      clusters.push({ kind: g.kind, key: g.key, accounts: g.ids.length });
+      members.set(`${g.kind}:${g.key}`, g.ids);
+    }
+    clusters.sort((a, b) => b.accounts - a.accounts || a.kind.localeCompare(b.kind) || a.key.localeCompare(b.key));
+    return { clusters, members };
+  }
+
+  /** The velocity checks and clusters for a request's votes. */
+  async suspicion(r: FrRecord): Promise<FrSuspicion | null> {
+    const votes = await this.store.votesFor(r.id);
+    const live = votes.filter((v) => v.voidedAt === null);
+    if (!votes.length) return null;
+    let fresh = 0;
+    for (const v of live) {
+      const who = await this.accounts.account(v.accountId);
+      if (who && v.createdAt - who.createdAt < this.config.freshAccountDays * DAY_MS) fresh++;
+    }
+    // The most votes inside any one window (live votes are sorted by time).
+    const window = this.config.burstMinutes * 60_000;
+    let burst = 0;
+    for (let i = 0, j = 0; j < live.length; j++) {
+      while (live[j]!.createdAt - live[i]!.createdAt > window) i++;
+      burst = Math.max(burst, j - i + 1);
+    }
+    const n = live.length;
+    const hold = n === 0 ? null
+      : this.config.freshAccountDays > 0 && fresh * 2 > n ? `${fresh} of ${n} votes are from accounts under ${this.config.freshAccountDays} days old`
+      : this.config.burstMinutes > 0 && burst * 2 > n ? `${burst} of ${n} votes came within ${this.config.burstMinutes} minutes`
+      : null;
+    return { live: n, fresh, burst, hold, clusters: this.clusters(votes).clusters };
+  }
+
+  /**
+   * Staff void votes on a request: a cluster's (`{kind, key}`) or named accounts'. Logged in the event log. Voided votes
+   * stay voted (the account can't vote for it again) and stop counting.
+   */
+  async voidVotes(account: Account, id: string, input: { kind?: unknown; key?: unknown; accountIds?: unknown; reason?: unknown }): Promise<FrAdminView> {
+    this.staff(account);
+    const r = await this.any(id);
+    const votes = await this.store.votesFor(r.id);
+    let ids: string[];
+    let what: string;
+    if (input.kind === 'ip' || input.kind === 'install') {
+      const key = typeof input.key === 'string' ? input.key : '';
+      const members = this.clusters(votes).members.get(`${input.kind}:${key}`);
+      if (!members) throw new AccountError(404, 'No such cluster');
+      ids = members;
+      what = `${input.kind === 'ip' ? 'IP' : 'install'} cluster ${key}`;
+    } else if (Array.isArray(input.accountIds) && input.accountIds.length && input.accountIds.length <= 500 && input.accountIds.every((a) => typeof a === 'string')) {
+      ids = input.accountIds as string[];
+      what = ids.length === 1 ? '1 account' : `${ids.length} accounts`;
+    } else throw new AccountError(400, 'Say which votes to void');
+    const n = await this.store.voidVotes(r.id, ids, account.id, this.now());
+    const note = clean(input.reason, FR_REASON_MAX);
+    const after = (await this.store.get(r.id)) ?? r;
+    await this.store.update(r.id, after.status, {}, { actor: account.id, note: `Voided ${n} ${n === 1 ? 'vote' : 'votes'} (${what})${note ? `: ${note}` : ''}`, at: this.now() });
+    return this.adminView((await this.store.get(r.id)) ?? after);
+  }
+
+  /**
+   * A banned or muted account (O4) loses its open votes. Not wired yet: O4's ban calls it. Pledges (FR10) will be
+   * released here too.
+   */
+  async voidAccountVotes(accountId: string, actor: string, why: string): Promise<number> {
+    const touched = await this.store.voidAccountVotes(accountId, actor, this.now());
+    for (const id of touched) {
+      const r = await this.store.get(id);
+      if (r) await this.store.update(id, r.status, {}, { actor, note: `Voided 1 vote: ${why}`, at: this.now() });
+    }
+    return touched.length;
   }
 
   // ---------- automatic queue (Part 2, FR7) ----------
@@ -530,6 +661,12 @@ export class FeatureRequestService {
         continue;
       }
       if (committed + cap > this.config.monthlyBuildBudgetCents) continue;
+      const hold = (await this.suspicion(r))?.hold ?? null;
+      if (hold) {
+        const held = await this.move(r, 'gate_fail', 'system', `Won the vote (${r.voteCount}) but held for suspicious votes: ${hold}`, { thresholdMetAt: now });
+        if (held) this.alerts?.send({ kind: 'suspicious', number: r.number, publicTitle: r.publicTitle });
+        continue;
+      }
       const { failed, specCheck } = await this.contentGates(r);
       const fresh = await this.store.get(r.id);
       if (!fresh || fresh.status !== 'voting' || fresh.funding !== null) continue;
@@ -694,6 +831,7 @@ export class FeatureRequestService {
       payment: latest ? { status: latest.status, amountCents: latest.amountCents, sessionId: latest.sessionId } : null,
       publicTitle: r.publicTitle, publicSummary: r.publicSummary, votes: r.voteCount, reports: await this.store.reportCount(r.id), votingClosesAt: r.votingClosesAt,
       funding: r.funding, auto: r.auto, vetoUntil: r.vetoUntil, thresholdMetAt: r.thresholdMetAt, specCheck: r.specCheck,
+      suspicion: r.voteCount > 0 || r.publicTitle ? await this.suspicion(r) : null,
     };
   }
 
@@ -742,9 +880,18 @@ export class FeatureRequestService {
     this.staff(account);
     const r = await this.any(id);
     const votes = await this.store.votesFor(r.id);
+    const { members } = this.clusters(votes);
+    const inCluster = (kind: 'ip' | 'install', value: string | null, accountId: string): string | null => {
+      if (!value) return null;
+      const key = this.clusterKey(kind, value);
+      return members.get(`${kind}:${key}`)?.includes(accountId) ? key : null;
+    };
     return Promise.all(votes.map(async (v) => {
       const [who, progress] = await Promise.all([this.accounts.account(v.accountId), this.accounts.progress?.(v.accountId)]);
-      return { accountId: v.accountId, username: who?.username ?? null, createdAt: who?.createdAt ?? null, secondsPlayed: progress?.secondsPlayed ?? 0, votedAt: v.createdAt, voided: v.voidedAt !== null };
+      return {
+        accountId: v.accountId, username: who?.username ?? null, createdAt: who?.createdAt ?? null, secondsPlayed: progress?.secondsPlayed ?? 0, votedAt: v.createdAt, voided: v.voidedAt !== null,
+        ipCluster: inCluster('ip', v.ipHash, v.accountId), installCluster: inCluster('install', v.installId, v.accountId),
+      };
     }));
   }
 

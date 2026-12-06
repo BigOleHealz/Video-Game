@@ -130,6 +130,29 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     expect(await fr.votesFor(r.id)).toEqual([]);
   });
 
+  it('lists reports and voids votes by request and by account, recounting', async () => {
+    const { fr, account } = await fresh();
+    const [a, b, c] = [await account(), await account(), await account()];
+    const one = await fr.create({ accountId: a, title: 'One', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    const two = await fr.create({ accountId: a, title: 'Two', body: 'Body text here', location: '', now: 1_800_000_000_000 });
+    await fr.update(one.id, 'submitted', { status: 'voting' }, null);
+    await fr.update(two.id, 'submitted', { status: 'voting' }, null);
+    for (const who of [a, b, c]) await fr.castVote({ requestId: one.id, accountId: who, now: 1_800_000_000_000, ipHash: 'h', installId: null });
+    await fr.castVote({ requestId: two.id, accountId: c, now: 1_800_000_000_000, ipHash: null, installId: null });
+    await fr.report(one.id, b, 'spam', 1_800_000_000_200);
+    await fr.report(one.id, a, 'offensive', 1_800_000_000_100);
+    expect((await fr.reportsFor(one.id)).map((r) => [r.accountId, r.reason, r.at])).toEqual([[a, 'offensive', 1_800_000_000_100], [b, 'spam', 1_800_000_000_200]]);
+    expect(await fr.voidVotes(one.id, [a, b, b, 'not-a-uuid'], 'owner', 1_800_000_001_000)).toBe(2);
+    expect(await fr.voidVotes(one.id, [a], 'owner', 1_800_000_001_000)).toBe(0);
+    expect((await fr.get(one.id))!.voteCount).toBe(1);
+    expect((await fr.votesFor(one.id)).find((v) => v.accountId === a)).toMatchObject({ voidedAt: 1_800_000_001_000, voidedBy: 'owner' });
+    expect(await fr.castVote({ requestId: one.id, accountId: a, now: 1_800_000_002_000, ipHash: null, installId: null })).toBe(false);
+    expect((await fr.voidAccountVotes(c, 'system', 1_800_000_003_000)).sort()).toEqual([one.id, two.id].sort());
+    expect((await fr.get(one.id))!.voteCount).toBe(0);
+    expect((await fr.get(two.id))!.voteCount).toBe(0);
+    expect(await fr.voidAccountVotes(c, 'system', 1_800_000_003_000)).toEqual([]);
+  });
+
   it('keeps an inbox per account: newest first, unread count, read up to an id, gone with the account', async () => {
     const { store, fr, account } = await fresh();
     const a = await account();

@@ -1,6 +1,6 @@
 import type postgres from 'postgres';
 import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrInboxKind, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
-import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrRecord, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
+import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrRecord, FrReport, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
 
 /** Migration 3 (appended to MIGRATIONS in accounts/postgres-store.ts): feature requests, their log, payments, webhook ids. */
 export const FEATURE_REQUESTS_MIGRATION = `
@@ -435,6 +435,36 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
   async reportedBy(accountId: string): Promise<string[]> {
     if (!UUID.test(accountId)) return [];
     return (await this.sql<{ request_id: string }[]>`select request_id from feature_reports where account_id = ${accountId}`).map((r) => r.request_id);
+  }
+
+  async reportsFor(requestId: string): Promise<FrReport[]> {
+    if (!UUID.test(requestId)) return [];
+    const rows = await this.sql<{ account_id: string; reason: FrReportReason; created_at: Date }[]>`
+      select account_id, reason, created_at from feature_reports where request_id = ${requestId} order by created_at`;
+    return rows.map((r) => ({ requestId, accountId: r.account_id, reason: r.reason, at: r.created_at.getTime() }));
+  }
+
+  async voidVotes(requestId: string, accountIds: string[], by: string, now: number): Promise<number> {
+    const ids = [...new Set(accountIds)].filter((id) => UUID.test(id));
+    if (!UUID.test(requestId) || !ids.length) return 0;
+    return this.sql.begin(async (tx) => {
+      const rows = await tx`update feature_votes set voided_at = ${new Date(now)}, voided_by = ${by}
+        where request_id = ${requestId} and account_id = any(${ids}::uuid[]) and voided_at is null returning account_id`;
+      if (rows.length) await this.recount(tx, requestId);
+      return rows.length;
+    }) as Promise<number>;
+  }
+
+  async voidAccountVotes(accountId: string, by: string, now: number): Promise<string[]> {
+    if (!UUID.test(accountId)) return [];
+    return this.sql.begin(async (tx) => {
+      const rows = await tx<{ request_id: string }[]>`update feature_votes v set voided_at = ${new Date(now)}, voided_by = ${by}
+        from feature_requests f
+        where v.request_id = f.id and v.account_id = ${accountId} and v.voided_at is null and f.status <> all(${[...FR_CLOSED]}::text[])
+        returning v.request_id`;
+      for (const r of rows) await this.recount(tx, r.request_id);
+      return rows.map((r) => r.request_id);
+    }) as Promise<string[]>;
   }
 
   async setting(key: string): Promise<unknown> {
