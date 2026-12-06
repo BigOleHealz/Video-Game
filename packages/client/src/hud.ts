@@ -498,7 +498,7 @@ export class Hud {
       // Pulled, the knob rises; pushed, it drops.
       if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
-    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined || s.mount !== undefined ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined || s.mount !== undefined || s.missiles !== undefined ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
     if (air) {

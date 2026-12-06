@@ -113,8 +113,8 @@ export function shipPoint(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw'>, p: rea
   return { x: v.x + p[0] * c + p[2] * s, y: (v.y ?? WATER_LEVEL) + p[1], z: v.z - p[0] * s + p[2] * c };
 }
 
-/** The station's eye: high over her bridge, where its view and its land attack aim ray start. */
-export const STATION_EYE: readonly [number, number, number] = [0, 34, -10];
+/** The station's eye: high over her mast (its top is about 48 m up) so it never fills the view, where its view and its land attack aim ray start. */
+export const STATION_EYE: readonly [number, number, number] = [0, 54, -10];
 
 /**
  * Where the view's line from `eye` along `dir` first meets the world: whatever `cast` hits (buildings, hulls; a distance

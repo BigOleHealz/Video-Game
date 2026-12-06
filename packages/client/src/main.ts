@@ -2074,7 +2074,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (isLandMissile(r.kind) || isAirMissile(r.kind)) {
       // One of the destroyer's missiles out of its vertical launch cell (never predicted): the flash and the white
       // exhaust rolling over the deck around the hatch, and the roar.
-      fx.himarsLaunch(r.x, r.y, r.z, r.dx, r.dy, r.dz, 0.6, camera);
+      fx.cellLaunch(r.x, r.y, r.z, camera);
       audio.himarsLaunch({ x: r.x, y: r.y, z: r.z }, r.shooter === playerId);
       return;
     }
