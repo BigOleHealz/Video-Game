@@ -35,7 +35,7 @@ export function turtleGroundMaterial(
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
   const sedge = mix(vec3(grassLum), grassTex, 0.45).mul(vec3(0.95, 0.9, 0.55));
-  const grit = mix(vec3(0.2, 0.16, 0.11), vec3(0.3, 0.24, 0.17), smoothstep(-0.4, 0.5, n2)).mul(grassLum.mul(0.9).add(0.65));
+  const grit = mix(vec3(0.13, 0.1, 0.065), vec3(0.22, 0.17, 0.11), smoothstep(-0.4, 0.5, n2)).mul(grassLum.mul(0.9).add(0.65));
   const scrub = mix(sedge, grit, smoothstep(-0.2, 0.6, n2.add(n1.mul(0.5))).mul(0.4).add(0.45));
 
   // The rock: Coral Ground 02 (2 m square) at 2 m, then a larger sample turned against it as the view lengthens (the
@@ -53,11 +53,11 @@ export function turtleGroundMaterial(
   const faceMask = smoothstep(0.11, 0.25, lum);
   const macro = mx_noise_float(vec2(p.x.mul(0.035).add(11), p.y.mul(0.035)));
   const patch = mx_noise_float(vec2(p.x.mul(0.12).add(3), p.y.mul(0.12).sub(5)));
-  const cream = mix(vec3(0.33, 0.275, 0.19), vec3(0.39, 0.305, 0.19), smoothstep(-0.45, 0.55, patch.add(macro.mul(0.6))));
+  const cream = mix(vec3(0.335, 0.272, 0.172), vec3(0.4, 0.305, 0.172), smoothstep(-0.45, 0.55, patch.add(macro.mul(0.6))));
   // Weathered grey patches, a few metres across, greyer and darker than the fresher rock round them.
   const weathered = smoothstep(0.05, 0.6, patch.mul(0.7).add(n1.mul(0.5)));
   const fresh = cream.mul(lum.mul(1.9).add(0.52)).mul(macro.mul(0.12).add(1));
-  const faces = mix(fresh, vec3(fresh.dot(vec3(0.3, 0.55, 0.15))).mul(vec3(0.8, 0.78, 0.74)), weathered.mul(0.85));
+  const faces = mix(fresh, vec3(fresh.dot(vec3(0.3, 0.55, 0.15))).mul(vec3(0.8, 0.765, 0.7)), weathered.mul(0.8));
   const hollow = mix(vec3(0.3, 0.205, 0.105), vec3(0.075, 0.062, 0.046), smoothstep(-0.3, 0.45, n2.add(patch.mul(0.6)))).mul(lum.mul(1.5).add(0.78));
   const dry = mix(hollow, faces, faceMask);
   // The spray zone's black crust (cyanobacteria) in a band along the coast, a metre or two above the water and ragged by
@@ -74,7 +74,9 @@ export function turtleGroundMaterial(
   const rockJitter = n2.mul(0.12).mul(cover.z.mul(float(1).sub(cover.z)).mul(4).clamp(0, 1));
   const w = vec3(cover.x.add(jitter), cover.y.sub(jitter), cover.z.add(rockJitter)).max(0);
   const total = w.x.add(w.y).add(w.z).add(cover.w.max(0)).max(0.001);
-  let col = sand.mul(w.x).add(scrub.mul(w.y)).add(rock.mul(w.z.add(cover.w.max(0)))).div(total);
+  // The limestone shows through the scrub's thin soil in patches, its pits and edges and all.
+  const scrubGround = mix(scrub, rock, smoothstep(0.0, 0.45, n2.mul(0.7).add(lum.sub(0.19).mul(2))).mul(0.6));
+  let col = sand.mul(w.x).add(scrubGround.mul(w.y)).add(rock.mul(w.z.add(cover.w.max(0)))).div(total);
   // Damp and darker in the last few tens of centimetres above the water (and the swash).
   let wet: Node<'float'> = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, positionWorld.y);
   // The tide pools: a ragged lip of crusted rock round each, its edge following the rock's own pits (the texture's
@@ -118,7 +120,7 @@ export function gritTrailMaterial(grit: (uv: Node<'vec2'>) => THREE.TextureNode)
   // at a few centimetres (faded out with distance, where they'd only shimmer; the strip then reads as its average).
   const near = smoothstep(26, 8, positionWorld.sub(cameraPosition).length());
   const speck = mx_noise_float(vec2(p.x.mul(19), p.y.mul(19))).mul(0.5).add(mx_noise_float(vec2(p.x.mul(53).add(3), p.y.mul(53))).mul(0.5));
-  const base = mix(vec3(tex.dot(vec3(0.3, 0.55, 0.15))), tex, 0.8).mul(vec3(1.0, 0.9, 0.74)).mul(n.mul(0.14).add(0.92));
+  const base = mix(vec3(tex.dot(vec3(0.3, 0.55, 0.15))), tex, 0.85).mul(vec3(1.08, 0.95, 0.74)).mul(n.mul(0.14).add(0.92));
   const shell = mix(base, vec3(0.62, 0.58, 0.5), smoothstep(0.32, 0.48, speck).mul(near));
   m.colorNode = mix(shell, vec3(0.07, 0.06, 0.05), smoothstep(-0.3, -0.45, speck).mul(near).mul(0.85));
   // Ragged edges: the strip thins out toward its sides by the noise, cut by the alpha test.
