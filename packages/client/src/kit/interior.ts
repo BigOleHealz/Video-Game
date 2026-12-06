@@ -1283,8 +1283,25 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const FISH = [0xb8c4cc, 0xd9826a, 0xc9b8a0, 0x8a9aa6, 0xe8a088];
       for (let x = -w + 0.18; x < w - 0.2; x += 0.24) {
         for (const z of [-d * 0.5, d * 0.3]) {
+          // A whole fish on its side in the ice, laid on the slant like a fishmonger's display: a ridged lozenge with a
+          // darker back, a forked tail fin and an eye.
           const c = lin(FISH[Math.floor(rng.next() * FISH.length)]!);
-          box('paint', x - 0.06, h + 0.08, z - 0.16, x + 0.06, h + 0.13, z + 0.16, c, 'ny');
+          const back = c.map((v) => v * 0.55);
+          const y = h + 0.08;
+          const turn = (z > 0 ? 0.55 : -0.55) + (rng.next() - 0.5) * 0.2;
+          const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
+          const at = (u: number, v: number, dy = 0) => fr.point(x + u * ca + v * sa, y + dy, z - u * sa + v * ca);
+          const nose = at(0, 0.17);
+          const tail = at(0, -0.13);
+          const l = at(-0.06, 0.02);
+          const r = at(0.06, 0.02);
+          const top = at(0, 0.03, 0.055);
+          soup.quad('paint', key, [nose, top, l, l], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [nose, r, top, top], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, l, top, top], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [tail, top, r, r], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, at(0.055, -0.22, 0.004), at(0, -0.18, 0.004), at(-0.055, -0.22, 0.004)], fr.normal(0, 1, 0), back);
+          soup.quad('paint', key, [at(-0.03, 0.115, 0.026), at(-0.03, 0.135, 0.026), at(-0.01, 0.135, 0.03), at(-0.01, 0.115, 0.03)], fr.normal(-0.5, 0.8, 0), lin(0x111214));
         }
         if (rng.next() < 0.35) box('paint', x - 0.04, h + 0.08, d - 0.1, x + 0.04, h + 0.18, d - 0.09, WHITE, 'ny');
       }

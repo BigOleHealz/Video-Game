@@ -379,7 +379,7 @@ function pawn(f: VenueFrame): Furniture[] {
 /** The fish market: iced display tables with the fishmonger behind, chest freezers and the rod and tackle wall at the back. */
 function fishMarket(f: VenueFrame): Furniture[] {
   const { length: A, depth: D } = f;
-  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xaab4b6, false);
+  f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xb4b2ac, false);
   const t0 = 1.2;
   const t1 = A - 1.6;
   const tables = Math.max(1, Math.round((t1 - t0) / 4.2));
@@ -388,6 +388,8 @@ function fishMarket(f: VenueFrame): Furniture[] {
   f.put('tackle-wall', A * 0.3, D - 0.25, A * 0.45, 0.45, 2.3, 'front', 0x6e5038);
   for (let i = 0; i < 3; i++) f.put('chest-freezer', A * 0.62 + i * 1.6, D - 0.45, 1.5, 0.75, 0.9, 'front', 0xeef3f6);
   f.put('lining', A / 2, D - 0.012, A, 0.02, 1.4, 'front', 0xdfe9ec, false);
+  // The day's prices on a board over the freezers.
+  f.put('whiteboard', A * 0.62 + 1.6, D - 0.04, 1.8, 0.04, 0.9, 'front', 0xf6f7f4, false, 1.55);
   stripLights(f, 3);
   return f.out;
 }

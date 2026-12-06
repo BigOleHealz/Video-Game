@@ -314,7 +314,8 @@ export class VenueProps {
     for (const [id, all] of site.places) {
       if (HOME_MODEL_IDS.includes(id) !== homes) continue;
       const places = homes ? all.filter((p) => p.owner === undefined || p.owner < 0 || this.standing(p.owner)) : all;
-      const g = await instanceModel(this.assets, id, places, FITS[id] ?? {}, this.lod).catch(() => null);
+      // The garage's sedans use the LOD the street's traffic has already downloaded (its LOD 0 is another 170 KB).
+      const g = await instanceModel(this.assets, id, places, FITS[id] ?? {}, id === GARAGE_CAR ? 1 : this.lod).catch(() => null);
       if (!g) continue;
       g.traverse((o) => {
         // Rooms' furniture only catches sun through a window: it casts no shadow (the shadow pass would draw it again).
