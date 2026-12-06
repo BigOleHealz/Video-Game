@@ -211,7 +211,9 @@ export class ResortTower {
     const mullionV = smoothstep(0.0, 0.015, v).mul(smoothstep(1.0, 0.985, v));
     // Thin lines alias into dots far off, so the frames fade with distance (the verticals first, being thinner on screen).
     const far = positionWorld.distance(cameraPosition);
-    const glassMask = mix(float(1), mullionU, smoothstep(140, 60, far)).mul(mix(float(1), mullionV, smoothstep(320, 120, far)));
+    /** 1 within ~45 m of a pane, 0 past ~160 m: how much per-pane detail (tilt, tint) the glass keeps. */
+    const near = smoothstep(160, 45, far);
+    const glassMask = mix(float(1), mullionU, smoothstep(90, 35, far)).mul(mix(float(1), mullionV, smoothstep(140, 50, far)));
     const spandrel = smoothstep(0.24, 0.25, v).oneMinus().mul(height.greaterThan(6.2).select(float(1), float(0))); // the lowest ~0.9 m of each storey
     const cellA = fract(sin(panelId.add(stage.mul(31)).mul(12.9898).add(floorId.mul(78.233))).mul(43758.5453));
     const cellB = fract(sin(floorId.add(7.1).mul(12.9898).add(panelId.add(stage.mul(17)).mul(78.233))).mul(43758.5453));
@@ -220,7 +222,7 @@ export class ResortTower {
     // Gold mirror glass is a metal for shading purposes: what you see is the reflection, tinted by the coating.
     // The coating's colour: what the sky and the bay are tinted by. A warm orange-gold, so a blue sky reflects as gold
     // rather than olive.
-    const glassTint = mix(vec3(0.82, 0.46, 0.11), vec3(0.95, 0.56, 0.15), smoothstep(0, 110, height).mul(0.6).add(cellA.mul(0.12)));
+    const glassTint = mix(vec3(0.62, 0.28, 0.045), vec3(0.72, 0.35, 0.06), smoothstep(0, 110, height).mul(0.6).add(cellA.mul(0.12).mul(near.mul(0.7).add(0.3))));
     const spandrelTint = vec3(0.5, 0.3, 0.1);
     const frame = vec3(0.3, 0.21, 0.12);
     // The ground floor is the lobby: taller, clearer, darker glass with the warm interior showing through, and no spandrel.
@@ -236,10 +238,14 @@ export class ResortTower {
     m.colorNode = roof.select(roofColour, mix(frame, glass, glassMask));
     // Not quite a pure metal: the coating's own gold shows in sunlight, so the glass stays gold under a pale sky.
     m.metalnessNode = roof.select(plant.select(float(0.5), float(0)), mix(float(0.85), float(1.0), glassMask));
-    m.roughnessNode = roof.select(plant.select(float(0.45), float(0.85)), mix(float(0.38), lobby.select(float(0.03), mix(float(0.035), float(0.16), spandrel)), glassMask));
+    const paneRough = mix(float(0.09), float(0.035), near);
+    m.roughnessNode = roof.select(plant.select(float(0.45), float(0.85)), mix(float(0.38), lobby.select(float(0.03), mix(paneRough, float(0.16), spandrel)), glassMask));
     // Each pane is set a hair off true, as real glazing is: a small tilt about both axes, under a degree.
-    const tiltU = cellA.sub(0.5).mul(0.012).mul(glassMask);
-    const tiltV = cellB.sub(0.5).mul(0.012).mul(glassMask);
+    // Past ~60 m a pane is a few pixels across, and a mirror that flips each one between a tower and the sky reads as a
+    // blocky, low-res picture (#932); real glazing seen from that far blends into one sheet. The tilt fades out with
+    // distance, and the glass roughens a touch so far panes average what they mirror instead of sampling one texel.
+    const tiltU = cellA.sub(0.5).mul(0.012).mul(glassMask).mul(near);
+    const tiltV = cellB.sub(0.5).mul(0.012).mul(glassMask).mul(near);
     // A roof faces straight up, where cross(up, normal) is zero and normalize() gives NaN: nudge it so the roof never
     // shades from NaN (black specks, and the post pass smeared them into an orange grid).
     const side = normalize(cross(vec3(0, 1, 0), normalWorld).add(vec3(1e-4, 0, 0)));
@@ -326,8 +332,9 @@ export class ResortTower {
     if (first) {
       // Rebuilds the material's shader once; later captures refill the same texture and leave it alone.
       this.material.envMap = this.reflection.texture;
-      // A little under the scene's own brightness: the bright haze near the horizon otherwise burns the gold out to white.
-      this.material.envMapIntensity = 0.6;
+      // Well under the scene's own brightness: the captured sky is HDR, and at 0.6 it burned the gold out to a pale olive
+      // white from the street (the tone mapper flattens anything that bright toward white).
+      this.material.envMapIntensity = 0.4;
       this.material.needsUpdate = true;
     }
     return true;
