@@ -269,7 +269,7 @@ export class SeaLife {
   }
 
   private lod(look: Look): number {
-    return look.model === DOLPHIN_MODEL ? this.options.lod : 0;
+    return look.model === DOLPHIN_MODEL || look.model === ALLIGATOR_MODEL ? this.options.lod : 0;
   }
 
   private animations(id: string, lod: number): Promise<THREE.AnimationClip[]> {
