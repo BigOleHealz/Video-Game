@@ -1,6 +1,6 @@
 import { GLADE_BOARDWALK } from './glades-data';
 import { polygonDistance } from './block';
-import { GLADE_MOUND_LAND, GLADE_MOUND_OUTLINE, MOUND_TOP, moundHeight } from './glades';
+import { GLADE_DOCK, GLADE_MOUND_LAND, GLADE_MOUND_OUTLINE, MOUND_TOP, moundHeight } from './glades';
 
 /**
  * Sawgrass Island's visitor works (docs/PLAN.md, phase 3): the ranger station on the shell mound, its dock into the
@@ -288,6 +288,8 @@ export function towerStatics(): WorksBox[] {
   ] as const) {
     out.push({ x: cx, y: BOARDWALK.top + 0.55, z: cz, hx, hy: 0.55, hz, yaw: 0 });
   }
+  // The platform's rail round the stairwell (over flight 4 and the landing below its foot), leaving the way down open.
+  out.push({ x: (x - half + x + half - L) / 2, y: towerPlatform() + 0.55, z: z + half - L, hx: (2 * half - L) / 2, hy: 0.55, hz: t, yaw: 0 });
   // Roof.
   const roofY = towerPlatform() + TOWER.roof;
   out.push({ x, y: roofY + 0.1, z, hx: half + 0.4, hy: 0.1, hz: half + 0.4, yaw: 0 });
@@ -395,4 +397,36 @@ export function gladeWorksStand(x: number, z: number, ref: number | undefined): 
 /** Every solid of the visitor works, for the physics. */
 export function gladeWorksStatics(): WorksBox[] {
   return [...boardwalkStatics(), ...towerStatics(), ...stationStatics()];
+}
+
+/** The mound's footpaths, worn to the shell: dock to the porch steps, round the cabin to the boardwalk's head, out to the helipad. */
+export const MOUND_PATHS: readonly (readonly (readonly [number, number])[])[] = [
+  [[1787.5, -1046], [1796, -1057], [1810, -1062], [1822, -1064.5]],
+  [[1822, -1064.5], [1813, -1065], [1810.5, -1078], [1810, -1092]],
+  [[1796, -1057], [1798, -1063.5]],
+];
+
+/** Metres from (x, z) to the nearest of the mound's footpaths. */
+export function moundPathDistance(x: number, z: number): number {
+  let best = Infinity;
+  for (const p of MOUND_PATHS) {
+    for (let k = 1; k < p.length; k++) best = Math.min(best, segDistance(x, z, p[k - 1]![0], p[k - 1]![1], p[k]![0], p[k]![1]).d);
+  }
+  return best;
+}
+
+/**
+ * Whether (x, z) is within `margin` of the visitor works' footprint (the boardwalk, the tower, the station and its
+ * porch, the helipad, the dock, the mound's footpaths): the plants keep out of it.
+ */
+export function nearGladeWorks(x: number, z: number, margin: number): boolean {
+  if (x < 1640 - margin || x > 1940 + margin || z < -1700 - margin || z > -1000 + margin) return false;
+  if (towerDistance(x, z) < margin) return true;
+  const s = STATION;
+  if (x > s.x - s.hx - margin && x < s.x + s.hx + margin && z > s.z - s.hz - margin && z < s.z + s.hz + s.porch + s.steps * 0.3 + margin) return true;
+  if (Math.hypot(x - GLADE_HELIPAD.x, z - GLADE_HELIPAD.z) < GLADE_HELIPAD.radius + margin) return true;
+  const d = GLADE_DOCK;
+  if (x > d.west - margin && x < d.east + margin && z > d.north - margin && z < d.south + margin) return true;
+  if (moundPathDistance(x, z) < 1.2 + margin) return true;
+  return boardwalkDistance(x, z) < BOARDWALK.width / 2 + margin;
 }
