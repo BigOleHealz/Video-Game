@@ -25,6 +25,28 @@ const MAX_TICK = 255;
 
 export const isFalling = (p: Pick<PlayerState, 'mode'>): boolean => p.mode === MoveMode.Fall;
 
+/**
+ * Thrown (through a windscreen, eject.ts): a plain fall that starts with a vertical speed of its own, `vy`, rising
+ * first. It integrates `vy` against gravity instead of counting ticks from rest, and the wire carries `vy` for every
+ * plain fall so prediction follows the same arc. Only a throw sets it; every other way into a plain fall leaves it out.
+ */
+export const isThrown = (p: Pick<PlayerState, 'mode' | 'side' | 'vy'>): boolean => p.mode === MoveMode.Fall && !p.side && p.vy !== undefined;
+
+/** Starts a throw from wherever the body is: falling, with `vy` up (m/s, on the wire's grid). */
+export function startThrow(p: PlayerState, vy: number): void {
+  p.mode = MoveMode.Fall;
+  p.move = 0;
+  p.side = 0;
+  p.vy = Math.round(vy * 100) / 100 || -0.01;
+}
+
+/** A throw turned into a plain fall from rest at the same downward speed (before a canopy, a wingsuit or a jet wing takes over). */
+export function endThrow(p: PlayerState): void {
+  if (!isThrown(p)) return;
+  p.move = Math.max(0, Math.min(MAX_TICK, Math.round(-(p.vy ?? 0) / (GRAVITY * DT))));
+  unset(p, 'vy');
+}
+
 /** How far someone has dropped `tick` ticks into a fall (free fall, from rest). */
 export function fallDistance(tick: number): number {
   const t = Math.min(tick, MAX_TICK) * DT;
@@ -42,6 +64,7 @@ export function checkFall(pid: number, p: PlayerState, physics: PhysicsWorld): b
   if (slope !== undefined && slope >= p.y - SLOPE_DROP) return false;
   if (physics.groundBelow(pid, STEP_DOWN) !== null) return false;
   p.mode = MoveMode.Fall;
+  unset(p, 'vy');
   p.move = 0;
   // The wire carries a side for every mode from Vault up; a fall has none.
   p.side = 0;
@@ -89,6 +112,7 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   const chute = isChute(p);
   // In a wingsuit (wingsuit.ts) the glide sets the velocity, up and down included.
   const wing = isWing(p);
+  const thrown = isThrown(p);
   const before = p.move ?? 0;
   const tick = before + 1;
   // The jet wing flies on the same step with its own coefficients and the turbines' thrust (jet-wing.ts).
@@ -100,7 +124,11 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     p.vx *= k;
     p.vz *= k;
   }
-  const down = wing ? -(p.vy ?? 0) * dt : chute ? stepChute(p, input ?? { moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, dt) : fallDistance(tick) - fallDistance(before);
+  // A throw rises and falls on its own vertical speed (on the wire's centimetre grid, so prediction keeps step).
+  const vy0 = p.vy ?? 0;
+  // Never exactly 0 at the top of the arc: the wire reads a 0 as "not thrown".
+  if (thrown) p.vy = Math.round((vy0 - GRAVITY * dt) * 100) / 100 || -0.01;
+  const down = thrown ? -(vy0 + (p.vy ?? 0)) * 0.5 * dt : wing ? -(p.vy ?? 0) * dt : chute ? stepChute(p, input ?? { moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, dt) : fallDistance(tick) - fallDistance(before);
   const [wantX, wantZ] = [p.vx * dt, p.vz * dt];
   const moved = physics.moveAirborne(pid, wantX, wantZ, p.y);
   p.vx = (moved.x - p.x) / dt;
@@ -108,9 +136,10 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   const lost = Math.hypot(wantX - (moved.x - p.x), wantZ - (moved.z - p.z)) / dt;
   p.x = moved.x;
   p.z = moved.z;
-  // Flown into a wall: the flight is over, and they drop down its face.
-  if (wing && lost > WALL_CRASH) {
-    foldWing(p);
+  // Flown (or thrown) into a wall: the flight is over, and they drop down its face.
+  if ((wing || thrown) && lost > WALL_CRASH) {
+    if (wing) foldWing(p);
+    else endThrow(p);
     p.vx *= 0.2;
     p.vz *= 0.2;
     physics.placeCharacter(pid, p.x, p.y, p.z);
@@ -122,8 +151,10 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
   let landing: Landing | null = null;
   if (drop !== null || p.y - down <= floor) {
     const y = Math.fround(Math.max(floor, drop !== null ? p.y - drop : floor));
-    // A canopy lands soft from any height. A wingsuit lands by how fast it meets the ground.
-    landing = { drop: chute || wing ? 0 : fallDistance(before) + (p.y - y), floor: y <= floor };
+    // A canopy lands soft from any height. A wingsuit lands by how fast it meets the ground. A throw lands as a drop from
+    // the top of its arc: the height a fall from rest takes to reach the speed it comes down at.
+    const fell = thrown ? ((p.vy ?? 0) * (p.vy ?? 0)) / (2 * GRAVITY) : fallDistance(before) + (p.y - y);
+    landing = { drop: chute || wing ? 0 : fell, floor: y <= floor };
     if (wing) {
       const speed = Math.hypot(p.vx, p.vz);
       const impact = groundImpact(p.vy ?? 0, speed);
@@ -138,8 +169,12 @@ export function stepFall(pid: number, p: PlayerState, physics: PhysicsWorld, dt:
     unset(p, 'mode');
     unset(p, 'move');
     unset(p, 'side');
+    if (thrown) unset(p, 'vy');
   } else {
-    p.y = Math.fround(p.y - down);
+    // Still rising under something (a bridge, an awning): the climb stops at it.
+    const room = thrown && down < 0 ? physics.headroom(pid, -down) : null;
+    if (room !== null) p.vy = Math.min(-0.01, p.vy ?? 0);
+    p.y = Math.fround(p.y - (room !== null ? -room : down));
     if (!chute && !wing) p.move = Math.min(tick, MAX_TICK);
   }
   physics.placeCharacter(pid, p.x, p.y, p.z);

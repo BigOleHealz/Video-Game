@@ -194,6 +194,20 @@ describe('codec', () => {
     expect(decoded.players[2]?.id).toBe(5);
   });
 
+  it('round-trips a throw through a windscreen (a plain fall with a vertical speed) beside a plain fall and a walker', () => {
+    const base = { x: 1, y: 3, z: 2, vx: 18, vz: -5, yaw: 0, vehicle: 0, health: 100, weapon: 0, ammo: 30, reloading: false, down: true };
+    const thrown = { ...base, id: 3, mode: 6, side: 0, move: 7, vy: 3.37 };
+    const falling = { ...base, id: 4, mode: 6, side: 0, move: 12, down: false };
+    const walker = { ...base, id: 5, y: 0, down: false };
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [thrown, falling, walker], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
+    expect(decoded.players[0]).toMatchObject({ id: 3, mode: 6, move: 7, vy: 3.37, down: true });
+    expect(decoded.players[1]).toMatchObject({ id: 4, mode: 6, move: 12 });
+    expect(decoded.players[1]?.vy).toBeUndefined();
+    expect(decoded.players[2]).toMatchObject({ id: 5 });
+    expect(decoded.players[2]?.vy).toBeUndefined();
+  });
+
   it('round-trips a dented car\'s crumple zones between plain cars, and leaves them off an untouched one', () => {
     const car = { id: 1, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
     const vehicles = [car, { ...car, id: 2, model: 3, wheelspin: 1, dents: [255, 0, 40, 3, 128] }, { ...car, id: 3, dents: [0, 0, 0, 0, 0] }, { ...car, id: 4, x: 9 }];
