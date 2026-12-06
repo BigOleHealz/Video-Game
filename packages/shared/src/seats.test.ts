@@ -69,10 +69,10 @@ describe('seats', () => {
     }
   });
 
-  it('a coupe and a pickup seat two, the four-doors four; a police boat carries only its helmsman', () => {
+  it('the supercar, the coupe and the pickup seat two, the four-doors four; a police boat carries only its helmsman', () => {
     const counts = carsByClass().map((v) => seatCount(v));
-    expect(counts.filter((n) => n === 2)).toHaveLength(2);
-    expect(counts.filter((n) => n === 4)).toHaveLength(CAR_CLASSES.length - 2);
+    expect(counts.filter((n) => n === 2)).toHaveLength(3);
+    expect(counts.filter((n) => n === 4)).toHaveLength(CAR_CLASSES.length - 3);
     expect(seatCount({ ...boat(VehicleModel.Rib), police: true })).toBe(1);
   });
 

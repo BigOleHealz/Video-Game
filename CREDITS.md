@@ -869,17 +869,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-wagon
 
-"Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
+"MMC Generic Small SUV Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/5db696c6ed5d4bdc87905c1040fa072a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid aa0becb6e854422596cac6b21bf79787)
+Downloaded from Sketchfab's download API.
 
-A 1980s American station wagon, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern compact SUV of the author's own generic design (no maker's badges), drawn as civilian traffic in the wagon's slot. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-suv.json: its parts named for the car layout, the engine,
+suspension, brakes, chassis, exhaust, door cards, wipers, pedals and roof lining dropped, the black cladding painted into its
+paint's colour map split off as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion
+baked into the paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.5
+--ground --tris 24000 --error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000
+triangles with the paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-taxi
 
@@ -901,17 +904,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-compact
 
-"Kiri '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
+"Generic Sport Coupé Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/820a13c4831c41959ce75e6c2014e882
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 5c17c582ef9549798f694b660feea42a)
+Downloaded from Sketchfab's download API.
 
-A 1980s Japanese compact sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern two-door sport coupé of the author's own generic design (no maker's badges), drawn as civilian traffic in the compact's slot.
+Prepared by tools/assets/src/prep-car.ts with tools/assets/cars/generic-coupe.json: its parts named for the car layout,
+the floor pan, engine, radiator, dampers, exhaust, wipers and door cards dropped, the black vents and sills painted into its paint's colour map split off
+as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion baked into the
+paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.6 --ground --tris 24000
+--error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 26,000 triangles with the
+paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-armored
 
@@ -932,17 +938,20 @@ street (suspension, plates) dropped, reduced to about 9,000 triangles, and colou
 
 ## traffic-pickup
 
-"Lightbody Lifted '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
+"Nissan 4x4" by appsnation (appsnation.co)
+https://sketchfab.com/3d-models/d456b981fe25478d8c8d51b047e9c524
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 67beae18c3d24be68f9c8f0ec382d8e3)
+Downloaded from Sketchfab's download API.
 
-A 1980s compact pickup, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size four-door crew-cab pickup with a modelled interior, drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/pickup-4x4.json: the maker's badges on the grille and tailgate and
+the model name above the grille cut away (no real maker's marks are drawn), its paint, plastics, chrome and rims simplified
+keeping their normals and the tyre treads thinned, and its materials folded into flat-factor paint, glass, lenses, black trim, chrome, tail
+lights, interior, tyre and rim. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.7 --ground
+--tris 100000, so no second simplifying pass): oriented nose to -Z and the wheels moved under hub pivots, about
+56,000 triangles. Flat colours only, no textures.
 
 ## vehicle-person-hit
 

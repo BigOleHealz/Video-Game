@@ -1,0 +1,124 @@
+{
+  "rename": [
+    [
+      "^Coupe-Wheel\\.Ft\\.L",
+      "Wheel_FL"
+    ],
+    [
+      "^Coupe-Wheel\\.Ft\\.R",
+      "Wheel_FR"
+    ],
+    [
+      "^Coupe-Wheel\\.Bk\\.L",
+      "Wheel_RL"
+    ],
+    [
+      "^Coupe-Wheel\\.Bk\\.R",
+      "Wheel_RR"
+    ],
+    [
+      "^(floor|exhaust-|Cube|Circle|damper|engine|filters|radiator|wheel-arch-rear|wiper-|interior-door-panel)",
+      "DROP"
+    ],
+    [
+      "^steering-wheel",
+      "Steering_wheel"
+    ],
+    [
+      "^seat-bottom-01$",
+      "Seat"
+    ],
+    [
+      ".*",
+      "Body"
+    ]
+  ],
+  "materials": {
+    "Coupe_Body": {
+      "from": [
+        "car-body"
+      ],
+      "color": "#ffffff",
+      "texture": true
+    },
+    "Coupe_Glass": {
+      "from": [
+        "Glass_ext-tinted",
+        "Glass_ext"
+      ],
+      "color": "#3c4347",
+      "alpha": 0.35,
+      "blend": true
+    },
+    "Coupe_Lens": {
+      "from": [
+        "Glass_-_Clear",
+        "Glass_-_Clear_-_Ridged_-_UV"
+      ],
+      "color": "#9aa0a4",
+      "alpha": 0.3,
+      "blend": true
+    },
+    "Coupe_Trim": {
+      "from": [
+        "black-metal",
+        "mirror",
+        "Rubber_-_Black",
+        "front-grille-texture",
+        "mechanics",
+        "wipers",
+        "body-black"
+      ],
+      "color": "#141414",
+      "blend": false,
+      "texture": false
+    },
+    "Coupe_Chrome": {
+      "from": [
+        "Glass_-_Clear_-_Bumps",
+        "Glass_-_Clear_-_Ridged"
+      ],
+      "color": "#c8cacc"
+    },
+    "Coupe_Taillight": {
+      "from": [
+        "Glass_-_Red",
+        "Glass_-_Red_-_Rough"
+      ],
+      "color": "#6e0303",
+      "alpha": 1,
+      "blend": false
+    },
+    "Coupe_Interior": {
+      "from": [
+        "interior",
+        "media"
+      ],
+      "texture": true
+    },
+    "Coupe_Tire": {
+      "from": [
+        "tire-low.001"
+      ],
+      "texture": true
+    },
+    "Coupe_Rim": {
+      "from": [
+        "wheel-brake-disc"
+      ],
+      "texture": true
+    }
+  },
+  "bake": {
+    "Coupe_Body": {
+      "ao": true,
+      "white": "#8a1616"
+    }
+  },
+  "split": {
+    "body-black": {
+      "from": "car-body",
+      "dark": 0.12
+    }
+  }
+}

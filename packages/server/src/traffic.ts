@@ -29,6 +29,8 @@ import {
   type VehicleState,
   POLICE_LOOK,
   carOverlap,
+  landShape,
+  ARMORED_TRUCK_SHAPE,
   isAircraft,
   airborne,
   CROSSING_Z,
@@ -1280,12 +1282,14 @@ export class Traffic {
     if (!this.sim.vehicles.has(v.id)) return;
     // Standing still (a queue, a red light) can't press into anything.
     if (Math.abs(v.x - bx) < 1e-6 && Math.abs(v.z - bz) < 1e-6 && Math.abs(v.yaw - byaw) < 1e-6) return;
-    const reach = CHEETAH.halfLength * 2 + 0.5;
+    const vs = landShape(v);
+    const reach = vs.halfLength + ARMORED_TRUCK_SHAPE.halfLength + 0.5;
     for (const o of this.cars) {
       if (o.id === v.id || Math.abs(o.x - v.x) > reach || Math.abs(o.z - v.z) > reach) continue;
-      const now = carOverlap(v.x, v.z, v.yaw, o.x, o.z, o.yaw);
+      const os = landShape(o);
+      const now = carOverlap(v.x, v.z, v.yaw, o.x, o.z, o.yaw, vs, os);
       if (now <= OVERLAP_SLOP) continue;
-      const then = carOverlap(bx, bz, byaw, o.x, o.z, o.yaw);
+      const then = carOverlap(bx, bz, byaw, o.x, o.z, o.yaw, vs, os);
       if (now <= then + 1e-6) continue;
       d.s = s;
       d.lane = lane;
@@ -1382,12 +1386,14 @@ export class Traffic {
     const v = this.sim.vehicles.get(self)!;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
+    // The pickup and the cash truck are longer than the Cheetah box every other car shares.
+    const own = landShape(v).halfLength;
     const range = reach ?? 6 + v.speed * 2.2 + CHEETAH.halfLength;
     let best = Infinity;
     let id = 0;
     // Anything further than this on either axis is out of the corridor (beyond its reach or wider than its side
     // limit), so it is passed over before the projections; a metre's margin keeps rounding from cutting anything.
-    const carFar = range + CHEETAH.halfLength + CHEETAH.halfWidth * 2 + 1.3;
+    const carFar = range + ARMORED_TRUCK_SHAPE.halfLength + CHEETAH.halfWidth * 2 + 1.3;
     const carSide = CHEETAH.halfWidth * 2 + 0.3;
     for (const o of this.sim.vehicles.values()) {
       const dx = o.x - x;
@@ -1396,9 +1402,9 @@ export class Traffic {
       // Aircraft in the sky are no obstacle on the road.
       if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || (isAircraft(o) && airborne(o))) continue;
       const along = dx * fx + dz * fz;
-      if (along <= 0 || along > range + CHEETAH.halfLength) continue;
+      if (along <= 0 || along > range + ARMORED_TRUCK_SHAPE.halfLength) continue;
       if (Math.abs(dx * -fz + dz * fx) > carSide) continue;
-      const gap = along - CHEETAH.halfLength - CHEETAH.halfLength;
+      const gap = along - own - landShape(o).halfLength;
       if (gap < best) {
         best = gap;
         id = o.id;
@@ -1415,7 +1421,7 @@ export class Traffic {
       const along = dx * fx + dz * fz;
       if (along <= 0 || along > range + 0.4) continue;
       if (Math.abs(dx * -fz + dz * fx) > personSide) continue;
-      const gap = along - CHEETAH.halfLength - 0.4;
+      const gap = along - own - 0.4;
       if (gap < best) {
         best = gap;
         id = 0;
