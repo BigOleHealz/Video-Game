@@ -1240,7 +1240,9 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       // A station: a mirror on the wall over a narrow counter with bottles and a sterilising jar.
       box('paint', -w, 0, -d, w, h - 0.08, d, lin(0x2d2a27), 'ny');
       box('paint', -w, h - 0.08, -d, w, h, d + 0.02, tint);
-      box('paint', -w + 0.1, h + 0.2, -d, w - 0.1, h + 1.3, -d + 0.03, lin(0xb8c9cf), 'ny');
+      // The glass reads as the room behind it: a cool mid grey with a paler diagonal sheen, not a white sheet.
+      box('paint', -w + 0.1, h + 0.2, -d, w - 0.1, h + 1.3, -d + 0.03, lin(0x6c7a80), 'ny');
+      soup.quad('paint', key, [fr.point(-w + 0.25, h + 0.2, -d + 0.032), fr.point(-w + 0.55, h + 0.2, -d + 0.032), fr.point(-w + 1.0, h + 1.3, -d + 0.032), fr.point(-w + 0.7, h + 1.3, -d + 0.032)], fr.normal(0, 0, 1), lin(0x8d9ba1));
       box('paint', -w + 0.06, h + 0.14, -d, w - 0.06, h + 0.2, -d + 0.05, lin(0x2d2a27));
       box('paint', -w + 0.06, h + 1.3, -d, w - 0.06, h + 1.36, -d + 0.05, lin(0x2d2a27));
       soup.prism('paint', key, fr, -w + 0.3, 0, 0.06, h, h + 0.22, lin(0x3d9ad9), 8);
