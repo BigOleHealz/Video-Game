@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, float, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
 import type { PalmCayTextures } from './palm-cay-look';
 import type { AssetLibrary } from './assets';
 import { SunbreakDetail, type SunbreakDetailMaterials } from './sunbreak-props-view';
 import {
   cayNaturalHeight, nearSunbreak, PALM_CAY, SUNBREAK_SEEN, sunbreakDark, sunbreakSeenFromOutside, sunbreakPlan, sunbreakTileBox,
-  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes, sunbreakFlood,
+  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes, sunbreakFlood, sunbreakLayout,
 } from '@game/shared';
 
 /**
@@ -48,7 +48,7 @@ const ground = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z
  * grit and shell; the lip round each opening: the key's own coral rock at the ground's scale, so the join doesn't show.
  * `daylight` (0 at night, 1 by day) drives the warm light bounced in off sunlit rock and sand.
  */
-export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNode<'float', number>, instanced = false): THREE.MeshStandardNodeMaterial {
   const w = pow(abs(normalWorld), vec3(4));
   const weights = w.div(w.x.add(w.y).add(w.z));
   const p = positionWorld.div(2.5);
@@ -74,7 +74,8 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   // Seeps: films of water running down the walls in streaks, darker and glossy (the torch catches them).
   const seep = smoothstep(0.35, 0.7, mx_noise_float(vec3(at.x.mul(3.1), at.y.mul(0.2), at.z.mul(3.1)).add(23))).mul(smoothstep(-0.2, 0.3, mx_noise_float(at.mul(0.3).add(3))));
   rock = rock.mul(float(1).sub(seep.mul(0.28)));
-  const cave = attribute<'vec2'>('sky', 'vec2');
+  // (Instanced props: worked out from where they are, never the key's top.)
+  const cave = instanced ? vec2(sunbreakSkyNode(), 0) : attribute<'vec2'>('sky', 'vec2');
   // Dark algal crust (phytokarst) where the light from an opening reaches, patchy, green-tinged where it's brightest.
   const crust = cave.x.mul(smoothstep(0.1, 0.6, mx_noise_float(at.mul(0.55).add(4)))).mul(float(1).sub(cave.y));
   rock = mix(rock, mix(vec3(0.1, 0.105, 0.09), vec3(0.09, 0.13, 0.06), cave.x.mul(cave.x)).mul(lum.add(0.6)), crust.mul(0.55));
@@ -117,8 +118,22 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   // distance from the light (the blue sky fill above is all the dome gives).
   const bounce = sky.mul(float(1).sub(cave.y)).mul(daylight);
   m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(bounce.mul(0.4));
-  m.name = 'sunbreak rock';
+  m.name = instanced ? 'sunbreak rock props' : 'sunbreak rock';
   return m;
+}
+
+/**
+ * How much sky an instanced prop sees, worked out in the shader from where it is (a mesh's 'sky' attribute can't be
+ * per instance): as sunbreakDark, by the distance to the nearest skylight or way in, and none in the flooded level.
+ */
+export function sunbreakSkyNode(): THREE.Node<'float'> {
+  const l = sunbreakLayout();
+  const at = positionWorld.xz;
+  let near: THREE.Node<'float'> = float(1e4);
+  for (const s of l.skylights) near = min(near, at.sub(vec2(s.x, s.z)).length().sub(s.r));
+  for (const e of l.entrances) near = min(near, at.sub(vec2(e.x, e.z)).length().sub(9));
+  const dark = smoothstep(-1, 2, near).mul(0.5).add(smoothstep(3, 12, near).mul(0.5));
+  return float(1).sub(dark).mul(step(WATER_LEVEL - 2.5, positionWorld.y));
 }
 
 /**
@@ -144,7 +159,7 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   m.colorNode = color;
   m.roughnessNode = float(0.62).sub(runs.mul(0.38)).add(drowned.mul(0.2));
   m.normalNode = bumpMap(lum.add(rings.mul(0.3)), float(0.6));
-  const sky = attribute<'vec2'>('sky', 'vec2').x;
+  const sky = sunbreakSkyNode();
   m.aoNode = mix(float(0.06), float(1), sky);
   m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.25));
   m.name = 'sunbreak formation';
@@ -160,7 +175,7 @@ export function caveCrystalMaterial(daylight: THREE.UniformNode<'float', number>
   m.colorNode = color;
   // Facets catch the light at different angles: the roughness varies a little face to face.
   m.roughnessNode = float(0.08).add(mx_noise_float(at.mul(9)).abs().mul(0.18));
-  const sky = attribute<'vec2'>('sky', 'vec2').x;
+  const sky = sunbreakSkyNode();
   m.aoNode = mix(float(0.1), float(1), sky);
   m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(daylight).mul(0.35));
   m.name = 'sunbreak calcite';
@@ -177,7 +192,7 @@ export function caveRootMaterial(daylight: THREE.UniformNode<'float', number>): 
   m.colorNode = color;
   m.roughnessNode = float(0.85).sub(fibre.mul(0.25));
   m.normalNode = bumpMap(fibre, float(0.5));
-  const sky = attribute<'vec2'>('sky', 'vec2').x;
+  const sky = sunbreakSkyNode();
   m.aoNode = mix(float(0.08), float(1), sky);
   m.emissiveNode = color.mul(sky.mul(daylight).mul(0.35));
   m.name = 'sunbreak roots';

@@ -3,7 +3,7 @@ import { abs, attribute, cameraPosition, float, instanceIndex, mix, mx_noise_flo
 import type { AssetLibrary } from './assets';
 import { releaseClone } from './release';
 import {
-  sunbreakFlood, sunbreakGuideline, sunbreakLayout, sunbreakPlan, sunbreakPropDark, sunbreakPropsIn, type SunbreakProp, type SunbreakPropKind, SUNBREAK_BOUNDS, WATER_LEVEL,
+  sunbreakFlood, sunbreakGuideline, sunbreakLayout, sunbreakPlan, sunbreakPropsIn, type SunbreakProp, type SunbreakPropKind, SUNBREAK_BOUNDS, WATER_LEVEL,
 } from '@game/shared';
 
 /**
@@ -59,7 +59,6 @@ interface Level {
   from: number;
   to: number;
   mesh: THREE.InstancedMesh | null;
-  sky: THREE.InstancedBufferAttribute | null;
 }
 
 interface Draw {
@@ -79,8 +78,6 @@ export class SunbreakDetail {
   private readonly drips: Drips;
   private readonly bats: Bats;
   private readonly line: Guideline;
-  /** Each prop's darkness (the rock's 'sky' term), worked out once. */
-  private readonly dark = new Map<SunbreakProp, number>();
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -96,8 +93,8 @@ export class SunbreakDetail {
       // Low draws the light model all the way.
       const split = def.far ? (low ? 0 : def.far.beyond) : range;
       const levels: Level[] = [];
-      if (split > 0) levels.push({ model: def.model, from: 0, to: split, mesh: null, sky: null });
-      if (def.far) levels.push({ model: def.far.model, from: split, to: range, mesh: null, sky: null });
+      if (split > 0) levels.push({ model: def.model, from: 0, to: split, mesh: null });
+      if (def.far) levels.push({ model: def.far.model, from: split, to: range, mesh: null });
       return { def, kind, levels };
     });
     this.shafts = new SkylightShafts(daylight, low);
@@ -145,8 +142,7 @@ export class SunbreakDetail {
 
   private fill(d: Draw, level: Level, x: number, z: number, dry: boolean, drowned: boolean): void {
     const mesh = level.mesh;
-    const sky = level.sky;
-    if (!mesh || !sky) return;
+    if (!mesh) return;
     let n = 0;
     if (dry || drowned) {
       const range = level.to;
@@ -171,9 +167,6 @@ export class SunbreakDetail {
         scale.set(p.scale, p.scale * p.stretch, p.scale);
         m.compose(pos.set(p.x, p.y, p.z), q, scale);
         mesh.setMatrixAt(n, m);
-        let dk = this.dark.get(p);
-        if (dk === undefined) this.dark.set(p, (dk = sunbreakPropDark(p, this.ground)));
-        sky.setXY(n, 1 - dk, 0);
         n++;
       }
     }
@@ -181,7 +174,6 @@ export class SunbreakDetail {
     mesh.visible = n > 0;
     if (n > 0) {
       mesh.instanceMatrix.needsUpdate = true;
-      sky.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
   }
@@ -215,17 +207,13 @@ export class SunbreakDetail {
         else g.translate(0, -g.boundingBox!.min.y, 0);
         const material = own ? (src.material as THREE.Material) : this.materials[d.def.material as keyof SunbreakDetailMaterials];
         const mesh = new THREE.InstancedMesh(g, material, d.def.cap);
-        const sky = new THREE.InstancedBufferAttribute(new Float32Array(d.def.cap * 2), 2);
-        sky.setUsage(THREE.DynamicDrawUsage);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        g.setAttribute('sky', sky);
         mesh.count = 0;
         mesh.visible = false;
         mesh.name = `sunbreak ${d.kind}${level.from > 0 ? ' far' : ''}`;
         mesh.castShadow = false;
         mesh.receiveShadow = d.kind !== 'straw' && d.kind !== 'rubble';
         level.mesh = mesh;
-        level.sky = sky;
         this.owned.push(g);
         this.group.add(mesh);
         // Fill it now where the camera is.

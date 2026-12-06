@@ -596,8 +596,8 @@ export class CaysView {
       pool.aoNode = poolSky.mul(0.6).add(0.06);
       pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
       this.materials.push(pool);
-      const detail = { rock: cave, formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
-      this.materials.push(detail.formation, detail.crystal, detail.root);
+      const detail = { rock: caveRockMaterial(this.palmTex, this.daylight, true), formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
+      this.materials.push(detail.rock, detail.formation, detail.crystal, detail.root);
       this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low', { materials: detail, daylight: this.daylight });
       palm.near.add(this.sunbreak.group);
     }
