@@ -1,4 +1,4 @@
-import { isAircraft, isBoat, isDestroyer, isHimars, isTank, seatCount, VehicleModel, type VehicleState } from '@game/shared';
+import { isAircraft, isBoat, isCoastalGun, isDestroyer, isHimars, isTank, seatCount, VehicleModel, type VehicleState } from '@game/shared';
 import { control, holdHint, pressHint } from './input-hints';
 
 type Craft = Pick<VehicleState, 'id' | 'model' | 'police' | 'driver' | 'occupant'>;
@@ -16,6 +16,8 @@ export function boardPrompt(v: Craft | null, taken: number, touch: boolean, deck
   if (!v) return null;
   const use = pressHint('use', touch);
   if (deck) return `${use} to take a station`;
+  // A Turtle Rocks battery gun (coastal-guns.ts): one gunner, and easy to take for scenery.
+  if (isCoastalGun(v)) return v.driver ? null : `${use} to man the gun`;
   if (v.driver) {
     const free = seatCount(v) - 1 - taken;
     if (free <= 0) return null;
@@ -31,6 +33,8 @@ export function boardPrompt(v: Craft | null, taken: number, touch: boolean, deck
  * or for a tank's, the HIMARS's or the destroyer's helmsman (they work their own weapons), or with nothing to shoot with. Pure.
  */
 export function aboardPrompt(v: Craft, atControls: boolean, armed: boolean, touch: boolean): string | null {
+  // At a battery gun: how to fire it and step off.
+  if (isCoastalGun(v)) return `${holdHint('fire', touch, 'SHOOT')} to fire · ${pressHint('leave', touch)} to step off`;
   const window = armed && !isAircraft(v) && !(atControls && (isTank(v) || isHimars(v) || isDestroyer(v)));
   const out = atControls ? null : `${control('leave', touch)} to get out`;
   if (!window) return out ? `${pressHint('leave', touch)} to get out` : null;

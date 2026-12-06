@@ -143,8 +143,9 @@ export function mk45Fall(
   floor: (x: number, z: number) => number,
   blocked?: (from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }) => number | null,
   step = 0.2,
+  muzzle?: { x: number; y: number; z: number; dx: number; dy: number; dz: number },
 ): { x: number; y: number; z: number; t: number; air: boolean } {
-  const m = mk45Muzzle(v);
+  const m = muzzle ?? mk45Muzzle(v);
   const life = NAVAL_SHELL_LIFE_TICKS * TICK_DT;
   let from = { x: m.x, y: m.y, z: m.z };
   for (let t = step; ; t += step) {

@@ -1,3 +1,4 @@
+import { COASTAL_GUN_RACK, coastalGunFire, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack, type CoastalGunRack } from '@game/shared';
 import {
   BODY_HEIGHTS,
   isDogId,
@@ -831,6 +832,14 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down && !flying.wrecked && input.buttons & Buttons.Fire) this.navalGun(id, flying, tick);
+      return;
+    }
+    // At a Turtle Rocks battery gun the trigger fires it (coastal-guns.ts); the number keys don't switch weapons there.
+    if (flying && isCoastalGun(flying) && flying.driver === id) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && input.buttons & Buttons.Fire) this.coastalGun(id, flying, tick);
       return;
     }
     // At the Phalanx or a 25 mm mount the trigger is that gun (warship-mounts.ts).
@@ -1940,6 +1949,29 @@ export class Combat {
   private shoulderCache: { tick: number; targets: LockTarget[] } | null = null;
   /** Each destroyer's 5-inch loader drum, by ship id (warship-guns.ts). */
   private readonly mk45 = new Map<number, Mk45Loader>();
+  /** Each battery gun's ready rack, by gun id (coastal-guns.ts). */
+  private readonly coastalRacks = new Map<number, CoastalGunRack>();
+
+  /** Rounds left in a battery gun's ready rack (0 while it refills), for its gunner's HUD. */
+  coastalRounds(gun: number, tick: number): number {
+    const rack = this.coastalRacks.get(gun);
+    if (!rack) return COASTAL_GUN_RACK;
+    coastalGunReady(rack, tick);
+    return rack.rounds;
+  }
+
+  /** A battery gun's trigger: a shell on the 5-inch's arc from its muzzle, if a round's ready (coastal-guns.ts). */
+  private coastalGun(id: number, gun: VehicleState, tick: number): void {
+    let rack = this.coastalRacks.get(gun.id);
+    if (!rack) this.coastalRacks.set(gun.id, (rack = newCoastalGunRack()));
+    if (!coastalGunReady(rack, tick)) return;
+    coastalGunFire(rack, tick);
+    const m = coastalGunMuzzle(gun);
+    this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell }, tick);
+    this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 3, tick);
+    if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, gun.x, gun.z, tick);
+    this.birds?.alarm(m.x, m.z, tick);
+  }
 
   /** Whether a seeker at `from` sees `to`: no wall, building or ground in the way (vehicles don't hide it), and no smoke. */
   clearView(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, tick: number): boolean {

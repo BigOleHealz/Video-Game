@@ -7,6 +7,7 @@
  *
  *   tsx src/import-model.ts <in.glb> <out.glb> [--tris 12000] [--error 0.02] [--tex 1024] [--length 5.8] [--rx 0] [--ry 0] [--rz 0]
  *                           [--ground] [--no-join] [--car [--prefix Name_]] [--mirror [--flip-u]] [--color-only] [--paint Material:#rrggbb ...]
+ *                           [--bake-colors]
  *
  * --drop Mat_6,Mat_7: drop every primitive with one of those materials first (a parked helicopter, a display stand).
  * --rx/--ry/--rz: rotations in degrees (applied X, then Y, then Z) to put the model's nose on -Z (or -X for the
@@ -140,6 +141,12 @@ export interface ImportOptions {
   paint?: Record<string, string>;
   /** Materials whose primitives are dropped before anything else (a parked helicopter on a destroyer's flight deck). */
   drop?: string[];
+  /**
+   * Every opaque material without a colour texture becomes a vertex colour on one shared material, so a model built
+   * from dozens of flat-coloured parts (a parked airliner: 21 materials) draws in one or two calls. Metalness and
+   * roughness go to one plain value; textured and see-through materials keep their own.
+   */
+  bakeColors?: boolean;
 }
 
 export async function importModel(input: Uint8Array, opts: ImportOptions): Promise<Uint8Array> {
@@ -383,6 +390,25 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
     const linear = srgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     material.setBaseColorTexture(null).setBaseColorFactor([linear[0]!, linear[1]!, linear[2]!, material.getBaseColorFactor()[3]!]);
   }
+  if (opts.bakeColors) {
+    const painted = doc.createMaterial('Painted').setBaseColorFactor([1, 1, 1, 1]).setMetallicFactor(0.15).setRoughnessFactor(0.45);
+    let baked = 0;
+    for (const mesh of root.listMeshes()) {
+      for (const prim of mesh.listPrimitives()) {
+        const m = prim.getMaterial();
+        if (!m || m.getBaseColorTexture() || m.getAlphaMode() === 'BLEND' || m.getBaseColorFactor()[3]! < 1) continue;
+        const [r, g, b] = m.getBaseColorFactor();
+        const n = prim.getAttribute('POSITION')!.getCount();
+        const data = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) data.set([r!, g!, b!], i * 3);
+        prim.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(data).setBuffer(root.listBuffers()[0]!));
+        for (const semantic of prim.listSemantics()) if (semantic.startsWith('TEXCOORD_') || semantic === 'TANGENT' || (semantic.startsWith('COLOR_') && semantic !== 'COLOR_0')) prim.setAttribute(semantic, null);
+        prim.setMaterial(painted);
+        baked++;
+      }
+    }
+    console.error(`baked ${baked} flat-coloured primitives into vertex colours`);
+  }
   const steps = [dedup(), prune({ keepLeaves: true }), weld()];
   if (opts.join) steps.push(join({ keepMeshes: false, keepNamed: false }));
   await doc.transform(...steps);
@@ -426,6 +452,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     flipU: args.includes('--flip-u'),
     colorOnly: args.includes('--color-only'),
     drop: args.includes('--drop') ? args[args.indexOf('--drop') + 1]!.split(',') : [],
+    bakeColors: args.includes('--bake-colors'),
     paint: Object.fromEntries(args.flatMap((a, i) => (a === '--paint' ? [args[i + 1]!.split(':') as [string, string]] : []))),
   });
   writeFileSync(output, bytes);
