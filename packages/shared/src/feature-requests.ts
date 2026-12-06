@@ -288,6 +288,8 @@ export interface FrInboxItem {
   text: string;
   at: number;
   read: boolean;
+  /** The player sent this request (open it in their own requests, not on the board). */
+  mine: boolean;
 }
 
 export interface FrInbox {

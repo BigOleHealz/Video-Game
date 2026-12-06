@@ -125,6 +125,20 @@ describe('feature request API', () => {
     expect((await call(`/api/fr/admin/${id}/open-voting`, owner, { publicTitle: 'A fishing pier', publicSummary: 'A wooden pier on Harbor Key for fishing.' })).json).toMatchObject({ status: 'voting', publicTitle: 'A fishing pier' });
   });
 
+  it('serves the inbox and marks it read', async () => {
+    const { call, signIn, fr } = await setup({ board: true, voteMinAccountDays: 0, voteMinPlaySeconds: 0 });
+    const player = await signIn();
+    expect((await call('/api/fr/inbox', null)).status).toBe(401);
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    const inbox = (await call('/api/fr/inbox', player)).json;
+    expect(inbox.unread).toBe(1);
+    expect(inbox.items[0]).toMatchObject({ requestId: id, kind: 'on_board', read: false, mine: true });
+    expect((await call('/api/fr/inbox/read', player, { upTo: 'x' })).status).toBe(400);
+    expect((await call('/api/fr/inbox/read', player, { upTo: inbox.items[0].id })).json).toEqual({ unread: 0 });
+    expect((await call('/api/fr/inbox', player)).json.items[0].read).toBe(true);
+  });
+
   it('has no board unless it is switched on', async () => {
     const { call } = await setup();
     expect((await call('/api/fr/board', null)).status).toBe(404);

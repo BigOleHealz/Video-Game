@@ -928,7 +928,8 @@ export class FeatureRequestService {
     return {
       items: rows.map((row) => {
         const r = requests.get(row.requestId) ?? null;
-        return { id: row.id, requestId: row.requestId, number: r?.number ?? 0, kind: row.kind, text: this.inboxText(row.kind, r, r?.accountId === account.id), at: row.at, read: row.readAt !== null };
+        const mine = r?.accountId === account.id;
+        return { id: row.id, requestId: row.requestId, number: r?.number ?? 0, kind: row.kind, text: this.inboxText(row.kind, r, mine), at: row.at, read: row.readAt !== null, mine };
       }),
       unread: await this.store.unreadInbox(account.id),
     };
