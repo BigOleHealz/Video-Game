@@ -3007,7 +3007,7 @@ export class Combat {
       const pace = Math.abs(v.speed);
       // Aircraft only run people down rolling on the ground (a jet taxiing); in the air they pass over.
       if (v.wrecked || pace < RUNOVER_SPEED || (isAircraft(v) && airborne(v))) continue;
-      const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : CHEETAH;
+      const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : landShape(v);
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       const reachAlong = shape.halfLength + 0.35;
