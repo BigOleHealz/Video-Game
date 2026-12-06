@@ -284,6 +284,26 @@ export function polygonDistance(poly: readonly (readonly [number, number])[], x:
   return inside ? -near.best : near.best;
 }
 
+/**
+ * Whether (x, z) is inside a closed polygon: the sign of {@link polygonDistance} (inside means distance < 0, or exactly
+ * 0 on the boundary, which this calls outside), without finding the nearest edge. Long coasts test only the edges in
+ * the point's band of z.
+ */
+export function polygonInside(poly: readonly (readonly [number, number])[], x: number, z: number): boolean {
+  let inside = false;
+  if (poly.length >= COAST_INDEX_MIN) {
+    let ix = COAST_INDEXES.get(poly);
+    if (!ix) COAST_INDEXES.set(poly, (ix = coastIndex(poly)));
+    if (x >= ix.x0 && z >= ix.z0 && x < ix.x0 + ix.nx * COAST_CELL && z < ix.z0 + ix.nz * COAST_CELL) {
+      const n = poly.length;
+      for (const i of ix.bands[Math.floor((z - ix.z0) / COAST_CELL)]!) if (crosses(poly, i, i === 0 ? n - 1 : i - 1, x, z)) inside = !inside;
+      return inside;
+    }
+  }
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (crosses(poly, i, j, x, z)) inside = !inside;
+  return inside;
+}
+
 /** Whether edge (j, i) crosses the ray from (x, z) toward +x (the even-odd inside test). */
 function crosses(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): boolean {
   const [xi, zi] = poly[i]!;
@@ -453,5 +473,6 @@ export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: nu
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
 export function insideLand(l: Land, x: number, z: number): boolean {
   if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
-  return l.outline ? polygonDistance(l.outline, x, z) <= 0 : true;
+  // The inside test first: most asks land well inside, where finding the nearest edge would only confirm it.
+  return l.outline ? polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= 0 : true;
 }
