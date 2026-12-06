@@ -1,5 +1,5 @@
 import { createRng } from '../rng';
-import { REEF_SITES, reefSpurs, SPUR_RISE } from '../reefs';
+import { REEF_SITES, reefSpurs, SPUR_RISE, type ReefSite } from '../reefs';
 import { cayBankY } from './cay-bank';
 import { batteryOutside, batteryStand } from './turtle-battery';
 import { isleField, isleFieldAt } from '../viaduct-physics';
@@ -193,14 +193,14 @@ export function turtleStoneBoxes(): StoneBox[] {
  */
 export function turtleReefStones(): readonly Stone[] {
   let s = REEF_STONES.get(TURTLE_ROCKS);
-  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = planReefStones()));
+  if (!s) REEF_STONES.set(TURTLE_ROCKS, (s = reefSpurStones(REEF_SITES.find((r) => r.name === 'Turtle Rocks reef')!, 0x5b0e)));
   return s;
 }
 const REEF_STONES = new WeakMap<CayDef, readonly Stone[]>();
 
-function planReefStones(): Stone[] {
-  const site = REEF_SITES.find((r) => r.spurs && r.snorkel)!;
-  const rng = createRng(0x5b0e);
+/** A spur-and-groove site's spurs as lines of broken blocks and boulders on the sand, seeded by `seed`. */
+export function reefSpurStones(site: ReefSite, seed: number): Stone[] {
+  const rng = createRng(seed);
   const out: Stone[] = [];
   for (const sp of reefSpurs(site)) {
     const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];
