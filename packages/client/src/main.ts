@@ -3454,7 +3454,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts } : null }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts, detail: cays.sunbreak.detail?.counts, detailTriangles: cays.sunbreak.detail?.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
     /** Builds Sawgrass Island's ground round the camera now (screenshots). */
     gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); gladesFlora?.plantNow(camera.position.x, camera.position.z); gladesWorks?.buildNow(); },
@@ -5473,12 +5473,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // A head torch walking in the Sunbreak Caves, where it's dim (or at night), and swimming in their pools and at a
       // sump's top (deeper down, the dive light).
+      const TORCH_REACH = 2.4;
       const torchOn = (p: { x: number; y: number; z: number }) =>
         nearSunbreak(p.x, p.z) && inSunbreak(p.x, p.y + 1, p.z, palmGround) && (world.night > 0.4 || sunbreakDark(p.x, p.z, palmGround) > 0.15);
       if (!mine && self && !predictor?.vehicle && torchOn(self)) {
         const d = camera.getWorldDirection(diveDir);
         const y = isSwimming(self) ? head(self).y : self.y + 1.6;
-        mine = { x: self.x, y, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: 9 };
+        // (A short reach hangs the light about a metre out from the head: further out, everything between the camera and
+        // the light shows its unlit back, black against the lit rock beyond.)
+        mine = { x: self.x, y, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: TORCH_REACH };
       }
       const lit: (Diver & { reach: number })[] = [];
       for (const r of remotes) {
