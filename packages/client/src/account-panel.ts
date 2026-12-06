@@ -69,6 +69,17 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
       closeRequests = openFeatureRequests(c, focus, () => { closeRequests = null; });
     });
   };
+  /** The public feature board (FR6): open to guests too; its code loads only when it opens. */
+  let closeBoard: (() => void) | null = null;
+  const openBoard = (): void => {
+    if (!client || closeBoard) return;
+    const c = client;
+    void import('./feature-board-panel').then(({ openFeatureBoard }) => {
+      if (stopped || closeBoard) return;
+      closeBoard = openFeatureBoard(c, () => { closeBoard = null; });
+    });
+  };
+  const boardLinks = (): HTMLButtonElement[] => (client?.featureRequests?.board ? [link('Feature board', openBoard, 'acct-board')] : []);
   box.className = 'acct';
   box.hidden = true;
 
@@ -156,7 +167,8 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         return;
       case 'guest': {
         const slot = el('div', { className: 'acct-signin' });
-        box.append(el('p', {}, 'Playing as a guest. ', el('small', { textContent: 'Sign in to keep your cash and stats, and pick a username.' })), slot, msg());
+        const guestLinks = boardLinks();
+        box.append(el('p', {}, 'Playing as a guest. ', el('small', { textContent: 'Sign in to keep your cash and stats, and pick a username.' })), slot, ...(guestLinks.length ? [el('div', { className: 'acct-links' }, ...guestLinks)] : []), msg());
         client!.renderSignIn(slot, (account) => {
           me = account;
           lookSync(account);
@@ -178,6 +190,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         const stats = el('small', { textContent: `${a.progress.kills} kills · ${a.progress.deaths} deaths · ${Math.floor(a.progress.secondsPlayed / 3600)} h ${Math.floor((a.progress.secondsPlayed % 3600) / 60)} min played` });
         const links = el('div', { className: 'acct-links' },
           ...(client?.featureRequests ? [link('Request a feature', () => openRequests(), 'acct-fr')] : []),
+          ...boardLinks(),
           ...(client?.featureRequests && (a.role === 'owner' || a.role === 'admin') ? [link('Review requests', () => window.open(adminUrl(), '_blank', 'noopener'), 'acct-fr-admin')] : []),
           link('Change name', () => { view = 'rename'; say(a.renameAt ? `You can change it again on ${new Date(a.renameAt).toLocaleDateString()}.` : ''); render(); }),
           link('Sign out', () => void signOut()),
@@ -248,5 +261,6 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     stopped = true;
     clearTimeout(checkTimer);
     closeRequests?.();
+    closeBoard?.();
   };
 }

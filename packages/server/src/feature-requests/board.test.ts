@@ -31,7 +31,7 @@ function setup(options: { triage?: Triage | null; config?: Partial<FrConfig> } =
     const a = await store.accountForGoogle(`dev:${randomUUID()}`, now - (opts.ageDays ?? 30) * DAY);
     await store.setUsername(a.id, `p${randomUUID().slice(0, 8)}`, now);
     if (opts.role && opts.role !== 'player') await store.setRole(a.id, opts.role, 'test', now);
-    await store.saveProgress(a.id, { cash: 0, kills: 0, deaths: 0, secondsPlayed: (opts.hours ?? 5) * 3600, unlocks: [], version: 0 }, now);
+    await store.saveProgress(a.id, { cash: 0, kills: 0, deaths: 0, secondsPlayed: (opts.hours ?? 5) * 3600, unlocks: [], version: 0 });
     return (await store.account(a.id))!;
   };
   /** A request by an eligible player that triage puts straight on the board. */
