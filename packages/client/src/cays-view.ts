@@ -14,6 +14,7 @@ import { caveRockMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
+import { CayBattery } from './cays-battery';
 import { gritTrailMaterial, turtleGroundMaterial, type IronshoreMaps } from './turtle-ground';
 import { addMudShare, MangroveKeyView, mudBed } from './mangrove-key-view';
 import { PROFILES } from './quality';
@@ -501,6 +502,8 @@ export class CaysView {
   private readonly ironHeld: THREE.Texture[] = [];
   /** Turtle Rocks' shore outcrops and boulders (cays-stones.ts). */
   private readonly stones: CayStones;
+  /** Turtle Rocks' coastal battery and its guns (cays-battery.ts). */
+  readonly battery: CayBattery;
   private readonly trail: THREE.MeshStandardNodeMaterial;
   private readonly gritTrail: THREE.MeshStandardNodeMaterial;
   private readonly seabed: THREE.MeshStandardNodeMaterial;
@@ -538,6 +541,7 @@ export class CaysView {
     this.ironMaps = ig.maps;
     this.materials.push(this.ironGround);
     this.stones = new CayStones(assets, tier);
+    this.battery = new CayBattery(assets, tier);
     this.trail = trailMaterial(materials, placeholders);
     this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
     this.seabed = sandMaterial(null);
@@ -677,7 +681,10 @@ export class CaysView {
       mesh.receiveShadow = true;
       k.near.add(mesh);
     }
-    if (k.def.id === TURTLE_ROCKS.id) this.stones.build(k.near);
+    if (k.def.id === TURTLE_ROCKS.id) {
+      this.stones.build(k.near);
+      this.battery.build(k.near);
+    }
     const marks = new CayLandingView(k.def, k.field, this.landingMats);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
@@ -752,6 +759,7 @@ export class CaysView {
     this.bank.visible = bank && (submerged || this.tier !== 'low');
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
     if (camera) this.mangrove?.update(camera);
+    if (camera && this.battery.group.parent?.visible) this.battery.update(camera);
   }
 
   /** The haze follows the skyline's from day to night. */
@@ -775,6 +783,7 @@ export class CaysView {
     this.disposed = true;
     this.flora.dispose();
     this.stones.dispose();
+    this.battery.dispose();
     for (const t of this.ironHeld) this.assets?.releaseTexture(t);
     this.mangrove?.dispose();
     for (const l of this.landings) l.dispose();
