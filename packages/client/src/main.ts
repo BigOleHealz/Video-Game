@@ -3422,8 +3422,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts } : null }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, creek: cays?.mangrove ? { ...cays.mangrove.creek.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts } : null }; },
     caysNow() { cays?.buildAll(); },
+    /** Holds Mangrove Key's creek life (leaves, mullet, crabs) at a fixed clock for screenshots, or null for the real one. */
+    creekFreeze(t: number | null) { if (cays?.mangrove) cays.mangrove.creek.frozen = t; },
     /** Builds Sawgrass Island's ground round the camera now (screenshots). */
     gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); gladesFlora?.plantNow(camera.position.x, camera.position.z); gladesWorks?.buildNow(); },
     get glades() { return glades ? { ...glades.drawn(), flora: gladesFlora?.drawn, works: gladesWorks?.triangles } : null; },
