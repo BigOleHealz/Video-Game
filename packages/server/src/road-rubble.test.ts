@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CHEETAH, initPhysics, signalLight, TICK_DT, type Lane, type Mound, type VehicleState } from '@game/shared';
+import { CHEETAH, CITY, CITY_WITH_BASE, initPhysics, MAX_HEALTH, signalLight, TICK_DT, type Lane, type Mound, type VehicleState } from '@game/shared';
 import { Room } from './room';
+import { TRAFFIC_COUNT } from './traffic';
 import { dodgeFor, RUBBLE_LEFT } from './road-rubble';
 
 /** Minutes of simulated world in one test: the 5 s default is too tight on a CI runner. */
@@ -15,8 +16,8 @@ const run = (room: Room, ticks: number, each?: () => void) => {
   }
 };
 
-/** A lane on the middle avenue heading north (-Z) that ends at a stop line, long enough to test on (as traffic.test.ts). */
-const northbound = (room: Room): Lane => room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 20)!;
+/** A long block of the city's middle avenue heading north (-Z), with the lane the other way beside it (x = 0 its centre line). */
+const northbound = (room: Room): Lane => room.traffic.lanes.find((l) => l.dz === -1 && l.ax === 2.5 && l.turns.length && l.length > 90)!;
 
 const until = (room: Room, group: 0 | 1, light: string) => {
   for (let i = 0; i < 1000 && signalLight(group, room.tick * TICK_DT) !== light; i++) room.step();
@@ -53,7 +54,7 @@ describe('road rubble', () => {
   });
 
   it('a heap across the whole road: traffic stops short of it, turns round onto the other lane, and drives through once it is rebuilt', () => {
-    const room = new Room();
+    const room = new Room(CITY);
     const lane = northbound(room);
     const mid = lane.az + lane.dz * (lane.length * 0.6);
     // Across both lanes of the avenue (x = 0 is its centre line).
@@ -90,7 +91,7 @@ describe('road rubble', () => {
   }, LONG_SIM);
 
   it('a heap spilling over the kerb into the lane: traffic edges round it without touching it, then back into its lane', () => {
-    const room = new Room();
+    const room = new Room(CITY);
     const lane = northbound(room);
     const mid = lane.az + lane.dz * (lane.length * 0.55);
     // From the east kerb (the northbound lane's right) about a metre and a half into the lane.
@@ -123,7 +124,7 @@ describe('road rubble', () => {
   }, LONG_SIM);
 
   it('a driver whose planned turn leads onto a road rubble closes takes another way', () => {
-    const room = new Room();
+    const room = new Room(CITY);
     const lane = northbound(room);
     const before = room.traffic.lanes.find((l) => l.turns.some((t) => t.to === lane.id) && l.turns.some((t) => t.to !== lane.id && room.traffic.routable[t.to]))!;
     const id = room.traffic.spawn(before, Math.max(0, before.length - 40), true);
@@ -139,8 +140,65 @@ describe('road rubble', () => {
     expect(lanes.has(lane.id), 'it went onto the closed road').toBe(false);
   }, LONG_SIM);
 
+  it('city traffic never drives into a heap across a busy avenue, and doesn\'t jam up behind it', () => {
+    const room = new Room(CITY, { traffic: TRAFFIC_COUNT, seed: 4 });
+    const lane = northbound(room);
+    const mid = lane.az + lane.dz * (lane.length * 0.5);
+    const heap: Mound = { x: 0, y: 0, z: mid, hx: 5, hz: 4, h: 3, spread: 1.5 };
+    // Comes down with traffic already on the block: the cars there have to turn round. Cars where it lands are left
+    // out (a real collapse crushes them).
+    run(room, 30 * 20);
+    for (const id of [...room.traffic.drivers.keys()]) if (inRubble(room.sim.vehicles.get(id)!, heap, 1)) room.sim.removeVehicle(id);
+    room.sim.physics.setMound('test-heap', heap);
+    // Somebody watching, so cars near the heap aren't simply cleared away out of sight.
+    const p = room.addPlayer();
+    let inside = 0;
+    let turned = 0;
+    let longest = 0;
+    const waiting = new Map<number, number>();
+    run(room, 30 * 120, () => {
+      room.sim.setPlayer(p.id, { x: 12, y: 0, z: mid, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+      for (const [id, d] of room.traffic.drivers) {
+        const v = room.sim.vehicles.get(id)!;
+        if (inRubble(v, heap)) inside++;
+        if (d.uturn && d.s < 0.2) turned++;
+        // Stopped within 30 m of the heap: how long, at most.
+        const near = Math.abs(v.z - mid) < 30 && Math.abs(v.x) < 6;
+        const w = near && v.speed < 0.1 ? (waiting.get(id) ?? 0) + 1 : 0;
+        waiting.set(id, w);
+        longest = Math.max(longest, w);
+      }
+    });
+    expect(inside, 'car ticks inside the heap').toBe(0);
+    expect(turned, 'cars turned round at it').toBeGreaterThan(0);
+    expect(room.traffic.drivers.size, 'traffic kept flowing').toBeGreaterThan(TRAFFIC_COUNT * 0.8);
+    expect(longest * TICK_DT, 'longest wait near it (s)').toBeLessThan(30);
+  }, LONG_SIM * 2);
+
+  it('a tower toppled across a street closes it to traffic, nobody drives into the field, and it opens again once rebuilt', () => {
+    // tower-c2 falls east across the street beside it (tower-floors.test.ts). Rebuilt a minute after it comes down.
+    const room = new Room(CITY_WITH_BASE, { traffic: TRAFFIC_COUNT, seed: 2, rebuildAfter: 30 * 60, toppleAt: { building: 'tower-c2', dir: 0, tick: 30 * 10 } });
+    const b = room.sim.destruction.buildings.find((x) => x.id === 'tower-c2')!;
+    let field: Mound | null = null;
+    let closed = 0;
+    let inside = 0;
+    run(room, 30 * 40, () => {
+      field ??= room.sim.destruction.field(b);
+      if (!field) return;
+      if (!closed) closed = room.traffic.lanes.filter((l) => room.traffic.rubble.closed(l.id)).length;
+      for (const id of room.traffic.drivers.keys()) if (inRubble(room.sim.vehicles.get(id)!, field)) inside++;
+    });
+    expect(field, 'the tower landed and left its field').not.toBeNull();
+    expect(closed, 'lanes the field closes').toBeGreaterThan(0);
+    expect(inside, 'car ticks inside the field').toBe(0);
+    // Nobody near, so it rebuilds; the field goes and every lane opens again.
+    run(room, 30 * 60);
+    expect(room.sim.destruction.field(b)).toBeNull();
+    expect(room.traffic.rubble.any).toBe(false);
+  }, LONG_SIM * 2);
+
   it('police route round a road rubble closes', () => {
-    const room = new Room();
+    const room = new Room(CITY);
     const lane = northbound(room);
     const heap: Mound = { x: 0, y: 0, z: lane.az + lane.dz * (lane.length / 2), hx: 4.5, hz: 3, h: 2.5, spread: 1.5 };
     // A cruiser just south of the lane's start, heading north, routed to a point past the heap.

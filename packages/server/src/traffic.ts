@@ -36,7 +36,7 @@ import {
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
-import { RoadRubble } from './road-rubble';
+import { RoadRubble, RUBBLE_LEFT } from './road-rubble';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
@@ -156,6 +156,8 @@ const UTURN_START_SPEED = 3.5;
 const UTURN_SPEED = 2.6;
 /** How far ahead the turn's curve reaches out (m, its cubic's control arms): about 0.75 of this forward. */
 const UTURN_ARM = 5.5;
+/** Nearer than this (m, bumper to rubble) there's no room to swing round. */
+const UTURN_NEAR = 3.5;
 /** The oncoming lane must be clear this far back (m) before a car swings across it. */
 const UTURN_CLEAR = 35;
 /** The lane the other way runs about this far to the left (two lane offsets), give or take UTURN_SLACK. */
@@ -316,6 +318,8 @@ export class Traffic {
   private rubbleGap = Infinity;
   private rubbleDodge = 0;
   private readonly pose = { x: 0, z: 0, yaw: 0 };
+  /** Per lane, the lanes running the other way beside it (startUturn), worked out the first time a car turns round there. */
+  private against: (Lane[] | undefined)[] = [];
 
   constructor(
     private sim: Simulation,
@@ -414,6 +418,8 @@ export class Traffic {
     const z = lane.az + lane.dz * s;
     if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < clearOfPlayers) return 0;
+    // Never into collapse rubble lying across the road.
+    if (!force && this.rubble.any && this.rubble.gapAhead(x - lane.dx * CHEETAH.halfLength * 2, z - lane.dz * CHEETAH.halfLength * 2, lane.yaw, CHEETAH.halfWidth + 1, CHEETAH.halfLength * 4) < Infinity) return 0;
     const id = this.nextId++;
     if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
     let patrols = 0;
@@ -823,7 +829,10 @@ export class Traffic {
       const dodge = this.rubbleDodge;
       if (Number.isNaN(dodge)) {
         rubbleStop = rgap - UTURN_ROOM + STANDING_GAP;
-        if (!turn && v.speed <= UTURN_START_SPEED && this.startUturn(v, d, lane)) {
+        // The turn swings about a car's length forward: too close for it (pushed up to the rubble), back off first.
+        if (!turn && rgap < UTURN_NEAR) {
+          if (v.speed < 0.1 && !d.backing) d.backing = BACK_UP_TICKS;
+        } else if (!turn && v.speed <= UTURN_START_SPEED && this.startUturn(v, d, lane)) {
           this.steerUturn(v, d);
           return;
         }
@@ -916,8 +925,17 @@ export class Traffic {
     if (d.yielding > 0 || this.jacked.has(v.id)) return false;
     let back: Lane | undefined;
     let bs = 0;
-    for (const r of this.lanes) {
-      if (r.highway || !this.routable[r.id] || r.dx * lane.dx + r.dz * lane.dz > -0.99) continue;
+    // The lanes running the other way alongside this one, found once per lane.
+    let others = this.against[lane.id];
+    if (!others) {
+      others = this.against[lane.id] = [];
+      for (const r of this.lanes) {
+        if (r.highway || !this.routable[r.id] || r.dx * lane.dx + r.dz * lane.dz > -0.99) continue;
+        const left = (r.ax - lane.ax) * lane.dz - (r.az - lane.az) * lane.dx;
+        if (Math.abs(left - UTURN_LANE_GAP) < UTURN_SLACK + RUBBLE_LEFT) others.push(r);
+      }
+    }
+    for (const r of others) {
       const ox = v.x - r.ax;
       const oz = v.z - r.az;
       const s = ox * r.dx + oz * r.dz;

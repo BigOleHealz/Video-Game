@@ -302,12 +302,14 @@ export class Room {
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** An e2e or screenshot server's one scheduled topple (TOPPLE_AT): half a tower's street floor knocked out, at a tick. */
+  private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
   /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
   private shipHits: { count: number; tick: number } | null;
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -337,6 +339,7 @@ export class Room {
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.blastAt = options.blastAt ?? null;
+    this.toppleAt = options.toppleAt ?? null;
     this.shipHits = options.shipHits ?? null;
     this.fireAt = options.fireAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
@@ -904,6 +907,7 @@ export class Room {
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
+    if (this.toppleAt && this.tick === this.toppleAt.tick) this.knockOutHalfBase(this.toppleAt.building, this.toppleAt.dir);
     if (this.shipHits && this.tick === this.shipHits.tick) {
       // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
       const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
@@ -1192,6 +1196,25 @@ export class Room {
 
   /** Traffic drivers abandon a burning car and run. */
   /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  /**
+   * Knocks out the street-floor walls on the `dir` side of a tower's middle (a little past it), so it topples that way
+   * (TOPPLE_AT; the same cut tower-floors.test.ts uses). Returns how many chunks fell.
+   */
+  knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3): number {
+    const d = this.sim.destruction;
+    const b = d.buildings.find((x) => x.id === building);
+    if (!b) return 0;
+    const f = b.footprint;
+    const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
+    const reach = (ax ? f.w : f.d) / 2;
+    const ids: number[] = [];
+    for (let i = b.first; i < b.first + b.count; i++) {
+      const c = d.chunks[i]!;
+      if (c.kind === 'wall' && c.storey === 0 && (c.x - f.x) * ax! + (c.z - f.z) * az! > -0.15 * reach) ids.push(c.id);
+    }
+    return this.sim.breakChunks(ids).length;
+  }
+
   private shoves(): void {
     for (const p of this.sim.players.values()) {
       if (p.vehicle || p.down || isDead(p) || p.mode || isRiding(p)) continue;

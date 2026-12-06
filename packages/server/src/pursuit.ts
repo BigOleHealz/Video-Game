@@ -506,13 +506,16 @@ export class Pursuit {
     const ahead = this.nearestLane(v.x, v.z, v.yaw);
     // Police turn round in the road: the lane the other way is a start too, at the cost of a U-turn.
     const back = this.nearestLane(v.x, v.z, v.yaw + Math.PI);
-    const to = this.nearestLane(x, z, null);
+    // Not into a lane rubble closes: the nearest open one, then straight at the suspect from there.
+    const to = this.nearestLane(x, z, null, true);
     if (ahead < 0 || to < 0) {
       c.path = [{ x, z }];
       c.pathAt = 0;
       return;
     }
-    const dist = new Map<number, number>([[ahead, 0]]);
+    // Already on a lane rubble closes ahead: turning round beats driving into it.
+    const blocked = this.rubble?.any && this.rubble.closed(ahead) ? 1e6 : 0;
+    const dist = new Map<number, number>([[ahead, blocked]]);
     if (back >= 0 && back !== ahead) dist.set(back, U_TURN_COST + Math.abs(v.speed) * 2);
     const prev = new Map<number, { lane: number; turn: number }>();
     const open = new Set(dist.keys());
@@ -785,11 +788,11 @@ export class Pursuit {
     return CRUISER_ID_BASE;
   }
 
-  private nearestLane(x: number, z: number, yaw: number | null): number {
+  private nearestLane(x: number, z: number, yaw: number | null, open = false): number {
     let best = -1;
     let bd = Infinity;
     for (const l of this.lanes) {
-      if (!this.routable[l.id]) continue;
+      if (!this.routable[l.id] || (open && this.rubble?.any && this.rubble.closed(l.id))) continue;
       const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
       let d = Math.hypot(l.ax + l.dx * t - x, l.az + l.dz * t - z);
       if (yaw !== null) {
