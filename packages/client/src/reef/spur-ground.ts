@@ -202,13 +202,14 @@ function spurMaterial(sand: THREE.MeshStandardNodeMaterial, maps: RockMaps): THR
   // The water's colour is in the sand's own paint already: mixing in the rubble's raw tone a little keeps it close.
   const groove = mix(sandCol, sandCol.mul(rubbleTone.div(0.42)), rubble);
   const hollow = float(1).sub(reef.y.mul(0.5));
+  // (Dark enough over the pale grooves that the spurs read as stripes from a boat or the air, as real ones do.)
   // The framework is darker and browner than the wall's cliffs: a thick turf of olive and brown algae over it, broken by
   // pink coralline crust and pale patches of bare, grazed rock.
   const patch = mx_noise_float(vec2(p.x.mul(0.8), p.z.mul(0.8)).add(p.y.mul(0.8)).add(3));
   const speck = mx_noise_float(vec2(p.x.mul(4), p.z.mul(4)).add(p.y.mul(4)));
-  const turf = mix(vec3(0.9, 0.62, 0.36), vec3(1.05, 0.68, 0.42), smoothstep(-0.2, 0.3, patch)).mul(speck.mul(0.35).add(0.78));
+  const turf = mix(vec3(0.9, 0.62, 0.36), vec3(1.05, 0.68, 0.42), smoothstep(-0.2, 0.3, patch)).mul(speck.mul(0.35).add(0.78)).mul(0.8);
   const pink = smoothstep(0.42, 0.62, patch).mul(0.7);
-  const bare = smoothstep(0.35, 0.55, mx_noise_float(vec2(p.x.mul(0.35), p.z.mul(0.35)).add(17))).mul(0.55);
+  const bare = smoothstep(0.35, 0.55, mx_noise_float(vec2(p.x.mul(0.35), p.z.mul(0.35)).add(17))).mul(0.35);
   const tint = mix(mix(turf, vec3(1.15, 0.72, 0.8), pink), vec3(1.05, 1.02, 0.95), bare);
   const rockCol = v3(m.colorNode).mul(tint);
   const rockEm = v3(m.emissiveNode).mul(tint);
