@@ -156,7 +156,9 @@ test('the character editor saves a look that the player then plays as', async ({
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?quality=low');
-  await expect(page.locator('.home-look')).toContainText('Woman 1');
+  // A new guest starts in a random street-clothed body (#956), so note whichever it is.
+  await expect(page.locator('.home-look')).toContainText(/(Woman|Man) \d+ · \w+/);
+  const first = (await page.locator('.home-look').textContent())!.match(/(Woman|Man) \d+ · \w+/)![0];
   await page.locator('.home-look').click();
   await expect(page.locator('.look-ed')).toBeVisible({ timeout: 30_000 });
   // The editor draws its preview on a canvas of its own.
@@ -167,7 +169,7 @@ test('the character editor saves a look that the player then plays as', async ({
   // Cancel keeps the old look.
   await page.locator('.look-cancel').click();
   await expect(page.locator('.look-ed')).toHaveCount(0);
-  await expect(page.locator('.home-look')).toContainText('Woman 1');
+  await expect(page.locator('.home-look')).toContainText(first);
   // Pick again and save.
   await page.locator('.home-look').click();
   await page.locator('.look-tabs [data-sex=male]').click();
