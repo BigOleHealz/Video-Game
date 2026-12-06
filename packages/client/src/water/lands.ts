@@ -1,4 +1,4 @@
-import { BEACH_WATERLINE, CAY_LANDINGS, type Land } from '@game/shared';
+import { BEACH_WATERLINE, CAY_LANDINGS, GLADE_DOCK, type Land } from '@game/shared';
 import type { LandRect } from './shore';
 
 /**
@@ -10,8 +10,9 @@ import type { LandRect } from './shore';
  */
 export function bayLands(world: readonly Land[], seawall: number, structures: readonly LandRect[] = []): { lands: LandRect[]; shelves: LandRect[] } {
   // An isle's irregular beach (isle-view.ts) shelves into the water by its own terrain: no box hides the sea round it.
-  // The keys' landings (cays.ts) come ashore on their beaches: their water is the key's own terrain's, not a seawall's shelf.
-  const ground = world.filter((l) => l.kind !== 'bridge' && !l.outline && !CAY_LANDINGS.includes(l));
+  // The keys' landings (cays.ts) and Sawgrass Island's dock come ashore on beaches: their water is the shore's own
+  // terrain's, not a seawall's shelf.
+  const ground = world.filter((l) => l.kind !== 'bridge' && !l.outline && !CAY_LANDINGS.includes(l) && l !== GLADE_DOCK);
   const solid = ground.map((l) => {
     const pad = l.kind === 'sand' ? Math.max(seawall, BEACH_WATERLINE) : seawall;
     return { x0: l.west - pad, x1: l.east + pad, z0: l.north - pad, z1: l.south + pad };
