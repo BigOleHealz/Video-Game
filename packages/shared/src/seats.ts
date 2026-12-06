@@ -54,9 +54,11 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: [-0.75, -1.3, -0.9] },
     { kind: 'seat', at: [0.75, -1.3, -0.9] },
   ],
-  // The destroyer (warship.ts): the helmsman on the bridge, two riders out on the bridge wings at the rail.
+  // The destroyer (warship.ts): the helmsman on the bridge, the 5-inch gun's station beside them under armour
+  // (warship-guns.ts), and two riders out on the bridge wings at the rail.
   [VehicleModel.Destroyer]: [
     { kind: 'stand', at: DESTROYER_HELM },
+    { kind: 'stand', at: [1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
     { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
   ],
@@ -104,11 +106,15 @@ if (BLACK_HAWK_SEAT_NAMES.length !== BLACK_HAWK_SEATS.length) throw new Error('a
  * rest (seat = key - 1). Only aircraft with more than one seat (the Black Hawk): there the number keys switch seats,
  * not weapons.
  */
-export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => isAircraft(v) && seatCount(v) > 1;
+export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => (isAircraft(v) || v.model === VehicleModel.Destroyer) && seatCount(v) > 1;
+
+/** The destroyer's stations, by seat (warship-guns.ts DESTROYER_GUN_SEAT). */
+const DESTROYER_SEAT_NAMES = ['Helm', '5-inch gun', 'Port wing', 'Starboard wing'];
 
 /** A seat's name on the seat panel ('Pilot', 'Left gunner', 'Cabin'...). */
 export function seatName(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat: number): string {
   if (isAircraft(v) && v.model === VehicleModel.BlackHawk) return BLACK_HAWK_SEAT_NAMES[seat] ?? 'Cabin';
+  if (v.model === VehicleModel.Destroyer) return DESTROYER_SEAT_NAMES[seat] ?? 'Rider';
   if (seat === 0) return isAircraft(v) ? 'Pilot' : isBoat(v) ? 'Helm' : 'Driver';
   return 'Passenger';
 }

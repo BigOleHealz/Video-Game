@@ -1663,6 +1663,36 @@ export class Effects {
   }
 
   /**
+   * The destroyer's 5-inch blast on the sea (the flash and smoke are `cannon`'s): the muzzle's pressure wave flattens
+   * the water under it into a ring of mist and spray thrown out from the point below the muzzle, mostly ahead.
+   */
+  navalMuzzle(x: number, y: number, z: number, dx: number, dz: number, camera?: THREE.Camera): void {
+    const h = Math.hypot(dx, dz) || 1;
+    const [fx, fz] = [dx / h, dz / h];
+    // The ring is centred a little ahead of the muzzle, on the water.
+    const cx = x + fx * 6;
+    const cz = z + fz * 6;
+    for (let i = 0, n = this.count(22); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.3;
+      const ox = Math.cos(a);
+      const oz = Math.sin(a);
+      // Thrown hardest the way the gun points.
+      const push = 1 + Math.max(0, ox * fx + oz * fz) * 2;
+      const speed = (6 + this.r() * 6) * push;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: cx + ox * 2, y: WATER_LEVEL + 0.3, z: cz + oz * 2, vx: ox * speed, vy: 0.4 + this.r() * 0.8, vz: oz * speed, life: 1.2 + this.r() * 1, s0: 1, s1: 4 + this.r() * 2, alpha: 0.4, lift: 0.05, drag: 3, spin: (this.r() - 0.5) * 0.5 });
+      s.c0.set(0xe6ecef);
+      s.c1.set(0xf4f6f7);
+      s.floor = WATER_LEVEL;
+    }
+    // A heavier shake than the tank's for anyone near: a 5-inch round is felt across the deck.
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.05 + d + 4)));
+    }
+  }
+
+  /**
    * A mortar firing from its tube's mouth (x, y, z) along (dx, dy, dz), steeply up: a short flash out of the mouth, a
    * column of propellant smoke after the bomb, and dust kicked off the ground round the baseplate `base` metres below.
    */

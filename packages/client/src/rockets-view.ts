@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RocketSound } from './audio/rockets';
-import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
+import { WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, isNavalShell, mk45Muzzle, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
 import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
@@ -101,7 +101,7 @@ export class RocketsView {
       this.group.add(bomb);
       return bomb;
     }
-    if (kind === RocketKind.Shell) {
+    if (kind === RocketKind.Shell || isNavalShell(kind)) {
       const shell = new THREE.Mesh(this.shellGeometry, this.shellMaterial);
       this.group.add(shell);
       return shell;
@@ -159,6 +159,15 @@ export class RocketsView {
     this.fx.cannon(m.x, m.y, m.z, m.dx, m.dy, m.dz);
   }
 
+  /** We fired the destroyer's 5-inch: the shell leaves the muzzle now, along the barrel as the server will fire it (warship-guns.ts). */
+  predictNavalShell(shooter: number, ship: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw' | 'turret' | 'gun'>, tick: number): void {
+    const m = mk45Muzzle(ship);
+    const rocket: Rocket = { id: -1, shooter, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell };
+    if (this.predicted) this.drop(this.predicted);
+    this.predicted = { rocket, mesh: this.mesh(RocketKind.NavalShell), last: null, age: 0 };
+    this.fx.cannon(m.x, m.y, m.z, m.dx, m.dy, m.dz);
+  }
+
   /** The snapshot's rockets. `self` is our id: our rocket takes over the predicted one. */
   sync(rockets: readonly Rocket[], self: number): void {
     this.seen.clear();
@@ -181,7 +190,7 @@ export class RocketsView {
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null });
       // An aircraft's (and a HIMARS's) rockets aren't predicted, so our own launch flashes here too.
       if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind)) {
-        if (r.kind === RocketKind.Shell) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
+        if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
         else if (!isBallistic(r.kind)) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
         this.onLaunch(r);
       }
@@ -201,7 +210,7 @@ export class RocketsView {
     const out: RocketSound[] = [];
     const add = (id: number, f: Flying) => {
       // A tank shell has no motor to roar.
-      if (f.rocket.kind === RocketKind.Shell || isMortar(f.rocket.kind)) return;
+      if (f.rocket.kind === RocketKind.Shell || isNavalShell(f.rocket.kind) || isMortar(f.rocket.kind)) return;
       const p = f.mesh.position;
       out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
     };
@@ -270,7 +279,7 @@ export class RocketsView {
       f.last = at;
       return;
     }
-    if (r.kind === RocketKind.Shell) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
+    if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else if (isMortar(r.kind)) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else if (isHimarsRocket(r.kind)) {
       const d = this.p.set(at.x - from.x, at.y - from.y, at.z - from.z);

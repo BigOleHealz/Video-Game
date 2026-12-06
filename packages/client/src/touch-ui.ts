@@ -299,7 +299,7 @@ export function mountTouchControls(state: TouchState): () => void {
     const ls: LayoutState = {
       driving: state.driving, flying: state.flying, jet: state.jet, gun: state.gun, driveBy: state.driveBy, tank: state.tank, himars: state.himars,
       swimming: state.swimming, riding: state.riding, board: state.board, drone: state.drone, usable: state.usable, useLabel: state.useLabel,
-      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp, sub: state.sub,
+      melee: w.melee, sights: w.scope, reloadLabel: state.reloadLabel, charges: state.charges, jetWing: state.jetWing, stomp: state.stomp, sub: state.sub, aboard: state.aboard,
     };
     const key = layoutKey(ls);
     const ids = visibleButtons(ls);
@@ -337,7 +337,7 @@ export function mountTouchControls(state: TouchState): () => void {
     if (flare.textContent !== counter) flare.textContent = counter;
     const hop = state.jetpack ? 'THRUST' : state.jumpLabel || 'JUMP';
     if (jump.textContent !== hop) jump.textContent = hop;
-    const label = state.flying ? 'HOVER' : w.name.toUpperCase() || 'WEAPON';
+    const label = state.flying ? 'HOVER' : state.driving && state.aboard ? 'SEAT' : w.name.toUpperCase() || 'WEAPON';
     if (swap.textContent !== label) swap.textContent = label;
     if (panel.classList.contains('open')) renderSlots();
   }, 100);

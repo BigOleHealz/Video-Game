@@ -174,6 +174,15 @@ import {
   isBallistic,
   isHimars,
   isHimarsRocket,
+  isDestroyer,
+  isDestroyerGunner,
+  isNavalShell,
+  mk45Fire,
+  mk45Muzzle,
+  mk45Ready,
+  newMk45Loader,
+  NAVAL_SHELL_POWER_SCALE,
+  type Mk45Loader,
   himarsElevation,
   himarsSpot,
   podLaid,
@@ -740,6 +749,16 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
+      return;
+    }
+    // Aboard the destroyer the number keys move between her stations (sim.ts), so they don't switch weapons. At the
+    // 5-inch gun's station the trigger is the Mk 45 (warship-guns.ts).
+    if (flying && isDestroyer(flying) && (input.select !== undefined || input.buttons & Buttons.Switch)) return;
+    if (flying && isDestroyerGunner(flying, p.seat)) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && !flying.wrecked && input.buttons & Buttons.Fire) this.navalGun(id, flying, tick);
       return;
     }
     // Flying a wingsuit: both arms are holding the wings out, so no weapon comes out or fires.
@@ -1786,6 +1805,8 @@ export class Combat {
   }
 
   private shoulderCache: { tick: number; targets: LockTarget[] } | null = null;
+  /** Each destroyer's 5-inch loader drum, by ship id (warship-guns.ts). */
+  private readonly mk45 = new Map<number, Mk45Loader>();
 
   /** Whether a seeker at `from` sees `to`: no wall, building or ground in the way (vehicles don't hide it), and no smoke. */
   clearView(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, tick: number): boolean {
@@ -1842,6 +1863,27 @@ export class Combat {
       const m = coaxMuzzle(tank);
       this.round(id, input, tick, COAX, { ox: m.x, oy: m.y, oz: m.z, dx: m.dx, dy: m.dy, dz: m.dz }, tank.id, true);
     }
+  }
+
+  /** The destroyer's Mk 45 at the gunner's trigger: a round every 3 s from her 20-round drum, then its 20 s refill. */
+  private navalGun(id: number, ship: VehicleState, tick: number): void {
+    let loader = this.mk45.get(ship.id);
+    if (!loader) this.mk45.set(ship.id, (loader = newMk45Loader()));
+    if (!mk45Ready(loader, tick)) return;
+    mk45Fire(loader, tick);
+    const m = mk45Muzzle(ship);
+    this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell }, tick);
+    this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 3, tick);
+    if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, ship.x, ship.z, tick);
+    this.birds?.alarm(m.x, m.z, tick);
+  }
+
+  /** Rounds left in a destroyer's 5-inch drum, and whether it's refilling (the gunner's HUD; null for a ship that hasn't fired). */
+  mk45State(ship: number, tick: number): { rounds: number; refill: number } | null {
+    const l = this.mk45.get(ship);
+    if (!l) return null;
+    mk45Ready(l, tick);
+    return { rounds: l.rounds, refill: l.rounds === 0 ? Math.max(0, l.refilled - tick) : 0 };
   }
 
   /**
@@ -1961,7 +2003,7 @@ export class Combat {
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
-      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
+      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) || isNavalShell(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
       const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
@@ -2001,10 +2043,11 @@ export class Combat {
       this.rockets.splice(i--, 1);
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
       // A shell slams into what it hits before it bursts.
-      if (r.kind === RocketKind.Shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
+      const shell = r.kind === RocketKind.Shell || isNavalShell(r.kind);
+      if (shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE * (isNavalShell(r.kind) ? NAVAL_SHELL_POWER_SCALE : 1), tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
       // A rocket straight into an ordinary car: it takes the full blast whatever part it struck, so it goes up with the
       // rocket. (Armour keeps its own count of rockets: armor.ts.)
-      else if (r.kind !== RocketKind.Shell && !air && wall?.vehicle !== undefined && reach >= wall.t - 1e-6) {
+      else if (!shell && !air && wall?.vehicle !== undefined && reach >= wall.t - 1e-6) {
         const v = this.sim.vehicles.get(wall.vehicle);
         if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
       }
@@ -2033,7 +2076,7 @@ export class Combat {
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
     if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
-    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
+    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) ? MORTAR_POWER : 1);
   }
 
   /**
