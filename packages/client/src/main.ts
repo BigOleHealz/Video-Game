@@ -296,6 +296,8 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
 const CAR_SPLASH_WATCH = 6;
 /** A topple that started longer ago than this (ticks, a second) is old news: a joiner catching up hears no groan. */
 const TOPPLE_CREAK_LATE = 30;
+/** How near (m from an isle's box) the camera or the predicted player brings the isle's ground into the prediction world. */
+const ISLE_REACH = 800;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -557,7 +559,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(layout);
+  // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
+  const sim = new Simulation(layout, { deferIsles: true });
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
@@ -4427,6 +4430,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // seconds (four on CI's software renderer at Medium), which made the join take three frames longer.
     if (connection.started && snapshotCount === 0 && !loading.finished) return;
     const now = performance.now();
+    // The isles' ground stands well before anyone predicted (or a ragdoll near the camera) can reach it: a jet covers
+    // ISLE_REACH in about three seconds, and a key's ground is ready the frame its box comes in reach. Only once we're
+    // in the world: before the first snapshot the camera sits at the origin, not where we'll be.
+    if (predictor?.state) {
+      sim.physics.buildIslesNear(predictor.state.x, predictor.state.z, ISLE_REACH);
+      sim.physics.buildIslesNear(camera.position.x, camera.position.z, ISLE_REACH);
+    }
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
     // Under the loading screen every shader in view builds at once, as fast as possible; once it's gone, a shader met

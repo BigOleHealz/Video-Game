@@ -315,8 +315,20 @@ export class PhysicsWorld {
   private propByHandle = new Map<number, number>();
   private walls = new Map<number, RAPIER.Collider>();
   private wallByHandle = new Map<number, number>();
+  /** Isles whose ground and standing colliders wait for something to come near (the constructor's `deferIsles`). */
+  private readonly isleBuilds: { land: Land; build: () => void }[] = [];
 
-  constructor(layout: BlockLayout) {
+  /**
+   * With `deferIsles` (the client's prediction world), each outlined isle's ground and the colliders standing on it wait
+   * until something comes near (buildIslesNear): the keys and Sawgrass Island lie 1 to 3 km from the spawn and Isla
+   * Larga 4.6 km, and working out their heightfields was the slowest part of a client's first join (~1.3 s on one core).
+   * The server builds them all at once, as before.
+   */
+  constructor(layout: BlockLayout, options: { deferIsles?: boolean } = {}) {
+    const atIsle = (land: Land, build: () => void): void => {
+      if (options.deferIsles) this.isleBuilds.push({ land, build });
+      else build();
+    };
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const poserWorld = new RAPIER.World({ x: 0, y: 0, z: 0 });
     this.poser = { world: poserWorld, collider: poserWorld.createCollider(RAPIER.ColliderDesc.ball(0.1)) };
@@ -338,9 +350,11 @@ export class PhysicsWorld {
       if (l.kind === 'bridge') continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
       if (l.outline) {
-        const f = isleField(l);
-        const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
-        this.ground.add(collider.handle);
+        atIsle(l, () => {
+          const f = isleField(l);
+          const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
+          this.ground.add(collider.handle);
+        });
         continue;
       }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
@@ -506,10 +520,12 @@ export class PhysicsWorld {
     for (const c of CAYS) {
       const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
       if (!isle) continue;
-      for (const p of c.palms!) {
-        const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
-        this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
-      }
+      atIsle(isle, () => {
+        for (const p of c.palms!) {
+          const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
+          this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+        }
+      });
     }
     // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
     // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
@@ -525,13 +541,18 @@ export class PhysicsWorld {
     // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
     const palmIsle = this.reliefs.find((l) => l.name === PALM_CAY.name);
     if (palmIsle) {
-      for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
+      atIsle(palmIsle, () => {
+        for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
+      });
     }
     // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
-    if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {
-      for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
-      // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
-      for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+    const turtle = layout.lands.find((l) => l.name === TURTLE_ROCKS.name);
+    if (turtle) {
+      atIsle(turtle, () => {
+        for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+        // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
+        for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      });
       this.battery = true;
     }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
@@ -902,6 +923,33 @@ export class PhysicsWorld {
     const move = controller.computedMovement();
     this.probe.setTranslation(PROBE_PARK);
     return { x: move.x, y: move.y, z: move.z };
+  }
+
+  /**
+   * Builds the deferred isles (constructor `deferIsles`) whose box comes within `reach` of (x, z): their heightfield and
+   * what stands on it. Returns how many builds ran. Cheap when none is near: a box distance per isle still waiting.
+   */
+  buildIslesNear(x: number, z: number, reach: number): number {
+    let built = 0;
+    for (let i = 0; i < this.isleBuilds.length; ) {
+      const { land, build } = this.isleBuilds[i]!;
+      const dx = Math.max(land.west - x, 0, x - land.east);
+      const dz = Math.max(land.north - z, 0, z - land.south);
+      if (dx * dx + dz * dz > reach * reach) {
+        i++;
+        continue;
+      }
+      this.isleBuilds.splice(i, 1);
+      build();
+      built++;
+    }
+    if (built) this.dirty = true;
+    return built;
+  }
+
+  /** Deferred isle builds still waiting (tests and the debug readout). */
+  get islesPending(): number {
+    return this.isleBuilds.length;
   }
 
   addChunk(chunk: Chunk): void {
