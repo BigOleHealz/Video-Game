@@ -10,6 +10,7 @@ import {
   exp,
   float,
   fwidth,
+  abs,
   max,
   min,
   mix,
@@ -411,7 +412,10 @@ export class BayWater {
     const distance = toCamera.length();
     const view = normalize(toCamera);
 
-    // Swell: lifts the grid (fading with distance) and tilts the normal everywhere.
+    // Swell: lifts the grid (fading with distance) and tilts the normal everywhere it can be drawn. Each swell's tilt
+    // fades once a pixel spans more than about a third of its wavelength: past that, its sine aliases against the pixel
+    // grid into moiré arcs across the bay from an aircraft (#931 air tour). What fades widens the glitter instead.
+    let swellLost: FloatNode = float(0);
     const swellAt = (xz: Vec2Node, withSlope: boolean): { h: FloatNode; slope: Vec2Node } => {
       let h: FloatNode = float(0);
       let slope: Vec2Node = vec2(0, 0);
@@ -419,7 +423,12 @@ export class BayWater {
         const { k, omega, dx, dz } = swellTerms(s);
         const phase = xz.x.mul(k * dx).add(xz.y.mul(k * dz)).sub(time.mul(omega)).add(s.phase);
         h = h.add(sin(phase).mul(s.amplitude));
-        if (withSlope) slope = slope.add(vec2(dx, dz).mul(cos(phase).mul(s.amplitude * k)));
+        if (withSlope) {
+          const cycles = fwidth(phase).div(Math.PI * 2);
+          const shown = smoothstep(0.35, 0.15, cycles);
+          slope = slope.add(vec2(dx, dz).mul(cos(phase).mul(s.amplitude * k).mul(shown)));
+          swellLost = swellLost.add(float(1).sub(shown).mul(s.amplitude * k * Math.SQRT1_2).pow(2));
+        }
       }
       return { h, slope };
     };
@@ -430,10 +439,13 @@ export class BayWater {
     }
 
     // Chop layers: rotated, scaled copies of the baked patch on clocks matched to their scale.
-    let slope: Vec2Node = swellAt(p.xz, true).slope;
+    // Real swell comes in groups, not endless ruled lines: four clean sines read as corduroy across the whole bay from an
+    // aircraft. A slow, broad envelope (wave groups ~100 m across, drifting) lets them build and fade by patch.
+    const groups = smoothstep(-0.45, 0.55, mx_noise_float(vec3(p.x.div(95), p.z.div(95), time.mul(0.025))));
+    let slope: Vec2Node = swellAt(p.xz, true).slope.mul(groups.mul(0.8).add(0.2));
     let crest: FloatNode = float(0);
     // Slope variance of the chop too fine to draw: it widens the glitter instead (rougher, blurrier).
-    let lost: FloatNode = float(0);
+    let lost: FloatNode = swellLost;
     const layers = CHOP_LAYERS.slice(0, quality.chopLayers);
     layers.forEach((layer, i) => {
       const [c, s] = [Math.cos(layer.angle), Math.sin(layer.angle)];
@@ -467,6 +479,11 @@ export class BayWater {
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
+    // The surface is a square FAR_WATER each way round the camera; past it the skyline's sea apron (flat, tuned to how
+    // the calm water reads on screen) carries on. Seen from an aircraft, waves running right up to the square's edge drew
+    // it as a straight seam across the sea: still the water over its last stretch so the two meet alike.
+    const toEdge = max(abs(p.x.sub(cameraPosition.x)), abs(p.z.sub(cameraPosition.z)));
+    slope = slope.mul(smoothstep(FAR_WATER * 0.98, FAR_WATER * 0.62, toEdge));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     material.normalNode = transformNormalToView(normal);
 

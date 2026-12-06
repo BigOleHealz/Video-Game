@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { BIRD_RADIUS, BIRD_TOTAL, birdContact, birdKey, BirdKind, birdPose, FLOCKS, flockReach, isWader, liveScare, SCARE_SECONDS, SCARE_TICKS, scareTicksOf, WADER_SCARE_SECONDS, type BirdPose } from './birds';
 import { GLADE_WADE_DEPTH, gladesBedY } from './world/glades-bank';
 import { GLADE_BIRD_SPOTS } from './world/glades-birds';
+import { MANGROVE_BIRD_SPOTS } from './world/mangrove-birds';
+import { mangroveGroundAt, mangroveCores } from './world/mangrove-key';
+import { MANGROVE_KEY } from './world/cays';
 import { TICK_HZ } from './constants';
 import { WATER_LEVEL } from './water';
 import { CITY } from './world/city';
@@ -96,7 +99,7 @@ describe('birdContact', () => {
 
 describe('wading birds', () => {
   it('feed at spots in wading water on Sawgrass Island, egrets in groups and herons alone or in twos', () => {
-    const flocks = FLOCKS.filter((f) => isWader(f.kind));
+    const flocks = FLOCKS.filter((f) => isWader(f.kind)).slice(0, GLADE_BIRD_SPOTS.length);
     expect(flocks).toHaveLength(GLADE_BIRD_SPOTS.length);
     for (const f of flocks) {
       for (const p of f.perches) {
@@ -106,6 +109,23 @@ describe('wading birds', () => {
         expect(depth).toBeLessThan(Math.min(0.35, GLADE_WADE_DEPTH));
       }
       if (f.kind === BirdKind.Heron) expect(f.count).toBeLessThanOrEqual(2);
+      else expect(f.count).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("feed in Mangrove Key's shallows too, after Sawgrass's, clear of the trees' roots", () => {
+    const flocks = FLOCKS.filter((f) => isWader(f.kind)).slice(GLADE_BIRD_SPOTS.length);
+    expect(flocks).toHaveLength(MANGROVE_BIRD_SPOTS.length);
+    const cores = mangroveCores();
+    for (const f of flocks) {
+      for (const p of f.perches) {
+        expect(Math.abs(mangroveGroundAt(MANGROVE_KEY, p.x, p.z) - p.y)).toBeLessThan(0.02);
+        const depth = WATER_LEVEL - p.y;
+        expect(depth).toBeGreaterThan(0.03);
+        expect(depth).toBeLessThan(0.35);
+        for (const c of cores) expect(Math.hypot(c.x - p.x, c.z - p.z) > c.radius + 0.5 || c.y > 50).toBe(true);
+      }
+      if (f.kind === BirdKind.Heron) expect(f.count).toBe(1);
       else expect(f.count).toBeGreaterThanOrEqual(3);
     }
   });

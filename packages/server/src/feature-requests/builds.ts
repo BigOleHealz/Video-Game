@@ -24,6 +24,8 @@ export interface BuildResult {
   prNumber: number | null;
   costCents: number;
   reason: string;
+  /** The workflow put the branch on the shared preview service (FR9). */
+  preview?: boolean;
 }
 
 /** Runs builds somewhere other than the game server (docs/FEATURE-REQUESTS.md, "Builds"). */
@@ -47,14 +49,15 @@ export class FakeBuildRunner implements BuildRunner {
   /** Set by the service. */
   onResult: (result: BuildResult) => void = () => {};
 
-  constructor(private readonly delayMs = 3000, private readonly succeed: (job: BuildJob) => boolean = () => true) {}
+  /** `preview`: pretend the workflow also deployed the branch to the shared preview (FR9). */
+  constructor(private readonly delayMs = 3000, private readonly succeed: (job: BuildJob) => boolean = () => true, private readonly preview = false) {}
 
   async start(job: BuildJob): Promise<string> {
     const runId = `fake-run-${++this.runs}`;
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       const ok = this.succeed(job);
-      this.onResult({ requestId: job.requestId, runId, ok, prNumber: ok ? 9000 + job.number : null, costCents: Math.round(job.capCents / 3), reason: ok ? '' : 'Tests failed' });
+      this.onResult({ requestId: job.requestId, runId, ok, prNumber: ok ? 9000 + job.number : null, costCents: Math.round(job.capCents / 3), reason: ok ? '' : 'Tests failed', preview: ok && this.preview });
     }, this.delayMs);
     this.timers.add(timer);
     return runId;

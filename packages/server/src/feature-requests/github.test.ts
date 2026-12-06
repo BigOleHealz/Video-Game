@@ -42,7 +42,7 @@ describe('GitHub builds', () => {
     const raw = Buffer.from(JSON.stringify({ request_id: REQUEST, run_key: 'fr7-0011aabb', ok: true, pr_number: 42, cost_usd: 3.141, reason: '' }));
     const ts = String(now / 1000);
     const headers = { 'x-fr-timestamp': ts, 'x-fr-signature': signCallback(SECRET, ts, raw) };
-    expect(builds.parseCallback(raw, headers, now)).toEqual({ requestId: REQUEST, runId: 'fr7-0011aabb', ok: true, prNumber: 42, costCents: 315, reason: '' });
+    expect(builds.parseCallback(raw, headers, now)).toEqual({ requestId: REQUEST, runId: 'fr7-0011aabb', ok: true, prNumber: 42, costCents: 315, reason: '', preview: false });
     expect(() => builds.parseCallback(raw, headers, now + 11 * 60_000)).toThrow();
     expect(() => builds.parseCallback(raw, { ...headers, 'x-fr-signature': signCallback('y'.repeat(40), ts, raw) }, now)).toThrow();
     expect(() => builds.parseCallback(Buffer.from(raw.toString().replace('42', '43')), headers, now)).toThrow();
@@ -64,10 +64,10 @@ describe('GitHub builds', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await promisify(execFile)('node', [resolve(root, '.github/feature-request/callback.mjs')], {
-      env: { ...process.env, FR_SERVER_URL: url, FR_CALLBACK_SECRET: SECRET, REQUEST_ID: REQUEST, RUN_KEY: 'fr7-0011aabb', BUILD_OK: 'true', PR_NUMBER: '99', COST_USD: '2.5', REASON: '' },
+      env: { ...process.env, FR_SERVER_URL: url, FR_CALLBACK_SECRET: SECRET, REQUEST_ID: REQUEST, RUN_KEY: 'fr7-0011aabb', BUILD_OK: 'true', PR_NUMBER: '99', COST_USD: '2.5', REASON: '', PREVIEW: 'true' },
     });
     await new Promise<void>((r) => server.close(() => r()));
-    expect(parsed).toEqual({ requestId: REQUEST, runId: 'fr7-0011aabb', ok: true, prNumber: 99, costCents: 250, reason: '' });
+    expect(parsed).toEqual({ requestId: REQUEST, runId: 'fr7-0011aabb', ok: true, prNumber: 99, costCents: 250, reason: '', preview: true });
   });
 
   it('the diff check refuses protected paths and new dependencies, and passes ordinary changes', async () => {
@@ -122,5 +122,11 @@ describe('GitHub builds', () => {
     for (const line of yml.split('\n')) if (/\$\{\{\s*inputs\./.test(line)) expect(line).toMatch(/^\s+(\w+: \$\{\{ inputs\.\w+ \}\}|timeout-minutes: \$\{\{ fromJSON\(inputs\.timeout_minutes\) \}\})$/);
     // So do the build job's outputs (the agent can write to GITHUB_OUTPUT): never pasted into a script.
     for (const line of publish.split('\n')) if (line.includes('needs.build.outputs')) expect(line).toMatch(/^\s+[A-Z_]+: \$\{\{/);
+    // FR9: the preview push only ever goes to an fr-preview branch named by the repo variable.
+    expect(publish).toContain('[[ "$PREVIEW_BRANCH" =~ ^fr-preview(-[a-z0-9]{1,20})?$ ]]');
+    const reset = await readFile(resolve(root, '.github/workflows/feature-preview-reset.yml'), 'utf8');
+    expect(reset).not.toContain('actions/checkout');
+    expect(reset).toContain('[[ "$PREVIEW_BRANCH" =~ ^fr-preview(-[a-z0-9]{1,20})?$ ]]');
+    expect(reset).toContain("contains(github.event.pull_request.labels.*.name, 'feature-request')");
   });
 });

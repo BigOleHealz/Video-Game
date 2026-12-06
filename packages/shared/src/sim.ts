@@ -19,6 +19,7 @@ import type { Ejection } from './eject';
 import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
 import { lightJetWing, wantsJetWing } from './jet-wing';
 import { sawgrassDrag } from './world/glades-bank';
+import { cayScrubDrag } from './world/cay-scrub';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
@@ -1025,8 +1026,8 @@ export class Simulation {
     refillJet(p);
     chargeScooter(p, true);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
-    // Sawgrass Island's prairie holds a walker back on top of the water's drag.
-    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL) * sawgrassDrag(p.x, p.z, p.y), low.speed);
+    // Sawgrass Island's prairie holds a walker back on top of the water's drag, and so do the tropical keys' thickets.
+    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL) * sawgrassDrag(p.x, p.z, p.y) * cayScrubDrag(p.x, p.z, p.y), low.speed);
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
     const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
     const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
