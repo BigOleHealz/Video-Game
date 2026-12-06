@@ -72,10 +72,16 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
     // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
     // sand round a mangrove shore, only at its beaches.
     mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
+    // And the whole low ground behind it, where the inland clumps stand (mangrove-key.ts INTERIOR_TOP): a mangrove
+    // swamp's floor is peat and leaf litter wherever the spring tides reach, never a lawn.
+    mud = Math.max(mud, fringe * (1 - smooth(1.15, 1.7, h + noise2(x / 7, z / 7) * 0.35)));
     sand *= smooth(0, 0.6, beach);
   }
   // Steep faces and outcrops on the high ground are bare rock.
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
+  // (Not on a mangrove key: its low ridge is a hammock's leaf litter, and a bare limestone patch there read from the air
+  // as a pale concrete slab.)
+  const outcrop = c.fringe === 'mangrove' ? 0 : smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h);
+  rock = Math.max(rock, smooth(0.42, 0.7, slope), outcrop);
   // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
   if (c.barren) {
     const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;

@@ -357,6 +357,8 @@ function barber(f: VenueFrame): Furniture[] {
     f.put('barber-chair', a, D - 1.55, 0.7, 0.8, 1.1, 'back', 0x9a2a22);
   }
   f.put('bench', A - 0.45, D * 0.45, 1.8, 0.5, 0.48, 'left', 0x6e5038);
+  // Framed prints over the waiting bench on the side wall.
+  for (const [t, c] of [[0.3, 0x2f6d9a], [0.6, 0xb5562a]] as const) f.put('wall-art', A - 0.025, D * t, 0.85, 0.04, 0.62, 'left', c, false, 1.3);
   f.put('barber-pole', 0.35, 0.35, 0.25, 0.25, 1.1, 'back', 0xd94f3d, false);
   f.put('plant', A - 0.45, D - 0.45, 0.5, 0.5, 1.2, 'front', 0x4f7a3c, false);
   f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0x2f4f6e, false);
@@ -371,6 +373,10 @@ function pawn(f: VenueFrame): Furniture[] {
   f.put('pawn-wall', A / 2 - 0.6, D - 0.3, A - 2.6, 0.55, 2.6, 'front', 0x5a4330);
   const cases = Math.max(1, Math.floor((A - 3.2) / 2.1));
   for (let i = 0; i < cases; i++) f.put('display-case', 1.2 + 1.05 + i * 2.1, D - 2.25, 2.0, 0.6, 1.0, 'front', 0x3a3d40);
+  // The till in a bulletproof cage on the window side, clear of the street door, and a steel rack of tools and stereos
+  // against the side wall.
+  f.put('counter-cage', A - 1.4, D * 0.38, Math.min(1.6, D * 0.3), 0.65, 2.25, 'left', 0x5a4330);
+  f.put('shelf', 0.3, D * 0.42, Math.min(2.2, D * 0.45), 0.5, 1.9, 'right', 0x6b6f72);
   f.put('lining', A / 2, D - 0.012, A, 0.02, f.r.ceiling - f.r.floor, 'front', 0x6b5a48, false);
   stripLights(f, 2);
   return f.out;

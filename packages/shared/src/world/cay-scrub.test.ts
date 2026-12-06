@@ -19,8 +19,8 @@ describe("the keys' scrub", () => {
     expect(palm[0]).toEqual({ x: 933.5125772180991, y: 1.1910838956675909, z: -419.7246584452315, yaw: 1.9547104742458474, scale: 0.5550124162225922, kind: 3, tint: 0.4786160800687751 });
     expect(palm[3352]).toEqual({ x: 1190.3649997321563, y: 1.1205714795795687, z: -202.3431499544041, yaw: 4.556140336961524, scale: 0.9065110385045408, kind: 1, tint: 0.04259250218116445 });
     const mangrove = cayScrubPlan(MANGROVE_KEY).scrub;
-    expect(mangrove.length).toBe(3569);
-    expect(mangrove.at(-1)).toEqual({ x: 1838.3205476566009, y: 0.31412787691932587, z: -330.6999654749734, yaw: 4.127673905934848, scale: 0.7210285121755116, kind: 3, tint: 0.5664859150086158 });
+    expect(mangrove.length).toBe(1204);
+    expect(mangrove.at(-1)).toEqual({ x: 1829.0682916561864, y: 1.1790861696957136, z: -294.16267774849894, yaw: 2.5550907241845557, scale: 0.561693974603656, kind: 1, tint: 0.5470641960525416 });
   });
 
   it('leaves the world off the keys alone', () => {
