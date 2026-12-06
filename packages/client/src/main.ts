@@ -2,7 +2,7 @@ import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelin
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { releaseClone } from './release';
-import { CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck, hasAirport } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
@@ -69,6 +69,7 @@ import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
+import { AirportView } from './airport-view';
 import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
 import { SmallFeatureCull } from './small-cull';
@@ -659,6 +660,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let gladesWorks: GladesWorksView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
+  let airportView: AirportView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
   let dockWake: { decks: readonly { west: number; east: number; north: number; south: number }[]; wake: () => void } | null = null;
   /** Shared by every cell, so the debug hook (and later a settings change) can move the switch. */
@@ -908,6 +910,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       disposers.push(() => glassView.detach(view.group));
       // Its models download as the camera comes near (view.approach, each frame).
       disposers.push(() => view.dispose());
+    }
+    if (hasAirport(layout)) {
+      // The airport island's terminal, tower, hangars and apron (its aircraft and vehicles download as the camera comes near).
+      const view = new AirportView(kit, assets, profile.propShadows, profile.baseDetailRange);
+      airportView = view;
+      world.scene.add(view.group);
+      disposers.push(() => {
+        view.dispose();
+        airportView = null;
+      });
     }
     disposers.push(() => streamer?.dispose(), () => streets.dispose(), () => docks.dispose(), () => props?.dispose(), () => signs?.dispose(), () => venueProps?.dispose(), () => resortLights?.dispose(), () => resortTower?.dispose(), () => kit.dispose());
   } else {
@@ -6518,6 +6530,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
+    airportView?.approach(camera.position.x, camera.position.z);
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
@@ -6525,6 +6538,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     causeway?.setNight(world.night);
     highway?.setNight(world.night);
     baseView?.setNight(world.night);
+    airportView?.setNight(world.night);
     // The drawbridges' leaves where the prediction has them (the own car drives on them), the gates on game time.
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);

@@ -66,7 +66,7 @@ import { metreUvs } from './block-view';
  * fourteen.
  */
 
-type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'mesh' | 'dark';
+export type Part = 'stucco' | 'concrete' | 'roof' | 'metal' | 'cladding' | 'glass' | 'asphalt' | 'grass' | 'paint' | 'lamps' | 'fence' | 'mesh' | 'dark';
 
 /**
  * The far base's colour per part: the part's vertex tint times roughly what its texture averages out to, so the merged
@@ -162,7 +162,7 @@ const OLIVE = 0x5d6447;
 const color = new THREE.Color();
 
 /** Gives every vertex one colour (the kit's tinted materials multiply their textures by it). */
-function tint(g: THREE.BufferGeometry, hex: number, lit = -1): THREE.BufferGeometry {
+export function tint(g: THREE.BufferGeometry, hex: number, lit = -1): THREE.BufferGeometry {
   const n = g.getAttribute('position').count;
   color.set(hex);
   // Glass reads its night glow from red: `lit` overrides the colour with that brightness (0 dark).
@@ -174,12 +174,12 @@ function tint(g: THREE.BufferGeometry, hex: number, lit = -1): THREE.BufferGeome
 }
 
 /** A box from its min and max corners, with metre UVs and a colour. */
-function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, hex = 0xffffff, lit = -1): THREE.BufferGeometry {
+export function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, hex = 0xffffff, lit = -1): THREE.BufferGeometry {
   return tint(metreUvs(new THREE.BoxGeometry(Math.max(1e-3, x1 - x0), Math.max(1e-3, y1 - y0), Math.max(1e-3, z1 - z0)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)), hex, lit);
 }
 
 /** A flat rectangle facing up at height y, with metre UVs and a colour. */
-function flat(x0: number, x1: number, z0: number, z1: number, y: number, hex = 0xffffff): THREE.BufferGeometry {
+export function flat(x0: number, x1: number, z0: number, z1: number, y: number, hex = 0xffffff): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z1, x1, y, z0, x0, y, z0], 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
@@ -188,7 +188,7 @@ function flat(x0: number, x1: number, z0: number, z1: number, y: number, hex = 0
 }
 
 /** A vertical cylinder (or cone), with metre UVs round and up it. */
-function cylinder(x: number, z: number, r0: number, r1: number, y0: number, y1: number, hex: number, segments = 16): THREE.BufferGeometry {
+export function cylinder(x: number, z: number, r0: number, r1: number, y0: number, y1: number, hex: number, segments = 16): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, segments).translate(x, (y0 + y1) / 2, z).toNonIndexed();
   const uv = g.getAttribute('uv');
   const pos = g.getAttribute('position');
@@ -209,14 +209,16 @@ const DIGITS: Record<string, string[]> = {
   '2': ['111', '001', '111', '100', '111'],
   '3': ['111', '001', '111', '001', '111'],
   '6': ['111', '100', '111', '101', '111'],
+  '7': ['111', '001', '010', '010', '010'],
   '8': ['111', '101', '111', '101', '111'],
+  '9': ['111', '101', '111', '001', '111'],
 };
 
 /**
  * Block digits painted flat on the ground, reading upright for someone looking along `dir` (+1: reading toward -z, as
  * seen from the south; -1: toward +z). `cell` is one block's size (m).
  */
-function groundDigits(text: string, cx: number, cz: number, cell: number, dir: 1 | -1, y: number, hex: number): THREE.BufferGeometry[] {
+export function groundDigits(text: string, cx: number, cz: number, cell: number, dir: 1 | -1, y: number, hex: number): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   const width = text.length * 4 - 1;
   [...text].forEach((ch, k) => {
@@ -254,7 +256,7 @@ function wallDigits(text: string, x: number, cz: number, cy: number, cell: numbe
 }
 
 /** A normal map of corrugated sheeting: sine ridges along u, `pitch` metres apart once the UVs are in metres. */
-function corrugation(): THREE.DataTexture {
+export function corrugation(): THREE.DataTexture {
   const w = 64;
   const data = new Uint8Array(w * 4 * 4);
   for (let i = 0; i < w; i++) {
@@ -274,7 +276,7 @@ function corrugation(): THREE.DataTexture {
 }
 
 /** Chain-link fencing: a diamond lattice of wire on a clear ground, one 5 cm diamond per 16 px, tiled in metres. */
-function chainLink(): THREE.CanvasTexture {
+export function chainLink(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
@@ -353,7 +355,7 @@ function flagTexture(): THREE.CanvasTexture {
 }
 
 /** A soft round pool of light on the ground, for floodlit concrete at night (additive). */
-function poolTexture(): THREE.CanvasTexture {
+export function poolTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
@@ -369,7 +371,7 @@ function poolTexture(): THREE.CanvasTexture {
 }
 
 /** Window glow for a building: about this share lit at night, each at its own seeded brightness. */
-function litLevel(seed: number, share: number): number {
+export function litLevel(seed: number, share: number): number {
   const h = Math.abs(Math.sin(seed * 127.1 + 311.7) * 43758.5453) % 1;
   return h < share ? 0.55 + ((h / share) * 0.45) : 0;
 }
@@ -388,7 +390,7 @@ function gable(shape: THREE.Shape, x: number, depth: number, hex: number): THREE
  * expressed frames and a clerestory band, a barrel roof spanning north to south, six sliding door leaves on their
  * track with a big painted number, wall-pack lights over the doors.
  */
-function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGeometry[]>): void {
+export function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGeometry[]>): void {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
   const eave = HANGAR_EAVE;
   const crown = b.h;
@@ -467,7 +469,7 @@ function hangar(b: Footprint, number: string, parts: Record<Part, THREE.BufferGe
 }
 
 /** Punched windows in a facade facing `normal` (±x or ±z): `cols` per storey along it, each `w` by `h`, sill at `sill`. */
-function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, run: WindowRun, seed: number): void {
+export function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, run: WindowRun, seed: number): void {
   // Where the panes are comes from the shared run (shared/world/base-glass.ts), so the glass the server breaks is this glass.
   for (const s of windowSpots(b, run)) {
     const { a0, a1, y0, c, alongX, out, face } = s;
@@ -487,7 +489,7 @@ function windows(parts: Record<Part, THREE.BufferGeometry[]>, b: Footprint, run:
 }
 
 /** A flat-roofed block: plinth, stucco walls, floor bands, parapet with coping, and rooftop plant. */
-function block(b: Footprint, parts: Record<Part, THREE.BufferGeometry[]>, wall: number, storeys: number, storey: number): void {
+export function block(b: Footprint, parts: Record<Part, THREE.BufferGeometry[]>, wall: number, storeys: number, storey: number): void {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
   const roofY = 0.45 + storeys * storey;
   parts.concrete.push(box(x0 - 0.12, x1 + 0.12, 0, 0.45, z0 - 0.12, z1 + 0.12));
