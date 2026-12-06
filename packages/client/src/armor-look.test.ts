@@ -5,11 +5,16 @@ import { blackHawkMaterial } from './aircraft-look';
 
 describe('motor pool finish', () => {
   it("cuts the tank's paint to a trace of metal (its metalness map mirrored the sky as chrome)", () => {
-    const hull = new THREE.MeshStandardMaterial({ name: 'Hull_477', metalness: 1, metalnessMap: new THREE.Texture() });
+    const hull = new THREE.MeshStandardMaterial({ name: 'Material_001', metalness: 1, metalnessMap: new THREE.Texture() });
     const painted = tankMaterial(hull) as THREE.MeshStandardMaterial;
     expect(painted).not.toBe(hull);
     expect(painted.metalness).toBeLessThan(0.1);
     expect(painted.metalnessMap).toBe(hull.metalnessMap);
+    // The track links: blended in the model, cut out here, still steel.
+    const links = tankMaterial(new THREE.MeshStandardMaterial({ name: 'Material_002', metalness: 1, transparent: true })) as THREE.MeshStandardMaterial;
+    expect(links.transparent).toBe(false);
+    expect(links.alphaTest).toBeGreaterThan(0);
+    expect(links.metalness).toBe(1);
   });
 
   it("darkens only the Humvee atlas that holds its tyres, and keeps its colour as a factor (wrecks still char)", () => {

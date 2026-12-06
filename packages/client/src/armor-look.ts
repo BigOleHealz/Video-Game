@@ -8,8 +8,8 @@ import { attribute, float, materialColor, mix, mx_noise_float, normalLocal, sele
  *   in soft patches, streaked down its sides, and dusty low down and on its upward faces, as a truck parked on a base
  *   in the sun; its tyres pick up the same dust. All in the model's own metres (a baked `paintAt` attribute), so it
  *   never swims as the truck drives and the dust on a tyre turns with it.
- * - The tank's textures carry a metalness map that put a third of its paint at full metal: it mirrored the sky as
- *   chrome. Painted armour is dielectric, so its metal is cut to a trace.
+ * - The tank's textures carry a metalness map at full metal factor: it mirrored the sky as chrome. Painted armour is
+ *   dielectric, so its metal is cut to a trace.
  * - The Humvee's tyres are a light grey in its texture atlas and drew near white in the sun. Rubber is near black.
  *
  * Each restyle keeps the material's own colour as a factor (materialColor), so armor-view's charred wrecks still darken.
@@ -78,13 +78,22 @@ export function weatheredPaint(base: THREE.MeshStandardMaterial, dust = 1): THRE
   return m;
 }
 
-/** The tank's materials with their metal cut to a trace (painted armour, not chrome). */
+/**
+ * The tank's paint with its metal cut to a trace (painted armour, not chrome), and its track links' see-through gaps
+ * cut out (alpha test) rather than blended, so the belts sort and shadow as solid steel (they keep their metal).
+ */
 export function tankMaterial(m: THREE.Material): THREE.Material {
   const base = m as THREE.MeshStandardMaterial;
   if (!('metalness' in base)) return m;
   const out = base.clone();
   out.name = `${base.name} (painted)`;
-  out.metalness = /cannon/i.test(base.name) ? 0.15 : 0.06;
+  // The track links are bare steel (alpha-cut), and keep their metal.
+  if (!out.transparent) out.metalness = 0.08;
+  if (out.transparent) {
+    out.transparent = false;
+    out.alphaTest = 0.5;
+    out.depthWrite = true;
+  }
   return out;
 }
 
