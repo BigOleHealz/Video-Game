@@ -1,5 +1,5 @@
 import { WATER_LEVEL } from '../water';
-import { SUNBREAK_BOUNDS, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, SUNBREAK_CACHE, sunbreakColumn, sunbreakPlan } from './sunbreak';
+import { SUNBREAK_FRONT, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, sunbreakCache, sunbreakColumn, sunbreakPlan } from './sunbreak';
 
 /*
  * What stands in the Sunbreak Caves besides the bare rock: stalactites hanging from the roof, flowstone at the foot of
@@ -59,7 +59,8 @@ function inward(x: number, z: number): number {
 const clearOf = (x: number, z: number): boolean => {
   for (const p of SUNBREAK_POOLS) if (Math.hypot(x - p.x, z - p.z) < p.r + 0.9) return false;
   if (Math.hypot(x - SUNBREAK_SKYLIGHT.x, z - SUNBREAK_SKYLIGHT.z) < SUNBREAK_SKYLIGHT.r + 1) return false;
-  if (Math.hypot(x - SUNBREAK_CACHE.x, z - SUNBREAK_CACHE.z) < 2.8) return false;
+  const cache = sunbreakCache();
+  if (Math.hypot(x - cache.x, z - cache.z) < 2.8) return false;
   return true;
 };
 
@@ -70,7 +71,8 @@ export function sunbreakProps(ground: (x: number, z: number) => number): readonl
   if (cached && cached.ground === ground) return cached.props;
   const out: SunbreakProp[] = [];
   const r = rng(SEED);
-  const b = SUNBREAK_BOUNDS;
+  // Only the hand-drawn front caves have them for now (the labyrinth's detail comes later).
+  const b = SUNBREAK_FRONT;
   // A jittered grid over the plan: one try per cell.
   const cell = 1.15;
   for (let z = b.z0; z < b.z1; z += cell) {

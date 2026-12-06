@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, CITY, createRng, initPhysics, MoveMode, Simulation, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, SUNBREAK_CACHE, SUNBREAK_NODES } from '@game/shared';
+import { CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, CITY, createRng, initPhysics, MoveMode, Simulation, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, sunbreakCache, sunbreakLayout } from '@game/shared';
 import { CaveLoot } from './cave-loot';
 
 beforeAll(async () => {
@@ -48,15 +48,19 @@ describe("the Sunbreak Caves' scavenger cache", () => {
     const sim = new Simulation(CITY);
     const paid: { id: number; amount: number }[] = [];
     const loot = new CaveLoot(sim, createRng(3), { give: (id, amount) => paid.push({ id, amount }), giveWeapon: () => true });
-    const room = SUNBREAK_NODES.cache;
+    // The cache's alcove, deep in the labyrinth.
+    const layout = sunbreakLayout();
+    const room = layout.nodes[layout.cacheNode]!;
     const sent = loot.near(1, room.x, room.floor + SWIM_DRAFT, room.z, 0);
     expect(sent.map((t) => t.kind)).toEqual([TreasureKind.ScavengerCache]);
     const cache = sent[0]!;
-    expect(Math.hypot(cache.x - SUNBREAK_CACHE.x, cache.z - SUNBREAK_CACHE.z)).toBeLessThan(0.01);
+    expect(Math.hypot(cache.x - sunbreakCache().x, cache.z - sunbreakCache().z)).toBeLessThan(0.01);
     expect(loot.near(1, 0, 0, 0, 0)).toEqual([]);
     // A walker in the room, a step from it.
     sim.setPlayer(1, { x: cache.x - 1.2, y: cache.y, z: cache.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
-    sim.setPlayer(2, { x: room.x - 3, y: room.floor, z: room.z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    // Another out of reach, back along the way in.
+    const back = Math.hypot(room.x - cache.x, room.z - cache.z) || 1;
+    sim.setPlayer(2, { x: cache.x + ((room.x - cache.x) / back) * 3.5, y: room.floor, z: cache.z + ((room.z - cache.z) / back) * 3.5, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
     loot.step(10);
     loot.step(11);
     expect(paid).toEqual([{ id: 1, amount: TREASURE_VALUES[TreasureKind.ScavengerCache] }]);
