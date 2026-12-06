@@ -13,6 +13,7 @@ import {
   fract,
   max,
   mix,
+  mx_noise_float,
   normalGeometry,
   positionGeometry,
   select,
@@ -140,9 +141,16 @@ export class Skyline {
     const lotHash = hash(floor(gx.div(17)), floor(gz.div(19)));
     const roofscape = mix(palette(lotHash, [0x77797a, 0xb9bab4, 0x8c5a46, 0x55585a, 0x9b968b, 0xa9aba6]), color(0x4a6338), step(float(0.82), lotHash));
     const town = mix(roofscape, color(0x3b3d40), street);
-    // Wild ground (tint 0): scrub, palms and hammock in patches; towns (tint 1) are the roofscape.
-    const wildHash = hash(floor(gx.div(23)), floor(gz.div(29)));
-    const wild = mix(mix(color(0x4d6b3a), color(0x3a5530), step(float(0.5), wildHash)), color(0x7d8a5a), step(float(0.85), wildHash));
+    // Wild ground (tint 0): scrub, palms and hammock in soft natural patches (noise, not the square cells that read as
+    // a patchwork quilt from an aircraft), dry grass in the open, and tree clumps as dark specks close enough to see.
+    const p2 = vec2(gx, gz);
+    const broad = mx_noise_float(p2.div(140));
+    const patch = mx_noise_float(p2.div(37).add(broad.mul(0.7)));
+    const clump = mx_noise_float(p2.div(7));
+    const near = float(1).sub(smoothstep(float(600), float(1800), positionGeometry.sub(cameraPosition).length()));
+    const scrub = mix(color(0x3a5530), color(0x4f6d3b), smoothstep(float(-0.35), float(0.35), broad.mul(0.55).add(patch.mul(0.45))));
+    const dry = mix(scrub, color(0x7f8a5c), smoothstep(float(0.3), float(0.6), broad.mul(0.4).add(patch.mul(0.6))).mul(0.8));
+    const wild = mix(dry, color(0x2a4024), smoothstep(float(0.25), float(0.55), clump).mul(0.75).mul(near));
     const ground = mix(wild, town, smoothstep(float(0.15), float(0.45), tint));
     const streetGlow = street.mul(0.025).mul(smoothstep(float(0.15), float(0.45), tint));
     const roofCol = palette(tint, [0x8a8d90, 0xc9cac6, 0x6f7275, 0xa59d92]);
