@@ -5,6 +5,8 @@ import { gearPhase, labelTriangles, slideTriangles, STRIPPED, type BoxCut, type 
 import { toFloat } from './heli-view';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
+import { AircraftLights, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM } from './aircraft-look';
+import { NavLightKit } from './warship-lights';
 import { DoorGunKit, type DoorGunAim, type DoorGunParts } from './door-gun-view';
 
 /** How to cut and animate one airframe. Positions are the built model's metres: nose on -Z, wheels at y = 0. */
@@ -232,6 +234,8 @@ interface Drawn {
   /** Frames left drawing the burnt materials at load so their shaders are ready before it ever goes up. */
   warm: THREE.Mesh[];
   warmFrames: number;
+  /** Navigation lights and beacons (aircraft-look.ts), null until built. */
+  lights: AircraftLights | null;
 }
 
 /**
@@ -246,7 +250,14 @@ export class AircraftView {
   private loading = new Set<number>();
   private placeholderGeo = new THREE.BoxGeometry(3, 2.6, 14).translate(0, 1.9, 0);
   private discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
-  private discMat = new THREE.MeshBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  private discMat = rotorDiscMaterial();
+  private navKit = new NavLightKit();
+  /** Seconds of drawn time, for the beacons' flashing. */
+  private clock = 0;
+  /** Where the camera is, for the sidelights' arcs and the blooms' size. */
+  readonly eye = new THREE.Vector3();
+  /** Restyled model materials (aircraft-look.ts), by the model's own. */
+  private restyled = new Map<THREE.Material, THREE.Material>();
   private exhaust: JetExhaust;
   private arms = new DoorGunKit();
   /** Burnt copies of the models' materials, shared by every wreck of that model. */
@@ -341,6 +352,8 @@ export class AircraftView {
   }
 
   update(poses: readonly AircraftPose[], dt: number): void {
+    this.clock += dt;
+    const night = this.navKit.night > 0.05;
     const keep = new Set(poses.map((p) => p.id));
     for (const [id, d] of this.drawn) if (!keep.has(id)) this.remove(id, d);
     for (const p of poses) {
@@ -375,7 +388,9 @@ export class AircraftView {
       d.rotors.forEach((r, i) => {
         d!.spin[i] = (d!.spin[i]! + dt * r.rev * Math.PI * 2 * rpm) % (Math.PI * 2);
         r.group.rotation[r.axis] = d!.spin[i]!;
-        if (r.disc) r.disc.visible = rpm > 0.5;
+        // Fast enough, the blades give way to the blur disc (screen captures strobe real blades into looking still).
+        if (r.disc) r.disc.visible = rpm > ROTOR_DISC_FROM;
+        if (!d!.charred) r.group.visible = rpm < ROTOR_BLADES_UNTIL;
       });
       // Gear: the legs fold up into the bays and hide, then the doors swing shut under them (the reverse coming down).
       const stow = gearUp(p) ? 1 : 0;
@@ -391,6 +406,8 @@ export class AircraftView {
         group.position.y = door.hinge[1] - (door.drop ?? 0) * phase.doors;
       }
       for (const gun of d.guns) DoorGunKit.aim(gun, p.wrecked ? null : (p.guns?.get(gun.seat) ?? null), dt);
+      // Lit at night with a crew aboard or the engines running; parked and empty, or a wreck, they're out.
+      d.lights?.update(night && !p.wrecked && p.health > 0 && (power(p) > 0 || !!p.driver), this.clock, p, this.eye);
       if (d.exhaust) {
         // Running with a pilot aboard (idle shows only shimmer) or with the throttle open; a wreck's is out.
         const running = !p.wrecked && p.health > 0 && (power(p) > 0 || !!p.driver);
@@ -537,7 +554,7 @@ export class AircraftView {
     root.name = `aircraft-${id}`;
     const d: Drawn = {
       root, model, rotors: [], gear: [], doors: [], guns: [], exhaust: null, body: [], spin: [], stow: 0, built: false, charred: false,
-      whole: [], pieces: [], broken: false, seenWhole: false, vel: new THREE.Vector3(), last: null, falling: false, warm: [], warmFrames: 0,
+      whole: [], pieces: [], broken: false, seenWhole: false, vel: new THREE.Vector3(), last: null, falling: false, warm: [], warmFrames: 0, lights: null,
     };
     if (!this.assets?.has(AIRFRAMES[model]!.asset)) {
       const box = new THREE.Mesh(this.placeholderGeo, this.placeholderMaterial);
@@ -631,6 +648,8 @@ export class AircraftView {
       d.doors.push({ group, door });
     }
     if (frame.arms) d.guns = this.arms.attach(fit);
+    d.lights = AircraftLights.create(this.navKit, d.model, d.root.id);
+    if (d.lights) fit.add(d.lights.group);
     if (d.model === VehicleModel.F35B) {
       const exhaust = this.exhaust.create(d.root.id);
       exhaust.group.position.set(0, NOZZLE.y, NOZZLE.z);
@@ -661,6 +680,7 @@ export class AircraftView {
       fit.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || d.rotors.some((r) => r.disc === mesh) || (d.exhaust && mesh.parent === d.exhaust.group)) return;
+        if ((mesh as unknown as THREE.Sprite).isSprite) return;
         const base = mesh.material as THREE.Material;
         if (seen.has(base)) return;
         seen.add(base);
@@ -701,6 +721,14 @@ export class AircraftView {
     let out = this.charred.get(m);
     if (!out) {
       const copy = m.clone() as THREE.MeshStandardMaterial;
+      // A node-painted skin (the F-35's) draws its own colour: burnt, it's plain soot.
+      const painted = copy as unknown as THREE.MeshStandardNodeMaterial;
+      if (painted.colorNode) {
+        painted.colorNode = null;
+        painted.roughnessNode = null;
+        painted.metalnessNode = null;
+        copy.color.setRGB(0.07, 0.075, 0.08);
+      }
       if (copy.color) copy.color.multiplyScalar(/glass/i.test(m.name) ? 0.08 : CHAR_SHADE);
       if ('roughness' in copy) copy.roughness = Math.max(copy.roughness, 0.92);
       if ('metalness' in copy) copy.metalness = Math.min(copy.metalness, 0.25);
@@ -710,6 +738,22 @@ export class AircraftView {
       this.charred.set(m, out);
     }
     return out;
+  }
+
+  /** A model's material as restyled for the game (aircraft-look.ts: the F-35's paint, canopy and lamps), one copy each. */
+  private restyle(model: number, m: THREE.Material): THREE.Material {
+    if (model !== VehicleModel.F35B) return m;
+    let out = this.restyled.get(m);
+    if (!out) {
+      out = f35Material(m) ?? m;
+      this.restyled.set(m, out);
+    }
+    return out;
+  }
+
+  /** Night 0..1: the aircraft's navigation lights glow by it. */
+  setNight(night: number): void {
+    this.navKit.setNight(night);
   }
 
   /** Glass the pilot should show through: the Apache's canopy is painted opaque in its model, so it's drawn tinted see-through. */
@@ -760,7 +804,7 @@ export class AircraftView {
           labels[t] = pieceBase + k;
           for (let c = 0; c < 3; c++) extent[k]!.expandByPoint(this.lift.fromBufferAttribute(pos, t * 3 + c));
         }
-        meshes.push({ flat, labels, material: mesh.material as THREE.Material });
+        meshes.push({ flat, labels, material: this.restyle(model, mesh.material as THREE.Material) });
       });
       const pivots: THREE.Vector3[] = [
         ...frame.rotors.map((r) => new THREE.Vector3(...r.cut.hub)),
@@ -810,6 +854,9 @@ export class AircraftView {
     this.placeholderGeo.dispose();
     this.discGeo.dispose();
     this.discMat.dispose();
+    this.navKit.dispose();
+    for (const [base, m] of this.restyled) if (m !== base) m.dispose();
+    this.restyled.clear();
     this.exhaust.dispose();
     this.arms.dispose();
     for (const m of this.charred.values()) m.dispose();

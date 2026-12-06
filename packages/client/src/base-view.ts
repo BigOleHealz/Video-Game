@@ -44,6 +44,10 @@ import {
   WATCHTOWERS,
   WINDSOCK,
   QUARTERMASTER,
+  CONTAINERS,
+  CONTAINER_SIZE,
+  HESCO_RUNS,
+  HESCO_SIZE,
   type Footprint,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -199,6 +203,56 @@ function cylinder(x: number, z: number, r0: number, r1: number, y0: number, y1: 
 /** A ring on the ground (paint), from r0 to r1 round (x, z). */
 function ring(x: number, z: number, r0: number, r1: number, y: number, hex: number): THREE.BufferGeometry {
   const g = new THREE.RingGeometry(r0, r1, 48).rotateX(-Math.PI / 2).translate(x, y, z).toNonIndexed();
+  return tint(g, hex);
+}
+
+/** A small seeded random source (mulberry32), so the base's wear is the same on every client. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A flat strip on the ground from (x0, z0) to (x1, z1), `w` wide, at height y: tyre marks, sealed cracks, joints. */
+function strip(x0: number, z0: number, x1: number, z1: number, w: number, y: number, hex: number): THREE.BufferGeometry {
+  const len = Math.hypot(x1 - x0, z1 - z0) || 1e-3;
+  const [nx, nz] = [(-(z1 - z0) / len) * (w / 2), ((x1 - x0) / len) * (w / 2)];
+  const a = [x0 + nx, y, z0 + nz];
+  const b = [x1 + nx, y, z1 + nz];
+  const c = [x1 - nx, y, z1 - nz];
+  const d = [x0 - nx, y, z0 - nz];
+  const g = new THREE.BufferGeometry();
+  // Wound to face up whichever way the strip runs.
+  const up = (b[0]! - a[0]!) * (d[2]! - a[2]!) - (b[2]! - a[2]!) * (d[0]! - a[0]!) < 0;
+  const tris = up ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(tris.flatMap(() => [0, 1, 0]), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((v) => [v[0]!, -v[2]!]), 2));
+  return tint(g, hex);
+}
+
+/** A flat blot (an oil stain) round (x, z): an irregular disc. */
+function blot(x: number, z: number, r: number, y: number, hex: number, rand: () => number): THREE.BufferGeometry {
+  const n = 9;
+  const rim = Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    const k = r * (0.6 + rand() * 0.55);
+    return [x + Math.cos(a) * k, z + Math.sin(a) * k] as const;
+  });
+  const verts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [rim[i]!, rim[(i + 1) % n]!];
+    verts.push(x, y, z, q[0], y, q[1], p[0], y, p[1]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(verts.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: verts.length / 3 }, (_, i) => [verts[i * 3]!, -verts[i * 3 + 2]!]).flat(), 2));
   return tint(g, hex);
 }
 
@@ -580,6 +634,7 @@ export class BaseView {
     this.buildings(parts);
     const razor: RazorStretch[] = [];
     this.fixtures(parts, razor);
+    this.stores(parts);
 
     const corr = corrugation();
     const cladding = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42, normalMap: corr, normalScale: new THREE.Vector2(0.55, 0.55) });
@@ -876,6 +931,116 @@ export class BaseView {
     // Speed humps and a STOP line on the inbound lane before the gate.
     parts.paint.push(flat(GATE_X + 1, GATE_X + 1.5, BASE_ROAD_Z - ROAD_WIDTH / 2 + 0.3, BASE_ROAD_Z - 0.3, 0.035, WHITE));
     for (let z = BASE_ROAD_Z - ROAD_WIDTH / 2 + 0.4; z < BASE_ROAD_Z + ROAD_WIDTH / 2 - 0.4; z += 1.2) parts.paint.push(flat(GATE_X + 3, GATE_X + 3.6, z, z + 0.6, 0.035, YELLOW));
+    this.wear(parts);
+  }
+
+  /**
+   * A working airfield's wear, so the ground isn't showroom-clean: black tyre rubber laid down in each touchdown zone
+   * (over the paint, as on a real runway), tar-sealed cracks across the asphalt, a few darker patch repairs, the
+   * apron's and pads' concrete laid in slabs with sealed joints, and oil drips where aircraft and trucks stand.
+   */
+  private wear(parts: Record<Part, THREE.BufferGeometry[]>): void {
+    const rand = seeded(4111);
+    const r = RUNWAY;
+    const cx = RUNWAY_X;
+    const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5;
+    // Rubber: streaks just off the centre line (main wheels 2-3 m either side), thickest at the touchdown point and
+    // thinning out down the runway. Landings on 36 touch down past the south threshold, on 18 past the north one.
+    for (const [threshold, dir] of [[THRESHOLDS.south, -1], [THRESHOLDS.north, 1]] as const) {
+      for (let i = 0; i < 150; i++) {
+        const d = 22 + -Math.log(1 - rand() * 0.97) * 38;
+        const z = threshold + dir * d;
+        const x = cx + gauss() * 3.4;
+        const len = 3 + rand() * 16;
+        const drift = gauss() * 0.25;
+        const shade = 0x2a + Math.floor(rand() * 16);
+        parts.paint.push(strip(x, z, x + drift, z + dir * len, 0.22 + rand() * 0.3, 0.083 + rand() * 0.002, (shade << 16) | (shade << 8) | (shade + 2)));
+      }
+      // The haze of rubber the streaks sit in, down the wheel tracks where most wheels land.
+      for (const side of [-1, 1]) {
+        const x = cx + side * 2.6;
+        parts.paint.push(strip(x, threshold + dir * 28, x, threshold + dir * 95, 3, 0.0812, 0x343536));
+      }
+    }
+    // Sealed cracks: thin black lines wandering across the asphalt.
+    for (let i = 0; i < 46; i++) {
+      let z = r.north + 6 + rand() * (r.south - r.north - 12);
+      let x = r.west + 0.5;
+      const steps = 4 + Math.floor(rand() * 4);
+      const across = (r.east - r.west - 1) / steps;
+      for (let k = 0; k < steps; k++) {
+        const nz = z + gauss() * 1.4;
+        parts.paint.push(strip(x, z, x + across, nz, 0.05, 0.0825, 0x1b1c1d));
+        x += across;
+        z = nz;
+      }
+    }
+    // Patch repairs: rectangles of newer, darker asphalt.
+    for (let i = 0; i < 9; i++) {
+      const z = r.north + 20 + rand() * (r.south - r.north - 40);
+      const x = r.west + 2 + rand() * (r.east - r.west - 8);
+      parts.paint.push(flat(x, x + 2 + rand() * 4, z, z + 1.5 + rand() * 5, 0.0805, 0x303132));
+    }
+    // The apron and the helicopter apron in 5 m slabs: sealed joints, and drips and stains where things park.
+    const JOINT = 0x8a877f;
+    for (const a of [APRON, HELI_APRON]) {
+      for (let x = a.west + 5; x < a.east - 0.5; x += 5) parts.paint.push(flat(x - 0.025, x + 0.025, a.north, a.south, 0.0625, JOINT));
+      for (let z = a.north + 5; z < a.south - 0.5; z += 5) parts.paint.push(flat(a.west, a.east, z - 0.025, z + 0.025, 0.0625, JOINT));
+      for (let i = 0; i < 18; i++) {
+        const x = a.west + 1 + rand() * (a.east - a.west - 2);
+        const z = a.north + 1 + rand() * (a.south - a.north - 2);
+        parts.paint.push(blot(x, z, 0.12 + rand() * 0.32, 0.0635 + i * 0.00002, rand() < 0.5 ? 0x8e8b84 : 0x9c988f, rand));
+      }
+    }
+    // Under each parked aircraft and in the motor pool's bays: darker drips.
+    for (const p of HELIPADS) for (let i = 0; i < 4; i++) parts.paint.push(blot(p.x + gauss() * 1.6, p.z + gauss() * 1.6, 0.12 + rand() * 0.25, 0.0865, 0x8c8981, rand));
+    for (let i = 0; i < 18; i++) {
+      const x = MOTOR_CANOPY.west + 1 + rand() * (MOTOR_CANOPY.east - MOTOR_CANOPY.west - 2);
+      const z = MOTOR_CANOPY.north + 1 + rand() * (MOTOR_CANOPY.south - MOTOR_CANOPY.north - 2);
+      parts.paint.push(blot(x, z, 0.12 + rand() * 0.3, 0.0765, 0x2a2b2c, rand));
+    }
+  }
+
+  /**
+   * Shipping containers north of Hangar 1 and the sand-filled blast walls round the fuel farm (shared CONTAINERS,
+   * HESCO_RUNS, collided by the server as boxes), merged into the parts already drawn, so they cost no draw call.
+   */
+  private stores(parts: Record<Part, THREE.BufferGeometry[]>): void {
+    const { length: L, width: W, height: H } = CONTAINER_SIZE;
+    for (const c of CONTAINERS) {
+      const [x0, x1, z0, z1, y0] = [c.x - L / 2, c.x + L / 2, c.z - W / 2, c.z + W / 2, c.tier * H];
+      // The corrugated box (the cladding's ribbed normal map), its corner posts and rails, and the doors' locking bars.
+      parts.cladding.push(box(x0 + 0.08, x1 - 0.08, y0 + 0.1, y0 + H - 0.08, z0 + 0.02, z1 - 0.02, c.colour));
+      for (const x of [x0, x1 - 0.16]) for (const z of [z0, z1 - 0.16]) parts.metal.push(box(x, x + 0.16, y0, y0 + H, z, z + 0.16, c.colour));
+      for (const [ya, yb] of [[y0, y0 + 0.14], [y0 + H - 0.12, y0 + H]] as const) {
+        parts.metal.push(box(x0, x1, ya, yb, z0, z0 + 0.12, c.colour), box(x0, x1, ya, yb, z1 - 0.12, z1, c.colour));
+      }
+      parts.metal.push(box(x1 - 0.06, x1, y0 + 0.1, y0 + H - 0.1, z0 + 0.1, z1 - 0.1, c.colour));
+      for (const z of [z0 + 0.45, z0 + 0.95, z1 - 0.95, z1 - 0.45]) parts.dark.push(box(x1, x1 + 0.05, y0 + 0.15, y0 + H - 0.15, z - 0.025, z + 0.025, 0x3a3c3d));
+      // Rust and grime running down from the roof's edge.
+      parts.paint.push(box(x0 + 0.1, x1 - 0.1, y0 + H - 0.5, y0 + H - 0.1, z0 + 0.005, z0 + 0.015, 0x4a3a2c), box(x0 + 0.1, x1 - 0.1, y0 + H - 0.5, y0 + H - 0.1, z1 - 0.015, z1 - 0.005, 0x4a3a2c));
+    }
+    const { width: S, height: HH } = HESCO_SIZE;
+    for (const [ax, az, bx, bz] of HESCO_RUNS) {
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(1, Math.round(len / S));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
+        const h = HH - (k % 3 === 1 ? 0.06 : 0);
+        // The geotextile sack (sand-coloured, its weave from the stucco's grain), sand slumped on top, and the cage's
+        // galvanised mesh edges.
+        parts.stucco.push(box(x - S / 2 + 0.02, x + S / 2 - 0.02, 0, h - 0.04, z - S / 2 + 0.02, z + S / 2 - 0.02, 0xb8a37c));
+        parts.dark.push(box(x - S / 2 + 0.06, x + S / 2 - 0.06, h - 0.04, h, z - S / 2 + 0.06, z + S / 2 - 0.06, 0xa08c66));
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.fence.push(box(x + sx * (S / 2) - 0.02, x + sx * (S / 2) + 0.02, 0, h, z + sz * (S / 2) - 0.02, z + sz * (S / 2) + 0.02, 0xa9adaf));
+        for (const y of [0.45, 0.92, h - 0.02]) {
+          parts.fence.push(box(x - S / 2, x + S / 2, y - 0.012, y + 0.012, z - S / 2 - 0.01, z - S / 2 + 0.01, 0xa9adaf));
+          parts.fence.push(box(x - S / 2, x + S / 2, y - 0.012, y + 0.012, z + S / 2 - 0.01, z + S / 2 + 0.01, 0xa9adaf));
+          parts.fence.push(box(x - S / 2 - 0.01, x - S / 2 + 0.01, y - 0.012, y + 0.012, z - S / 2, z + S / 2, 0xa9adaf));
+          parts.fence.push(box(x + S / 2 - 0.01, x + S / 2 + 0.01, y - 0.012, y + 0.012, z - S / 2, z + S / 2, 0xa9adaf));
+        }
+      }
+    }
   }
 
   private buildings(parts: Record<Part, THREE.BufferGeometry[]>): void {
