@@ -50,6 +50,7 @@ export class GitHubBuilds implements BuildRunner {
       timeout_minutes: String(job.timeoutMinutes),
       spec_b64: Buffer.from(job.spec, 'utf8').toString('base64'),
       requester: job.username ?? '',
+      auto: job.auto ? '1' : '0',
     };
     const res = await this.fetch(`https://api.github.com/repos/${this.options.repo}/actions/workflows/${BUILD_WORKFLOW}/dispatches`, {
       method: 'POST',

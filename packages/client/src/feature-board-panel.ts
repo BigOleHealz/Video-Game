@@ -1,4 +1,4 @@
-import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, type FrBoard, type FrBoardItem, type FrBoardSort } from '@game/shared';
+import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, frPrice, type FrBoard, type FrBoardItem, type FrBoardSort } from '@game/shared';
 import type { AccountClient } from './account';
 
 /**
@@ -38,7 +38,14 @@ const CSS = `.frb{position:fixed;inset:0;z-index:40;background:rgba(5,7,9,.97);o
 .frb-msg:empty{display:none}
 .frb-msg.ok{color:#9fe0a0}
 .frb-msg.bad{color:#ff9d8f}
-.frb-empty{opacity:.65;font-size:14px;padding:12px 2px}`;
+.frb-empty{opacity:.65;font-size:14px;padding:12px 2px}
+.frb-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.1);margin-top:8px;overflow:hidden}
+.frb-bar i{display:block;height:100%;background:#ffd27a}
+.frb-sponsor{margin-top:10px;padding:10px;border-radius:10px;background:rgba(43,110,242,.12)}
+.frb-sponsor label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px}
+.frb-sponsor input{margin-top:3px;width:18px;height:18px;flex:none}
+.frb-sponsor a{color:#ffd27a}
+.frb button.frb-pay{background:#2b6ef2;color:#fff;font-weight:600}`;
 
 const TAB_LABEL: Record<FrBoardSort, string> = { top: 'Top', new: 'New', building: 'Building', shipped: 'Shipped' };
 const POLL_MS = 20_000;
@@ -56,6 +63,13 @@ export function installId(): string | null {
   } catch {
     return null;
   }
+}
+
+/** "Starts in 5 h" for a request in the owner's veto window. */
+export function startsIn(vetoUntil: number | null, now = Date.now()): string {
+  if (vetoUntil === null) return '';
+  const hours = Math.ceil((vetoUntil - now) / 3_600_000);
+  return hours <= 0 ? 'Starting soon' : hours === 1 ? 'Build starts within the hour unless the owner stops it' : `Build starts in ${hours} h unless the owner stops it`;
 }
 
 /** "Closes in 12 days" / "Closes today". */
@@ -78,7 +92,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 };
 
 /** Opens the board. Returns a function that closes it. */
-export function openFeatureBoard(client: AccountClient, onClose: () => void = () => {}): () => void {
+export function openFeatureBoard(client: AccountClient, onClose: () => void = () => {}, focus: string | null = null): () => void {
   const style = el('style', { textContent: CSS });
   const root = el('div', { className: 'frb' });
   root.setAttribute('role', 'dialog');
@@ -92,6 +106,9 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
   let closed = false;
   /** Which item has its report form open, and per-item messages. */
   let reporting: string | null = null;
+  /** Which item has its sponsor form open, and whether its terms box is ticked. */
+  let sponsoring: string | null = null;
+  let sponsorTerms = false;
   const msgs = new Map<string, { text: string; kind: 'ok' | 'bad' }>();
 
   const close = (): void => {
@@ -150,6 +167,24 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
     return el('div', { className: 'frb-report' }, select, send, cancel);
   };
 
+  /** Pay the whole price so it builds without waiting for votes (the owner can still veto, and then you're refunded). */
+  const sponsorForm = (item: FrBoardItem, cents: number): HTMLElement => {
+    const box = el('input', { type: 'checkbox', checked: sponsorTerms });
+    const pay = el('button', { type: 'button', className: 'frb-pay', textContent: `Pay ${frPrice(cents)}`, disabled: !sponsorTerms });
+    box.addEventListener('change', () => { sponsorTerms = box.checked; pay.disabled = !box.checked; });
+    pay.addEventListener('click', () => {
+      pay.disabled = true;
+      client.api<{ url: string }>('POST', `/api/fr/${item.id}/sponsor`, { acceptTerms: true, returnTo: location.origin }).then(({ url }) => location.assign(url), (e: unknown) => {
+        msgs.set(item.id, { text: e instanceof Error ? e.message : 'Couldn’t start checkout', kind: 'bad' });
+        render();
+      });
+    });
+    return el('div', { className: 'frb-sponsor' },
+      el('p', { className: 'frb-sponsor-note', textContent: `Pay the whole ${frPrice(cents)} and it builds without waiting for votes, for everyone. The owner can still say no, and then you get it all back.` }),
+      el('label', {}, box, el('span', {}, 'I’ve read the ', el('a', { href: '/terms-of-sale.html', target: '_blank', rel: 'noopener', textContent: 'terms of sale' }), ' and I’m 18 or older, or have a parent’s permission.')),
+      pay);
+  };
+
   const row = (item: FrBoardItem): HTMLElement => {
     const title = el('div', { className: 'frb-title' }, el('b', { textContent: item.title }));
     if (item.mine) title.append(el('span', { className: 'frb-pill mine', textContent: 'Yours' }));
@@ -165,13 +200,28 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
         meta.append(report);
       }
     }
+    if (item.status === 'voting' && board?.threshold) meta.append(el('span', { className: 'frb-progress', textContent: `${item.votes} of ${board.threshold} ${board.threshold === 1 ? 'vote' : 'votes'} to build` }));
+    if (item.status === 'pending_veto') meta.append(el('span', { textContent: startsIn(item.vetoUntil) }));
+    if (item.funding === 'sponsor') meta.append(el('span', { textContent: 'Sponsored' }));
+    if (board?.signedIn && item.sponsorCents !== null) {
+      const open = el('button', { type: 'button', className: 'frb-sponsor-open', textContent: `Sponsor ${frPrice(item.sponsorCents)}` });
+      open.addEventListener('click', () => { sponsoring = sponsoring === item.id ? null : item.id; sponsorTerms = false; render(); });
+      meta.append(open);
+    }
     const body = el('div', { className: 'frb-body' }, title, el('p', { textContent: item.summary }), meta);
+    if (item.status === 'voting' && board?.threshold) {
+      const bar = el('div', { className: 'frb-bar' }, el('i'));
+      (bar.firstChild as HTMLElement).style.width = `${Math.min(100, Math.round((100 * item.votes) / board.threshold))}%`;
+      body.append(bar);
+    }
     if (reporting === item.id) body.append(reportForm(item));
+    if (sponsoring === item.id && item.sponsorCents !== null) body.append(sponsorForm(item, item.sponsorCents));
     const m = msgs.get(item.id);
     if (m) body.append(el('div', { className: `frb-msg ${m.kind}`, textContent: m.text }));
     const node = el('div', { className: 'frb-item' }, voteButton(item), body);
     node.dataset.id = item.id;
     node.dataset.status = item.status;
+    if (focus === item.id) node.style.outline = '2px solid #ffd27a';
     return node;
   };
 
@@ -212,8 +262,10 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
       error = e instanceof Error ? e.message : 'Couldn’t load the board';
     }
     if (closed) return;
-    // Don't redraw under an open report form.
-    if (!reporting) render();
+    // Don't redraw under an open report or sponsor form.
+    if (!reporting && !sponsoring) render();
+    // Back from a sponsor checkout: look for it under Building once it has left the board.
+    if (focus && board && sort === 'top' && !board.items.some((i) => i.id === focus)) { sort = 'building'; void load(); return; }
     timer = window.setTimeout(() => void load(), POLL_MS);
   };
 

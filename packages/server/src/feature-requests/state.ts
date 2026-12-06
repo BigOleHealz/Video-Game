@@ -20,7 +20,13 @@ export type FrAction =
   | 'publish'
   | 'open_voting'
   | 'hide'
-  | 'close_voting';
+  | 'close_voting'
+  | 'threshold_met'
+  | 'gate_fail'
+  | 'sponsored'
+  | 'sponsor_held'
+  | 'veto'
+  | 'veto_passed';
 
 /** From state → to state, per action. Anything not listed is refused. */
 const TRANSITIONS: Readonly<Record<FrAction, Partial<Record<FrStatus, FrStatus>>>> = {
@@ -47,9 +53,18 @@ const TRANSITIONS: Readonly<Record<FrAction, Partial<Record<FrStatus, FrStatus>>
   publish: { triaging: 'voting' },
   open_voting: { review: 'voting' },
   // Owner or admin takes it off the board for a look.
-  hide: { voting: 'review' },
+  hide: { voting: 'review', pending_veto: 'review' },
   // Voting window over without reaching the threshold.
   close_voting: { voting: 'closed' },
+  // Automatic queue (FR7): won the vote with funding and passed every gate; the owner has the veto window.
+  threshold_met: { voting: 'pending_veto' },
+  // Won the vote but a content gate failed (verdict, tier, spec check, scope): the owner decides.
+  gate_fail: { voting: 'review' },
+  // A player paid the whole price for a board request: the veto window if the gates pass, else the owner decides.
+  sponsored: { voting: 'pending_veto' },
+  sponsor_held: { voting: 'review' },
+  veto: { pending_veto: 'rejected' },
+  veto_passed: { pending_veto: 'queued' },
 };
 
 /** The state `action` moves a request in `from` to, or null when the lifecycle doesn't allow it. */
