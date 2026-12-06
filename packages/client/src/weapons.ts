@@ -464,6 +464,32 @@ export function splitLauncher(model: THREE.Object3D): THREE.Group | null {
  */
 const BLADE_TWIST = 0.38;
 
+/** Below this speed (m/s) a body counts as standing still, and its shoulder as at rest. */
+export const STILL_SPEED = 0.4;
+/** How fast (1/s) the rest shoulder settles onto the shoulder while standing still, and while it has never been seen still. */
+const REST_SETTLE = 6;
+const REST_SETTLE_UNSEEN = 0.8;
+/** Reads only: never write to it. */
+const IDENTITY = new THREE.Quaternion();
+
+/**
+ * Where the shoulder rests (avatar frame), for the gun to follow the shoulder away from it. It settles onto the
+ * shoulder while the body stands still and holds while it moves, crouches or lies down. A body first seen moving
+ * settles slowly onto its average instead, until it is seen standing. Exported for tests.
+ */
+export function settleShoulder(rest: (THREE.Vector3 & { seen?: boolean }) | undefined, shoulder: THREE.Vector3, still: boolean, dt: number): THREE.Vector3 & { seen?: boolean } {
+  if (!rest) {
+    const r: THREE.Vector3 & { seen?: boolean } = shoulder.clone();
+    r.seen = still;
+    return r;
+  }
+  if (still && !rest.seen) {
+    rest.copy(shoulder);
+    rest.seen = true;
+  } else if (still || !rest.seen) rest.lerp(shoulder, 1 - Math.exp(-dt * (still ? REST_SETTLE : REST_SETTLE_UNSEEN)));
+  return rest;
+}
+
 /** Analytic two-bone IK: the elbow position for a shoulder, a target and bone lengths, bent toward `pole`. Exported for tests. */
 export function solveElbow(shoulder: THREE.Vector3, target: THREE.Vector3, upper: number, lower: number, pole: THREE.Vector3, out = new THREE.Vector3()): { elbow: THREE.Vector3; reach: THREE.Vector3 } {
   const d = new THREE.Vector3().subVectors(target, shoulder);
@@ -544,8 +570,17 @@ interface View {
   driveBySide?: 1 | -1;
   arms: Arm[] | null;
   weapon: number;
-  /** Where the right shoulder sits (in the avatar's frame) while standing, to move the gun with it when crouched or prone. */
-  standShoulder?: THREE.Vector3;
+  /** Where the right shoulder sits (in the avatar's frame) standing still, to move the gun with it (settleShoulder). */
+  restShoulder?: THREE.Vector3 & { seen?: boolean };
+  /** The line from the right shoulder to the left standing still (avatar frame), to turn the gun with the chest. */
+  restAcross?: THREE.Vector3 & { seen?: boolean };
+  /** This frame's turn of the gun with the chest (avatar frame), identity when it isn't following. */
+  sway?: THREE.Quaternion;
+  /** The collarbones (right, left) and their turn standing still, held there while a gun is up and the body moves. */
+  clavicles?: (THREE.Bone | null)[];
+  restClavicles?: THREE.Quaternion[];
+  /** The avatar's world position last frame, to tell standing still from moving. */
+  lastAt?: THREE.Vector3;
   /** The speargun, built the first time this avatar dives with it: the gun, its shaft and its band. */
   spear: { gun: THREE.Group; shaft: THREE.Mesh; band: THREE.Mesh } | null;
   /** The fishing rod, built the first time this avatar takes one out: the grip and reel, and the blank in three hinged lengths. */
@@ -637,6 +672,9 @@ const tmp = {
   wq: new THREE.Quaternion(),
   g4: new THREE.Quaternion(),
   g: new THREE.Vector3(),
+  cs: new THREE.Vector3(),
+  ac: new THREE.Vector3(),
+  sq: new THREE.Quaternion(),
 };
 
 /** Turns `bone` so the direction from it to `childPos` points at `goal` instead (all world space). */
@@ -1236,6 +1274,29 @@ export class Weapons {
     v.arms ??= this.findArms(avatar);
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
+    // Where the clip put the shooting shoulder this frame (in the avatar's frame, before the aim's lean), and where it
+    // sits standing still: the gun rides the difference (shoulderFollow).
+    avatar.getWorldPosition(tmp.v1);
+    const speed = v.lastAt ? tmp.v1.distanceTo(v.lastAt) / Math.max(dt, 1e-3) : Infinity;
+    (v.lastAt ??= new THREE.Vector3()).copy(tmp.v1);
+    const still = !low && speed < STILL_SPEED;
+    const gun = def?.kind === 'gun';
+    // A gun up holds the collarbones where they sit standing: the run clip's shoulder swing is for free arms.
+    v.clavicles ??= v.arms.map((a) => (a.upper.parent as THREE.Bone | null)?.name.includes('Clavicle') ? (a.upper.parent as THREE.Bone) : null);
+    v.arms.forEach((a, i) => {
+      const clav = v.clavicles![i];
+      if (!clav) return;
+      const rest = (v.restClavicles ??= [])[i];
+      if (still || !rest) v.restClavicles[i] = rest ? rest.slerp(clav.quaternion, 1 - Math.exp(-dt * REST_SETTLE)) : clav.quaternion.clone();
+      else if (gun && !low) clav.quaternion.copy(rest);
+    });
+    avatar.updateMatrixWorld(true);
+    const shoulder = v.arms[0]!.upper;
+    const clipShoulder = avatar.worldToLocal(shoulder.getWorldPosition(tmp.cs));
+    v.restShoulder = settleShoulder(v.restShoulder, clipShoulder, still, dt);
+    // The line across the shoulders turns with the chest's sway; the gun turns with it so the support hand stays in reach.
+    const across = v.arms[1] ? avatar.worldToLocal(v.arms[1].upper.getWorldPosition(tmp.ac)).sub(clipShoulder) : null;
+    if (across) v.restAcross = settleShoulder(v.restAcross, across, still, dt);
     v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
     if (melee) v.waist ??= (avatar.getObjectByName('Bip01_Spine') as THREE.Bone | undefined) ?? null;
     if (v.spine) {
@@ -1258,15 +1319,17 @@ export class Weapons {
         if (v.waist) bendBone(v.waist, v.waistBend, tmp.v0.set(0, 1, 0), 0);
       }
     }
-    // The shoulder, in the avatar's frame: remembered standing, and the gun follows it down into a crouch or onto the belly.
-    const shoulder = v.arms[0]!.upper;
-    shoulder.updateWorldMatrix(true, false);
-    shoulder.getWorldPosition(tmp.v0);
-    avatar.worldToLocal(tmp.v0);
-    if (!low) (v.standShoulder ??= new THREE.Vector3()).copy(tmp.v0);
-    else if (v.standShoulder) {
-      // Down the sights the gun is at the eye, which already sits at the stance's aim height.
-      v.root.position.set(...(melee ? swing.at : hold.pivot)).addScaledVector(tmp.v0.sub(v.standShoulder), 1 - k);
+    // The gun rides the shoulder away from where it sits standing still: down into a crouch or onto the belly, and (a
+    // gun) with every stride's bob, lean and sway, so the arms holding it keep their shape instead of stretching and
+    // folding as the run clip moves the shoulders under a gun fixed to the body (#719).
+    // Down the sights the gun is at the eye, which already sits at the stance's aim height.
+    v.sway?.identity();
+    if ((low || gun) && k < 1) {
+      v.root.position.set(...(melee ? swing.at : hold.pivot)).addScaledVector(tmp.v0.subVectors(clipShoulder, v.restShoulder), 1 - k);
+      if (gun && across && v.restAcross) {
+        (v.sway ??= new THREE.Quaternion()).setFromUnitVectors(tmp.v0.copy(v.restAcross).normalize(), tmp.v1.copy(across).normalize()).slerp(IDENTITY, k);
+        v.root.quaternion.premultiply(v.sway);
+      }
       v.root.updateMatrixWorld(true);
     }
     const worn = draw ? wornPose(weapon) : null;
@@ -1569,7 +1632,10 @@ export class Weapons {
       const a = tmp.s.distanceTo(tmp.e);
       const b = tmp.e.distanceTo(tmp.h);
       // Elbows hang down and out to their own side, a little back.
-      tmp.pole.set(arm.side * 0.7, -1, 0.35).transformDirection(avatar.matrixWorld);
+      // A gun turned with the chest's sway (pose) turns the elbows' way with it.
+      tmp.pole.set(arm.side * 0.7, -1, 0.35);
+      if (v.sway) tmp.pole.applyQuaternion(v.sway);
+      tmp.pole.transformDirection(avatar.matrixWorld);
       const { elbow, reach } = solveElbow(tmp.s, tmp.t, a, b, tmp.pole, new THREE.Vector3());
       aimBone(arm.upper, tmp.e, elbow);
       arm.hand.getWorldPosition(tmp.h);
