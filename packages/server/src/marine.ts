@@ -38,7 +38,7 @@ import {
   type Simulation,
   type Land,
 } from '@game/shared';
-import { GATOR_COUNT, gatorHome, gatorRestY, stepGator, type GatorWorld } from './gators';
+import { GATOR_COUNT, gatorHome, MANGROVE_GATOR_COUNT, MANGROVE_POD, gatorRestY, stepGator, type GatorWorld } from './gators';
 
 /**
  * Sea life on the server: a few sharks, two dolphin pods and some manatees, each steered by a
@@ -321,7 +321,7 @@ export class Marine {
   constructor(
     private sim: Simulation,
     private rng: Rng,
-    counts: { sharks?: number; pods?: number; manateeGroups?: number; hammerheads?: number; alligators?: number } = {},
+    counts: { sharks?: number; pods?: number; manateeGroups?: number; hammerheads?: number; alligators?: number; mangroveGators?: number } = {},
     /** Damage to a player (the shark reads their health after), and keeping a bitten swimmer's wounds open (no regeneration while the shark is still on them). */
     private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
   ) {
@@ -391,6 +391,14 @@ export class Marine {
       const home = gatorHome(k);
       const g = this.create(id++, Species.Alligator, home.x, home.z);
       g.pod = k;
+      g.home = { x: home.x, z: home.z };
+      this.animals.push(g);
+    }
+    // Then Mangrove Key's, after Sawgrass's, so theirs keep their ids (none where the room asks for no alligators).
+    for (let k = 0; k < (counts.mangroveGators ?? (counts.alligators === 0 ? 0 : MANGROVE_GATOR_COUNT)); k++) {
+      const home = gatorHome(MANGROVE_POD + k);
+      const g = this.create(id++, Species.Alligator, home.x, home.z);
+      g.pod = MANGROVE_POD + k;
       g.home = { x: home.x, z: home.z };
       this.animals.push(g);
     }
