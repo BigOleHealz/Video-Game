@@ -2103,6 +2103,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
 
+## cays/scrub-near
+
+"Shrub 02" from Poly Haven
+https://polyhaven.com/a/shrub_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The same four thickets as cays/scrub-cards, for close to the camera (packages/client/src/cays-flora.ts): each of a thicket's stems as a pair of crossed cards textured with its own sprig, drawn in software from the front and the side, stood and leaned as when the thicket was baked (tools/assets/src/make-cay-scrub.ts).
+
 ## cays/limestone-boulder
 
 "Bored Limestone" by NaRoCreations
@@ -2306,6 +2315,16 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+
+## props/beach/lifeguard-tower
+
+"Lifeguard Tower" by exiS7-Gs
+https://sketchfab.com/3d-models/lifeguard-tower-8707a73922004d5f8b67088b91a7a393
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. A weathered timber lifeguard stand (hut on stilts, ramp stair, flag) for the Harbor Key beach: 6.4 m to the flag tip, feet on y = 0, decimated to about 13k triangles with 1024 px textures.
+Converted by tools/assets/src/import-model.ts.
 
 ## cays/mangrove-oyster
 

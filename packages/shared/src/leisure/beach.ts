@@ -65,3 +65,18 @@ export const BEACH_STATICS: readonly StaticBox[] = BEACH_SETS.flatMap((set) => [
   }),
   { x: set.x, y: BEACH_UMBRELLA.height / 2, z: set.z, hx: 0.04, hy: BEACH_UMBRELLA.height / 2, hz: 0.04 },
 ]);
+
+/**
+ * Lifeguard stands on Harbor Key beach: timber huts on stilts at the top of the shore slope, just past the sunbed
+ * rows, looking out over the bay (+x), the ramp stair on the land side. `y` is where the stilts stand: the 1:8 slope's
+ * height under the stand's middle, 1.6 m out from the sand's edge, so the seaward feet sink in rather than float.
+ */
+export const LIFEGUARD_TOWERS: readonly { x: number; z: number; y: number }[] = [
+  { x: 77.6, z: -246, y: -0.2 },
+  { x: 77.6, z: -177, y: -0.2 },
+];
+/** The stand's footprint (m) as built: stilts and ramp, 4.4 m along the shore by 4 m deep. */
+export const LIFEGUARD_FOOTPRINT = { alongShore: 4.4, deep: 4 } as const;
+
+/** One box over each stand's stilts (people walk round the stand, not through its legs or ramp). */
+export const LIFEGUARD_STATICS: readonly StaticBox[] = LIFEGUARD_TOWERS.map((t) => ({ x: t.x, y: 1.4, z: t.z, hx: LIFEGUARD_FOOTPRINT.deep / 2 - 0.2, hy: 1.6, hz: LIFEGUARD_FOOTPRINT.alongShore / 2 - 0.2 }));

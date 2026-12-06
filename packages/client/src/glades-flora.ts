@@ -219,7 +219,7 @@ const LOAD_LEAD = 400;
 const BOX = { west: 780, east: 2250, north: -3010, south: -960 } as const;
 
 /** Sawgrass: the blades' scan, toned toward sawgrass's olive and straw, swaying a little in the breeze. */
-function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeMaterial {
+export function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeMaterial {
   // Lambert: thin blades seen edge-on in a PBR material pick up a sky-white sheen across the whole prairie.
   const m = new THREE.MeshLambertNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
   if (map) {
