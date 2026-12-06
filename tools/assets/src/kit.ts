@@ -18,7 +18,7 @@ export const GROUND = 4.5;
 export const WALL = 0.3;
 export const PARAPET = 1.2;
 
-export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green'] as const;
+export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green', 'signal-border'] as const;
 export type KitMaterial = (typeof KIT_MATERIALS)[number];
 
 export type PieceKind = 'wall' | 'ground' | 'corner' | 'trim' | 'roof' | 'prop' | 'interior';
@@ -498,6 +498,11 @@ const DEFS: Record<string, Def> = {
         // so from behind it's a framed head with depth rather than a flat slab.
         b.box('metal', [x - 0.31, top - 1.11, -0.01], [x + 0.31, top + 0.08, 0.01], ['py', 'ny']);
         b.box('metal', [x - 0.13, top - 0.93, -0.22], [x + 0.13, top - 0.07, -0.15], ['pz']);
+        // The backplate's yellow retroreflective border (Florida's standard), on its face toward traffic.
+        const bw = 0.05, z = 0.0115, l = x - 0.31, r = x + 0.31, lo = top - 1.11, hi = top + 0.08;
+        for (const [x0, y0, x1, y1] of [[l, hi - bw, r, hi], [l, lo, r, lo + bw], [l, lo + bw, l + bw, hi - bw], [r - bw, lo + bw, r, hi - bw]] as const) {
+          b.poly('signal-border', [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]);
+        }
         const lenses: [KitMaterial, number][] = [['signal-red', top - 0.18], ['signal-amber', top - 0.5], ['signal-green', top - 0.82]];
         // A domed lens (a shallow cone of 12 facets, so it catches the light across its face instead of reading as a flat
         // octagon sticker up close, #936) under a tunnel visor: a hood over the top and down both sides.
