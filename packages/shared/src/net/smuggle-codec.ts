@@ -10,7 +10,7 @@ export const MAX_SMUGGLE_CARRIERS = 64;
  * Server → everyone, when it changes (a warning, a drop, a package taken or dropped, a sale, an expiry), and to a
  * newcomer: the phase, the zone, the plane's pass, the packages still out there and who carries how many. The client
  * flies the plane and drops the packages from the ticks, so nothing streams. No strings: the HUD words its own lines.
- * 24 bytes, plus 15 a package and 3 a carrier.
+ * 28 bytes, plus 15 a package and 3 a carrier.
  */
 export interface SmuggleStateMessage {
   type: typeof SMUGGLE_STATE_TYPE;
@@ -24,13 +24,15 @@ export interface SmuggleStateMessage {
   /** When the warning went out (tick). */
   warned: number;
   pass: PlanePass;
+  /** The smuggler's camp's footlocker (glades-camp.ts): the tick it's full again, 0 while it's full. */
+  stash: number;
   packages: SmugglePackage[];
   carriers: { id: number; count: number }[];
 }
 
 const PACKAGE_BYTES = 1 + 2 + 2 + 2 + 4 + 2 + 1 + 1;
 const CARRIER_BYTES = 2 + 1;
-const HEAD_BYTES = 2 + 1 + 2 + 2 + 1 + 4 + 2 + 2 + 2 + 4 + 1 + 1;
+const HEAD_BYTES = 2 + 1 + 2 + 2 + 1 + 4 + 2 + 2 + 2 + 4 + 4 + 1 + 1;
 
 export class SmuggleCodecError extends Error {}
 
@@ -51,6 +53,7 @@ export function writeSmuggleState(m: SmuggleStateMessage, view: DataView, start:
   view.setInt16(o, dm(m.pass.z)); o += 2;
   view.setUint16(o, Math.round((((m.pass.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * 65535)); o += 2;
   view.setUint32(o, m.pass.start >>> 0); o += 4;
+  view.setUint32(o, m.stash >>> 0); o += 4;
   const packages = m.packages.slice(0, MAX_SMUGGLE_PACKAGES);
   const carriers = m.carriers.slice(0, MAX_SMUGGLE_CARRIERS);
   view.setUint8(o, packages.length); o += 1;
@@ -86,6 +89,7 @@ export function readSmuggleState(view: DataView, start: number, need: (bytes: nu
   const pz = view.getInt16(o) / 10; o += 2;
   const yaw = (view.getUint16(o) / 65535) * 2 * Math.PI; o += 2;
   const pstart = view.getUint32(o); o += 4;
+  const stash = view.getUint32(o); o += 4;
   const count = view.getUint8(o); o += 1;
   const carrierCount = view.getUint8(o); o += 1;
   if (count > MAX_SMUGGLE_PACKAGES || carrierCount > MAX_SMUGGLE_CARRIERS) throw new SmuggleCodecError('too many smuggling entries');
@@ -108,5 +112,5 @@ export function readSmuggleState(view: DataView, start: number, need: (bytes: nu
     const n = view.getUint8(o); o += 1;
     carriers.push({ id, count: n });
   }
-  return { type: SMUGGLE_STATE_TYPE, round, phase, zone, buyer, warned, pass: { x: px, z: pz, yaw, start: pstart }, packages, carriers };
+  return { type: SMUGGLE_STATE_TYPE, round, phase, zone, buyer, warned, pass: { x: px, z: pz, yaw, start: pstart }, stash, packages, carriers };
 }

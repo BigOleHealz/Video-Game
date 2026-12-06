@@ -1,4 +1,4 @@
-import { gatorHomes, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, inMangroveGatorBox, isDead, mangroveGatorBedY, mangroveGatorFenced, mangroveGatorHomes, nearMangroveCore, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
+import { CAMP_GATORS, gatorHomes, wreckGatorHome, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, inMangroveGatorBox, isDead, mangroveGatorBedY, mangroveGatorFenced, mangroveGatorHomes, nearMangroveCore, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
 import type { Animal } from './marine';
 
 /**
@@ -10,8 +10,10 @@ import type { Animal } from './marine';
  * them cost nothing until someone visits the island.
  */
 
-/** Alligators per room (by default): the five domes and thirteen of the holes. */
-export const GATOR_COUNT = 18;
+/** Alligators per room (by default): one at each of the first eighteen homes (the five domes and thirteen holes), then the camp's. */
+const ISLAND_GATORS = 18;
+export const GATOR_COUNT = ISLAND_GATORS + CAMP_GATORS;
+export { ISLAND_GATORS };
 /** Mangrove Key's alligators per room (by default): one for each of its homes (shared/world/mangrove-gators.ts). */
 export const MANGROVE_GATOR_COUNT = 3;
 /** A gator's pod at or past this lives on Mangrove Key: its home is the (pod - MANGROVE_POD)th of the key's. */
@@ -72,10 +74,18 @@ export interface GatorWorld {
   hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void };
 }
 
-/** The home of the gator in pod `k`: Sawgrass Island's `k`th, or past MANGROVE_POD one of Mangrove Key's. */
+/**
+ * The home of the gator in pod `k`: Sawgrass Island's homes in order, then CAMP_GATORS at the smuggler's camp's wreck
+ * hole; past MANGROVE_POD one of Mangrove Key's.
+ */
 export function gatorHome(k: number): GatorHome {
-  const homes = k >= MANGROVE_POD ? mangroveGatorHomes() : gatorHomes();
-  return homes[(k >= MANGROVE_POD ? k - MANGROVE_POD : k) % homes.length]!;
+  if (k >= MANGROVE_POD) {
+    const keys = mangroveGatorHomes();
+    return keys[(k - MANGROVE_POD) % keys.length]!;
+  }
+  if (k >= ISLAND_GATORS && k < GATOR_COUNT) return wreckGatorHome();
+  const homes = gatorHomes();
+  return homes[k % homes.length]!;
 }
 
 /** The bed under a gator: Mangrove Key's mud and creeks round the key, the glade's elsewhere. */
