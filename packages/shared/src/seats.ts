@@ -166,6 +166,16 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
 }
 
 /** Where on the ground a seat is: a passenger's position follows it (the driver's is the vehicle's own). */
+/** The destroyer's stations out in the open (the 25 mm mounts and the bridge wings): a gun from a boat alongside reaches them. */
+export const DESTROYER_EXPOSED_SEATS: readonly number[] = [3, 4, 5, 6];
+
+/** Where a crew member at destroyer station `seat` stands, chest high (world). */
+export function destroyerCrewPoint(v: VehicleState, seat: number): { x: number; y: number; z: number } {
+  const [lx, ly, lz] = seatPoint(v, seat).at;
+  const [x, , z] = fromCarFrame(v, lx, 0, lz);
+  return { x, y: (v.y ?? 0) + ly + 1.3, z };
+}
+
 export function seatWorld(v: VehicleState, seat: number): { x: number; z: number } {
   const [lx, , lz] = seatPoint(v, seat).at;
   const [x, , z] = fromCarFrame(v, lx, 0, lz);
