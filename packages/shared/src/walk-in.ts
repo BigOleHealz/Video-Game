@@ -918,6 +918,15 @@ function householdGroups(home: Household, use: RoomUse, room: PlanRect, rng: { n
 }
 
 const overlaps = (a: PlanRect, b: PlanRect, margin = 0): boolean => a.x0 < b.x1 + margin && b.x0 < a.x1 + margin && a.z0 < b.z1 + margin && b.z0 < a.z1 + margin;
+/** Whether any of `taken` overlaps the box (x0..x1, z0..z1) by `overlaps`' test: a plain loop, no rect or closure made. */
+function hitsAny(taken: readonly PlanRect[], x0: number, x1: number, z0: number, z1: number, margin: number): boolean {
+  return firstHit(taken, x0, x1, z0, z1, margin) !== undefined;
+}
+/** The first of `taken` that overlaps the box, if any (`hitsAny` saying which). */
+function firstHit(taken: readonly PlanRect[], x0: number, x1: number, z0: number, z1: number, margin: number): PlanRect | undefined {
+  for (const t of taken) if (t.x0 < x1 + margin && x0 < t.x1 + margin && t.z0 < z1 + margin && z0 < t.z1 + margin) return t;
+  return undefined;
+}
 
 /** One wall of a room: where it runs, which way is into the room, and whether it is a partition (or the facade). */
 interface Edge {
@@ -1017,27 +1026,44 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
         const cx = e.ax + e.dx * a + e.ix * (0.45 / 2 + 0.03);
         const cz = e.az + e.dz * a + e.iz * (0.45 / 2 + 0.03);
         const f = footprint(cx, cz, w, 0.45, yaw);
-        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        if (!inside(f) || hitsAny(taken, f.x0, f.x1, f.z0, f.z1, 0.05)) continue;
         taken.push(f);
         emit({ w, d: 0.45, items: [{ kind: 'shelf', w, d: 0.45, h: STOCK_RACK_HEIGHT, solid: true, tint: 0xd8dde0, ox: 0, oz: 0 }] }, cx, cz, yaw);
       }
     }
   }
   // Against the walls: tall pieces on partitions first, then everything else wherever it fits.
+  const turnedEdges = edges.map((_, i) => edges[(i + start) % 4]!);
+  const byPartition = (tall: boolean) => [...turnedEdges].sort((a, b) => Number(b.partition === tall) - Number(a.partition === tall));
+  const tallOrder = byPartition(true);
+  const lowOrder = byPartition(false);
+  const anyPartition = edges.some((x) => x.partition);
   for (const g of groups.filter((x) => !x.free && x.items[0]!.kind !== 'rug')) {
-    const order = edges.map((_, i) => edges[(i + start) % 4]!).sort((a, b) => Number(b.partition === !!g.tall) - Number(a.partition === !!g.tall));
+    const order = g.tall ? tallOrder : lowOrder;
     let placed = false;
     for (const e of order) {
       if (placed) break;
-      if (g.tall && !e.partition && edges.some((x) => x.partition)) continue;
+      if (g.tall && !e.partition && anyPartition) continue;
       // Its back to the wall: local +z (its front) points into the room.
       const yaw = Math.atan2(e.ix, e.iz);
+      // `footprint`'s box, worked out in place: a rect is made only for the spot it takes.
+      const turned = Math.abs(Math.sin(yaw)) > 0.5;
+      const hw = (turned ? g.d : g.w) / 2;
+      const hd = (turned ? g.w : g.d) / 2;
+      // The rect that stopped the last spot usually stops the next one too (0.3 m on): try it before the rest.
+      let last: PlanRect | undefined;
       for (let a = 0.05 + g.w / 2; a <= e.length - g.w / 2 - 0.05 + 1e-6; a += 0.3) {
         const cx = e.ax + e.dx * a + e.ix * (g.d / 2 + 0.03);
         const cz = e.az + e.dz * a + e.iz * (g.d / 2 + 0.03);
-        const f = footprint(cx, cz, g.w, g.d, yaw);
-        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
-        taken.push(f);
+        const x0 = cx - hw;
+        const x1 = cx + hw;
+        const z0 = cz - hd;
+        const z1 = cz + hd;
+        if (!(x0 >= r.x0 - 1e-6 && x1 <= r.x1 + 1e-6 && z0 >= r.z0 - 1e-6 && z1 <= r.z1 + 1e-6)) continue;
+        if (last && last.x0 < x1 + 0.05 && x0 < last.x1 + 0.05 && last.z0 < z1 + 0.05 && z0 < last.z1 + 0.05) continue;
+        last = firstHit(taken, x0, x1, z0, z1, 0.05);
+        if (last) continue;
+        taken.push({ x0, x1, z0, z1 });
         emit(g, cx, cz, yaw);
         placed = true;
         break;
@@ -1063,7 +1089,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
         const g = free[0]!;
         const [cx, cz] = alongX ? [a, c] : [c, a];
         const f = footprint(cx, cz, g.w, g.d, yaw);
-        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) break;
+        if (!inside(f) || hitsAny(taken, f.x0, f.x1, f.z0, f.z1, 0.05)) break;
         taken.push(f);
         emit(g, cx, cz, yaw);
         free.shift();
@@ -1074,7 +1100,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
         const g = free[0]!;
         const [cx, cz] = alongX ? [a, c] : [c, a];
         const f = footprint(cx, cz, g.w, g.d, yaw);
-        if (!inside(f) || taken.some((t) => overlaps(t, f, 0.05))) continue;
+        if (!inside(f) || hitsAny(taken, f.x0, f.x1, f.z0, f.z1, 0.05)) continue;
         taken.push(f);
         emit(g, cx, cz, yaw);
         free.shift();

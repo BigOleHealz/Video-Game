@@ -1,4 +1,5 @@
 import { createRng } from '../rng';
+import { reefSpurs, type ReefSite } from '../reefs';
 import { cayBankY } from './cay-bank';
 import { spurSection, TURTLE_REEF, TURTLE_SPURS } from './spur-groove';
 import { batteryOutside, batteryStand } from './turtle-battery';
@@ -218,6 +219,36 @@ function planReefStones(): Stone[] {
       const h = STONE_SIZE[kind]!.h * scale;
       // Half buried: a third to two thirds of it under the sand.
       out.push({ kind, x, z, y: cayBankY(x, z) - h * (0.35 + rng.next() * 0.3), yaw: rng.next() * Math.PI * 2, scale, shore: false });
+    }
+  }
+  return out;
+}
+
+/** How far (m) the stone-line spurs (reefSpurStones) stand over the sand. */
+const SPUR_STONE_RISE = 0.8;
+
+/**
+ * A spur-and-groove site's spurs as lines of broken blocks and boulders on the sand, seeded by `seed` (Palm Cay's reef:
+ * Turtle Rocks' spurs are the seabed's own relief instead, world/spur-groove.ts).
+ */
+export function reefSpurStones(site: ReefSite, seed: number): Stone[] {
+  const rng = createRng(seed);
+  const out: Stone[] = [];
+  for (const sp of reefSpurs(site)) {
+    const [ex, ez] = [sp.b[0] - sp.a[0], sp.b[1] - sp.a[1]];
+    const len = Math.hypot(ex, ez);
+    const along = Math.atan2(ex, ez);
+    for (let d = 0; d < len; d += 2.8 + rng.next() * 1.4) {
+      const side = (rng.next() - 0.5) * 1.4;
+      const [x, z] = [sp.a[0] + (ex / len) * d + (ez / len) * side, sp.a[1] + (ez / len) * d - (ex / len) * side];
+      // The broken blocks lying along the spur make its ridge, with rounder boulders between (the jagged beach rock's
+      // sharp facets read as low-poly under water, so it stays on the shore).
+      const blocks = rng.next() < 0.7;
+      const kind = blocks ? StoneKind.Blocks : StoneKind.Boulder;
+      const scale = blocks ? 1.3 + rng.next() * 0.7 : 1.6 + rng.next() * 0.8;
+      // Sunk so its top stands about SPUR_RISE over the sand.
+      const top = STONE_SIZE[kind]!.h * scale;
+      out.push({ kind, x, z, y: cayBankY(x, z) + SPUR_STONE_RISE * (0.85 + rng.next() * 0.3) - top, yaw: along + (blocks ? Math.PI / 2 : 0) + (rng.next() - 0.5) * 0.6, scale, shore: false });
     }
   }
   return out;

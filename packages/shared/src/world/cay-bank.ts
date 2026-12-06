@@ -31,7 +31,7 @@ export const CAY_BANK_BOUNDS = {
 
 /**
  * Shallow flats on the bank, each a round patch (centre, radius) at `top` (world y), falling over `fall` metres to the
- * bank: Turtle Rocks' snorkel reef.
+ * bank: Turtle Rocks' snorkel reef, and Palm Cay's cove and its north-shore reef.
  */
 export interface CayFlat {
   x: number;
@@ -44,6 +44,12 @@ export const CAY_FLATS: readonly CayFlat[] = [
   // North-west of Turtle Rocks' small lobe, out of the ship route's way: the snorkel reef's sand grooves about 3.8 m
   // down, its spurs (spur-groove.ts) rising to 2 m under the surface.
   { x: 2092, z: -386, r: 30, top: SURFACE - 3.8, fall: 22 },
+  // Palm Cay's cove: a white-sand flat about 2 m down inside the horns, shoaling to the beach, so the cove reads
+  // turquoise from a boat or the air (as a real cay's lagoon does) and the landing's jetty stands in wading water's
+  // edge rather than over the bank's 9 m. It falls away to the bank through the cove's mouth to the west.
+  { x: 1046, z: -312, r: 58, top: SURFACE - 2.1, fall: 42 },
+  // Off the north horn's outer shore, under the tide pools: the fore-reef flat the Palm Cay reef grows on, 2.5 to 4 m.
+  { x: 1062, z: -489, r: 22, top: SURFACE - 2.7, fall: 20 },
 ];
 
 function hash(i: number, j: number, seed: number): number {

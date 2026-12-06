@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
   type CayDef, type Cover, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -653,6 +653,8 @@ export class CaysView {
       mesh.receiveShadow = true;
       k.near.add(mesh);
     }
+    // Palm Cay's reef spurs and the rubble at its ironshore's foot, under the water (shared world/palm-cay-shallows.ts).
+    if (k.def.id === PALM_CAY.id) this.stones.build(k.near, palmShallowStones());
     if (k.def.id === TURTLE_ROCKS.id) {
       this.stones.build(k.near);
       this.battery.build(k.near);

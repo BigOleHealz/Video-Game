@@ -67,6 +67,13 @@ export const REEF_SITES: readonly ReefSite[] = [
   // running in toward the small lobe's shore, crowned with elkhorn and big heads, sand grooves between them leading
   // a swimmer back to land.
   { name: 'Turtle Rocks reef', x: TURTLE_REEF.x, z: TURTLE_REEF.z, radius: 24, style: 'reef', pieces: 160, snorkel: true, spurs: TURTLE_REEF.spurs },
+  // Palm Cay's snorkel reef, on its flat off the north horn's outer shore (world/cay-bank.ts CAY_FLATS), below the tide
+  // pools: spurs running south in to the ironshore, swum to from the pools' spur trail. Keep it after Turtle Rocks reef
+  // (turtle-rocks.ts finds that one as the first snorkel site with spurs).
+  { name: 'Palm Cay reef', x: 1062, z: -490, radius: 19, style: 'reef', pieces: 105, snorkel: true, spurs: { count: 4, yaw: Math.PI / 2, gap: 8, length: 26 } },
+  // Coral heads in Palm Cay's cove, on its sand flat a couple of metres down, off the landing's beach and clear of the
+  // boats' way in to the jetty: brain and star heads and sea fans, a first look at a reef for a swimmer off the beach.
+  { name: 'Palm Cay cove heads', x: 1030, z: -354, radius: 17, style: 'reef', pieces: 42, snorkel: true },
 ];
 
 /** A wreck on the sand: which model, where, and which way its bow points. */
