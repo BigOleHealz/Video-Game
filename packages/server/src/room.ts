@@ -426,6 +426,7 @@ export class Room {
     this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
     this.pursuit.patrols = this.traffic;
+    this.pursuit.rubble = this.traffic.rubble;
     this.patrol = new PatrolBoats(this.sim, this.police, (options.seed ?? 1) + 23);
     this.patrol.enabled = options.cruisers ?? true;
     // A patrol boat's gunner is one of the officers the stars call for.

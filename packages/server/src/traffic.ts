@@ -36,6 +36,7 @@ import {
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
+import { RoadRubble } from './road-rubble';
 
 /** Traffic vehicle ids start here, clear of the layout's parked cars. */
 export const TRAFFIC_ID_BASE = 100;
@@ -146,6 +147,22 @@ const YIELD_CLOSE = 12;
 export const YIELD_SHIFT = 1.3;
 /** Drivers stay pulled over this long after the last siren goes by. */
 const YIELD_HOLD_TICKS = 30;
+/** Rubble across the lane this far ahead (m, bumper to its foot) is looked at: edged round, or turned back from. */
+const RUBBLE_REACH = 40;
+/** A car turning back from rubble that closes its lane comes to a stop no nearer than this (m), room for the turn. */
+const UTURN_ROOM = 7;
+/** Slow enough to start turning round (m/s), and the pace through the turn. */
+const UTURN_START_SPEED = 3.5;
+const UTURN_SPEED = 2.6;
+/** How far ahead the turn's curve reaches out (m, its cubic's control arms): about 0.75 of this forward. */
+const UTURN_ARM = 5.5;
+/** The oncoming lane must be clear this far back (m) before a car swings across it. */
+const UTURN_CLEAR = 35;
+/** The lane the other way runs about this far to the left (two lane offsets), give or take UTURN_SLACK. */
+const UTURN_LANE_GAP = 5;
+const UTURN_SLACK = 1.6;
+/** Within this much (m) of the offset that clears rubble, a car is round it. */
+const DODGE_DONE = 0.15;
 
 interface Driver {
   lane: number;
@@ -195,6 +212,40 @@ interface Driver {
   cornered?: boolean | undefined;
   /** A lane this driver is heading for (the cash truck's next stop): turns follow the shortest way there, not chance. */
   goal?: number | undefined;
+  /** Offset (m, left positive) that takes the car round rubble in its lane ahead, 0 when there's none (road-rubble.ts). */
+  dodge: number;
+  /** Turning round in the road from rubble that closes the lane: the curve onto the lane the other way, while `s` runs along it. */
+  uturn: UTurn | undefined;
+}
+
+/** A U-turn across the road: a cubic from the car to the lane the other way, both ends along the road. */
+interface UTurn {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  x3: number;
+  z3: number;
+  length: number;
+  /** The lane it ends on, and how far along it. */
+  to: number;
+  s: number;
+}
+
+/** A point on a U-turn at parameter t, and the way it heads there. */
+function uturnPose(u: UTurn, t: number, out: { x: number; z: number; yaw: number }): void {
+  const m = 1 - t;
+  const a = m * m * m;
+  const b = 3 * m * m * t;
+  const c = 3 * m * t * t;
+  const e = t * t * t;
+  out.x = a * u.x0 + b * u.x1 + c * u.x2 + e * u.x3;
+  out.z = a * u.z0 + b * u.z1 + c * u.z2 + e * u.z3;
+  const tx = 3 * m * m * (u.x1 - u.x0) + 6 * m * t * (u.x2 - u.x1) + 3 * t * t * (u.x3 - u.x2);
+  const tz = 3 * m * m * (u.z1 - u.z0) + 6 * m * t * (u.z2 - u.z1) + 3 * t * t * (u.z3 - u.z2);
+  out.yaw = Math.atan2(-tx, -tz);
 }
 
 /** How fast a calm driver takes `turn`: a sideways-acceleration limit on its tightest curve. */
@@ -259,6 +310,12 @@ export class Traffic {
   readonly blocked = new Map<number, number>();
   /** The car each driver is stopped against inside a junction, nose to it, for as long as it holds them up. */
   private heldUp = new Map<number, number>();
+  /** Collapse rubble lying across the roads: lanes it narrows or closes, and the turns it blocks. */
+  readonly rubble: RoadRubble;
+  /** Scratch for rubbleAhead: the gap to the rubble (m, bumper to its foot, Infinity for none) and its block's dodge. */
+  private rubbleGap = Infinity;
+  private rubbleDodge = 0;
+  private readonly pose = { x: 0, z: 0, yaw: 0 };
 
   constructor(
     private sim: Simulation,
@@ -278,6 +335,7 @@ export class Traffic {
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
     this.highwayRng = createRng(seed ^ 0x5bd1e995);
+    this.rubble = new RoadRubble(this.lanes, this.routable);
   }
 
   /** The highway's own cars on the road now. */
@@ -374,7 +432,7 @@ export class Traffic {
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
-      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal: undefined });
+      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal: undefined, dodge: 0, uturn: undefined });
     return id;
   }
 
@@ -388,8 +446,10 @@ export class Traffic {
       if (turn >= 0) return turn;
     }
     const options: number[] = [];
-    // City traffic stays in the city: the highway's cars are its own, kept round players who go out on it.
-    lane.turns.forEach((t, i) => { if (this.routable[t.to] && (lane.highway || !this.lanes[t.to]!.highway)) options.push(i); });
+    // City traffic stays in the city: the highway's cars are its own, kept round players who go out on it. Never into
+    // rubble, or onto a road rubble has cut off, while there is another way.
+    lane.turns.forEach((t, i) => { if (this.routable[t.to] && (lane.highway || !this.lanes[t.to]!.highway) && !this.rubble.avoid(lane.id, i)) options.push(i); });
+    if (!options.length) lane.turns.forEach((t, i) => { if (this.routable[t.to] && (lane.highway || !this.lanes[t.to]!.highway)) options.push(i); });
     if (!options.length) lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
     if (!options.length) return -1;
     const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
@@ -429,7 +489,7 @@ export class Traffic {
     let best = -1;
     let bestCost = Infinity;
     lane.turns.forEach((t, i) => {
-      if (!this.routable[t.to]) return;
+      if (!this.routable[t.to] || (this.rubble.any && this.rubble.turnBlocked[lane.id]![i])) return;
       const c = t.length + cost[t.to]!;
       if (c < bestCost) {
         bestCost = c;
@@ -457,6 +517,8 @@ export class Traffic {
       for (const i of open) if (cost[i]! < low) { low = cost[i]!; at = i; }
       open.delete(at);
       for (const e of into[at]!) {
+        // A lane rubble closes is no way there (the costs are worked out again when the rubble changes).
+        if (this.rubble.any && this.rubble.closed(e.from)) continue;
         const c = low + e.length;
         if (c < cost[e.from]!) {
           cost[e.from] = c;
@@ -497,7 +559,7 @@ export class Traffic {
     this.sim.setVehicle(v);
     this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false, highway: false,
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
-      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal });
+      backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal, dodge: 0, uturn: undefined });
     return this.sim.vehicles.get(id)!;
   }
 
@@ -548,6 +610,7 @@ export class Traffic {
 
   step(tick: number): void {
     const seconds = tick * TICK_DT;
+    if (this.rubble.update(this.sim.physics.moundsVersion, () => this.sim.physics.moundList())) this.rubbleChanged();
     // The cars a traffic move is checked against (advance), gathered once a tick rather than walked per car.
     const cars = this.cars;
     cars.length = 0;
@@ -585,6 +648,18 @@ export class Traffic {
     if (this.drivers.size - this.highwayCars < this.count && this.spawnLanes.length && tick % 15 === 0) {
       const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)]!;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false, SPAWN_OUT_OF_VIEW);
+    }
+  }
+
+  /**
+   * Rubble came down across a road, or went with a rebuild: routes to goals are worked out again, and each driver whose
+   * planned turn now runs into it picks another.
+   */
+  private rubbleChanged(): void {
+    this.goalCosts.clear();
+    for (const d of this.drivers.values()) {
+      if (d.turn >= 0 || d.uturn) continue;
+      if (d.next >= 0 && this.rubble.avoid(d.lane, d.next)) d.next = this.pickTurn(this.lanes[d.lane]!, d.goal);
     }
   }
 
@@ -691,6 +766,10 @@ export class Traffic {
   }
 
   private steerLane(v: VehicleState, d: Driver, seconds: number): void {
+    if (d.uturn) {
+      this.steerUturn(v, d);
+      return;
+    }
     const lane = this.lanes[d.lane]!;
     const turn = d.turn >= 0 ? lane.turns[d.turn]! : null;
     const cruise = (this.lanes[d.lane]!.speed ?? CRUISE_SPEED) * d.pace;
@@ -734,9 +813,39 @@ export class Traffic {
     const passer = outOfLane(d) || (!!ahd && outOfLane(ahd));
     if (v.speed < 0.1 && ahead.id && ((turn && ahead.gap < 0.5) || (passer && ahead.gap < STANDING_GAP))) this.heldUp.set(v.id, ahead.id);
     else this.heldUp.delete(v.id);
-    const gap = this.overtake(v, d, lane, turn, ahead);
+    // Rubble across the road ahead: edge round it, or, where it closes the lane, stop short and turn round.
+    let rubbleStop = Infinity;
+    let edging = false;
+    d.dodge = 0;
+    this.rubbleAhead(d, lane, turn);
+    if (this.rubbleGap < RUBBLE_REACH) {
+      const rgap = this.rubbleGap;
+      const dodge = this.rubbleDodge;
+      if (Number.isNaN(dodge)) {
+        rubbleStop = rgap - UTURN_ROOM + STANDING_GAP;
+        if (!turn && v.speed <= UTURN_START_SPEED && this.startUturn(v, d, lane)) {
+          this.steerUturn(v, d);
+          return;
+        }
+      } else {
+        const shifted = Math.abs(d.offset - dodge) < DODGE_DONE;
+        // Edging out into the oncoming lane waits for it to be clear, as pulling out to pass does; a move already under
+        // way is seen through.
+        const under = Math.sign(d.offset) === Math.sign(dodge) && Math.abs(d.offset) > 0.3;
+        const lx = -Math.cos(v.yaw) * dodge;
+        const lz = Math.sin(v.yaw) * dodge;
+        if (shifted || under || dodge < 0.6 || this.ahead(v.x + lx, v.z + lz, v.yaw, v.id, false, 0, PASS_CLEAR).gap === Infinity) d.dodge = dodge;
+        if (!shifted) {
+          rubbleStop = rgap + STANDING_GAP - 0.5;
+          edging = d.dodge !== 0 && rgap > 1;
+        }
+      }
+    }
+    const carGap = this.overtake(v, d, lane, turn, ahead);
+    const gap = Math.min(carGap, rubbleStop);
     if (gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, gap - STANDING_GAP)));
-    this.horn(v, d, ahead, gap);
+    if (edging && carGap > STANDING_GAP * 1.5 && target < PASS_CREEP_SPEED && !d.yielding) target = PASS_CREEP_SPEED;
+    this.horn(v, d, ahead, carGap);
     // Backed off to let a car through: hold back while it's still close by.
     if (d.giveWayTicks) {
       d.giveWayTicks--;
@@ -755,6 +864,121 @@ export class Traffic {
     if (d.unstick > 0) d.unstick--;
     // Only gridlock inside a junction box: a queue at a red light waits its turn (ignoring it rammed the car in front).
     else if (d.stopped > STUCK_TICKS && gap < Infinity && d.turn >= 0) d.unstick = UNSTICK_TICKS;
+    this.advance(v, d, v.speed * TICK_DT);
+  }
+
+  /**
+   * The rubble ahead on this car's way (road-rubble.ts): into rubbleGap the gap from its front bumper to the rubble's
+   * foot (negative alongside it, Infinity for none in reach) and into rubbleDodge the offset that gets round it (NaN
+   * when nothing does). Looks along its lane, then through the junction onto the lane it's turning into. A turn whose
+   * way through the junction is under rubble (taken only when there was no other) closes the lane at the stop line.
+   */
+  private rubbleAhead(d: Driver, lane: Lane, turn: TurnPath | null): void {
+    this.rubbleGap = Infinity;
+    this.rubbleDodge = 0;
+    if (!this.rubble.any) return;
+    const half = CHEETAH.halfLength;
+    let toExit: number;
+    let exit: number;
+    if (!turn) {
+      const b = this.rubble.next(lane.id, d.s);
+      if (b) {
+        this.rubbleGap = b.s0 - d.s - half;
+        this.rubbleDodge = b.dodge;
+        return;
+      }
+      const t = lane.turns[d.next];
+      if (!t) return;
+      if (this.rubble.turnBlocked[lane.id]![d.next]) {
+        this.rubbleGap = lane.length - d.s - half;
+        this.rubbleDodge = NaN;
+        return;
+      }
+      toExit = lane.length - d.s + t.length;
+      exit = t.to;
+    } else {
+      toExit = turn.length - d.s;
+      exit = turn.to;
+    }
+    if (toExit > RUBBLE_REACH + half) return;
+    const e = this.rubble.next(exit, -Infinity);
+    if (!e) return;
+    this.rubbleGap = toExit + e.s0 - half;
+    this.rubbleDodge = e.dodge;
+  }
+
+  /**
+   * Starts turning round in the road, from rubble that closes the lane: across onto the lane the other way, once that
+   * lane is clear behind and nothing stands where the turn swings. False when there's no lane the other way (a one-way
+   * street) or it isn't clear yet: the car waits.
+   */
+  private startUturn(v: VehicleState, d: Driver, lane: Lane): boolean {
+    if (d.yielding > 0 || this.jacked.has(v.id)) return false;
+    let back: Lane | undefined;
+    let bs = 0;
+    for (const r of this.lanes) {
+      if (r.highway || !this.routable[r.id] || r.dx * lane.dx + r.dz * lane.dz > -0.99) continue;
+      const ox = v.x - r.ax;
+      const oz = v.z - r.az;
+      const s = ox * r.dx + oz * r.dz;
+      if (s < 2 || s > r.length - 2) continue;
+      // Two lanes of one road each have the other on their left.
+      const left = ox * r.dz - oz * r.dx;
+      if (Math.abs(left - UTURN_LANE_GAP) > UTURN_SLACK + Math.abs(d.offset)) continue;
+      back = r;
+      bs = s;
+      break;
+    }
+    if (!back) return false;
+    const x3 = back.ax + back.dx * bs;
+    const z3 = back.az + back.dz * bs;
+    // Where the turn swings out to: forward and halfway across.
+    const mx = (v.x + x3) / 2 + lane.dx * UTURN_ARM * 0.75;
+    const mz = (v.z + z3) / 2 + lane.dz * UTURN_ARM * 0.75;
+    for (const o of this.sim.vehicles.values()) {
+      if (o.id === v.id || isBoat(o) || (isAircraft(o) && airborne(o))) continue;
+      if (Math.hypot(o.x - mx, o.z - mz) < 9) return false;
+      // Coming down the lane the other way toward where the turn ends.
+      const a = (o.x - x3) * back.dx + (o.z - z3) * back.dz;
+      if (o.speed > 0.5 && a < 0 && a > -UTURN_CLEAR && Math.abs((o.x - x3) * back.dz - (o.z - z3) * back.dx) < 3) return false;
+    }
+    const people = this.people;
+    for (let i = 0; i < people.length; i += 2) if (Math.hypot(people[i]! - mx, people[i + 1]! - mz) < 6) return false;
+    const u: UTurn = {
+      x0: v.x, z0: v.z,
+      x1: v.x + lane.dx * UTURN_ARM, z1: v.z + lane.dz * UTURN_ARM,
+      x2: x3 + lane.dx * UTURN_ARM, z2: z3 + lane.dz * UTURN_ARM,
+      x3, z3, length: 0, to: back.id, s: bs,
+    };
+    let px = u.x0;
+    let pz = u.z0;
+    for (let i = 1; i <= 16; i++) {
+      uturnPose(u, i / 16, this.pose);
+      u.length += Math.hypot(this.pose.x - px, this.pose.z - pz);
+      px = this.pose.x;
+      pz = this.pose.z;
+    }
+    d.uturn = u;
+    d.s = 0;
+    d.turn = -1;
+    d.passing = 0;
+    d.dodge = 0;
+    d.offset = 0;
+    d.tilt = 0;
+    return true;
+  }
+
+  /** Drives a U-turn at a walking pace, stopping for anything in its way. */
+  private steerUturn(v: VehicleState, d: Driver): void {
+    const ahead = this.ahead(v.x, v.z, v.yaw, v.id, false, 0, 6);
+    let target = UTURN_SPEED;
+    if (ahead.gap < Infinity) target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, ahead.gap - 1)));
+    if (this.jacked.has(v.id)) target = 0;
+    this.horn(v, d, ahead, ahead.gap);
+    const dv = target - v.speed;
+    v.speed = Math.max(0, v.speed + Math.max(-MAX_BRAKE * TICK_DT, Math.min(ACCELERATION * TICK_DT, dv)));
+    if (v.speed < 0.1) d.stopped++;
+    else d.stopped = 0;
     this.advance(v, d, v.speed * TICK_DT);
   }
 
@@ -830,9 +1054,9 @@ export class Traffic {
       const headOn = ahead.id !== 0 && ahead.id !== d.passing && ahead.gap < 14;
       if (past || (stillAhead && ((toStop < 8 && !turning && !d.committed) || headOn))) d.passing = 0;
     }
-    let want = d.passing ? PASS_OFFSET : d.yielding > 0 && !turning ? -YIELD_SHIFT : 0;
+    let want = d.passing ? PASS_OFFSET : d.dodge ? d.dodge : d.yielding > 0 && !turning ? -YIELD_SHIFT : 0;
     // Pull back in only where our own lane is free beside us.
-    if (!d.passing && !d.yielding && Math.abs(d.offset) > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
+    if (!d.passing && !d.dodge && !d.yielding && Math.abs(d.offset) > 0.01 && !this.laneFree(v, d.offset)) want = d.offset;
     // Sideways only by driving forward: a wheel-base of travel per lane-change slope, never at a standstill.
     const rate = Math.max(0, v.speed) * TICK_DT * MAX_LATERAL_SLOPE;
     const before = d.offset;
@@ -907,7 +1131,7 @@ export class Traffic {
     const bz = v.z;
     const byaw = v.yaw;
     // What place() changes, to put back if the move is refused.
-    const { s, lane, turn, next, tilt, offset } = d;
+    const { s, lane, turn, next, tilt, offset, uturn } = d;
     this.blocked.delete(v.id);
     this.place(v, d, step);
     if (!this.sim.vehicles.has(v.id)) return;
@@ -926,6 +1150,7 @@ export class Traffic {
       d.next = next;
       d.tilt = tilt;
       d.offset = offset;
+      d.uturn = uturn;
       d.dOffset = 0;
       this.blocked.set(v.id, o.id);
       v.x = bx;
@@ -940,6 +1165,26 @@ export class Traffic {
   /** Moves a car `step` metres along its lane or turn, handing over to the next piece at the end. */
   private place(v: VehicleState, d: Driver, step: number): void {
     d.s += step;
+    const u = d.uturn;
+    if (u) {
+      if (d.s < u.length) {
+        uturnPose(u, Math.max(0, d.s) / u.length, this.pose);
+        v.x = this.pose.x;
+        v.z = this.pose.z;
+        v.yaw = this.pose.yaw;
+        this.settle(v);
+        return;
+      }
+      // Round: on along the lane the other way.
+      d.s = u.s + (d.s - u.length);
+      d.lane = u.to;
+      d.turn = -1;
+      d.uturn = undefined;
+      d.offset = 0;
+      d.tilt = 0;
+      d.rerouted = undefined;
+      d.next = this.pickTurn(this.lanes[u.to]!, d.goal);
+    }
     for (let guard = 0; guard < 3; guard++) {
       const lane = this.lanes[d.lane]!;
       if (d.turn < 0) {
@@ -973,6 +1218,11 @@ export class Traffic {
       v.z = lane.az + lane.dz * d.s - lane.dx * d.offset;
       v.yaw = lane.yaw + this.easeTilt(d, step);
     }
+    this.settle(v);
+  }
+
+  /** Sets a placed car on the road and its collision box where it now is. */
+  private settle(v: VehicleState): void {
     v.lateral = 0;
     v.spin = 0;
     v.steer = 0;

@@ -24,6 +24,7 @@ import {
   airborne,
 } from '@game/shared';
 import type { Police } from './police';
+import type { RoadRubble } from './road-rubble';
 
 /** Police cruiser vehicle ids: above traffic's range, below the officers' 0xF000. */
 export const CRUISER_ID_BASE = 0xe000;
@@ -149,6 +150,8 @@ export class Pursuit {
   enabled = true;
   /** Patrol cars driving with the traffic: they keep an eye out, and the nearest is called to a chase first. */
   patrols?: { patrolCars(): VehicleState[]; release(id: number): void };
+  /** Collapse rubble across the roads (the traffic's, road-rubble.ts): routes go round lanes it closes, and cars brake for it. */
+  rubble?: RoadRubble;
   private lanes: Lane[];
   private routable: boolean[];
   private next = new Map<number, { lane: number; turn: number; cost: number }[]>();
@@ -520,6 +523,8 @@ export class Pursuit {
       open.delete(best);
       if (best === to) break;
       for (const e of this.next.get(best) ?? []) {
+        // Rubble closing the lane, or lying across the turn into it: no way through.
+        if (this.rubble?.any && (this.rubble.closed(e.lane) || this.rubble.turnBlocked[best]![e.turn])) continue;
         const d = bd + e.cost;
         if (d < (dist.get(e.lane) ?? Infinity)) {
           dist.set(e.lane, d);
@@ -599,7 +604,9 @@ export class Pursuit {
     // stopped car: pushing at one (a player's car left in the lane) shoved it down the road instead of going round.
     const gap = this.peopleAhead(v);
     const safe = gap < Infinity ? Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, gap - PEOPLE_GAP)) : Infinity;
-    const carGap = this.stoppedCarAhead(v);
+    // Collapse rubble in the road counts as a stopped car: brake for it, then back off and come round (the route is
+    // planned round lanes it closes).
+    const carGap = Math.min(this.stoppedCarAhead(v), this.rubbleAhead(v));
     const clear = carGap < Infinity ? Math.sqrt(2 * PEOPLE_BRAKE * Math.max(0, carGap - CAR_GAP)) : Infinity;
     const throttle = Math.max(-1, Math.min(1, (Math.min(target, safe, clear) - v.speed) * 0.35));
     // Held up behind a car that isn't moving (but never by a person, who will step aside): back off and come round it.
@@ -657,6 +664,14 @@ export class Pursuit {
       best = Math.min(best, along - CHEETAH.halfLength * 2);
     }
     return best;
+  }
+
+  /** Gap (m, from the front bumper) to collapse rubble in a car-wide corridor ahead, or Infinity. */
+  private rubbleAhead(v: VehicleState): number {
+    if (!this.rubble?.any) return Infinity;
+    const range = CHEETAH.halfLength + 4 + Math.max(0, v.speed) ** 2 / (2 * PEOPLE_BRAKE) + Math.max(0, v.speed) * 0.4;
+    // From the car's centre to the rubble's foot, less the front half of the car: bumper to rubble.
+    return this.rubble.gapAhead(v.x, v.z, v.yaw, CHEETAH.halfWidth + 0.3, range + CHEETAH.halfLength) - CHEETAH.halfLength;
   }
 
   private brake(v: VehicleState): void {
