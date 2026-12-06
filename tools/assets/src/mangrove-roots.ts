@@ -14,8 +14,11 @@ export interface RootMesh {
   normal: Float32Array;
   /** u round the root (0..1), v along it in texture tiles. */
   uv: Float32Array;
-  /** x: height over the mud (model units), for the shader's mud stain. y: 0. */
-  uv1: Float32Array;
+  /**
+   * The mud caked up each root's foot, as a vertex colour (glTF multiplies it into the base colour, so any viewer shows
+   * the dark feet): 1 clean, MUD_DARK at the mud. The game's shader reads it as its mud stain.
+   */
+  color: Float32Array;
   index: Uint32Array;
 }
 
@@ -39,6 +42,10 @@ export interface RootOptions {
 const PRIMARIES = 16;
 /** Drop roots from the branches. */
 const DROPS = 5;
+/** The vertex colour at the mud, and how high the mud reaches up a root (model units). */
+export const MUD_DARK = 0.3;
+const MUD_HIGH = 0.42;
+const MUD_LOW = 0.06;
 /** How deep a root's end goes into the mud (so it never shows a cut). */
 const BURY = 0.22;
 
@@ -79,7 +86,7 @@ class Builder {
   readonly pos: number[] = [];
   readonly nor: number[] = [];
   readonly uv: number[] = [];
-  readonly uv1: number[] = [];
+  readonly col: number[] = [];
   readonly idx: number[] = [];
   constructor(private readonly tile: number) {}
 
@@ -107,7 +114,9 @@ class Builder {
         this.pos.push(...p);
         this.nor.push(...d);
         this.uv.push(j / radial, v);
-        this.uv1.push(Math.max(0, p[1]), 0);
+        const k = Math.min(1, Math.max(0, (p[1] - MUD_LOW) / (MUD_HIGH - MUD_LOW)));
+        const shade = MUD_DARK + (1 - MUD_DARK) * k * k * (3 - 2 * k);
+        this.col.push(shade, shade, shade);
       }
     }
     const row = radial + 1;
@@ -126,7 +135,7 @@ class Builder {
       position: new Float32Array(this.pos),
       normal: new Float32Array(this.nor),
       uv: new Float32Array(this.uv),
-      uv1: new Float32Array(this.uv1),
+      color: new Float32Array(this.col),
       index: new Uint32Array(this.idx),
     };
   }

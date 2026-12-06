@@ -78,7 +78,7 @@ export function crownMaterial(map: THREE.Texture | null, name: string, cluster: 
  * The mangrove's bark. The kept trunk and branches (the scan's bark, `red-mangrove-bark`) and the roots built in code
  * (`red-mangrove-roots`, a tiling bark) are toned to the same warm grey-brown. Over that: near black and slick with weed
  * under the tide line, a band of barnacles and oyster spat just over it, and mud caked up the last few tens of
- * centimetres of every root (the roots carry their height over the mud in their second uv).
+ * centimetres of every root (the roots carry it as their vertex colour).
  */
 export function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE.MeshStandardNodeMaterial {
   const roots = /roots/.test(src?.name ?? '');
@@ -90,9 +90,9 @@ export function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE
   type F = ReturnType<typeof mix>;
   let rough = float(0.88) as unknown as F;
   if (roots) {
-    // Mud up the last stretch into the ground, wet and darker at the very foot.
-    const h = uv(1).x;
-    const mud = smoothstep(0.42, 0.06, h);
+    // Mud up the last stretch into the ground, wet and darker at the very foot (the roots' vertex colour: 1 clean,
+    // 0.3 at the mud; tools/assets/src/mangrove-roots.ts).
+    const mud = float(1).sub(attribute<'vec3'>('color', 'vec3').x).div(0.7).clamp(0, 1);
     bark = mix(bark, vec3(0.075, 0.062, 0.05), mud.mul(0.85));
     rough = mix(rough, float(0.62), mud) as F;
     // Barnacles and oyster spat: pale crusted specks in a band just over the tide line.

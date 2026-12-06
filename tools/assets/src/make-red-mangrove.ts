@@ -3,8 +3,10 @@
  * on Sketchfab (CC BY 4.0, see CREDITS.md): a detailed Rhizophora with a full skirt of arching prop roots, drop roots
  * from the branches and about 175k triangles of real leaf cards. Far too heavy to plant by the hundred, so:
  *
- * - assets/models/cays/red-mangrove.glb: the bark (trunk, prop roots, branches) as modelled, simplified to `BARK_TRIS`
- *   with its own bark texture and normal map cut from the source atlas. The pipeline makes its LOD1.
+ * - assets/models/cays/red-mangrove.glb: the bark. The scan's trunk and branches above `CUT`, simplified to
+ *   `BARK_TRIS` with its own bark texture and normal map cut from the source atlas; below it the scan's roots are
+ *   hair-thin wires (simplified, they flatten into ribbons), so the trunk's foot, the prop roots and the drop roots are
+ *   built in code (mangrove-roots.ts) as their own mesh, in Poly Haven's sakura bark (CC0). The pipeline makes its LOD1.
  * - assets/models/cays/red-mangrove-crown.glb: the foliage (leaves, propagules, twigs) as a billboard cloud. Its
  *   triangles are split into `CLUSTERS` clusters and each cluster is drawn (in a headless browser with three,
  *   red-mangrove-bake.html) into one cell of an atlas, as seen from outside the crown, onto a card placed where the
@@ -14,7 +16,9 @@
  * Both are flattened into world space, `HEIGHT` metres from the roots' lowest point (y 0) to the crown's top, centred
  * on the trunk. Nothing is modelled or repainted; the bake shades the crown's inside and underside a little darker.
  *
- *   tsx src/make-red-mangrove.ts <red-mangrove-tree.glb (Sketchfab e806105d83bc440499495e62bb010f7a)>
+ *   tsx src/make-red-mangrove.ts [--bark-only] <red-mangrove-tree.glb (Sketchfab e806105d83bc440499495e62bb010f7a)> <dir>
+ *
+ * where <dir> holds Poly Haven's sakura_bark_diff_1k.jpg and sakura_bark_nor_gl_1k.jpg. --bark-only leaves the crown.
  */
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -240,7 +244,7 @@ const placed = await runBake(false);
     .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(roots.position).setBuffer(buffer))
     .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(roots.normal).setBuffer(buffer))
     .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(roots.uv).setBuffer(buffer))
-    .setAttribute('TEXCOORD_1', doc.createAccessor().setType('VEC2').setArray(roots.uv1).setBuffer(buffer))
+    .setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(roots.color).setBuffer(buffer))
     .setIndices(doc.createAccessor().setType('SCALAR').setArray(roots.index).setBuffer(buffer))
     .setMaterial(rootMat);
   // Its own mesh and node, so the client draws it with its own material.
