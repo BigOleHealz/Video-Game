@@ -37,9 +37,9 @@ const LANDING_CLEAR = 30;
 /** Trees near the overlook are kept low (a creek head's scrubby mangroves) so its view runs over them. */
 const OVERLOOK_LOW = 42;
 /** Inland clumps: a grid this coarse (m), this share of its cells tried, no further in than this, and only on ground below this. */
-const INTERIOR_STEP = 6;
-const INTERIOR_FILL = 0.75;
-const INTERIOR_DEPTH = 14;
+const INTERIOR_STEP = 5;
+const INTERIOR_FILL = 0.85;
+const INTERIOR_DEPTH = 80;
 const INTERIOR_TOP = 1.9;
 /** Two trees stand at least this far apart, times the sum of their scales (m): close enough that the crowns meet. */
 const SPACING = 1.3;
@@ -201,6 +201,12 @@ function nearOverlook(x: number, z: number, pad: number): boolean {
   return x > o.west - pad && x < o.east + pad && z > o.north - pad && z < foot + pad;
 }
 
+/** Open salt flats inside the key's mangrove forest: a few soft-edged clearings (seeded by position). */
+export function clearing(x: number, z: number): boolean {
+  const n = Math.sin(x * 0.061 + 1.3) * Math.sin(z * 0.053 - 0.7) + 0.5 * Math.sin(x * 0.13 - z * 0.11 + 2.1);
+  return n > 0.72;
+}
+
 /**
  * Every red mangrove on the key, west to east round its coast: deterministic (seeded by the key). Walks the coast and
  * sets a tree a little way out into the shallows and another up the mud behind it at each step, wherever the shore
@@ -260,9 +266,10 @@ function planStands(c: CayDef): MangroveStand[] {
     // Outward: right of a counter-clockwise coast in x/z.
     const [ox, oz] = [(bz - az) / len, -(bx - ax) / len];
     if (cayBeachWeight(c, ax, az) > 0.15) continue;
-    // The seaward row a few metres out in the shallows, the landward row up the mud; now and then a third further in.
-    // (Each row tried twice along the segment: the canopy closes into one wall, and the spacing check thins it.)
-    const rows = [rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5), rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5)];
+    // The water's edge lies some 7 m out from the drawn coast, down the foreshore's slope: two tries at the seaward row
+    // out there, roots in the water where a red mangrove fringe grows, one on the wet mud slope behind it and one up the
+    // mud past the coast; now and then a fifth further in. (The canopy closes into one wall; the spacing check thins it.)
+    const rows = [rng.next() * 3.5 + 7.5, -(rng.next() * 3.5 + 0.5), rng.next() * 4.5 + 2.5, rng.next() * 3 + 8];
     if (rng.next() < 0.5) rows.push(-(rng.next() * 4 + 4.5));
     for (const off of rows) {
       if (rng.next() > 0.9) continue;
@@ -286,6 +293,8 @@ function planStands(c: CayDef): MangroveStand[] {
       const z = gz + rng.next() * INTERIOR_STEP;
       const inland = cayInland(c, x, z);
       if (inland <= 4 || inland > INTERIOR_DEPTH) continue;
+      // Here and there a clearing: an open salt flat of breathing roots and seedlings in the forest, as on a real key.
+      if (clearing(x, z)) continue;
       const y = cayHeight(c, x, z);
       if (y > INTERIOR_TOP || cayBeachWeight(c, x, z) > 0.15 || !clear(x, z)) continue;
       plant(x, z, y);
@@ -333,7 +342,9 @@ export function mangroveUndergrowth(c: CayDef = MANGROVE_KEY): { pneumatophores:
         const inland = cayInland(c, x, z);
         const y = mangroveGroundAt(c, x, z);
         // Breathing roots: the mud behind the fringe (the ground is mud for the first few metres in from the water).
-        if (inland > 0.5 && inland < 6.5 && y < 1.2 && y > WATER_LEVEL - 0.05 && roll < 0.7 && open(x, z, 2.4)) {
+        // And across the open salt flats inside the forest (clearing()), where black mangroves' cable roots run.
+        const flat = inland >= 6.5 && y < 1.6 && clearing(x, z) && roll < 0.85;
+        if (((inland > 0.5 && inland < 6.5 && y < 1.2 && y > WATER_LEVEL - 0.05 && roll < 0.7) || flat) && open(x, z, 2.4)) {
           pneumatophores.push({ x, y, z, yaw, scale: 0.7 + size * 0.6 });
         } else if (inland > -5 && inland < 5 && y > WATER_LEVEL - 0.45 && y < 0.6 && roll > 0.8 && open(x, z, 2)) {
           // Seedlings: the open mud and the shallows at the fringe's edge, where the propagules strand.

@@ -22,7 +22,7 @@ const FABRIC_SHEEN = float(0.35);
 const fresnel = () => pow(float(1).sub(normalView.dot(positionViewDirection).abs()), 3);
 
 /** Paints vertex colour onto a geometry (non-indexed or indexed, every vertex the same). */
-function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry {
   const n = g.getAttribute('position').count;
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
@@ -72,7 +72,7 @@ export function lounger(segments = 2): { frame: THREE.BufferGeometry[]; cushion:
 }
 
 /** An umbrella's canopy: eight panels, alternately white and `tint`, with a short valance, over the pole. */
-function canopy(tint: THREE.Color): THREE.BufferGeometry {
+export function canopy(tint: THREE.Color): THREE.BufferGeometry {
   const { height: H, radius: R } = BEACH_UMBRELLA;
   const panels = 8;
   const pos: number[] = [];
