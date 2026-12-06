@@ -370,7 +370,8 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
       // Bright work is a mirror and rubber is dull: plain factors that read as chrome and tyre, not grey plastic.
       else if (/chrome/i.test(name)) material.setMetallicFactor(1).setRoughnessFactor(0.18);
       else if (/tire|tyre/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.85);
-      else if (/rim/i.test(name)) material.setMetallicFactor(0.9).setRoughnessFactor(0.3);
+      // A wheel rim ("Sedan_Rim"), not trim ("Sedan_Trim", black plastic that reads as polished metal if it matches).
+      else if (/(^|_)rim$/i.test(name)) material.setMetallicFactor(0.9).setRoughnessFactor(0.3);
       else if (/taillight|lens/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.15);
       else material.setMetallicFactor(0).setRoughnessFactor(0.6);
     }

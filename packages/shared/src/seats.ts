@@ -21,8 +21,8 @@ export interface SeatPoint {
   at: readonly [number, number, number];
 }
 
-/** Seats per car class (CAR_CLASSES order: cheetah, sedan, wagon, compact, pickup, taxi): the coupe and the single-cab pickup seat two. */
-const CAR_SEATS: readonly number[] = [2, 4, 4, 4, 2, 4];
+/** Seats per car class (CAR_CLASSES order: cheetah, sedan, wagon, compact, pickup, taxi): the supercar and the sport coupé seat two, and the pickup its front bench's two. */
+const CAR_SEATS: readonly number[] = [2, 4, 4, 2, 2, 4];
 if (CAR_SEATS.length !== CAR_CLASSES.length) throw new Error('a seat count per car class');
 
 /**
