@@ -22,9 +22,11 @@ export interface StaticBox {
 export const CASINO_DOOR = { x: -112.4, z: 44, radius: 2.8 } as const;
 /**
  * Walking in works without pressing anything: on foot at the tower's face (x at or west of this), within half a door's width
- * of the door's centre line. The spot you step out onto (CASINO_DOOR_EXIT) is outside it, so leaving never re-enters.
+ * of the door's centre line, at street level (feet below `top`: the strip runs up the tower's whole face, and a player on
+ * the roof's east edge, the Palma Plunge's start, or flying past was pulled into the lobby). The spot you step out onto
+ * (CASINO_DOOR_EXIT) is outside it, so leaving never re-enters.
  */
-export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4 } as const;
+export const CASINO_DOOR_WALK = { x: -113.0, halfWidth: 2.4, top: 2.5 } as const;
 /** Where a player stands after leaving: at the door, facing the forecourt (east). */
 export const CASINO_DOOR_EXIT = { x: -111.6, z: 44, yaw: -Math.PI / 2 } as const;
 /**
