@@ -30,6 +30,7 @@ import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
+import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
 import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
@@ -506,6 +507,11 @@ export class PhysicsWorld {
         const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
         this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
       }
+    }
+    // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
+    const palmIsle = this.reliefs.find((l) => l.name === PALM_CAY.name);
+    if (palmIsle) {
+      for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
     }
     // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
     if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {

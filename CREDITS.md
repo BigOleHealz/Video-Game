@@ -2011,7 +2011,7 @@ https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts) and Palm Cay's hammock (packages/client/src/cays-flora.ts, placed by shared/src/world/palm-cay-hammock.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
 
 ## glades/airboat
 
