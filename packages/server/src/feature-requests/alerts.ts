@@ -3,7 +3,7 @@
  * (`FR_OWNER_WEBHOOK_URL`). A message carries only the request number, its public title and what happened: never the
  * player's words or name. Sent outside the tick, in the background, with retries; a failure is logged, never thrown.
  */
-export type OwnerAlertKind = 'veto_window' | 'held' | 'budget' | 'built';
+export type OwnerAlertKind = 'veto_window' | 'held' | 'suspicious' | 'reported' | 'budget' | 'built' | 'shortfall';
 
 export interface OwnerAlert {
   kind: OwnerAlertKind;
@@ -23,8 +23,11 @@ export interface OwnerAlerts {
 const LABEL: Record<OwnerAlertKind, string> = {
   veto_window: 'entered the veto window',
   held: 'was held for your review',
+  suspicious: 'won its vote but was held for suspicious votes',
+  reported: 'was hidden from the board after player reports',
   budget: 'won its vote but the community budget is spent',
   built: 'is built and ready for your review',
+  shortfall: 'shipped, but more of its pledges were declined than the shortfall allowance',
 };
 
 /** The webhook's JSON: `content` for Discord, `text` for Slack (each ignores the other's field). */
