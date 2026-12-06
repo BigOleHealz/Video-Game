@@ -5,7 +5,7 @@ import { isRole } from '@game/shared';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import { AccountError, type AccountService } from './service';
 
-const ROUTES = new Set(['/api/config', '/api/me', '/api/look', '/api/username', '/api/ticket', '/api/admin/role', '/api/dev/sign-in', '/api/auth/google', '/api/friends', '/api/friends/accept', '/api/friends/remove', '/api/friends/block', '/api/friends/unblock', '/api/invite', '/api/invite/dismiss']);
+const ROUTES = new Set(['/api/config', '/api/me', '/api/me/sign-out-everywhere', '/api/look', '/api/username', '/api/ticket', '/api/admin/role', '/api/dev/sign-in', '/api/auth/google', '/api/friends', '/api/friends/accept', '/api/friends/remove', '/api/friends/block', '/api/friends/unblock', '/api/invite', '/api/invite/dismiss']);
 
 /** An account id from a request body, or a 400. */
 const idOf = (body: Record<string, unknown>): string => {
@@ -100,6 +100,10 @@ export function createAccountRoutes(service: AccountService | null, headers: (re
       }
       const { account, refreshed } = await service.identifySession(bearer(req));
       if (path === '/api/me' && method === 'GET') return send(200, await service.view(account, refreshed));
+      if (path === '/api/me/sign-out-everywhere' && method === 'POST') {
+        await service.signOutEverywhere(account);
+        return send(204, null);
+      }
       if (path === '/api/me' && method === 'DELETE') {
         await service.delete(account);
         return send(204, null);

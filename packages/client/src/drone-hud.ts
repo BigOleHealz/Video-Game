@@ -149,9 +149,7 @@ export class DroneHud {
       this.el.horizon!.hidden = !fpv;
       this.el.mode!.textContent = fpv ? 'CHARGE ARMED' : '4K 30';
       this.el.rec!.firstElementChild!.toggleAttribute('hidden', fpv);
-      this.el.hint!.textContent = robot
-        ? feed.touch ? 'FIRE: machine gun · TROT: faster · EXIT: back to body' : 'Click: fire · Shift: trot · Right-click: zoom · L: back'
-        : fpv ? (feed.touch ? 'FIRE: detonate · K: back to body' : 'Click: detonate · Space/C: up/down · K or Esc: back to body') : feed.touch ? 'J: back to body' : 'Space/C: up/down · Shift: fast · J or Esc: back to body';
+      this.el.hint!.textContent = droneHint(feed.kind, feed.touch);
     }
     const t = Math.floor(feed.seconds);
     this.el.clock!.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
@@ -206,4 +204,11 @@ export class DroneHud {
     this.root.remove();
     this.style.remove();
   }
+}
+
+/** The line under a drone feed: what the controls do. On a phone it names the buttons (touch-ui.ts), never a key. */
+export function droneHint(kind: DroneKind, touch: boolean): string {
+  if (kind === DroneKind.Robot) return touch ? 'FIRE: machine gun · TROT: faster · EXIT: back to body' : 'Click: fire · Shift: trot · Right-click: zoom · L: back';
+  if (kind === DroneKind.Bomb) return touch ? 'FIRE: detonate · CLIMB / DESCEND: up and down · EXIT: back to body' : 'Click: detonate · Space/C: up/down · K or Esc: back to body';
+  return touch ? 'CLIMB / DESCEND: up and down · BOOST: faster · EXIT: back to body' : 'Space/C: up/down · Shift: fast · J or Esc: back to body';
 }

@@ -119,9 +119,9 @@ export class CasaLumaView {
       return mat;
     };
     const M = {
-      travertine: m.surface('travertine', 0xcdbfa4, { roughness: 0.6, color: 0xeadfca }),
-      floor: m.surface('travertine', 0xe0d6c2, { roughness: 0.22 }),
-      paving: m.surface('travertine', 0xb9ab92, { roughness: 0.8, color: 0xc8b9a0 }),
+      travertine: m.surface('travertine', 0xcdbfa4, { roughness: 0.6, color: 0xeadfca, panels: [1.2, 0.6] }),
+      floor: m.surface('travertine', 0xe0d6c2, { roughness: 0.22, panels: [0.9, 0.9] }),
+      paving: m.surface('travertine', 0xb9ab92, { roughness: 0.8, color: 0xc8b9a0, panels: [1.2, 0.6] }),
       bronze: m.surface('metal', BRONZE, { reliefOnly: true, color: BRONZE, metalness: 0.6, roughness: 0.42 }),
       hedge: m.surface('grass', 0x335c2c, { color: 0x5d8a4c, roughness: 0.95 }),
       teak: m.surface('teak', 0x8a5c3a, { roughness: 0.55, color: 0xe9bc86 }),

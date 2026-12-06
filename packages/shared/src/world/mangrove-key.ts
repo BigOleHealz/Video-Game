@@ -38,9 +38,11 @@ const LANDING_CLEAR = 30;
 const OVERLOOK_LOW = 42;
 /** Inland clumps: a grid this coarse (m), this share of its cells tried, no further in than this, and only on ground below this. */
 const INTERIOR_STEP = 6;
-const INTERIOR_FILL = 0.6;
+const INTERIOR_FILL = 0.75;
 const INTERIOR_DEPTH = 14;
 const INTERIOR_TOP = 1.9;
+/** Two trees stand at least this far apart, times the sum of their scales (m): close enough that the crowns meet. */
+const SPACING = 1.3;
 
 /** The timber overlook on the ridge's north end: a deck on posts reached by a stair from the south, railed round. */
 export const MANGROVE_OVERLOOK = {
@@ -226,7 +228,7 @@ function planStands(c: CayDef): MangroveStand[] {
     const [i, j] = [Math.floor(x / cell), Math.floor(z / cell)];
     for (let di = -1; di <= 1; di++) {
       for (let dj = -1; dj <= 1; dj++) {
-        for (const t of grid.get(key(i + di, j + dj)) ?? []) if (Math.hypot(t.x - x, t.z - z) < r + 1.6 * t.scale) return true;
+        for (const t of grid.get(key(i + di, j + dj)) ?? []) if (Math.hypot(t.x - x, t.z - z) < r + SPACING * t.scale) return true;
       }
     }
     return false;
@@ -240,8 +242,9 @@ function planStands(c: CayDef): MangroveStand[] {
     const o = MANGROVE_OVERLOOK;
     const toLook = Math.hypot(x - (o.west + o.east) / 2, z - (o.north + o.south) / 2);
     const low = toLook < OVERLOOK_LOW ? 0.55 + 0.35 * (toLook / OVERLOOK_LOW) : 1;
-    const scale = (0.62 + rng.next() * 0.45) * low;
-    if (crowded(x, z, 1.6 * scale)) return;
+    // Mostly middling trees, now and then a big old one.
+    const scale = (0.55 + rng.next() ** 1.4 * 0.52) * low;
+    if (crowded(x, z, SPACING * scale)) return;
     const t: MangroveStand = { x, y, z, yaw: rng.next() * Math.PI * 2, scale };
     out.push(t);
     const g = key(Math.floor(x / cell), Math.floor(z / cell));
@@ -258,7 +261,9 @@ function planStands(c: CayDef): MangroveStand[] {
     const [ox, oz] = [(bz - az) / len, -(bx - ax) / len];
     if (cayBeachWeight(c, ax, az) > 0.15) continue;
     // The seaward row a few metres out in the shallows, the landward row up the mud; now and then a third further in.
-    const rows = rng.next() < 0.25 ? [rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5), -(rng.next() * 4 + 4.5)] : [rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5)];
+    // (Each row tried twice along the segment: the canopy closes into one wall, and the spacing check thins it.)
+    const rows = [rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5), rng.next() * 5 + 1.5, -(rng.next() * 3.5 + 0.5)];
+    if (rng.next() < 0.5) rows.push(-(rng.next() * 4 + 4.5));
     for (const off of rows) {
       if (rng.next() > 0.9) continue;
       const along = rng.next();
@@ -288,6 +293,62 @@ function planStands(c: CayDef): MangroveStand[] {
   }
   return out;
 }
+
+/** A patch of mangrove undergrowth (black mangrove breathing roots, or red mangrove seedlings): its centre on the mud. */
+export interface MangrovePatch {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+}
+
+/**
+ * The fringe's undergrowth, for the client to draw (nothing collides with it): fields of black mangrove pneumatophores,
+ * the pencil-like breathing roots that stand up out of the mud behind the red mangroves, and clusters of red mangrove
+ * seedlings (propagules that took root) on the open mud and in the shallows. Both on the mud between the water's edge
+ * and the dry ridge, never on a trail, the landing or round the overlook. Deterministic.
+ */
+export function mangroveUndergrowth(c: CayDef = MANGROVE_KEY): { pneumatophores: readonly MangrovePatch[]; seedlings: readonly MangrovePatch[] } {
+  let u = UNDERGROWTH.get(c);
+  if (u) return u;
+  const rng = createRng(c.seed ^ 0x5be1);
+  const pneumatophores: MangrovePatch[] = [];
+  const seedlings: MangrovePatch[] = [];
+  if (c.fringe === 'mangrove') {
+    const coast = cayOutline(c);
+    let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, z] of coast) [west, east, north, south] = [Math.min(west, x), Math.max(east, x), Math.min(north, z), Math.max(south, z)];
+    const open = (x: number, z: number, pad: number): boolean => {
+      if (Math.hypot(x - c.landing.x, z - c.landing.z) < LANDING_CLEAR) return false;
+      for (const t of c.trails) if (polylineDistance(t.points, x, z) < pad) return false;
+      return !nearOverlook(x, z, 2);
+    };
+    for (let gz = north - 8; gz < south + 8; gz += UNDERGROWTH_STEP) {
+      for (let gx = west - 8; gx < east + 8; gx += UNDERGROWTH_STEP) {
+        const x = gx + rng.next() * UNDERGROWTH_STEP;
+        const z = gz + rng.next() * UNDERGROWTH_STEP;
+        const [roll, yaw, size] = [rng.next(), rng.next() * Math.PI * 2, rng.next()];
+        if (cayBeachWeight(c, x, z) > 0.1) continue;
+        const inland = cayInland(c, x, z);
+        const y = mangroveGroundAt(c, x, z);
+        // Breathing roots: the mud behind the fringe (the ground is mud for the first few metres in from the water).
+        if (inland > 0.5 && inland < 6.5 && y < 1.2 && y > WATER_LEVEL - 0.05 && roll < 0.7 && open(x, z, 2.4)) {
+          pneumatophores.push({ x, y, z, yaw, scale: 0.7 + size * 0.6 });
+        } else if (inland > -5 && inland < 5 && y > WATER_LEVEL - 0.45 && y < 0.6 && roll > 0.8 && open(x, z, 2)) {
+          // Seedlings: the open mud and the shallows at the fringe's edge, where the propagules strand.
+          seedlings.push({ x, y, z, yaw, scale: 0.75 + size * 0.5 });
+        }
+      }
+    }
+  }
+  u = { pneumatophores, seedlings };
+  UNDERGROWTH.set(c, u);
+  return u;
+}
+const UNDERGROWTH = new WeakMap<CayDef, { pneumatophores: readonly MangrovePatch[]; seedlings: readonly MangrovePatch[] }>();
+/** The undergrowth's grid (m): one patch tried per cell. */
+const UNDERGROWTH_STEP = 3.2;
 
 /** The trees' colliders: an upright cylinder round each trunk and the heart of its roots (walkers slide round it). */
 export function mangroveCores(c: CayDef = MANGROVE_KEY): { x: number; y: number; z: number; radius: number; halfHeight: number }[] {

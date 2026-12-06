@@ -2,6 +2,7 @@ import { polygonDistance, polygonDistanceWithin, type Land } from './block';
 import { bankNoise } from './cay-bank';
 import { PALM_CAY_PALMS } from './palm-cay-palms';
 import { sunbreakCarve } from './sunbreak';
+import { batteryCarve } from './turtle-battery';
 import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
 
 /**
@@ -313,8 +314,9 @@ export const TURTLE_ROCKS: CayDef = {
   dips: [],
   pools: [
     // In the rock flats on the big lobe's east side, a few metres back from the surf.
-    { x: 2182, z: -262, r: 3.6, floor: 0.32, surface: 0.62 },
-    { x: 2176, z: -284, r: 2.8, floor: 0.4, surface: 0.66 },
+    // (Out past the battery's parapet: turtle-battery.ts.)
+    { x: 2186, z: -257, r: 3.0, floor: 0.32, surface: 0.62 },
+    { x: 2186, z: -281, r: 2.6, floor: 0.4, surface: 0.66 },
     { x: 2168, z: -230, r: 3, floor: 0.36, surface: 0.6 },
   ],
   barren: 0.62,
@@ -329,6 +331,8 @@ export const TURTLE_ROCKS: CayDef = {
     { x: 2141, z: -300, lean: 0.55, leanYaw: -1.5, scale: 0.8, yaw: 3.1 },
   ],
   landing: { name: 'Turtle Rocks landing', x: 2080, z: -254, dir: 'w', length: 38, width: 3.2 },
+  // The battery's pad (turtle-battery.ts): the ground levelled under it and blended back round it.
+  carve: batteryCarve,
   trails: [
     {
       id: 'turtle-circuit',
@@ -341,6 +345,13 @@ export const TURTLE_ROCKS: CayDef = {
       name: 'Saddle to the north lobe',
       kind: 'spur',
       points: [[2136, -259], [2148, -282], [2151, -304], [2150, -324], [2160, -346], [2176, -360]],
+    },
+    {
+      // Off the circuit's east corner to the battery's apron, in front of its magazine doors (turtle-battery.ts).
+      id: 'turtle-battery',
+      name: 'Battery road',
+      kind: 'spur',
+      points: [[2144, -240], [2152, -248], [2160, -256]],
     },
   ],
   sights: [

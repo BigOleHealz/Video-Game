@@ -10,6 +10,18 @@ import { dopplerFactor, placement, PROFILES, type Listener } from './spatial';
  * server's rate) carries through the seam.
  */
 export const CHAIN_LOOP = { start: 1.3705, end: 3.3335 } as const;
+/**
+ * The destroyer's Phalanx: a real Gatling's burst (CC0, build_ship_airboat_gator.py): the spin-up, then a steady buzz
+ * between these points that loops while it fires, and a ring-out when the barrels stop.
+ */
+export const PHALANX_LOOP = { start: 2.0, end: 4.0 } as const;
+
+/** Which recording and loop a burst plays: the Apache's chain gun, or the Phalanx. */
+export type BurstKind = 'chain' | 'phalanx';
+const BURSTS: Record<BurstKind, { loop: { readonly start: number; readonly end: number }; tail: string; level: number }> = {
+  chain: { loop: CHAIN_LOOP, tail: 'chain-tail', level: 1 },
+  phalanx: { loop: PHALANX_LOOP, tail: 'phalanx-tail', level: 0.9 },
+};
 
 /** Seconds without a round before a burst is over: our own gun fires every tenth of a second, others' arrive in 15 Hz snapshots. */
 export const BURST_GAP = { own: 0.17, other: 0.26 } as const;
@@ -25,6 +37,7 @@ interface Burst {
   chain: Chain;
   src: AudioBufferSourceNode;
   own: boolean;
+  kind: BurstKind;
   last: number;
   at: { x: number; y: number; z: number };
   v: { x: number; y: number; z: number };
@@ -41,23 +54,27 @@ export class GunBursts {
   }
 
   /** A round was fired: starts the gunner's burst, or keeps it going. `id` is the shooter (-1 for our own gun). */
-  round(id: number, from: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, own: boolean, listener: Listener): void {
+  round(id: number, from: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }, own: boolean, listener: Listener, kind: BurstKind = 'chain'): void {
     const now = this.bus.ctx.currentTime;
     let b = this.bursts.get(id);
     if (!b) {
-      const buffer = this.bank.loop('chain');
-      if (!buffer) return;
+      const buffer = this.bank.loop(kind);
+      if (!buffer) {
+        // Not in the first download: fetched at the first burst, so the next one has it.
+        if (!this.bank.has(kind)) void this.bank.load([kind, BURSTS[kind].tail]);
+        return;
+      }
       if (this.bursts.size >= MAX_BURSTS && !own) return;
       const chain = new Chain(this.bus, PROFILES.gun.echo);
       chain.input.gain.value = 0;
       const src = this.bus.ctx.createBufferSource();
       src.buffer = buffer;
       src.loop = true;
-      src.loopStart = CHAIN_LOOP.start;
-      src.loopEnd = Math.min(CHAIN_LOOP.end, buffer.duration);
+      src.loopStart = BURSTS[kind].loop.start;
+      src.loopEnd = Math.min(BURSTS[kind].loop.end, buffer.duration);
       src.connect(chain.input);
       src.start();
-      b = { chain, src, own, last: now, at: from, v };
+      b = { chain, src, own, kind, last: now, at: from, v };
       this.bursts.set(id, b);
       this.place(b, listener, 0);
     }
@@ -68,7 +85,7 @@ export class GunBursts {
 
   private place(b: Burst, listener: Listener, smooth: number): number {
     const p = placement(listener, b.own ? { x: listener.x, y: listener.y, z: listener.z } : b.at, PROFILES.gun);
-    b.chain.place(p, LEVEL * this.bank.gain('chain'), smooth);
+    b.chain.place(p, LEVEL * BURSTS[b.kind].level * this.bank.gain(b.kind), smooth);
     const d = p.distance;
     const closing = b.own || d < 0.5 ? 0 : (b.v.x * (listener.x - b.at.x) + b.v.y * (listener.y - b.at.y) + b.v.z * (listener.z - b.at.z)) / d;
     b.src.playbackRate.setTargetAtTime(dopplerFactor(closing), this.bus.ctx.currentTime, 0.05);
@@ -93,10 +110,10 @@ export class GunBursts {
     const t = this.bus.ctx.currentTime;
     b.chain.input.gain.cancelScheduledValues(t);
     b.chain.input.gain.setTargetAtTime(0, t, 0.025);
-    const tail = this.bank.loop('chain-tail');
+    const tail = this.bank.loop(BURSTS[b.kind].tail);
     if (tail) {
       const p = placement(listener, b.own ? { x: listener.x, y: listener.y, z: listener.z } : b.at, PROFILES.gun);
-      const level = TAIL_LEVEL * this.bank.gain('chain-tail');
+      const level = TAIL_LEVEL * BURSTS[b.kind].level * this.bank.gain(BURSTS[b.kind].tail);
       if (level * p.gain >= 0.004) {
         const chain = new Chain(this.bus, PROFILES.gun.echo);
         chain.place(p, level);

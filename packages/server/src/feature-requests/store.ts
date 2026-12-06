@@ -124,6 +124,8 @@ export interface FeatureRequestStore {
   createPayment(input: Omit<FrPayment, 'id' | 'paymentIntent' | 'paidAt' | 'refundedAt' | 'refundId'>): Promise<FrPayment>;
   payment(id: string): Promise<FrPayment | null>;
   paymentBySession(sessionId: string): Promise<FrPayment | null>;
+  /** The payment a refund or dispute names, however old. */
+  paymentByIntent(paymentIntent: string): Promise<FrPayment | null>;
   /** Newest first. */
   paymentsFor(requestId: string): Promise<FrPayment[]>;
   /** Compare and set on status, like update(). */
@@ -148,6 +150,8 @@ export interface FeatureRequestStore {
   reportCount(requestId: string): Promise<number>;
   /** Requests the account has reported. */
   reportedBy(accountId: string): Promise<string[]>;
+  /** Forgets a claimed event whose processing failed, so the provider's retry is applied instead of skipped. */
+  releaseWebhookEvent(eventId: string): Promise<void>;
 }
 
 export class MemoryFeatureRequestStore implements FeatureRequestStore {
@@ -235,6 +239,11 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
     return null;
   }
 
+  async paymentByIntent(paymentIntent: string): Promise<FrPayment | null> {
+    for (const p of this.payments.values()) if (p.paymentIntent === paymentIntent) return { ...p };
+    return null;
+  }
+
   async paymentsFor(requestId: string): Promise<FrPayment[]> {
     return [...this.payments.values()].filter((p) => p.requestId === requestId).sort((a, b) => b.createdAt - a.createdAt).map((p) => ({ ...p }));
   }
@@ -315,6 +324,10 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
 
   async reportedBy(accountId: string): Promise<string[]> {
     return [...this.reports.values()].filter((r) => r.accountId === accountId).map((r) => r.requestId);
+  }
+
+  async releaseWebhookEvent(eventId: string): Promise<void> {
+    this.webhookEvents.delete(eventId);
   }
 
   /** An account was deleted: its requests and payments stay (accounting, refunds) without the link to it. */

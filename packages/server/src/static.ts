@@ -4,6 +4,22 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
+/**
+ * Sent with every file: no MIME sniffing (a .glb served as a script), no framing by other sites (clickjacking the
+ * game page, which keeps the session token), and only the origin in the Referer sent to other sites.
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'SAMEORIGIN',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+
+/** A file removed between the stat and the read would emit 'error' on an unwatched stream and exit the process. */
+function streamTo(stream: ReturnType<typeof createReadStream>, res: ServerResponse): void {
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}
+
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -78,6 +94,7 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
     const headers: Record<string, string | number> = {
       'content-type': TYPES[ext] ?? 'application/octet-stream',
       'cache-control': cacheControl(pathname),
+      ...SECURITY_HEADERS,
     };
     const accepts = String(req.headers['accept-encoding'] ?? '');
     if (COMPRESSIBLE.has(ext) && /\bbr\b/.test(accepts) && existsSync(file + '.br')) {
@@ -93,7 +110,7 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
     if (PRECOMPRESSED_ONLY.has(ext) && /\bbr\b/.test(accepts) && existsSync(file + '.br')) {
       res.writeHead(200, { ...headers, 'content-encoding': 'br', vary: 'accept-encoding', 'content-length': statSync(file + '.br').size });
       if (req.method === 'HEAD') res.end();
-      else createReadStream(file + '.br').pipe(res);
+      else streamTo(createReadStream(file + '.br'), res);
       return true;
     }
     const wantsGzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(accepts);
@@ -117,12 +134,12 @@ export function createStaticHandler(dir: string): (req: IncomingMessage, res: Se
     if (range) {
       res.writeHead(206, { ...headers, 'accept-ranges': 'bytes', 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'content-length': range.end - range.start + 1 });
       if (req.method === 'HEAD') res.end();
-      else createReadStream(file, { start: range.start, end: range.end }).pipe(res);
+      else streamTo(createReadStream(file, { start: range.start, end: range.end }), res);
       return true;
     }
     res.writeHead(200, { ...headers, 'accept-ranges': 'bytes', 'content-length': size });
     if (req.method === 'HEAD') res.end();
-    else createReadStream(file).pipe(res);
+    else streamTo(createReadStream(file), res);
     return true;
   };
 }
