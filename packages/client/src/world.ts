@@ -8,6 +8,8 @@ import { SkyLight } from './sky-light';
 
 /** Moonlight at full night (the directional light, cool). */
 const MOON_INTENSITY = 0.38;
+/** How much of the shadow the moon's light loses at full night (0 keeps the sun's full-strength shadow). */
+const MOON_SHADOW_FADE = 0.55;
 /** Extra image light from the night dome, and the hemisphere fill, at full night. */
 const NIGHT_ENV = 0.7;
 /** Inside a walk-in building: the share of the sky's image light cut, the warm bounce fill by day and by night (lamps), and the exposure opened by day. */
@@ -131,6 +133,8 @@ export class World {
       this.sun.intensity = MOON_INTENSITY * this.night;
       this.sun.color.setHSL(0.6, 0.45, 0.78);
     }
+    // Moon shadows are faint: crisp black palm shadows on a night road read as daylight (#916).
+    this.sun.shadow.intensity = 1 - MOON_SHADOW_FADE * this.night;
     // The physical sky is very bright as an environment; scale it so the sun stays the key light. At night the baked
     // sky is the dim blue dome (night-sky.ts), so it's opened up to give the shade a cool fill instead of black.
     this.scene.environmentIntensity = 0.04 + 0.22 * Math.min(1, up * 2.5) * (1 - GOLDEN_ENV_CUT * golden) + NIGHT_ENV * this.night;

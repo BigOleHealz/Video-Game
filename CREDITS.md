@@ -2065,7 +2065,7 @@ https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts) and Palm Cay's hammock (packages/client/src/cays-flora.ts, placed by shared/src/world/palm-cay-hammock.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
 
 ## glades/airboat
 
@@ -2108,6 +2108,88 @@ https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1f
 Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 The stalactites hanging from the Sunbreak Caves' roof (packages/client/src/sunbreak-props.ts). Decimated to 500 triangles and stripped to its shape under the cave's rock material.
+
+## cays/stalagmite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The stalagmites and columns of the Sunbreak Caves, dry and drowned (packages/client/src/sunbreak-props-view.ts). Decimated to 900 triangles and stripped to its shape under the caves' formation material.
+
+## cays/straw
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The soda straws (thin calcite stalactites) hanging in bunches in the Sunbreak Caves: the stalactite above decimated to 60 triangles.
+
+## cays/rubble
+
+"Bored Limestone" by NaRoCreations
+https://sketchfab.com/3d-models/bored-limestone-1c814e0c9143450eb3e1ce97053653ba
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Rubble and grit on the Sunbreak Caves' floors: the fallen-block scan decimated to 135 triangles.
+
+## cays/stalactite-lite
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalactites past a few metres: the stalactite decimated to 150 triangles.
+
+## cays/stalagmite-lite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalagmites past a few metres: the stalagmite decimated to 220 triangles.
+
+## cays/calcite-druse-lite
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The calcite pockets past a few metres: the druse decimated to 450 triangles.
+
+## cays/calcite-druse
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Calcite crystal pockets in the Sunbreak Caves' dark dead ends and chambers. Decimated to 2,500 triangles and stripped to its shape under a calcite material.
+
+## cays/roots
+
+"Crazy Tree Roots Scan" by sixonetwo
+https://sketchfab.com/3d-models/crazy-tree-roots-scan-be10284b4c6e426a914bf10ba6641a08
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Tree roots hanging through the thin rock round the Sunbreak Caves' skylights and ramps (turned upside down). Decimated to 2,200 triangles and stripped to its shape under a root material.
+
+## cays/driftwood
+
+"Driftwood Scan" by HeartOfLines
+https://sketchfab.com/3d-models/driftwood-scan-07422ed79cdd46c88aa5999486403804
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Driftwood the sea has washed into the Sunbreak Caves' wading galleries. Scaled to 2.2 m and decimated to 1,500 triangles.
+
+## cays/bat
+
+"Bat | Kelelawar" by denys4624
+https://sketchfab.com/3d-models/bat-kelelawar-01a0487f34fd4c6598159d2c55259dca
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The bats flitting under the Sunbreak Caves' skylights and roosting in their chambers. Scaled to a 0.34 m wingspan and decimated to about 1,500 triangles; the wings beat in the vertex shader.
 
 ## Palm Cay and Sunbreak Caves materials (Poly Haven, CC0)
 

@@ -86,6 +86,14 @@ describe('Casino', () => {
     // Beside the doorway, not in it.
     put(CASINO_DOOR_WALK.x - 0.2, CASINO_DOOR.z + CASINO_DOOR_WALK.halfWidth + 1);
     expect(room.casino.isInside(id)).toBe(false);
+    // Over the door, on the tower's roof edge (the Palma Plunge's start) or flying past: not walking in.
+    for (const y of [92, 12]) {
+      Object.assign(p, { x: CASINO_DOOR_WALK.x - 0.5, y, z: CASINO_DOOR.z });
+      room.sim.physics.placeCharacter(id, p.x, y, p.z);
+      room.casino.step(room.tick);
+      expect(room.casino.isInside(id)).toBe(false);
+    }
+    Object.assign(p, { y: 0 });
     // Walk into the door.
     put(CASINO_DOOR_WALK.x - 0.1, CASINO_DOOR.z);
     expect(room.casino.isInside(id)).toBe(true);
