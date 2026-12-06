@@ -6,7 +6,7 @@ import { mangroveCores, mangroveGroundAt, MANGROVE_OVERLOOK } from './mangrove-k
 /**
  * Mangrove Key's alligators (docs/PLAN.md, "Tropical islands"): the same animals as Sawgrass Island's (server
  * gators.ts steps both), living in the key's two tidal waters. One floats in the boat-deep east creek and one up near
- * its head, and one lies in the west inlet beside the wade, so crossing it knee-deep is a gamble. Each hauls out to bask
+ * its head, and one lies in the west inlet below the wade, so straying off the wade's line is a gamble. Each hauls out to bask
  * on the creek's mud fringe between the mangroves' roots, clear of the trails, and slides back in from anyone who walks
  * up. Pure data and pure functions, deterministic.
  */
@@ -21,17 +21,26 @@ export function inMangroveGatorBox(x: number, z: number): boolean {
 
 /** The middles of the key's gator waters and how far round each one drifts (m), each deep enough to float in. */
 const HOMES: readonly (readonly [number, number, number])[] = [
-  // The east creek's middle, boat-deep, and its shoaling reach up towards the head.
-  [1818, -370, 7],
+  // The east creek's shoaling reach up towards its head (first: it has the fewer banks to choose from), and its
+  // boat-deep middle.
   [1800, -369, 4],
-  // The west inlet, just seaward of the wade's line (x 1740).
-  [1728, -366, 5],
+  [1818, -370, 7],
+  // The west inlet, seaward of the wade's line (x 1740): wade straight across and it may not notice; stray down the
+  // inlet towards it and it will.
+  [1712, -366, 6],
 ];
 
 /** How far from a home a bask bank is looked for (m), and how far it must keep from a trail or a tree's heart. */
 const BANK_SEARCH = 22;
 const TRAIL_CLEAR = 5;
-const CORE_CLEAR = 1.2;
+/** Two gators' banks lie at least this far apart (m), so they never haul out on top of each other. */
+const BANK_APART = 6;
+const CORE_CLEAR = 1.5;
+/**
+ * How far a gator keeps from a trunk core (m): the prop roots arch out a couple of metres round it, and a body pushed in
+ * among them shows the roots passing through it, so it lies and swims at their edge, as real ones do.
+ */
+export const ROOT_CLEAR = 1;
 
 /** Trunk cores on a coarse grid, so a step's "is a tree in the way" is a few lookups, not 1,600. */
 const GRID = 4;
@@ -53,7 +62,7 @@ function cores(): Map<number, { x: number; z: number; r: number }[]> {
 }
 
 /** Within `pad` of a mangrove's trunk core (the roots a gator can't push through). */
-export function nearMangroveCore(x: number, z: number, pad = 0.3): boolean {
+export function nearMangroveCore(x: number, z: number, pad = ROOT_CLEAR): boolean {
   const g = cores();
   const i = Math.floor((x - MANGROVE_GATOR_BOX.west) / GRID);
   const j = Math.floor((z - MANGROVE_GATOR_BOX.north) / GRID);
@@ -102,7 +111,7 @@ function reachable(hx: number, hz: number, x: number, z: number): boolean {
   for (let s = 1; s <= n; s++) {
     const px = hx + ((x - hx) * s) / n;
     const pz = hz + ((z - hz) * s) / n;
-    if (mangroveGatorBedY(px, pz) > WATER_LEVEL + 0.3 || nearMangroveCore(px, pz, 0.45) || mangroveGatorFenced(px, pz)) return false;
+    if (mangroveGatorBedY(px, pz) > WATER_LEVEL + 0.3 || nearMangroveCore(px, pz, ROOT_CLEAR) || mangroveGatorFenced(px, pz)) return false;
   }
   return true;
 }
@@ -110,9 +119,9 @@ function reachable(hx: number, hz: number, x: number, z: number): boolean {
 /**
  * The bank to bask on near a home: of the points on a 1 m grid within BANK_SEARCH that are up on the key's mud (a few
  * centimetres to a hand over the water, so the body is out of it), clear of the trees' hearts and the trails, and
- * reached in a straight crawl from the water, the nearest. Null where there is none.
+ * reached in a straight crawl from the water, the nearest that isn't another gator's. Null where there is none.
  */
-function bankNear(hx: number, hz: number): { x: number; z: number } | null {
+function bankNear(hx: number, hz: number, taken: readonly { x: number; z: number }[]): { x: number; z: number } | null {
   let best: { x: number; z: number } | null = null;
   let bestD = Infinity;
   for (let dx = -BANK_SEARCH; dx <= BANK_SEARCH; dx++) {
@@ -122,6 +131,7 @@ function bankNear(hx: number, hz: number): { x: number; z: number } | null {
       const [x, z] = [hx + dx, hz + dz];
       const h = mangroveGatorBedY(x, z) - WATER_LEVEL;
       if (h < 0.04 || h > 0.25) continue;
+      if (taken.some((t) => Math.hypot(t.x - x, t.z - z) < BANK_APART)) continue;
       if (nearMangroveCore(x, z, CORE_CLEAR) || trailDistance(x, z) < TRAIL_CLEAR || mangroveGatorFenced(x, z)) continue;
       if (!reachable(hx, hz, x, z)) continue;
       best = { x, z };
@@ -135,5 +145,12 @@ let homes: readonly GatorHome[] | undefined;
 
 /** Mangrove Key's gator homes, in order (the server's mangrove pods index them). */
 export function mangroveGatorHomes(): readonly GatorHome[] {
-  return (homes ??= HOMES.map(([x, z, radius]) => ({ x, z, radius, bank: bankNear(x, z) })));
+  if (homes) return homes;
+  const taken: { x: number; z: number }[] = [];
+  homes = HOMES.map(([x, z, radius]) => {
+    const bank = bankNear(x, z, taken);
+    if (bank) taken.push(bank);
+    return { x, z, radius, bank };
+  });
+  return homes;
 }
