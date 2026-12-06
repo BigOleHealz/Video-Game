@@ -1285,16 +1285,50 @@ export class Locomotion {
       // Towed by the scooter the body only drifts: the stroke is slowed to almost nothing (the legs are posed straight over it).
       this.swim.timeScale = swimTimeScale(pace, towed);
     }
+    if (this.stale) {
+      forgetWritten(this.mixer);
+      this.stale = false;
+    }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
+  }
+
+  /** Set when something other than the clips posed the bones (a ragdoll, a get-up blend): the next update writes every bone. */
+  private stale = false;
+
+  /**
+   * Something else posed the bones since the last update (the body lay as a ragdoll, or a get-up blend wrote over the
+   * clips): make the next update write every bone again. The mixer only writes a bone whose value changed since it last
+   * wrote it, so a still idle would otherwise leave the body in whatever pose it was left in (#939: respawned lying flat
+   * in the air in the death pose until the player moved).
+   */
+  resync(): void {
+    this.stale = true;
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */
   reset(): void {
     this.estimator.reset();
+    this.stale = true;
   }
 
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
+  }
+}
+
+/**
+ * Makes an AnimationMixer write every bone on its next update. Each PropertyMixer keeps what it accumulated on the last
+ * two frames (buffer layout [incoming | accu0 | accu1 | orig | ...]) and writes the bone only when the two differ. NaN
+ * in last frame's accumulator never matches, so every binding is written once; next frame's (the one the update
+ * accumulates into) is left alone, since a binding no clip weighs mixes the rest pose into what it holds.
+ */
+export function forgetWritten(mixer: THREE.AnimationMixer): void {
+  const m = mixer as unknown as { _accuIndex?: number; _bindings?: { buffer: Float64Array | number[]; valueSize: number }[] };
+  const last = m._accuIndex ?? 0;
+  for (const b of m._bindings ?? []) {
+    const n = b.valueSize;
+    const from = n + last * n;
+    for (let i = from; i < from + n; i++) b.buffer[i] = NaN;
   }
 }
