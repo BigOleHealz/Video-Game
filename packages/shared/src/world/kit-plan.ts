@@ -225,9 +225,11 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
     const yaw = Math.atan2(-side.dz, side.dx);
     const n = Math.max(1, Math.round(side.length / MODULE));
     const sx = side.length / n / MODULE;
-    const at = (along: number, y: number) => ({ x: side.ox + side.dx * along, y, z: side.oz + side.dz * along });
-    const put = (piece: string, i: number, y: number, sy: number, extra: Partial<Placement> = {}, along = i * MODULE * sx) => {
-      out.push({ piece, ...at(along, y), yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0, ...extra });
+    const put = (piece: string, i: number, y: number, sy: number, extra?: Partial<Placement>, along = i * MODULE * sx) => {
+      // Built whole, then `extra` laid over it: the same keys in the same order as spreading, without the spreads' cost.
+      const p: Placement = { piece, x: side.ox + side.dx * along, y, z: side.oz + side.dz * along, yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0 };
+      if (extra) Object.assign(p, extra);
+      out.push(p);
     };
     const mid = Math.floor(n / 2);
 
