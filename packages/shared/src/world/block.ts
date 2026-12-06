@@ -275,14 +275,13 @@ export function polygonDistance(poly: readonly (readonly [number, number])[], x:
     if (!ix) COAST_INDEXES.set(poly, (ix = coastIndex(poly)));
     if (x >= ix.x0 && z >= ix.z0 && x < ix.x0 + ix.nx * COAST_CELL && z < ix.z0 + ix.nz * COAST_CELL) return indexedDistance(poly, ix, x, z);
   }
-  let best = Infinity;
+  const near = new Nearest();
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     if (crosses(poly, i, j, x, z)) inside = !inside;
-    const d = segmentTo(poly, i, j, x, z);
-    if (d < best) best = d;
+    near.offer(poly, i, j, x, z);
   }
-  return inside ? -best : best;
+  return inside ? -near.best : near.best;
 }
 
 /** Whether edge (j, i) crosses the ray from (x, z) toward +x (the even-odd inside test). */
@@ -291,6 +290,36 @@ function crosses(poly: readonly (readonly [number, number])[], i: number, j: num
   const [xj, zj] = poly[j]!;
   return zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi;
 }
+
+/** Squared distance from (x, z) to edge (j, i): the same sums as {@link segmentTo}, without its (slow) Math.hypot. */
+function segmentTo2(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): number {
+  const [xi, zi] = poly[i]!;
+  const [xj, zj] = poly[j]!;
+  const [ex, ez] = [xi - xj, zi - zj];
+  const len2 = ex * ex + ez * ez;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xj) * ex + (z - zj) * ez) / len2)) : 0;
+  const [dx, dz] = [x - (xj + ex * t), z - (zj + ez * t)];
+  return dx * dx + dz * dz;
+}
+
+/**
+ * The least {@link segmentTo} over the edges offered, exactly, but with Math.hypot (about 7x a square root in V8) worked
+ * out only for edges that can be the nearest. An edge's squared sum is within a few ULPs of its true squared distance,
+ * so the edge with the least hypot always has a squared sum within NEAR_TIE of the least squared sum seen so far (which
+ * is never under the overall least): only those edges get the hypot, and the answer is the plain loop's to the bit.
+ */
+class Nearest {
+  best = Infinity;
+  private best2 = Infinity;
+  offer(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): void {
+    const d2 = segmentTo2(poly, i, j, x, z);
+    if (d2 > this.best2 * NEAR_TIE + Number.MIN_VALUE * 4) return;
+    const d = segmentTo(poly, i, j, x, z);
+    if (d < this.best) this.best = d;
+    if (d2 < this.best2) this.best2 = d2;
+  }
+}
+const NEAR_TIE = 1 + 1e-12;
 
 /** Distance from (x, z) to edge (j, i). */
 function segmentTo(poly: readonly (readonly [number, number])[], i: number, j: number, x: number, z: number): number {
@@ -317,6 +346,12 @@ interface CoastIndex {
   cells: number[][];
   /** Edge numbers whose z range meets each band (COAST_CELL tall, from z0). */
   bands: number[][];
+  /**
+   * Per cell, filled the first time a point in it is far from the coast: the edges that can be nearest to some point of
+   * the cell (see {@link nearestCandidates}). Deep inside a big island the rings would otherwise end in a loop over
+   * every edge for every point, and heightfields ask for thousands of points per cell.
+   */
+  far: (Uint32Array | undefined)[];
 }
 const COAST_INDEX_MIN = 64;
 const COAST_CELL = 16;
@@ -345,7 +380,33 @@ function coastIndex(poly: readonly (readonly [number, number])[]): CoastIndex {
     for (let cx = ca; cx <= cb; cx++) for (let cz = ra; cz <= rb; cz++) cells[cx * nz + cz]!.push(i);
     for (let cz = ra; cz <= rb; cz++) bands[cz]!.push(i);
   }
-  return { x0, z0, nx, nz, cells, bands };
+  return { x0, z0, nx, nz, cells, bands, far: new Array<Uint32Array | undefined>(nx * nz) };
+}
+
+/**
+ * The edges that can be the nearest one to any point of cell (a, b). For an edge e and every point p in the cell,
+ * |d(c, e) - d(p, e)| <= h, where c is the cell's centre and h its half diagonal (distance to a segment is 1-Lipschitz).
+ * So no point of the cell is further than U = min(d(c, e)) + h from its nearest edge, and an edge with d(c, e) - h > U
+ * is never the nearest: keeping the rest keeps every point's nearest edge, so the minimum is exactly the plain loop's.
+ */
+function nearestCandidates(poly: readonly (readonly [number, number])[], ix: CoastIndex, a: number, b: number): Uint32Array {
+  const cell = a * ix.nz + b;
+  const cached = ix.far[cell];
+  if (cached) return cached;
+  const n = poly.length;
+  const [cx, cz] = [ix.x0 + (a + 0.5) * COAST_CELL, ix.z0 + (b + 0.5) * COAST_CELL];
+  const h = COAST_CELL * Math.SQRT1_2;
+  const d = new Float64Array(n);
+  let nearest = Infinity;
+  for (let i = 0; i < n; i++) {
+    d[i] = segmentTo(poly, i, i === 0 ? n - 1 : i - 1, cx, cz);
+    if (d[i]! < nearest) nearest = d[i]!;
+  }
+  // A hair of slack for rounding: keeping an extra edge never changes a minimum.
+  const limit = nearest + 2 * h + 1e-6;
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) if (d[i]! <= limit) keep.push(i);
+  return (ix.far[cell] = Uint32Array.from(keep));
 }
 
 function indexedDistance(poly: readonly (readonly [number, number])[], ix: CoastIndex, x: number, z: number): number {
@@ -354,17 +415,15 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
   let inside = false;
   for (const i of ix.bands[Math.floor((z - ix.z0) / COAST_CELL)]!) if (crosses(poly, i, prev(i), x, z)) inside = !inside;
   const [ci, cj] = [Math.floor((x - ix.x0) / COAST_CELL), Math.floor((z - ix.z0) / COAST_CELL)];
-  let best = Infinity;
+  const near = new Nearest();
   const reach = Math.max(ix.nx, ix.nz);
-  // Deep inside a big island the rings grow past the coast's own length: past that, every edge in turn is quicker.
+  // Deep inside a big island the rings grow past the coast's own length: past that, the cell's own short list of edges
+  // that can be nearest (worked out once per cell) is quicker.
   let budget = n;
   for (let r = 0; r <= reach; r++) {
     budget -= r === 0 ? 1 : 8 * r;
     if (budget < 0) {
-      for (let i = 0; i < n; i++) {
-        const d = segmentTo(poly, i, prev(i), x, z);
-        if (d < best) best = d;
-      }
+      for (const i of nearestCandidates(poly, ix, ci, cj)) near.offer(poly, i, prev(i), x, z);
       break;
     }
     // The ring of cells r out from the point's own (each edge may be met more than once: harmless for a minimum).
@@ -373,17 +432,14 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
       const edge = a === ci - r || a === ci + r;
       for (let b = cj - r; b <= cj + r; b += edge ? 1 : 2 * r) {
         if (b < 0 || b >= ix.nz) continue;
-        for (const i of ix.cells[a * ix.nz + b]!) {
-          const d = segmentTo(poly, i, prev(i), x, z);
-          if (d < best) best = d;
-        }
+        for (const i of ix.cells[a * ix.nz + b]!) near.offer(poly, i, prev(i), x, z);
         if (r === 0) break;
       }
     }
     // Every cell further out is at least r cells' width away.
-    if (best <= r * COAST_CELL) break;
+    if (near.best <= r * COAST_CELL) break;
   }
-  return inside ? -best : best;
+  return inside ? -near.best : near.best;
 }
 
 /**
