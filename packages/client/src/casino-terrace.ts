@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { coveredShade, type Cover } from './cover-shade';
 import { attribute, float, mix, screenUV, sin, smoothstep, uniform, uv, vec2, vec3, viewportSharedTexture } from 'three/tsl';
 import { screenOnly } from './screen-only';
 import {
@@ -44,6 +45,11 @@ import { shadowProxy, type CasterPart } from './shadow-casters';
 const WAKE_RANGE = 100;
 /** How far a terrace daybed's backrest is raised at the head (radians). */
 export const DAYBED_BACK_TILT = 0.7;
+/** The cabanas as covers: roofed and draped on three sides, open to the south (the pool). */
+export function cabanaCovers(): Cover[] {
+  const { hx, hz, height } = CABANA;
+  return CABANAS.map((c) => ({ x0: c.x - hx, x1: c.x + hx, z0: c.z - hz, z1: c.z + hz, ceiling: height, open: c.z + hz, front: 0.7, back: 0.4, feather: 0.25 }));
+}
 /** Length of a terrace daybed's backrest, and the height of its teak base's top. */
 export const DAYBED_BACK = 0.72;
 export const DAYBED_TOP = 0.3;
@@ -210,6 +216,11 @@ export class CasinoTerraceView {
       pad: plain(0x303338, { roughness: 0.75 }),
     };
     M.linen.side = THREE.DoubleSide;
+    // Inside the cabanas the roof and drapes hide most of the sky: damp the sky fill there (see cover-shade.ts).
+    if (!options.lean) {
+      const shade = coveredShade(cabanaCovers());
+      for (const m of [M.trav, M.white, M.black, M.teak, M.linen, M.accent, M.gold]) m.aoNode = shade;
+    }
     if (options.lean) {
       // Low tier: seven materials instead of thirteen (the timber goes black, the onyx travertine, the cushions black),
       // and the floor and the furniture in one set of draws.
@@ -620,10 +631,16 @@ export class CasinoTerraceView {
         }
         b.add(M.gold!, block(0.05, 0.05, 0.9, c.x + sx * (hx - 0.1), 1.15, c.z + hz - 0.55));
       }
-      // The daybed, its mattress and a row of pillows against the back.
-      b.add(M.teak!, block(2.6, 0.32, 2.2, c.x, 0.22, c.z - 0.3));
-      b.add(M.linen!, block(2.5, 0.2, 2.1, c.x, 0.48, c.z - 0.3));
-      for (let i = 0; i < 4; i++) b.add(i % 3 ? M.accent! : M.linen!, block(0.55, 0.42, 0.16, c.x - 0.9 + i * 0.6, 0.78, c.z - 1.25, 0, -0.25));
+      // The daybed: a rounded teak frame on a recessed plinth, a deep mattress piped in navy, and a row of soft
+      // pillows leaning on the back (Low keeps plain boxes).
+      const lean = !!this.options.lean;
+      const pad = (w: number, h: number, d: number, r: number, x: number, y: number, z: number, pitch = 0): THREE.BufferGeometry =>
+        lean ? block(w, h, d, x, y, z, 0, pitch) : metreUvs(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, h / 2 - 0.001, w / 2 - 0.001, d / 2 - 0.001)).rotateX(pitch).translate(x, y, z));
+      b.add(M.teak!, pad(2.6, 0.3, 2.2, 0.035, c.x, 0.23, c.z - 0.3));
+      b.add(M.teak!, block(2.44, 0.07, 2.04, c.x, 0.095, c.z - 0.3));
+      b.add(M.linen!, pad(2.5, 0.2, 2.1, 0.07, c.x, 0.48, c.z - 0.3));
+      if (!lean) b.add(M.accent!, pad(2.508, 0.016, 2.108, 0.008, c.x, 0.48, c.z - 0.3));
+      for (let i = 0; i < 4; i++) b.add(i % 3 ? M.accent! : M.linen!, pad(0.56, 0.44, 0.17, 0.08, c.x - 0.9 + i * 0.6, 0.8, c.z - 1.22, -0.25));
       // A hanging lantern.
       b.add(M.gold!, cyl(0.01, 0.01, 0.5, c.x, h - 0.5, c.z, 4));
       b.add(M.led!, metreUvs(new THREE.SphereGeometry(0.16, 12, 8).translate(c.x, h - 0.66, c.z)));
