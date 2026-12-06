@@ -51,7 +51,7 @@ const CAR_NUDGE = 0.15;
  */
 export const PED_COUNT = 22;
 /** How many bodies the client's cast has; `look` indexes it. */
-export const PED_LOOKS = 15;
+export const PED_LOOKS = 25;
 /** The share of a police-enabled room's walkers who are officers on the beat (about two of 22). */
 export const BEAT_SHARE = 0.1;
 /** Places people go to and linger at: shopfronts, cafés and the like. */
