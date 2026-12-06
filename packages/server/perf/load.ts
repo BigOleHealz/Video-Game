@@ -25,7 +25,6 @@ import { CITY, createRng, initPhysics, MAX_HEALTH, ZOMBIE_ZONE } from '@game/sha
 import { Marine } from '../src/marine';
 import { Room } from '../src/room';
 import { WARM_UP_TICKS } from '../src/warmup';
-import { calibrationWork } from '../src/cpu-calibration';
 import { cpus } from 'node:os';
 
 const SECONDS = Number(process.env.PERF_SECONDS ?? 20);
@@ -57,29 +56,6 @@ async function marineStepMs(): Promise<number> {
   return ms;
 }
 const marineMs = await marineStepMs();
-
-/**
- * How fast this machine is: one run of the calibration workload (cpu-calibration.ts), in ms, the best of 40 batches.
- * GitHub's runners come in a fast and a slow kind, and the slow kind ran this check's tick 1.4-1.6x slower with no code
- * change (warm-up 1.5 s against 2.3 s for the same 600 ticks), which flipped the gate red and green by runner. The tick
- * figures gated below are scaled to the reference runner (REF_CALIBRATION_MS), the fast kind the 2 ms gate was set on:
- * a slow runner's tick counts for what it would cost on a fast one, and a machine faster than the reference is held to
- * more. The raw figures are printed too.
- */
-function calibrationMs(): number {
-  let sink = 0;
-  for (let i = 0; i < 50; i++) sink += calibrationWork();
-  let best = Infinity;
-  for (let batch = 0; batch < 40; batch++) {
-    const start = performance.now();
-    for (let i = 0; i < 20; i++) sink += calibrationWork();
-    best = Math.min(best, (performance.now() - start) / 20);
-  }
-  if (Number.isNaN(sink)) throw new Error('calibration workload returned NaN');
-  return best;
-}
-const REF_CALIBRATION_MS = Number(process.env.PERF_REF_CALIBRATION_MS ?? 0.1);
-const calibrationBefore = calibrationMs();
 
 /**
  * One Zombies.step in a Zombie Survival room with the whole city (traffic, pedestrians, police) and four players held
@@ -145,8 +121,6 @@ await new Promise((r) => setTimeout(r, SECONDS * 1000));
 const driverAtEnd = bots[0]!.describe();
 for (const b of bots) b.stop();
 const heapEnd = heap();
-const calibration = Math.min(calibrationBefore, calibrationMs());
-const speed = REF_CALIBRATION_MS / calibration;
 const rssEnd = process.memoryUsage().rss;
 await server.close();
 
@@ -157,23 +131,19 @@ const result = {
   bots: BOTS,
   seconds: SECONDS,
   ticks: samples.length,
-  // On the reference runner (calibrationMs above): what's gated.
-  meanTickMs: +(mean * speed).toFixed(3),
-  p50TickMs: +(pct(0.5) * speed).toFixed(3),
-  p99TickMs: +(pct(0.99) * speed).toFixed(3),
-  maxTickMs: +(sorted.at(-1)! * speed).toFixed(3),
-  // As measured on this machine.
-  rawMeanTickMs: +mean.toFixed(3),
-  rawP99TickMs: +pct(0.99).toFixed(3),
-  calibrationMs: +calibration.toFixed(4),
-  speed: +speed.toFixed(3),
+  meanTickMs: +mean.toFixed(3),
+  p50TickMs: +pct(0.5).toFixed(3),
+  p99TickMs: +pct(0.99).toFixed(3),
+  maxTickMs: +sorted.at(-1)!.toFixed(3),
+  // GitHub's runners are several CPU types, and the tick runs 1.4x slower on some (2026-12-06, same commit: Xeon 6975P
+  // 1.65 ms, EPYC 9V74 1.80-1.90, EPYC 7763 2.13, Xeon 8370C 2.17, Xeon 8573C 2.32). Say which one this was.
   cpu: cpus()[0]?.model ?? 'unknown',
   chunksDestroyed: server.room.sim.destruction.destroyedCount,
   meanSnapshotBytes: Math.round(snapshotBytes / Math.max(1, snapshotCount)),
   rssMb: +(rssEnd / 1e6).toFixed(1), // includes the 16 bot clients in this process
   heapGrowthMb: +((heapEnd - heapStart) / 1e6).toFixed(2),
-  marineStepMs: +(marineMs * speed).toFixed(4),
-  outbreakStepMs: +(outbreak.ms * speed).toFixed(4),
+  marineStepMs: +marineMs.toFixed(4),
+  outbreakStepMs: +outbreak.ms.toFixed(4),
   outbreakAlive: outbreak.alive,
 };
 console.log(JSON.stringify(result, null, 2));
