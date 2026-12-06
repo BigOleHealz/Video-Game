@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARE_LEVELS, MARE_LOGGIA, MARE_MAIN } from '@game/shared';
-import { coverSky, mareCovers } from './palazzo-mare-view';
+import { coverSky } from './cover-shade';
+import { mareCovers } from './palazzo-mare-view';
 
 describe('Palazzo covered shade', () => {
   const loggia = mareCovers()[0]!;

@@ -52,7 +52,8 @@ export const SKYDIVE_COURSES: readonly SkydiveCourse[] = [
     start: { x: -114, z: 44 },
     gates: [hoop(-105, 84, 44, 9), hoop(-98, 65, 44, 9), hoop(-83, 21, 44, 9)],
     pad: { x: -78, z: 44, radius: 10, bullseye: 3.5 },
-    medals: { bronze: seconds(24), silver: seconds(17), gold: seconds(12) },
+    // Flown on the server sim (skydive-flight.test.ts): a clean run into the pad is ~2.8 s from ring 1, a bullseye 2.3 s.
+    medals: { bronze: seconds(6), silver: seconds(4), gold: seconds(3) },
   },
   {
     id: 3,
@@ -68,7 +69,9 @@ export const SKYDIVE_COURSES: readonly SkydiveCourse[] = [
       gateFacing(0, 52, -54, 0, 0, 1, 14),
     ],
     pad: { x: 0, z: 27, radius: 11, bullseye: 4 },
-    medals: { bronze: seconds(75), silver: seconds(55), gold: seconds(45) },
+    // Flown on the server sim (skydive-flight.test.ts): canopy opened low (under 20 m) ~11 s, opened straight after the
+    // last ring ~15 s, a ring missed ~20 s. Gold asks for the late opening (#1021: it was 45 s, so anyone finishing got it).
+    medals: { bronze: seconds(25), silver: seconds(16), gold: seconds(12) },
   },
 ];
 
