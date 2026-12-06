@@ -2045,8 +2045,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A round into a whale or the giant squid: blood where it went in. False when it missed them. */
   const bleedWhale = (from: readonly number[], to: readonly number[]): boolean => {
     const hit = whales.trace(from, to);
-    if (hit) fx.blood(hit.x, hit.y, hit.z, 0.8);
-    return !!hit;
+    // Blood clouds the water: a hit on a back above the surface bleeds into the sea just under it, not into the air.
+    if (!hit) return false;
+    fx.blood(hit.x, Math.min(hit.y, WATER_LEVEL - 0.4), hit.z, 1.2);
+    // Above the surface a spatter flies back off the skin too.
+    if (hit.y > WATER_LEVEL) {
+      const dx = from[0]! - hit.x;
+      const dz = from[2]! - hit.z;
+      const flat = Math.hypot(dx, dz) || 1;
+      fx.spray(hit.x, hit.y, hit.z, dx / flat, dz / flat, 1);
+    }
+    return true;
   };
   /** ?whalefight: whether to bring the next whale fight on, and when the one brought on ends (room seconds as drawn). */
   let whaleFightDue = true;
