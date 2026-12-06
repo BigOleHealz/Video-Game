@@ -138,6 +138,53 @@ const GEAR_TIME = 1.6;
 const NOZZLE = { y: 2.05, z: 7.6, radius: 0.55 };
 /** How far the F-35B's swivelling nozzle turns down for the hover (rad): a little past straight down, as the real one. */
 const NOZZLE_DOWN = (95 * Math.PI) / 180;
+
+/** Blur at or above this hides a rotor's blades, leaving the disc. */
+const BLADES_GONE = 0.45;
+/** How fast the blur's ghost blades drift, as a share of the real spin. */
+const GHOST_RATE = 0.11;
+/** The rotor blur disc's opacity at this rotor speed (0..1): none idling down, full well before full power. Pure. */
+export function rotorBlur(rpm: number): number {
+  const t = Math.min(1, Math.max(0, (rpm - 0.35) / 0.45));
+  return t * t * (3 - 2 * t) * 0.8;
+}
+
+/**
+ * The look of a rotor turning faster than a frame can catch: a dark smoky disc, a little denser out at the blade tips,
+ * with four soft ghost blades and fine radial streaks. Alpha carries it; the colour is a near-black blue-grey.
+ */
+function rotorBlurTexture(): THREE.Texture {
+  const n = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return new THREE.Texture();
+  const img = ctx.createImageData(n, n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const u = (x + 0.5) / n * 2 - 1, v = (y + 0.5) / n * 2 - 1;
+      const r = Math.hypot(u, v);
+      const a = Math.atan2(v, u);
+      let alpha = 0;
+      if (r < 1) {
+        // Clear over the hub, filling in along the blades, densest in the tips' path, soft at the rim.
+        const root = Math.min(1, Math.max(0, (r - 0.07) / 0.12));
+        const tip = Math.exp(-(((r - 0.9) / 0.07) ** 2));
+        const rim = Math.min(1, (1 - r) / 0.05);
+        const ghost = Math.max(0, Math.cos(a * 2)) ** 10 * 0.35 + Math.max(0, Math.cos(a * 2 + Math.PI)) ** 10 * 0.35;
+        const streak = 0.9 + 0.1 * Math.sin(a * 37 + Math.sin(a * 11) * 2) * Math.sin(r * 41);
+        alpha = (0.32 + 0.3 * tip + ghost * (0.35 + 0.65 * r)) * root * rim * streak;
+      }
+      const i = (y * n + x) * 4;
+      img.data[i] = 22; img.data[i + 1] = 24; img.data[i + 2] = 28;
+      img.data[i + 3] = Math.round(Math.min(1, alpha) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 /** Rotor wash reaches the ground from up to this height over it (m). */
 const WASH_HEIGHT = 22;
 /** A wreck's colours at this share (burnt), and its rotor blades at this share of their length (snapped). */
@@ -206,7 +253,7 @@ export interface AircraftBlast {
 interface Drawn {
   root: THREE.Group;
   model: number;
-  rotors: { group: THREE.Group; axis: 'x' | 'y' | 'z'; rev: number; disc: THREE.Mesh | null }[];
+  rotors: { group: THREE.Group; axis: 'x' | 'y' | 'z'; rev: number; disc: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null }[];
   gear: THREE.Group[];
   doors: { group: THREE.Group; door: Door }[];
   /** The Black Hawk's door guns. */
@@ -246,7 +293,9 @@ export class AircraftView {
   private loading = new Set<number>();
   private placeholderGeo = new THREE.BoxGeometry(3, 2.6, 14).translate(0, 1.9, 0);
   private discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
-  private discMat = new THREE.MeshBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  private discTex = rotorBlurTexture();
+  /** Each rotor's blur disc gets a copy (its opacity follows that rotor's speed), disposed with the aircraft. */
+  private discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: this.discTex, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
   private exhaust: JetExhaust;
   private arms = new DoorGunKit();
   /** Burnt copies of the models' materials, shared by every wreck of that model. */
@@ -375,7 +424,15 @@ export class AircraftView {
       d.rotors.forEach((r, i) => {
         d!.spin[i] = (d!.spin[i]! + dt * r.rev * Math.PI * 2 * rpm) % (Math.PI * 2);
         r.group.rotation[r.axis] = d!.spin[i]!;
-        if (r.disc) r.disc.visible = rpm > 0.5;
+        // Turning fast, the blades give way to the blur disc: a still frame of real blades always reads as parked.
+        const blur = rotorBlur(rpm);
+        r.group.visible = blur < BLADES_GONE;
+        if (r.disc) {
+          r.disc.visible = blur > 0;
+          r.disc.material.opacity = blur;
+          // The ghost blades in the blur drift round slowly, as a camera's shutter catches a real rotor.
+          r.disc.rotation.y = d!.spin[i]! * GHOST_RATE;
+        }
       });
       // Gear: the legs fold up into the bays and hide, then the doors swing shut under them (the reverse coming down).
       const stow = gearUp(p) ? 1 : 0;
@@ -594,13 +651,16 @@ export class AircraftView {
       const group = new THREE.Group();
       group.position.copy(b.pivots[i]!);
       for (const part of b.parts[1 + i]!) group.add(new THREE.Mesh(part.geometry, part.material));
-      // A faint disc in the blades' plane (it doesn't spin with them), so the turning rotor reads as a blur.
-      const disc = new THREE.Mesh(this.discGeo, this.discMat);
-      disc.scale.setScalar(r.cut.radius * 0.97);
-      if (r.cut.axis === 'x') disc.rotation.z = Math.PI / 2;
-      if (r.cut.axis === 'z') disc.rotation.x = Math.PI / 2;
-      disc.position.copy(b.pivots[i]!);
-      fit.add(disc);
+      // A blur disc in the blades' plane that takes over from the blades as the rotor comes up to speed.
+      const disc = new THREE.Mesh(this.discGeo, this.discMat.clone());
+      disc.visible = false;
+      disc.scale.setScalar(r.cut.radius * 0.99);
+      const plane = new THREE.Group();
+      if (r.cut.axis === 'x') plane.rotation.z = Math.PI / 2;
+      if (r.cut.axis === 'z') plane.rotation.x = Math.PI / 2;
+      plane.position.copy(b.pivots[i]!);
+      plane.add(disc);
+      fit.add(plane);
       // A rotor that breaks off hangs from its piece (the tail rotor from the tail boom).
       const k = breakup.findIndex((brk) => brk.rotors?.includes(i));
       if (k >= 0) {
@@ -796,6 +856,7 @@ export class AircraftView {
 
   private remove(id: number, d: Drawn): void {
     this.group.remove(d.root);
+    for (const r of d.rotors) r.disc?.material.dispose();
     for (const piece of d.pieces) if (piece.group.parent === this.group) this.group.remove(piece.group);
     this.drawn.delete(id);
   }
@@ -810,6 +871,7 @@ export class AircraftView {
     this.placeholderGeo.dispose();
     this.discGeo.dispose();
     this.discMat.dispose();
+    this.discTex.dispose();
     this.exhaust.dispose();
     this.arms.dispose();
     for (const m of this.charred.values()) m.dispose();
