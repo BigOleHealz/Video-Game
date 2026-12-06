@@ -1872,9 +1872,9 @@ https://creativecommons.org/licenses/by/4.0/
 
 A starfish (sea star), reduced from 204k to 1.2k triangles; coloured and patterned in game.
 
-## weapon-icons (holster selector)
+## weapon-icons (weapon selector)
 
-The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a phone) are from
+The weapon and gear icons in the weapon selector (Tab, or the WEAPONS chip on a phone) are from
 [game-icons.net](https://game-icons.net), licensed under
 [Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/):
 

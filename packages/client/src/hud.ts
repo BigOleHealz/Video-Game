@@ -607,8 +607,8 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    // The holster selector (Tab) shows everything carried; here just the key for it. The number keys still work.
-    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">HOLSTERS</span>';
+    // The weapon selector (Tab) shows everything carried; here just the key for it. The number keys pick its columns.
+    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">WEAPONS · 1-7</span>';
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */
