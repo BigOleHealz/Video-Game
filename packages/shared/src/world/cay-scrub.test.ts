@@ -61,8 +61,10 @@ describe("the keys' scrub", () => {
         // Easing out: never faster nearer the heart, along a line straight out (another thicket may take over).
         const mid = cayScrubDrag(p.x + r * 0.6, p.z, p.y + 0.05);
         expect(mid).toBeGreaterThanOrEqual(centre);
-        // Over its top (a jump, the jetpack) it doesn't hold anyone back (a taller neighbour's edge may, a little).
-        expect(cayScrubDrag(p.x, p.z, p.y + h + 0.3)).toBeGreaterThan(0.95);
+        // Over the tops of every thicket standing here (a jump, the jetpack) nothing holds anyone back.
+        const top = Math.max(...scrub.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < scrubFootprint(c, q).r).map((q) => q.y + scrubFootprint(c, q).h));
+        expect(top).toBeGreaterThanOrEqual(p.y + h);
+        expect(cayScrubDrag(p.x, p.z, top + 0.05)).toBe(1);
         expect(cayScrubDrag(p.x, p.z, p.y + 4)).toBe(1);
       }
     }

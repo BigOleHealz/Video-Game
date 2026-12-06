@@ -64,7 +64,7 @@ describe("the keys' flora", () => {
 
   it('draws a subset of them on Low, a little bigger, no more than Low drew before', () => {
     // Low's own thinner plan's counts before it became a subset of the shared one (Turtle Rocks: today's tuning).
-    const before: Record<string, number> = { 'palm-cay': 3213, 'mangrove-key': 565, 'turtle-rocks': 93 };
+    const before: Record<string, number> = { 'palm-cay': 3213, 'mangrove-key': 565, 'turtle-rocks': 79 };
     for (const { c, field, plan } of plans) {
       const low = floraPlan(c, field, (x, z, h, inland) => coverAt(c, x, z, h, inland, 0), true);
       expect(low.scrub.length).toBeLessThanOrEqual(before[c.id]!);
