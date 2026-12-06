@@ -10,7 +10,7 @@ export interface PiecePart {
 
 export type KitPieces = Map<string, Map<string, PiecePart>>;
 
-/** Merged geometry for one material. `color` is the stucco or awning tint; on glass its red channel is the night glow. */
+/** Merged geometry for one material. `color` is the stucco or awning tint; on glass its red channel is the night glow, green and blue the vertex's place up and across its pane. */
 export interface MergedPart {
   position: Float32Array;
   normal: Float32Array;
@@ -21,6 +21,19 @@ export interface MergedPart {
 
 /** Materials whose vertex colour carries a per-placement value (window glow, or a signal's phase group) instead of a tint. */
 const GLASS = new Set(['glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green']);
+
+/** Glass whose vertex colour also carries the vertex's place in its pane (green up, blue across). */
+const PANE_GLASS = new Set(['glass', 'shopglass']);
+
+/** A piece part's extent in its own x and y (a window module's pane), with a floor on the size so a sliver can't divide by 0. */
+export function paneBounds(part: PiecePart): { x0: number; y0: number; w: number; h: number } {
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let k = 0; k < part.position.length; k += 3) {
+    const x = part.position[k]!, y = part.position[k + 1]!;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return { x0, y0, w: Math.max(x1 - x0, 1e-3), h: Math.max(y1 - y0, 1e-3) };
+}
 
 function srgbToLinear(c: number): number {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -67,6 +80,9 @@ export function assemble(kit: KitPieces, placements: readonly Placement[]): Map<
       const c = cursor.get(m)!;
       const [r, g, b] = vertexColor(m, p.piece, p);
       const count = part.position.length / 3;
+      // Window glass carries where each vertex sits in its pane (green: up the pane, blue: across it), so the night
+      // glow can light a room from its ceiling and draw curtains, instead of filling the pane with one flat tone.
+      const pane = PANE_GLASS.has(m) ? paneBounds(part) : null;
       for (let k = 0; k < count; k++) {
         const lx = part.position[k * 3]! * p.sx;
         const ly = part.position[k * 3 + 1]! * p.sy;
@@ -89,8 +105,8 @@ export function assemble(kit: KitPieces, placements: readonly Placement[]): Map<
         dst.uv[(c.v + k) * 2] = part.uv[k * 2]! + p.u;
         dst.uv[(c.v + k) * 2 + 1] = part.uv[k * 2 + 1]! + p.v;
         dst.color[o] = r;
-        dst.color[o + 1] = g;
-        dst.color[o + 2] = b;
+        dst.color[o + 1] = pane ? (part.position[k * 3 + 1]! - pane.y0) / pane.h : g;
+        dst.color[o + 2] = pane ? (part.position[k * 3]! - pane.x0) / pane.w : b;
       }
       for (let k = 0; k < part.index.length; k++) dst.index[c.i + k] = part.index[k]! + c.v;
       c.v += count;
