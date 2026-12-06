@@ -186,3 +186,16 @@ describe('Palazzo Mare furniture', () => {
     }
   });
 });
+
+describe('palazzo cabanas', () => {
+  it('keep a solid daybed collider in each cabana, drawn by the client rather than as plain boxes', async () => {
+    const { MARE_PIECES, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED } = await import('./palazzo-mare');
+    for (const cx of MARE_CABANA_XS) {
+      const bed = MARE_PIECES.find((p) => Math.abs(p.x - cx) < 1e-6 && Math.abs(p.z - MARE_CABANA_Z) < 1e-6 && p.top === MARE_DAYBED.top);
+      expect(bed?.solid).toBe(true);
+      expect(bed?.mat).toBe('none');
+      // No leftover visible box at the daybed (the client draws it).
+      expect(MARE_PIECES.filter((p) => p.mat === 'linen' && Math.abs(p.x - cx) < 1.3 && Math.abs(p.z - MARE_CABANA_Z) < 1.1)).toHaveLength(0);
+    }
+  });
+});
