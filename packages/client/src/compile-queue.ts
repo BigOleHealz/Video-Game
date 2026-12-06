@@ -2,6 +2,17 @@ import type * as THREE from 'three/webgpu';
 
 type CompileAsync = THREE.WebGPURenderer['compileAsync'];
 
+export interface CompileQueue {
+  /** Calls queued or compiling. */
+  readonly inFlight: number;
+  /**
+   * Compiles ahead of every call still waiting (it waits only for the one compiling now): for what the player sees in
+   * the world and that stays out of the scene until it is compiled, like the street furniture.
+   */
+  urgent(...args: Parameters<CompileAsync>): ReturnType<CompileAsync>;
+  dispose(): void;
+}
+
 /**
  * Runs the renderer's `compileAsync` calls one at a time.
  *
@@ -11,20 +22,49 @@ type CompileAsync = THREE.WebGPURenderer['compileAsync'];
  * "Cannot destructure property 'useFrameBufferTarget' of 'this._precompilationState' as it is null", so its meshes
  * compiled on first sight instead (#918). Patching the method once covers every caller, present and future. Each call
  * still resolves or rejects as it would have; one failing doesn't stall the ones queued behind it.
+ *
+ * Each call yields to a rendered frame every few milliseconds of work, so on a software renderer (about a frame a
+ * second) one warm-up takes seconds and a queue of them a minute or more. Waiting behind all of them, the street
+ * furniture stayed out of the world that long (the Low draw-calls job timed out on it): `urgent` jumps the queue.
  */
-export function serializeCompileAsync(renderer: { compileAsync: CompileAsync }): { readonly inFlight: number; dispose(): void } {
+export function serializeCompileAsync(renderer: { compileAsync: CompileAsync }): CompileQueue {
   const original = renderer.compileAsync;
-  let tail: Promise<unknown> = Promise.resolve();
-  const state = { inFlight: 0 };
+  const waiting: (() => void)[] = [];
+  let busy = false;
+  let inFlight = 0;
+  const next = (): void => {
+    const job = waiting.shift();
+    if (job) job();
+    else busy = false;
+  };
+  const enqueue = (self: unknown, args: Parameters<CompileAsync>, first: boolean): ReturnType<CompileAsync> => {
+    inFlight++;
+    return new Promise<void>((resolve, reject) => {
+      const job = (): void => {
+        busy = true;
+        let run: Promise<void>;
+        try {
+          run = Promise.resolve(original.apply(self, args));
+        } catch (e) {
+          run = Promise.reject(e);
+        }
+        run.then(resolve, reject).finally(() => {
+          inFlight--;
+          next();
+        });
+      };
+      if (!busy) job();
+      else if (first) waiting.unshift(job);
+      else waiting.push(job);
+    });
+  };
   const queued = function (this: unknown, ...args: Parameters<CompileAsync>): ReturnType<CompileAsync> {
-    state.inFlight++;
-    const run = tail.then(() => original.apply(this, args));
-    tail = run.catch(() => undefined).finally(() => { state.inFlight--; });
-    return run;
+    return enqueue(this, args, false);
   } as CompileAsync;
   renderer.compileAsync = queued;
   return {
-    get inFlight() { return state.inFlight; },
+    get inFlight() { return inFlight; },
+    urgent: (...args) => enqueue(renderer, args, true),
     dispose: () => {
       if (renderer.compileAsync === queued) renderer.compileAsync = original;
     },

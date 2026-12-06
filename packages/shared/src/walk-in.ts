@@ -3,7 +3,7 @@ import type { BlockLayout, Footprint } from './world/block';
 import { venueFurniture } from './walk-in-venues';
 import { HOTEL_BUILDING, hotelLobbyFurniture } from './towers/hotel-lobby';
 import { flatStyleOf, householdOf, venueOf, type Household, type VenueKind } from './world/venues';
-import { DOOR_OPENINGS, planBuilding, sides, storeys, towerWalkIn, type Side, type Storeys } from './world/kit-plan';
+import { DOOR_OPENINGS, plannedPieces, sides, storeys, towerWalkIn, type Side, type Storeys } from './world/kit-plan';
 
 /**
  * The inside of a walk-in kit building (every destructible one): its open street doors, a floor slab under each upper
@@ -194,7 +194,7 @@ export function facadeRect(s: Side, a0: number, a1: number, depth: number): Plan
 export function doorways(b: Footprint, layout: BlockLayout): Doorway[] {
   const faces = sides(b, layout);
   const out: Doorway[] = [];
-  for (const p of planBuilding(b, layout)) {
+  for (const p of plannedPieces(b, layout)) {
     const o = DOOR_OPENINGS[p.piece];
     if (!o) continue;
     const dx = Math.cos(p.yaw);
@@ -1223,7 +1223,7 @@ function hangArt(room: WalkInRoom, floor: number, r: PlanRect, partitions: WalkI
 function balconyDoors(b: Footprint, layout: BlockLayout, lv: readonly { floor: number }[]): Map<number, PlanRect[]> {
   const out = new Map<number, PlanRect[]>();
   if (!b.destructible) return out;
-  for (const p of planBuilding(b, layout)) {
+  for (const p of plannedPieces(b, layout)) {
     if (p.piece !== 'wall-balcony') continue;
     const storey = lv.findIndex((l) => Math.abs(l.floor - p.y) < 0.6);
     if (storey < 0) continue;

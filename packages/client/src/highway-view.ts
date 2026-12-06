@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type MarineGrowth, stampSeabed } from './water/marine-growth';
 import { attribute, cameraPosition, color, exp, float, floor, fract, fwidth, hash, materialColor, mix, normalWorld, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
-import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
   LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
@@ -1200,7 +1200,7 @@ export class HighwayView {
     squeezePastFar(far);
     // The skyline's aerial perspective (skyline.ts), from the true distance, so it melts into the haze with the far shore.
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
+    const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
     far.colorNode = mix(color(0xbdb9b0), this.haze, amount);
     far.emissiveNode = this.haze.mul(amount).mul(0.35);
     // Inside the near range the cells draw: there the proxy is cut away (by plan distance from the camera). Measured on
