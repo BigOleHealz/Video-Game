@@ -272,6 +272,12 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 | `airboat-run` | [Airplane Engine Sound 1 by 77Pacer](https://freesound.org/people/77Pacer/sounds/425269/), [Prop Plane by Mozfoo](https://freesound.org/people/Mozfoo/sounds/440163/) | Both high-passed at 80 Hz and mixed, a 7.5-second seamless loop: a propeller's drone over a big engine. |
 | `gator-growl-1..3`, `gator-hiss-1` | [G12-01-Alligator Growl by craigsmith](https://freesound.org/people/craigsmith/sounds/437933/) | Three bellows cut from the recording; the hiss is one of them high-passed at 1.4 kHz and mixed over the original. |
 
+## Daytime marsh (`ambience/marsh-day`)
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `ambience/marsh-day` (Sawgrass Island's daytime insects, frogs and birds) | [SummerMorningSwampSoundscapeJune2016 by kvgarlic](https://freesound.org/people/kvgarlic/sounds/348570/) (CC0 1.0) | A 16-second seamless loop from the steady stretch (30 to 49 s), high-passed at 60 Hz and level-matched to the night loop it replaces. Built by `reference/tools/sfx-build/build_marsh_day.py`. |
+
 ## A tower giving way (`impacts/topple-creak-*`)
 
 Two 5.4-second takes mixed from four CC0 recordings: the steel frame's groan ([Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, pitched down to 0.68x and low-passed), the structure cracking apart ([RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) or [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, pitched down) and the ground rumbling under it ([Cracking Earthquake](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu, low-passed). Built by `reference/tools/sfx-build/build_topple.py`.

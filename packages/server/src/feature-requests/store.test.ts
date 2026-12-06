@@ -84,6 +84,9 @@ describe.each(stores)('%s feature-request store', (_name, open) => {
     const evt = `evt_${randomUUID()}`;
     expect(await fr.claimWebhookEvent(evt, 1)).toBe(true);
     expect(await fr.claimWebhookEvent(evt, 2)).toBe(false);
+    // Released after a failed delivery: the retry claims it again.
+    await fr.releaseWebhookEvent(evt);
+    expect(await fr.claimWebhookEvent(evt, 3)).toBe(true);
   });
 
   it('keeps requests and payments when the account is deleted, without the link', async () => {
