@@ -13,14 +13,14 @@ describe('Zombie Survival overlay', () => {
   it('between games, says the next one is starting and shows the best games', () => {
     expect(zombieHud(state(), 0)?.lines).toEqual(['The next game is starting']);
     const hud = zombieHud(state({ board: [{ wave: 6, kills: 120, players: 3 }, { wave: 4, kills: 40, players: 1 }] }), 0)!;
-    expect(hud.lines).toEqual(['The next game is starting', 'Best games', '1. wave 6, 120 kills, 3 players', '2. wave 4, 40 kills']);
+    expect(hud.lines).toEqual(['The next game is starting', 'Best games in this room', '1. wave 6, 120 kills, 3 players', '2. wave 4, 40 kills']);
   });
 
   it('counts down, then shows the wave, what is left and the kills', () => {
     expect(zombieHud(state({ phase: 'countdown', joined: true, nextAt: 100 + 4 * TICK_HZ }), 100)?.title).toBe('Zombies in 4');
-    const wave = zombieHud(state({ phase: 'wave', joined: true, wave: 3, left: 14, kills: 22, points: 1250 }), 0)!;
+    const wave = zombieHud(state({ phase: 'wave', joined: true, wave: 3, left: 14, kills: 22, myKills: 8, points: 1250 }), 0)!;
     expect(wave.title).toBe('Wave 3: 14 left');
-    expect(wave.lines).toEqual(['1,250 points · 22 kills']);
+    expect(wave.lines).toEqual(['You: 1,250 points · 8 kills (room 22)']);
   });
 
   it('announces a cleared wave with the time to the next, and the game over screen to everyone', () => {
@@ -28,8 +28,9 @@ describe('Zombie Survival overlay', () => {
     expect(rest.title).toBe('Wave 2 cleared');
     expect(rest.lines[0]).toBe('Next wave in 5');
     // The last one down isn't in the game any more, but sees how it went.
-    const over = zombieHud(state({ phase: 'over', joined: false, wave: 5, kills: 70, board: [{ wave: 5, kills: 70, players: 1 }] }), 0)!;
-    expect(over.title).toBe('Game over: wave 5, 70 kills');
+    const over = zombieHud(state({ phase: 'over', joined: false, wave: 5, kills: 70, myKills: 0, board: [{ wave: 5, kills: 70, players: 1 }] }), 0)!;
+    expect(over.title).toBe('Game over: wave 5');
+    expect(over.lines[0]).toBe('Room: 70 kills · you: 0');
     expect(over.lines).toContain('1. wave 5, 70 kills');
   });
 
