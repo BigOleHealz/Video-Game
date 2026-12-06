@@ -1041,6 +1041,7 @@ export class Room {
     this.spearfish.step(this.tick);
     this.fishing.step(this.tick);
     this.birds.step(this.tick);
+    this.birds.disturb(this.sim.players.values(), this.tick);
     this.props.step(this.tick);
     this.walls.step(this.tick);
     this.bounties.step(this.tick);

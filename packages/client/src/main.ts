@@ -20,6 +20,7 @@ import { fishOfKind, nearestFish, ReefFish } from './reef-fish';
 import { SpearUi } from './spear-ui';
 import { poseLedgeHands, unposeLedgeHands } from './ledge-pose';
 import { poseDockLadder, poseLadder, unposeLadder } from './ladder-pose';
+import { WadersView } from './waders-view';
 import { BirdsView } from './birds-view';
 import { DogsView } from './dogs-view';
 import { DogVoices } from './audio/dog-voices';
@@ -2266,6 +2267,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const birds = new BirdsView(profile.tier === 'low' ? 110 : 170, profile.tier !== 'low', (x, y, z) => fx.spatter(x, y, z));
   birds.onCall = (x, y, z, alarm) => audio.gull({ x, y, z }, alarm);
   world.scene.add(birds.group);
+  // Sawgrass Island's egrets and herons (shared/birds.ts wader flocks): loaded once the camera nears the island.
+  const waders = new WadersView(haveAssets ? assets : null, profile.tier === 'low' ? 140 : 220, profile.tier === 'low' ? 1 : 0, profile.tier !== 'low');
+  world.scene.add(waders.group);
   // Sea life downloads when the first animal comes within drawing range, not with the first load: the server sends
   // animals from further out (the bay's edge), and warming up for one that isn't drawn stalls a slow device for nothing.
   // Warm-ups in flight; seaWarm is true once every species is warm (or there are no assets).
@@ -3736,6 +3740,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaLife() { return { drawn: seaLife.drawn, bites: seaLife.bites }; },
     /** The reef: fish drawn, its last state, the speargun's line and the last catch banner. */
     get birds() { return { drawn: birds.drawn, state: birds.latest, feathers: birds.feathersFlying }; },
+    /** Sawgrass Island's egrets and herons drawn last frame. */
+    get waders() { return { drawn: waders.drawn, tick: waders.tick }; },
+    waderNear: (flying: boolean) => { const me = predictor?.state; return me ? waders.nearest(waders.tick, me.x, me.z, birds.latest, flying) : null; },
     /** Rod fishing: our state, whether the rod is ready, the prompt and the landing banner. */
     get fishing() { return { state: fishingUi.latest, ready: rodReady(), prompt: fishingUi.promptText, banner: fishingUi.bannerText, anglers: fishingView.anglers(), rodTip: weapons.rodTip(playerId)?.toArray() ?? null }; },
     /** Whether a street lamp is drawn standing at (x, z). */
@@ -5418,6 +5425,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     waterBlood.update(frameDt, animals);
     reefFish.update(estimatedTick - INTERP_DELAY_TICKS, spearUi.latest, camera.position, frameDt);
     birds.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, frameDt);
+    waders.frame(estimatedTick - INTERP_DELAY_TICKS, camera.position, birds.latest);
     spearUi.frame(predictor?.state ?? null, estimatedTick);
     {
       const ready = rodReady();
@@ -6609,6 +6617,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaLife.dispose();
     reefFish.dispose();
     birds.dispose();
+    waders.dispose();
     spearUi.dispose();
     fishingUi.dispose();
     fishingView.dispose();

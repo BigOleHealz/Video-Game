@@ -1930,6 +1930,24 @@ https://creativecommons.org/licenses/by/4.0/
 
 Sawgrass Island's alligators (server/src/gators.ts). Only the animal is kept from the diorama: posed on its own skeleton with the tail laid straight, turned nose to -Z, scaled to 1 m, reduced to about 22,000 triangles and given a small skeleton of its own (neck, jaw, four tail joints) by tools/assets/src/make-alligator.ts.
 
+## glades/egret
+
+"Great egret" by faerbogdan99
+https://sketchfab.com/3d-models/great-egret-90724aa379644f95bc1542b565232fa1
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great egrets (shared/src/birds.ts). Turned bill to -Z, scaled to 0.95 m tall, reduced from 1.2 million to about 2,900 triangles, its colours sampled onto the vertices and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
+## glades/heron
+
+"Great blue heron Чапля північна" by faerbogdan99
+https://sketchfab.com/3d-models/great-blue-heron-52cffc22bf2441468739ac3ba6d599aa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
