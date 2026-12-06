@@ -3685,6 +3685,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marineTick: 0,
     /** Sea life interpolated at a chosen server tick, so two clients can be compared at the same tick. */
     marineAt: (tick: number) => buffer.sampleMarine(tick, TICK_DT).map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, z: a.z })),
+    /** The server ticks this client's snapshot buffer spans now, oldest and newest: `marineAt` interpolates only inside them. */
+    snapshotSpan: () => [buffer.oldestTick, buffer.latestTick] as [number, number],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     /** Ids of the people drawn now: the nearest few, with the infected first. */
