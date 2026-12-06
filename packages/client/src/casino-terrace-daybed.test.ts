@@ -19,3 +19,20 @@ describe('casino terrace daybeds', () => {
     }
   });
 });
+
+describe('casino cabana shade', () => {
+  it('damps the sky inside each cabana, deeper at the draped back, and nowhere outside', async () => {
+    const { CABANA, CABANAS } = await import('@game/shared');
+    const { cabanaCovers } = await import('./casino-terrace');
+    const { coverSky } = await import('./cover-shade');
+    const covers = cabanaCovers();
+    expect(covers).toHaveLength(CABANAS.length);
+    const c = CABANAS[0]!, k = covers[0]!;
+    const front = coverSky(k, c.x, 0.5, c.z + CABANA.hz - 0.4);
+    const back = coverSky(k, c.x, 0.5, c.z - CABANA.hz + 0.4);
+    expect(front).toBeLessThan(0.9);
+    expect(back).toBeLessThan(front);
+    expect(coverSky(k, c.x, 0.5, c.z + CABANA.hz + 1)).toBe(1);
+    expect(coverSky(k, c.x, CABANA.height + 1, c.z)).toBe(1);
+  });
+});

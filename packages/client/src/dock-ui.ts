@@ -4,8 +4,11 @@ import { pressHint } from './input-hints';
 /** What boarding a hire boat costs, and what comes back on return (the server charges the same, in marina.ts). */
 const terms = (berth: Mooring): { price: number; deposit: number; what: string } =>
   isSub(berth) ? { price: SUB_FEE + SUB_DEPOSIT, deposit: SUB_DEPOSIT, what: 'submarine' } : { price: RENTAL_FEE + RENTAL_DEPOSIT, deposit: RENTAL_DEPOSIT, what: 'boat' };
-/** On foot: within this of a rental hull's side. At the helm: this close to its berth (the server's RETURN_RADIUS) and this slow. */
-const NEAR = 3;
+/**
+ * On foot the prompt shows within the hull's own boarding reach (boat.ts boardRange, what the server checks), so it
+ * never offers a hire E can't take (#957: it used a flat 3 m, twice the jet ski's 1.4 m). At the helm: this close to
+ * its berth (the server's RETURN_RADIUS) and this slow.
+ */
 const BERTH = RENTAL_RETURN_RADIUS;
 const STILL = 1;
 
@@ -52,7 +55,7 @@ export function dockPrompt(x: number, z: number, driving: number, cash: number, 
     if (!b || !atBerth(b) || Math.abs(b.speed) > STILL) return null;
     return `${pressHint('leave', touch)} to tie up here and get your $${terms(b.berth).deposit} deposit back`;
   }
-  const b = boats.find((r) => atBerth(r) && toHull(r, x, z) < NEAR);
+  const b = boats.find((r) => atBerth(r) && toHull(r, x, z) < boatSpec(r.berth).boardRange);
   if (!b) return null;
   const t = terms(b.berth);
   if (cash < t.price) return `${t.what === 'boat' ? 'Boat' : 'Submarine'} hire $${t.price} (you have $${cash}). Taking it unpaid is theft.`;

@@ -1812,6 +1812,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
 
+## props/yard/rib-tender
+
+"Boat Zodiak" by Vladyslav Holhanov (vladicom08)
+https://sketchfab.com/3d-models/boat-zodiak-cf39507764784e89b74cf5e9c438d686
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The inflatable tender up on its cradle in the Lantern Yacht Club service yard (packages/client/src/venue-props.ts). Decimated from 46,008 to 6,000 triangles, turned bow-first and sized to 3.8 m long with tools/assets/src/import-model.ts. Its single untextured grey material was set to a darker tube grey (#5a5f64).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -2243,3 +2252,30 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+
+## cays/mangrove-oyster
+
+"Bivalves: Crassostrea virginica" by Digital Atlas of Ancient Life
+https://sketchfab.com/3d-models/bivalves-crassostrea-virginica-a57715f2c5de4482955298828328964d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Clumps of oysters on the red mangroves' prop roots through the tide band on Mangrove Key (packages/client/src/mangrove-creek-life.ts): the scanned clump scaled to 25 cm and decimated to 600 triangles (tools/assets/src/make-creek-life.ts).
+
+## cays/creek-mullet
+
+"CC0 ボラ 🐟 ♂ Flathead Mullet, Mugil cephalus" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-flathead-mullet-mugil-cephalus-5d24b4f1b10c432693d7848aa82766cc
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The striped mullet schooling in Mangrove Key's creek and inlet (packages/client/src/mangrove-creek-life.ts): decimated to 2,000 triangles with a 512 px texture (tools/assets/src/make-creek-life.ts).
+
+## cays/fiddler-crab
+
+"Dancing Crab - Uca Mjoebergi" by Bohdan Lvov (ostapblendercg)
+https://sketchfab.com/3d-models/dancing-crab-uca-mjoebergi-280863886fee409ab3c8168f07caa89f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Fiddler crabs on the mud along Mangrove Key's creeks (packages/client/src/mangrove-creek-life.ts): baked to its rest pose, decimated to 1,400 triangles with 256 px textures, its claw and legs marked in a vertex colour for the game's shader (tools/assets/src/make-creek-life.ts).

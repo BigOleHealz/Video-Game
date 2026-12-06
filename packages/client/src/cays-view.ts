@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
   BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
@@ -110,10 +110,16 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
     // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
     // sand round a mangrove shore, only at its beaches.
     mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
+    // And the whole low ground behind it, where the inland clumps stand (mangrove-key.ts INTERIOR_TOP): a mangrove
+    // swamp's floor is peat and leaf litter wherever the spring tides reach, never a lawn.
+    mud = Math.max(mud, fringe * (1 - smooth(1.15, 1.7, h + noise2(x / 7, z / 7) * 0.35)));
     sand *= smooth(0, 0.6, beach);
   }
   // Steep faces and outcrops on the high ground are bare rock.
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
+  // (Not on a mangrove key: its low ridge is a hammock's leaf litter, and a bare limestone patch there read from the air
+  // as a pale concrete slab.)
+  const outcrop = c.fringe === 'mangrove' ? 0 : smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h);
+  rock = Math.max(rock, smooth(0.42, 0.7, slope), outcrop);
   // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
   if (c.barren) {
     const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
@@ -409,7 +415,7 @@ function groundMaterial(
   // Coral soil: pale grey-tan grit and shell between the plants.
   // Bare earth between the clumps: grey-brown grit and leaf litter, textured by the lawn's own light and shade.
   const soil = mix(vec3(0.16, 0.125, 0.085), vec3(0.24, 0.19, 0.13), smoothstep(-0.4, 0.5, n2)).mul(grassLum.mul(0.9).add(0.65));
-  const scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
+  let scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
   // Limestone: the reef-rock set's detail over pale grey-cream, pitted and darker in its hollows.
   const rockNode = texture(rockMap, p.div(2.6));
   const rockLum = rockNode.rgb.dot(vec3(0.3, 0.55, 0.15));
@@ -431,13 +437,21 @@ function groundMaterial(
     // (Bare peat a warm dark brown, not near black: under the sky's blue fill black mud reads as slate.)
     const bare = mix(vec3(0.062, 0.046, 0.03), vec3(0.085, 0.064, 0.04), smoothstep(-0.3, 0.5, n2));
     mud = mix(bare, brown, drift.mul(0.75).add(0.2));
+    // Up on the dry ridge, a hardwood hammock's floor: drier fallen leaves (tan and grey-brown) over sandy marl, with
+    // only scattered tufts of salt grass where the canopy opens, not the other keys' lawn of coastal scrub.
+    const dryLeaves = mix(vec3(leafLum), leaves, 0.6).mul(vec3(0.62, 0.53, 0.38));
+    const tufts = smoothstep(0.25, 0.65, n1.add(n2.mul(0.35)));
+    scrub = mix(mix(dryLeaves, soil, smoothstep(0.2, 0.75, n2).mul(0.35)), greens, tufts.mul(0.55));
   }
   // Sharpen the shares by the noise so the joins are patchy rather than smeared.
   // Only where two covers meet: a pure cover stays pure (else pale sand blotches the scrub everywhere).
   const jitter = n1.mul(0.22).mul(cover.x.mul(cover.y).mul(4).clamp(0, 1));
   const rockJitter = n2.mul(0.12).mul(cover.z.mul(float(1).sub(cover.z)).mul(4).clamp(0, 1));
   const w = vec3(cover.x.add(jitter), cover.y.sub(jitter), cover.z.add(rockJitter)).max(0);
-  const wm = cover.w.max(0);
+  let wm = cover.w.max(0);
+  // Mangrove Key: the low ground's peat follows the contour per pixel (coverAt gives it per vertex, which on the 4 m
+  // ground grid left straight-edged triangles of hammock floor in the mud), its edge broken up by the noise.
+  if (litterAt) wm = max(wm, float(1).sub(smoothstep(1.1, 1.75, positionWorld.y.add(n1.mul(0.3)).add(n2.mul(0.12)))));
   const total = w.x.add(w.y).add(w.z).add(wm).max(0.001);
   let col = sand.mul(w.x).add(scrub.mul(w.y)).add(rock.mul(w.z)).add(mud.mul(wm)).div(total);
   // Damp and darker in the last few tens of centimetres above the water (and the swash).
@@ -450,6 +464,9 @@ function groundMaterial(
   m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), mix(float(0.45), float(0.8), mudShare), wet);
   // Relief on the rock from its own light and dark.
   m.normalNode = bumpMap(rockLum.mul(w.z.div(total)), float(0.35));
+  // Mangrove mud lies under a closed canopy and among the roots, where the open sky's blue fill barely reaches: left
+  // at full sky light, the dark peat read as a cold slate plain.
+  if (litterAt) m.aoNode = mix(float(1), float(0.5), mudShare);
   m.name = 'cay-ground';
   return { material: m, rockNode };
 }
@@ -584,7 +601,7 @@ export class CaysView {
     const cover = attribute<'vec4'>('cover', 'vec4');
     const base = color(0xcdc2a4).mul(cover.x).add(color(0x58603d).mul(cover.y)).add(color(0x4c483f).mul(cover.z)).add(color(0x2f2b20).mul(cover.w));
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
+    const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
     this.far.colorNode = mix(base, this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';

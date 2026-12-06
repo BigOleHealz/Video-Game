@@ -4,7 +4,8 @@ import { abs, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalVie
 import { cayBeachWeight, cayInland, mangroveGroundAt, MANGROVE_KEY, MANGROVE_OVERLOOK, mangroveStands, mangroveUndergrowth, overlookLevels, wadeMarkers, WATER_LEVEL, type CayDef, type MangrovePatch, type MangroveStand } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
-import type { QualityTier } from './quality';
+import { MangroveCreekLife } from './mangrove-creek-life';
+import { PROFILES, type QualityTier } from './quality';
 
 /**
  * Mangrove Key's own dressing (shared world/mangrove-key.ts): its red mangrove fringe, the timber overlook on the
@@ -22,7 +23,7 @@ export const MANGROVE_MODEL = 'cays/red-mangrove';
 export const MANGROVE_CROWN_MODEL = 'cays/red-mangrove-crown';
 
 /** Bark LOD0 and the crown within `near` (m); bark LOD1 and the crown within `mid`; past it the far cards. */
-export const MANGROVE_LOD = { low: { near: 10, mid: 32 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
+export const MANGROVE_LOD = { low: { near: 8, mid: 32 }, medium: { near: 22, mid: 44 }, high: { near: 40, mid: 90 } } as const;
 
 /** Each tree is drawn a little wider and lower than the model (a fringe mangrove's crown spreads over the water). */
 const SPREAD = { across: 1.08, up: 0.9 } as const;
@@ -152,13 +153,47 @@ function wadeSignTexture(): THREE.Texture | null {
   return t;
 }
 
-/** Only position, normal and uv: every merged part must agree on its attributes. */
+/**
+ * Only position, normal, uv and colour: every merged part must agree on its attributes. (The kit's deck and piling
+ * sets are tinted by vertex colour: a part without its own gets the timber's plain weathered tone.)
+ */
 function tidy(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
-  for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') n.deleteAttribute(k);
-  if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((n.getAttribute('position').count) * 2), 2));
+  for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'color') n.deleteAttribute(k);
+  const count = n.getAttribute('position').count;
+  if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  if (!n.getAttribute('color')) tint(n, TIMBER_TONE, 0);
   if (n !== g) g.dispose();
   return n;
+}
+
+/** Weathered timber in the salt and sun: silvered grey-brown, never the set's bare lavender-grey (linear, x the set). */
+const TIMBER_TONE: readonly [number, number, number] = [0.76, 0.6, 0.45];
+const BOARD_TONE: readonly [number, number, number] = [0.9, 0.72, 0.52];
+
+/**
+ * Colour a piece `tone`, varied by `seed` (each board or timber its own shade, some greyer, some browner), and darkened
+ * toward the ground where rain splash and the mud stain the feet of posts.
+ */
+function tint(g: THREE.BufferGeometry, tone: readonly [number, number, number], seed: number): THREE.BufferGeometry {
+  const pos = g.getAttribute('position');
+  const col = new Float32Array(pos.count * 3);
+  const h = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  const r = h - Math.floor(h);
+  const shade = 0.84 + 0.3 * r;
+  const grey = Math.sin(seed * 4.1414) * 0.5 + 0.5;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const ground = mangroveGroundAt(MANGROVE_KEY, pos.getX(i), pos.getZ(i));
+    const stain = 1 - 0.55 * Math.max(0, Math.min(1, 1 - (y - ground) / 0.5));
+    for (let k = 0; k < 3; k++) {
+      const t = tone[k]!;
+      const silver = t + (0.66 - t) * grey * 0.45;
+      col[i * 3 + k] = silver * shade * stain;
+    }
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
 }
 
 function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -188,7 +223,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   // Deck boards across the deck (running east-west), 14 cm wide with a gap, laid over joists.
   const BOARD = 0.14;
   const GAP = 0.012;
-  for (let z = o.north; z < o.south - 1e-3; z += BOARD + GAP) boards.push(block(o.west, floor - 0.035, z, o.east, floor, Math.min(o.south, z + BOARD)));
+  for (let z = o.north, k = 0; z < o.south - 1e-3; z += BOARD + GAP, k++) boards.push(tint(block(o.west, floor - 0.035, z, o.east, floor, Math.min(o.south, z + BOARD)), BOARD_TONE, k + 1));
   // Joists and the rim beam under the boards.
   for (let x = o.west + 0.05; x <= o.east; x += 0.6) frame.push(block(x, floor - 0.27, o.north, x + 0.05, floor - 0.035, o.south));
   frame.push(block(o.west, floor - 0.32, o.north, o.east, floor - 0.035, o.north + 0.06));
@@ -201,7 +236,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   posts.push([o.west + P, (o.north + o.south) / 2], [o.east - P, (o.north + o.south) / 2]);
   // Either side of the stair's head.
   for (const s of [-1, 1]) posts.push([o.stairX + s * (o.stairWidth / 2 + P), o.south - P]);
-  for (const [x, z] of posts) frame.push(block(x - P, ground(x, z) - 0.4, z - P, x + P, top, z + P));
+  posts.forEach(([x, z], k) => frame.push(tint(block(x - P, ground(x, z) - 0.4, z - P, x + P, top, z + P), TIMBER_TONE, 80 + k)));
   // Rails: a cap rail and a mid rail round the open sides, with balusters between.
   const rails = (ax: number, az: number, bx: number, bz: number) => {
     const t = o.rail / 2;
@@ -222,7 +257,7 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
   for (let k = 1; k <= o.steps; k++) {
     const y = floor - (o.steps - k) * o.rise;
     const z0 = o.south + (o.steps - k + 1) * o.tread;
-    boards.push(block(o.stairX - hw, y - 0.04, z0 - o.tread - 0.02, o.stairX + hw, y, z0));
+    boards.push(tint(block(o.stairX - hw, y - 0.04, z0 - o.tread - 0.02, o.stairX + hw, y, z0), BOARD_TONE, 40 + k));
   }
   const g0 = ground(o.stairX, foot);
   for (const s of [-1, 1]) {
@@ -248,11 +283,11 @@ export function overlookGeometry(): { boards: THREE.BufferGeometry; frame: THREE
 export function wadeGeometry(): { timber: THREE.BufferGeometry; white: THREE.BufferGeometry; sign: { x: number; y: number; z: number; yaw: number } } {
   const timber: THREE.BufferGeometry[] = [];
   const white: THREE.BufferGeometry[] = [];
-  for (const m of wadeMarkers()) {
+  for (const [i, m] of wadeMarkers().entries()) {
     const top = Math.max(m.foot, WATER_LEVEL) + 1.25;
     const post = new THREE.CylinderGeometry(0.055, 0.065, top - (m.foot - 0.5), 7, 1);
     post.translate(m.x, (top + m.foot - 0.5) / 2, m.z);
-    timber.push(post);
+    timber.push(tint(post, TIMBER_TONE, 120 + i));
     const band = new THREE.CylinderGeometry(0.058, 0.058, 0.16, 7, 1, true);
     band.translate(m.x, top - 0.12, m.z);
     white.push(band);
@@ -435,6 +470,8 @@ export class MangroveKeyView {
   /** Trees drawn at each LOD last frame, and undergrowth patches (tests, the perf report). */
   readonly drawn = { near: 0, mid: 0, far: 0, undergrowth: 0 };
   private readonly undergrowth: { patches: readonly MangrovePatch[]; mesh: THREE.InstancedMesh; bases: THREE.Matrix4[] }[] = [];
+  /** The creeks' oysters, floating leaves, mullet and fiddler crabs (mangrove-creek-life.ts). */
+  readonly creek: MangroveCreekLife;
 
   constructor(
     private readonly assets: AssetLibrary | null,
@@ -448,6 +485,8 @@ export class MangroveKeyView {
     const up = new THREE.Vector3(0, 1, 0);
     this.base = this.stands.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw).clone(), new THREE.Vector3(t.scale * SPREAD.across, t.scale * SPREAD.up, t.scale * SPREAD.across)));
     this.spheres = this.stands.map((t) => new THREE.Sphere(new THREE.Vector3(t.x, t.y + 3.5 * t.scale, t.z), 4.6 * t.scale));
+    this.creek = new MangroveCreekLife(assets, tier, PROFILES[tier].water.grid > 0);
+    this.group.add(this.creek.group);
   }
 
   /** The overlook, the wade's posts and sign now; the trees as their models arrive. */
@@ -564,6 +603,9 @@ export class MangroveKeyView {
       if (crown) instance(crown, leaves, into, `${name}-crown`, shadows);
     };
     tree(full, this.near, 'mangrove-near', this.shadows);
+    // The oysters sit on the built roots (the LOD0 root mesh, in the tree's model space).
+    const roots = meshes(full).find((m) => /roots/.test((m.material as THREE.Material).name));
+    if (roots) this.creek.setRoots(roots.geometry, roots.matrixWorld, this.stands, this.base);
     tree(light ?? full, this.mid, 'mangrove-mid', this.shadows && this.tier !== 'low');
     if (far) instance(far, farLeaves, this.far, 'mangrove-far', false);
     // A little variety in the leaves' green from tree to tree.
@@ -578,6 +620,7 @@ export class MangroveKeyView {
   /** Once a frame: each tree at its LOD from the camera, those in view only. */
   update(camera: THREE.Camera): void {
     if (!this.group.visible) return;
+    this.creek.update(camera);
     const eye = camera.position;
     const look = camera.getWorldDirection(this.lastLook.clone());
     if (!this.dirty && this.lastEye.distanceToSquared(eye) < 1 && look.dot(this.lastLook) > 0.9995) return;
@@ -638,6 +681,7 @@ export class MangroveKeyView {
 
   dispose(): void {
     this.disposed = true;
+    this.creek.dispose();
     for (const d of this.owned) d.dispose();
     this.owned.length = 0;
     this.group.removeFromParent();
@@ -664,7 +708,8 @@ export function addMudShare(g: THREE.BufferGeometry, c: CayDef): void {
 export function mudBed(sand: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {
   const m = sand.clone();
   const mud = attribute<'float'>('mud', 'float');
-  const tint = mix(vec3(1), vec3(0.34, 0.3, 0.22), mud);
+  // (Dark peat: paler, the tannin-stained shallows over it glowed orange between the roots.)
+  const tint = mix(vec3(1), vec3(0.17, 0.14, 0.1), mud);
   type V3 = ReturnType<typeof vec3>;
   if (sand.colorNode) m.colorNode = (sand.colorNode as V3).mul(tint);
   if (sand.emissiveNode) m.emissiveNode = (sand.emissiveNode as V3).mul(mix(float(1), float(0.3), mud));

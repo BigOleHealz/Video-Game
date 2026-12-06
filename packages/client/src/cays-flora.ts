@@ -163,7 +163,32 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
 }
 
 
-const SCRUB_MODEL = 'cays/scrub-cards';
+/**
+ * The scrub cards' material: alpha-tested over the atlas (the loader's MASK material didn't cut the cards' clear parts),
+ * each card fading as it turns edge-on and lit as one mass. Shared with Isla Larga's sea grape (isla-dressing-view.ts).
+ */
+export function scrubCardMaterial(map: THREE.Texture | null, name: string, near = false): THREE.MeshStandardNodeMaterial {
+  // The near cards (scrub-near) are single sprigs whose thin leaves sit at the cutoff's edge: a lower cutoff and a
+  // narrower edge-on fade (each stem is a star of four cards, so one always faces the camera) keep the bush full.
+  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: near ? 0.32 : 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  m.name = name;
+  if (map) {
+    // A card fades out (its leaves thinning under the alpha test) as it turns edge-on to the camera: the uprights
+    // from above, the flat top card from the side, so no card's straight edge shows.
+    const facing = abs(normalViewGeometry.dot(positionViewDirection));
+    m.opacityNode = texture(map, uv()).a.mul(near ? smoothstep(0.05, 0.3, facing) : smoothstep(0.12, 0.45, facing));
+    // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
+    // so each card casts its leaves' shadow and never its whole square.
+    m.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
+  }
+  // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
+  // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
+  // glancing reflection and went grey.
+  m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
+  return m;
+}
+
+export const SCRUB_MODEL = 'cays/scrub-cards';
 /** The same thickets for close up: a pair of crossed cards per stem (tools/assets/src/make-cay-scrub.ts). */
 const SCRUB_NEAR_MODEL = 'cays/scrub-near';
 /** Within this many metres of the camera a thicket draws as its near model, past it as its three cards (by tier). */
@@ -179,8 +204,8 @@ interface ScrubKind {
   near: PalmPart | null;
 }
 /** Tints over the baked thickets: fresh green, and dry olive and straw. */
-const GREEN = new THREE.Color(1.12, 1.16, 0.86);
-const DRY = new THREE.Color(1.3, 1.12, 0.76);
+export const SCRUB_GREEN = new THREE.Color(1.12, 1.16, 0.86);
+export const SCRUB_DRY = new THREE.Color(1.3, 1.12, 0.76);
 
 interface PalmPart {
   mesh: THREE.InstancedMesh;
@@ -279,7 +304,7 @@ export class CayFlora {
     });
     kinds.sort((a, b) => a.name.localeCompare(b.name));
     if (!kinds.length) return;
-    this.scrubNearMat ??= this.own(scrubMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub-near', true));
+    this.scrubNearMat ??= this.own(scrubCardMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub-near', true));
     flora.scrub.kinds.forEach((kind, k) => {
       const src = kinds[k];
       if (!src) return;
@@ -393,7 +418,7 @@ export class CayFlora {
     kinds.sort((a, b) => a.name.localeCompare(b.name));
     if (!kinds.length) return;
     // Our own alpha-tested material over the atlas (the loader's MASK material didn't cut the cards' clear parts).
-    this.scrubMat ??= this.own(scrubMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub'));
+    this.scrubMat ??= this.own(scrubCardMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub'));
     const colour = new THREE.Color();
     const q = new THREE.Quaternion();
     const all = plan.scrub;
@@ -408,7 +433,7 @@ export class CayFlora {
         const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat)));
         kind.base.push(base);
         kind.at.set([p.x, p.z], i * 2);
-        kind.colour.push(colour.copy(GREEN).lerp(DRY, p.tint).clone());
+        kind.colour.push(colour.copy(SCRUB_GREEN).lerp(SCRUB_DRY, p.tint).clone());
         inst.setMatrixAt(i, this.scratch.copy(base).multiply(src.matrixWorld));
         inst.setColorAt(i, kind.colour[i]!);
       });
@@ -559,21 +584,3 @@ export class CayFlora {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/**
- * The thickets' material over a bake atlas (the cards' or the near model's): alpha-tested leaves that fade out as their
- * card turns edge-on to the camera, so no straight card edge shows, lit as one mass from above and toward the viewer
- * (the bake holds the shade inside and under the bush): a card's own normal swung its leaves from sunlit to sky-blue
- * shadow as it turned, and straight up they caught the sky's glancing reflection and went grey.
- */
-function scrubMaterial(map: THREE.Texture | null, name: string, near = false): THREE.MeshStandardNodeMaterial {
-  // The near cards are single sprigs whose thin leaves sit at the cutoff's edge: a lower cutoff and a narrower edge-on
-  // fade (each stem is a star of four cards, so one always faces the camera) keep the bush as full as its far card.
-  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: near ? 0.32 : 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
-  m.name = name;
-  if (map) {
-    const facing = abs(normalViewGeometry.dot(positionViewDirection));
-    m.opacityNode = texture(map, uv()).a.mul(near ? smoothstep(0.05, 0.3, facing) : smoothstep(0.12, 0.45, facing));
-  }
-  m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
-  return m;
-}
