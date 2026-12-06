@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bankRise, PARK_BANKS, PARK_RAILS, RAIL_HALF_WIDTH, RideKind, SKATE_PARK as P, skateParkFloor, TRICKS, Trick } from '@game/shared';
+import { bankRise, PARK_BANKS, PARK_SIDE, type Bank, PARK_RAILS, RAIL_HALF_WIDTH, RideKind, SKATE_PARK as P, skateParkFloor, TRICKS, Trick } from '@game/shared';
 
 const std = (params: THREE.MeshStandardNodeMaterialParameters): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ metalness: 0, ...params });
 
@@ -355,31 +355,39 @@ export class SkateParkView {
   readonly group = new THREE.Group();
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor() {
+  /** `concrete`: the kit's poured-concrete surface (shared textures; null without the kit, as in CI). */
+  constructor(concrete: THREE.Material | null = null) {
     this.group.name = P.name;
     const w = P.east - P.west;
-    const d = P.south - P.north;
-    const pad = new THREE.PlaneGeometry(w, d, Math.round(w * 5), Math.round(d * 5)).rotateX(-Math.PI / 2);
-    pad.translate((P.east + P.west) / 2, 0, (P.north + P.south) / 2);
+    // The pad and the fun boxes in one faceted mesh: a flat slab, and each box as planes between its profile's points
+    // (sharp lips and edges, which the old 0.2 m height grid smoothed into soft mounds: #922). Heights from the shared
+    // floor at those points, so what you see is what you roll on. UVs are world metres for the concrete's grain.
+    const parts: THREE.BufferGeometry[] = [];
+    const panel = (x0: number, x1: number, z0: number, z1: number, hex: number): THREE.BufferGeometry => {
+      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
+      return tint(g, hex);
+    };
+    // The kerb round the edge, then the slab in panels between its joints, each a shade off the next (poured apart).
+    const KERB = 0.35;
+    parts.push(panel(P.west, P.east, P.north, P.north + KERB, PARK_KERB), panel(P.west, P.east, P.south - KERB, P.south, PARK_KERB));
+    parts.push(panel(P.west, P.west + KERB, P.north + KERB, P.south - KERB, PARK_KERB), panel(P.east - KERB, P.east, P.north + KERB, P.south - KERB, PARK_KERB));
+    const joints = PARK_JOINTS_Z;
+    const cuts = [P.north + KERB, ...joints, P.south - KERB];
+    for (let i = 1; i < cuts.length; i++) parts.push(panel(P.west + KERB, P.east - KERB, cuts[i - 1]!, cuts[i]!, i % 2 ? PARK_SLAB : PARK_SLAB_ALT));
+    for (const b of PARK_BANKS) parts.push(bankGeometry(b));
+    const pad = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+    for (const g of parts) g.dispose();
     const points = pad.getAttribute('position');
-    const colors: number[] = [];
-    const c = new THREE.Color();
+    const uvs = new Float32Array(points.count * 2);
     for (let i = 0; i < points.count; i++) {
-      const x = points.getX(i);
-      const z = points.getZ(i);
-      const y = skateParkFloor(x, z) ?? 0;
-      const bank = PARK_BANKS.find((b) => bankRise(b, x, z) > 0.015);
-      const border = Math.min(x - P.west, P.east - x, z - P.north, P.south - z);
-      const coping = bank && Math.abs(x - bank.x) > bank.w / 2 - 0.35;
-      c.setHex(coping ? 0xc97553 : bank ? 0xaab7ae : border < 0.4 ? 0x3a7f80 : 0xa7aeb2);
-      c.multiplyScalar(1 + 0.02 * Math.sin(x * 71 + z * 229));
-      colors.push(c.r, c.g, c.b);
-      points.setY(i, y + 0.012);
+      uvs[i * 2] = points.getX(i) / PARK_UV_METRES;
+      uvs[i * 2 + 1] = points.getZ(i) / PARK_UV_METRES;
     }
-    pad.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    pad.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     pad.computeVertexNormals();
-    const concrete = std({ vertexColors: true, roughness: 0.85 });
-    const padMesh = new THREE.Mesh(pad, concrete);
+    const concreteMaterial = concrete ? (concrete as THREE.MeshStandardNodeMaterial).clone() : std({ roughness: 0.85 });
+    concreteMaterial.vertexColors = true;
+    const padMesh = new THREE.Mesh(pad, concreteMaterial);
     padMesh.receiveShadow = true;
     this.group.add(padMesh);
     // Rails: the bar, three legs and their foot plates each.
@@ -394,13 +402,20 @@ export class SkateParkView {
         steel.push(new THREE.BoxGeometry(0.2, 0.02, 0.16).translate(r.x, floor + 0.01, z));
       }
     }
-    // Painted joints across the flat runs, and the sign's posts.
-    const paint: THREE.BufferGeometry[] = [-180.8, -168.88, -157.5].map((z) => new THREE.BoxGeometry(w - 1.6, 0.004, 0.04).translate((P.east + P.west) / 2, 0.016, z));
+    // Steel coping along each fun box's lips, where its ramps meet the top.
+    for (const b of PARK_BANKS) {
+      const top = b.w - 2 * PARK_SIDE;
+      for (const [z, rise] of [b.profile[1]!, b.profile[b.profile.length - 2]!]) {
+        steel.push(new THREE.CylinderGeometry(0.03, 0.03, top, 8).rotateZ(Math.PI / 2).translate(b.x, 0.014 + rise, z));
+      }
+    }
+    // Saw-cut joints between the slab's panels (dark grooves), and the sign's posts.
+    const paint: THREE.BufferGeometry[] = joints.map((z) => new THREE.BoxGeometry(w - 2 * KERB, 0.004, 0.025).translate((P.east + P.west) / 2, 0.015, z));
     const signX = P.west + 0.25;
     const signZ = P.south - 3.1;
     for (const side of [-1, 1]) steel.push(new THREE.BoxGeometry(0.09, 1.6, 0.09).translate(signX, 0.8, signZ + side * 0.8));
     const metal = std({ color: 0x40565b, roughness: 0.45, metalness: 0.6 });
-    const cream = std({ color: 0xe3d0aa, roughness: 0.8 });
+    const cream = std({ color: 0x4a4844, roughness: 0.95 });
     const steelGeo = mergeGeometries(steel)!;
     const paintGeo = mergeGeometries(paint)!;
     const rails = new THREE.Mesh(steelGeo, metal);
@@ -434,11 +449,63 @@ export class SkateParkView {
       this.group.add(m);
     }
     this.group.add(signBoard);
-    this.disposables.push(pad, concrete, steelGeo, paintGeo, metal, cream, tex, face, board, plane, signBoard.material as THREE.Material);
+    this.disposables.push(pad, concreteMaterial, steelGeo, paintGeo, metal, cream, tex, face, board, plane, signBoard.material as THREE.Material);
   }
 
   dispose(): void {
     this.group.removeFromParent();
     for (const d of this.disposables) d.dispose();
   }
+}
+
+/** The park's concrete (sRGB vertex tints over the kit's concrete): the kerb, two slab pours and the fun boxes' trowelled faces. */
+const PARK_KERB = 0x9a9893;
+const PARK_SLAB = 0xc9c7c1;
+const PARK_SLAB_ALT = 0xbfbcb5;
+const PARK_BOX = 0xd2cfc8;
+/** The slab's saw-cut joints across the park (z). */
+const PARK_JOINTS_Z = [-180.8, -177.2, -173.6, -170, -166.4, -162.8, -159.2];
+/** The concrete's texture repeats every this many metres. */
+const PARK_UV_METRES = 2;
+
+function tint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const c = new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
+  const n = g.getAttribute('position').count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.deleteAttribute('uv');
+  g.deleteAttribute('normal');
+  return g;
+}
+
+/**
+ * A fun box as flat planes: across x its two side slopes and its top (the shared SIDE), along z its profile's points (up,
+ * top, down). Each cell's corners are on the shared floor (bankRise), so the faces meet the pad at its edges and the
+ * lips are crisp.
+ */
+export function bankGeometry(b: Bank): THREE.BufferGeometry {
+  const xs = [b.x - b.w / 2, b.x - b.w / 2 + PARK_SIDE, b.x + b.w / 2 - PARK_SIDE, b.x + b.w / 2];
+  const zs = b.profile.map(([z]) => z);
+  const at = (i: number, j: number): [number, number, number] => {
+    const x = xs[i]!;
+    const z = zs[j]!;
+    // Inside by a hair so the edge and corner points take the box's own height, not a neighbour's.
+    const ix = Math.min(Math.max(x, xs[0]! + 1e-4), xs[3]! - 1e-4);
+    return [x, 0.014 + (i === 0 || i === 3 ? 0 : bankRise(b, ix, z)), z];
+  };
+  const pos: number[] = [];
+  for (let i = 0; i < xs.length - 1; i++) {
+    for (let j = 0; j < zs.length - 1; j++) {
+      const a = at(i, j);
+      const bb = at(i + 1, j);
+      const c = at(i + 1, j + 1);
+      const dd = at(i, j + 1);
+      // Counter-clockwise seen from above (+y up).
+      pos.push(...a, ...dd, ...bb, ...bb, ...dd, ...c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return tint(g, PARK_BOX);
 }
