@@ -3,6 +3,8 @@ import { initPhysics, PhysicsWorld } from '../physics';
 import { CITY } from './city';
 import { cayHeight, cayNaturalHeight, PALM_CAY, PALM_TRUNK } from './cays';
 import { PALM_CAY_PALMS } from './palm-cay-palms';
+import { HAMMOCK_TRUNK, hammockTrees } from './palm-cay-hammock';
+import { sunbreakOpenAt } from './sunbreak';
 import { sunbreakPropBoxes, sunbreakProps, WALK_HEAD } from './sunbreak-props';
 import { SUNBREAK_EDGES, SUNBREAK_NODES, sunbreakColumn } from './sunbreak';
 
@@ -29,7 +31,54 @@ function closest(physics: PhysicsWorld, x0: number, z0: number, x1: number, z1: 
   return best;
 }
 
+const segDist = (pts: readonly (readonly [number, number])[], x: number, z: number) => {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1]!;
+    const [bx, bz] = pts[i]!;
+    const [ex, ez] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
+  }
+  return best;
+};
+
 describe('Palm Cay', () => {
+  it('has a hammock of hardwoods standing on its own ground, clear of the trails, palms, pools and cave openings', () => {
+    const trees = hammockTrees(PALM_CAY);
+    expect(trees.length).toBeGreaterThan(150);
+    expect(hammockTrees(PALM_CAY)).toBe(trees);
+    for (const t of trees) {
+      expect(t.y).toBeCloseTo(cayHeight(PALM_CAY, t.x, t.z), 3);
+      expect(t.y).toBeGreaterThan(1);
+      expect(t.height).toBeGreaterThan(3.5);
+      expect(t.height).toBeLessThan(9);
+      for (const trail of PALM_CAY.trails) expect(segDist(trail.points, t.x, t.z)).toBeGreaterThan(3);
+      for (const p of PALM_CAY_PALMS) expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeGreaterThan(3);
+      for (const p of PALM_CAY.pools) expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeGreaterThan(p.r * 2.5);
+      expect(sunbreakOpenAt(t.x, t.z, ground)).toBe(false);
+    }
+  });
+
+  it("hammock trees' trunks are solid", () => {
+    const physics = new PhysicsWorld(CITY);
+    const t = hammockTrees(PALM_CAY).find((h) => Math.abs(cayHeight(PALM_CAY, h.x - 3, h.z) - h.y) < 0.4 && hammockTrees(PALM_CAY).every((o) => o === h || Math.hypot(o.x - h.x, o.z - h.z) > 5))!;
+    const y = cayHeight(PALM_CAY, t.x - 3, t.z) + 0.1;
+    expect(closest(physics, t.x - 3, t.z, t.x + 3, t.z, y, t.x, t.z)).toBeGreaterThan(HAMMOCK_TRUNK.r + 0.15);
+  });
+
+  it('has tide pools on its north horn, reached by a spur off the loop', () => {
+    expect(PALM_CAY.pools.length).toBeGreaterThanOrEqual(3);
+    const spur = PALM_CAY.trails.find((t) => t.kind === 'spur')!;
+    const end = spur.points[spur.points.length - 1]!;
+    expect(Math.min(...PALM_CAY.pools.map((p) => Math.hypot(p.x - end[0], p.z - end[1])))).toBeLessThan(10);
+    // The pools hold water above the sea, in a basin below the ground round them.
+    for (const p of PALM_CAY.pools) {
+      expect(cayHeight(PALM_CAY, p.x, p.z)).toBeLessThan(p.surface);
+      expect(cayHeight(PALM_CAY, p.x + p.r * 3.2, p.z)).toBeGreaterThan(p.surface);
+    }
+  });
+
   it("palms' trunks are solid: a walker can't pass through one", () => {
     const physics = new PhysicsWorld(CITY);
     // A palm on open ground well inland, walked at straight through its trunk.

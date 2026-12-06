@@ -119,9 +119,21 @@ export class Kit {
     );
     // Opaque glass reflects the sky; at night some windows glow (vertex colour red = how bright).
     // The brightness also picks the bulb: mostly warm tungsten, some cool LED or TV light.
-    const lit = vertexColor().r;
+    const pane = vertexColor();
+    const lit = pane.r;
     const bulb = mix(color(0xffb566), color(0xcfe0ff), fract(lit.mul(13.7)).pow(3));
-    const glow = bulb.mul(lit.mul(lit)).mul(this.night).mul(1.1);
+    // A lit room isn't a flat tile: brightest under its ceiling and toward the middle of the pane, and most rooms have a
+    // curtain or blind drawn part way from one side (the drawn part glows dimly through the cloth). Green and blue are
+    // the vertex's place up and across its pane; the room's lit value seeds how far its curtain is drawn and from where.
+    const up = pane.g.clamp(0, 1);
+    const across = pane.b.clamp(0, 1);
+    const ceiling = mix(float(0.5), float(1.15), smoothstep(0.05, 0.95, up));
+    const middle = float(1).sub(across.sub(0.5).abs().mul(0.6));
+    const drawn = fract(lit.mul(29.3)).mul(0.85);
+    const fromLeft = fract(lit.mul(7.1)).greaterThan(0.5);
+    const curtained = fromLeft.select(across.lessThan(drawn), across.greaterThan(float(1).sub(drawn)));
+    const room = ceiling.mul(middle).mul(curtained.select(float(0.3), float(1)));
+    const glow = bulb.mul(lit.mul(lit)).mul(room).mul(this.night).mul(1.1);
     const glass = new THREE.MeshStandardNodeMaterial({ color: 0x55707c, roughness: 0.06, metalness: 0.35 });
     glass.emissiveNode = glow;
     glass.name = 'glass';

@@ -19,6 +19,9 @@ export const GATE_COLORS: Record<Exclude<GateStyle, 'taken'>, readonly [number, 
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const TUBE = 0.045;
+/** The soft glow round each ring: a fatter tube, added on top at low strength so the ring reads as a light, not plastic (#960). */
+const HALO_TUBE = 0.16;
+const HALO_STRENGTH = 0.22;
 
 /** The instance matrix of a ring: centred on the gate, its axis along the normal, scaled to the radius. */
 export function gateMatrix(gate: Gate, out = new THREE.Matrix4()): THREE.Matrix4 {
@@ -36,6 +39,16 @@ export class GatesView {
   private readonly geometry = new THREE.TorusGeometry(1, TUBE, 6, 40);
   private readonly material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   private readonly mesh: THREE.InstancedMesh;
+  private readonly haloGeometry = new THREE.TorusGeometry(1, HALO_TUBE, 8, 40);
+  private readonly haloMaterial = new THREE.MeshBasicNodeMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: HALO_STRENGTH,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  private readonly halo: THREE.InstancedMesh;
   private readonly matrix = new THREE.Matrix4();
   private readonly color = new THREE.Color();
   private shown = '';
@@ -46,7 +59,12 @@ export class GatesView {
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.visible = false;
-    this.group.add(this.mesh);
+    this.halo = new THREE.InstancedMesh(this.haloGeometry, this.haloMaterial, capacity);
+    this.halo.frustumCulled = false;
+    this.halo.count = 0;
+    this.halo.visible = false;
+    this.halo.renderOrder = 2;
+    this.group.add(this.mesh, this.halo);
   }
 
   /** How many rings are drawn now. */
@@ -61,20 +79,28 @@ export class GatesView {
     if (key === this.shown) return;
     this.shown = key;
     shown.forEach((d, i) => {
-      this.mesh.setMatrixAt(i, gateMatrix(d.gate, this.matrix));
+      gateMatrix(d.gate, this.matrix);
+      this.mesh.setMatrixAt(i, this.matrix);
+      this.halo.setMatrixAt(i, this.matrix);
       const [r, g, b] = GATE_COLORS[d.style as Exclude<GateStyle, 'taken'>];
       this.mesh.setColorAt(i, this.color.setRGB(r, g, b));
+      this.halo.setColorAt(i, this.color);
     });
-    this.mesh.count = shown.length;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.mesh.visible = shown.length > 0;
+    for (const m of [this.mesh, this.halo]) {
+      m.count = shown.length;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.visible = shown.length > 0;
+    }
   }
 
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
     this.mesh.dispose();
+    this.haloGeometry.dispose();
+    this.haloMaterial.dispose();
+    this.halo.dispose();
     this.group.removeFromParent();
   }
 }
