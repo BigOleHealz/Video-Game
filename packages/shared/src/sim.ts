@@ -26,7 +26,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction, type Mound } from './destruction';
 
-import { PhysicsWorld, PLAYER_RADIUS } from './physics';
+import { PhysicsWorld, PLAYER_RADIUS, quatRotate } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
@@ -667,9 +667,12 @@ export class Simulation {
       }
     }
     if (isAircraft(v)) this.physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+    else if (isDestroyer(v) && v.wrecked) this.poseWreck(this.vehicles.get(v.id)!);
     else this.physics.placeBox(v.id, v.x, v.z, v.yaw);
-    // A wrecked boat is sinking: nothing bumps into it.
-    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+    // A wrecked boat is sinking: nothing bumps into it. The destroyer's hull is too big to pass through: solid as she
+    // goes down and on the bottom.
+    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
+    if (isDestroyer(v)) this.physics.setSolidWreck(v.id, !!v.wrecked);
     this.syncFlat(this.vehicles.get(v.id)!);
   }
 
@@ -1033,7 +1036,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
       this.syncFlat(v);
       if (isAircraft(v)) {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
@@ -1449,6 +1452,18 @@ export class Simulation {
       }
     }
     return best;
+  }
+
+  /**
+   * The destroyer's hull and deck where her wreck lies (warship-wrecks.ts sets her y, pitch and roll as she goes down):
+   * pitched and rolled like the model (marine.ts), so the sub, divers and shots meet her where she's drawn.
+   */
+  poseWreck(v: VehicleState): void {
+    const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+    // The box's centre over her waterline afloat, turned with her.
+    const o = quatRotate(q, 0, this.physics.boxRestHeight(v.id) - WATER_LEVEL, 0);
+    this.physics.placeBoxAt(v.id, v.x + o.x, (v.y ?? WATER_LEVEL) + o.y, v.z + o.z, q);
+    this.physics.setSolidWreck(v.id, true);
   }
 
   /**

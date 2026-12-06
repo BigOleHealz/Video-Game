@@ -6440,6 +6440,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     warshipProxy.setNight(world.night);
+    marine.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
     approachStinger(camera.position.x, camera.position.z);
