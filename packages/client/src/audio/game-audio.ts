@@ -91,7 +91,7 @@ export function radioLabel(station: number, touch: boolean): string {
 /**
  * Whether a vehicle starts with the radio playing, by VehicleModel: only where a music radio is realistic. Cars (every
  * Cheetah-model car, police cars, the taxi, pickup and cash van included), the Paloma cruiser and the speedboat do; the
- * open jet ski and RIB, the military vehicles, the aircraft and the sub don't. O (or RADIO) still turns it on anywhere.
+ * open jet ski and RIB, the military vehicles, the aircraft, the sub and the destroyer don't. O (or RADIO) still turns it on anywhere.
  * Jetpack, jet wing and diver scooter aren't vehicles: the radio never starts there.
  */
 export const RADIO_BY_DEFAULT: Record<keyof typeof VehicleModel, boolean> = {
@@ -107,6 +107,7 @@ export const RADIO_BY_DEFAULT: Record<keyof typeof VehicleModel, boolean> = {
   F35B: false,
   Himars: false,
   Sub: false,
+  Destroyer: false,
 };
 
 /** Whether a vehicle model starts with the radio on (an unknown or missing model is a car). */

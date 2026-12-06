@@ -28,7 +28,7 @@ describe('radio on by default only where a vehicle would have one', () => {
 
   it('plays in cars, the cruiser and the speedboat, and not in the jet ski, RIB, military vehicles, aircraft or sub', () => {
     for (const m of [undefined, VehicleModel.Cheetah, VehicleModel.Paloma, VehicleModel.Speedboat]) expect(radioOnByDefault(m)).toBe(true);
-    for (const m of [VehicleModel.JetSki, VehicleModel.Rib, VehicleModel.Humvee, VehicleModel.Tank, VehicleModel.Himars, VehicleModel.Apache, VehicleModel.BlackHawk, VehicleModel.F35B, VehicleModel.Sub]) {
+    for (const m of [VehicleModel.JetSki, VehicleModel.Rib, VehicleModel.Humvee, VehicleModel.Tank, VehicleModel.Himars, VehicleModel.Apache, VehicleModel.BlackHawk, VehicleModel.F35B, VehicleModel.Sub, VehicleModel.Destroyer]) {
       expect(radioOnByDefault(m)).toBe(false);
       expect(rideStartStation(0, m)).toBe(RADIO_OFF);
     }
