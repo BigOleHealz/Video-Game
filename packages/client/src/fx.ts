@@ -95,11 +95,11 @@ class PuffLayer {
    * `soft` fades each puff out where it meets the scene behind it, so a puff never shows a hard line where it cuts
    * through the street or a wall (it reads the depth buffer the water already copies on the tiers with refraction).
    */
-  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean) {
+  constructor(geometry: THREE.PlaneGeometry, map: THREE.Texture, readonly capacity: number, front: boolean, hot: boolean, soft: boolean, additive = false, crisp = true) {
     this.fade = new Float32Array(capacity * 3);
     this.fadeAttr = new THREE.InstancedBufferAttribute(this.fade, 3);
     this.fadeAttr.setUsage(THREE.DynamicDrawUsage);
-    this.material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.NormalBlending, fog: true });
+    this.material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true });
     const inst = instancedDynamicBufferAttribute(this.fadeAttr, 'vec3') as unknown as ReturnType<typeof vec3>;
     const cell = inst.z;
     const at = uv().mul(0.5).add(vec2(mod(cell, 2), floor(cell.mul(0.5))).mul(0.5));
@@ -109,8 +109,8 @@ class PuffLayer {
     const erode = inst.y;
     const density = clamp(tex.a.sub(erode).div(max(erode.oneMinus(), 0.05)), 0, 1);
     this.material.colorNode = hot ? vec3(tex.a.mul(1.1).add(0.2)) : tex.rgb;
-    // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze.
-    let opacity = hot ? clamp(density.mul(1.6), 0, 1) : density;
+    // Flames are denser than their soft texture: solid tongues with crisp edges, not a haze. A glow stays soft.
+    let opacity = hot && crisp && !additive ? clamp(density.mul(1.6), 0, 1) : density;
     if (soft) {
       const behind = sceneViewZ(screenUV);
       opacity = opacity.mul(clamp(positionView.z.sub(behind).div(SOFT_DEPTH), 0, 1));
@@ -380,6 +380,10 @@ export class Effects {
   private geometry = new THREE.PlaneGeometry(1, 1);
   private map = puffAtlas();
   private fire: PuffLayer;
+  /** Soft additive glow where a room burns: the bright opening and the warm spill on the wall round it (#946). */
+  private fireGlow: PuffLayer;
+  /** Building-fire tongues: soft-edged (not the crisp car-fire puffs), so a burning room isn't a row of cut-outs (#946). */
+  private roomFire: PuffLayer;
   private smoke: PuffLayer;
   /** Flares' smoke trails: long-lived and many, so a layer of their own that never eats an explosion's smoke. */
   private trails: PuffLayer;
@@ -420,6 +424,8 @@ export class Effects {
   private sparkEmit = new Map<number, number>();
   /** Puffs owed to each flamethrower and each burning body (fractions carried frame to frame). */
   private flameEmit = new Map<number, number>();
+  /** Glow puffs owed to each burning room (cellFire). */
+  private glowEmit = new Map<number, number>();
   private burnEmit = new Map<number, number>();
   /** Puffs owed to each burning or smouldering body on the ground (burn-view.ts). */
   private corpseEmit = new Map<number, number>();
@@ -437,6 +443,8 @@ export class Effects {
   /** `detail` scales puff counts (low tier fewer); `light` false skips the flash light on the low tier; `soft` softens puffs where they meet the scene. */
   constructor(private detail: number, withLight: boolean, soft = false) {
     this.fire = new PuffLayer(this.geometry, this.map, Math.round(360 * detail), true, true, soft);
+    this.roomFire = new PuffLayer(this.geometry, this.map, Math.round(240 * detail) + 16, true, true, soft, false, false);
+    this.fireGlow = new PuffLayer(this.geometry, this.map, Math.round(64 * detail) + 8, true, true, soft, true);
     this.smoke = new PuffLayer(this.geometry, this.map, Math.round(400 * detail), false, false, soft);
     this.trails = new PuffLayer(this.geometry, this.map, Math.round(640 * detail), false, false, soft);
     this.sparks = new SparkLayer(Math.round(140 * detail));
@@ -445,14 +453,14 @@ export class Effects {
     this.shock = new MarkLayer('shock', 8);
     this.scorch = new MarkLayer('scorch', 16);
     this.slick = new MarkLayer('slick', 6);
-    this.group.add(this.scorch.mesh, this.slick.mesh, this.smoke.mesh, this.trails.mesh, this.fire.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
+    this.group.add(this.scorch.mesh, this.slick.mesh, this.smoke.mesh, this.trails.mesh, this.fire.mesh, this.roomFire.mesh, this.fireGlow.mesh, this.shock.mesh, this.sparks.mesh, this.debris.mesh);
     this.group.name = 'fx';
     this.light = withLight ? new THREE.PointLight(0xffa04a, 0.001, 60, 1.6) : null;
     if (this.light) this.group.add(this.light);
   }
 
   get puffs(): number {
-    return this.fire.active + this.smoke.active + this.trails.active;
+    return this.fire.active + this.roomFire.active + this.smoke.active + this.trails.active;
   }
 
   private r(): number {
@@ -1174,6 +1182,7 @@ export class Effects {
     if (heat <= 0) {
       this.airFlames.delete(k);
       this.emit.delete(k);
+      this.glowEmit.delete(k);
       return;
     }
     const w = x1 - x0;
@@ -1182,7 +1191,7 @@ export class Effects {
     let lick = (this.airFlames.get(k) ?? 0) + (4 + 12 * heat) * Math.max(0.6, this.detail) * dt;
     while (lick >= 1) {
       lick -= 1;
-      const f = this.fire.spawn();
+      const f = this.roomFire.spawn();
       // Most tongues off the floor across the room; some at its edge, leaning out through the window and door gaps.
       const edge = this.r() < 0.45;
       let x = x0 + this.r() * w;
@@ -1194,16 +1203,40 @@ export class Effects {
         if (side < 1) { x = x0 - 0.2; ox = -1; } else if (side < 2) { x = x1 + 0.2; ox = 1; } else if (side < 3) { z = z0 - 0.2; oz = -1; } else { z = z1 + 0.2; oz = 1; }
       }
       const size = (0.25 + this.r() * 0.4) * (0.6 + 0.5 * heat);
+      // A yellow-white core that reddens and frays as the tongue rises (a flat orange cut-out read as a sticker, #946).
       Object.assign(f, {
         x, y: y0 + (edge ? h * (0.35 + this.r() * 0.3) : 0.3 + this.r() * 0.5), z,
         vx: ox * (0.6 + this.r()) + (this.r() - 0.5) * 0.6, vy: 1.6 + this.r() * 2.2 * heat, vz: oz * (0.6 + this.r()) + (this.r() - 0.5) * 0.6,
-        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.95, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
-        floor: y0, e0: 0, e1: 0.3,
+        life: 0.6 + this.r() * 0.6, s0: size, s1: size * 0.35, alpha: 0.85, lift: 2, drag: 0.8, spin: (this.r() - 0.5) * 2,
+        floor: y0, e0: 0.05, e1: 0.6,
       });
-      f.c0.setRGB(1.6, this.r() < 0.4 ? 0.62 : 0.38, 0.03);
-      f.c1.setRGB(0.6, 0.07, 0);
+      const core = this.r();
+      f.c0.setRGB(1.5, 0.62 + 0.3 * core, 0.08 + 0.12 * core);
+      f.c1.setRGB(0.7, 0.1, 0.01);
     }
     this.airFlames.set(k, lick);
+    // The glow: big soft additive puffs at the room's openings (its edges, a little outside them) that barely move and
+    // overlap, so the window reads as a bright burning opening that flickers and warms the wall round it.
+    let shine = (this.glowEmit.get(k) ?? 0) + (2 + 4 * heat) * Math.max(0.6, this.detail) * dt;
+    while (shine >= 1) {
+      shine -= 1;
+      const gl = this.fireGlow.spawn();
+      const side = this.r() * 4;
+      const along = this.r();
+      // Out past the wall's face (a soft puff fades where it meets the wall), so the halo hangs in front of the opening.
+      const out = 0.8;
+      const [gx, gz] = side < 1 ? [x0 - out, z0 + along * d] : side < 2 ? [x1 + out, z0 + along * d] : side < 3 ? [x0 + along * w, z0 - out] : [x0 + along * w, z1 + out];
+      const size = h * (0.55 + this.r() * 0.35) * (0.7 + 0.3 * heat);
+      Object.assign(gl, {
+        x: gx, y: y0 + h * (0.4 + this.r() * 0.25), z: gz,
+        vx: 0, vy: 0.25 + this.r() * 0.3, vz: 0,
+        life: 0.5 + this.r() * 0.5, s0: size, s1: size * 1.15, alpha: 0.32 + 0.25 * heat, lift: 0, drag: 0, spin: (this.r() - 0.5) * 0.4,
+        floor: y0, e0: 0, e1: 0.25,
+      });
+      gl.c0.setRGB(1.5, 0.62, 0.16);
+      gl.c1.setRGB(0.8, 0.18, 0.02);
+    }
+    this.glowEmit.set(k, shine);
     let acc = (this.emit.get(k) ?? 0) + (0.8 + 2.2 * heat) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
@@ -2587,6 +2620,9 @@ export class Effects {
     // Flames are HDR-bright so they read against a sunlit street and catch the bloom.
     // The night exposure is about half again the day's (world.ts): flames would wash out pale, so they dim to match.
     this.fire.update(dt, camera, 1.7 / (1 + 0.47 * night));
+    // Dimmer than the car fires: at 1.7 the tone map bleached them pale peach; this keeps the yellow-to-red colour.
+    this.roomFire.update(dt, camera, 0.95 / (1 + 0.47 * night));
+    this.fireGlow.update(dt, camera, 1.2 / (1 + 0.47 * night));
     this.smoke.update(dt, camera, tint);
     this.trails.update(dt, camera, tint);
     this.sparks.update(dt, camera);
@@ -2960,6 +2996,8 @@ export class Effects {
 
   dispose(): void {
     this.fire.dispose();
+    this.fireGlow.dispose();
+    this.roomFire.dispose();
     this.smoke.dispose();
     this.trails.dispose();
     this.sparks.dispose();
