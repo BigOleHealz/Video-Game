@@ -2,15 +2,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   FR_BODY_MAX, FR_BODY_MIN, FR_CLOSED, FR_LOCATION_MAX, FR_PUBLIC_SUMMARY_MAX, FR_PUBLIC_TITLE_MAX, FR_REASON_MAX, FR_SPEC_MAX, FR_TERMS_VERSION, FR_TIERS,
   FR_TITLE_MAX, FR_TITLE_MIN, frSummary, isFrBoardSort, isFrReportReason, isFrStatus, isFrTier, type FrAdminList, type FrAdminView, type FrBoard,
-  type FrBoardItem, type FrBoardSort, type FrPlayerList, type FrPlayerView, type FrStatus, type FrTier, type FrVoter, type Role,
+  type FrAutoStatus, type FrBoardItem, type FrInbox, type FrInboxKind, type FrBoardSort, type FrFunding, type FrPlayerList, type FrPlayerView, type FrSpecCheck, type FrStatus, type FrTier,
+  type FrVoter, type Role,
 } from '@game/shared';
 import type { Account } from '../accounts/store';
 import { AccountError } from '../accounts/errors';
 import type { BuildResult, BuildRunner } from './builds';
 import type { PaymentEvent, Payments } from './payments';
 import { nextState, type FrAction } from './state';
-import type { FeatureRequestStore, FrPayment, FrRecord } from './store';
+import type { FeatureRequestStore, FrPatch, FrPayment, FrRecord } from './store';
 import type { Triage } from './triage';
+import { scopeCheck, type SpecCheck } from './spec-check';
+import type { OwnerAlertKind, OwnerAlerts } from './alerts';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -46,6 +49,21 @@ export interface FrConfig {
   votesPerAccount: number;
   /** How long a request stays on the board before it closes. */
   votingDays: number;
+  /** Automatic builds (FR7, `FR_AUTO_BUILD=1`): off means votes only rank the owner's queue. */
+  autoBuild: boolean;
+  /** Threshold: votes ≥ max(voteFloor, ceil(voteSharePct % of active voters)), after minBoardHours on the board. */
+  voteFloor: number;
+  voteSharePct: number;
+  minBoardHours: number;
+  /** Largest tier that may build without the owner approving the spec. */
+  autoMaxTier: FrTier;
+  autoBuildsPerWeek: number;
+  /** The owner's window to veto before an automatic build starts. */
+  vetoHours: number;
+  /** What the owner pays each month for winning requests' builds (their tier caps), cents. 0 is off. */
+  communityBudgetCents: number;
+  /** How often the sweep runs (expiry, voting, the veto window, dispatch). */
+  sweepMs: number;
 }
 
 export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
@@ -68,13 +86,28 @@ export const DEFAULT_FR_CONFIG: Readonly<FrConfig> = Object.freeze({
   voteMinAccountDays: 7,
   votesPerAccount: 10,
   votingDays: 60,
+  autoBuild: false,
+  voteFloor: 5,
+  voteSharePct: 20,
+  minBoardHours: 48,
+  autoMaxTier: 'medium',
+  autoBuildsPerWeek: 3,
+  vetoHours: 24,
+  communityBudgetCents: 0,
+  sweepMs: 30_000,
 });
+
+const TIER_RANK: Record<FrTier, number> = { small: 0, medium: 1, large: 2 };
+/** The owner's pause toggle for automatic builds, in fr_settings. */
+const PAUSE_KEY = 'auto_build_paused';
 
 /** How the service reaches accounts (the account service in production). */
 export interface FrAccounts {
   account(id: string): Promise<Account | null>;
   /** Saved play time, for vote eligibility. Without it nobody passes a play-time rule above zero. */
   progress?(id: string): Promise<{ secondsPlayed: number }>;
+  /** Accounts that played since `since` with enough play time and age to vote (the threshold's "active voters"). */
+  activePlayers?(since: number, minSeconds: number, createdBefore: number): Promise<number>;
 }
 
 /** Where a vote came from, for spotting clusters later (FR11). Stored hashed and as given. */
@@ -93,6 +126,10 @@ export interface FeatureRequestServiceOptions {
   payments?: Payments | null;
   /** null: manual builds (the owner builds from the spec and marks it built). */
   builds?: BuildRunner | null;
+  /** The independent check of automatic builds' specs (FR7). null: no automatic build passes gate 2. */
+  specCheck?: SpecCheck | null;
+  /** The owner's webhook (FR8). null: alerts show only on the owner page. */
+  alerts?: OwnerAlerts | null;
   now?: () => number;
   log?: (message: string) => void;
   /** Secret mixed into the IP hash at vote time (AUTH_SECRET in production); random per process when unset. */
@@ -130,6 +167,8 @@ export class FeatureRequestService {
   readonly triage: Triage | null;
   readonly payments: Payments | null;
   readonly builds: BuildRunner | null;
+  readonly specCheck: SpecCheck | null;
+  readonly alerts: OwnerAlerts | null;
   private readonly now: () => number;
   private readonly log: (message: string) => void;
   private readonly pending = new Set<Promise<unknown>>();
@@ -147,6 +186,8 @@ export class FeatureRequestService {
     this.triage = options.triage ?? null;
     this.payments = options.payments ?? null;
     this.builds = options.builds ?? null;
+    this.specCheck = options.specCheck ?? null;
+    this.alerts = options.alerts ?? null;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.log(m));
     this.hashSalt = options.hashSalt ?? randomBytes(16).toString('hex');
@@ -160,7 +201,7 @@ export class FeatureRequestService {
   }
 
   /** Starts the sweep timer (expiry, dispatch, build timeouts). */
-  start(intervalMs = 30_000): void {
+  start(intervalMs = this.config.sweepMs): void {
     this.stop();
     this.timer = setInterval(() => void this.track(this.sweep()), intervalMs);
     this.timer.unref?.();
@@ -175,6 +216,7 @@ export class FeatureRequestService {
     this.stop();
     this.builds?.dispose();
     await this.idle();
+    await this.alerts?.idle();
   }
 
   /** Resolves once background work (triage, dispatch) has finished. For tests and shutdown. */
@@ -210,8 +252,8 @@ export class FeatureRequestService {
 
   private async playerView(r: FrRecord, payments?: FrPayment[]): Promise<FrPlayerView> {
     const pays = payments ?? (await this.store.paymentsFor(r.id));
-    const approved = !['submitted', 'triaging', 'review', 'rejected', 'voting', 'closed'].includes(r.status) || (r.status === 'rejected' && r.approvedAt !== null);
-    const board = r.status === 'voting' || r.status === 'closed';
+    const approved = !['submitted', 'triaging', 'review', 'rejected', 'voting', 'pending_veto', 'closed'].includes(r.status) || (r.status === 'rejected' && r.approvedAt !== null);
+    const board = r.status === 'voting' || r.status === 'pending_veto' || r.status === 'closed';
     return {
       id: r.id, number: r.number, title: r.title, body: r.body, location: r.location, status: r.status,
       summary: approved ? frSummary(r.spec) : board ? r.publicSummary : null, tier: approved || board ? r.tier : null, priceCents: approved ? r.priceCents : null, free: r.free,
@@ -320,6 +362,8 @@ export class FeatureRequestService {
       id: r.id, number: r.number, title: r.publicTitle ?? '', summary: r.publicSummary ?? '', tier: r.tier, status: r.status, votes: r.voteCount,
       voted: me.voted.has(r.id), mine: me.id !== null && r.accountId === me.id, reported: me.reported.has(r.id),
       openedAt: r.votingOpenedAt, closesAt: r.status === 'voting' ? r.votingClosesAt : null,
+      funding: r.funding, vetoUntil: r.status === 'pending_veto' ? r.vetoUntil : null,
+      sponsorCents: r.status === 'voting' && this.payments && r.tier && r.funding === null ? this.config.prices[r.tier] : null,
     };
   }
 
@@ -327,7 +371,7 @@ export class FeatureRequestService {
   async board(account: Account | null, sortParam: unknown): Promise<FrBoard> {
     this.boardOn();
     const sort: FrBoardSort = isFrBoardSort(sortParam) ? sortParam : 'top';
-    const statuses: FrStatus[] = sort === 'building' ? ['queued', 'building', 'built'] : sort === 'shipped' ? ['shipped'] : ['voting'];
+    const statuses: FrStatus[] = sort === 'building' ? ['pending_veto', 'queued', 'building', 'built'] : sort === 'shipped' ? ['shipped'] : ['voting'];
     const records = (await this.store.list({ statuses, limit: 300 })).filter((r) => r.publicTitle && r.publicSummary);
     const by: Record<FrBoardSort, (a: FrRecord, b: FrRecord) => number> = {
       top: (a, b) => b.voteCount - a.voteCount || (a.votingOpenedAt ?? 0) - (b.votingOpenedAt ?? 0),
@@ -343,6 +387,7 @@ export class FeatureRequestService {
     return {
       sort, items: records.slice(0, 100).map((r) => this.boardItem(r, { voted, reported, id: account?.id ?? null })),
       canVote: whyNot === null, whyNot, votesLeft: Math.max(0, this.config.votesPerAccount - open), votesPerAccount: this.config.votesPerAccount, signedIn: account !== null,
+      threshold: this.config.autoBuild ? await this.threshold() : null,
     };
   }
 
@@ -366,6 +411,8 @@ export class FeatureRequestService {
     if (open >= this.config.votesPerAccount) throw new AccountError(429, `You have ${this.config.votesPerAccount} votes out. One comes back when a request you voted for ships or closes, or take one back.`);
     const installId = typeof origin.installId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(origin.installId) ? origin.installId : null;
     if (!(await this.store.castVote({ requestId: r.id, accountId: account.id, now: this.now(), ipHash: this.ipHash(origin.ip), installId }))) throw new AccountError(409, 'You already voted for this');
+    // A vote can win it: check now rather than waiting for the sweep.
+    if (this.config.autoBuild) void this.track(this.autoQueue().catch((e: unknown) => this.log(`automatic queue failed: ${String(e)}`)));
     const after = await this.store.get(r.id);
     return { votes: after?.voteCount ?? r.voteCount + 1, voted: true, votesLeft: Math.max(0, this.config.votesPerAccount - open - 1) };
   }
@@ -388,6 +435,203 @@ export class FeatureRequestService {
       await this.store.update(r.id, r.status, {}, { actor: account.id, note: `Reported: ${reason}`, at: this.now() });
     }
     return { reported: true };
+  }
+
+  // ---------- automatic queue (Part 2, FR7) ----------
+
+  private async paused(): Promise<boolean> {
+    return (await this.store.setting(PAUSE_KEY)) === true;
+  }
+
+  /** Eligible accounts that played in the last 30 days. */
+  private async activeVoters(): Promise<number> {
+    const now = this.now();
+    return (await this.accounts.activePlayers?.(now - 30 * DAY_MS, this.config.voteMinPlaySeconds, now - this.config.voteMinAccountDays * DAY_MS)) ?? 0;
+  }
+
+  /** Votes a request needs: max(floor, ceil(share × active voters)). */
+  async threshold(): Promise<number> {
+    return thresholdFor(this.config.voteFloor, this.config.voteSharePct, await this.activeVoters());
+  }
+
+  /** Requests that went to the veto window in the last 7 days as automatic builds (vetoed ones don't count). */
+  private async autoThisWeek(): Promise<number> {
+    const since = this.now() - 7 * DAY_MS;
+    return (await this.store.list({ limit: 2000 })).filter((r) => r.auto && r.thresholdMetAt !== null && r.thresholdMetAt >= since && r.status !== 'rejected' && r.status !== 'review').length;
+  }
+
+  /** The community budget committed this month: each community-funded win's build cost, or its tier cap until it reports. */
+  private async communitySpent(): Promise<number> {
+    const since = monthStart(this.now());
+    let sum = 0;
+    for (const r of await this.store.list({ limit: 2000 })) {
+      if (r.funding !== 'community' || r.thresholdMetAt === null || r.thresholdMetAt < since || r.status === 'rejected' || r.status === 'review') continue;
+      sum += r.buildCostCents ?? (r.tier ? this.config.buildCaps[r.tier] : 0);
+    }
+    return sum;
+  }
+
+  private async autoStatus(): Promise<FrAutoStatus> {
+    const active = await this.activeVoters();
+    return {
+      enabled: this.config.autoBuild, paused: await this.paused(), threshold: thresholdFor(this.config.voteFloor, this.config.voteSharePct, active), activeVoters: active,
+      communityBudgetCents: this.config.communityBudgetCents, communitySpentCents: await this.communitySpent(),
+      autoBuildsThisWeek: await this.autoThisWeek(), autoBuildsPerWeek: this.config.autoBuildsPerWeek, vetoHours: this.config.vetoHours,
+    };
+  }
+
+  /**
+   * The content gates (docs/FEATURE-REQUESTS.md, "Auto-queue gates" 1 to 3) for a request about to build without the
+   * owner approving its spec. Runs the spec check once and keeps its verdict. Returns the failed gate, or null.
+   */
+  private async contentGates(r: FrRecord): Promise<{ failed: string | null; specCheck: FrSpecCheck | null }> {
+    const t = r.triage;
+    if (!t || t.verdict !== 'ok') return { failed: `triage verdict ${t?.verdict ?? 'missing'}`, specCheck: r.specCheck };
+    if (t.riskNotes.length) return { failed: 'triage risk notes', specCheck: r.specCheck };
+    const maxTier = TIER_RANK[this.config.autoMaxTier] ?? TIER_RANK.medium;
+    if (!r.tier || TIER_RANK[r.tier] > maxTier) return { failed: `${r.tier ?? 'no'} tier needs the owner's approval`, specCheck: r.specCheck };
+    if (!r.spec) return { failed: 'no spec', specCheck: r.specCheck };
+    const scope = scopeCheck(r.spec);
+    if (scope) return { failed: `scope check: ${scope}`, specCheck: r.specCheck };
+    let check = r.specCheck;
+    if (!check) {
+      if (!this.specCheck) return { failed: 'no spec check is set up', specCheck: null };
+      try {
+        check = await this.specCheck.run(r.spec);
+      } catch (error) {
+        this.log(`feature request #${r.number} spec check failed: ${error instanceof Error ? error.message : String(error)}`);
+        return { failed: 'the spec check couldn’t run', specCheck: null };
+      }
+    }
+    if (check.verdict !== 'pass') return { failed: `spec check: ${check.reasons[0] ?? 'failed'}`, specCheck: check };
+    return { failed: null, specCheck: check };
+  }
+
+  private vetoPatch(funding: FrFunding, specCheck: FrSpecCheck | null): FrPatch {
+    const at = this.now();
+    return { funding, auto: true, thresholdMetAt: at, vetoUntil: at + this.config.vetoHours * 3_600_000, specCheck };
+  }
+
+  /**
+   * Moves board requests that won (threshold, time on the board, funding, every gate) into the owner's veto window,
+   * most votes first. Budget and the weekly cap make winners wait on the board; a content gate sends one to review.
+   */
+  async autoQueue(): Promise<void> {
+    if (!this.config.autoBuild || !this.config.board || (await this.paused())) return;
+    const need = await this.threshold();
+    const now = this.now();
+    const candidates = (await this.store.list({ statuses: ['voting'], limit: 1000 }))
+      .filter((r) => r.funding === null && r.voteCount >= need && r.votingOpenedAt !== null && now - r.votingOpenedAt >= this.config.minBoardHours * 3_600_000)
+      .sort((a, b) => b.voteCount - a.voteCount || (a.votingOpenedAt ?? 0) - (b.votingOpenedAt ?? 0));
+    if (!candidates.length) return;
+    let week = await this.autoThisWeek();
+    let community = await this.communitySpent();
+    let committed = (await this.store.buildSpendSince(monthStart(now))) + (await this.store.list({ statuses: ['pending_veto', 'queued', 'building'] })).reduce((sum, b) => sum + (b.buildCostCents === null && b.tier ? this.config.buildCaps[b.tier] : 0), 0);
+    for (const r of candidates) {
+      if (week >= this.config.autoBuildsPerWeek) break;
+      const cap = r.tier ? this.config.buildCaps[r.tier] : 0;
+      if (community + cap > this.config.communityBudgetCents) {
+        await this.budgetAlert(r);
+        continue;
+      }
+      if (committed + cap > this.config.monthlyBuildBudgetCents) continue;
+      const { failed, specCheck } = await this.contentGates(r);
+      const fresh = await this.store.get(r.id);
+      if (!fresh || fresh.status !== 'voting' || fresh.funding !== null) continue;
+      if (failed) {
+        await this.move(fresh, 'gate_fail', 'system', `Won the vote (${fresh.voteCount}) but held for the owner: ${failed}`, { thresholdMetAt: now, specCheck });
+        continue;
+      }
+      const moved = await this.move(fresh, 'threshold_met', 'system', `Won the vote (${fresh.voteCount} of ${need}), community budget: ${this.config.vetoHours} h veto window`, this.vetoPatch('community', specCheck));
+      if (moved) { week++; community += cap; committed += cap; }
+    }
+  }
+
+  /** Tells the owner once a month that a winner is waiting on the community budget. */
+  private async budgetAlert(r: FrRecord): Promise<void> {
+    if (!this.alerts) return;
+    const month = new Date(monthStart(this.now())).toISOString().slice(0, 7);
+    const key = `alert_budget_${month}`;
+    if ((await this.store.setting(key)) === true) return;
+    await this.store.setSetting(key, true);
+    this.alerts.send({ kind: 'budget', number: r.number, publicTitle: r.publicTitle });
+  }
+
+  /** A sponsor's payment for a board request landed: the veto window if the gates pass, else the owner's review. */
+  private async sponsorPaid(r: FrRecord, paid: FrPayment): Promise<boolean> {
+    const note = `Sponsored for ${formatCents(paid.amountCents)}`;
+    if (!this.config.autoBuild || (await this.paused())) {
+      return (await this.move(r, 'sponsor_held', 'payments', `${note}: held for the owner (automatic builds ${this.config.autoBuild ? 'paused' : 'off'})`, { funding: 'sponsor' })) !== null;
+    }
+    const { failed, specCheck } = await this.contentGates(r);
+    const fresh = await this.store.get(r.id);
+    if (!fresh || fresh.status !== 'voting' || fresh.funding !== null) return false;
+    if (failed) return (await this.move(fresh, 'sponsor_held', 'payments', `${note}: held for the owner: ${failed}`, { funding: 'sponsor', specCheck })) !== null;
+    return (await this.move(fresh, 'sponsored', 'payments', `${note}: ${this.config.vetoHours} h veto window`, this.vetoPatch('sponsor', specCheck))) !== null;
+  }
+
+  /** Any signed-in player pays the whole tier price for a board request (open sponsorship). */
+  async sponsor(account: Account, id: string, acceptTerms: unknown, context: CheckoutContext): Promise<{ url: string }> {
+    this.boardOn();
+    if (!account.username) throw new AccountError(403, 'Pick a username first');
+    const r = await this.onBoard(id);
+    if (!this.payments) throw new AccountError(503, 'Payments aren’t open yet');
+    if (r.funding !== null || !r.tier) throw new AccountError(409, 'It’s already funded');
+    if (acceptTerms !== true) throw new AccountError(400, 'Please accept the terms of sale first');
+    if (await this.disputed(account.id)) throw new AccountError(403, 'Payments are paused on this account. Contact the owner.');
+    const price = this.config.prices[r.tier];
+    const spent = await this.store.spentSince(account.id, this.now() - 30 * DAY_MS);
+    if (spent + price > this.config.spendCap30dCents) throw new AccountError(429, `That would pass the ${formatCents(this.config.spendCap30dCents)} limit for 30 days`);
+    const payment = await this.store.createPayment({
+      requestId: r.id, accountId: account.id, provider: this.payments.name, sessionId: null, amountCents: price,
+      currency: this.config.currency, status: 'open', termsVersion: FR_TERMS_VERSION, createdAt: this.now(),
+    });
+    const back = `${context.returnTo.replace(/\/$/, '')}/?board=${r.id}`;
+    const session = await this.payments.createCheckout({
+      paymentId: payment.id, requestId: r.id, requestNumber: r.number, accountId: account.id, title: r.publicTitle ?? `Request #${r.number}`, amountCents: price,
+      currency: this.config.currency, successUrl: back, cancelUrl: back, serverBase: context.serverBase,
+    });
+    await this.store.updatePayment(payment.id, 'open', { sessionId: session.sessionId });
+    await this.store.update(r.id, 'voting', {}, { actor: account.id, note: `Sponsor checkout started (${formatCents(price)})`, at: this.now() });
+    return { url: session.url };
+  }
+
+  /** The veto window is over (or the owner let it go): queue the build. */
+  private async release(r: FrRecord, actor: string, note: string): Promise<FrRecord | null> {
+    const moved = await this.move(r, 'veto_passed', actor, note, { approvedBy: 'community', approvedAt: this.now(), priceCents: r.funding === 'sponsor' ? r.priceCents : 0 });
+    if (moved) void this.track(this.dispatch());
+    return moved;
+  }
+
+  /** The owner vetoes an automatic build in its window, with a reason the requester and voters see. Refunds a sponsor. */
+  async veto(account: Account, id: string, reason: unknown): Promise<FrAdminView> {
+    this.owner(account);
+    const text = clean(reason, FR_REASON_MAX);
+    if (text.length < 3) throw new AccountError(400, 'Give a reason');
+    const r = await this.any(id);
+    const moved = await this.move(r, 'veto', account.id, `Vetoed: ${text}`, { rejectReason: text });
+    if (!moved) throw new AccountError(409, 'Only requests in the veto window can be vetoed');
+    await this.refundPaid(moved, account.id);
+    return this.adminView(moved);
+  }
+
+  /** The owner lets an automatic build start before its window ends. */
+  async releaseNow(account: Account, id: string): Promise<FrAdminView> {
+    this.owner(account);
+    const r = await this.any(id);
+    const moved = await this.release(r, account.id, 'Released early by the owner');
+    if (!moved) throw new AccountError(409, 'Only requests in the veto window can be released');
+    return this.adminView(moved);
+  }
+
+  /** The owner pauses or resumes automatic builds (stored, so it survives restarts and needs no redeploy). */
+  async setAutoPaused(account: Account, paused: unknown): Promise<FrAutoStatus> {
+    this.owner(account);
+    this.boardOn();
+    if (typeof paused !== 'boolean') throw new AccountError(400, 'paused must be true or false');
+    await this.store.setSetting(PAUSE_KEY, paused);
+    this.log(`automatic feature-request builds ${paused ? 'paused' : 'resumed'} by the owner`);
+    return this.autoStatus();
   }
 
   private async mine(account: Account, id: string): Promise<FrRecord> {
@@ -469,6 +713,7 @@ export class FeatureRequestService {
       prNumber: r.prNumber, prUrl: r.prNumber ? (this.builds?.prUrl(r.prNumber) ?? null) : null, buildCostCents: r.buildCostCents, events,
       payment: latest ? { status: latest.status, amountCents: latest.amountCents, sessionId: latest.sessionId } : null,
       publicTitle: r.publicTitle, publicSummary: r.publicSummary, votes: r.voteCount, reports: await this.store.reportCount(r.id), votingClosesAt: r.votingClosesAt,
+      funding: r.funding, auto: r.auto, vetoUntil: r.vetoUntil, thresholdMetAt: r.thresholdMetAt, specCheck: r.specCheck,
     };
   }
 
@@ -483,6 +728,7 @@ export class FeatureRequestService {
       services: { triage: this.triage?.name ?? 'off', payments: this.payments?.name ?? 'off', builds: this.builds?.name ?? 'manual' },
       owner: account.role === 'owner',
       board: this.config.board,
+      auto: this.config.board ? await this.autoStatus() : null,
     };
   }
 
@@ -495,7 +741,8 @@ export class FeatureRequestService {
     if (title.length < 4 || title.length > FR_PUBLIC_TITLE_MAX) throw new AccountError(400, `Public title: 4 to ${FR_PUBLIC_TITLE_MAX} characters`);
     if (summary.length < 20 || summary.length > FR_PUBLIC_SUMMARY_MAX) throw new AccountError(400, `Public summary: 20 to ${FR_PUBLIC_SUMMARY_MAX} characters`);
     const r = await this.any(id);
-    const moved = await this.move(r, 'open_voting', account.id, 'Opened for voting', { publicTitle: title, publicSummary: summary, ...this.votingWindow() });
+    if (r.funding === 'sponsor') throw new AccountError(409, 'A sponsor already paid for it: approve or reject it instead');
+    const moved = await this.move(r, 'open_voting', account.id, 'Opened for voting', { publicTitle: title, publicSummary: summary, ...this.votingWindow(), funding: null, auto: false, thresholdMetAt: null, vetoUntil: null });
     if (!moved) throw new AccountError(409, 'Only requests in review can go on the board');
     return this.adminView(moved);
   }
@@ -541,8 +788,9 @@ export class FeatureRequestService {
   async saveDraft(account: Account, id: string, input: { spec?: unknown; tier?: unknown; priceCents?: unknown }): Promise<FrAdminView> {
     this.staff(account);
     const r = await this.any(id);
-    if (r.status !== 'review' && r.status !== 'voting') throw new AccountError(409, 'Only requests in review or on the board can be edited');
-    const updated = await this.store.update(r.id, r.status, this.specInput(input), { actor: account.id, note: 'Draft saved', at: this.now() });
+    if (r.status !== 'review' && r.status !== 'voting' && r.status !== 'pending_veto') throw new AccountError(409, 'Only requests in review, on the board or in the veto window can be edited');
+    // A changed spec on the board needs a fresh spec check before it can build automatically.
+    const updated = await this.store.update(r.id, r.status, { ...this.specInput(input), ...(r.status === 'pending_veto' ? {} : { specCheck: null }) }, { actor: account.id, note: 'Draft saved', at: this.now() });
     if (!updated) throw new AccountError(409, 'It changed meanwhile; reload');
     return this.adminView(updated);
   }
@@ -555,12 +803,16 @@ export class FeatureRequestService {
     const fields = this.specInput(input);
     const requester = r.accountId ? await this.accounts.account(r.accountId) : null;
     if (!requester) throw new AccountError(409, 'The player’s account is gone; reject it instead');
-    const left = await this.freeLeft(requester);
-    const free = left === null || left > 0;
+    const sponsored = (await this.store.paymentsFor(r.id)).some((p) => p.status === 'paid');
+    const left = sponsored ? 0 : await this.freeLeft(requester);
+    const free = !sponsored && (left === null || left > 0);
     const at = this.now();
-    const moved = await this.move(r, free ? 'approve_free' : 'approve_paid', account.id, free ? `Approved, free (${fields.tier})` : `Approved, ${formatCents(fields.priceCents)} (${fields.tier})`, { ...fields, free, approvedBy: account.id, approvedAt: at });
+    // Already paid for by a sponsor: approving queues it, with no new charge.
+    const queue = free || sponsored;
+    const note = sponsored ? `Approved, sponsored (${fields.tier})` : free ? `Approved, free (${fields.tier})` : `Approved, ${formatCents(fields.priceCents)} (${fields.tier})`;
+    const moved = await this.move(r, queue ? 'approve_free' : 'approve_paid', account.id, note, { ...fields, free, approvedBy: account.id, approvedAt: at });
     if (!moved) throw new AccountError(409, 'It changed meanwhile; reload');
-    if (free) void this.track(this.dispatch());
+    if (queue) void this.track(this.dispatch());
     return this.adminView(moved);
   }
 
@@ -571,6 +823,8 @@ export class FeatureRequestService {
     const r = await this.any(id);
     const moved = await this.move(r, 'reject', account.id, text, { rejectReason: text });
     if (!moved) throw new AccountError(409, 'It can’t be rejected now');
+    // A sponsor may have paid for a board request: never keep money for something rejected.
+    await this.refundPaid(moved, account.id);
     return this.adminView(moved);
   }
 
@@ -627,7 +881,86 @@ export class FeatureRequestService {
   private async move(r: FrRecord, action: FrAction, actor: string, note: string, patch: Parameters<FeatureRequestStore['update']>[2]): Promise<FrRecord | null> {
     const to = nextState(r.status, action);
     if (!to) return null;
-    return this.store.update(r.id, r.status, { ...patch, status: to }, { actor, note, at: this.now() });
+    const moved = await this.store.update(r.id, r.status, { ...patch, status: to }, { actor, note, at: this.now() });
+    if (moved) void this.track(this.notify(moved, action).catch((e: unknown) => this.log(`feature request #${r.number} notify failed: ${String(e)}`)));
+    return moved;
+  }
+
+  // ---------- inbox and owner alerts (Part 2, FR8) ----------
+
+  /** Inbox messages and owner alerts for a state change. Requester always; voters and sponsors for what they backed. */
+  private async notify(r: FrRecord, action: FrAction): Promise<void> {
+    const plan: Partial<Record<FrAction, { kind: FrInboxKind | null; who: 'requester' | 'backers'; alert?: OwnerAlertKind }>> = {
+      publish: { kind: 'on_board', who: 'requester' },
+      open_voting: { kind: 'on_board', who: 'requester' },
+      threshold_met: { kind: 'threshold_met', who: 'backers', alert: 'veto_window' },
+      sponsored: { kind: 'threshold_met', who: 'backers', alert: 'veto_window' },
+      gate_fail: { kind: null, who: 'requester', alert: 'held' },
+      sponsor_held: { kind: null, who: 'requester', alert: 'held' },
+      veto: { kind: 'vetoed', who: 'backers' },
+      dispatch: { kind: 'building', who: 'backers' },
+      build_ok: { kind: 'ready', who: 'backers', alert: 'built' },
+      mark_built: { kind: 'ready', who: 'backers' },
+      ship: { kind: 'shipped', who: 'backers' },
+      build_fail: { kind: 'failed', who: 'backers' },
+      reject_result: { kind: 'failed', who: 'backers' },
+      close_voting: { kind: 'closed', who: 'requester' },
+      reject: { kind: 'rejected', who: 'backers' },
+    };
+    const step = plan[action];
+    if (!step) return;
+    if (step.alert) this.alerts?.send({ kind: step.alert, number: r.number, publicTitle: r.publicTitle });
+    if (!step.kind) return;
+    const to = new Set<string>();
+    if (r.accountId) to.add(r.accountId);
+    if (step.who === 'backers') {
+      for (const v of await this.store.votesFor(r.id)) if (v.voidedAt === null) to.add(v.accountId);
+      for (const p of await this.store.paymentsFor(r.id)) if (p.accountId && p.status !== 'open' && p.status !== 'expired') to.add(p.accountId);
+    }
+    const at = this.now();
+    await this.store.addInbox([...to].map((accountId) => ({ accountId, requestId: r.id, kind: step.kind!, at })));
+  }
+
+  /** One message's words, from the request as it is now (the owner's reasons included, never the player's words to others). */
+  private inboxText(kind: FrInboxKind, r: FrRecord | null, mine: boolean): string {
+    if (!r) return 'A request you followed was removed.';
+    const name = r.publicTitle ?? (mine ? r.title : null);
+    const it = `#${r.number}${name ? ` “${name}”` : ''}`;
+    const yours = mine ? `Your request ${it}` : it;
+    switch (kind) {
+      case 'on_board': return `${yours} is on the feature board. Players can vote for it now.`;
+      case 'threshold_met': return `${yours} won its vote. It builds in ${this.config.vetoHours} h unless the owner stops it.`;
+      case 'vetoed': return `${yours} was stopped by the owner: ${r.rejectReason ?? 'no reason given'}. Anyone who paid is refunded.`;
+      case 'building': return `${yours} is being built now.`;
+      case 'ready': return `${yours} is built. The owner is checking it before it goes live.`;
+      case 'shipped': return `${yours} is live in the game.`;
+      case 'failed': return `${yours} couldn’t be built this time. Anyone who paid is refunded.`;
+      case 'closed': return `${yours} closed with ${r.voteCount} ${r.voteCount === 1 ? 'vote' : 'votes'}. You can send it again.`;
+      case 'rejected': return mine ? `${yours} wasn’t accepted: ${r.rejectReason ?? 'no reason given'}` : `${it} wasn’t accepted. Anyone who paid is refunded.`;
+    }
+  }
+
+  /** GET /api/fr/inbox: the account's newest messages and how many are unread. */
+  async inbox(account: Account): Promise<FrInbox> {
+    const rows = await this.store.inbox(account.id, 50);
+    const requests = new Map<string, FrRecord | null>();
+    for (const row of rows) if (!requests.has(row.requestId)) requests.set(row.requestId, await this.store.get(row.requestId));
+    return {
+      items: rows.map((row) => {
+        const r = requests.get(row.requestId) ?? null;
+        const mine = r?.accountId === account.id;
+        return { id: row.id, requestId: row.requestId, number: r?.number ?? 0, kind: row.kind, text: this.inboxText(row.kind, r, mine), at: row.at, read: row.readAt !== null, mine };
+      }),
+      unread: await this.store.unreadInbox(account.id),
+    };
+  }
+
+  /** POST /api/fr/inbox/read: marks messages read up to `upTo` (all when it's missing). */
+  async markInboxRead(account: Account, upTo: unknown): Promise<{ unread: number }> {
+    const id = upTo === undefined || upTo === null ? null : Number(upTo);
+    if (id !== null && (!Number.isSafeInteger(id) || id < 0)) throw new AccountError(400, 'upTo must be a message id');
+    await this.store.markInboxRead(account.id, id, this.now());
+    return { unread: await this.store.unreadInbox(account.id) };
   }
 
   /** Refunds the request's paid payment, if any. True when something was refunded. Failures are logged, not thrown. */
@@ -635,6 +968,12 @@ export class FeatureRequestService {
     if (!this.payments) return false;
     const paid = (await this.store.paymentsFor(r.id)).find((p) => p.status === 'paid');
     if (!paid) return false;
+    return this.refundPayment(r, paid, actor);
+  }
+
+  /** Refunds one paid payment. */
+  private async refundPayment(r: FrRecord, paid: FrPayment, actor: string): Promise<boolean> {
+    if (!this.payments || paid.status !== 'paid') return false;
     try {
       const refundId = await this.payments.refund(paid);
       await this.store.updatePayment(paid.id, 'paid', { status: 'refunded', refundedAt: this.now(), refundId });
@@ -673,10 +1012,16 @@ export class FeatureRequestService {
       if (retry) paid = payment;
       if (!paid) return;
       const r = await this.store.get(payment.requestId);
+      // A payment for a request on the board is a sponsorship (the requester's own payments come after approval).
+      if (r?.status === 'voting') {
+        // A sponsor paid the whole price for a board request (FR7).
+        if (!(await this.sponsorPaid(r, paid))) await this.refundPayment(r, paid, 'system');
+        return;
+      }
       const moved = r ? await this.move(r, 'paid', 'payments', `Paid ${formatCents(paid.amountCents)}`, {}) : null;
-      // Paid for something that stopped being payable (cancelled or expired meanwhile): give the money back. On a retry
+      // Paid for something that stopped being payable (cancelled, expired or already sponsored meanwhile): give it back. On a retry
       // the request may simply have moved on already (queued, building), which is no reason to refund.
-      if (r && !moved && (!retry || r.status === 'cancelled' || r.status === 'expired')) await this.refundPaid(r, 'system');
+      if (r && !moved && (!retry || r.status === 'cancelled' || r.status === 'expired')) await this.refundPayment(r, paid, 'system');
       if (moved) void this.track(this.dispatch());
       return;
     }
@@ -751,7 +1096,7 @@ export class FeatureRequestService {
       const who = r.accountId ? await this.accounts.account(r.accountId) : null;
       let runId: string;
       try {
-        runId = await this.builds.start({ requestId: r.id, number: r.number, spec: r.spec, tier: r.tier, capCents: cap, maxTurns: this.config.maxTurns[r.tier], timeoutMinutes: this.config.timeoutMinutes[r.tier], username: who?.username ?? null });
+        runId = await this.builds.start({ requestId: r.id, number: r.number, spec: r.spec, tier: r.tier, capCents: cap, maxTurns: this.config.maxTurns[r.tier], timeoutMinutes: this.config.timeoutMinutes[r.tier], username: who?.username ?? null, auto: r.auto });
       } catch (error) {
         this.log(`feature request #${r.number} build didn’t start: ${error instanceof Error ? error.message : String(error)}`);
         break;
@@ -774,6 +1119,12 @@ export class FeatureRequestService {
       for (const r of await this.store.list({ statuses: ['voting'], limit: 1000 })) {
         if (r.votingClosesAt !== null && now >= r.votingClosesAt) await this.move(r, 'close_voting', 'system', `Voting closed with ${r.voteCount} votes`, {});
       }
+      if (this.config.autoBuild && !(await this.paused())) {
+        for (const r of await this.store.list({ statuses: ['pending_veto'], limit: 1000 })) {
+          if (r.vetoUntil !== null && now >= r.vetoUntil) await this.release(r, 'system', 'Veto window passed');
+        }
+        await this.autoQueue();
+      }
       for (const r of await this.store.list({ statuses: ['building'] })) {
         const limit = ((r.tier ? this.config.timeoutMinutes[r.tier] : 120) + 15) * 60_000;
         if (r.buildStartedAt !== null && now - r.buildStartedAt > limit) {
@@ -788,6 +1139,11 @@ export class FeatureRequestService {
       this.sweeping = false;
     }
   }
+}
+
+/** Votes needed: max(floor, ceil(share % × active voters)). */
+export function thresholdFor(floor: number, sharePct: number, activeVoters: number): number {
+  return Math.max(Math.max(1, Math.floor(floor)), Math.ceil((sharePct / 100) * Math.max(0, activeVoters)));
 }
 
 export function formatCents(cents: number): string {

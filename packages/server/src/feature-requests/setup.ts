@@ -5,6 +5,8 @@ import { FakePayments, type Payments } from './payments';
 import { StripePayments } from './stripe';
 import { DEFAULT_FR_CONFIG, FeatureRequestService, type FrConfig } from './service';
 import { AnthropicTriage, FakeTriage, type Triage } from './triage';
+import { WebhookAlerts, type OwnerAlerts } from './alerts';
+import { AnthropicSpecCheck, FakeSpecCheck, type SpecCheck } from './spec-check';
 
 /**
  * Feature requests from the environment (main.ts only). Off unless `FEATURE_REQUESTS=1`, and it needs accounts.
@@ -12,7 +14,9 @@ import { AnthropicTriage, FakeTriage, type Triage } from './triage';
  * - Triage: `ANTHROPIC_API_KEY` (model `FR_TRIAGE_MODEL`, default claude-opus-5-5); `FR_TRIAGE=fake` in dev; else off.
  * - Payments: `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`; `FR_FAKE_PAYMENTS=1` in dev (refused with GOOGLE_CLIENT_ID); else off.
  * - Builds: GitHub Actions (`FR_GITHUB_TOKEN`, `FR_GITHUB_REPO`, `FR_CALLBACK_SECRET`); `FR_FAKE_BUILDS=1` in dev; else manual.
- * - Board and votes (Part 2, FR6): `FR_BOARD=1`.
+ * - Board and votes (Part 2, FR6): `FR_BOARD=1`. Automatic builds (FR7): `FR_AUTO_BUILD=1` (needs the board); spec check
+ *   (owner alerts: `FR_OWNER_WEBHOOK_URL`, a Discord/Slack incoming webhook, with optional `FR_ADMIN_URL`)
+ *   `FR_SPEC_CHECK=fake` in dev, else the Anthropic key (`FR_SPEC_CHECK_MODEL`); community budget etc. in `FR_CONFIG`.
  * - `FR_CONFIG`: JSON overriding any of the limits and prices in DEFAULT_FR_CONFIG (cents).
  */
 export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: AccountService | undefined, log: (message: string) => void = console.log): FeatureRequestService | undefined {
@@ -27,6 +31,16 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
   let triage: Triage | null = null;
   if (env.FR_TRIAGE === 'fake') triage = new FakeTriage();
   else if (env.ANTHROPIC_API_KEY?.trim()) triage = new AnthropicTriage({ apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.FR_TRIAGE_MODEL?.trim() || undefined });
+
+  // The spec check for automatic builds (FR7): fake in dev, else the triage key with its own prompt; else none (gate fails).
+  let specCheck: SpecCheck | null = null;
+  if (env.FR_SPEC_CHECK === 'fake') specCheck = new FakeSpecCheck();
+  else if (env.ANTHROPIC_API_KEY?.trim()) specCheck = new AnthropicSpecCheck({ apiKey: env.ANTHROPIC_API_KEY.trim(), model: env.FR_SPEC_CHECK_MODEL?.trim() || undefined });
+
+  // Owner alerts (FR8): a Discord or Slack incoming webhook; https only. FR_ADMIN_URL adds a link to the owner page.
+  let alerts: OwnerAlerts | null = null;
+  const hook = env.FR_OWNER_WEBHOOK_URL?.trim();
+  if (hook) alerts = new WebhookAlerts({ url: hook, adminUrl: env.FR_ADMIN_URL?.trim() || null, log });
 
   let payments: Payments | null = null;
   if (env.FR_FAKE_PAYMENTS === '1') {
@@ -58,8 +72,10 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
 
   const service = new FeatureRequestService({
     store: accounts.store.featureRequests(),
-    accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id) },
-    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}) },
+    accounts: { account: (id) => accounts.store.account(id), progress: (id) => accounts.store.progress(id), activePlayers: (since, min, before) => accounts.store.activePlayers(since, min, before) },
+    config: { ...parseConfig(env.FR_CONFIG, log), ...(env.FR_BOARD === '1' ? { board: true } : {}), ...(env.FR_AUTO_BUILD === '1' ? { autoBuild: true } : {}) },
+    specCheck,
+    alerts,
     ...(env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim() ? { hashSalt: `fr-vote|${env.AUTH_SECRET?.trim() || env.AUTH_DEV_SECRET?.trim()}` } : {}),
     triage,
     payments,
@@ -67,7 +83,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     log,
   });
   accounts.config.featureRequests = service.publicConfig;
-  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}`);
+  log(`Feature requests on: triage ${triage?.name ?? 'off'}, payments ${payments?.name ?? 'off'}, builds ${builds?.name ?? 'manual'}, board ${service.config.board ? 'on' : 'off'}, automatic builds ${service.config.autoBuild ? `on (spec check ${specCheck?.name ?? 'none'})` : 'off'}`);
   return service;
 }
 

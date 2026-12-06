@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { FEATURE_BOARD_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import { FEATURE_AUTO_MIGRATION, FEATURE_BOARD_MIGRATION, FEATURE_INBOX_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
 import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
@@ -68,6 +68,10 @@ export const MIGRATIONS: readonly string[] = [
   `alter table accounts add column sessions_valid_after timestamptz`,
   // O5 Part 2: the public board, votes and reports (docs/FEATURE-REQUESTS.md, FR6).
   FEATURE_BOARD_MIGRATION,
+  // O5 Part 2: the automatic build queue, funding and owner toggles (FR7).
+  FEATURE_AUTO_MIGRATION,
+  // O5 Part 2: the in-game inbox (FR8).
+  FEATURE_INBOX_MIGRATION,
 ];
 
 interface AccountRow {
@@ -205,6 +209,13 @@ export class PostgresStore implements Store {
       where account_id = ${id} and version = ${p.version}
       returning version`;
     return rows[0]?.version ?? null;
+  }
+
+  async activePlayers(since: number, minSeconds: number, createdBefore: number): Promise<number> {
+    const [row] = await this.sql<{ n: number }[]>`
+      select count(*)::int as n from progress p join accounts a on a.id = p.account_id
+      where p.updated_at >= ${new Date(since)} and p.seconds_played >= ${minSeconds} and a.created_at <= ${new Date(createdBefore)}`;
+    return row?.n ?? 0;
   }
 
   async endSessions(id: string, at: number): Promise<void> {
