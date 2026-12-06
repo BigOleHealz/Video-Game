@@ -4,11 +4,15 @@ import {
   beltDamage,
   CITY,
   createVehicle,
+  ejectAirTicks,
   ejectGlassDamage,
+  EJECT_STRUCK_MIN,
   EJECT_SPEED,
   initPhysics,
   isFalling,
   MAX_HEALTH,
+  npcUnbelted,
+  PED_HEALTH,
   Pane,
   paneLevel,
   SHATTERED,
@@ -16,6 +20,7 @@ import {
   type VehicleState,
 } from '@game/shared';
 import { Room } from './room';
+import { TRAFFIC_ID_BASE } from './traffic';
 
 beforeAll(() => initPhysics());
 
@@ -148,5 +153,93 @@ describe('a hard head-on crash', () => {
     const { p, a, crash } = setup({ model: VehicleModel.Humvee });
     expect(crash(26)).toBeGreaterThanOrEqual(EJECT_SPEED);
     expect(p(a.id).vehicle).toBe(1);
+  });
+});
+
+describe('traffic drivers', () => {
+  /** A car id whose traffic driver rides unbelted (or belted), from the fixed per-car rule. */
+  const carId = (unbelted: boolean) => {
+    for (let id = TRAFFIC_ID_BASE; ; id++) if (npcUnbelted(id) === unbelted) return id;
+  };
+  /** A traffic car (nobody steering it, a driver at the wheel) rolling at `speed` m/s straight at the casino's east face. */
+  function coastIntoWall(id: number, speed: number) {
+    const room = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false, spawn: { x: 6.5, z: 36, yaw: 0 } });
+    room.addPlayer();
+    room.step();
+    const x = WALL_X + 6 + 2.3;
+    room.sim.setVehicle({ ...createVehicle(id, x, 44, Math.PI / 2), y: room.sim.physics.carGround(x, 44).y, speed, occupant: 1 });
+    const v = () => room.sim.vehicles.get(id)!;
+    for (let t = 0; t < 20 && v().occupant; t++) room.step();
+    return { room, v };
+  }
+
+  it('throws an unbelted traffic driver out through the windscreen, and stops them at the wall they were thrown into', () => {
+    const { room, v } = coastIntoWall(carId(true), 26);
+    expect(v().occupant).toBe(0);
+    expect(v().ai).toBe(false);
+    expect(paneLevel(v().glass, Pane.Windscreen)).toBe(SHATTERED);
+    const ejected = room.takeEjected();
+    expect(ejected).toHaveLength(1);
+    const e = ejected[0]!;
+    expect(e.vy).toBeGreaterThan(0);
+    // Thrown back the way the car was going (east to west: -x).
+    expect(e.vx).toBeLessThan(-10);
+    const ped = () => room.snapshotPeds().find((p) => p.id === e.id)!;
+    expect(ped().down).toBe(true);
+    // Thrown straight into the casino's wall: the flight ends there, and the glass and the wall hurt at once.
+    room.step();
+    expect(room.peds.flying(e.id)).toBe(false);
+    expect(ped().health).toBeLessThan(PED_HEALTH);
+    // Taken once: the next snapshot carries nothing.
+    expect(room.takeEjected()).toHaveLength(0);
+    room.dispose();
+  });
+
+  it('keeps a belted traffic driver in the seat, hurt, and kills them at the wheel in a hard enough crash', () => {
+    const soft = coastIntoWall(carId(false), 26);
+    expect(soft.v().occupant).toBe(1);
+    expect(soft.v().slumped).toBeFalsy();
+    expect(soft.room.takeEjected()).toHaveLength(0);
+    expect(paneLevel(soft.v().glass, Pane.Windscreen)).not.toBe(SHATTERED);
+    soft.room.dispose();
+    const hard = coastIntoWall(carId(false), 75);
+    expect(hard.v().slumped).toBe(true);
+    hard.room.dispose();
+  });
+
+  it('throws the driver of a car hit nose to nose out too, at the speed their own car was going', () => {
+    const room = new Room(CITY, { traffic: 0, peds: 0, police: false, cruisers: false, drawbridges: false, spawn: { x: 6.5, z: 36, yaw: 0 } });
+    const a = room.addPlayer();
+    room.step();
+    const mine = 1;
+    const theirs = carId(true);
+    const y = (z: number) => room.sim.physics.carGround(2.5, z).y;
+    room.sim.setVehicle({ ...room.sim.vehicles.get(mine)!, x: 2.5, z: 26, y: y(26), yaw: 0, speed: 0, lateral: 0, spin: 0, driver: a.id });
+    room.sim.setPlayer(a.id, { ...room.sim.players.get(a.id)!, vehicle: mine });
+    room.ejections.setBelt(a.id, true);
+    // Parked facing us across the road, its driver at the wheel.
+    room.sim.setVehicle({ ...createVehicle(theirs, 2.5, 12, Math.PI), y: y(12), occupant: 1 });
+    room.sim.setVehicle({ ...room.sim.vehicles.get(mine)!, speed: 30 });
+    let seq = 0;
+    for (let t = 0; t < 40 && room.sim.vehicles.get(theirs)!.occupant; t++) {
+      room.receiveInputs(a.id, [{ seq: ++seq, moveX: 0, moveZ: -1, yaw: 0, buttons: 0 }]);
+      room.step();
+    }
+    expect(room.sim.vehicles.get(theirs)!.occupant).toBe(0);
+    const [e] = room.takeEjected();
+    expect(e).toBeDefined();
+    // A parked car only tips its driver out over the bonnet (towards us: +z), not at the speed we hit it.
+    expect(Math.hypot(e!.vx, e!.vz)).toBeCloseTo(EJECT_STRUCK_MIN, 0);
+    expect(e!.vz).toBeGreaterThan(0);
+    // Over our bonnet and roof, not under our wheels, until they come down; hurt as they land.
+    const ped = () => room.snapshotPeds().find((p) => p.id === e!.id)!;
+    expect(room.peds.flying(e!.id)).toBe(true);
+    expect(ped().health).toBe(PED_HEALTH);
+    for (let t = 0; t < ejectAirTicks(e!.vy) + 2; t++) room.step();
+    expect(room.peds.flying(e!.id)).toBe(false);
+    expect(ped().health).toBeLessThan(PED_HEALTH);
+    // We're belted: still at the wheel.
+    expect(room.sim.players.get(a.id)!.vehicle).toBe(mine);
+    room.dispose();
   });
 });

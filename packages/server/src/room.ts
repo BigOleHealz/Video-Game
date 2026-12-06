@@ -23,6 +23,9 @@ import {
   CITY_WITH_BASE,
   WARSHIP_ANCHORAGES,
   MAX_HEALTH,
+  ejectAirTicks,
+  PED_HEALTH,
+  type EjectEvent,
   LOADOUTS,
   driveByWeapon,
   type Armory,
@@ -188,6 +191,8 @@ export class Room {
   readonly players = new Map<number, RoomPlayer>();
   /** Cars whose driver a carjack has already thrown out, until the thief gets in (or the car is gone). */
   private jackedOut = new Set<number>();
+  /** Traffic drivers thrown through a windscreen since the last snapshot (takeEjected). */
+  private ejected: EjectEvent[] = [];
   readonly sim: Simulation;
   readonly combat: Combat;
   /** Seatbelts, and the unbelted thrown out through the windscreen in hard head-on crashes. */
@@ -375,8 +380,21 @@ export class Room {
     this.ejections = new Ejections(this.sim, {
       hurt: (id, amount, tick) => void this.combat.hurt(id, amount, tick, 0, 'other', DeathCause.Fall),
       hold: (id, ticks, tick) => this.combat.holdFor(id, ticks, tick),
+      // A traffic driver through the glass: a person on the road from the windscreen, carried over the cars for the arc.
+      throwDriver: (v, launch, damage, tick) => {
+        const look = (v.occupant ?? 0) - 1;
+        v.occupant = 0;
+        v.ai = false;
+        v.horn = false;
+        if (look < 0) return;
+        const air = ejectAirTicks(launch.vy);
+        const id = this.peds.throwOut(launch.x, launch.z, v.yaw, look, tick, launch.vx, launch.vz, air, (damage * PED_HEALTH) / MAX_HEALTH);
+        this.ejected.push({ id, vx: launch.vx, vy: launch.vy, vz: launch.vz });
+      },
+      hurtDriver: (v, amount, tick) => this.combat.hurtDriver(v, (amount * PED_HEALTH) / MAX_HEALTH, tick),
     });
     this.combat.onOccupantCrash = (v, incoming, nx, nz) => this.ejections.crash(v, incoming, nx, nz);
+    this.peds.onLand = (id, damage, tick) => void this.combat.hurt(id, damage, tick, 0, 'other', DeathCause.Fall);
     // A Zombie Survival room earns its guns: the sidearm and a bat to start, whatever the server's armory.
     this.combat.armory = this.mode === 'zombies' ? 'zombies' : options.armory ?? 'testing';
     this.combat.dogs = this.dogs;
@@ -447,12 +465,14 @@ export class Room {
     };
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
-    this.sim.onBump = (v, other, closing, nx, nz) => {
+    this.sim.onBump = (v, other, closing, nx, nz, contact) => {
       // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
       if (hard > DENT_SPEED && !isBoat(other) && !isAircraft(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
       if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, crashDamage(hard), this.tick, v.driver, 'crash');
+      // Hit nose to nose, the struck car's people go forward too: through its windscreen if unbelted (ejections.ts).
+      if (!isBoat(other) && !isAircraft(other)) this.ejections.crash(other, hard, -nx, -nz, contact.impulse / carSpec(other).mass);
       // A tank driving into a car rolls up onto it and squashes it flat, killing whoever is inside (a wreck is only
       // flattened). From then on the tank rolls over it (physics setBoxFlat).
       if (isTank(v) && !other.crushed && closing > TANK_CRUSH_SPEED) this.crushCar(other, v);
@@ -1231,6 +1251,14 @@ export class Room {
   }
 
   /** Window changes (packed pane and level) this player hasn't been sent yet. */
+  /** Traffic drivers thrown out through a windscreen since the last snapshot: the person and their launch, for the clients' ragdolls. */
+  takeEjected(): EjectEvent[] {
+    if (!this.ejected.length) return this.ejected;
+    const out = this.ejected;
+    this.ejected = [];
+    return out;
+  }
+
   takeGlass(id: number): number[] {
     return this.players.has(id) ? this.glass.take(id) : [];
   }

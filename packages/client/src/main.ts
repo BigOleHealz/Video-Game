@@ -1594,6 +1594,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     p.down && isThrown(p) ? { vx: p.vx, vz: p.vz, vy: p.vy ?? 0, eject: true } : null;
   /** Who we've seen thrown through a windscreen and not yet landed (for the glass sound, once each). */
   const thrownOut = new Set<number>();
+  /** Traffic drivers the server just threw through a windscreen (snapshot `ejected`): their launch, by person, for a few seconds. */
+  const pedThrows = new Map<number, { launch: Launch; at: number }>();
+  /** How long a traffic driver's windscreen throw is kept for their ragdoll to pick up (s). */
+  const PED_THROW_SECONDS = 3;
   /** Seconds our car has sat nearly still since we got in, and whether our belt has clicked on (eject.ts). */
   let beltStill = 0;
   let buckled = false;
@@ -1603,7 +1607,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   dogView.players = (id) => avatars.get(id) ?? null;
   // A dog thrown into the bay: a splash about its size.
   dogView.onSplash = (x, z) => fx.splash(x, z, 0.6);
-  pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
+  pedView.launch = (id, x, z) => pedThrows.get(id)?.launch ?? (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
   drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
   ragdolls.onCarHit = (car, x, z, speed) => {
@@ -2947,6 +2951,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         if (gore) ragdolls.crush(id, snapshot.tick);
         const at = whereIs(id, snapshot);
         if (at) audio.bodyCrush(at);
+      }
+      // Traffic drivers out through the glass: their ragdolls fly with the throw, and the windscreen goes with a crash.
+      const nowS = performance.now() / 1000;
+      for (const [id, t] of pedThrows) if (nowS - t.at > PED_THROW_SECONDS) pedThrows.delete(id);
+      for (const e of snapshot.ejected ?? []) {
+        pedThrows.set(e.id, { launch: { vx: e.vx, vz: e.vz, vy: e.vy, eject: true }, at: nowS });
+        const at = whereIs(e.id, snapshot);
+        if (at) audio.windscreenThrow({ x: at.x, y: at.y + 1, z: at.z });
       }
       for (const id of snapshot.splatted ?? []) {
         if (gore) ragdolls.splat(id, snapshot.tick);

@@ -1452,6 +1452,15 @@ export class Combat {
     return { shot, t, killed: true };
   }
 
+  /** Hurts the traffic driver (or officer) at car `v`'s wheel by `amount` where they sit (a hard crash in their belt): killed, they slump. */
+  hurtDriver(v: VehicleState, amount: number, tick: number, attacker = 0): void {
+    if (!v.occupant || v.slumped || amount <= 0) return;
+    let h = this.driverHealth.get(v.id);
+    if (!h || h.occupant !== v.occupant) this.driverHealth.set(v.id, (h = { occupant: v.occupant, health: PED_HEALTH }));
+    h.health -= amount;
+    if (h.health <= 0) this.killDriver(v, attacker, tick);
+  }
+
   /** A traffic driver (or an officer at a cruiser's wheel) is dead: slumped over the wheel and the horn, the car left to roll. */
   killDriver(v: VehicleState, attacker: number, tick: number): void {
     if (!v.occupant || v.slumped) return;
@@ -2683,6 +2692,8 @@ export class Combat {
   /** Car `v` (facing fx, fz) running down person `id` under it: false while they're still in the cooldown from a hit. */
   private runOverHit(v: VehicleState, id: number, pace: number, fx: number, fz: number, tick: number): boolean {
     if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return false;
+    // Thrown out through a windscreen and still in the air: over the cars, not under them.
+    if (this.peds?.flying(id)) return false;
     this.runover.set(id, tick);
     this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
     // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
