@@ -8,6 +8,8 @@ export const FR_STATUSES = [
   'submitted',
   'triaging',
   'review',
+  'voting',
+  'closed',
   'rejected',
   'awaiting_payment',
   'cancelled',
@@ -22,9 +24,14 @@ export type FrStatus = (typeof FR_STATUSES)[number];
 export const isFrStatus = (value: unknown): value is FrStatus => typeof value === 'string' && (FR_STATUSES as readonly string[]).includes(value);
 
 /** States a request never leaves. */
-export const FR_TERMINAL: ReadonlySet<FrStatus> = new Set<FrStatus>(['rejected', 'cancelled', 'expired', 'shipped']);
+export const FR_TERMINAL: ReadonlySet<FrStatus> = new Set<FrStatus>(['rejected', 'cancelled', 'expired', 'shipped', 'closed']);
 /** `failed` can be retried by the owner, so it isn't terminal, but it no longer counts as one of the player's open requests. */
 export const FR_CLOSED: ReadonlySet<FrStatus> = new Set<FrStatus>([...FR_TERMINAL, 'failed']);
+/**
+ * States that don't count against the player's open-request limit: closed ones, and `voting` (a good idea may wait on
+ * the board without blocking the player's next request; docs/FEATURE-REQUESTS.md, "The board and its states").
+ */
+export const FR_NOT_OPEN: ReadonlySet<FrStatus> = new Set<FrStatus>([...FR_CLOSED, 'voting']);
 
 export const FR_TIERS = ['small', 'medium', 'large'] as const;
 export type FrTier = (typeof FR_TIERS)[number];
@@ -49,6 +56,8 @@ export const FR_STATUS_LABEL: Readonly<Record<FrStatus, string>> = {
   submitted: 'Submitted',
   triaging: 'Being read',
   review: 'Waiting for review',
+  voting: 'On the board',
+  closed: 'Closed (not enough votes)',
   rejected: 'Not accepted',
   awaiting_payment: 'Approved: ready to pay',
   cancelled: 'Cancelled',
@@ -78,6 +87,8 @@ export interface FrPlayerView {
   refunded: boolean;
   /** Paid and confirmed by the payment provider. */
   paid: boolean;
+  /** Votes on the board (0 when it never went there). */
+  votes: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -111,6 +122,12 @@ export interface FrTriage {
   spec: string;
   tier: FrTier;
   riskNotes: string[];
+  /**
+   * What the public board shows instead of the player's words (docs/FEATURE-REQUESTS.md, Part 2): plain language, no
+   * player names. Empty in triage results made before the board existed.
+   */
+  publicTitle: string;
+  publicSummary: string;
   /** Which model (or 'fake'), and what the call cost in cents (rounded up). */
   model: string;
   costCents: number;
@@ -136,6 +153,12 @@ export interface FrAdminView extends FrPlayerView {
   buildCostCents: number | null;
   events: FrEvent[];
   payment: { status: string; amountCents: number; sessionId: string | null } | null;
+  /** The board's text (null until triage writes it or the owner opens it for voting), votes and reports. */
+  publicTitle: string | null;
+  publicSummary: string | null;
+  votes: number;
+  reports: number;
+  votingClosesAt: number | null;
 }
 
 export interface FrAdminList {
@@ -147,6 +170,66 @@ export interface FrAdminList {
   services: { triage: string; payments: string; builds: string };
   /** Whether the viewer can approve, refund and change roles (the owner). */
   owner: boolean;
+  /** Whether the public board is on. */
+  board: boolean;
+}
+
+/** Longest public title and summary on the board. */
+export const FR_PUBLIC_TITLE_MAX = 80;
+export const FR_PUBLIC_SUMMARY_MAX = 600;
+export const FR_BOARD_SORTS = ['top', 'new', 'building', 'shipped'] as const;
+export type FrBoardSort = (typeof FR_BOARD_SORTS)[number];
+export const isFrBoardSort = (value: unknown): value is FrBoardSort => typeof value === 'string' && (FR_BOARD_SORTS as readonly string[]).includes(value);
+export const FR_REPORT_REASONS = ['offensive', 'targets_player', 'pay_to_win', 'spam', 'other'] as const;
+export type FrReportReason = (typeof FR_REPORT_REASONS)[number];
+export const isFrReportReason = (value: unknown): value is FrReportReason => typeof value === 'string' && (FR_REPORT_REASONS as readonly string[]).includes(value);
+export const FR_REPORT_LABEL: Readonly<Record<FrReportReason, string>> = {
+  offensive: 'Offensive or against the rules',
+  targets_player: 'Aimed at a player',
+  pay_to_win: 'Pay-to-win or an unfair advantage',
+  spam: 'Spam or a duplicate',
+  other: 'Something else',
+};
+
+/** One request on the public board (GET /api/fr/board). Never the player's words or name: the triage-written public text. */
+export interface FrBoardItem {
+  id: string;
+  number: number;
+  title: string;
+  summary: string;
+  tier: FrTier | null;
+  status: FrStatus;
+  votes: number;
+  /** Whether the viewer has voted for it / wrote it / reported it. */
+  voted: boolean;
+  mine: boolean;
+  reported: boolean;
+  /** When it went on the board and when voting closes (ms since the epoch). */
+  openedAt: number | null;
+  closesAt: number | null;
+}
+
+/** GET /api/fr/board. */
+export interface FrBoard {
+  sort: FrBoardSort;
+  items: FrBoardItem[];
+  /** Whether the viewer may vote, and why not (shown on the board). Guests: 'Sign in to vote'. */
+  canVote: boolean;
+  whyNot: string | null;
+  /** Open votes the viewer has left, and the most they can hold. */
+  votesLeft: number;
+  votesPerAccount: number;
+  signedIn: boolean;
+}
+
+/** One voter on a request (owner page). */
+export interface FrVoter {
+  accountId: string;
+  username: string | null;
+  createdAt: number | null;
+  secondsPlayed: number;
+  votedAt: number;
+  voided: boolean;
 }
 
 /** The first paragraph of a spec, for the player's view. */
