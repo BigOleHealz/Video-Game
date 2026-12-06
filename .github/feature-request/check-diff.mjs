@@ -18,6 +18,7 @@ const PROTECTED = [
   'packages/client/src/account-panel.ts',
   'packages/client/src/feature-requests-panel.ts',
   'packages/client/src/feature-board-panel.ts',
+  'packages/client/src/feature-inbox-panel.ts',
   'packages/client/src/admin.ts',
   'packages/client/admin.html',
   'packages/client/public/privacy.html',
