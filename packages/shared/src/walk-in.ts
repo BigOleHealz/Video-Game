@@ -99,6 +99,8 @@ export type FurnitureKind =
   | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
   // Lobbies by tenant and offices by company.
   | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table'
+  // A framed picture hung on a partition (homes, offices, lobbies); a round flush light on a home's ceiling.
+  | 'wall-art' | 'flush-light'
   // A collision box the kit doesn't draw: a bespoke interior's piece, drawn by its own view (Hotel Maravela's lobby).
   | 'fixture';
 
@@ -557,7 +559,10 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
       furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     }
-    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+    else {
+      furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+      lightRoom(room, lv[room.storey]!.ceiling, blocked, furniture);
+    }
   }
   return { building: b, storeys: s, tower, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
@@ -936,6 +941,7 @@ function edgesOf(r: PlanRect, inner: PlanRect): Edge[] {
 
 /** Places a room's furniture against its walls (and, for free-standing pieces, in rows down the middle), clear of doors. */
 function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[], doors: Doorway[], inner: PlanRect, rng: { next(): number }, out: Furniture[], blocked: PlanRect[] = [], flavour: Flavour = {}): void {
+  const first = out.length;
   // The room inside its partitions' faces.
   const half = PARTITION_THICKNESS / 2;
   const r: PlanRect = {
@@ -1067,6 +1073,101 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
       }
     }
   }
+  if (ART_ROOMS.has(room.use)) hangArt(room, floor, r, partitions, edges, out, first);
+}
+
+/**
+ * The ceiling light of a furnished room: fluorescent strips down an office (two in a big one), a round flush light in
+ * the middle of a home's room. Hung from the ceiling (destruction.ts furnitureHold: it goes with the slab over it), and
+ * never over the stairwell's opening.
+ */
+function lightRoom(room: WalkInRoom, ceiling: number, blocked: readonly PlanRect[], out: Furniture[]): void {
+  if (room.use === 'shop' || room.use === 'stock' || room.use === 'workshop' || room.use === 'lobby') return;
+  const office = room.use === 'office' || room.use === 'open-office' || room.use === 'boardroom';
+  const w = room.x1 - room.x0;
+  const d = room.z1 - room.z0;
+  const alongX = w >= d;
+  const n = office && Math.max(w, d) > 7 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = alongX ? room.x0 + w * t : (room.x0 + room.x1) / 2;
+    const z = alongX ? (room.z0 + room.z1) / 2 : room.z0 + d * t;
+    const [lw, ld, lh] = office ? [1.2, 0.3, 0.06] : [0.42, 0.42, 0.12];
+    const r: PlanRect = { x0: x - lw / 2, x1: x + lw / 2, z0: z - ld / 2, z1: z + ld / 2 };
+    if (blocked.some((b) => overlaps(b, r))) continue;
+    out.push({ kind: office ? 'ceiling-light' : 'flush-light', x, y: ceiling - lh - 0.01, z, yaw: alongX ? 0 : Math.PI / 2, w: lw, d: ld, h: lh, storey: room.storey, solid: false, tint: 0xfffbf0 });
+  }
+}
+
+/** Rooms that get pictures on their partitions. */
+const ART_ROOMS = new Set<RoomUse>(['living', 'bedroom', 'office', 'lobby', 'boardroom', 'open-office']);
+/** A picture's bottom edge over the floor. */
+const ART_SILL = 1.3;
+/** Coastal prints: teal, sand, coral, navy, sage, terracotta (the canvas's main colour; the client paints the rest). */
+const ART_TINTS = [0x2f7f8a, 0xd9c49a, 0xe0735a, 0x24405e, 0x8fa88a, 0xb8603e, 0xe8dcc4];
+
+/**
+ * Up to two framed pictures in a room, each in the middle (or a third) of a partition wall run that has no doorway in
+ * the way and nothing standing in front of it taller than the picture's bottom edge. Hung pieces go with the wall behind
+ * them (destruction.ts furnitureHold). Drawn with their own deterministic pick (the room's corner), so the rest of the
+ * plan's random draws are untouched.
+ */
+function hangArt(room: WalkInRoom, floor: number, r: PlanRect, partitions: WalkInPartition[], edges: Edge[], out: Furniture[], first: number): void {
+  let seed = (Math.round(room.x0 * 10) * 73856093) ^ (Math.round(room.z0 * 10) * 19349663) ^ (room.storey * 83492791);
+  const next = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return (seed >>> 0) / 4294967296;
+  };
+  const mine = out.slice(first);
+  // The height a piece's top reaches over the floor (a TV's screen and a desk's monitor stand on them; beds have headboards).
+  const top = (f: Furniture): number => (f.kind === 'tv' ? f.h + 0.8 : f.kind === 'desk' ? f.h + 0.5 : f.kind === 'bed' || f.kind === 'bunk-bed' ? 2 : f.h);
+  let hung = 0;
+  for (const e of edges) {
+    if (hung >= 2) break;
+    if (!e.partition || e.length < 1.8) continue;
+    const alongX = Math.abs(e.dx) > 0.5;
+    const line = alongX ? e.az : e.ax;
+    // The partition panels along this run and their doorways, as distances along the edge: a picture hangs on one panel.
+    const gaps: [number, number][] = [];
+    const panels: [number, number][] = [];
+    const start = alongX ? e.ax : e.az;
+    const dir = alongX ? e.dx : e.dz;
+    const span = (u: number, v: number): [number, number] => [Math.min((u - start) * dir, (v - start) * dir), Math.max((u - start) * dir, (v - start) * dir)];
+    for (const p of partitions) {
+      if (p.storey !== room.storey || p.y0 !== undefined || (p.axis === 'x') !== alongX || Math.abs(p.at - line) > PARTITION_THICKNESS) continue;
+      panels.push(span(p.from, p.to));
+      if (p.door) gaps.push(span(p.door[0], p.door[1]));
+    }
+    const w = Math.min(1.3, Math.max(0.6, e.length * 0.35)) * (0.8 + next() * 0.25);
+    const h = Math.min(0.95, w * (0.62 + next() * 0.2));
+    for (const t of [0.5, 0.33, 0.67]) {
+      const a = e.length * t;
+      if (a - w / 2 < 0.3 || a + w / 2 > e.length - 0.3) continue;
+      if (gaps.some(([g0, g1]) => a + w / 2 > g0 - 0.25 && a - w / 2 < g1 + 0.25)) continue;
+      if (!panels.some(([p0, p1]) => a - w / 2 > p0 + 0.15 && a + w / 2 < p1 - 0.15)) continue;
+      const cx = e.ax + e.dx * a;
+      const cz = e.az + e.dz * a;
+      // The wall strip in front of the picture, 0.7 m deep.
+      const strip: PlanRect = {
+        x0: Math.min(cx - (Math.abs(e.dx) * w) / 2, cx + e.ix * 0.7), x1: Math.max(cx + (Math.abs(e.dx) * w) / 2, cx + e.ix * 0.7),
+        z0: Math.min(cz - (Math.abs(e.dz) * w) / 2, cz + e.iz * 0.7), z1: Math.max(cz + (Math.abs(e.dz) * w) / 2, cz + e.iz * 0.7),
+      };
+      if (mine.some((f) => top(f) > ART_SILL - 0.05 && overlaps(strip, plan2dOf(f)))) continue;
+      if (cx < r.x0 - 0.01 || cx > r.x1 + 0.01 || cz < r.z0 - 0.01 || cz > r.z1 + 0.01) continue;
+      const d = 0.04;
+      out.push({ kind: 'wall-art', x: cx + e.ix * (d / 2 + 0.005), y: floor + ART_SILL, z: cz + e.iz * (d / 2 + 0.005), yaw: Math.atan2(e.ix, e.iz), w, d, h, storey: room.storey, solid: false, tint: ART_TINTS[Math.floor(next() * ART_TINTS.length)]! });
+      hung++;
+      break;
+    }
+  }
+}
+
+/** A piece's plan footprint (quarter turns). */
+function plan2dOf(f: Furniture): PlanRect {
+  const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
+  const hw = (turned ? f.d : f.w) / 2;
+  const hd = (turned ? f.w : f.d) / 2;
+  return { x0: f.x - hw, x1: f.x + hw, z0: f.z - hd, z1: f.z + hd };
 }
 
 /**
