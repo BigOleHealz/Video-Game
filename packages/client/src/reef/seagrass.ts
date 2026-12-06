@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cos, mix, smoothstep, normalWorld, positionLocal, sin, time, uv, vec3 } from 'three/tsl';
-import { BACKDROP_BAY, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, WRECK_REACH, wreckFloorY, type Land } from '@game/shared';
+import { BACKDROP_BAY, CAY_BANK_BOUNDS, grassDensity, onLandOrWall, REEF_SITES, seabedY, WATER_LEVEL, waterClarity, WRECK_REACH, wreckFloorY, type Land } from '@game/shared';
 import { SEE_THROUGH } from '../underwater';
+import { mxNoise } from './mx-noise';
 import { causticLight, throughWater } from './water-light';
 
 /** Lattice value noise in 0..1, smooth, for where the meadows are. Deterministic, so every client grows the same. */
@@ -43,6 +44,27 @@ export function grassCover(lands: readonly Land[], x: number, z: number): number
   }
   // None growing up through the shipwreck's floors (its holds sit at sand level).
   if (patch > 0 && Math.hypot(x - WRECK_REACH.x, z - WRECK_REACH.z) < WRECK_REACH.radius && wreckFloorY(x, z, WATER_LEVEL, 1) > -Infinity) return 0;
+  return byDepth * patch;
+}
+
+/**
+ * The keys' turtle grass at (x, z) (`depth` metres down), 0..1: the same meadows the keys' seabed paints
+ * (cays-view.ts, its `meadow` node: keep the two in step), so the tufts stand in the dark patches and not on the sand
+ * between them. Much thinner past the flats on the bank's 9 m (the meadow there is shoal grass, paint more than blades), none round a reef (its grazers crop it).
+ */
+export function keysGrassCover(x: number, z: number, depth: number): number {
+  const smooth = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const byDepth = smooth(0.9, 2.2, depth) * smooth(12, 7, depth) * (depth < 6 ? 0.8 : 0.12);
+  if (byDepth <= 0) return 0;
+  const n = mxNoise(x * 0.035 + 41, z * 0.035) * 0.7 + mxNoise(x * 0.12 - 7, z * 0.12) * 0.3;
+  let patch = smooth(-0.05, 0.25, n);
+  for (const s of REEF_SITES) {
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < s.radius + 6) patch *= Math.min(1, Math.max(0, (d - s.radius) / 6));
+  }
   return byDepth * patch;
 }
 
@@ -126,11 +148,13 @@ export interface GrassQuality {
   range: number;
   density: number;
   fromAbove: boolean;
+  /** Tufts round the keys too (their meadows are painted on the seabed either way); off on Low, whose triangles the keys' reefs already fill. */
+  keys: boolean;
 }
 export function grassQuality(tier: 'low' | 'medium' | 'high', refraction: boolean): GrassQuality {
-  if (tier === 'low') return { range: 13, density: 2.2, fromAbove: false };
-  if (tier === 'medium') return { range: 21, density: 3.4, fromAbove: refraction };
-  return { range: 28, density: 4, fromAbove: refraction };
+  if (tier === 'low') return { range: 13, density: 2.2, fromAbove: false, keys: false };
+  if (tier === 'medium') return { range: 21, density: 3.4, fromAbove: refraction, keys: true };
+  return { range: 28, density: 4, fromAbove: refraction, keys: true };
 }
 
 /** Cells the clumps are grown in (m). */
@@ -223,10 +247,21 @@ export class Seagrass {
       const keep = rnd();
       const yaw = rnd() * Math.PI * 2;
       const size = 0.7 + rnd() * 0.6;
-      if (x < west || x > east || z < north || z > south) continue;
-      if (keep > grassCover(this.lands, x, z)) continue;
+      const bay = x >= west && x <= east && z >= north && z <= south;
+      const keys = !bay && this.quality.keys && x >= CAY_BANK_BOUNDS.west && x <= CAY_BANK_BOUNDS.east && z >= CAY_BANK_BOUNDS.north && z <= CAY_BANK_BOUNDS.south;
+      if (!bay && !keys) continue;
+      let bed: number;
+      if (bay) {
+        if (keep > grassCover(this.lands, x, z)) continue;
+        bed = seabedY(this.lands, x, z);
+      } else {
+        // Out round the keys: on their bank and flats, as their seabed's meadows lie.
+        if (onLandOrWall(this.lands, x, z, 1)) continue;
+        bed = seabedY(this.lands, x, z);
+        if (keep > keysGrassCover(x, z, WATER_LEVEL - bed)) continue;
+      }
       q.setFromAxisAngle(up, yaw);
-      m.compose(p.set(x, seabedY(this.lands, x, z) - 0.02, z), q, s.set(size, size * (0.8 + keep * 0.4), size));
+      m.compose(p.set(x, bed - 0.02, z), q, s.set(size, size * (0.8 + keep * 0.4), size));
       out.push(...m.elements);
     }
     const packed = new Float32Array(out);
