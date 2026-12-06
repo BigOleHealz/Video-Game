@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, float, floor, fract, materialColor, materialNormal, mix, mx_noise_float, normalViewGeometry, positionWorld, pow, select, sin, smoothstep, time, vec2, vec3, vertexColor } from 'three/tsl';
+import { abs, attribute, cameraPosition, float, floor, fract, materialColor, materialNormal, mix, mx_noise_float, normalViewGeometry, positionWorld, pow, select, sin, smoothstep, time, vec2, vec3, vertexColor } from 'three/tsl';
 import { BEACH_REACH, BEACH_TOE, BEACH_WATERLINE, beachProfile, CLUB_PIT, edgeOf, shoreEdges, WATER_LEVEL, type Land, type ShoreEdge } from '@game/shared';
 
 /** Wet sand: dark and glossy from just above the waterline (where the swash reaches) down. */
@@ -357,11 +357,17 @@ function swashNodes(): { sheet: FloatNode; foam: FloatNode; wet: FloatNode; wrac
   const wet = smoothstep(reached.add(0.012), reached.sub(0.02), h).mul(mix(float(1), float(0.6), since))
     // Above it, the band the bigger waves of the last few minutes reached: damp, not shining.
     .max(smoothstep(SWASH.reach + 0.14, SWASH.reach, h).mul(0.35));
-  // The wrack line: sargassum and sea grass the last high water left along its reach, in clumps and gaps.
-  const line = float(SWASH.reach + 0.07).add(mx_noise_float(p.xz.mul(0.05).add(41)).mul(0.05));
-  const strand = smoothstep(0.045, 0.012, abs(h.sub(line)));
-  const clumps = smoothstep(0.0, 0.35, mx_noise_float(p.xz.mul(0.45).add(7)).add(mx_noise_float(p.xz.mul(3.1)).mul(0.35)));
-  const wrack = strand.mul(clumps).mul(smoothstep(0.1, 0.4, mx_noise_float(p.xz.mul(7.5).add(13)).add(0.3)));
+  // The wrack line: sargassum and sea grass the last high water left along its reach. A meandering strand a hand or two
+  // wide, thickening into heaps here and there, in runs of a few metres with bare gaps between: not spots (scattered
+  // blobs read as dots, or footprints, from up the beach). The fibrous break-up only shows close to.
+  const line = float(SWASH.reach + 0.07).add(mx_noise_float(p.xz.mul(0.05).add(41)).mul(0.05)).add(mx_noise_float(p.xz.mul(0.7).add(3)).mul(0.012));
+  const heap = smoothstep(0.1, 0.6, mx_noise_float(p.xz.mul(0.35).add(19)));
+  const width = mix(float(0.012), float(0.03), heap);
+  const strand = smoothstep(width.add(0.008), width.mul(0.4), abs(h.sub(line)));
+  const runs = smoothstep(-0.15, 0.1, mx_noise_float(p.xz.mul(0.16).add(7)));
+  const near = smoothstep(30, 10, p.sub(cameraPosition).length());
+  const fibres = mix(float(0.85), smoothstep(-0.3, 0.3, mx_noise_float(p.xz.mul(6).add(13))).mul(0.5).add(0.5), near);
+  const wrack = strand.mul(runs).mul(fibres);
   const wrackTone = mix(vec3(0.13, 0.09, 0.04), vec3(0.3, 0.22, 0.09), smoothstep(-0.4, 0.5, mx_noise_float(p.xz.mul(1.7).add(29))));
   return { sheet, foam, wet, wrack, wrackTone };
 }
