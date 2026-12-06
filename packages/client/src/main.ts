@@ -6427,6 +6427,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pedView.group.visible = !hideTraffic;
     dogView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
+    aircraftView.eye.copy(camera.position);
     aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
     // The aircraft we're in is in front of the camera: never left undrawn while its shaders wait their turn (#930).
     const ownAircraft = inside ? aircraftView.root(inside) : null;
@@ -6562,6 +6563,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     warshipProxy.setNight(world.night);
+    aircraftView.setNight(world.night);
     marine.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
