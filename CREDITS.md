@@ -2035,7 +2035,14 @@ https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The red mangroves on Mangrove Key (packages/client/src/mangrove-key-view.ts): the tree's trunk, prop roots and branches, scaled to 7.5 m with the lowest root at the ground and simplified to about 8,700 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts).
+The red mangroves on Mangrove Key and Sawgrass Island (packages/client/src/mangrove-key-view.ts, glades-flora.ts): the tree's trunk and branches above its root skirt, scaled to 7.5 m and simplified to about 3,300 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts). The scan's own roots are hair-thin, so below the crown the trunk, prop roots and drop roots are built in code (tools/assets/src/mangrove-roots.ts) and wear this bark:
+
+"Sakura Bark" by Charlotte Baglioni, from Poly Haven
+https://polyhaven.com/a/sakura_bark
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Its 1k colour and normal maps, at 512 px.
 
 ## cays/red-mangrove-crown
 
@@ -2044,4 +2051,4 @@ https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud), and the whole tree drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
