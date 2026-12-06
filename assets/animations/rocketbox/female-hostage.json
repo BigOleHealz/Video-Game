@@ -1,30 +1,42 @@
 {
   "handsUpIn": {
     "duration": 1.0,
-    "groundSpeed": 0.223
+    "groundSpeed": 0.222
   },
   "handsUpHold": {
     "duration": 1.6,
-    "groundSpeed": 0.031
+    "groundSpeed": 0.034
   },
   "handsUpOut": {
     "duration": 1.2,
-    "groundSpeed": 0.123
+    "groundSpeed": 0.132
   },
   "cowerIn": {
     "duration": 1.2,
-    "groundSpeed": 0.046
+    "groundSpeed": 0.042
   },
   "cowerHold": {
     "duration": 1.2,
-    "groundSpeed": 0.086
+    "groundSpeed": 0.045
   },
   "cowerOut": {
     "duration": 1.1,
-    "groundSpeed": 0.345
+    "groundSpeed": 0.196
   },
   "handOver": {
     "duration": 2.0,
     "groundSpeed": 0.004
+  },
+  "kneelIn": {
+    "duration": 1.5,
+    "groundSpeed": 0.038
+  },
+  "kneelHold": {
+    "duration": 1.5,
+    "groundSpeed": 0.068
+  },
+  "kneelOut": {
+    "duration": 1.3,
+    "groundSpeed": 0.138
   }
 }
