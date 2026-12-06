@@ -144,7 +144,7 @@ const SHOP_USES = new Set(['shop', 'workshop', 'stock']);
 /** Rooms with a stone or carpet-tile floor rather than planks. */
 const TILED_USES = new Set(['office', 'open-office', 'boardroom', 'lobby', 'kitchen']);
 /** Tile colours by room in a storey of mixed rooms: grey carpet tiles in offices, pale stone in kitchens. */
-const TILE_TINTS: Partial<Record<string, readonly number[]>> = { office: lin(0x8c8f92), 'open-office': lin(0x8c8f92), boardroom: lin(0x6f7378), kitchen: lin(0xdcd5c6) };
+const TILE_TINTS: Partial<Record<string, readonly number[]>> = { office: lin(0xa39a8e), 'open-office': lin(0xa39a8e), boardroom: lin(0x857a6e), kitchen: lin(0xe0d6c4) };
 
 function idHash(id: string): number {
   let h = 0;

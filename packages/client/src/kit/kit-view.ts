@@ -204,6 +204,9 @@ export class Kit {
     if (!m) {
       m = (this.material(name) as THREE.MeshStandardNodeMaterial).clone();
       m.vertexColors = true;
+      // The tile set is near mirror-glossy (bulkheads outdoors); indoors that mirrors the sky through the windows and
+      // turns a whole office floor blue. Honed tile instead.
+      if (name === 'tile') m.roughness = 7;
       m.name = key;
       this.materials.set(key, m);
     }
