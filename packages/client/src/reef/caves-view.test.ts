@@ -69,6 +69,24 @@ describe('Blackwater Caves drawn', () => {
     expect(beamReach({ x: 150, y: -12, z: -640 }, 0, 0, -1)).toBeCloseTo(4.5);
   });
 
+  it('spills my lamp back onto me from a free slot, and gives the slot back to another diver', () => {
+    const lights = new DiveLights();
+    const group = lights.group.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight);
+    const d = { x: 0, y: 1, z: 0, dx: 0, dy: 0, dz: -1, reach: 2.4 };
+    lights.update(d, [], { x: 0, y: 1.25, z: 1.5 });
+    expect(lights.lit).toBe(2);
+    const fill = group[2]!;
+    expect(fill.position.z).toBeCloseTo(1.5);
+    expect(fill.distance).toBeLessThan(6);
+    expect(fill.intensity).toBeLessThan(group[0]!.intensity * 0.2);
+    // Another diver's light takes the slot (at full range); with no lamp of mine there's no spill.
+    lights.update(d, [d, d], { x: 0, y: 1.25, z: 1.5 });
+    expect(fill.distance).toBeGreaterThan(10);
+    lights.update(null, [], { x: 0, y: 1.25, z: 1.5 });
+    expect(lights.lit).toBe(0);
+    lights.dispose();
+  });
+
   it('knows a pocket’s air from its water', () => {
     expect(inPocketAir(CAVE_NODES.p1.x, WATER_LEVEL - 21, CAVE_NODES.p1.z)).toBe(true);
     expect(inPocketAir(CAVE_NODES.p1.x, WATER_LEVEL - 23, CAVE_NODES.p1.z)).toBe(false);
