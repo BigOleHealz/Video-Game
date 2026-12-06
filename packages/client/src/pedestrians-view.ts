@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { deepWater, isGuardLook, LUCERO_BODIES, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { deepWater, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
@@ -333,7 +333,7 @@ export class PedestrianView {
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
-          else if (isClubLook(look) && look - LUCERO_LOOK >= LUCERO_INDOOR_BODY && this.venueLight) {
+          else if (isClubLook(look) && look - LUCERO_LOOK >= LUCERO_INDOOR_BODY && look - LUCERO_LOOK < LUCERO_ATHLETE_BODY && this.venueLight) {
             void this.venueLight().then(({ env, intensity }) => {
               if (this.views.get(id) !== view || this.disposed) return;
               view.lit = [];
