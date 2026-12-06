@@ -88,6 +88,15 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   const drowned = smoothstep(WATER_LEVEL - 2.2, WATER_LEVEL - 3.2, at.y);
   grit = mix(grit, vec3(0.36, 0.33, 0.28).mul(mx_noise_float(at.xz.mul(0.7)).mul(0.08).add(0.96)), drowned);
   rock = rock.mul(float(1).sub(drowned.mul(0.3)));
+  // Damp: the floors hold water in broad dark patches (clay and silt washed in), and drier, paler grit between them,
+  // with a few shallow puddles in the hollows that shine in a torch.
+  const dampN = mx_noise_float(at.xz.mul(0.32).add(57)).add(mx_noise_float(at.xz.mul(1.1)).mul(0.35));
+  // (Dry ground only: under the pools' water a glossy floor mirrored the sky white through it.)
+  const above = smoothstep(WATER_LEVEL + 0.05, WATER_LEVEL + 0.25, at.y);
+  const damp = smoothstep(-0.05, 0.45, dampN).mul(above);
+  const puddle = smoothstep(0.62, 0.72, dampN).mul(above);
+  grit = mix(grit, grit.mul(vec3(0.5, 0.46, 0.41)), damp.mul(0.75));
+  grit = mix(grit, vec3(0.06, 0.055, 0.05), puddle.mul(0.6));
   let color = mix(rock, grit, floor.mul(0.9));
   // The lip round each opening is the key's top, drawn as the key's own coral rock (palm-cay-ground.ts, same scale).
   // (Flat or steep: the bluff's face round the sea notch's arch is the key's ground too.)
@@ -104,10 +113,10 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   m.colorNode = color;
   // Glossy where water stands or runs (the pools' edges, the seeps, damp floors), matte where it's dry.
-  m.roughnessNode = float(0.9).sub(wet.mul(0.4)).sub(seep.mul(0.42)).sub(floor.mul(0.12)).clamp(0.3, 0.95);
+  m.roughnessNode = float(0.9).sub(wet.mul(0.4)).sub(seep.mul(0.42)).sub(floor.mul(damp.mul(0.3).add(puddle.mul(0.55)).add(0.08))).clamp(0.08, 0.95);
   // Fine detail: a second, smaller scale of the rock face for the bump, so the walls don't go soft up close.
   const fine = tex.node('cave-rock', p.zy.mul(3.1)).r.mul(weights.x).add(tex.node('cave-rock', p.xz.mul(3.1)).r.mul(weights.y)).add(tex.node('cave-rock', p.xy.mul(3.1)).r.mul(weights.z));
-  const bumpLum = mix(mix(lum.add(fine.mul(0.35)), gritTex.dot(vec3(0.3, 0.55, 0.15)), floor), lipTex.dot(vec3(0.3, 0.55, 0.15)), top);
+  const bumpLum = mix(mix(lum.add(fine.mul(0.35)), gritTex.dot(vec3(0.3, 0.55, 0.15)).mul(float(1).sub(puddle)), floor), lipTex.dot(vec3(0.3, 0.55, 0.15)), top);
   m.normalNode = bumpMap(bumpLum, float(0.85).sub(drowned.mul(0.3)));
   // The sky lights only what it can see ('sky'.x per vertex: 1 at the openings, down to 0 deep in), and a floor under
   // the roof sees even less of the blue dome than the walls do.
@@ -158,7 +167,7 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   // Growth rings round the formation, fine and uneven; and its tint: white calcite to honey where iron got in.
   const rings = mx_noise_float(vec3(at.x.mul(0.5), at.y.mul(9), at.z.mul(0.5))).mul(0.5).add(0.5);
   const tint = smoothstep(-0.4, 0.6, mx_noise_float(at.mul(0.35).add(13)));
-  const base = mix(vec3(0.52, 0.48, 0.41), vec3(0.47, 0.37, 0.26), tint.mul(0.8));
+  const base = mix(vec3(0.5, 0.45, 0.37), vec3(0.46, 0.34, 0.21), tint.mul(0.85));
   let color = base.mul(lum.mul(0.55).add(0.6)).mul(rings.mul(0.16).add(0.88));
   // Mud and soot splashed up the lower part of whatever stands on the floor, and grime in the hollows.
   const grime = smoothstep(WATER_LEVEL + 1.4, WATER_LEVEL + 0.2, at.y).mul(smoothstep(-0.2, 0.5, mx_noise_float(at.mul(1.4).add(29))));
