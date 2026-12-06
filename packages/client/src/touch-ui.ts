@@ -324,6 +324,9 @@ export function mountTouchControls(state: TouchState): () => void {
     if (gas.textContent !== ahead) gas.textContent = ahead;
     const astern = state.driving && state.ship ? 'ASTERN' : 'BRAKE';
     if (brake.textContent !== astern) brake.textContent = astern;
+    // At the destroyer's helm the handbrake button sounds her horn.
+    const blast = state.driving && state.ship ? 'HORN' : 'DRIFT';
+    if (drift.textContent !== blast) drift.textContent = blast;
     use.textContent = state.drone ? 'EXIT' : state.useLabel || (state.driving ? 'EXIT' : 'ENTER');
     const scopeLabel = state.driving && state.tank ? 'MG' : state.driving && state.himars ? 'LAY' : 'AIM';
     if (scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
