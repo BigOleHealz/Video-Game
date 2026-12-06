@@ -1,9 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { float, normalView, positionViewDirection, pow, vertexColor } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, knockableProps, LOUNGER, PropKind, shoreEdges, type BlockLayout, type KnockableProp, type Land, type PropPose } from '@game/shared';
+import { BEACH_SETS, BEACH_UMBRELLA, createRng, edgeOf, HARBOR_BEACH, knockableProps, LIFEGUARD_TOWERS, LOUNGER, PropKind, shoreEdges, type BlockLayout, type KnockableProp, type Land, type PropPose } from '@game/shared';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PropMeshes } from './props-mesh';
+import type { AssetLibrary } from './assets';
+import { releaseClone } from './release';
+
+/** The lifeguard stand (Sketchfab, CC BY: CREDITS.md). Its stair faces +z as built. */
+export const LIFEGUARD_MODEL = 'props/beach/lifeguard-tower';
+/** Metres from a stand at which its model is fetched (it isn't part of the first download). */
+const LIFEGUARD_FETCH = 170;
 
 /** Metres from the beach's edge beyond which the dressing isn't drawn. */
 const DRESSING_RANGE = 130;
@@ -158,9 +165,14 @@ export class BeachView {
   private readonly textures: THREE.Texture[] = [];
   private readonly reach: number;
   private sunbeds: PropMeshes | null = null;
+  private readonly towers: THREE.Object3D[] = [];
+  private towersRequested = false;
+  private disposed = false;
+  private readonly hasBeach: boolean;
 
-  constructor(layout: BlockLayout, quality: { propShadows: boolean; drawDistance: number; tier: string }) {
+  constructor(layout: BlockLayout, private readonly quality: { propShadows: boolean; drawDistance: number; tier: string }, private readonly assets: AssetLibrary | null = null) {
     this.group.name = 'beach';
+    this.hasBeach = layout.lands.some((l) => l.name === HARBOR_BEACH.name);
     // Sunbeds and grass are a few pixels from further off than this, whatever the tier.
     this.reach = Math.min(quality.drawDistance, DRESSING_RANGE);
     if (!layout.lands.some((l) => l.name === HARBOR_BEACH.name)) return;
@@ -247,9 +259,43 @@ export class BeachView {
     const dx = Math.max(0, B.west - camera.x, camera.x - B.east);
     const dz = Math.max(0, B.north - camera.z, camera.z - B.south);
     this.group.visible = Math.hypot(dx, dz) < this.reach;
+    if (!this.towersRequested && this.hasBeach && LIFEGUARD_TOWERS.some((t) => Math.hypot(t.x - camera.x, t.z - camera.z) < LIFEGUARD_FETCH)) this.loadTowers();
+  }
+
+  /** Fetches the lifeguard stand once the camera first comes near one, and stands a copy at each place. */
+  private loadTowers(): void {
+    this.towersRequested = true;
+    const assets = this.assets;
+    if (!assets?.has(LIFEGUARD_MODEL)) return;
+    void assets
+      .gltf(LIFEGUARD_MODEL)
+      .then((m) => {
+        if (this.disposed) return;
+        for (const t of LIFEGUARD_TOWERS) {
+          const o = m.scene.clone();
+          o.name = 'beach-lifeguard-stand';
+          o.position.set(t.x, t.y, t.z);
+          // Stair (+z as built) to the land, hut looking out over the bay (+x).
+          o.rotation.y = -Math.PI / 2;
+          o.traverse((c) => {
+            if (!(c as THREE.Mesh).isMesh) return;
+            c.castShadow = this.quality.propShadows;
+            c.receiveShadow = true;
+          });
+          this.group.add(o);
+          this.towers.push(o);
+        }
+      })
+      .catch((e: unknown) => console.warn('lifeguard stand failed to load', e));
   }
 
   dispose(): void {
+    this.disposed = true;
+    for (const o of this.towers) {
+      o.removeFromParent();
+      releaseClone(o);
+    }
+    this.towers.length = 0;
     this.group.removeFromParent();
     this.sunbeds?.dispose();
     for (const g of this.geometries) g.dispose();

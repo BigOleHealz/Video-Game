@@ -21,6 +21,7 @@ import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
 import { beachClubFloor, CLUB_DECK_SLABS, CLUB_PIT, CLUB_POOL_FLOORS, CLUB_STATICS, type Pit } from './leisure/beach-club';
 import { SKATE_STATICS } from './leisure/skate-park';
+import { LIFEGUARD_STATICS } from './leisure/beach';
 import { HARBOR_BEACH, LANTERN_POINT } from './world/city';
 import { GROUNDS_STATICS } from './world/estates';
 import { PARK_STATICS } from './world/lantern-park';
@@ -544,6 +545,8 @@ export class PhysicsWorld {
       for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       // And the skate park's rails.
       for (const b of SKATE_STATICS) this.skateRails.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      // And the lifeguard stands' stilts.
+      for (const b of LIFEGUARD_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
     // The military base's fence, watchtowers, booth, tanks, masts and barriers, where the layout has the island.
     if (hasBase(layout)) {
