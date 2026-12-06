@@ -183,7 +183,7 @@ describe('carbine model', () => {
  * A Bip01 body facing -Z: hips, a three-bone spine, neck, collarbones and two arms (0.28 m upper, 0.26 m forearm), the
  * right shoulder where the characters' idle clip puts it.
  */
-function rig(): { avatar: THREE.Group; pelvis: THREE.Bone; spine: THREE.Bone; clavicles: THREE.Bone[] } {
+function rig(size = { shoulder: 0.15, upper: 0.28, fore: 0.26 }): { avatar: THREE.Group; pelvis: THREE.Bone; spine: THREE.Bone; clavicles: THREE.Bone[] } {
   const avatar = new THREE.Group();
   const bone = (name: string, x: number, y: number, z: number, parent: THREE.Object3D): THREE.Bone => {
     const b = new THREE.Bone();
@@ -202,9 +202,9 @@ function rig(): { avatar: THREE.Group; pelvis: THREE.Bone; spine: THREE.Bone; cl
   for (const [s, side] of [['R', 1], ['L', -1]] as const) {
     const clav = bone(`Bip01_${s}_Clavicle`, side * 0.03, -0.01, 0, neck);
     clavicles.push(clav);
-    const upper = bone(`Bip01_${s}_UpperArm`, side * 0.15, 0, 0, clav);
-    const fore = bone(`Bip01_${s}_Forearm`, 0, -0.28, 0, upper);
-    bone(`Bip01_${s}_Hand`, 0, -0.26, 0, fore);
+    const upper = bone(`Bip01_${s}_UpperArm`, side * size.shoulder, 0, 0, clav);
+    const fore = bone(`Bip01_${s}_Forearm`, 0, -size.upper, 0, upper);
+    bone(`Bip01_${s}_Hand`, 0, -size.fore, 0, fore);
   }
   return { avatar, pelvis, spine, clavicles };
 }
@@ -281,6 +281,17 @@ describe('settleShoulder', () => {
   });
 });
 
+describe('settleShoulder without drift', () => {
+  it('holds the standing value for a body first seen moving, until it stands still', () => {
+    const standing = v(-0.33, 0, 0);
+    const rest = settleShoulder(undefined, v(-0.3, 0, 0.12), 'moving', 1 / 60, standing, false);
+    for (let i = 0; i < 300; i++) settleShoulder(rest, v(-0.3, 0, 0.12), 'moving', 1 / 60, standing, false);
+    expect(rest.distanceTo(standing)).toBeLessThan(1e-9);
+    settleShoulder(rest, v(-0.32, 0, 0.01), 'still', 1 / 60, standing, false);
+    expect(rest.z).toBeCloseTo(0.01, 6);
+  });
+});
+
 describe('squareTwist', () => {
   it('turns the chest back by the clip\'s twist, up to SQUARE_MAX', () => {
     const rest = v(-0.36, 0, 0);
@@ -288,4 +299,32 @@ describe('squareTwist', () => {
     expect(twisted.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), squareTwist(rest, twisted)).angleTo(rest)).toBeLessThan(1e-6);
     expect(squareTwist(rest, rest.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.2))).toBeCloseTo(-SQUARE_MAX, 6);
   });
+});
+
+describe('the support hand on a long gun', () => {
+  // The characters' own build: shoulders 33 cm apart, 25 cm upper arm and 24 cm forearm to the wrist.
+  const build = { shoulder: 0.135, upper: 0.253, fore: 0.24 };
+  for (const weapon of [Weapon.Carbine, Weapon.Rifle, Weapon.Shotgun, Weapon.Smg, Weapon.Lmg]) {
+    it(`reaches ${WEAPONS[weapon]!.name}'s handguard with the elbow bent, the head still facing the aim`, () => {
+      const weapons = new Weapons({ light: false });
+      const body = rig(build);
+      for (let f = 0; f < 10; f++) {
+        body.avatar.updateMatrixWorld(true);
+        weapons.pose(1, body.avatar, weapon, 0, false, 1 / 60);
+      }
+      body.avatar.updateMatrixWorld(true);
+      const root = body.avatar.children.find((c) => c instanceof THREE.Group)!;
+      const target = root.localToWorld(v(...HOLDS[weapon]!.left));
+      const hand = body.avatar.getObjectByName('Bip01_L_Hand')!.getWorldPosition(new THREE.Vector3());
+      const shoulder = body.avatar.getObjectByName('Bip01_L_UpperArm')!.getWorldPosition(new THREE.Vector3());
+      // On the handguard (before, the long guns' hands stopped up to 18 cm short with the arm locked straight).
+      expect(hand.distanceTo(target)).toBeLessThan(0.005);
+      expect(shoulder.distanceTo(target) / (build.upper + build.fore)).toBeLessThan(0.97);
+      // The gun's butt stays at the shooting shoulder however the chest turned.
+      const butt = root.worldToLocal(body.avatar.getObjectByName('Bip01_R_UpperArm')!.getWorldPosition(new THREE.Vector3()));
+      expect(Math.hypot(butt.x - 0.05, butt.z)).toBeLessThan(0.03);
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(body.avatar.getObjectByName('Bip01_Head')!.getWorldQuaternion(new THREE.Quaternion()));
+      expect(Math.abs(Math.atan2(forward.x, -forward.z))).toBeLessThan(0.02);
+    });
+  }
 });

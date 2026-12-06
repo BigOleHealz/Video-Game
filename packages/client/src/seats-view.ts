@@ -8,6 +8,12 @@ const ONE = new THREE.Vector3(1, 1, 1);
 /** A cluster of seats builds when the camera comes this close to it (m), and frees beyond the second distance. */
 const BUILD_RANGE = 90;
 const FREE_RANGE = 180;
+/**
+ * A cluster whose seats are all walled in (a house's rooms, Club Lucero's bar) builds only this close: from further off
+ * they're out of sight behind the walls, or a few pixels through a window. Club Lucero's tub chairs and stools, 80 m from
+ * the spawn behind shut doors, were ~0.23 MB of the first download.
+ */
+const ROOM_BUILD_RANGE = 50;
 /** Seats are grouped by 48 m cell so each draw covers one room's worth and frustum culling still works. */
 const CELL = 48;
 
@@ -25,6 +31,8 @@ interface Cluster {
   meshes: Map<string, { mesh: THREE.InstancedMesh; local: THREE.Matrix4 }[]>;
   /** Its seats are in the casino's pocket room, out over the bay: drawn only while the player is in there. */
   pocket: boolean;
+  /** Every seat in it stands in a walled room (ROOM_BUILD_RANGE). */
+  indoor: boolean;
 }
 
 /**
@@ -59,7 +67,8 @@ export class SeatsView {
       const pocket = !!p.seat.pocket;
       const cell = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}${pocket ? ':pocket' : ''}`;
       let c = this.clusters.get(cell);
-      if (!c) this.clusters.set(cell, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map(), pocket }));
+      if (!c) this.clusters.set(cell, (c = { byModel: new Map(), x: 0, z: 0, group: null, loading: false, shown: false, meshes: new Map(), pocket, indoor: true }));
+      if (!p.seat.room) c.indoor = false;
       // One instanced draw per model and fitted height (the casino's bar stools stand at three heights).
       const key = `${p.seat.model}@${p.seat.h}`;
       const list = c.byModel.get(key) ?? [];
@@ -87,8 +96,9 @@ export class SeatsView {
     let waiting = false;
     for (const c of this.clusters.values()) {
       const d = c.pocket && !this.inPocket ? Infinity : Math.hypot(c.x - camX, c.z - camZ);
-      if (d < BUILD_RANGE && (!c.group || !c.shown)) waiting = true;
-      if (!c.group && !c.loading && d < BUILD_RANGE) void this.build(assets, c, show).catch((e: unknown) => {
+      const reach = c.indoor ? ROOM_BUILD_RANGE : BUILD_RANGE;
+      if (d < reach && (!c.group || !c.shown)) waiting = true;
+      if (!c.group && !c.loading && d < reach) void this.build(assets, c, show).catch((e: unknown) => {
           c.loading = false;
           c.shown = true;
           console.warn('seats failed to load', e);

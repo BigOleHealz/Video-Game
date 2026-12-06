@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSeatKind, knockableProps, CITY_WITH_BASE, CASINO_WINGS } from '@game/shared';
+import { isSeatKind, knockableProps, CITY_WITH_BASE, CASINO_WINGS, LUCERO } from '@game/shared';
 import { SeatsView } from './seats-view';
 import type { AssetLibrary } from './assets';
 
@@ -31,6 +31,20 @@ describe('seats view', () => {
     view.inPocket = false;
     view.update(assets, x, z, show);
     expect(view.built.pocket).toBe(0);
+    view.dispose();
+  });
+
+  it('leaves Club Lucero\'s walled-in seats unbuilt from the spawn (80 m off, behind shut doors), and builds them close by', async () => {
+    const view = new SeatsView(seats);
+    const show = async () => {};
+    view.update(assets, 6.5, 36, show);
+    await settle();
+    view.update(assets, 6.5, 36, show);
+    expect(view.built.clusters).toBe(0);
+    // On the club's sidewalk.
+    view.update(assets, LUCERO.x, LUCERO.z + LUCERO.d / 2 + 6, show);
+    await settle();
+    expect(view.built.clusters).toBeGreaterThan(0);
     view.dispose();
   });
 });

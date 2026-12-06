@@ -1,4 +1,4 @@
-import { edgeOf, insideLand, polygonDistance, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
+import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 
@@ -478,6 +478,19 @@ export function beachProfile(o: number): number {
   return Math.max(beach, shelfAt(o - SEAWALL_THICKNESS));
 }
 
+/**
+ * distanceOut where only distances up to `cap` matter (a beach's profile is the open shelf's floor past LAND_REACH): exact under `cap`,
+ * at least `cap` past it, and quicker there on a long coast (polygonDistanceWithin).
+ */
+function distanceOutWithin(l: Land, x: number, z: number, cap: number): number {
+  if (!l.outline) return distanceOut(l, x, z);
+  const bx = Math.max(l.west - x, 0, x - l.east);
+  const bz = Math.max(l.north - z, 0, z - l.south);
+  if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+  if (polygonInside(l.outline, x, z)) return 0;
+  return Math.max(0, polygonDistanceWithin(l.outline, x, z, cap));
+}
+
 /** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
 export function distanceOut(l: Land, x: number, z: number): number {
   if (l.outline) {
@@ -553,7 +566,7 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
  * without one), outside the beach's profile down into the water.
  */
 export function isleGroundY(l: Land, x: number, z: number): number {
-  const o = distanceOut(l, x, z);
+  const o = distanceOutWithin(l, x, z, LAND_REACH);
   // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it.
   if (o > 0 || !l.relief) return Math.max(beachProfile(o), gladesBedY(x, z));
   return l.relief(x, z);
