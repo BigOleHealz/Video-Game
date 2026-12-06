@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, cayNaturalHeight, createRng, hammockTrees, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { bankNoise, batteryStand, cayInland, cayNaturalHeight, createRng, hammockTrees, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { OAK_FAR_MODEL, OAK_MODEL, treeMaterial } from './glades-flora';
@@ -92,6 +92,8 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
     for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
     for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
+    // Nothing grows on Turtle Rocks' battery or the earth bank round it (turtle-battery.ts): it would stand buried in it.
+    if (c.id === 'turtle-rocks' && batteryStand(x, z) !== undefined) return false;
     // Nothing grows in a cave's open cuts or on the rock rim round them (the Sunbreak Caves).
     if (c.carve && nearSunbreak(x, z, 3)) {
       for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpenAt(x + dx, z + dz, (px, pz) => cayNaturalHeight(c, px, pz))) return false;
