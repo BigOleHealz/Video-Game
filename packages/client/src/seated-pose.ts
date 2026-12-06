@@ -125,6 +125,8 @@ function restPose(model: THREE.Object3D): void {
   model.userData.lean = 0;
   // Posed afresh: a slump has to be done again (the flag would otherwise keep it from being redone).
   delete model.userData.slumped;
+  delete model.userData.slumpK;
+  delete model.userData.slumpAnim;
   model.updateMatrixWorld(true);
 }
 
@@ -267,41 +269,86 @@ export function fitToRoof(seatY: number, rise: number, roofY: number, floor = 0.
 }
 
 /**
- * Slumps a body posed by `seatBody` dead at the wheel: the trunk folds forward off the seatback onto the wheel, the head
- * drops forward and rolls to one side (`side` +1 or -1), and the arms slide off the rim into the lap. Once only.
+ * Which way a body dead at the wheel goes down: head and chest roll to `side` (+1 or -1) by `lat` (0..1, how sideways the
+ * round pushed it), and fold forward by `fwd` (1 over the wheel, 0 staying against the seat, negative snapped back).
  */
-export function slumpBody(model: THREE.Object3D, side = 1): void {
-  if (model.userData.slumped) return;
+export interface SlumpAim {
+  side: 1 | -1;
+  lat: number;
+  fwd: number;
+}
+
+/** The slump a seated body gets when nothing says which way the round came from: forward over the wheel, a little to `side`. */
+export const slumpAim = (side: 1 | -1 = 1): SlumpAim => ({ side, lat: 1, fwd: 1 });
+
+/**
+ * The slump a round pushes a seated body into. `push` is the round's direction of travel in the car's frame (+x the
+ * car's right, -z its front, as `toCarFrame` has it): the head and chest go the way it was flying, so a shot from the
+ * left throws them to the right, one from the front snaps the head back and leaves the body against the seat, one from
+ * behind folds it forward over the wheel. `fallback` is the side to go when the round came straight along the car.
+ */
+export function slumpFromPush(push: { x: number; z: number }, fallback: 1 | -1 = 1): SlumpAim {
+  const len = Math.hypot(push.x, push.z) || 1;
+  const x = push.x / len;
+  const z = push.z / len;
+  const side = Math.abs(x) > 0.15 ? (x > 0 ? SLUMP_RIGHT : (-SLUMP_RIGHT as 1 | -1)) : fallback;
+  // From behind (z < 0) it folds forward; from the front (z > 0) it stays back, the head snapping behind it.
+  const fwd = z <= 0 ? 0.6 - 0.4 * z : Math.max(-0.35, 0.6 - 1.1 * z);
+  return { side, lat: Math.min(1, 0.45 + 0.8 * Math.abs(x)), fwd };
+}
+
+/** The `side` that rolls a body toward the car's right. */
+const SLUMP_RIGHT: 1 | -1 = -1;
+
+/**
+ * Takes a body posed by `seatBody` `k` of the way into its slump (`aim`), 0 upright and 1 down: the trunk folds off the
+ * seatback, the head drops and rolls, the arms slide off the rim into the lap. Applied as the change since the last
+ * call, so it can be eased in with a spring (k above 1 overshoots) and ends where one call to 1 would.
+ */
+export function slumpTo(model: THREE.Object3D, aim: SlumpAim, k: number): void {
+  const delta = k - ((model.userData.slumpK as number | undefined) ?? 0);
+  if (Math.abs(delta) < 1e-5) return;
   const get = (name: string): THREE.Object3D | undefined => model.getObjectByName(name) ?? model.getObjectByName(name.replace(/_/g, ' '));
   const spine = get('Bip01_Spine');
   const neck = get('Bip01_Neck');
   const head = get('Bip01_Head');
   if (!spine || !head) return;
+  const { side, lat, fwd } = aim;
   // The body's own axes: it may already sit in a car that has turned (turnBone works in the world).
   const X = sideAxis(model);
   const Z = new THREE.Vector3(0, 0, 1).applyQuaternion(model.getWorldQuaternion(tmp.pq)).normalize();
   model.updateMatrixWorld(true);
-  turnBone(spine, X, -SLUMP_FORWARD);
-  turnBone(spine, Z, side * 0.12);
+  turnBone(spine, X, -SLUMP_FORWARD * fwd * delta);
+  turnBone(spine, Z, side * 0.12 * lat * delta);
   // The thighs hang off the spine (see `leanTrunk`): turned back, the legs stay in the footwell, not up through the dash.
   for (const s of ['L', 'R'] as const) {
     const thigh = get(`Bip01_${s}_Thigh`);
     if (thigh && thigh.parent !== model && isBelow(spine, thigh)) {
-      turnBone(thigh, Z, -side * 0.12);
-      turnBone(thigh, X, SLUMP_FORWARD);
+      turnBone(thigh, Z, -side * 0.12 * lat * delta);
+      turnBone(thigh, X, SLUMP_FORWARD * fwd * delta);
     }
   }
-  if (neck) turnBone(neck, X, -0.35);
-  turnBone(head, X, -0.55);
-  turnBone(head, Z, side * 0.45);
+  if (neck) turnBone(neck, X, -0.35 * fwd * delta);
+  turnBone(head, X, -0.55 * fwd * delta);
+  turnBone(head, Z, side * 0.45 * lat * delta);
   for (const s of ['L', 'R'] as const) {
     const upper = get(`Bip01_${s}_UpperArm`);
     const fore = get(`Bip01_${s}_Forearm`);
     // Arms hang: the upper arm swings down off the wheel, the forearm drops to the thigh.
-    if (upper) turnBone(upper, X, -0.7);
-    if (fore) turnBone(fore, X, -0.5);
+    if (upper) turnBone(upper, X, -0.7 * delta);
+    if (fore) turnBone(fore, X, -0.5 * delta);
   }
   model.updateMatrixWorld(true);
+  model.userData.slumpK = k;
+}
+
+/** How far into its slump a body is `t` seconds after the round: a quick spring that overshoots a little, then settles. */
+export const slumpSpring = (t: number): number => (t >= 1 ? 1 : 1 - Math.exp(-8 * t) * Math.cos(12 * t));
+
+/** Slumps a body posed by `seatBody` dead at the wheel at once (the head going to `side`). Once only. */
+export function slumpBody(model: THREE.Object3D, side: 1 | -1 = 1): void {
+  if (model.userData.slumped) return;
+  slumpTo(model, slumpAim(side), 1);
   model.userData.slumped = true;
 }
 

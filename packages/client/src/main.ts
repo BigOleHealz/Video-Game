@@ -2822,6 +2822,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
+          // Which way the round was flying in the car's frame: the driver goes down that way.
+          const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
+          if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
@@ -3887,6 +3890,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** For tests and screenshots: where each fish of species `kind` (a FishKind) is as drawn now. */
     fishOfKind: (kind: number) => fishOfKind(kind, input.viewTick, spearUi.latest),
+    /** Screenshots: a round flying along (x, z) in car `id`'s frame went through its driver (the next slump goes that way); `forgetDriver` seats a fresh one. */
+    pushDriver: (id: number, x: number, z: number) => drivers.push(id, { x, z }),
+    forgetDriver: (id: number) => drivers.forget(id),
+    /** Screenshots: a round from `from` to `to` through the driver of car `id` (the blood and the push), as the server would report it. */
+    seatedShot: (id: number, from: number[], to: number[]) => {
+      const v = sim.vehicles.get(id);
+      if (!v) return;
+      carGlass.sync([v], [{ shooter: 0, from: from as [number, number, number], to: to as [number, number, number], target: 0, head: false, car: id, seated: true }], true);
+    },
     /** Screenshots: a small-arms hit now, `metal` (a car's body: pale sparks) or a wall's (dust and chips), at a point struck along (dx, dy, dz). */
     bulletHit(x: number, y: number, z: number, dx: number, dy: number, dz: number, metal: boolean) {
       if (metal) fx.gunImpact(x, y, z, dx, dy, dz, y - 1, true);
@@ -3915,7 +3927,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
-    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
+    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number; slumped?: boolean }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
