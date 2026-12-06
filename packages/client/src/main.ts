@@ -3331,6 +3331,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   const debug = {
     get playerId() { return playerId; },
+    /**
+     * Tests: while true, this page draws nothing (its socket still takes snapshots). e2e players share one machine, and
+     * on CI's software renderer a page that keeps drawing took the CPU from another page's join: a second player's first
+     * snapshot came 5-11 s later than alone (16-22 s vs 11 s on two cores), past the 30 s wait on a slow runner. Real
+     * players each have a machine of their own, so the e2e fixture holds every other page while one joins.
+     */
+    holdFrames: false,
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
@@ -4182,6 +4189,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
   renderer.setAnimationLoop(() => {
+    if (debug.holdFrames) return;
     frameGuard.run(gameFrame, () => frame.render());
     // A shutter press: copy the canvas now, in the same task as the render (a WebGPU canvas is cleared once presented).
     if (photoShot) {
