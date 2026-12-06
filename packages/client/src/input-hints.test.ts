@@ -91,3 +91,11 @@ describe('input hints', () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe('phone lobby layout (CSS guard)', () => {
+  it('keeps the title and the play button on one line down to a 320 px phone', () => {
+    const css = readFileSync(join(SRC, 'home.ts'), 'utf8');
+    expect(css).toMatch(/\.home h1\{font-size:min\(46px,12vw\);line-height:\.95;white-space:nowrap\}/);
+    expect(css).toMatch(/max-width:420px\) and \(min-height:501px\)\{\.home \.home-play\{font-size:clamp\(16px,5.5vw,25px\);white-space:nowrap/);
+  });
+});
