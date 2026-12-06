@@ -44,7 +44,7 @@ const ARRIVE_CLEAR = 35;
 /** Partiers are only sent to players this near the club (m from the deck's edge): the client draws people within 90 m. */
 export const PARTY_SEND_RANGE = 120;
 /** How many bodies the street cast has (pedestrians.ts PED_LOOKS); partiers wear them in turn. */
-const LOOKS = 15;
+const LOOKS = 25;
 /** The seated sit as low as a crouch to gunfire: their feet this far below the seat top, so a crouch's head lands on theirs. */
 const SEATED_DROP = 0.11;
 

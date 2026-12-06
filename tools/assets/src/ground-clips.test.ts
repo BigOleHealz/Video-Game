@@ -14,7 +14,9 @@ describe('grounded crouch clips', () => {
       const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
       const doc = await io.read(join(rocketbox, `${gender}-hostage.glb`));
       const before = footClearance(doc, 'cowerHold');
-      expect(Math.min(...before), 'the source clip floats').toBeGreaterThan(0.3);
+      // rocketbox.py now takes the standing height from the take's first frame, which leaves ~15 cm (the toes of a
+      // standing clip sit 4-8 cm up); this pass removes the rest.
+      expect(Math.min(...before), 'the source clip floats').toBeGreaterThan(0.1);
       groundClips(doc, GROUNDED_SETS[`rocketbox/${gender}-hostage`]!);
       for (const name of ['cowerHold', 'cowerOut']) {
         for (const h of footClearance(doc, name)) expect(Math.abs(h), `${gender} ${name}`).toBeLessThan(0.02);

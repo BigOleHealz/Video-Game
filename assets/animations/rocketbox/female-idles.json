@@ -1,0 +1,18 @@
+{
+  "idleBus": {
+    "duration": 10.0,
+    "groundSpeed": 0.003
+  },
+  "idleRest": {
+    "duration": 4.0,
+    "groundSpeed": 0.006
+  },
+  "idleShift": {
+    "duration": 4.0,
+    "groundSpeed": 0.001
+  },
+  "idleStill": {
+    "duration": 10.0,
+    "groundSpeed": 0.005
+  }
+}
