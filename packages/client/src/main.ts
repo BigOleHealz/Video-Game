@@ -267,6 +267,8 @@ import { GoliathView, goliathQuality } from './reef/goliath';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
+import { WhalesView, whaleQuality } from './sea-life/whales';
+import { FIGHT_FOR, fightSite, nextFight } from '@game/shared';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
 import { archGrowth } from './reef/arches-view';
@@ -826,7 +828,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
     if (layout.lands.some((l) => l.relief)) {
-      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass'), deck: kit.material('deck'), timber: kit.material('piling') }, profile.tier, haveAssets ? assets : null);
+      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass'), deck: kit.material('deck'), timber: kit.material('piling'), concrete: kit.material('concrete') }, profile.tier, haveAssets ? assets : null);
       world.scene.add(cays.group);
       farLayers.add(cays.farGroup);
       // Each key's jetty, in the group drawn only near the key.
@@ -1408,6 +1410,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The whale shark on its long circuit through the deep (drawn only when a diver is near it; the sculpted body downloads then).
   const whaleShark = new WhaleSharkView(whaleSharkRange(profile.tier), assets);
   world.scene.add(whaleShark.group);
+  // Humpbacks, the sperm whale and the giant squid he fights about once an hour (shared/whales.ts, on the room's clock).
+  const whales = new WhalesView(whaleQuality(profile.tier), assets);
+  world.scene.add(whales.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -2026,6 +2031,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
   octos.onInk = (x, y, z, dx, dy, dz) => fx.ink(x, y, z, dx, dy, dz);
+  whales.effects = {
+    spout: (x, z, height, lx, lz) => fx.spout(x, z, height, lx, lz),
+    splash: (x, z, size) => fx.splash(x, z, size),
+    ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
+    bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
+  };
+  /** ?whalefight: whether to bring the next whale fight on, and when the one brought on ends (room seconds as drawn). */
+  let whaleFightDue = true;
+  const whaleFightEnds = (): number => nextFight(whales.seconds - FIGHT_FOR - 25) + FIGHT_FOR + 25;
   // White: the heap's vertex colours carry its concrete and the building's paint (collapse-view.ts moundGeometry).
   const moundMaterial = kit ? kit.debrisMaterial(0xffffff) : new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1 });
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
@@ -3787,6 +3801,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get groupers() { return { drawn: groupers.drawn, all: groupers.all, stateOf: (i: number) => groupers.stateOf(i), place: (i: number, x: number, y: number, z: number, yaw: number) => groupers.place(i, x, y, z, yaw), minds: groupers.minds, freeze: (on: boolean) => { groupers.frozen = on; } }; },
     get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
+    get whales() { return { drawn: whales.drawn, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0) }; },
     get whaleShark() { return { drawn: whaleShark.drawn, sculpted: whaleShark.sculpted, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
@@ -5386,6 +5401,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
     whaleShark.update(performance.now() / 1000, camera);
+    // ?whalefight: the next fight comes on 20 s after joining (and again 20 s after each one ends), for testing.
+    if (params.has('whalefight') && buffer.latestTick > 0 && whaleFightDue) {
+      whaleFightDue = false;
+      whales.fightIn(20, serverTick() * TICK_DT);
+    }
+    whales.update(serverTick() * TICK_DT, camera);
+    if (params.has('whalefight') && !whaleFightDue && whales.seconds > whaleFightEnds()) whaleFightDue = true;
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -6414,6 +6436,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     warshipProxy.setNight(world.night);
+    marine.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
     approachStinger(camera.position.x, camera.position.z);
@@ -6640,6 +6663,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaRays.dispose();
     seaJellies.dispose();
     whaleShark.dispose();
+    whales.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();
