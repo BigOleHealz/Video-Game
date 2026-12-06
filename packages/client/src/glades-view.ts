@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import {
-  GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
+  GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
   type IsleField, type Land,
 } from '@game/shared';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
@@ -175,6 +175,107 @@ export function bedTile(i0: number, j0: number, cells: number, step: number): Pa
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** Where each kind's instanced plants stop (m from the camera): the canopy shell takes over from there. */
+export interface ShellReach {
+  grass: number;
+  mangrove: number;
+  cypress: number;
+  hammock: number;
+}
+
+/** How deep into a cypress dome a point lies (0 rim, 1 middle), or -1 outside them all. */
+function domeAt(x: number, z: number): number {
+  let best = -1;
+  for (const [dx, dz, r] of GLADE_DOMES) {
+    const d = Math.hypot(x - dx, z - dz);
+    if (d < r * 1.15) best = Math.max(best, 1 - Math.min(1, d / (r * 1.15)));
+  }
+  return best;
+}
+
+/**
+ * The canopy shell over a tile, at grid step `step` (field points): what grows there as one surface at its height
+ * (sawgrass a metre and a half over the water, the mangroves' crowns, the cypress domes rising to their middles, the
+ * hammocks' trees), coloured by kind. Each vertex carries the distance its plants are drawn to (`reach`): the shell
+ * shows only past it, so near the camera the real plants stand alone.
+ */
+export function canopyTile(i0: number, j0: number, cells: number, step: number, reach: ShellReach, hammocks: readonly Land[]): Part | null {
+  const f = gladeField();
+  const n = Math.floor(cells / step) + 1;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const far: number[] = [];
+  const grows: boolean[] = [];
+  for (let b = 0; b < n; b++) {
+    for (let a = 0; a < n; a++) {
+      const gi = Math.min(f.nx - 1, i0 + a * step);
+      const gj = Math.min(f.nz - 1, j0 + b * step);
+      const k = gj * f.nx + gi;
+      const x = GLADE_BOX.west + gi * GLADE_STEP;
+      const z = GLADE_BOX.north + gj * GLADE_STEP;
+      const zone = f.zones[k]!;
+      const bed = f.heights[k]! / 100;
+      const n1 = noise2(x / 23, z / 23);
+      const n2 = noise2(x / 7, z / 7);
+      let h = WATER_LEVEL - 0.4;
+      let c: [number, number, number] = [0, 0, 0];
+      let r = 0;
+      let grow = true;
+      const hammock = hammocks.find((l) => x >= l.west && x <= l.east && z >= l.north && z <= l.south && (isleFieldAt(isleField(l), x, z) ?? -9) > WATER_LEVEL + 0.25);
+      if (hammock) {
+        h = (isleFieldAt(isleField(hammock), x, z) ?? WATER_LEVEL) + 8.5 + 2.5 * n1 + 0.8 * n2;
+        c = [0.05 + 0.012 * n2, 0.07 + 0.014 * n2, 0.034];
+        r = reach.hammock;
+      } else if (zone === GladeZone.Sawgrass && WATER_LEVEL - bed < 0.6) {
+        h = WATER_LEVEL + 1.25 + 0.35 * n1 + 0.15 * n2;
+        const dry = smooth(-0.2, 0.6, n2) * 0.6;
+        c = [0.2 + 0.09 * dry, 0.18 + 0.06 * dry, 0.075 + 0.035 * dry];
+        r = reach.grass;
+      } else if (zone === GladeZone.Mangrove && bed > WATER_LEVEL - 1.35) {
+        h = WATER_LEVEL + 4.6 + 1.4 * n1 + 0.6 * n2;
+        c = [0.04 + 0.008 * n2, 0.06 + 0.01 * n2, 0.028];
+        r = reach.mangrove;
+      } else if (zone === GladeZone.Cypress && bed > WATER_LEVEL - 1.0) {
+        const dome = domeAt(x, z);
+        h = WATER_LEVEL + (dome >= 0 ? 8 + 14 * dome : 8.5 + 2.5 * n1) + 0.8 * n2;
+        c = [0.06 + 0.015 * n2, 0.078 + 0.015 * n2, 0.04];
+        r = reach.cypress;
+      } else grow = false;
+      pos.push(x, h, z);
+      col.push(c[0], c[1], c[2]);
+      far.push(r);
+      grows.push(grow);
+    }
+  }
+  const index: number[] = [];
+  for (let b = 0; b + 1 < n; b++) {
+    for (let a = 0; a + 1 < n; a++) {
+      const p = b * n + a;
+      if (!(grows[p] || grows[p + 1] || grows[p + n] || grows[p + n + 1])) continue;
+      index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+    }
+  }
+  if (!index.length) return null;
+  // A bare corner takes its neighbours' reach, so the shell's edge fades with the plants beside it.
+  for (let p = 0; p < far.length; p++) {
+    if (grows[p]) continue;
+    let best = 0;
+    for (const q of [p - 1, p + 1, p - n, p + n]) {
+      if (q < 0 || q >= far.length || !grows[q]) continue;
+      if (far[q]! > best) col.splice(p * 3, 3, col[q * 3]!, col[q * 3 + 1]!, col[q * 3 + 2]!);
+      best = Math.max(best, far[q]!);
+    }
+    far[p] = best;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('reach', new THREE.Float32BufferAttribute(far, 1));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return compact(g);
 }
 
 /** The colour of a hammock's or the mound's ground at a point (linear RGB). */
@@ -361,6 +462,8 @@ interface BedTile {
   meshes: Map<number, THREE.Mesh | null>;
   shown: THREE.Mesh | null;
   empty: boolean;
+  /** The canopy shell over the tile: undefined until built, null when nothing grows there. */
+  canopy?: THREE.Mesh | null;
 }
 
 
@@ -379,6 +482,7 @@ export class GladesView {
   private readonly bed: THREE.MeshStandardNodeMaterial;
   private readonly ground: THREE.MeshStandardNodeMaterial;
   private readonly far: THREE.MeshStandardNodeMaterial;
+  private readonly shell: THREE.MeshLambertNodeMaterial;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -388,6 +492,7 @@ export class GladesView {
     layoutLands: readonly Land[],
     materials: GladeMaterials,
     private readonly tier: Tier,
+    private readonly reach: ShellReach,
   ) {
     this.group.name = 'glades';
     this.farGroup.name = 'glades-far';
@@ -429,7 +534,16 @@ export class GladesView {
     // Only past the bed tiles' reach, where the squeeze begins: nearer, the tiles (and soon the plants) are the island.
     this.far.maskNode = trueDist.greaterThan(cameraFar.mul(NEAR_SHARE));
     this.far.name = 'glade-far';
-    this.materials.push(this.bed, this.ground, this.far);
+    // The canopy shell: past where each kind's plants are drawn, its colour mottled at two scales.
+    // Lambert: a sheet of grass or leaves has no glossy sheen, and seen edge-on a PBR one turns sky-white.
+    this.shell = new THREE.MeshLambertNodeMaterial();
+    const lumps = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21))).mul(0.22).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.12)).add(1);
+    this.shell.colorNode = vcol.mul(lumps);
+    const seen = positionWorld.sub(cameraPosition).length();
+    const dither = mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(5);
+    this.shell.maskNode = seen.greaterThan(attribute<'float'>('reach', 'float').add(dither));
+    this.shell.name = 'glade-shell';
+    this.materials.push(this.bed, this.ground, this.far, this.shell);
 
     // Bed tiles over the box.
     const cells = TILE / GLADE_STEP;
@@ -473,6 +587,16 @@ export class GladesView {
     mesh.visible = false;
     this.group.add(mesh);
     t.meshes.set(step, mesh);
+    if (t.canopy === undefined) {
+      const c = canopyTile(t.i0, t.j0, TILE / GLADE_STEP, this.tier === 'low' ? 4 : 2, this.reach, GLADE_HAMMOCK_LANDS);
+      if (c) {
+        this.geometries.push(c);
+        t.canopy = new THREE.Mesh(c, this.shell);
+        t.canopy.name = 'glade-shell';
+        t.canopy.visible = false;
+        this.group.add(t.canopy);
+      } else t.canopy = null;
+    }
     return mesh;
   }
 
@@ -522,6 +646,7 @@ export class GladesView {
         if (want) want.visible = true;
         t.shown = want;
       }
+      if (t.canopy) t.canopy.visible = !!want;
       // Free steps no longer near their range (keep the coarsest for flying back over).
       for (const [step, mesh] of t.meshes) {
         if (!mesh || mesh === want || step === LODS[this.tier][LODS[this.tier].length - 1]![1]) continue;

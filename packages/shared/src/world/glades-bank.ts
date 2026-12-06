@@ -478,3 +478,15 @@ function circle(cx: number, cz: number, r: number, n: number): number[] {
   }
   return out;
 }
+
+/** Walking speed through standing sawgrass, as a share of what the water's depth alone allows (owner: about 60%). */
+export const SAWGRASS_DRAG = 0.65;
+
+/**
+ * The sawgrass's hold on a walker with feet at `y` at (x, z): SAWGRASS_DRAG in the prairie at marsh level (not up on a
+ * boardwalk or a hammock), 1 everywhere else.
+ */
+export function sawgrassDrag(x: number, z: number, y: number): number {
+  if (!inGladeBox(x, z) || y > SURFACE + 0.35) return 1;
+  return gladeZoneAt(x, z) === GladeZone.Sawgrass ? SAWGRASS_DRAG : 1;
+}

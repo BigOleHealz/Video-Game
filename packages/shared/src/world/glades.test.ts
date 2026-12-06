@@ -8,7 +8,7 @@ import { SWIM_DRAFT } from '../swim';
 import { beachGround, deepSeabedY, inBay, seabedY, WATER_LEVEL } from '../water';
 import { CAYS, cayOutline } from './cays';
 import { CITY } from './city';
-import { GLADE_BOX, GLADE_STEP, GLADE_WADE_DEPTH, gladeField, gladesBedY, gladeWadeY, gladeZoneAt, GladeZone } from './glades-bank';
+import { GLADE_BOX, GLADE_STEP, GLADE_WADE_DEPTH, gladeField, gladesBedY, gladeWadeY, gladeZoneAt, GladeZone, SAWGRASS_DRAG, sawgrassDrag } from './glades-bank';
 import { GLADE_CREEKS, GLADE_ENTRY, GLADE_LAGOON, GLADE_SLOUGHS, type GladeChannel } from './glades-data';
 import { GLADE_COAST_POINTS, GLADE_HAMMOCK_LANDS, GLADE_HAMMOCKS, GLADE_MOUND_LAND, GLADES_LANDS, gladeThickets, MOUND_TOP } from './glades';
 import { polygonDistance } from './block';
@@ -237,7 +237,20 @@ describe('Sawgrass Island: wading and the thicket', () => {
     const dry = world(2, 30);
     const q = dry.run(go(1, 0), 30 * 4);
     expect(walked).toBeLessThan(q.x - 2);
+    // The sawgrass holds them back to about 60% of a dry walk (owner's call), not just the water's drag.
+    expect(gladeZoneAt(1600, -1800)).toBe(GladeZone.Sawgrass);
+    expect(walked).toBeLessThan((q.x - 2) * 0.7);
+    expect(walked).toBeGreaterThan((q.x - 2) * 0.45);
     dry.sim.dispose();
+  });
+
+  it('drags only on the sawgrass at marsh level', () => {
+    expect(sawgrassDrag(1600, -1800, WATER_LEVEL - 0.2)).toBe(SAWGRASS_DRAG);
+    // Up on a boardwalk or a hammock: walking as usual.
+    expect(sawgrassDrag(1600, -1800, WATER_LEVEL + 1)).toBe(1);
+    // Open water, the city.
+    expect(sawgrassDrag(1550, -1300, WATER_LEVEL - 0.5)).toBe(1);
+    expect(sawgrassDrag(0, 0, 0)).toBe(1);
   });
 
   it('starts a wader swimming where the lagoon gets deep', () => {
