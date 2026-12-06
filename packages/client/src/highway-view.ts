@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type MarineGrowth, stampSeabed } from './water/marine-growth';
-import { attribute, cameraPosition, color, exp, float, fract, fwidth, materialColor, mix, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, color, exp, float, floor, fract, fwidth, hash, materialColor, mix, normalWorld, positionGeometry, positionWorld, select, smoothstep, step, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
-  ANCHOR_PIERS, CARRIAGEWAY, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
+  ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
   LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampLamps, rampParts, rampProxyParts, type RampLamp } from './ramp-geometry';
@@ -145,7 +145,7 @@ function paint(g: Part, hex: number): Part {
 }
 
 /** The structure's tints: weathered concrete, galvanised steel (rails, poles, gantries), dark lamp heads, white stay sheaths. */
-export const TINT = { concrete: 0xc4c0b8, soffit: 0xa9a59e, steel: 0x8e9499, galvanised: 0xa4a9ad, lampHead: 0x3c3f43, stay: 0xe4e4e0, anchor: 0x6d7175 } as const;
+export const TINT = { concrete: 0xc4c0b8, soffit: 0x8f8b84, steel: 0x8e9499, galvanised: 0xa4a9ad, lampHead: 0x3c3f43, stay: 0xe4e4e0, anchor: 0x6d7175 } as const;
 
 /** An axis-aligned box from its centre and size. */
 const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number): Part => metres(new THREE.BoxGeometry(sx, sy, sz).translate(cx, cy, cz));
@@ -869,20 +869,49 @@ export function proxyParts(): Part[] {
 const POOL_SIZE = 24;
 const POOL_OUT = 6;
 
+/** Night point lights' colours (linear, before the glow): aviation red, channel green, the lamps' high-pressure sodium. */
+const RED: readonly [number, number, number] = [1, 0.025, 0.012];
+const GREEN: readonly [number, number, number] = [0.03, 1, 0.3];
+const SODIUM: readonly [number, number, number] = [1, 0.62, 0.3];
+
+/** A night light: a small octahedron that knows its centre (to grow with distance) and its colour. */
+function pointLight(x: number, y: number, z: number, size: number, tint: readonly [number, number, number]): Part {
+  const g = new THREE.OctahedronGeometry(size, 0).translate(x, y, z);
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  const n = g.getAttribute('position').count;
+  g.setAttribute('centre', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [x, y, z]).flat(), 3));
+  g.setAttribute('tint', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => tint).flat(), 3));
+  return g;
+}
+
 /** The red aviation lights: on each pylon's top, and on both faces where the legs join (each a small octahedron). */
 export function aviationLightParts(): Part[] {
   const parts: Part[] = [];
-  const at = (x: number, y: number, z: number) => {
-    const g = new THREE.OctahedronGeometry(0.9, 0).translate(x, y, z);
-    g.deleteAttribute('normal');
-    g.deleteAttribute('uv');
-    const n = g.getAttribute('position').count;
-    g.setAttribute('centre', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [x, y, z]).flat(), 3));
-    parts.push(g);
-  };
   for (const x of PYLONS) {
-    at(x, PYLON_TOP + 0.9, CROSSING_Z);
-    for (const side of [-1, 1]) at(x + side * 2.6, pylonFrame(x).join + 4, CROSSING_Z);
+    parts.push(pointLight(x, PYLON_TOP + 0.9, CROSSING_Z, 0.9, RED));
+    for (const side of [-1, 1]) parts.push(pointLight(x + side * 2.6, pylonFrame(x).join + 4, CROSSING_Z, 0.9, RED));
+  }
+  return parts;
+}
+
+/**
+ * The rest of the bridge's lights as points seen from afar: each median lamp's head (the lens faces down, so from off
+ * the deck it can't be seen at all), and the channel's navigation lights under the main span on both faces, green on
+ * its centre line and red at each edge (USCG bridge lighting, 33 CFR 118).
+ */
+export function deckLightParts(): Part[] {
+  const parts: Part[] = [];
+  for (const x of lampXs()) {
+    const h = HIGHWAY_PROFILE(x);
+    for (const side of [-1, 1]) parts.push(pointLight(x, h + LAMP_HEIGHT + 0.05, CROSSING_Z + side * 3.5, 0.2, SODIUM));
+  }
+  // Hung under the cantilevers' tips, on the faces a ship's crew looks up at.
+  const under = (x: number) => HIGHWAY_PROFILE(x) - SLAB - 0.6;
+  const face = HIGHWAY_WIDTH / 2 - 0.4;
+  for (const side of [-1, 1]) {
+    parts.push(pointLight((CHANNEL.west + CHANNEL.east) / 2, under((CHANNEL.west + CHANNEL.east) / 2), CROSSING_Z + side * face, 0.6, GREEN));
+    for (const x of [CHANNEL.west, CHANNEL.east]) parts.push(pointLight(x, under(x), CROSSING_Z + side * face, 0.6, RED));
   }
   return parts;
 }
@@ -899,6 +928,18 @@ const DASH = 3.05;
 function band(d: THREE.Node<'float'>, centre: number | THREE.Node<'float'>, width: number): THREE.Node<'float'> {
   const aa = fwidth(d).max(0.004);
   return float(1).sub(smoothstep(float(width / 2).sub(aa), float(width / 2).add(aa), d.sub(centre).abs()));
+}
+
+/** Precast segments along the girder (m), as on segmental box girders. */
+const SEGMENT = 3.6;
+/** Multiplies the structure's colour on faces that look down: dark joints between segments, each segment's own tone. */
+function soffitPattern(): THREE.Node<'float'> {
+  const down = smoothstep(float(-0.6), float(-0.85), normalWorld.y);
+  const s = positionWorld.x.div(SEGMENT);
+  const d = fract(s).sub(0.5).abs().oneMinus().sub(0.5).mul(SEGMENT);
+  const joint = band(d, 0, 0.07);
+  const tone = hash(floor(s)).sub(0.5).mul(0.12);
+  return float(1).add(down.mul(tone.sub(joint.mul(0.4))));
 }
 
 /** 1 on the dash of a line dashed `dash` in every `cycle` metres along `s`. */
@@ -1055,6 +1096,9 @@ export class HighwayView {
     // The concrete with vertex colours: the steel, lamp heads and stay sheaths tint the same textures (one draw).
     const structure = growth ? growth.material(materials.concrete, 'concrete', 'attribute') : (materials.concrete as THREE.MeshStandardNodeMaterial).clone();
     structure.vertexColors = true;
+    // The girder's undersides read as cast concrete, not a flat grey slab: segment joints across them and a tone that
+    // shifts a little segment to segment (precast or cast-in-place pours never match). Shader only, no geometry.
+    structure.colorNode = (structure.colorNode ?? materialColor.rgb).mul(soffitPattern());
     structure.name = 'highway-structure';
     this.materials.push(rampRoad, structure);
     const sheet = signSheet();
@@ -1191,8 +1235,9 @@ export class HighwayView {
     this.materials.push(lensMat, poolMat);
 
     // Aviation lights: seen from across the bay, so squeezed past the far plane like the proxy, and grown with distance
-    // to stay a few pixels. Steady-burning red (FAA L-810 style) on the legs, the tops flashing 0.5 s in every 2 s.
-    const avGeom = mergeGeometries(aviationLightParts());
+    // to stay a few pixels. Steady-burning red (FAA L-810 style) on the legs, the tops flashing 0.5 s in every 2 s; the
+    // lamp heads and the channel lights (deckLightParts) ride along in the same mesh.
+    const avGeom = mergeGeometries([...aviationLightParts(), ...deckLightParts()]);
     const centre = attribute('centre', 'vec3');
     const dist = centre.sub(cameraPosition).length();
     const grown = centre.add(positionGeometry.sub(centre).mul(dist.div(400).max(1)));
@@ -1201,7 +1246,7 @@ export class HighwayView {
     const top = centre.y.greaterThan(PYLON_TOP);
     const on = select(top, select(fract(time.mul(0.5)).lessThan(0.25), float(1), float(0.04)), float(1));
     // Deep red, and not so bright that the red channel's clip (or the tone map) whitens it to pink.
-    avMat.colorNode = vec3(1, 0.025, 0.012).mul(this.lampGlow).mul(0.4).mul(on);
+    avMat.colorNode = attribute('tint', 'vec3').mul(this.lampGlow).mul(0.4).mul(on);
     avMat.name = 'highway-aviation-lights';
     const aviation = new THREE.Mesh(avGeom, avMat);
     aviation.name = 'highway-aviation-lights';
