@@ -155,6 +155,8 @@ test('on a phone the home screen fits, and a tap on Play joins', async ({ browse
 test('the character editor saves a look that the player then plays as', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // A new guest gets a random body (#956), so start this browser in the default look the test edits from.
+  await page.addInitScript(() => { if (!localStorage.getItem('look')) localStorage.setItem('look', '0000000000000000'); });
   await page.goto('http://127.0.0.1:5173/?quality=low');
   await expect(page.locator('.home-look')).toContainText('Woman 1');
   await page.locator('.home-look').click();

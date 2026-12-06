@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
   BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
@@ -10,6 +11,7 @@ import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
+import { inPoolHole, poolBasin } from './cays-pools';
 import { caveCrystalMaterial, caveFormationMaterial, caveRockMaterial, caveRootMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial, palmTrailMaterial } from './palm-cay-ground';
@@ -108,6 +110,10 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   }
   // Where a cave lies open to the sky (the Sunbreak Caves' cuts and skylight), the cave's own rock is drawn: holes here.
   const hole = new Uint8Array(ni * nj);
+  // Round each tide pool on the 2 m grid, its basin's own finer mesh is drawn instead (cays-pools.ts).
+  if (stride === 1 && c.pools.length) {
+    for (let k = 0; k < ni * nj; k++) if (inPoolHole(c, pos[k * 3]!, pos[k * 3 + 2]!)) hole[k] = 1;
+  }
   if (c.carve) {
     for (let k = 0; k < ni * nj; k++) {
       const [x, y, z] = [pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!];
@@ -512,7 +518,10 @@ export class CaysView {
     const base = color(0xcdc2a4).mul(cover.x).add(color(0x58603d).mul(cover.y)).add(color(0x4c483f).mul(cover.z)).add(color(0x2f2b20).mul(cover.w));
     const trueDist = positionGeometry.sub(cameraPosition).length();
     const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
-    this.far.colorNode = mix(base, this.haze, amount);
+    // Its coastal cells reach under the water too (groundBuild's staircase): there its sand goes to the seabed's, or the
+    // join shows as pale saw teeth round the keys from the air.
+    const under = smoothstep(float(WATER_LEVEL - 0.02), float(WATER_LEVEL - 0.45), positionGeometry.y).mul(cover.x);
+    this.far.colorNode = mix(mix(base, vec3(0.43, 0.4, 0.31), under), this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
     this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.palmTrail, this.trail, this.gritTrail, this.seabed, this.far);
@@ -641,6 +650,17 @@ export class CaysView {
       bed = mudBed(this.seabed);
       this.materials.push(bed);
     }
+    // The tide pools' basins, where the ground left holes for them (groundBuild).
+    if (groundStride(k.def, this.tier) === 1 && k.def.pools.length) {
+      const each = k.def.pools.map((p, i) => poolBasin(k.def, k.field, p, k.def.seed + i, this.tier === 'low'));
+      const g = mergeGeometries(each, false)!;
+      for (const e of each) e.dispose();
+      this.geometries.push(g);
+      const basins = new THREE.Mesh(g, land.material);
+      basins.name = `cay-${k.def.id}-pool-basins`;
+      basins.receiveShadow = true;
+      k.near.add(basins);
+    }
     const sea = new THREE.Mesh(parts.seabed, bed);
     sea.name = `cay-${k.def.id}-seabed`;
     this.geometries.push(parts.land, parts.seabed);
@@ -661,7 +681,7 @@ export class CaysView {
       this.spurGround = new SpurGround(this.lands, this.fields, BANK_STEP[this.tier], this.tier, this.seabed, this.assets);
       k.near.add(this.spurGround.mesh);
     }
-    const marks = new CayLandingView(k.def, k.field, this.landingMats);
+    const marks = new CayLandingView(k.def, k.field, this.landingMats, groundStride(k.def, this.tier) === 1);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
     if (k.def.fringe === 'mangrove' && !this.mangrove) {

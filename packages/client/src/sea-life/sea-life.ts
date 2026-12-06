@@ -159,6 +159,8 @@ export class SeaLife {
   private camPos = new THREE.Vector3();
   private disposed = false;
   private readonly warmed = new Set<Species>();
+  /** Where each warm-up's time went, in ms: the download and decode, the compile (queued behind every other one), the herd. Read by the perf soak. */
+  readonly warmTimes: { species: number; loadMs: number; compileMs: number; herdMs: number }[] = [];
   /** Manatees (and stand-ins), in one instanced draw; and the body model's load. */
   private readonly herd: Manatees;
   private body: Promise<void> | null = null;
@@ -229,22 +231,33 @@ export class SeaLife {
     if (todo.some(isManatee)) for (const s of [Species.Manatee, Species.ManateeCalf]) this.warmed.add(s);
     const assets = this.assets;
     const holder = new THREE.Group();
-    for (const s of todo) {
+    const started = performance.now();
+    const times = { species: todo.length, loadMs: 0, compileMs: 0, herdMs: 0 };
+    this.warmTimes.push(times);
+    // The manatee body (built in code from a downloaded model) loads alongside the rest, not after their compile.
+    const body = todo.some(isManatee) ? this.loadBody() : null;
+    // Every species downloads and decodes at once rather than one after another: on a slow CPU the waits add up to
+    // minutes (the soak's warm-up took 150-350 s on CI runners), and the decodes run off the main thread.
+    const models = await Promise.all(todo.map(async (s) => {
       const look = LOOKS[s];
-      if (!look || !assets?.has(look.model)) continue;
-      const model = await assets.instantiate(look.model, this.lod(look)).catch(() => null);
-      await this.animations(look.model, this.lod(look));
-      if (model) holder.add(model);
-    }
+      if (!look || !assets?.has(look.model)) return null;
+      const [model] = await Promise.all([assets.instantiate(look.model, this.lod(look)).catch(() => null), this.animations(look.model, this.lod(look))]);
+      return model;
+    }));
+    for (const model of models) if (model) holder.add(model);
     holder.traverse((o) => { o.frustumCulled = false; });
     if (this.disposed) return;
+    const loaded = performance.now();
+    times.loadMs = Math.round(loaded - started);
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('sea life warm-up failed', e));
+    const compiled = performance.now();
+    times.compileMs = Math.round(compiled - loaded);
     releaseClone(holder);
     holder.clear();
-    if (todo.some(isManatee)) {
+    if (body) {
       // The herd's pipeline, with the real body and one instance so it has something to compile; drawn for real from
       // the next update.
-      await this.loadBody();
+      await body;
       if (this.disposed) return;
       const shown = this.herd.drawn;
       if (!shown) {
@@ -257,6 +270,7 @@ export class SeaLife {
         this.herd.begin();
         this.herd.end();
       }
+      times.herdMs = Math.round(performance.now() - compiled);
     }
   }
 

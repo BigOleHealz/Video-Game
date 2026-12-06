@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { poolEdge } from './cays-pools';
 import type { Node } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, cameraPosition, clamp, dot, float, mix, mx_noise_float, normalize, positionWorld, pow, reflect, smoothstep, time, uniform, vec2, vec3 } from 'three/tsl';
@@ -191,6 +192,8 @@ export class CayLandingView {
     private readonly c: CayDef,
     private readonly field: IsleField,
     private readonly mats: CayLandingMaterials,
+    /** The pools have their sharp-walled basins (cays-pools.ts): the water reaches under their walls. */
+    private readonly basins = false,
   ) {}
 
   build(group: THREE.Group, assets: AssetLibrary | null): void {
@@ -241,7 +244,7 @@ export class CayLandingView {
 
     // The tide pools' water.
     if (this.c.pools.length) {
-      const sheets = this.c.pools.map((p, i) => poolSheet(p, this.c.seed + i));
+      const sheets = this.c.pools.map((p, i) => poolSheet(p, this.c.seed + i, this.basins ? poolEdge(p, this.c.seed + i) : undefined));
       const water = mergeGeometries(sheets, false)!;
       for (const g of sheets) g.dispose();
       const pools = add(water, this.mats.pool, `cay-${id}-tide-pools`, false);
@@ -304,7 +307,7 @@ const POOL_SPOKES = 36;
  * One pool's water: a disc out to just past where the basin's slope rises through the surface (about 0.9 of the pool's
  * radius), its rim wandering by a seeded noise so no two are round. `rim` runs 0 at the middle to 1 at the edge.
  */
-export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
+export function poolSheet(p: CayPool, seed: number, wall?: (a: number) => number): THREE.BufferGeometry {
   const rng = createRng(seed);
   const wobble = Array.from({ length: 5 }, () => [rng.next() * Math.PI * 2, 0.05 + rng.next() * 0.08] as const);
   const pos: number[] = [p.x, p.surface, p.z];
@@ -315,6 +318,8 @@ export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
       const a = (k / POOL_SPOKES) * Math.PI * 2;
       let r = p.r * 0.92;
       wobble.forEach(([ph, amp], n) => (r *= 1 + amp * Math.sin(a * (n + 2) + ph)));
+      // With a basin, out a little under its wall all round, so the water meets the rock with no gap.
+      if (wall) r = wall(a) + 0.12;
       pos.push(p.x + Math.cos(a) * r * t, p.surface, p.z + Math.sin(a) * r * t);
       rim.push(t);
     }

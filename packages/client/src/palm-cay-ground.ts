@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, bumpMap, float, mix, mx_noise_float, positionWorld, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, type CayPool } from '@game/shared';
 import type { PalmCayTextures } from './palm-cay-look';
+import { poolWallColor } from './cays-pools';
 
 /**
  * Palm Cay's ground: a low limestone key, not a lawn. Under the scrub and hammock the ground is dry leaf litter (sea grape
@@ -98,6 +99,7 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   }
   const pweed = mix(vec3(0.03, 0.04, 0.025), vec3(0.09, 0.085, 0.055), smoothstep(-0.2, 0.5, n2)).mul(n1.mul(0.2).add(1));
   col = mix(col, pweed, floor).mul(mix(float(1), float(0.6), ring.mul(0.8)));
+  col = poolWallColor(col, (uv) => tex.node('ironshore', uv).rgb, pools);
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
   // Under the thickets the floor is shaded from the open sky (only a little of it gets through the leaves): without
