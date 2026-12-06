@@ -392,19 +392,43 @@ function fishMarket(f: VenueFrame): Furniture[] {
   return f.out;
 }
 
-/** The laundromat: stacked dryers and a row of washers on the back wall, a folding table and plastic chairs, a change machine. */
+/**
+ * The laundromat: a wall of stacked dryers along the back, a double row of washers back to back down the middle,
+ * folding tables at the island's ends, plastic chairs along the front windows (clear of the doors), wire laundry carts
+ * in the aisles, a change machine and a soda cooler.
+ */
 function laundromat(f: VenueFrame): Furniture[] {
   const { length: A, depth: D } = f;
   f.put('floor-tile', A / 2, D / 2, A, D, 0.01, 'front', 0xe8e4da, false);
   const end = f.stairLeft() === false ? A * 0.62 : A - 1.0;
   const start = f.stairLeft() === true ? A * 0.38 : 1.0;
-  const dryers = Math.floor((end - start) * 0.4 / 0.75);
-  for (let i = 0; i < dryers; i++) f.put('dryer', start + 0.375 + i * 0.75, D - 0.38, 0.72, 0.7, 1.9, 'front', 0xeeeeea);
-  const w0 = start + dryers * 0.75 + 0.2;
-  for (let a = w0; a + 0.7 <= end; a += 0.72) f.put('washer', a + 0.35, D - 0.36, 0.68, 0.66, 0.95, 'front', 0xf4f4f2);
-  f.put('dining', (start + end) / 2, D * 0.42, 2.4, 0.8, 0.85, 'front', 0xd8dde0);
-  for (const k of [-0.8, 0, 0.8]) f.put('chair', (start + end) / 2 + k, D * 0.42 - 0.75, 0.45, 0.45, 0.85, 'back', 0x3d7dd9, false);
-  f.put('atm', (start + end) / 2 - 2.0, 1.6, 0.6, 0.5, 1.5, 'back', 0x8a969c);
+  // The dryer wall.
+  const dryers = Math.floor((end - start) / 0.75);
+  const d0 = start + (end - start - dryers * 0.75) / 2;
+  for (let i = 0; i < dryers; i++) f.put('dryer', d0 + 0.375 + i * 0.75, D - 0.38, 0.72, 0.7, 1.9, 'front', 0xeeeeea);
+  // The washer island, a 1.9 m aisle from the dryers, its two rows back to back.
+  const mid = D - 0.73 - 1.9 - 0.67;
+  const from = start + 1.6;
+  const to = end - 1.6;
+  const washers = Math.max(0, Math.floor((to - from) / 0.72));
+  const w0 = (from + to) / 2 - (washers * 0.72) / 2;
+  for (let i = 0; i < washers; i++) {
+    const a = w0 + 0.36 + i * 0.72;
+    f.put('washer', a, mid + 0.34, 0.68, 0.66, 0.95, 'back', 0xf4f4f2);
+    f.put('washer', a, mid - 0.34, 0.68, 0.66, 0.95, 'front', 0xf4f4f2);
+  }
+  // Folding tables at the island's ends.
+  if (washers) for (const a of [w0 - 0.55, w0 + washers * 0.72 + 0.55]) f.put('dining', a, mid, 1.5, 0.75, 0.9, 'left', 0xd8dde0);
+  // Plastic chairs along the front windows, clear of the doors.
+  const doors = f.doorSpans();
+  for (let a = start + 0.4; a <= end - 0.4; a += 0.62) {
+    if (doors.some(([p, q]) => a > p - 0.5 && a < q + 0.5)) continue;
+    f.put('chair', a, 0.42, 0.45, 0.45, 0.85, 'back', 0x3d7dd9, false);
+  }
+  // Carts in the aisles, a change machine and a soda cooler by the side wall.
+  for (const [a, d] of [[from + 0.4, D - 1.55], [(from + to) / 2 + 1.1, D - 1.6], [to - 0.6, mid - 1.25]] as const) f.put('laundry-cart', a, d, 0.55, 0.75, 0.95, 'left', 0xc7ccd0, false);
+  f.put('atm', start + 0.35, D * 0.5, 0.6, 0.5, 1.5, 'right', 0x8a969c);
+  f.put('cooler', end - 0.4, D * 0.45, 1.0, 0.7, 1.9, 'left', 0xd8352a);
   stripLights(f, 3);
   return f.out;
 }

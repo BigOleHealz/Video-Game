@@ -172,6 +172,8 @@ export interface Modelled {
   pool: boolean;
   /** The gun store's long guns on its wall and the guns in its display cases (real weapon models, not tiers that keep boxes). */
   guns?: boolean;
+  /** The garage's cars (the traffic sedan model on the lift and in the bay; the lift itself stays in the soup). */
+  cars?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
   /** Homes', flats' and lobbies' sofas, armchairs, coffee tables, floor plants and double beds as real models (venue-props.ts). */
@@ -274,9 +276,11 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const tills = modelled.tills && !!venue;
     const pool = modelled.pool && !!venue;
     const guns = modelled.guns === true && !!venue;
+    const cars = modelled.cars === true && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
+      if (cars && f.storey === 0 && f.kind === 'car-shell') return;
       // With the home models, those pieces' boxes go in their own parts: drawn from afar, hidden once the models load.
       soup.prefix = modelled.homes && homeModelled(f) ? HOME_PART : '';
       // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
@@ -284,7 +288,7 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0, !(cars && f.storey === 0));
       soup.prefix = '';
     });
   }
@@ -526,7 +530,7 @@ interface Split {
   ceiling?: (x: number, z: number) => number;
 }
 
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false, car = true): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -1266,6 +1270,32 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       }
       break;
     }
+    case 'laundry-cart': {
+      // A wire laundry cart: a chrome basket on four posts and casters, a hanging rail over it, a few clothes inside.
+      const base = 0.18;
+      const top = h * 0.62;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('metal', sx * w - (sx > 0 ? 0.03 : 0), 0.06, sz * d - (sz > 0 ? 0.03 : 0), sx * w + (sx < 0 ? 0.03 : 0), h, sz * d + (sz < 0 ? 0.03 : 0), steel, 'ny');
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('paint', sx * (w - 0.03) - 0.025, 0, sz * (d - 0.03) - 0.025, sx * (w - 0.03) + 0.025, 0.06, sz * (d - 0.03) + 0.025, dark);
+      // The basket: a floor and four sides of wire, drawn as see-through grey bands.
+      box('metal', -w, base, -d, w, base + 0.02, d, steel, 'ny');
+      for (let y = base + 0.1; y < top; y += 0.11) {
+        box('metal', -w, y, -d, w, y + 0.012, -d + 0.012, steel, 'ny');
+        box('metal', -w, y, d - 0.012, w, y + 0.012, d, steel, 'ny');
+        box('metal', -w, y, -d, -w + 0.012, y + 0.012, d, steel, 'ny');
+        box('metal', w - 0.012, y, -d, w, y + 0.012, d, steel, 'ny');
+      }
+      // The rail across the top, along the cart's length.
+      box('metal', -0.012, h - 0.03, -d, 0.012, h, d, steel, 'ny');
+      // A heap of laundry in the basket.
+      const cloth = [0xe9e4d6, 0x5a7fa8, 0xc9564a, 0x7a8a5a];
+      for (let i = 0; i < 3; i++) {
+        const c = lin(cloth[Math.floor(rng.next() * cloth.length)]!);
+        const x0 = -w + 0.05 + rng.next() * (w - 0.1);
+        const z0 = -d + 0.05 + rng.next() * (d - 0.1);
+        box('paint', x0, base + 0.02, z0, x0 + w * 0.9, base + 0.12 + rng.next() * 0.18, z0 + d * 0.9, c, 'ny');
+      }
+      break;
+    }
     case 'booth': {
       // A diner booth: a table between two high-backed padded benches, its end to the wall.
       const seat = 0.45;
@@ -1310,6 +1340,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         // Oil drained into a pan under it.
         box('paint', -0.35, 0, -0.35, 0.35, 0.12, 0.35, lin(0x30383c), 'ny');
       }
+      // With the car models (venue-props.ts), the car on the lift is a model: only the lift is drawn here.
+      if (!car) break;
       const glass = lin(0x1d2326);
       box('paint', -cw, y0 + 0.28, -cd, cw, y0 + 0.85, cd, paint, lift ? '' : 'ny');
       box('paint', -cw + 0.12, y0 + 0.85, -cd * 0.45, cw - 0.12, y0 + 1.38, cd * 0.3, paint, 'ny');

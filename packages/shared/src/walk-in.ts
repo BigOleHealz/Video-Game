@@ -93,7 +93,7 @@ export type FurnitureKind =
   | 'lining' | 'surfboard' | 'life-ring' | 'cooler' | 'counter-cage' | 'cig-rack' | 'atm' | 'hot-counter' | 'news-rack'
   | 'ice-chest' | 'flyers' | 'ceiling-light' | 'floor-boards' | 'floor-checker' | 'floor-tile'
   | 'range-wall' | 'gun-wall' | 'display-case' | 'range-booth' | 'target' | 'kiosk' | 'board-rack' | 'clothes-rail' | 'spinner' | 'slushie'
-  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'booth' | 'ventanita'
+  | 'barber-chair' | 'mirror' | 'barber-pole' | 'pawn-wall' | 'ice-table' | 'chest-freezer' | 'tackle-wall' | 'washer' | 'dryer' | 'laundry-cart' | 'booth' | 'ventanita'
   | 'car-lift' | 'car-shell' | 'tool-chest' | 'tyre-rack' | 'rib-boat' | 'outboard'
   // Households (venues.ts HOUSEHOLDS).
   | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
