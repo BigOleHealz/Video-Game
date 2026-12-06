@@ -190,6 +190,8 @@ const HULLS: Record<number, { asset: string; scale: number; turn: number }> = {
   [POLICE_HULL]: { asset: 'boat-police', scale: 1, turn: 0 },
   // The submarine (shared/sub.ts): imported nose -Z with its keel at y = 0, drawn at SUB_SCALE.
   [VehicleModel.Sub]: { asset: 'submarine', scale: SUB_SCALE, turn: 0 },
+  // The destroyer (shared/warship.ts): imported bow -Z, keel (the sonar dome) at y = 0, at 154 m.
+  [VehicleModel.Destroyer]: { asset: 'destroyer', scale: 1, turn: 0 },
 };
 /**
  * Each hull drawing's waterline, in the hull frame (bow -Z): the centre of its run along Z, its half-length and a
@@ -210,7 +212,40 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   // off the drawn model. It's a deep box, so past that (the stern quarters, the cage) a cut-out showed its submerged
   // flanks dry through the sea. Its bow dome's glass, half under, has its own (SUB_DOME_WATERLINE).
   [VehicleModel.Sub]: { centre: 0, halfLength: 3.15, halfWidth: 1.45 },
+  // The destroyer's waterline: from the stem at z -70 to the transom at +75, 20 m across amidships.
+  [VehicleModel.Destroyer]: { centre: 2.5, halfLength: 72, halfWidth: 9.6 },
 };
+
+/**
+ * Hulls too big for the marina's rules (the destroyer): drawn far past the tier's draw distance (out to `Marine.bigRange`,
+ * where warship-proxy.ts's silhouette takes over), each LOD from a distance. `lods` are (from metres, LOD index) pairs,
+ * and `Marine.bigLodFloor` is the nearest any of them uses. The 75k-triangle model's LOD1 and LOD2 both stall near 44k
+ * (its parts are seamed everywhere), so past 450 m it's the sloppy 5k-triangle LOD3.
+ */
+export const BIG_HULLS: Readonly<Record<number, { lods: readonly (readonly [number, number])[]; wake: WakeStyle }>> = {
+  [VehicleModel.Destroyer]: {
+    lods: [
+      [0, 0],
+      [250, 1],
+      [450, 3],
+    ],
+    // Her wake lasts and spreads: a white road behind her a few hundred metres long.
+    // Astern of her the screws' wash is a broad white road nearly her beam across from the start.
+    wake: { life: 22, interval: 0.6, width: 4, jump: 40, spread: 2.5, wash: 7 },
+  },
+};
+
+/** How a hull's wake is laid: its samples' life and spacing (s), its ribbons' width and spread, and the jump that starts afresh (m). */
+export interface WakeStyle {
+  life: number;
+  interval: number;
+  width: number;
+  jump: number;
+  spread: number;
+  /** The centre ribbon's half-width at the stern at full power (m), on top of its growth: a ship's propeller wash. */
+  wash: number;
+}
+const SMALL_WAKE: WakeStyle = { life: 3.3, interval: 0.125, width: 1, jump: 10, spread: 1, wash: 0 };
 
 /**
  * The sub's bow dome where the waterline cuts it (a circle of radius ~0.78 m round SUB_DOME, its front half under the
@@ -230,6 +265,10 @@ export function waterlineFootprint(v: { x: number; z: number; yaw: number; model
 
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
+/** A big hull's LODs load within this of the viewer (m); past it, only its silhouette is drawn. */
+const BIG_LOAD = 2500;
+/** How much further than WAKE_RANGE past its ends a big hull's wake is still built (m). */
+const BIG_WAKE_RANGE = 250;
 const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
 /** How far a wreck presses on past its first touch of the bottom before it has settled to the slope (m), and how it lies once down. */
 const SETTLE_RANGE = 1.5;
@@ -240,11 +279,11 @@ const BUBBLE_TAIL = 5;
 
 /** Wake samples: how many, how long they last (s), and how often one is laid (s). */
 const WAKE_SAMPLES = 28;
-const WAKE_LIFE = 3.3;
-const WAKE_INTERVAL = 0.125;
 const WAKE_LANES = 3;
 /** Wakes and bow waves are only built within this range of the camera. */
 const WAKE_RANGE = 150;
+/** How much a wake ribbon's width varies sample to sample (half the swing). */
+const CHOP = 0.25;
 
 interface WakeSample {
   x: number;
@@ -260,6 +299,7 @@ interface WakeSample {
 
 /** World-space samples dropped behind the stern, so the foam stays on the water through a turn or a stop. */
 export class WakeTrail {
+  constructor(readonly style: WakeStyle = SMALL_WAKE) {}
   private pool: WakeSample[] = Array.from({ length: WAKE_SAMPLES }, () => ({ x: 0, z: 0, time: 0, c: 1, s: 0, beam: 0, power: 0 }));
   private head = 0;
   count = 0;
@@ -272,8 +312,8 @@ export class WakeTrail {
 
   step(b: { x: number; z: number; yaw: number; speed: number; wrecked: boolean }, halfLength: number, halfWidth: number, top: number, dt: number): void {
     this.time += dt;
-    while (this.count && this.time - this.at(this.count - 1).time >= WAKE_LIFE) this.count--;
-    if (b.wrecked || Math.abs(b.speed) < 0.8 || this.time - this.stamp < WAKE_INTERVAL - 1e-6) return;
+    while (this.count && this.time - this.at(this.count - 1).time >= this.style.life) this.count--;
+    if (b.wrecked || Math.abs(b.speed) < 0.8 || this.time - this.stamp < this.style.interval - 1e-6) return;
     // The stern, or the bow when going astern.
     const stern = b.speed > 0 ? halfLength * 0.94 : -halfLength * 0.72;
     const c = Math.cos(b.yaw);
@@ -281,7 +321,7 @@ export class WakeTrail {
     const x = b.x - stern * -s;
     const z = b.z + stern * c;
     // A jump (a respawn) starts a fresh trail rather than a streak across the bay.
-    if (this.count && Math.hypot(x - this.at(0).x, z - this.at(0).z) > 10) this.count = 0;
+    if (this.count && Math.hypot(x - this.at(0).x, z - this.at(0).z) > this.style.jump) this.count = 0;
     const q = this.pool[this.head]!;
     q.x = x;
     q.z = z;
@@ -384,13 +424,14 @@ function foamMaterial(): THREE.MeshBasicNodeMaterial {
 /** A boat's foam ribbons: one down the centre and one along each spreading crest. */
 class WakeMesh {
   readonly mesh: THREE.Mesh;
-  readonly trail = new WakeTrail();
+  readonly trail: WakeTrail;
   private pos: THREE.BufferAttribute;
   private tint: THREE.BufferAttribute;
   private uvs: THREE.BufferAttribute;
   private refresh = 0;
 
-  constructor(material: THREE.Material) {
+  constructor(material: THREE.Material, style: WakeStyle = SMALL_WAKE) {
+    this.trail = new WakeTrail(style);
     const verts = WAKE_SAMPLES * WAKE_LANES * 2;
     const g = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(verts * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -430,10 +471,12 @@ class WakeMesh {
       for (let i = 0; i < WAKE_SAMPLES; i++) {
         const q = trail.at(Math.min(i, trail.count - 1));
         const age = trail.time - q.time;
-        const fade = Math.max(0, 1 - age / WAKE_LIFE);
-        const spread = lane * crestSpread(q, age);
-        const chop = 0.75 + 0.25 * Math.sin(q.time * 29 + k * 9.2);
-        const width = (lane ? 0.072 + 0.15 * age : 0.095 + 0.2 * age) * chop * q.power * 2.2;
+        const st = trail.style;
+        const fade = Math.max(0, 1 - age / st.life);
+        const spread = lane * (q.beam + (crestSpread(q, age) - q.beam) * st.spread);
+        // Each sample's ribbon a little wider or narrower than the last; a ship's samples are metres apart, so hers barely.
+        const chop = 1 - CHOP * (1 + Math.sin(q.time * 29 + k * 9.2)) / (1 + st.wash);
+        const width = ((lane ? 0.072 + 0.15 * age : 0.095 + 0.2 * age) * 2.2 * st.width / (1 + (st.width - 1) * Math.min(1, age / st.life)) + (lane ? 0 : st.wash)) * chop * q.power;
         for (let side = 0; side < 2; side++) {
           const n = (k * WAKE_SAMPLES + i) * 2 + side;
           const lateral = spread + (side ? width : -width);
@@ -444,7 +487,7 @@ class WakeMesh {
           this.uvs.setXY(n, side, q.time * 2.5 + k * 5.31);
           // A crest that runs into a seawall stops there instead of spreading over the promenade.
           const wet = i < trail.count && !dry?.(x, z);
-          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8)));
+          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8 / (1 + st.wash * 0.06))));
         }
       }
     }
@@ -548,6 +591,8 @@ interface BoatView {
   ready: boolean;
   /** A jet ski's skipping over the chop (null for every other hull). */
   hop: Hop | null;
+  /** A big hull's LOD it's dressed with (an asset LOD index), or -1 while none is in (see BIG_HULLS). */
+  bigLod: number;
   /** As drawn this frame: how far the hull is raised off its waterline (m), and its bow-up pitch (rad), for the water mask. */
   lift: number;
   bowUp: number;
@@ -591,6 +636,12 @@ export class Marine {
   readonly roof = { y: POLICE_BAR.y + boatSpec({ model: POLICE_HULL }).keel - WATER_LEVEL, z: POLICE_BAR.z };
   /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six boats. */
   drawDistance = Infinity;
+  /** Big hulls (BIG_HULLS) are drawn out to this from the viewer (just inside the camera's far plane); past it warship-proxy.ts draws them. */
+  bigRange = Infinity;
+  /** The nearest LOD a big hull uses on this tier (Low: its 44k-triangle LOD1, not the 75k model). */
+  bigLodFloor = 0;
+  /** Each big hull's LODs, by `model * 8 + lod`, fetched once one comes within BIG_LOAD of the viewer; null while loading. */
+  private bigModels = new Map<number, THREE.Object3D | null>();
   private assets: AssetLibrary | null;
   private lod: number;
   private shadows: boolean;
@@ -794,10 +845,16 @@ export class Marine {
     if (b.wreck) this.mend(b);
     for (const c of [...b.hull.children]) b.hull.remove(c);
     b.ready = false;
+    b.props = null;
+    if (BIG_HULLS[b.model]) {
+      // A big hull is its LOD or nothing (the far silhouette draws it while it loads): never a 150 m grey box.
+      const m = b.bigLod >= 0 ? this.bigModels.get(b.model * 8 + b.bigLod) : null;
+      if (m) b.hull.add(m.clone());
+      return;
+    }
     const farModel = far ? this.farModels.get(b.model) : null;
     b.far = !!farModel;
     const model = farModel ?? this.models.get(b.model);
-    b.props = null;
     if (model) {
       b.hull.add(model.clone());
       if (b.model === VehicleModel.Sub) b.props = subProps(b.hull);
@@ -813,6 +870,50 @@ export class Marine {
     b.hull.add(box);
   }
 
+  /**
+   * Picks a big hull's LOD for its distance (with a 10 % margin each way so one at an edge doesn't swap back and forth),
+   * fetches it once it's within BIG_LOAD, and re-dresses the hull when the wanted LOD is in. Until then it keeps what it has.
+   */
+  private bigLod(b: BoatView, lods: readonly (readonly [number, number])[], far: number): void {
+    if (far > BIG_LOAD) return;
+    let pick = 0;
+    for (let i = 1; i < lods.length; i++) {
+      const from = lods[i]![0] * (lods[i]![1] > b.bigLod ? 1.1 : 0.9);
+      if (far > from) pick = i;
+    }
+    const hull = hullOf(b.model);
+    const top = this.assets?.lods(hull.asset) ?? 0;
+    const lod = Math.min(Math.max(lods[pick]![1], this.bigLodFloor), Math.max(0, top - 1));
+    if (lod === b.bigLod) return;
+    const key = b.model * 8 + lod;
+    const m = this.bigModels.get(key);
+    if (m) {
+      b.bigLod = lod;
+      this.dress(b);
+      return;
+    }
+    if (this.bigModels.has(key) || !this.assets?.has(hull.asset)) return;
+    this.bigModels.set(key, null);
+    const model = b.model;
+    void this.assets
+      .instantiate(hull.asset, lod)
+      .then((loaded) => {
+        if (this.disposed) return disposeObject(loaded);
+        this.place(model, loaded);
+        // Only the near LOD casts (the sun's shadow box is a few tens of metres: a far hull's shadow is never drawn).
+        if (this.shadows && lod === Math.max(lods[0]![1], this.bigLodFloor)) this.mergeHullShadows(loaded);
+        else loaded.traverse((o) => (o.castShadow = false));
+        this.bigModels.set(key, loaded);
+      })
+      .catch((e: unknown) => console.warn('big hull LOD failed to load', hull.asset, lod, e));
+  }
+
+  /** Whether big hull `id` is drawn with its model this frame (else warship-proxy.ts stands in for it). */
+  bigShown(id: number): boolean {
+    const b = this.boats.get(id);
+    return !!b && b.root.visible && b.bigLod >= 0;
+  }
+
   private view(v: VehicleSnapshot): BoatView {
     let b = this.boats.get(v.id);
     // The same id drawn as another hull now (a patrol boat's id reused for another kind): built afresh.
@@ -825,7 +926,7 @@ export class Marine {
     root.name = `boat ${v.id}`;
     const hull = new THREE.Group();
     root.add(hull);
-    const wake = new WakeMesh(this.foam);
+    const wake = new WakeMesh(this.foam, BIG_HULLS[hullModel(v)]?.wake);
     const bow = new THREE.Mesh(this.bowGeometry, this.foam);
     bow.frustumCulled = false;
     bow.renderOrder = 1;
@@ -837,7 +938,7 @@ export class Marine {
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -864,7 +965,11 @@ export class Marine {
     };
   }
 
-  update(boats: readonly VehicleSnapshot[], dt: number, viewer: { x: number; z: number }): void {
+  /**
+   * `viewer` is where hulls are drawn round (the player, or the screenshot camera's target); `eye`, the camera itself,
+   * which big hulls go by: from a helm camera pulled 300 m back, the ship is 300 m away whatever the player is.
+   */
+  update(boats: readonly VehicleSnapshot[], dt: number, viewer: { x: number; z: number }, eye: { x: number; z: number } = viewer): void {
     this.time += dt;
     const seen = new Set<number>();
     for (const v of boats) {
@@ -921,15 +1026,17 @@ export class Marine {
       b.lift = hop + Math.max(0, (v.y ?? WATER_LEVEL) - WATER_LEVEL);
       b.bowUp = sink ? 0 : bowUp;
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
-      const far = Math.hypot(v.x - viewer.x, v.z - viewer.z);
+      const far = BIG_HULLS[b.model] ? Math.hypot(v.x - eye.x, v.z - eye.z) : Math.hypot(v.x - viewer.x, v.z - viewer.z);
       b.drop = Math.max(0, sink?.drop ?? 0);
       // Whole and far off: the far model (with a margin each way, so one at the edge doesn't swap back and forth).
-      if (this.models.get(b.model)) {
+      const big = BIG_HULLS[b.model];
+      if (big) this.bigLod(b, big.lods, far);
+      else if (this.models.get(b.model)) {
         const wantFar = !v.wrecked && !b.wreck && !!this.farModels.get(b.model) && far > this.farRange * (b.far ? 0.9 : 1.1);
         if (wantFar !== b.far) this.dress(b, wantFar);
       }
       if (v.wrecked) this.wrecked(b, v, spec, age, dt);
-      b.root.visible = far < this.drawDistance + spec.halfLength;
+      b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
         if (sink.settled > 0) b.touchedAt ??= this.time;
@@ -943,8 +1050,9 @@ export class Marine {
       }
       if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
-      if (far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
-      const near = far < WAKE_RANGE;
+      if (!big && far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
+      // A big hull's wake and bow wave are seen from further off (her wake is a few hundred metres of white water).
+      const near = far - (big ? spec.halfLength + BIG_WAKE_RANGE : 0) < WAKE_RANGE;
       if (near && !under) {
         b.wake.trail.step(v, spec.halfLength, spec.halfWidth, spec.ahead, dt);
         b.wake.build(dt, this.dry, this.surface);
@@ -1151,6 +1259,8 @@ export class Marine {
       disposeObject(m);
     }
     this.farModels.clear();
+    for (const m of this.bigModels.values()) if (m) disposeObject(m);
+    this.bigModels.clear();
     this.decals?.dispose();
   }
 }
