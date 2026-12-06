@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, type BoatSpec, isSub, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, isSub, SUB_DOME, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
@@ -206,9 +206,20 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   // A deep vee under its tubes: only 0.3 m half-beam where it meets the water.
   [VehicleModel.Rib]: { centre: 0.5, halfLength: 3.2, halfWidth: 0.27 },
   [POLICE_HULL]: { centre: 0.12, halfLength: 4.15, halfWidth: 0.8 },
-  // The sub's pressure hull inside its cage, afloat (under the water it masks nothing).
-  [VehicleModel.Sub]: { centre: 0, halfLength: 2.7 * SUB_SCALE, halfWidth: 0.95 * SUB_SCALE },
+  // The sub's hull afloat (under the water it masks nothing): only as far as its top stays out of the water, measured
+  // off the drawn model. It's a deep box, so past that (the stern quarters, the cage) a cut-out showed its submerged
+  // flanks dry through the sea. Its bow dome's glass, half under, has its own (SUB_DOME_WATERLINE).
+  [VehicleModel.Sub]: { centre: 0, halfLength: 3.15, halfWidth: 1.45 },
 };
+
+/**
+ * The sub's bow dome where the waterline cuts it (a circle of radius ~0.78 m round SUB_DOME, its front half under the
+ * clear glass): kept dry, so through the glass the pilot sits in air, not under a sheet of sea. Inside that circle, in the
+ * hull frame like HULL_WATERLINE, after HULL_INSET and the bow's taper (a test checks every corner).
+ */
+export const SUB_DOME_WATERLINE = { centre: SUB_DOME.z - 0.2, halfLength: 0.58, halfWidth: 0.62 } as const;
+/** The dome's own cut-out goes once it is this far under (m): past that the glass is under the sea and should look it. */
+const SUB_DOME_DRY = 0.3;
 
 /** The water mask's footprint for a boat at its pose: its drawing's waterline, carried forward or aft of its centre. */
 export function waterlineFootprint(v: { x: number; z: number; yaw: number; model?: number | undefined; police?: boolean | undefined }): HullFootprint {
@@ -530,6 +541,11 @@ interface BoatView {
   drop: number;
   /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
+  /**
+   * Every mesh of the model it's dressed in has really been drawn (shader built, pipeline ready): until then the water
+   * keeps its cut-out back, or the hull's shape shows as a hole in the sea with nothing over it.
+   */
+  ready: boolean;
   /** A jet ski's skipping over the chop (null for every other hull). */
   hop: Hop | null;
   /** As drawn this frame: how far the hull is raised off its waterline (m), and its bow-up pitch (rad), for the water mask. */
@@ -566,6 +582,8 @@ export class Marine {
   private foam = foamMaterial();
   private bowGeometry = bowWaveGeometry();
   private placeholder = new THREE.BoxGeometry(1, 1, 1);
+  /** Hull models that failed to load: their boats keep the placeholder box. */
+  private failed = new Set<number>();
   private time = 0;
   /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
   surface: ((x: number, z: number) => number) | null = null;
@@ -606,12 +624,38 @@ export class Marine {
    */
   waterline(v: VehicleSnapshot): HullFootprint | null {
     const b = this.boats.get(v.id);
-    const level = waterlineFootprint(v);
-    if (!b) return level;
-    if (!b.root.visible) return null;
+    if (!b || !b.root.visible || !this.hullReady(b)) return null;
     const w = HULL_WATERLINE[hullModel(v)] ?? HULL_WATERLINE[VehicleModel.Paloma]!;
-    return riddenFootprint(level, w.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
+    return riddenFootprint(waterlineFootprint(v), w.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
   }
+
+  /** Every cut-out boat `v` needs this frame ({@link waterline}, and a surfaced sub's dome). */
+  waterlines(v: VehicleSnapshot, out: HullFootprint[] = []): HullFootprint[] {
+    const hull = this.waterline(v);
+    if (hull) out.push(hull);
+    if (hull && isSub(v) && WATER_LEVEL - v.y < SUB_DOME_DRY) {
+      const d = SUB_DOME_WATERLINE;
+      const level = { x: v.x + Math.sin(v.yaw) * d.centre, z: v.z + Math.cos(v.yaw) * d.centre, yaw: v.yaw, halfLength: d.halfLength, halfWidth: d.halfWidth };
+      const b = this.boats.get(v.id)!;
+      const dome = riddenFootprint(level, d.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
+      if (dome) out.push(dome);
+    }
+    return out;
+  }
+
+  /** Whether boat `b`'s model has drawn whole at least once since it was dressed (see BoatView.ready). */
+  private hullReady(b: BoatView): boolean {
+    if (b.ready) return true;
+    let all = b.hull.children.length > 0;
+    b.hull.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (all && mesh.isMesh && mesh.layers.isEnabled(0) && !this.isDrawn(mesh)) all = false;
+    });
+    return (b.ready = all);
+  }
+
+  /** Whether a mesh has really been drawn (deferred-builds.ts); by default everything has. */
+  isDrawn: (mesh: THREE.Mesh) => boolean = () => true;
 
   /** Whether a jet ski is clear of the water this frame, for its engine note. */
   airborne(id: number): boolean {
@@ -680,7 +724,11 @@ export class Marine {
         if (this.shadows) this.mergeHullShadows(m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
-      .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
+      .catch((e: unknown) => {
+        console.warn('boat failed to load', hull.asset, e);
+        this.failed.add(model);
+        for (const b of this.boats.values()) if (b.model === model) this.dress(b);
+      });
     if (Number.isFinite(this.farRange) && this.assets.lods(hull.asset) > this.lod + 1) {
       this.farModels.set(model, null);
       void this.assets
@@ -745,6 +793,7 @@ export class Marine {
   private dress(b: BoatView, far = false): void {
     if (b.wreck) this.mend(b);
     for (const c of [...b.hull.children]) b.hull.remove(c);
+    b.ready = false;
     const farModel = far ? this.farModels.get(b.model) : null;
     b.far = !!farModel;
     const model = farModel ?? this.models.get(b.model);
@@ -754,6 +803,9 @@ export class Marine {
       if (b.model === VehicleModel.Sub) b.props = subProps(b.hull);
       return;
     }
+    // A model still on its way draws nothing (a box the size of the hull flashed on the water first); a build without
+    // the model (dev capsules) or one that failed keeps the box.
+    if (this.assets?.has(hullOf(b.model).asset) && !this.failed.has(b.model)) return;
     const spec = boatSpec({ model: b.model });
     const box = new THREE.Mesh(this.placeholder, this.placeholderMaterial);
     box.scale.set(spec.halfWidth * 2, spec.halfHeight * 2, spec.halfLength * 2);
@@ -785,7 +837,7 @@ export class Marine {
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, lift: 0, bowUp: 0, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;

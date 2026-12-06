@@ -134,6 +134,30 @@ describe('deferShaderBuilds', () => {
     builds.dispose();
   });
 
+  it('tells whether a mesh has really been drawn, by its geometry and material, clones included', async () => {
+    const { r, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const mat = { name: 'hull', side: 0 };
+    const m = mesh('boat');
+    const clone = { ...mesh('boat clone'), geometry: m.geometry };
+    expect(builds.drawn({ geometry: m.geometry, material: mat })).toBe(false);
+    draw(r, m, mat);
+    // Skipped while its shader waits in the queue.
+    expect(builds.drawn({ geometry: m.geometry, material: mat })).toBe(false);
+    await frames(20);
+    draw(r, m, mat);
+    expect(builds.drawn({ geometry: m.geometry, material: mat })).toBe(true);
+    expect(builds.drawn({ geometry: clone.geometry, material: mat })).toBe(true);
+    expect(builds.drawn({ geometry: m.geometry, material: [mat, { name: 'glass', side: 0 }] })).toBe(false);
+    // Nor while its GPU pipeline compiles.
+    const late = mesh('late');
+    r._pipelines.isReady = () => false;
+    draw(r, late, mat);
+    expect(builds.drawn({ geometry: late.geometry, material: mat })).toBe(false);
+    builds.dispose();
+  });
+
   it('builds and draws at once a mesh under an urgent root (a player\'s body), however deep, while others still wait', () => {
     const { r, renderer } = fakeRenderer();
     const builds = deferShaderBuilds(renderer);
