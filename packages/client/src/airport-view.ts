@@ -128,6 +128,25 @@ function signPlane(w: number, h: number, row: number, rows: number, v0 = 0, v1 =
   return g.rotateY(Math.PI / 2);
 }
 
+/** A parked aircraft's stand-in, nose to -Z, sized like its model: what the apron shows before the models come. */
+function aircraftProxy(kind: AircraftKind): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const body = (len: number, r: number, y: number) => out.push(cylinder(0, 0, r, r, -len / 2, len / 2, 0xf2f2f0, 8).rotateX(Math.PI / 2).translate(0, y, 0));
+  if (kind === 'airliner') {
+    body(26.5, 1.35, 2.3);
+    out.push(box(-13.5, 13.5, 4.0, 4.35, -2.6, -0.2, 0xf2f2f0), box(-0.15, 0.15, 3.4, 7.6, 10.4, 13.2, 0xf2f2f0), box(-3.6, 3.6, 7.3, 7.55, 11.2, 13.0, 0xf2f2f0));
+    for (const s of [-4.1, 4.1]) out.push(box(s - 0.55, s + 0.55, 3.2, 4.2, -4.5, 0.5, 0xdcdcdc));
+  } else if (kind === 'bizjet') {
+    body(19.5, 1.1, 1.9);
+    out.push(box(-10, 10, 1.0, 1.25, -0.5, 3.5, 0xf2f2f0), box(-0.12, 0.12, 2.6, 7.2, 7.4, 10.2, 0x2c4d8f), box(-3.6, 3.6, 7.0, 7.2, 8.6, 10.4, 0xf2f2f0));
+    for (const s of [-1.6, 1.6]) out.push(box(s - 0.5, s + 0.5, 2.4, 3.3, 4.8, 7.6, 0xdcdcdc));
+  } else {
+    body(7.4, 0.6, 1.2);
+    out.push(box(-5.5, 5.5, 2.35, 2.45, -1.4, 0.1, 0xf2f2f0), box(-0.08, 0.08, 1.2, 2.5, 3.0, 4.1, 0xf2f2f0), box(-1.7, 1.7, 1.25, 1.33, 3.2, 4.1, 0xf2f2f0));
+  }
+  return out;
+}
+
 export class AirportView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -139,6 +158,9 @@ export class AirportView {
   private readonly near: THREE.Object3D[] = [];
   private readonly models = new THREE.Group();
   private far: THREE.Mesh | null = null;
+  /** Code-built stand-ins for the parked aircraft, shown while their models aren't (not loaded yet, or out of range). */
+  private proxies: THREE.Mesh | null = null;
+  private modelsLoaded = false;
   private pools: THREE.InstancedMesh | null = null;
   private disposed = false;
   private modelsAsked = false;
@@ -212,6 +234,13 @@ export class AirportView {
       if (this.far && name !== 'lamps') this.near.push(mesh);
     }
 
+    // The aircraft's stand-ins: a fuselage, wing, tailplane and fin each, in the dark material (no new shader).
+    const proxyGeom = mergeGeometries(PARKED_AIRCRAFT.flatMap((a) => placed(aircraftProxy(a.kind), a.x, a.z, a.yaw)).map((g) => (g.index ? g.toNonIndexed() : g)));
+    this.proxies = new THREE.Mesh(proxyGeom, dark);
+    this.proxies.name = 'airport-aircraft-proxies';
+    this.group.add(this.proxies);
+    this.geometries.push(proxyGeom);
+
     // The terminal's name over the canopy (landside) and on the airside face, and the gate sign by the jet bridge.
     const signs = signTexture();
     this.signMaterial = new THREE.MeshStandardNodeMaterial({ map: signs, roughness: 0.6, emissive: 0xffffff, emissiveMap: signs, emissiveIntensity: 0 });
@@ -256,6 +285,7 @@ export class AirportView {
       for (const o of this.near) o.visible = !far && (o !== this.pools || this.night > 0.05);
     }
     this.models.visible = d < (this.detailRange < Infinity ? this.detailRange : MODEL_VIEW);
+    if (this.proxies) this.proxies.visible = !(this.models.visible && this.modelsLoaded);
     if (this.modelsAsked || d >= AIRPORT_MODEL_RANGE) return;
     this.modelsAsked = true;
     void this.addModels().catch((e: unknown) => console.warn('airport models failed to load', e));
@@ -293,6 +323,7 @@ export class AirportView {
       ...(Object.entries(gse) as [GseKind, string][]).map(([kind, id]) => place(id, PARKED_GSE.filter((g) => g.kind === kind))),
       ...cars.map((id, i) => place(id, PARKED_CARS.filter((c) => c.model === i))),
     ]);
+    this.modelsLoaded = true;
   }
 
   /** The apron's and the airfield's paint, the car parks and the paths, over block-view.ts's concrete, grass and runway. */
