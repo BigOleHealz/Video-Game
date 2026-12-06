@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bagFishKg, bagHauling, bagKg, bagRefusal, DEMAND_FLOOR, DEMAND_STEP, FISH_BAG_COUNT, FISH_BAG_KG, FISH_NOTICES, fishStallAt, fishStallStatics, fishValue, isHaul, priceSale, FISH_STALL, FISHMONGER, type BagFish } from './fish-market';
 import { FISH, FishKind, TROPHY_SCALE } from './spearfish';
+import { initPhysics, PhysicsWorld } from './physics';
+import { CITY_WITH_BASE } from './world/military';
 
 const fish = (kind: FishKind, lengthCm: number, trophy = false, bounty = false): BagFish => ({ kind, lengthCm, trophy, bounty });
 const typical = (kind: FishKind): BagFish => fish(kind, Math.round(FISH[kind]!.length * 100 * 0.96));
@@ -104,6 +106,20 @@ describe('the stall', () => {
     // Behind the counter is not the customer's side.
     expect(fishStallAt(FISHMONGER.x, FISHMONGER.z)).toBe(false);
     expect(fishStallAt(0, 0)).toBe(false);
+  });
+
+  it('has a solid back wall the full height of the stall, so the camera stops at it (#962)', async () => {
+    const wall = fishStallStatics()[3]!;
+    expect(wall.y + wall.hy).toBeGreaterThan(3);
+    expect(wall.z - wall.hz).toBeCloseTo(FISH_STALL.edge);
+    await initPhysics();
+    const physics = new PhysicsWorld(CITY_WITH_BASE);
+    // From the angler's shoulder at the jetty spot, facing south, back to where the camera wants to sit (5 m north,
+    // over the water behind the stall): the sweep stops at the wall.
+    const n = Math.hypot(0.2, 1);
+    const reach = physics.sphereCast(89.3, 1.5, -425.8, 0, 0.2 / n, -1 / n, 5, 0.16, true);
+    expect(reach).toBeLessThan(2.3);
+    physics.dispose();
   });
 
   it('notices are all distinct', () => {
