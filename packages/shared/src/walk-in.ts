@@ -99,8 +99,8 @@ export type FurnitureKind =
   | 'bunk-bed' | 'beanbag' | 'toys' | 'grow-tent'
   // Lobbies by tenant and offices by company.
   | 'turnstile' | 'key-wall' | 'luggage-cart' | 'plant-wall' | 'mailbox-wall' | 'bike-rack' | 'parcels' | 'cubicle' | 'boardroom-table'
-  // A framed picture hung on a partition (homes, offices, lobbies).
-  | 'wall-art'
+  // A framed picture hung on a partition (homes, offices, lobbies); a round flush light on a home's ceiling.
+  | 'wall-art' | 'flush-light'
   // A collision box the kit doesn't draw: a bespoke interior's piece, drawn by its own view (Hotel Maravela's lobby).
   | 'fixture';
 
@@ -559,7 +559,10 @@ export function walkInPlan(b: Footprint, layout: BlockLayout): WalkInPlan {
       const r: PlanRect = room.venue ? { x0: room.x0 + (room.x0 > inner.x0 + 0.01 ? half : 0), x1: room.x1 - (room.x1 < inner.x1 - 0.01 ? half : 0), z0: room.z0 + (room.z0 > inner.z0 + 0.01 ? half : 0), z1: room.z1 - (room.z1 < inner.z1 - 0.01 ? half : 0) } : room;
       furniture.push(...venueFurniture(room.venue ? { ...venue, kind: room.venue } : venue, { room: r, floor: lv[0]!.floor, ceiling: lv[0]!.ceiling, doors, blocked }));
     }
-    else furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+    else {
+      furnish(room, lv[room.storey]!.floor, partitions, doors, inner, rng, furniture, blocked, { home: (room.storey === 0 ? householdOf(b.id) : null) ?? (tenantOf(b) === 'residential' && b.kind !== 'house' && room.storey > 0 ? flatStyleOf(b.id, room.storey) : null), tenant: tenantOf(b), company: tenantOf(b) === 'corporate' ? companyOf(b, room.storey) : undefined });
+      lightRoom(room, lv[room.storey]!.ceiling, blocked, furniture);
+    }
   }
   return { building: b, storeys: s, tower, inner, levels: lv, doors, partitions, rooms, furniture, stairwell };
 }
@@ -1071,6 +1074,29 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
     }
   }
   if (ART_ROOMS.has(room.use)) hangArt(room, floor, r, partitions, edges, out, first);
+}
+
+/**
+ * The ceiling light of a furnished room: fluorescent strips down an office (two in a big one), a round flush light in
+ * the middle of a home's room. Hung from the ceiling (destruction.ts furnitureHold: it goes with the slab over it), and
+ * never over the stairwell's opening.
+ */
+function lightRoom(room: WalkInRoom, ceiling: number, blocked: readonly PlanRect[], out: Furniture[]): void {
+  if (room.use === 'shop' || room.use === 'stock' || room.use === 'workshop' || room.use === 'lobby') return;
+  const office = room.use === 'office' || room.use === 'open-office' || room.use === 'boardroom';
+  const w = room.x1 - room.x0;
+  const d = room.z1 - room.z0;
+  const alongX = w >= d;
+  const n = office && Math.max(w, d) > 7 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = alongX ? room.x0 + w * t : (room.x0 + room.x1) / 2;
+    const z = alongX ? (room.z0 + room.z1) / 2 : room.z0 + d * t;
+    const [lw, ld, lh] = office ? [1.2, 0.3, 0.06] : [0.42, 0.42, 0.12];
+    const r: PlanRect = { x0: x - lw / 2, x1: x + lw / 2, z0: z - ld / 2, z1: z + ld / 2 };
+    if (blocked.some((b) => overlaps(b, r))) continue;
+    out.push({ kind: office ? 'ceiling-light' : 'flush-light', x, y: ceiling - lh - 0.01, z, yaw: alongX ? 0 : Math.PI / 2, w: lw, d: ld, h: lh, storey: room.storey, solid: false, tint: 0xfffbf0 });
+  }
 }
 
 /** Rooms that get pictures on their partitions. */

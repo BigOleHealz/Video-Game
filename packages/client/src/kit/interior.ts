@@ -1590,6 +1590,12 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       }
       break;
     }
+    case 'flush-light':
+      // A round flush ceiling light: a white metal rim against the ceiling and a frosted dome under it.
+      soup.prism('paint', key, fr, 0, 0, w, h * 0.65, h, lin(0xe9e6df), 12, false);
+      soup.prism('paint', key, fr, 0, 0, w * 0.86, 0, h * 0.65, lin(0xfffaf0), 12, false);
+      soup.quad('paint', key, [fr.point(-w * 0.6, 0, w * 0.6), fr.point(-w * 0.6, 0, -w * 0.6), fr.point(w * 0.6, 0, -w * 0.6), fr.point(w * 0.6, 0, w * 0.6)], fr.normal(0, -1, 0), lin(0xffffff));
+      break;
     case 'ceiling-light':
       // A fluorescent strip: a white diffuser on a metal housing.
       box('metal', -w, h * 0.5, -d, w, h, d, steel, 'py');
