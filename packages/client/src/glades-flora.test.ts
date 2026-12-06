@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gladeField, gladeZoneAt, GladeZone, WATER_LEVEL } from '@game/shared';
+import { gladeField, gladeZoneAt, GladeZone, GLADES_LANDS, GLADE_BOX, GLADE_STEP, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { GladesFlora, GLADE_REACH, shellReach } from './glades-flora';
 import { bedTile, canopyTile } from './glades-view';
 
@@ -46,10 +46,14 @@ describe('Sawgrass Island plants', () => {
     for (let v = 0; v < pos.count; v++) {
       if (gladeZoneAt(pos.getX(v), pos.getZ(v)) !== GladeZone.Sawgrass || pos.getY(v) < WATER_LEVEL) continue;
       grass++;
-      expect(pos.getY(v)).toBeGreaterThan(WATER_LEVEL + 0.8);
+      // Lower at a stand's edge, where it thins toward open water, but always standing out of it.
+      expect(pos.getY(v)).toBeGreaterThan(WATER_LEVEL + 0.4);
       expect(reach.getX(v)).toBeCloseTo(shellReach('low').grass, 3);
     }
     expect(grass).toBeGreaterThan(100);
+    // No corner the shell reaches is drawn right at the camera: a bare corner touching the plants only across a
+    // diagonal used to keep reach 0, and its quad showed as a grey slab over open water beside the viewer.
+    for (let v = 0; v < reach.count; v++) expect(reach.getX(v)).toBeGreaterThan(0);
     // Within WebGPU's eight vertex buffers.
     expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
   });
@@ -101,5 +105,33 @@ describe('Sawgrass Island plants', () => {
       expect(n[1]).toBeGreaterThan(0.5);
       for (let k = 0; k < 3; k++) expect(m[k]).toBeCloseTo(n[k]!, 4);
     }
+  });
+
+  it('domes each hammock: its crowns rise from a low rim to the tallest in its middle, no flat-topped cliff', () => {
+    // Regression: the hammock shell stood 8.5 m over the ground right to the shore, so from the air every tree island
+    // was a mesa with sheer sides.
+    const land = GLADES_LANDS[0]!;
+    const field = isleField(land);
+    const cx = (land.west + land.east) / 2;
+    const cz = (land.north + land.south) / 2;
+    const i0 = Math.floor((cx - GLADE_BOX.west) / GLADE_STEP / 128) * 128;
+    const j0 = Math.floor((cz - GLADE_BOX.north) / GLADE_STEP / 128) * 128;
+    const g = canopyTile(i0, j0, 128, 2, shellReach('medium'), [land])!;
+    const pos = g.getAttribute('position');
+    let rim = -Infinity;
+    let rimGround = 0;
+    let top = -Infinity;
+    for (let v = 0; v < pos.count; v++) {
+      const ground = isleFieldAt(field, pos.getX(v), pos.getZ(v));
+      if (ground == null || ground <= WATER_LEVEL + 0.25) continue;
+      const over = pos.getY(v) - ground;
+      top = Math.max(top, over);
+      // Points a step or two inside the shore.
+      const shore = [6, -6].some((d) => (isleFieldAt(field, pos.getX(v) + d, pos.getZ(v)) ?? -9) <= WATER_LEVEL + 0.25 || (isleFieldAt(field, pos.getX(v), pos.getZ(v) + d) ?? -9) <= WATER_LEVEL + 0.25);
+      if (shore && over > rim) { rim = over; rimGround = ground; }
+    }
+    expect(rimGround).toBeGreaterThan(WATER_LEVEL);
+    expect(top).toBeGreaterThan(8);
+    expect(rim).toBeLessThan(top - 3);
   });
 });

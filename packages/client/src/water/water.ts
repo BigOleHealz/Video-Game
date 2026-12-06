@@ -10,6 +10,7 @@ import {
   exp,
   float,
   fwidth,
+  abs,
   max,
   min,
   mix,
@@ -17,6 +18,7 @@ import {
   positionLocal,
   positionView,
   positionWorld,
+  mx_noise_float,
   pow,
   reflect,
   reflector,
@@ -261,6 +263,8 @@ const REFLECTION_WOBBLE = 0.6;
 const FAR_REFLECTION = [60, 250] as const;
 /** How much of the planar reflection gives way to the sky's image lighting where the chop is roughest. */
 const PLANAR_ROUGH_FADE = 0.6;
+/** The sea's roughness at full night (see BayWater.setNight). */
+const NIGHT_ROUGHNESS = 0.2;
 
 /**
  * A grid centred on the origin that is dense near the middle and coarse further out, with its
@@ -361,6 +365,8 @@ export class BayWater {
   private readonly surface: THREE.Mesh;
   private plain: THREE.MeshStandardNodeMaterial | null = null;
   private readonly offset = uniform(new THREE.Vector2());
+  /** 0 by day, 1 at full night (setNight): roughens the surface's sheen so the moon's path is a soft silver spread (#916). */
+  private readonly night = uniform(0);
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
   /** The buoy line round the pocket rooms' fenced-off water. */
@@ -406,7 +412,10 @@ export class BayWater {
     const distance = toCamera.length();
     const view = normalize(toCamera);
 
-    // Swell: lifts the grid (fading with distance) and tilts the normal everywhere.
+    // Swell: lifts the grid (fading with distance) and tilts the normal everywhere it can be drawn. Each swell's tilt
+    // fades once a pixel spans more than about a third of its wavelength: past that, its sine aliases against the pixel
+    // grid into moiré arcs across the bay from an aircraft (#931 air tour). What fades widens the glitter instead.
+    let swellLost: FloatNode = float(0);
     const swellAt = (xz: Vec2Node, withSlope: boolean): { h: FloatNode; slope: Vec2Node } => {
       let h: FloatNode = float(0);
       let slope: Vec2Node = vec2(0, 0);
@@ -414,7 +423,12 @@ export class BayWater {
         const { k, omega, dx, dz } = swellTerms(s);
         const phase = xz.x.mul(k * dx).add(xz.y.mul(k * dz)).sub(time.mul(omega)).add(s.phase);
         h = h.add(sin(phase).mul(s.amplitude));
-        if (withSlope) slope = slope.add(vec2(dx, dz).mul(cos(phase).mul(s.amplitude * k)));
+        if (withSlope) {
+          const cycles = fwidth(phase).div(Math.PI * 2);
+          const shown = smoothstep(0.35, 0.15, cycles);
+          slope = slope.add(vec2(dx, dz).mul(cos(phase).mul(s.amplitude * k).mul(shown)));
+          swellLost = swellLost.add(float(1).sub(shown).mul(s.amplitude * k * Math.SQRT1_2).pow(2));
+        }
       }
       return { h, slope };
     };
@@ -425,10 +439,13 @@ export class BayWater {
     }
 
     // Chop layers: rotated, scaled copies of the baked patch on clocks matched to their scale.
-    let slope: Vec2Node = swellAt(p.xz, true).slope;
+    // Real swell comes in groups, not endless ruled lines: four clean sines read as corduroy across the whole bay from an
+    // aircraft. A slow, broad envelope (wave groups ~100 m across, drifting) lets them build and fade by patch.
+    const groups = smoothstep(-0.45, 0.55, mx_noise_float(vec3(p.x.div(95), p.z.div(95), time.mul(0.025))));
+    let slope: Vec2Node = swellAt(p.xz, true).slope.mul(groups.mul(0.8).add(0.2));
     let crest: FloatNode = float(0);
     // Slope variance of the chop too fine to draw: it widens the glitter instead (rougher, blurrier).
-    let lost: FloatNode = float(0);
+    let lost: FloatNode = swellLost;
     const layers = CHOP_LAYERS.slice(0, quality.chopLayers);
     layers.forEach((layer, i) => {
       const [c, s] = [Math.cos(layer.angle), Math.sin(layer.angle)];
@@ -462,6 +479,11 @@ export class BayWater {
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
+    // The surface is a square FAR_WATER each way round the camera; past it the skyline's sea apron (flat, tuned to how
+    // the calm water reads on screen) carries on. Seen from an aircraft, waves running right up to the square's edge drew
+    // it as a straight seam across the sea: still the water over its last stretch so the two meet alike.
+    const toEdge = max(abs(p.x.sub(cameraPosition.x)), abs(p.z.sub(cameraPosition.z)));
+    slope = slope.mul(smoothstep(FAR_WATER * 0.98, FAR_WATER * 0.62, toEdge));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     material.normalNode = transformNormalToView(normal);
 
@@ -483,7 +505,7 @@ export class BayWater {
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
-    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
+    let foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
     let body: Vec3Node = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
     if (glade) {
       // Little water to scatter light back in the shallows; what there is, milky green over the flats and tea-brown in
@@ -510,6 +532,14 @@ export class BayWater {
       const behind = zAt(offsetUv).lessThan(waterZ);
       const uv = select(behind, offsetUv, screenUV);
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
+      // The edge foam from the water's real depth here rather than the coarse shore field (a texel is metres wide, so its
+      // band came out as a flat, milky strip with ruled edges off every beach): a thin broken line where the water
+      // thins out to the sand, and a collar where it meets a wall, a pile or a hull. The sand's own swash
+      // (beach-shore.ts) carries the foam up the beach from there.
+      const depthHere = max(waterZ.sub(zAt(screenUV)), 0).mul(distance.div(max(waterZ.negate(), 0.01))).mul(view.y.abs());
+      const bubbles = smoothstep(-0.1, 0.45, mx_noise_float(p.xz.mul(2.6).add(vec2(time.mul(0.2), 0))).add(mx_noise_float(p.xz.mul(9)).mul(0.35)));
+      const contact = smoothstep(0.05, 0.005, depthHere).mul(bubbles).mul(breakup.mul(0.5).add(0.5));
+      foam = clamp(contact.add(wash.mul(breakup).mul(0.65)), 0, 1);
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
       let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
@@ -532,7 +562,10 @@ export class BayWater {
     // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
     const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
     // Over the marsh's shallows, periphyton, floating litter and stems break the surface up: a duller, blurred sheen.
-    const rough = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    const smooth = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    // The moon isn't the sun: its path on the sea is a soft silvery spread, not a blown-out white strip as bright as
+    // midday's. A rougher sheen at night spreads its one directional light (a peak about 1/alpha^2 as bright).
+    const rough = max(smooth, this.night.mul(NIGHT_ROUGHNESS));
     material.roughnessNode = mix(rough, float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
@@ -632,6 +665,11 @@ export class BayWater {
    * Keeps the surface centred under the camera, in whole steps so vertices don't swim: the tessellated grid, and Low's
    * single quad too, so its edge stays FAR_WATER off wherever the sea takes you.
    */
+  /** How dark it is (world.night, 0..1), for the moonlit sheen. */
+  setNight(night: number): void {
+    this.night.value = night;
+  }
+
   update(camera: THREE.Camera): void {
     this.buoys.update(camera.position.x, camera.position.z);
     const step = 2;

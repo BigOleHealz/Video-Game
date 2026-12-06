@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, bumpMap, float, mix, mx_noise_float, positionWorld, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, type CayPool } from '@game/shared';
 import type { PalmCayTextures } from './palm-cay-look';
+import { poolWallColor } from './cays-pools';
 
 /**
  * Palm Cay's ground: a low limestone key, not a lawn. Under the scrub and hammock the ground is dry leaf litter (sea grape
@@ -22,7 +23,10 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // The scrub's floor: leaf litter, browned and greyed toward sea grape and buttonwood litter rather than autumn orange.
   const litterTex = tex.node('leaf-litter', p.div(1.6)).rgb;
   const litterLum = litterTex.dot(vec3(0.3, 0.55, 0.15));
-  const litter = mix(vec3(litterLum), litterTex, 0.55).mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(0.88));
+  // The litter photo's light and dark leaves tile into a paver-like pattern at walking distance: a third of its contrast off,
+  // with a slower wander of drier and darker drifts over it instead.
+  const litterSoft = mix(vec3(0.34, 0.27, 0.18), mix(vec3(litterLum), litterTex, 0.55), 0.8);
+  const litter = litterSoft.mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(n3.mul(0.12)).add(0.9));
   // Sparse salt-burnt grass in the open, broken patches of it.
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
@@ -63,6 +67,11 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // Wet sand is darker and a little browner (water fills the grains' gaps): about half the dry albedo when soaked.
   const wetCol = col.mul(mix(mix(float(1), float(0.62), damp), float(0.42), soaked)).mul(mix(vec3(1), vec3(0.96, 0.93, 0.86), damp));
   col = wetCol;
+  // Under the water this ground's last cells (those reaching over the waterline) meet the seabed's own sand mesh along
+  // the field's staircase (cays-view.ts groundBuild): there the soaked beach turns to the seabed's clean coral sand, or
+  // the join shows as dark saw teeth along the shore from a boat or the air.
+  const submerged = smoothstep(wl.sub(0.02), wl.sub(0.45), y).mul(sandy);
+  col = mix(col, vec3(0.43, 0.4, 0.31), submerged);
   // The swash line: thin bubbly foam along the top of the run-up, lapping up and back every few seconds.
   const lap = time.mul(0.55).add(n3.mul(6)).sin().mul(0.06).add(time.mul(0.23).add(n1.mul(3)).sin().mul(0.03));
   const swashY = wl.add(0.1).add(lap);
@@ -90,13 +99,14 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   }
   const pweed = mix(vec3(0.03, 0.04, 0.025), vec3(0.09, 0.085, 0.055), smoothstep(-0.2, 0.5, n2)).mul(n1.mul(0.2).add(1));
   col = mix(col, pweed, floor).mul(mix(float(1), float(0.6), ring.mul(0.8)));
+  col = poolWallColor(col, (uv) => tex.node('ironshore', uv).rgb, pools);
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   m.colorNode = col;
   // Under the thickets the floor is shaded from the open sky (only a little of it gets through the leaves): without
   // this the dull litter took the sky's blue and read as grey concrete.
   m.aoNode = mix(float(1), float(0.72), w.y.mul(rest));
   // Glossy where soaked (it catches the sky low down), matte once dry; foam and weed matte; the rock just damp.
-  m.roughnessNode = mix(mix(mix(float(0.96), float(0.78), damp), float(0.68), soaked.mul(float(1).sub(swash))).max(wrack.mul(0.95)), float(0.7), ring.mul(0.8));
+  m.roughnessNode = mix(mix(mix(float(0.96), float(0.78), damp), float(0.68), soaked.mul(float(1).sub(swash))).max(wrack.mul(0.95)), float(0.7), ring.mul(0.8)).max(submerged.mul(0.95));
   m.normalNode = bumpMap(mix(litterLum.mul(0.5), rockLum, w.z).add(wrack.mul(0.35)), float(0.5));
   m.name = 'palm-cay-ground';
   return m;

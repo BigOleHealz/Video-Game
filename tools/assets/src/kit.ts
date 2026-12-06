@@ -18,7 +18,7 @@ export const GROUND = 4.5;
 export const WALL = 0.3;
 export const PARAPET = 1.2;
 
-export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green'] as const;
+export const KIT_MATERIALS = ['stucco', 'plaster', 'concrete', 'roof', 'tile', 'metal', 'glass', 'shopglass', 'signal-red', 'signal-amber', 'signal-green', 'signal-border'] as const;
 export type KitMaterial = (typeof KIT_MATERIALS)[number];
 
 export type PieceKind = 'wall' | 'ground' | 'corner' | 'trim' | 'roof' | 'prop' | 'interior';
@@ -346,6 +346,19 @@ const DEFS: Record<string, Def> = {
     },
   },
 
+  'ground-window-house': {
+    info: { kind: 'ground', w: W, h: G, windows: 1 },
+    make: (b) => {
+      // A home's picture window: wide, with a lower sill than a shop's side window (about 0.9 m once a house's tall
+      // storey stretches it) over a short plinth, so someone inside is seen from the street and can see out.
+      const hole = { x0: 0.4, x1: 2.6, y0: 0.7, y1: 2.5 };
+      b.wall('stucco', 0, W, 0, G, hole);
+      b.glazing(hole, 1);
+      b.sill(hole.x0, hole.x1, hole.y0);
+      b.box('tile', [0, 0, 0], [W, 0.35, 0.03], ['nz', 'ny']);
+    },
+  },
+
   'ground-garage-door': {
     info: { kind: 'ground', w: W, h: G, windows: 0 },
     make: (b) => {
@@ -498,11 +511,22 @@ const DEFS: Record<string, Def> = {
         // so from behind it's a framed head with depth rather than a flat slab.
         b.box('metal', [x - 0.31, top - 1.11, -0.01], [x + 0.31, top + 0.08, 0.01], ['py', 'ny']);
         b.box('metal', [x - 0.13, top - 0.93, -0.22], [x + 0.13, top - 0.07, -0.15], ['pz']);
+        // The backplate's yellow retroreflective border (Florida's standard), on its face toward traffic.
+        const bw = 0.05, z = 0.0115, l = x - 0.31, r = x + 0.31, lo = top - 1.11, hi = top + 0.08;
+        for (const [x0, y0, x1, y1] of [[l, hi - bw, r, hi], [l, lo, r, lo + bw], [l, lo + bw, l + bw, hi - bw], [r - bw, lo + bw, r, hi - bw]] as const) {
+          b.poly('signal-border', [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]);
+        }
         const lenses: [KitMaterial, number][] = [['signal-red', top - 0.18], ['signal-amber', top - 0.5], ['signal-green', top - 0.82]];
+        // A domed lens (a shallow cone of 12 facets, so it catches the light across its face instead of reading as a flat
+        // octagon sticker up close, #936) under a tunnel visor: a hood over the top and down both sides.
+        const L = 12;
+        const rim = (y: number, i: number): V3 => [x + Math.cos((i / L) * Math.PI * 2) * 0.12, y + Math.sin((i / L) * Math.PI * 2) * 0.12, 0.151];
         for (const [m, y] of lenses) {
-          b.poly(m, Array.from({ length: N }, (_, i) => [x + Math.cos((i / N) * Math.PI * 2) * 0.12, y + Math.sin((i / N) * Math.PI * 2) * 0.12, 0.151] as V3));
-          // Visor over each lamp.
-          b.box('metal', [x - 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.14, 0.27], ['nz']);
+          for (let i = 0; i < L; i++) b.poly(m, [rim(y, i), rim(y, i + 1), [x, y, 0.178]]);
+          b.box('metal', [x - 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.14, 0.29], ['nz']);
+          // The hood's cheeks: one thin plate each side, facing out (two triangles apiece, the budget is per piece).
+          b.poly('metal', [[x - 0.14, y - 0.05, 0.15], [x - 0.14, y - 0.05, 0.27], [x - 0.14, y + 0.12, 0.27], [x - 0.14, y + 0.12, 0.15]]);
+          b.poly('metal', [[x + 0.14, y - 0.05, 0.27], [x + 0.14, y - 0.05, 0.15], [x + 0.14, y + 0.12, 0.15], [x + 0.14, y + 0.12, 0.27]]);
         }
       };
       head(3.0, 5.6);

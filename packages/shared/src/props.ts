@@ -18,6 +18,7 @@ import { LUCERO } from './world/club-lucero';
 import { PALMA_QUAY } from './world/resort';
 import { BANK_BUILDING_ID } from './bank/geometry';
 import { BANK_LAYOUT } from './bank/building';
+import { promenadeBenchPoses } from './world/ground-zones';
 
 /**
  * Knockable props: street and beach furniture a vehicle knocks over instead of stopping at. Light things (sunbeds,
@@ -392,6 +393,8 @@ export function knockableProps(layout: BlockLayout): KnockableProp[] {
   for (const s of signalPoses(layout)) add(PropKind.Signal, s.x, s.z, s.yaw);
   for (const p of palmTrees(layout)) add(PropKind.Palm, p.x, p.z, p.yaw);
   for (const f of looseSeats(layout)) out.push({ id: out.length, kind: SEAT_KIND[f.seat], x: f.x, z: f.z, yaw: f.yaw, seat: { model: f.model, h: f.h, room: f.room, ...(f.pocket && { pocket: true }) } });
+  // Benches along the seawall promenades, last so no earlier prop's id moved.
+  for (const b of promenadeBenchPoses(layout)) add(PropKind.Bench, b.x, b.z, b.yaw);
   return out;
 }
 
@@ -495,7 +498,11 @@ export function streetFurniture(layout: BlockLayout): { kind: PropKind; x: numbe
         const p = at(5 * side + s, back);
         out.push({ kind: PropKind.CafeChair, x: p.x, z: p.z, yaw: lamp.yaw + (s < 0 ? -Math.PI / 2 : Math.PI / 2) });
       }
-    } else out.push({ kind, x: c.x, z: c.z, yaw: lamp.yaw });
+    } else {
+      // The bench model faces +z at yaw 0, and (sin yaw, cos yaw) here points away from the road: turned half round,
+      // a bench faces the street with its back to the shopfronts (at lamp.yaw it faced the shop windows).
+      out.push({ kind, x: c.x, z: c.z, yaw: kind === PropKind.Bench ? lamp.yaw + Math.PI : lamp.yaw });
+    }
   });
   return out;
 }

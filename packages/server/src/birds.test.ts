@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, BIRD_RESTOCK_TICKS, BIRD_STATE_TYPE, birdKey, birdPose, Buttons, CITY, FLOCKS, initPhysics, MAX_HEALTH, SCARE_TICKS, TICK_HZ, type BirdStateMessage, type InputCommand } from '@game/shared';
+import { aimRay, BIRD_RESTOCK_TICKS, BIRD_STATE_TYPE, birdKey, BirdKind, birdPose, Buttons, CITY, FLOCKS, initPhysics, isWader, liveScare, MAX_HEALTH, SCARE_TICKS, TICK_HZ, type BirdStateMessage, type InputCommand } from '@game/shared';
 import { Birds } from './birds';
 import { Room } from './room';
 
@@ -91,3 +91,44 @@ describe('Birds', () => {
     expect((performance.now() - t0) / 200).toBeLessThan(0.5);
   });
 });
+
+describe('wading birds', () => {
+  // The last egret flock: the room passes its players as an iterator, which once ran dry on the first flock.
+  const f = FLOCKS.findLastIndex((fl) => fl.kind === BirdKind.Egret);
+  const flock = FLOCKS[f]!;
+  const at = (tick: number) => birdPose(flock, 0, tick / TICK_HZ);
+
+  it('flush when someone wades up to them, not while they keep their distance', () => {
+    const birds = new Birds();
+    const tick = 600 * TICK_HZ;
+    const b = at(tick);
+    // 25 m off, out from the flock's middle (so no other bird of it is nearer).
+    const [ox, oz] = [b.x - flock.x, b.z - flock.z];
+    const len = Math.hypot(ox, oz) || 1;
+    birds.disturb([{ x: b.x + (ox / len) * 25, z: b.z + (oz / len) * 25, vehicle: 0 }], tick);
+    expect(birds.state().scares[f]).toBeNull();
+    birds.disturb([{ x: b.x + 8, z: b.z, vehicle: 0 }], tick);
+    expect(birds.state().scares[f]).toMatchObject({ tick, x: b.x + 8, z: b.z });
+    // Only that flock.
+    expect(birds.state().scares.filter(Boolean)).toHaveLength(1);
+    expect(isWader(flock.kind)).toBe(true);
+  });
+
+  it('flush at a boat from farther off', () => {
+    const birds = new Birds();
+    const tick = 600 * TICK_HZ;
+    const b = at(tick);
+    birds.disturb([{ x: b.x + 25, z: b.z, vehicle: 7 }], tick);
+    expect(birds.state().scares[f]).not.toBeNull();
+  });
+
+  it('flush in a room when a player walks up', () => {
+    const room = new Room(CITY, { police: false });
+    const id = room.addPlayer().id;
+    const b = at(room.tick + 1);
+    room.sim.setPlayer(id, { x: b.x + 6, y: b.y, z: b.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    for (let k = 0; k < 8; k++) room.step();
+    expect(liveScare(room.birds.state().scares[f], room.tick, flock)).not.toBeNull();
+  });
+});
+

@@ -222,9 +222,9 @@ export class ReefFish {
  * swimming state (tail phase, tail amplitude). The vertex stage bends the body side to side, a wave that grows towards
  * the tail, then applies the matrix itself (InstancedMesh's own matrix runs before positionNode and would be
  * overwritten: see sea-life/manatee.ts). The model is a unit box nose to -Z; the species' length, height and width are
- * a uniform here, so the bend is in metres.
+ * a uniform here, so the bend is in metres. (Mangrove Key's mullet use it too: mangrove-creek-life.ts.)
  */
-class FishInstances {
+export class FishInstances {
   readonly mesh: THREE.Mesh;
   private readonly geometry: THREE.InstancedBufferGeometry;
   private readonly material: THREE.MeshStandardNodeMaterial;
@@ -237,7 +237,7 @@ class FishInstances {
     source: THREE.BufferGeometry,
     base: THREE.MeshStandardMaterial | null,
     colour: number,
-    species: (typeof FISH)[number],
+    species: Pick<(typeof FISH)[number], 'id' | 'width' | 'height' | 'length'>,
   ) {
     const cap = Math.max(1, capacity);
     this.rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));

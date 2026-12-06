@@ -6,9 +6,31 @@ import type { AssetLibrary } from './assets';
 import { CasinoFountainView, FOUNTAIN_TOP } from './casino-fountain';
 import { FoliageView } from './foliage';
 import { basinStone, CasinoBasinsView } from './casino-basins';
+import { InteriorMaterials } from './interior-kit';
 
 /** The museum scan of the Young Centaur (CC0, Wawel Royal Castle): a bronze-toned figure on the fountain's top. */
 export const CENTAUR_MODEL = 'young-centaur';
+/** How near the camera comes before the forecourt's stone and asphalt textures download (m from the fountain): short of the mainland spawn (~102 m), so the first download is untouched. */
+const WAKE_RANGE = 75;
+
+/**
+ * Gives flat ground pieces UVs in world metres (x, -z on the level, along the face on the sides), so a tiling texture
+ * set runs on across the slab, the apron and the plinths at its real scale instead of stretching once per piece.
+ */
+export function metreUvs(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const nrm = g.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const uv = new Float32Array(pos.count * 2);
+  for (let k = 0; k < pos.count; k++) {
+    const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k);
+    const flat = !nrm || Math.abs(nrm.getY(k)) > 0.5;
+    uv[k * 2] = flat ? x : x + z;
+    uv[k * 2 + 1] = flat ? -z : y;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 /** How tall the statue stands on its pedestal, metres. */
 const CENTAUR_HEIGHT = 5.4;
 /** The top of the pedestal's stem. */
@@ -52,6 +74,9 @@ export class CasinoForecourtView {
   private readonly fountain: CasinoFountainView;
   private readonly foliage: FoliageView;
   private readonly basins: CasinoBasinsView;
+  /** The paving's texture sets, downloaded once the camera comes within WAKE_RANGE. */
+  private readonly mats: InteriorMaterials | null;
+  private lazy: { material: THREE.MeshStandardNodeMaterial; name: string; o: Parameters<InteriorMaterials['dress']>[2] }[] = [];
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0) {
     this.group.name = 'palma-forecourt';
@@ -192,9 +217,20 @@ export class CasinoForecourtView {
     basinStone(dark, gold, lamps);
 
     for (const p of STATUE_SPOTS) stone.push(box(1.3, 0.5, 1.3, p.x, 0.25, p.z));
+    // The slab and apron are honed travertine pavers and the loop a dark asphalt drive, both real texture sets in metres
+    // (flat colour read as an untextured CG plane from the street); until they arrive, the plain colours stand in.
+    this.mats = assets ? new InteriorMaterials(assets, lod === 0 ? 1024 : 512, 8) : null;
+    const stoneMat = std(0xe2d3b4, 0.55, 0.05);
+    const pavingMat = std(0x4b4944, 0.8);
+    if (this.mats) {
+      for (const g of stone) metreUvs(g);
+      for (const g of paving) metreUvs(g);
+      this.lazy.push({ material: stoneMat, name: 'travertine-pavers', o: { color: 0xf2e6cf, roughness: 0.6, normalScale: 1.2 } });
+      this.lazy.push({ material: pavingMat, name: 'asphalt', o: { color: 0x9a968e, roughness: 0.85 } });
+    }
     const parts: [THREE.BufferGeometry[], THREE.Material][] = [
-      [stone, std(0xe2d3b4, 0.55, 0.05)],
-      [paving, std(0x4b4944, 0.8)],
+      [stone, stoneMat],
+      [paving, pavingMat],
       [marble, std(0xf1e8d2, 0.25)],
       [gold, std(0xd6b256, 0.3, 0.85)],
       [lamps, std(0xffd58a, 0.4, 0, 0xffb84a, 2.2)],
@@ -336,8 +372,16 @@ export class CasinoForecourtView {
     this.night.value = night;
   }
 
+  /** Downloads the paving's textures the first time the camera comes near. */
+  wake(camera: THREE.Vector3): void {
+    if (!this.lazy.length || !this.mats || Math.hypot(camera.x - FOUNTAIN.x, camera.z - FOUNTAIN.z) > WAKE_RANGE) return;
+    for (const l of this.lazy) this.mats.dress(l.material, l.name, l.o);
+    this.lazy = [];
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.mats?.dispose();
     this.foliage.dispose();
     // The statue shares the asset library's geometry and textures: leave those to it.
     if (this.statue) this.group.remove(this.statue);

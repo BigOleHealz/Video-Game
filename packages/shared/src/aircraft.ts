@@ -9,6 +9,7 @@ import type { Ray, WeaponDef } from './combat';
 import { RocketKind } from './rockets';
 import { flareLoad } from './flares';
 import { APACHE_HULL, BLACK_HAWK_HULL, F35B_HULL } from './aircraft-hulls';
+import { FAR_REGIONS } from './world/regions';
 
 /**
  * Military aircraft flown by players (the military rooms' base): an AH-64 Apache attack helicopter, a UH-60 Black
@@ -320,6 +321,71 @@ const AIRSPACE_PUSH = 22;
 const AIRSPACE_HARD = 250;
 /** A jet on its wings past the soft edge is turned back at this rate (rad/s), up to three times it near the hard one. */
 const EDGE_TURN = 0.35;
+/**
+ * The far lands round the bay (world/regions.ts) are a backdrop, built to be seen from kilometres off: flown over, a
+ * city of boxes shows (#931). The air thickens this far off their coasts (m) the same way as at the airspace's edge,
+ * and stops an aircraft just short of the shore. A region set `playable` drops out of this. (The nearest playable shore, the
+ * mainland's south tip, stands 177 m off a backdrop coast, so the zone can't start further out than that.)
+ */
+export const FAR_LAND_SOFT = 150;
+/** Where it stops (m off the coast): short of the shore, so a tick's slide along a narrow channel can't cross it. */
+const FAR_LAND_STOP = 20;
+
+/** The backdrop's coasts as segments with a box each, for the edge test (a pure table, built once). */
+const FAR_COASTS = FAR_REGIONS.filter((r) => !r.playable).map((r) => {
+  const pts = r.outline.map((p) => [p[0], p[1]] as const);
+  let west = Infinity;
+  let east = -Infinity;
+  let north = Infinity;
+  let south = -Infinity;
+  for (const [x, z] of pts) {
+    west = Math.min(west, x);
+    east = Math.max(east, x);
+    north = Math.min(north, z);
+    south = Math.max(south, z);
+  }
+  return { pts, west, east, north, south };
+});
+
+/**
+ * How far a point stands off the nearest backdrop coast (m, negative over the land), and the unit direction from the
+ * point toward that land, within `reach` of a coast; null when every backdrop coast is further than that.
+ */
+export function farLandEdge(x: number, z: number, reach = FAR_LAND_SOFT): { off: number; nx: number; nz: number } | null {
+  let best: { off: number; nx: number; nz: number } | null = null;
+  for (const c of FAR_COASTS) {
+    if (x < c.west - reach || x > c.east + reach || z < c.north - reach || z > c.south + reach) continue;
+    let d2 = Infinity;
+    let cx = 0;
+    let cz = 0;
+    let inside = false;
+    const n = c.pts.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const [ax, az] = c.pts[j]!;
+      const [bx, bz] = c.pts[i]!;
+      if (bz > z !== az > z && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+      const ex = bx - ax;
+      const ez = bz - az;
+      const t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+      const px = ax + ex * t;
+      const pz = az + ez * t;
+      const q = (x - px) ** 2 + (z - pz) ** 2;
+      if (q < d2) {
+        d2 = q;
+        cx = px;
+        cz = pz;
+      }
+    }
+    const d = Math.sqrt(d2);
+    const off = inside ? -d : d;
+    if (off > reach || (best && off >= best.off)) continue;
+    // Toward the land: to the nearest coast point from outside, away from it from inside.
+    const s = inside ? -1 : 1;
+    const l = d || 1;
+    best = { off, nx: (s * (cx - x)) / l, nz: (s * (cz - z)) / l };
+  }
+  return best;
+}
 export const AIR_CEILING = 450;
 /** Coming down with C near the floor, the descent eases to this per metre of height (1/s), and no slower than the minimum (m/s). */
 const FLARE = 0.8;
@@ -765,25 +831,34 @@ export function attitudeFrom(r: { x: number; y: number; z: number }, u: { x: num
   return { yaw: Math.atan2(-r.z, r.x), pitch: -ex, roll: 0 };
 }
 
-/** Out at the edge of the airspace or the ceiling: the move outward stops there, and it slides along. */
+/** Out at the edge of the airspace, near a backdrop coast or at the ceiling: the move outward stops there, and it slides along. */
 function keepInAirspace(v: VehicleState, b: Bounds, dt: number, keepSpeed: boolean): void {
   const vel = airVelocity(v);
   let out = false;
   const m = AIRSPACE_MARGIN;
-  // How far past the soft edge on each side (positive outward), and the outward speed there.
-  const past = [b.west - m - v.x, v.x - b.east - m, b.north - m - v.z, v.z - b.south - m];
-  const outward = [-vel.x, vel.x, -vel.z, vel.z];
+  // Each edge it's past: how far past the soft edge (m, positive outward) and the unit direction outward. The airspace's
+  // four sides, and the nearest far land's coast.
+  const edges: { past: number; hard: number; nx: number; nz: number }[] = [];
+  const side = (past: number, nx: number, nz: number, hard = AIRSPACE_HARD) => {
+    if (past > 0) edges.push({ past, hard, nx, nz });
+  };
+  side(b.west - m - v.x, -1, 0);
+  side(v.x - b.east - m, 1, 0);
+  side(b.north - m - v.z, 0, -1);
+  side(v.z - b.south - m, 0, 1);
+  const far = farLandEdge(v.x, v.z);
+  if (far) side(FAR_LAND_SOFT - far.off, far.nx, far.nz, FAR_LAND_SOFT - FAR_LAND_STOP);
   if (keepSpeed) {
     // A jet on its wings can't stop in the air: the edge turns it back instead, at the same speed (its nose follows
     // the path round), harder the further out it is, and along the edge by the hard limit.
     let nx = 0;
     let nz = 0;
     let deep = 0;
-    for (let i = 0; i < 4; i++) {
-      if (past[i]! <= 0 || outward[i]! <= 0) continue;
-      nx += i === 0 ? -1 : i === 1 ? 1 : 0;
-      nz += i === 2 ? -1 : i === 3 ? 1 : 0;
-      deep = Math.max(deep, past[i]! / AIRSPACE_HARD);
+    for (const e of edges) {
+      if (vel.x * e.nx + vel.z * e.nz <= 0) continue;
+      nx += e.nx;
+      nz += e.nz;
+      deep = Math.max(deep, e.past / e.hard);
     }
     const h = Math.hypot(vel.x, vel.z);
     if ((nx || nz) && h > 1) {
@@ -805,14 +880,13 @@ function keepInAirspace(v: VehicleState, b: Bounds, dt: number, keepSpeed: boole
       out = true;
     }
   } else {
-    for (let i = 0; i < 4; i++) {
-      if (past[i]! <= 0 || outward[i]! <= 0) continue;
-      const keep = past[i]! >= AIRSPACE_HARD ? 0 : Math.max(0, outward[i]! - AIRSPACE_PUSH * dt);
-      const cut = outward[i]! - keep;
-      if (i === 0) vel.x += cut;
-      else if (i === 1) vel.x -= cut;
-      else if (i === 2) vel.z += cut;
-      else vel.z -= cut;
+    for (const e of edges) {
+      const outward = vel.x * e.nx + vel.z * e.nz;
+      if (outward <= 0) continue;
+      const keep = e.past >= e.hard ? 0 : Math.max(0, outward - AIRSPACE_PUSH * dt);
+      const cut = outward - keep;
+      vel.x -= e.nx * cut;
+      vel.z -= e.nz * cut;
       out = true;
     }
   }

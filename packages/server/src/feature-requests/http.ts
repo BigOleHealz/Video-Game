@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_JSON = 32 * 1024;
 /** Stripe events are a few kB; a build callback is tiny. */
 const MAX_RAW = 256 * 1024;
-const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide', 'veto', 'release']);
+const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide', 'veto', 'release', 'void']);
 
 async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
   let size = 0;
@@ -68,7 +68,9 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.ch
 /**
  * The feature-request API (docs/FEATURE-REQUESTS.md, "API"). Returns false for paths it doesn't own.
  * - `GET /api/fr`, `POST /api/fr`, `POST /api/fr/:id/cancel`, `POST /api/fr/:id/checkout`: players.
- * - `GET /api/fr/board[?sort=]` (anyone), `POST|DELETE /api/fr/:id/vote`, `POST /api/fr/:id/report`: the public board (FR6).
+ * - `GET /api/fr/board[?sort=]` (anyone), `POST|DELETE /api/fr/:id/vote`, `POST /api/fr/:id/report`: the public board (FR6);
+ *   `POST /api/fr/:id/preview {up}`: a thumb on the shared preview (FR9);
+ *   `POST|DELETE /api/fr/:id/pledge`, `POST /api/fr/pledges/:id/retry`: pledges (FR10).
  * - `GET /api/fr/admin[?status=]`, `POST /api/fr/admin/:id/<action>`, `GET /api/fr/admin/votes/:id`: owner and admins.
  * - `POST /api/stripe/webhook`: the payment provider (signature checked).
  * - `POST /api/fr/build-callback`: the build workflow (signature checked).
@@ -144,6 +146,17 @@ export function createFeatureRequestRoutes(
         if (method === 'POST') return send(200, await fr.vote(account, parts[0]!, { ip: addressOf(req), installId: (await readJson(req)).installId }));
         if (method === 'DELETE') return send(200, await fr.unvote(account, parts[0]!));
       }
+      if (parts.length === 2 && UUID.test(parts[0]!) && parts[1] === 'pledge') {
+        if (method === 'POST') {
+          const body = await readJson(req);
+          return send(200, await fr.pledge(account, parts[0]!, body, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));
+        }
+        if (method === 'DELETE') return send(200, await fr.unpledge(account, parts[0]!));
+      }
+      if (parts.length === 3 && parts[0] === 'pledges' && UUID.test(parts[1]!) && parts[2] === 'retry' && method === 'POST') {
+        const body = await readJson(req);
+        return send(200, await fr.retryPledge(account, parts[1]!, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));
+      }
       if (parts[0] === 'admin' && parts.length === 3 && method === 'POST') {
         const [, id, action] = parts as [string, string, string];
         if (!UUID.test(id) || !ADMIN_ACTIONS.has(action)) return send(404, { error: 'Not found' });
@@ -157,6 +170,7 @@ export function createFeatureRequestRoutes(
         if (action === 'reject-result') return send(200, await fr.rejectResult(account, id, body.reason));
         if (action === 'open-voting') return send(200, await fr.openVoting(account, id, body));
         if (action === 'hide') return send(200, await fr.hide(account, id, body.reason));
+        if (action === 'void') return send(200, await fr.voidVotes(account, id, body));
         if (action === 'veto') return send(200, await fr.veto(account, id, body.reason));
         if (action === 'release') return send(200, await fr.releaseNow(account, id));
         return send(200, await fr.refund(account, id));
@@ -165,6 +179,7 @@ export function createFeatureRequestRoutes(
         const id = parts[0]!;
         if (parts[1] === 'cancel') return send(200, await fr.cancel(account, id));
         if (parts[1] === 'report') return send(200, await fr.reportRequest(account, id, (await readJson(req)).reason));
+        if (parts[1] === 'preview') return send(200, await fr.react(account, id, (await readJson(req)).up));
         if (parts[1] === 'sponsor') {
           const body = await readJson(req);
           return send(200, await fr.sponsor(account, id, body.acceptTerms, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));
@@ -201,7 +216,8 @@ async function devCheckout(req: IncomingMessage, res: ServerResponse, fr: Featur
       return;
     }
     fake.sessions.delete(sessionId);
-    if (form.get('pay') === '1') await fr.applyPaymentEvent({ id: `fake_evt_${sessionId}`, type: 'paid', sessionId, paymentIntent: `fake_pi_${sessionId}`, amountCents: session.amountCents });
+    if (form.get('pay') === '1' && session.kind === 'setup') await fr.applyPaymentEvent({ id: `fake_evt_${sessionId}`, type: 'pledge_saved', sessionId, customerId: 'fake_cus', paymentMethod: `fake_pm_${sessionId}` });
+    else if (form.get('pay') === '1') await fr.applyPaymentEvent({ id: `fake_evt_${sessionId}`, type: 'paid', sessionId, paymentIntent: `fake_pi_${sessionId}`, amountCents: session.amountCents });
     else await fr.applyPaymentEvent({ id: `fake_evt_${sessionId}`, type: 'expired', sessionId });
     res.writeHead(303, { location: form.get('pay') === '1' ? session.successUrl : session.cancelUrl }).end();
     return;
@@ -213,12 +229,13 @@ async function devCheckout(req: IncomingMessage, res: ServerResponse, fr: Featur
     return;
   }
   const amount = `$${(session.amountCents / 100).toFixed(2)}`;
+  const setup = session.kind === 'setup';
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test checkout</title>
 <style>body{margin:0;background:#f5f6f8;font:16px/1.5 system-ui,sans-serif;color:#1a1d21}main{max-width:420px;margin:48px auto;padding:24px 16px;background:#fff;border-radius:12px;box-shadow:0 2px 12px #0002}
 h1{font-size:20px;margin:0 0 4px}.amt{font-size:32px;font-weight:700;margin:12px 0}.note{background:#fff4d6;padding:8px 12px;border-radius:8px;font-size:14px}
 button{font:inherit;padding:12px;border:0;border-radius:8px;width:100%;margin-top:12px;cursor:pointer}.pay{background:#2b6ef2;color:#fff;font-weight:600}.cancel{background:#e9ebef}</style></head>
-<body><main><h1>${escapeHtml(session.title)}</h1><div class="amt">${amount}</div><p class="note">Test checkout: no real payment is taken. In production this is Stripe's page.</p>
-<form method="post"><input type="hidden" name="session" value="${escapeHtml(sessionId)}"><input type="hidden" name="pay" value="1"><button class="pay" type="submit">Pay ${amount}</button></form>
+<body><main><h1>${escapeHtml(session.title)}</h1><div class="amt">${amount}</div><p class="note">${setup ? 'Test pledge: saves a pretend card. You’d be charged only if the request ships.' : 'Test checkout: no real payment is taken.'} In production this is Stripe's page.</p>
+<form method="post"><input type="hidden" name="session" value="${escapeHtml(sessionId)}"><input type="hidden" name="pay" value="1"><button class="pay" type="submit">${setup ? `Save card for a ${amount} pledge` : `Pay ${amount}`}</button></form>
 <form method="post"><input type="hidden" name="session" value="${escapeHtml(sessionId)}"><input type="hidden" name="pay" value="0"><button class="cancel" type="submit">Cancel</button></form></main></body></html>`);
 }

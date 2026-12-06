@@ -7,7 +7,7 @@ const kit = buildKit();
 describe('building kit', () => {
   it('has the planned range of pieces', () => {
     expect(kit.size).toBeGreaterThanOrEqual(20);
-    expect(kit.size).toBeLessThanOrEqual(35);
+    expect(kit.size).toBeLessThanOrEqual(36);
     for (const id of ['wall-window', 'wall-balcony', 'wall-porthole', 'ground-storefront', 'corner', 'parapet-deco', 'fin-top', 'awning', 'roof', 'roof-hvac']) expect(kit.has(id)).toBe(true);
   });
 
@@ -77,5 +77,9 @@ describe('building kit', () => {
       // The rear door stands out behind the housing's back (z -0.15).
       expect(pts.some(([px, py, pz]) => Math.abs(px - x) < 0.15 && py < top && py > top - 1 && pz < -0.2), `rear at ${x}`).toBe(true);
     }
+    // The yellow border rides on the plate's face toward traffic, round all four sides of every head.
+    const border = kit.get('traffic-signal')!.parts.get('signal-border')!;
+    expect(border.position.length / 3).toBe(3 * 4 * 4);
+    for (let i = 2; i < border.position.length; i += 3) expect(border.position[i]).toBeGreaterThan(0.01);
   });
 });

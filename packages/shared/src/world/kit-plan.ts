@@ -14,7 +14,7 @@ export const PARAPET = 1.2;
 const MIN_FLOOR = 3.1;
 const MAX_FLOOR = 3.9;
 
-export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage';
+export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage' | 'house';
 
 export interface Placement {
   piece: string;
@@ -78,6 +78,9 @@ export function styleFor(b: Footprint): Style {
       return 'shops';
     case 'apartments':
       return 'balcony';
+    case 'house':
+      // A home, not a shop: a front door between punched windows, no storefront glass or awnings.
+      return 'house';
     case 'hero':
       // One hero tower is a Deco hotel, the rest are glass; the hotel is the one with a name that says so. On
       // Lantern Point, Palazzo Mare is limestone with bronze trim and Casa Luma (with its wings) modern glass, until
@@ -189,6 +192,21 @@ export function buildingTint(b: Footprint): number {
   return LANDMARK[styleFor(b)]?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
 }
 
+const PLANNED = new WeakMap<BlockLayout, WeakMap<Footprint, readonly Placement[]>>();
+
+/**
+ * A building's kit pieces with nothing kept clear, planned once per layout: the walk-in plan's doorways and balcony
+ * doors, the balconies' fixtures and the glass all read the same plan, and each used to plan it again (most of a room's
+ * opening time went to repeats). Read only: anything that changes pieces plans its own with planBuilding.
+ */
+export function plannedPieces(b: Footprint, layout: BlockLayout): readonly Placement[] {
+  let byBuilding = PLANNED.get(layout);
+  if (!byBuilding) PLANNED.set(layout, (byBuilding = new WeakMap()));
+  let pieces = byBuilding.get(b);
+  if (!pieces) byBuilding.set(b, (pieces = planBuilding(b, layout)));
+  return pieces;
+}
+
 export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: readonly { x0: number; x1: number; z0: number; z1: number }[] = []): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
@@ -210,9 +228,11 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
     const yaw = Math.atan2(-side.dz, side.dx);
     const n = Math.max(1, Math.round(side.length / MODULE));
     const sx = side.length / n / MODULE;
-    const at = (along: number, y: number) => ({ x: side.ox + side.dx * along, y, z: side.oz + side.dz * along });
-    const put = (piece: string, i: number, y: number, sy: number, extra: Partial<Placement> = {}, along = i * MODULE * sx) => {
-      out.push({ piece, ...at(along, y), yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0, ...extra });
+    const put = (piece: string, i: number, y: number, sy: number, extra?: Partial<Placement>, along = i * MODULE * sx) => {
+      // Built whole, then `extra` laid over it: the same keys in the same order as spreading, without the spreads' cost.
+      const p: Placement = { piece, x: side.ox + side.dx * along, y, z: side.oz + side.dz * along, yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0 };
+      if (extra) Object.assign(p, extra);
+      out.push(p);
     };
     const mid = Math.floor(n / 2);
 
@@ -222,7 +242,7 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
       let piece: string;
       let shade: 'awning' | 'canopy' | undefined;
       if (!side.street) {
-        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? 'ground-window' : 'ground-wall';
+        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? (style === 'house' ? 'ground-window-house' : 'ground-window') : 'ground-wall';
       } else {
         switch (style) {
           case 'cafe':
@@ -258,6 +278,10 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
           case 'garage':
             piece = i === 0 ? 'ground-storefront-door' : i === 1 ? 'ground-storefront' : 'ground-garage-door';
             break;
+          case 'house':
+            // A home's front: the front door in the middle, house windows either side.
+            piece = i === mid ? 'ground-door' : 'ground-window-house';
+            break;
           default:
             piece = i === mid ? 'ground-door' : 'ground-window';
         }
@@ -281,7 +305,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
         shade = undefined;
       }
       const closed = venue?.closed?.find((c) => FACING_SIDE[c.side] === sideIndex);
-      if (closed) piece = closed.as === 'wall' ? 'ground-wall' : 'ground-storefront';
+      // A closed back wall still faces a street: punched windows between plain bays, like a side street's, not a blank slab.
+      if (closed) piece = closed.as === 'glass' ? 'ground-storefront' : i % 2 ? 'ground-window' : 'ground-wall';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);
@@ -382,7 +407,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
   }
   // A walk-in building with stairs has its own roof bulkhead (walk-in.ts), so no decorative one; the other units keep clear of it.
   const bulkhead = b.destructible && s.floors > 0;
-  const props = style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
+  // A house's hip roof (client house-roofs.ts) covers its flat roof: nothing stands on it.
+  const props = style === 'house' ? [] : style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
   props.forEach((piece, i) => {
     // Up to a few tries for a spot clear of `keepClear` (a unit is 3 m across at most, whichever way it faces).
     let px = 0;

@@ -1,18 +1,30 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { birdKey, birdPose, FLOCKS, liveScare, TICK_HZ, type BirdPose, type BirdStateMessage } from '@game/shared';
+import { birdKey, birdPose, FLOCKS, isWader, liveScare, TICK_HZ, type BirdPose, type BirdStateMessage } from '@game/shared';
+import type { AssetLibrary } from './assets';
 import { GullCaller } from './audio/gulls';
 
 /**
  * The gulls (shared/birds.ts), posed from the tick like the reef fish: three instanced draws for every bird in
  * range (bodies, left wings, right wings), and one more for the feathers of birds that were shot.
  *
- * The gull is authored here at a herring gull's real size (60 cm long, 1.4 m across the wings): a white body and
- * head, a yellow bill, grey upper wings with black tips. The wings beat about a shoulder hinge when the pose says
- * so, glide with a slight dihedral, and fold back along the body when it rests.
+ * On Medium and High the gull is a real model (`GULL_MODEL`, tools/assets/src/make-gull.ts): a body of about 900
+ * triangles coloured from its textures, and each wing a flat card carrying the model's wing and feathers drawn from
+ * above and below. Until it loads, and on Low, the gull is authored here at a herring gull's real size (60 cm long,
+ * 1.4 m across the wings): a white body and head, a yellow bill, grey upper wings with black tips. Either way the
+ * wings beat about a shoulder hinge when the pose says so, glide with a slight dihedral, and fold back along the body
+ * when it rests.
  */
 
-const MAX_BIRDS = FLOCKS.reduce((n, f) => n + f.count, 0);
+/** The gull model (assets/models/birds/gull.glb): meshes `gull-body` and `gull-wing` (the right wing, hinged at its origin). */
+export const GULL_MODEL = 'birds/gull';
+/** Where the model's right wing hinges on its body (m, bird frame), as make-gull.ts reports it. */
+const MODEL_SHOULDER: readonly [number, number, number] = [0.05, 0.041, 0.035];
+/** Where the authored gull's right wing hinges. */
+const AUTHORED_SHOULDER: readonly [number, number, number] = [0.06, 0.04, -0.04];
+
+// Sawgrass Island's egrets and herons are drawn by WadersView (waders-view.ts); everything here is gulls.
+const MAX_BIRDS = FLOCKS.reduce((n, f) => n + (isWader(f.kind) ? 0 : f.count), 0);
 const MAX_FEATHERS = 160;
 
 function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
@@ -138,6 +150,14 @@ export class BirdsView {
   private readonly bodies: THREE.InstancedMesh;
   private readonly left: THREE.InstancedMesh;
   private readonly right: THREE.InstancedMesh;
+  /** The model's materials once it is in use (its geometry belongs to the asset library). */
+  private readonly modelMaterials: THREE.Material[] = [];
+  private shoulder: readonly [number, number, number] = AUTHORED_SHOULDER;
+  /** How far a folded wing reaches, as a share of its span: the model's flat card folds shorter, as a real wing does. */
+  private folded = 1;
+  /** How far a folded wing rolls about its own length (rad), the trailing edge down the bird's flank. */
+  private foldRoll = 0;
+  private disposed = false;
   private readonly feathers = new Feathers();
   private readonly pose: BirdPose = { x: 0, y: 0, z: 0, yaw: 0, bank: 0, flap: 0, perched: false };
   /** Downed birds already burst, by key and the tick they were hit. */
@@ -175,6 +195,38 @@ export class BirdsView {
     this.group.add(this.bodies, this.left, this.right, this.feathers.mesh);
   }
 
+  /** Swaps in the gull model (Medium and High) once it has loaded; the authored gull flies until then. */
+  async useModel(assets: AssetLibrary): Promise<void> {
+    if (!assets.has(GULL_MODEL)) return;
+    const gltf = await assets.gltf(GULL_MODEL).catch(() => null);
+    if (!gltf || this.disposed) return;
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    const body = meshes.find((m) => /body/.test(m.name));
+    const wing = meshes.find((m) => /wing/.test(m.name));
+    if (!body || !wing) return;
+    const map = (wing.material as THREE.MeshStandardMaterial).map;
+    const bodyMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
+    // Both faces: the left wing is the right one mirrored, which turns its faces round.
+    const wingMat = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    bodyMat.name = 'gull-body';
+    wingMat.name = 'gull-wing';
+    this.modelMaterials.push(bodyMat, wingMat);
+    this.bodies.geometry = body.geometry;
+    this.bodies.material = bodyMat;
+    for (const mesh of [this.left, this.right]) {
+      mesh.geometry = wing.geometry;
+      mesh.material = wingMat;
+      // An alpha-tested card's shadow would be its whole rectangle (WebGL draws the shadow pass uncut).
+      mesh.castShadow = false;
+    }
+    this.shoulder = MODEL_SHOULDER;
+    this.folded = 0.55;
+    this.foldRoll = 1.25;
+  }
+
   get latest(): BirdStateMessage | null {
     return this.state;
   }
@@ -193,8 +245,10 @@ export class BirdsView {
       // A bird shot before this client joined is just gone.
       if (first) continue;
       const [f, i] = flockOf(d.key);
-      const scare = liveScare(message.scares[f], d.at);
+      const scare = liveScare(message.scares[f], d.at, FLOCKS[f]);
       birdPose(FLOCKS[f]!, i, d.at / TICK_HZ, scare, this.pose);
+      // A wader standing is hit at its body, well above its feet.
+      if (isWader(FLOCKS[f]!.kind) && this.pose.perched) this.pose.y += 0.65;
       this.feathers.burst(this.pose.x, this.pose.y + 0.05, this.pose.z, -0.85, 22);
       this.onBurst?.(this.pose.x, this.pose.y, this.pose.z);
     }
@@ -208,8 +262,8 @@ export class BirdsView {
     let n = 0;
     for (let f = 0; f < FLOCKS.length; f++) {
       const flock = FLOCKS[f]!;
-      if (Math.hypot(flock.x - eye.x, flock.z - eye.z) > this.range + 40) continue;
-      const scare = liveScare(state?.scares[f], tick);
+      if (isWader(flock.kind) || Math.hypot(flock.x - eye.x, flock.z - eye.z) > this.range + 40) continue;
+      const scare = liveScare(state?.scares[f], tick, flock);
       for (let i = 0; i < flock.count; i++) {
         const key = birdKey(f, i);
         const down = state?.down.find((d) => d.key === key);
@@ -240,14 +294,15 @@ export class BirdsView {
     const state = this.state;
     const calls = this.caller.step(
       dt,
-      (f) => Math.hypot(FLOCKS[f]!.x - eye.x, FLOCKS[f]!.z - eye.z),
-      (f) => liveScare(state?.scares[f], tick)?.tick ?? 0,
+      // Egrets and herons don't cry like gulls.
+      (f) => (isWader(FLOCKS[f]!.kind) ? Infinity : Math.hypot(FLOCKS[f]!.x - eye.x, FLOCKS[f]!.z - eye.z)),
+      (f) => liveScare(state?.scares[f], tick, FLOCKS[f])?.tick ?? 0,
       (f) => FLOCKS[f]!.count,
     );
     for (const c of calls) {
       const down = state?.down.find((d) => d.key === birdKey(c.flock, c.bird));
       if (down && tick >= down.at && tick < down.until) continue;
-      const b = birdPose(FLOCKS[c.flock]!, c.bird, tick / TICK_HZ, liveScare(state?.scares[c.flock], tick), this.pose);
+      const b = birdPose(FLOCKS[c.flock]!, c.bird, tick / TICK_HZ, liveScare(state?.scares[c.flock], tick, FLOCKS[c.flock]), this.pose);
       this.onCall!(b.x, b.y + 0.1, b.z, c.alarm);
     }
   }
@@ -258,7 +313,7 @@ export class BirdsView {
     let bestD = Infinity;
     const out: BirdPose = { x: 0, y: 0, z: 0, yaw: 0, bank: 0, flap: 0, perched: false };
     for (let f = 0; f < FLOCKS.length; f++) {
-      const scare = liveScare(this.state?.scares[f], tick);
+      const scare = liveScare(this.state?.scares[f], tick, FLOCKS[f]);
       for (let i = 0; i < FLOCKS[f]!.count; i++) {
         const key = birdKey(f, i);
         const down = this.state?.down.find((d) => d.key === key);
@@ -278,8 +333,8 @@ export class BirdsView {
   /** A wing on bird `n`: hinged at its shoulder, beating with the pose's flap, folded back at rest. */
   private wing(mesh: THREE.InstancedMesh, n: number, b: BirdPose, seconds: number, index: number, side: -1 | 1): void {
     if (b.perched) {
-      // Folded along the back, tips crossed over the tail.
-      this.e.set(0, -side * 1.45, side * -0.15, 'YXZ');
+      // Folded along the back, tips crossed over the tail; the model's card also rolls onto its edge against the flank.
+      this.e.set(this.foldRoll, -side * 1.45, side * -0.15, 'YXZ');
     } else {
       // About 3 beats a second when working hard, a slight dihedral when gliding.
       const beat = Math.sin(seconds * Math.PI * 2 * 3.1 + index * 1.7);
@@ -287,8 +342,10 @@ export class BirdsView {
       this.e.set(0, side * 0.05, side * lift, 'YXZ');
     }
     this.q.setFromEuler(this.e);
-    // Mirror the left wing across the body.
-    this.w.compose(this.p.set(side * 0.06, 0.04, -0.04), this.q, this.p2.set(side, 1, 1));
+    // Mirror the left wing across the body; a folded wing is shorter.
+    const [sx, sy, sz] = this.shoulder;
+    const reach = b.perched ? this.folded : 1;
+    this.w.compose(this.p.set(side * sx, sy, sz), this.q, this.p2.set(side * reach, 1, 1));
     mesh.setMatrixAt(n, this.m2.multiplyMatrices(this.m, this.w));
   }
 
@@ -296,8 +353,10 @@ export class BirdsView {
   private readonly m2 = new THREE.Matrix4();
 
   dispose(): void {
+    this.disposed = true;
     this.group.removeFromParent();
     for (const mesh of [this.bodies, this.left, this.right]) mesh.dispose();
+    for (const m of this.modelMaterials) m.dispose();
     this.bodyGeometry.dispose();
     this.wingGeometry.dispose();
     this.material.dispose();

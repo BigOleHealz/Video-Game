@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh, prepareCayScrub } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -20,7 +20,8 @@ const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
 const police = process.env.POLICE !== '0';
 const casinoSeed = process.env.CASINO_SEED === undefined ? undefined : Number(process.env.CASINO_SEED);
-const marine = process.env.MARINE !== '0';
+// MARINE=0 empties the sea; MARINE=gators (e2e) keeps only Sawgrass Island's alligators.
+const marine = process.env.MARINE === 'gators' ? 'gators' : process.env.MARINE !== '0';
 // Dogs walked by about a quarter of the pedestrians; DOGS=n sets how many (0 for none).
 const dogs = process.env.DOGS === undefined ? dogsFor(peds) : Math.max(0, Math.floor(Number(process.env.DOGS) || 0));
 const drawbridges = process.env.BRIDGES !== '0';
@@ -107,6 +108,8 @@ const featureRequests = featureRequestsFromEnv(process.env, accounts);
 archMesh(ARCH_COLLISION_CELL);
 // So are Blackwater Caves' tunnels (about half a second).
 caveMesh(CAVE_COLLISION_CELL);
+// And the tropical keys' scrub thickets, which slow walkers (about half a second: planned from the keys' ground cover).
+prepareCayScrub();
 
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;

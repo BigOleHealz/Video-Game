@@ -1,3 +1,4 @@
+import { COASTAL_GUN_RACK } from '@game/shared';
 import { SpeedGauge, type SpeedUnit } from './speedometer';
 import { control } from './input-hints';
 import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
@@ -103,6 +104,8 @@ export interface HudState {
   sport?: boolean;
   /** Diving with the speargun ready: the crosshair shows for it. */
   spear?: boolean;
+  /** The fishing rod is out (it replaces the gun in the hands): the weapon panel names it instead of the gun's ammo. */
+  rod?: boolean;
   air?: number | undefined;
   /** Wearing scuba in the water: the tank's air left (0..1) and the seconds it stands for. */
   scuba?: { left: number; seconds: number } | undefined;
@@ -278,6 +281,8 @@ export interface NavalGunView {
   rounds: number;
   load: number;
   refill: number;
+  /** A Turtle Rocks battery gun's readout (coastal-guns.ts): its 3-inch and ready rack, instead of the 5-inch's drum. */
+  coastal?: boolean;
 }
 
 /** A close-in mount's readout: which gun, and for the Phalanx how hot its barrels are (0..1) and whether they've locked out. */
@@ -328,10 +333,15 @@ const CHAIN_HINT = 'FIRE: 25 MM · BURSTS ON BOATS AND AIRCRAFT';
 const TANK_HINT = 'FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE';
 const NAVAL_HINT = 'FIRE: 5-INCH · THE MARKER IS WHERE IT LANDS';
 
-/** "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S". Pure, for tests. */
+const COASTAL_HINT = 'FIRE: 3-INCH · THE MARKER IS WHERE IT LANDS';
+
+/**
+ * "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S"; at a battery gun "3-INCH READY · 11/12" or
+ * "RACK REFILL 9 S". Pure, for tests.
+ */
 export function navalLine(n: NavalGunView): string {
-  if (n.rounds <= 0) return `DRUM REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
-  return `5-INCH ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/20`;
+  if (n.rounds <= 0) return `${n.coastal ? 'RACK' : 'DRUM'} REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
+  return `${n.coastal ? '3-INCH' : '5-INCH'} ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/${n.coastal ? COASTAL_GUN_RACK : 20}`;
 }
 
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
@@ -356,6 +366,15 @@ export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear'
  * The ammo readout: rounds in the magazine over its size, or over the spare rounds where reloads are finite (zombie
  * rooms), with a nudge to buy more once the gun is dry. Pure, for tests.
  */
+/** The weapon panel's text and whether it shows as out of ammo: the rod when it's out (#962), else the gun in hand. */
+export function weaponPanel(s: Pick<HudState, 'weapon' | 'ammo' | 'reserve' | 'reloading' | 'rod'>): { html: string; out: boolean } {
+  if (s.rod) return { html: '<span>FISHING ROD</span>', out: false };
+  const w = WEAPONS[s.weapon];
+  const name = (w?.name ?? '').toUpperCase();
+  if (w?.kind === 'melee') return { html: `<span>${name}</span>`, out: false };
+  return { html: s.reloading ? `<span>…</span>RELOADING` : ammoLine(s.ammo, w?.magazine ?? 0, s.reserve, name), out: s.reserve !== undefined && s.ammo + s.reserve === 0 };
+}
+
 export function ammoLine(ammo: number, magazine: number, reserve: number | undefined, name: string): string {
   if (reserve === undefined) return `<span>${ammo}</span>/ ${magazine} ${name}`;
   if (ammo + reserve === 0) return `<span>0</span>NO AMMO · BUY MORE ${name}`;
@@ -373,6 +392,8 @@ export class Hud {
   private bar: HTMLElement;
   private health: HTMLElement;
   private ammo: HTMLElement;
+  /** The weapon panel's HTML as last written (rewritten only when it changes). */
+  private ammoHtml = '';
   private armorBox: HTMLElement;
   private armorBar: HTMLElement;
   private car: HTMLElement;
@@ -439,6 +460,7 @@ export class Hud {
     this.armorBox = q('.hud-armor');
     this.armorBar = q('.hud-armor b');
     this.ammo = q('.hud-ammo');
+    this.ammoHtml = '';
     this.car = q('.hud-car');
     this.carBar = q('.hud-car b');
     this.air = q('.hud-air');
@@ -550,11 +572,9 @@ export class Hud {
       this.fuel.classList.toggle('low', s.fuel! <= LOW_FUEL && !s.pump);
       this.fuel.classList.toggle('empty', s.fuel! <= 0 && !s.pump);
     }
-    const w = WEAPONS[s.weapon];
-    const name = (w?.name ?? '').toUpperCase();
-    if (w?.kind === 'melee') this.ammo.innerHTML = `<span>${name}</span>`;
-    else this.ammo.innerHTML = s.reloading ? `<span>…</span>RELOADING` : ammoLine(s.ammo, w?.magazine ?? 0, s.reserve, name);
-    this.ammo.classList.toggle('out', s.reserve !== undefined && w?.kind !== 'melee' && s.ammo + s.reserve === 0);
+    const panel = weaponPanel(s);
+    if (panel.html !== this.ammoHtml) this.ammo.innerHTML = this.ammoHtml = panel.html;
+    this.ammo.classList.toggle('out', panel.out);
     const armor = !dead && (s.armor ?? 0) > 0;
     this.armorBox.style.display = armor ? 'block' : 'none';
     if (armor) this.armorBar.style.width = `${(s.armor! * 100).toFixed(1)}%`;
@@ -616,7 +636,8 @@ export class Hud {
     } else if (naval) {
       const text = navalLine(s.naval!);
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
-      if (this.tankHint.textContent !== NAVAL_HINT) this.tankHint.textContent = NAVAL_HINT;
+      const hint = s.naval!.coastal ? COASTAL_HINT : NAVAL_HINT;
+      if (this.tankHint.textContent !== hint) this.tankHint.textContent = hint;
       this.tankBar.style.width = `${(Math.min(1, s.naval!.load) * 100).toFixed(0)}%`;
     } else if (tank) {
       const ready = s.tank! >= 1;
