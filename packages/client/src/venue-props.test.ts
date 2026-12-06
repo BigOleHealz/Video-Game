@@ -136,10 +136,10 @@ describe('venue props', () => {
   });
   it('puts the inflatable tender on the boat-yard cradle, only where asked', () => {
     const b = d.buildings.find((x) => x.id === 'lantern-service')!;
-    const boats = venueModelPlacements(b, { boats: true }).get(YARD_TENDER) ?? [];
+    const boats = venueModelPlacements(b, { chairs: true, tills: true, pool: true, boats: true }).get(YARD_TENDER) ?? [];
     expect(boats).toHaveLength(1);
-    expect(boats[0].y ?? 0).toBeGreaterThan(0.5);
-    expect(boats[0].scale ?? 1).toBeLessThanOrEqual(1.05);
+    expect(boats[0]!.y ?? 0).toBeGreaterThan(0.5);
+    expect(boats[0]!.scale ?? 1).toBeLessThanOrEqual(1.05);
     expect(venueModelPlacements(b).get(YARD_TENDER)).toBeUndefined();
   });
 });
