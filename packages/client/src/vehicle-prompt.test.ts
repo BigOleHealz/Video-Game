@@ -51,4 +51,9 @@ describe('boardPrompt on the destroyer\'s deck', () => {
     expect(boardPrompt(ship, 0, false, true)).toBe('Press E to take a station');
     expect(boardPrompt(ship, 0, false)).toContain('helm');
   });
+
+  it('gives the destroyer\'s helmsman no drive-by hint (#895)', () => {
+    const ship = boat(VehicleModel.Destroyer, 1);
+    expect(aboardPrompt(ship, true, true, false)).toBeNull();
+  });
 });
