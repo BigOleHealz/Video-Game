@@ -87,6 +87,8 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       row(['KeyA', 'KeyD'], ['Left thumb stick'], 'Steer'),
       row(['KeyW', 'KeyS'], ['AHEAD', 'ASTERN'], "At the destroyer's helm: step the engine telegraph a notch ahead or astern (hold to keep stepping). She holds the order you leave"),
       row(['KeyA', 'KeyD'], ['Left thumb stick'], 'Put her rudder over; it stays where you leave it'),
+      row(['Digit1'], ['SEAT'], "Aboard the destroyer: take a station by number (1 helm, 2 the 5-inch, 3 the Phalanx, 4 and 5 the 25 mm guns, 6 and 7 the bridge wings)"),
+      row(['Mouse0'], ['FIRE'], "At a gun station: fire it where you look. The Phalanx's stream can burst rockets that cross it; let it cool when it overheats"),
       row(['KeyE'], ['EXIT'], 'Climb aboard or leave'),
       row(['Space'], ['RISE'], 'Swim up'),
       row(['KeyC', 'ShiftLeft'], ['DIVE'], 'Dive and swim down'),
