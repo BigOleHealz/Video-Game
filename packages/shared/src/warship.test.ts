@@ -102,7 +102,7 @@ describe('the destroyer', () => {
 
   it('seats a helmsman on the bridge, the gunners at their stations and two riders on its wings', () => {
     const v = { id: ID, model: VehicleModel.Destroyer, police: false };
-    expect(seatCount(v)).toBe(7);
+    expect(seatCount(v)).toBe(8);
     const helm = seatPoint(v, 0).at;
     expect(helm[1]).toBeGreaterThan(10);
     expect(helm[2]).toBeLessThan(0);
