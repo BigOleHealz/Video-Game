@@ -38,6 +38,7 @@ export * from './car-glass';
 export * from './seats';
 export * from './world/block';
 export * from './world/isla-larga';
+export * from './world/isla-dressing';
 export * from './world/cays';
 export * from './world/sunbreak';
 export * from './world/sunbreak-flood';
