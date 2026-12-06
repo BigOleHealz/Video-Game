@@ -279,6 +279,8 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
 
 /** How far over the sea (m) a car's floor is watched for a splash: a fast fall covers this in a few frames. */
 const CAR_SPLASH_WATCH = 6;
+/** A topple that started longer ago than this (ticks, a second) is old news: a joiner catching up hears no groan. */
+const TOPPLE_CREAK_LATE = 30;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -548,6 +550,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const b = sim.destruction.buildings[t.building];
       if (!b) continue;
       sim.destruction.setTopple(t);
+      // Starting now (not a joiner catching up on one long down): the tower groans and cracks as it begins to lean.
+      if (serverTick() - t.start < TOPPLE_CREAK_LATE) {
+        const f = b.footprint;
+        audio.toppleCreak({ x: f.x, y: Math.min(f.h, 12), z: f.z });
+      }
       toppleLands.set(t.building, t.start + toppleLandTicks(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir).height, t.stop));
     }
     landTopples();
@@ -2080,7 +2087,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     if (isNavalShell(r.kind)) {
       // Someone else's 5-inch round (ours was heard and seen as we fired): the report, the flash and the ring on the water.
-      audio.cannon({ x: r.x, y: r.y, z: r.z });
+      audio.navalGun({ x: r.x, y: r.y, z: r.z });
       fx.navalMuzzle(r.x, r.y, r.z, r.dx, r.dz, camera);
       return;
     }
@@ -2088,10 +2095,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // One of the destroyer's missiles out of its vertical launch cell (never predicted): the flash and the white
       // exhaust rolling over the deck around the hatch, and the roar.
       fx.cellLaunch(r.x, r.y, r.z, camera);
-      audio.himarsLaunch({ x: r.x, y: r.y, z: r.z }, r.shooter === playerId);
+      audio.vlsLaunch({ x: r.x, y: r.y, z: r.z }, r.shooter === playerId);
       return;
     }
-    if (isTorpedo(r.kind)) return;
+    if (isTorpedo(r.kind)) {
+      audio.torpedoLaunch({ x: r.x, y: r.y, z: r.z });
+      return;
+    }
     if (isHimarsRocket(r.kind)) {
       // A HIMARS rocket out of its pod tube (ours too: they aren't predicted): the flash, the exhaust over the truck, the roar.
       fx.himarsLaunch(r.x, r.y, r.z, r.dx, r.dy, r.dz, r.y - sim.physics.carGround(r.x, r.z).y, camera);
@@ -3070,10 +3080,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const who = snapshot.players.find((p) => p.id === shot.shooter);
           const vid = who?.vehicle;
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
-          // The destroyer's Phalanx sounds like a Gatling, her 25 mm guns like a chain gun.
+          // The destroyer's Phalanx is a real Gatling's burst (phalanx), her 25 mm guns a chain gun.
           const shipGunMount = craft && isDestroyer(craft) ? shipMount(craft, who?.seat) : null;
           if (shipGunMount) {
-            (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: shipGunMount === PHALANX ? 'minigun' : 'chain', vx: 0, vy: 0, vz: 0 });
+            (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: shipGunMount === PHALANX ? 'phalanx' : 'chain', vx: 0, vy: 0, vz: 0 });
             continue;
           }
           if (!craft || !isAircraft(craft)) continue;
@@ -4283,6 +4293,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
     const touchGunner = !!predictor?.vehicle && (!!doorGun(predictor.vehicle, predictor.state?.seat) || isDestroyerGunner(predictor.vehicle, predictor.state?.seat) || !!shipMount(predictor.vehicle, predictor.state?.seat));
     input.touch.aboard = input.touch.driving && !!predictor?.vehicle && isDestroyer(predictor.vehicle);
+    input.touch.station = input.touch.aboard && !input.touch.ship;
+    input.touch.missile = input.touch.station && isMissileStation(predictor?.vehicle, predictor?.state?.seat);
     input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
@@ -4398,7 +4410,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           mk45Fire(mk45Loader, localTick);
           rocketsView.predictNavalShell(playerId, myTank, localTick);
           const m = mk45Muzzle(myTank);
-          audio.cannon({ x: m.x, y: m.y, z: m.z }, true);
+          audio.navalGun({ x: m.x, y: m.y, z: m.z }, true);
           fx.navalMuzzle(m.x, m.y, m.z, m.dx, m.dz, camera);
         }
       } else if (myTank && isMissileStation(myTank, me?.seat)) {
@@ -4412,7 +4424,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const phalanx = mount === PHALANX;
         if (phalanx ? phalanxTick(phalanxHeatLocal, firing) : firing) {
           nextLocalShot = localTick + mount.weapon.interval;
-          audio.localAircraftShot(phalanx ? 'minigun' : 'chain');
+          audio.localAircraftShot(phalanx ? 'phalanx' : 'chain');
         }
       } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.

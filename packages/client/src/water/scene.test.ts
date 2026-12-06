@@ -228,6 +228,23 @@ describe('what the reflection draws', () => {
     expect(reflects(new THREE.Group())).toBe(false);
   });
 
+  it("never draws a shadow-only proxy: once it had picked up the reflection's layer it drew a white hull on the night sea", async () => {
+    const { reflects, REFLECTED_LAYER } = await import('./water');
+    const { SHADOW_ONLY_LAYER } = await import('../shadow-casters');
+    const proxy = new THREE.Mesh(new THREE.BoxGeometry(150, 40, 20));
+    proxy.layers.set(SHADOW_ONLY_LAYER);
+    proxy.updateMatrixWorld();
+    expect(reflects(proxy)).toBe(false);
+    // Even after an earlier sort had enabled the reflection's layer on it.
+    proxy.layers.enable(REFLECTED_LAYER);
+    expect(reflects(proxy)).toBe(false);
+    // A mesh the view camera draws that also casts is still reflected.
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(150, 40, 20));
+    hull.layers.enable(SHADOW_ONLY_LAYER);
+    hull.updateMatrixWorld();
+    expect(reflects(hull)).toBe(true);
+  });
+
   it('never draws a mesh that reads the frame (heat shimmer), however tall: the shared frame copy froze the picture', async () => {
     const { reflects } = await import('./water');
     const { screenOnly, SCREEN_ONLY_LAYER } = await import('../screen-only');
