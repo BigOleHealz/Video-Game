@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CHEETAH, CITY, CITY_WITH_BASE, initPhysics, MAX_HEALTH, signalLight, TICK_DT, type Lane, type Mound, type VehicleState } from '@game/shared';
 import { Room } from './room';
 import { TRAFFIC_COUNT } from './traffic';
+import { PED_COUNT } from './pedestrians';
 import { dodgeFor, RUBBLE_LEFT } from './road-rubble';
 
 /** Minutes of simulated world in one test: the 5 s default is too tight on a CI runner. */
@@ -195,6 +196,35 @@ describe('road rubble', () => {
     run(room, 30 * 60);
     expect(room.sim.destruction.field(b)).toBeNull();
     expect(room.traffic.rubble.any).toBe(false);
+  }, LONG_SIM * 2);
+
+  it('pedestrians walk round a debris field across their sidewalk instead of through it', () => {
+    const room = new Room(CITY_WITH_BASE, { peds: PED_COUNT * 2, seed: 3, rebuildAfter: 1e9, toppleAt: { building: 'tower-c2', dir: 0, tick: 30 * 5 } });
+    const b = room.sim.destruction.buildings.find((x) => x.id === 'tower-c2')!;
+    let field: Mound | null = null;
+    let landedAt = 0;
+    let inside = 0;
+    let near = 0;
+    run(room, 30 * 120, () => {
+      if (!field && (field = room.sim.destruction.field(b))) {
+        landedAt = room.tick;
+        // People at the corners where the field crosses the sidewalks either side of the avenue (25.5 and 38.5 east).
+        const corners = room.peds.nodes.filter((n) => (Math.abs(n.x - 25.5) < 1 || Math.abs(n.x - 38.5) < 1) && (Math.abs(n.z - 33.5) < 1 || Math.abs(n.z - 54.5) < 1));
+        expect(corners.length).toBeGreaterThan(0);
+        for (let i = 0; i < 6; i++) for (const n of corners) room.peds.spawn(n.id, true);
+      }
+      // A couple of seconds after it lands for anyone caught at its foot to walk off it.
+      if (!field || room.tick - landedAt < 30 * 3) return;
+      for (const p of room.peds.targets()) {
+        const dx = Math.abs(p.x - field.x) - (field.hx + field.spread);
+        const dz = Math.abs(p.z - field.z) - (field.hz + field.spread);
+        if (dx < -0.5 && dz < -0.5) inside++;
+        else if (dx < 6 && dz < 6) near++;
+      }
+    });
+    expect(field).not.toBeNull();
+    expect(near, 'people still walk the streets beside it').toBeGreaterThan(0);
+    expect(inside, 'person ticks inside the field').toBe(0);
   }, LONG_SIM * 2);
 
   it('police route round a road rubble closes', () => {
