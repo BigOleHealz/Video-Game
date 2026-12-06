@@ -2243,3 +2243,30 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).
+
+## cays/mangrove-oyster
+
+"Bivalves: Crassostrea virginica" by Digital Atlas of Ancient Life
+https://sketchfab.com/3d-models/bivalves-crassostrea-virginica-a57715f2c5de4482955298828328964d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Clumps of oysters on the red mangroves' prop roots through the tide band on Mangrove Key (packages/client/src/mangrove-creek-life.ts): the scanned clump scaled to 25 cm and decimated to 600 triangles (tools/assets/src/make-creek-life.ts).
+
+## cays/creek-mullet
+
+"CC0 ボラ 🐟 ♂ Flathead Mullet, Mugil cephalus" by ffish.asia / floraZia.com
+https://sketchfab.com/3d-models/cc0-flathead-mullet-mugil-cephalus-5d24b4f1b10c432693d7848aa82766cc
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The striped mullet schooling in Mangrove Key's creek and inlet (packages/client/src/mangrove-creek-life.ts): decimated to 2,000 triangles with a 512 px texture (tools/assets/src/make-creek-life.ts).
+
+## cays/fiddler-crab
+
+"Dancing Crab - Uca Mjoebergi" by Bohdan Lvov (ostapblendercg)
+https://sketchfab.com/3d-models/dancing-crab-uca-mjoebergi-280863886fee409ab3c8168f07caa89f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Fiddler crabs on the mud along Mangrove Key's creeks (packages/client/src/mangrove-creek-life.ts): baked to its rest pose, decimated to 1,400 triangles with 256 px textures, its claw and legs marked in a vertex colour for the game's shader (tools/assets/src/make-creek-life.ts).
