@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpen, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
   type CayDef, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -146,7 +146,8 @@ function caveLip(c: CayDef, x: number, z: number, rim: number): number {
   const far = rim + LIP_FADE;
   // Most of the key lies over the maze but far from any opening: skip the ring walk there (it's most of the build).
   if (!nearSunbreakOpening(x, z, far + 1)) return 0;
-  const open = (px: number, pz: number): boolean => sunbreakOpen(px, pz, cayNaturalHeight(c, px, pz));
+  const ground = (px: number, pz: number): number => cayNaturalHeight(c, px, pz);
+  const open = (px: number, pz: number): boolean => sunbreakOpenAt(px, pz, ground);
   if (open(x, z)) return 1;
   for (let r = 1; r <= far; r += 1) {
     for (const [dx, dz] of LIP_DIRS) if (open(x + dx * r, z + dz * r)) return 1 - smooth(rim, far, r + noise2(x / 2.5, z / 2.5) * 0.8);
