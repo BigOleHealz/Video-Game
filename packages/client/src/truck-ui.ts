@@ -134,6 +134,13 @@ export class TruckUi {
       this.chip.style.display = chip ? 'block' : 'none';
       this.chip.innerHTML = chip.replace('CASH TRUCK', '<b>CASH TRUCK</b>');
     }
+    // On a desktop the chip shares the top-right column with the gear chips (Jetpack, Scuba, Scooter) and the sound and
+    // radio badge, which come and go: it sits under whichever of them shows (#902: it drew over the Jetpack chip).
+    if (chip && !this.touch) {
+      const top = chipTop([...document.querySelectorAll<HTMLElement>(RIGHT_COLUMN)].map((e) => e.getBoundingClientRect()));
+      const css = top === null ? '' : `${top}px`;
+      if (this.chip.style.top !== css) this.chip.style.top = css;
+    }
   }
 
   dispose(): void {
@@ -157,4 +164,16 @@ export class TruckUi {
     b.addEventListener('click', onClick);
     return b;
   }
+}
+
+/** What else lives in the top-right column on a desktop: the gear chips and the sound/radio badge. */
+const RIGHT_COLUMN = '.gr-toggle, .snd';
+/** The gap kept under them (px). */
+const CHIP_GAP = 8;
+
+/** Where the truck chip's top goes (px): under the lowest of the shown boxes, or null (its own place) when none shows. */
+export function chipTop(boxes: readonly { top: number; bottom: number; width: number; height: number }[]): number | null {
+  let low: number | null = null;
+  for (const b of boxes) if (b.width > 0 && b.height > 0) low = Math.max(low ?? -Infinity, b.bottom);
+  return low === null ? null : Math.round(low + CHIP_GAP);
 }

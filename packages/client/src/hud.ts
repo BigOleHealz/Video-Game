@@ -44,6 +44,7 @@ const CSS = `
 @keyframes hud-blink{50%{color:#4aa3ff}}
 .hud-wanted.off{color:rgba(255,255,255,.82)}
 .hud-slots{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;font-size:10px;letter-spacing:.05em}
+.hud-slots.over-scooter{bottom:calc(env(safe-area-inset-bottom) + 100px)}
 .hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.45);color:rgba(255,255,255,.8)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0;color:rgba(255,255,255,.85)}
 .hud-toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:15px;letter-spacing:.1em;opacity:0;transition:opacity .6s}.hud-toast.on{opacity:1;transition:none}
 .hud-scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 33vmin,rgba(0,0,0,.6) 33.4vmin,#000 34.5vmin)}
@@ -521,6 +522,8 @@ export class Hud {
     // The diver scooter's battery, while it's out.
     const scooter = !dead && s.scooter !== undefined;
     this.scooter.style.display = scooter ? 'block' : 'none';
+    // The weapons hint sits where the scooter bar goes: lift it over the bar while the bar shows (#898).
+    this.slots.classList.toggle('over-scooter', scooter);
     if (scooter) {
       this.scooterBar.style.width = `${(s.scooter! * 100).toFixed(1)}%`;
       this.scooter.classList.toggle('low', s.scooter! < 0.15);
