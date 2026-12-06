@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import {
   cameraPosition,
+  cameraProjectionMatrix,
+  log2,
+  screenSize,
   clamp,
   cos,
   dot,
@@ -145,26 +148,41 @@ export function gladeTint(): { data: Uint8Array; width: number; height: number }
  * way as everything else, and the reflection goes through the same Fresnel and energy terms.
  */
 class PlanarEnvironmentNode extends THREE.EnvironmentNode {
-  constructor(envNode: THREE.Node, private readonly planar: Vec3Node) {
+  constructor(envNode: THREE.Node, private readonly planar: Vec3Node, private readonly trust: FloatNode) {
     super(envNode);
   }
 
   override setup(builder: THREE.NodeBuilder): THREE.Node | null | undefined {
     super.setup(builder);
-    (builder.context as { radiance: { assign(v: Vec3Node): void } }).radiance.assign(this.planar);
+    // The sky's image lighting is in radiance now; the planar reflection takes over from it as far as it is trusted.
+    const radiance = (builder.context as { radiance: Vec3Node & { assign(v: Vec3Node): void } }).radiance;
+    radiance.assign(mix(radiance, this.planar, this.trust));
     return undefined;
   }
 }
 
 class WaterMaterial extends THREE.MeshPhysicalNodeMaterial {
   planarRadiance: Vec3Node | null = null;
+  /** How far the planar reflection replaces the sky's image lighting (1 = all of it). */
+  planarTrust: FloatNode = float(1);
 
   override setupEnvironment(builder: THREE.NodeBuilder): THREE.EnvironmentNode | null {
     const env = super.setupEnvironment(builder);
     if (!env || !this.planarRadiance) return env;
-    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance);
+    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance, this.planarTrust);
   }
 }
+
+/** Weights of the reflection's streak taps: the centre, then each pair further up and down the screen (sum 1). */
+export const STREAK_WEIGHTS: readonly number[] = [0.28, 0.22, 0.14];
+/** Longest streak, as a fraction of the screen's height either side. */
+const STREAK_MAX = 0.12;
+/** Share of the facets' true reflected-ray turn applied (the rest is lost to the reflection's low resolution anyway). */
+const REFLECTION_WOBBLE = 0.6;
+/** Distance from the camera (m) over which the water goes from mirroring nearby things to mirroring far ones. */
+const FAR_REFLECTION = [60, 250] as const;
+/** How much of the planar reflection gives way to the sky's image lighting where the chop is roughest. */
+const PLANAR_ROUGH_FADE = 0.6;
 
 /**
  * A grid centred on the origin that is dense near the middle and coarse further out, with its
@@ -462,13 +480,44 @@ export class BayWater {
     if (quality.reflection > 0) {
       const mirror = reflector({ resolutionScale: quality.reflection, bounces: false, generateMipmaps: true });
       // Blur the reflection where the chop is too fine to draw, matching the rougher glitter.
-      mirror.levelNode = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)) : lost.sqrt().mul(14)).clamp(0, 3);
+      const blur = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)) : lost.sqrt().mul(14)).clamp(0, 3);
       // The mirror plane faces up at the water level.
       mirror.target.rotation.x = -Math.PI / 2;
       mirror.target.position.y = level;
       this.group.add(mirror.target);
-      mirror.uvNode = mirror.uvNode!.add(normal.xz.mul(float(1.6).div(max(distance, 2))));
-      material.planarRadiance = mirror.rgb;
+      // A tilted facet turns the reflected ray by twice its slope, so what it shows moves by that angle times how far
+      // the reflected thing stands beyond the surface: barely for a hull or pier standing in the water, by the full angle
+      // for the far skyline, a good fraction of the screen. That is what breaks a real bay's reflection of a distant
+      // city into wavering streaks instead of a clean mirror copy. Water near the camera mostly mirrors what stands in
+      // or by it (keep the gentle near-field offset); water far off mostly mirrors what stands far beyond it.
+      // (The reflection's depth can't tell them apart: the skyline is squeezed in front of the far plane.)
+      const mirrorUv = mirror.uvNode!;
+      const farness = smoothstep(FAR_REFLECTION[0], FAR_REFLECTION[1], distance);
+      const turn = farness.mul(2 * REFLECTION_WOBBLE);
+      // Angle to screen fraction: half the projection's focal scale per radian (screen height spans 2/f in tangent).
+      const projection = cameraProjectionMatrix as unknown as { element(i: number): { element(i: number): FloatNode } };
+      const toScreen = projection.element(1).element(1).mul(0.5);
+      mirror.uvNode = mirrorUv.add(normal.xz.mul(turn.mul(toScreen).add(float(1.6).div(max(distance, 2)))));
+      // The chop too fine to draw turns rays the same way, by its unresolved slope, so far things smear into vertical
+      // streaks: taps up and down the screen over that spread, with the mip blur just wide enough to join them. A round
+      // mip blur alone left the far skyline as a soft dark copy of itself across the bay from the air.
+      const spread = lost.sqrt().mul(farness).mul(toScreen).mul(2 * REFLECTION_WOBBLE).min(STREAK_MAX);
+      const baseUv = mirror.uvNode!;
+      const tapPixels = spread.mul(screenSize.y.mul(quality.reflection / (STREAK_WEIGHTS.length - 1)));
+      mirror.levelNode = max(blur.mul(0.5), log2(max(tapPixels, 1))).min(5);
+      let streak: Vec3Node = mirror.rgb.mul(STREAK_WEIGHTS[0]!);
+      for (let i = 1; i < STREAK_WEIGHTS.length; i++) {
+        for (const side of [-1, 1]) {
+          const tap = mirror.clone();
+          tap.uvNode = baseUv.add(vec2(0, spread.mul(side * i / (STREAK_WEIGHTS.length - 1))));
+          tap.levelNode = mirror.levelNode;
+          streak = streak.add(tap.rgb.mul(STREAK_WEIGHTS[i]!));
+        }
+      }
+      // Smeared that far, most facets catch the sky rather than the low skyline: lean on the sky's own image lighting,
+      // so far towers show as faint streaks instead of a dark copy of themselves.
+      material.planarRadiance = streak;
+      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE));
       trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection);
       this.disposables.push(mirror.reflector);
     }
