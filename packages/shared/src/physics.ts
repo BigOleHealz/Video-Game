@@ -31,6 +31,7 @@ import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCK
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
+import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, SUNBREAK_FRONT, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
 import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
@@ -61,6 +62,8 @@ const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
 
 /** A walker whose slope falls away more than this in one step (a cave's open cut) is over a drop: they fall instead. */
 export const SLOPE_DROP = 0.6;
+/** How far below a jetty's deck someone can be and still step up onto it from a beach's slope (slopeAt). */
+const PIER_STEP = 0.4;
 
 /** Palm Cay's ground before the Sunbreak Caves carve it: the roof's top, and the rim round the caves' openings. */
 const naturalPalm = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
@@ -281,6 +284,10 @@ export class PhysicsWorld {
   readonly bayWalls = new Set<number>();
   /** Sawgrass Island's mangrove thicket walls, by handle: they stop movement, never shots or aircraft. */
   private readonly thickets = new Set<number>();
+  /** Whether the layout has Sawgrass Island's visitor works (boardwalk, tower, station), stood on through slopeAt. */
+  private gladeWorks = false;
+  /** The decks on piles: stood on over a beach's slope (slopeAt). */
+  private piers: readonly Land[] = [];
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
@@ -387,6 +394,7 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
+    this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
     // Mangrove Key's red mangroves (a cylinder round each trunk and its roots' heart: walkers, swimmers and boats go
@@ -405,6 +413,14 @@ export class PhysicsWorld {
       for (const t of gladeThickets()) {
         const q = { x: 0, y: Math.sin(t.yaw / 2), z: 0, w: Math.cos(t.yaw / 2) };
         this.thickets.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(t.hx, t.hy, t.hz).setTranslation(t.x, t.y, t.z).setRotation(q)).handle);
+      }
+      // Its visitor works (world/glades-station.ts): the boardwalk, the observation tower and the ranger station. Their
+      // decks, treads and porch are stood on through slopeAt (gladeWorksStand); the rest stops walkers, boats and shots.
+      this.gladeWorks = true;
+      for (const b of gladeWorksStatics()) {
+        const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
+        if (b.ground) this.ground.add(collider.handle);
       }
     }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
@@ -765,9 +781,24 @@ export class PhysicsWorld {
   /** The height of a beach's slope or a bridge's deck under (x, z), or undefined over flat ground (and the water). */
   /** `ref`: the feet's height now, where the ground has two storeys (a cave under a key's ground): which one they're on. */
   slopeAt(x: number, z: number, ref?: number): number | undefined {
+    const y = this.slopeUnder(x, z, ref);
+    // A jetty on piles over a beach (a key's landing, the ranger station's dock): its deck, not the sand below it, for
+    // anyone up at its level (the deck's slab is ground, which the slope's sweep leaves out).
+    if (y !== undefined && y < 0 && (ref === undefined || ref > -PIER_STEP)) {
+      for (const l of this.piers) if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return 0;
+    }
+    return y;
+  }
+
+  private slopeUnder(x: number, z: number, ref?: number): number | undefined {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // The gap between raised leaves has no ground of its own: what stands there is the leaf's tip (barred() keeps people off).
     if (deck !== undefined) return deck ?? undefined;
+    // Sawgrass Island's boardwalk, observation tower and station porch (by storey in the tower: `ref` picks it).
+    if (this.gladeWorks) {
+      const works = gladeWorksStand(x, z, ref);
+      if (works !== undefined) return works;
+    }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
     // stand exactly where the collider (and the drawn ground) is.
     for (const l of this.reliefs) {

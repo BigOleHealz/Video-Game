@@ -128,7 +128,9 @@ function isleLand(name: string, outline: readonly (readonly [number, number])[],
 
 export const GLADE_HAMMOCK_LANDS: readonly Land[] = GLADE_HAMMOCKS.map((h) => isleLand(h.name, hammockOutline(h), (x, z) => hammockHeight(h, x, z)));
 export const GLADE_MOUND_LAND: Land = isleLand('Ranger Station mound', GLADE_MOUND_OUTLINE, moundHeight);
-/** Every land Sawgrass Island adds to the city (after the keys', so nothing earlier moves its index). */
+/** The ranger station's dock: a piled timber jetty from the mound's south foot out to boat depth at the entry channel's head. */
+export const GLADE_DOCK: Land = { name: 'Ranger Station dock', kind: 'land', piled: true, west: 1785.5, east: 1789.5, north: -1045, south: -1018 };
+/** Sawgrass Island's isle lands (the city adds them after the keys', so nothing earlier moves its index; the dock after them). */
 export const GLADES_LANDS: readonly Land[] = [...GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND];
 
 /** The hammock a land is, if it's one. */

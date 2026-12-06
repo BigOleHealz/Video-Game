@@ -124,6 +124,8 @@ export interface HudState {
   tank?: number | undefined;
   /** At the destroyer's 5-inch (warship-guns.ts): rounds in the drum, how loaded the next is (0..1), seconds of drum refill left. Shown in the tank's box. */
   naval?: NavalGunView | undefined;
+  /** At the destroyer's Phalanx or a 25 mm mount (warship-mounts.ts): its name, and the Phalanx's barrel heat. Shown in the tank's box. */
+  mount?: MountView | undefined;
   /** In a tank: smoke salvos left in the dischargers. */
   smoke?: number | undefined;
   /** Where the tank's gun points on screen (px), or null off screen. */
@@ -275,6 +277,23 @@ export interface NavalGunView {
   refill: number;
 }
 
+/** A close-in mount's readout: which gun, and for the Phalanx how hot its barrels are (0..1) and whether they've locked out. */
+export interface MountView {
+  name: string;
+  heat?: number;
+  locked?: boolean;
+}
+
+/** "PHALANX · HEAT 40%", "PHALANX OVERHEATED", or "25 MM PORT". Pure, for tests. */
+export function mountLine(m: MountView): string {
+  const name = m.name.toUpperCase();
+  if (m.heat === undefined) return name;
+  return m.locked ? `${name} OVERHEATED` : `${name} · HEAT ${Math.round(m.heat * 100)}%`;
+}
+
+const MOUNT_HINT = 'FIRE: GUN · ROCKETS CROSSING THE STREAM CAN BURST';
+const CHAIN_HINT = 'FIRE: 25 MM · BURSTS ON BOATS AND AIRCRAFT';
+
 const TANK_HINT = 'FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE';
 const NAVAL_HINT = 'FIRE: 5-INCH · THE MARKER IS WHERE IT LANDS';
 
@@ -297,8 +316,8 @@ export function fuelLabel(fuel: number, pump?: string): string {
 }
 
 /** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. In a tank it shows where the turret is turning to. */
-export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank' | 'naval'> & { driving?: boolean }): boolean {
-  if (s.tank !== undefined || s.naval !== undefined) return s.health > 0;
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank' | 'naval' | 'mount'> & { driving?: boolean }): boolean {
+  if (s.tank !== undefined || s.naval !== undefined || s.mount !== undefined) return s.health > 0;
   return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
@@ -448,7 +467,7 @@ export class Hud {
       // Pulled, the knob rises; pushed, it drops.
       if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
-    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined || s.mount !== undefined ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
     if (air) {
@@ -522,7 +541,7 @@ export class Hud {
     } else if (this.scopeText) {
       this.scopeLabel.textContent = this.scopeText = '';
     }
-    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport || s.naval !== undefined);
+    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport || s.naval !== undefined || s.mount !== undefined);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
@@ -544,9 +563,17 @@ export class Hud {
       this.himarsBar.style.width = `${(Math.max(0, Math.min(1, s.himars!.load)) * 100).toFixed(0)}%`;
     }
     const naval = s.naval !== undefined && !dead;
-    const tank = (s.tank !== undefined || naval) && !dead;
+    const mount = s.mount !== undefined && !dead;
+    const tank = (s.tank !== undefined || naval || mount) && !dead;
     this.tank.style.display = tank ? 'block' : 'none';
-    if (naval) {
+    if (mount) {
+      const text = mountLine(s.mount!);
+      if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      const hint = s.mount!.heat === undefined ? CHAIN_HINT : MOUNT_HINT;
+      if (this.tankHint.textContent !== hint) this.tankHint.textContent = hint;
+      // The Phalanx's bar is its heat; a 25 mm has no limit to show.
+      this.tankBar.style.width = `${((s.mount!.heat ?? 0) * 100).toFixed(0)}%`;
+    } else if (naval) {
       const text = navalLine(s.naval!);
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
       if (this.tankHint.textContent !== NAVAL_HINT) this.tankHint.textContent = NAVAL_HINT;
@@ -562,7 +589,7 @@ export class Hud {
     this.gun.style.display = gun ? 'block' : 'none';
     if (gun) {
       this.gun.style.transform = `translate(${s.gunAt!.x.toFixed(0)}px,${s.gunAt!.y.toFixed(0)}px)`;
-      this.gun.classList.toggle('loading', tank && (naval ? s.naval!.load < 1 : s.tank! < 1));
+      this.gun.classList.toggle('loading', tank && (mount ? !!s.mount!.locked : naval ? s.naval!.load < 1 : s.tank! < 1));
     }
   }
 
@@ -580,8 +607,8 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    // The holster selector (Tab) shows everything carried; here just the key for it. The number keys still work.
-    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">HOLSTERS</span>';
+    // The weapon selector (Tab) shows everything carried; here just the key for it. The number keys pick its columns.
+    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">WEAPONS · 1-7</span>';
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */

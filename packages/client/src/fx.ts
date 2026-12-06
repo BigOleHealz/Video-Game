@@ -1819,11 +1819,13 @@ export class Effects {
   }
 
   /** A gun's muzzle flash at (x, y, z) along (dx, dy, dz): a short bright flare and a puff of gas. */
-  muzzleFlash(x: number, y: number, z: number, dx: number, dy: number, dz: number): void {
+  muzzleFlash(x: number, y: number, z: number, dx: number, dy: number, dz: number, smoke = true): void {
     const f = this.fire.spawn();
     Object.assign(f, { x: x + dx * 0.8, y: y + dy * 0.8, z: z + dz * 0.8, vx: dx * 12, vy: dy * 12, vz: dz * 12, life: 0.06, s0: 0.9, s1: 2.2, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
     f.c0.set(0xfff2c8);
     f.c1.set(0xff9a30);
+    // A gun firing every tick (the Phalanx) puffs on only some rounds: a puff on each stacks into a solid ball at the muzzle.
+    if (!smoke) return;
     const s = this.smoke.spawn();
     Object.assign(s, { x, y, z, vx: dx * 6, vy: dy * 6 + 0.4, vz: dz * 6, life: 0.7, s0: 0.5, s1: 1.8, alpha: 0.35, lift: 0.2, drag: 2, spin: 0, floor: -30, e1: 0.4 });
     s.c0.set(0xb0aaa0);
