@@ -120,6 +120,7 @@ This is the game as it stands on main, described as players experience it. It is
 - Field carbine (M4A1), Meridian scoped rifle, police sidearm (picked up from downed officers), shoulder rocket launcher, Ember flamethrower, molotov cocktail, baseball bat and arcade sword.
 - Per-gun magazines with manual reload, aim-down-sights, tracers and muzzle flash. Bullets have speed and drop, pass through broken glass and car glass, and land on the crosshair.
 - Scuba hand spear underwater, and a fishing rod at the piers.
+- **Gun store (Ocean Deco Arms, `deco-w1` on Harbor Key, across from the bank):** buy guns, grenades, Molotovs, body armor and ammo for cash at the display counter (E, or SHOP on a phone). Bought guns are kept through death; you respawn with one magazine each. Prices are one table in `shared/gun-store.ts`. Closed in Zombie Survival.
 
 ### Combat, gore and destruction
 
@@ -158,6 +159,7 @@ This is the game as it stands on main, described as players experience it. It is
 
 - A cash wallet per player, starting at $0. Cash comes from robberies, safes, loot drops from defeated people, sports prizes, gambling and fish sales.
 - Defeat drops your cash and goods in a bag others can grab.
+- The gun store is the main cash sink: sidearm $600, shotgun $1,800, SMG $2,500, carbine $4,000, sniper $9,000, LMG $14,000, grenade $250, Molotov $150, armor $1,500 (repair $500), ammo per magazine, an ammo box at 10% off.
 - Shops sell repair kits, food that heals and a salvage map that reveals loose loot.
 - Fuel stations refuel cars, aircraft and boats.
 

@@ -136,6 +136,7 @@ export * from './fishing';
 export * from './birds';
 export * from './drink';
 export * from './gear';
+export * from './gun-store';
 export * from './scooter';
 export * from './leisure';
 export * from './ride';
