@@ -6,9 +6,13 @@ import { dogsFor } from './dogs';
 import { accountsFromEnv } from './accounts/setup';
 import { featureRequestsFromEnv } from './feature-requests/setup';
 import { WARM_UP_TICKS } from './warmup';
+import { DEFAULT_SOCKETS_PER_ADDRESS } from './net-limits';
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// Per-address socket cap (net-limits.ts). TRUST_PROXY_HOPS: proxies that append to X-Forwarded-For (unset: its first entry).
+const socketsPerAddress = Math.max(1, Number(process.env.MAX_SOCKETS_PER_IP ?? DEFAULT_SOCKETS_PER_ADDRESS) || DEFAULT_SOCKETS_PER_ADDRESS);
+const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined || process.env.TRUST_PROXY_HOPS === '' ? undefined : Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS) || 0));
 // Empty allows sockets and API calls from any site. Tokens aren't cookies, so that isn't a hole on its own, but say so.
 if (allowedOrigins.length === 0 && process.env.NODE_ENV === 'production') console.warn('ALLOWED_ORIGINS is not set: any site may open sockets and call the API. Set it to the game URL(s).');
 
@@ -57,6 +61,10 @@ const [hitCount, hitSeconds] = (process.env.SHIP_HITS ?? '').split('@').map(Numb
 const shipHits = process.env.SHIP_HITS && Number.isFinite(hitCount) && Number.isFinite(hitSeconds) ? { count: hitCount!, tick: Math.round(hitSeconds! * TICK_HZ) } : undefined;
 const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
 const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
+// TOPPLE_AT=building,dir,seconds knocks out one half of that tower's street floor that long after each room opens, so
+// it topples that way (dir 0 east, 1 west, 2 south, 3 north): screenshots of traffic turning back from the debris field.
+const [tb, td, ts] = (process.env.TOPPLE_AT ?? '').split(',');
+const toppleAt = tb && Number.isFinite(Number(td)) && Number.isFinite(Number(ts)) ? { building: tb, dir: Number(td) as 0 | 1 | 2 | 3, tick: Math.round(Number(ts) * TICK_HZ) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
 // TRUCK_FIRST=seconds: how soon each room's first cash truck leaves the bank (local testing; default 3 minutes).
 const truckFirstSeconds = process.env.TRUCK_FIRST ? Number(process.env.TRUCK_FIRST) : undefined;
@@ -105,7 +113,7 @@ prepareCayScrub();
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, smuggling, smuggleAt, warships, shipHits, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

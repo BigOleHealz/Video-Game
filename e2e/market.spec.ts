@@ -52,13 +52,23 @@ async function join(page: Page): Promise<void> {
 async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
+  const face = (sx: number, sz: number, x: number, z: number) =>
+    page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - sx, z - sz]);
   for (const [i, [x, z]] of points.entries()) {
     const last = i === points.length - 1;
+    const target = last ? reach : Math.max(reach, 1.5);
+    // The last positions polled, for the failure message: circling a point and pressing on something in the way look
+    // the same in one final position.
+    const trail: string[] = [];
+    let walking = false;
+    let best = Infinity;
+    let stalled = 0;
     await expect
       .poll(
         async () => {
           const s = (await game(page, (g) => g.self))!;
-          await page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - s.x, z - s.z]);
+          trail.push(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
+          if (trail.length > 12) trail.shift();
           if (last && arrived && (await game(page, arrived))) {
             // Stop, let the shopper settle, and only then call it arrived: a lagging page sees "served" while still
             // walking past the counter's end, and a stop there coasts out of reach.
@@ -67,15 +77,38 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
             if (await game(page, arrived)) return 0;
             await game(page, (g) => g.press('KeyW', true));
           }
-          return Math.hypot(s.x - x, s.z - z);
+          const left = Math.hypot(s.x - x, s.z - z);
+          // Close in at walking pace, and if it still isn't closing in, stop, face the point and go again. Steered at a
+          // point every poll, a page that reacts a few hundred ms late orbits it about a metre out and never arrives
+          // (CI: "stuck at (7.68, -186.11)" and "(6.57, -187.88) on the way to (6.5, -186.7)", 1.1 m out after two
+          // minutes; towers.spec's walkTo had the same and does the same).
+          const near = left < target + 2;
+          if (near !== walking) {
+            walking = near;
+            await game(page, near ? (g) => g.press('AltLeft', true) : (g) => g.press('AltLeft', false));
+          }
+          best = Math.min(best, left);
+          stalled = left > best - 0.05 ? stalled + 1 : 0;
+          if (near && stalled >= 8) {
+            await game(page, (g) => g.press('KeyW', false));
+            await face(s.x, s.z, x, z);
+            await page.waitForTimeout(400);
+            await game(page, (g) => g.press('KeyW', true));
+            stalled = 0;
+            best = Infinity;
+            return left;
+          }
+          await face(s.x, s.z, x, z);
+          return left;
         },
         { timeout: 120_000, intervals: [100] },
       )
-      .toBeLessThan(last ? reach : Math.max(reach, 1.5))
+      .toBeLessThan(target)
       .catch(async (e: Error) => {
         const s = (await game(page, (g) => g.self))!;
-        throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z})\n${e.message}`);
+        throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z}); last polls ${trail.join(' ')}\n${e.message}`);
       });
+    if (walking) await game(page, (g) => g.press('AltLeft', false));
   }
   await game(page, (g) => g.press('KeyW', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));

@@ -10,9 +10,9 @@ import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
-import { caveRockMaterial, SunbreakView } from './cays-cave';
+import { caveCrystalMaterial, caveFormationMaterial, caveRockMaterial, caveRootMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
-import { palmGroundMaterial } from './palm-cay-ground';
+import { palmGroundMaterial, palmTrailMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
 import { bankY, inSpurGround, SpurGround, spurGroundKey } from './reef/spur-ground';
 import { CayBattery } from './cays-battery';
@@ -418,6 +418,8 @@ export class CaysView {
   private readonly daylight = uniform(1);
   /** Palm Cay's own ground (palm-cay-ground.ts): leaf litter and coral rock rather than the other keys' look. */
   private readonly palmGround: THREE.MeshStandardNodeMaterial;
+  /** Palm Cay's trail: trodden coral grit through the coppice (palm-cay-ground.ts). */
+  private readonly palmTrail: THREE.MeshStandardNodeMaterial;
   private readonly eye = new THREE.Vector3();
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -462,7 +464,8 @@ export class CaysView {
     const placeholders0 = [flatTexture(200, 188, 160), flatTexture(96, 108, 64), flatTexture(150, 146, 138)];
     this.textures.push(...placeholders0);
     this.palmTex = new PalmCayTextures(assets, tier);
-    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex);
+    this.palmGround = palmGroundMaterial((materials.sand as THREE.MeshStandardNodeMaterial).map ?? placeholders0[0]!, (materials.grass as THREE.MeshStandardNodeMaterial).map ?? placeholders0[1]!, this.palmTex, PALM_CAY.pools);
+    this.palmTrail = palmTrailMaterial(this.palmTex);
     const placeholders = placeholders0;
     const g = groundMaterial(materials, placeholders[2]!, placeholders);
     this.ground = g.material;
@@ -482,7 +485,14 @@ export class CaysView {
     this.battery = new CayBattery(assets, tier, { concrete: materials.concrete, grass: materials.grass });
     this.trail = trailMaterial(materials, placeholders);
     this.gritTrail = gritTrailMaterial((uv) => this.palmTex.node('coral-grit', uv));
-    this.seabed = sandMaterial(null);
+    // Turtle grass on the bank round the keys: dark meadows broken by sandy blowouts, from a metre down to the bank's
+    // floor, thinning out in the last of the shallows by the beaches (the dark blotches over pale sand that read as the
+    // Bahamas from the air).
+    const sp = positionWorld.xz;
+    const depth = float(WATER_LEVEL).sub(positionWorld.y);
+    const meadowNoise = mx_noise_float(vec2(sp.x.mul(0.035).add(41), sp.y.mul(0.035))).mul(0.7).add(mx_noise_float(vec2(sp.x.mul(0.12).sub(7), sp.y.mul(0.12))).mul(0.3));
+    const meadow = smoothstep(-0.05, 0.25, meadowNoise).mul(smoothstep(0.9, 2.2, depth)).mul(smoothstep(12, 7, depth));
+    this.seabed = sandMaterial(null, meadow);
     this.seabed.name = 'cay-seabed';
     // The proxy: the cover's colours averaged, hazed into the distance as the far shore and the highway are.
     this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
@@ -494,7 +504,7 @@ export class CaysView {
     this.far.colorNode = mix(base, this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
-    this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.trail, this.gritTrail, this.seabed, this.far);
+    this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.palmTrail, this.trail, this.gritTrail, this.seabed, this.far);
 
     const fields = this.fields;
     for (const def of CAYS) {
@@ -538,7 +548,9 @@ export class CaysView {
       pool.aoNode = poolSky.mul(0.6).add(0.06);
       pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
       this.materials.push(pool);
-      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low');
+      const detail = { rock: caveRockMaterial(this.palmTex, this.daylight, true), formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
+      this.materials.push(detail.rock, detail.formation, detail.crystal, detail.root);
+      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low', { materials: detail, daylight: this.daylight });
       palm.near.add(this.sunbreak.group);
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
@@ -615,7 +627,7 @@ export class CaysView {
     for (const t of k.def.trails) {
       const ribbon = trailRibbon(t, k.field);
       this.geometries.push(ribbon);
-      const mesh = new THREE.Mesh(ribbon, iron ? this.gritTrail : this.trail);
+      const mesh = new THREE.Mesh(ribbon, k.def.id === PALM_CAY.id ? this.palmTrail : iron ? this.gritTrail : this.trail);
       mesh.name = `cay-trail-${t.id}`;
       mesh.receiveShadow = true;
       k.near.add(mesh);

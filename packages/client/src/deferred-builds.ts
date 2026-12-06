@@ -55,8 +55,8 @@ interface RenderObjectLike {
   _nodeBuilderState?: unknown;
   /** Set once the render object's vertex attributes are worked out (its first draw). */
   attributes?: unknown;
-  /** The scene's lights node (one per scene, shared by its passes). */
-  lightsNode?: { getLights(): unknown[]; setLights(lights: unknown[]): unknown };
+  /** The scene's lights node; its lights are only set while a render of that scene runs. */
+  lightsNode?: { getLights(): unknown[]; setLights(lights: unknown[]): unknown } | null;
 }
 
 interface NodeManagerLike {

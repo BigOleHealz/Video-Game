@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CAY_ISLES, CAYS, cayScrubPlan, isleField, isleFieldAt, SCRUB_CARDS, WATER_LEVEL } from '@game/shared';
+import * as THREE from 'three/webgpu';
 import { coverAt } from './cays-view';
-import { floraPlan } from './cays-flora';
+import { CayFlora, floraPlan } from './cays-flora';
 
 const segDist = (pts: readonly (readonly [number, number])[], x: number, z: number) => {
   let best = Infinity;
@@ -63,7 +64,7 @@ describe("the keys' flora", () => {
 
   it('draws a subset of them on Low, a little bigger, no more than Low drew before', () => {
     // Low's own thinner plan's counts before it became a subset of the shared one (Turtle Rocks: today's tuning).
-    const before: Record<string, number> = { 'palm-cay': 2261, 'mangrove-key': 1187, 'turtle-rocks': 60 };
+    const before: Record<string, number> = { 'palm-cay': 3213, 'mangrove-key': 1709, 'turtle-rocks': 93 };
     for (const { c, field, plan } of plans) {
       const low = floraPlan(c, field, (x, z, h, inland) => coverAt(c, x, z, h, inland, 0), true);
       expect(low.scrub.length).toBeLessThanOrEqual(before[c.id]!);
@@ -73,7 +74,7 @@ describe("the keys' flora", () => {
       for (const p of low.scrub) {
         const full = all.get(key(p));
         expect(full).toBeDefined();
-        expect(p.scale).toBeCloseTo(full!.scale * 1.2, 9);
+        expect(p.scale).toBeCloseTo(full!.scale * 1.15, 9);
       }
       // The palms don't depend on the tier.
       expect(low.palms).toEqual(plan.palms);
@@ -97,5 +98,23 @@ describe("the keys' flora", () => {
       expect(acc.max[1]).toBeCloseTo(SCRUB_CARDS[k]!.height, 2);
       expect(acc.min[1]).toBeCloseTo(0, 3);
     });
+  });
+
+  it('casts no sun shadow from the scrub cards, only their soft contact shade (#911: whole cards stamped dark squares)', () => {
+    const { c, plan } = plans[0]!;
+    const flora = new CayFlora(null, 'medium');
+    const scene = new THREE.Group();
+    for (const name of ['scrub-a', 'scrub-b', 'scrub-c', 'scrub-d']) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+      mesh.name = name;
+      scene.add(mesh);
+    }
+    const group = new THREE.Group();
+    (flora as unknown as { plantScrub(c: unknown, p: unknown, g: unknown, into: THREE.Group): void }).plantScrub(c, plan, { scene }, group);
+    const cards = group.children.filter((o) => /scrub-\d$/.test(o.name)) as THREE.Mesh[];
+    expect(cards.length).toBe(4);
+    for (const m of cards) expect(m.castShadow).toBe(false);
+    expect(group.children.some((o) => /scrub-blobs$/.test(o.name))).toBe(true);
+    flora.dispose();
   });
 });

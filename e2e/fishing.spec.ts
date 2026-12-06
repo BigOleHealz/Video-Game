@@ -79,14 +79,18 @@ test('an angler buys a rod, casts off the jetty, fights a fish in and is paid; a
     await expect.poll(() => game(b, (g) => g.fishing.anglers)).toContain(aId);
     await expect.poll(() => game(a, (g) => g.fishing.state?.phase), { timeout: 70_000, intervals: [100] }).toBe(STRIKE);
     await a.evaluate(() => {
+      const OUT_ = 1;
       const STRIKE_ = 2;
       const FIGHT_ = 3;
       const g = (window as unknown as { __game: GameDebug }).__game;
+      // Until the line comes in (Idle). A strike missed by a page that reacts late ("the fish spat the hook") puts the
+      // lure back out, waiting for the next bite: keep watching then too, or nobody sets the hook on that bite and the
+      // test waited out its 150 s with the lure in the water (CI: phase 1 at the end).
       const timer = setInterval(() => {
         const s = g.fishing.state;
         if (!s || (s.phase !== STRIKE_ && s.phase !== FIGHT_)) {
           g.press('Mouse0', false);
-          clearInterval(timer);
+          if (!s || s.phase !== OUT_) clearInterval(timer);
           return;
         }
         const f = s.fight;

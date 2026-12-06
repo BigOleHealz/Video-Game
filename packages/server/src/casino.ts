@@ -277,7 +277,7 @@ export class Casino {
     for (const [id, p] of this.sim.players) {
       if (p.vehicle !== 0 || (p.health ?? 1) <= 0) continue;
       if (!this.inside.has(id)) {
-        if (p.x <= CASINO_DOOR_WALK.x && p.x > CASINO_DOOR_WALK.x - 2 && Math.abs(p.z - CASINO_DOOR.z) <= CASINO_DOOR_WALK.halfWidth) this.enter(id);
+        if (p.x <= CASINO_DOOR_WALK.x && p.x > CASINO_DOOR_WALK.x - 2 && Math.abs(p.z - CASINO_DOOR.z) <= CASINO_DOOR_WALK.halfWidth && p.y < CASINO_DOOR_WALK.top) this.enter(id);
       } else {
         if (p.z <= CASINO_EXIT_WALK.armed) this.armed.add(id);
         if (this.armed.has(id) && this.table.seatOf(id) < 0 && p.z >= CASINO_EXIT_WALK.z && Math.abs(p.x - CASINO_EXIT_PAD.x) <= CASINO_EXIT_WALK.halfWidth) this.exit(id, tick, true);

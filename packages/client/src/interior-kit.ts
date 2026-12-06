@@ -453,6 +453,9 @@ export function disposeInstances(group: THREE.Object3D): void {
  * The casino's own carpet: a woven medallion pattern on a deep ground, drawn once on a canvas. Real casino carpets are
  * bespoke prints, so there is no texture set to borrow; the pile comes from the carpet set's normal map.
  */
+/** The fractional part, for the carpet's hash noise. */
+const fract1 = (v: number): number => v - Math.floor(v);
+
 export function carpetTexture(palette: { ground: string; field: string; accent: string; line: string; dot: string }, repeatMetres: number, anisotropy: number): THREE.CanvasTexture {
   const S = 512;
   const canvas = document.createElement('canvas');
@@ -529,6 +532,40 @@ export function carpetTexture(palette: { ground: string; field: string; accent: 
     g.fill();
     g.fillStyle = palette.accent;
   }
+  // Real hotel carpet is never flat colour: a busy filler of small scrolls and flecks fills the ground between the big
+  // motifs, and the whole is woven, so every tuft is a touch lighter or darker than its neighbours, in rows. Without these
+  // the pattern read as vector stickers on a flat floor.
+  g.strokeStyle = palette.line;
+  g.lineWidth = 2.5;
+  g.globalAlpha = 0.55;
+  for (let i = 0; i < 64; i++) {
+    const h = (k: number): number => fract1(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453);
+    const cx = h(1) * S;
+    const cy = h(2) * S;
+    // Keep the filler off the rosettes.
+    const nearRosette = [[0, 0], [S, 0], [0, S], [S, S], [S / 2, S / 2]].some(([x, y]) => Math.hypot(cx - x!, cy - y!) < S * 0.2);
+    if (nearRosette) continue;
+    const a = h(3) * Math.PI * 2;
+    g.beginPath();
+    g.arc(cx, cy, 7 + h(4) * 6, a, a + Math.PI * 1.3);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  const img = g.getImageData(0, 0, S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      // Tufts: per-pixel grain, plus faint weave rows two pixels apart.
+      const grain = fract1(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) - 0.5;
+      const weave = ((x + (y >> 1)) & 3) === 0 ? -0.05 : 0;
+      const f = 1 + grain * 0.22 + weave;
+      d[i] = Math.min(255, d[i]! * f);
+      d[i + 1] = Math.min(255, d[i + 1]! * f);
+      d[i + 2] = Math.min(255, d[i + 2]! * f);
+    }
+  }
+  g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

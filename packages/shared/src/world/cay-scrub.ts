@@ -128,12 +128,12 @@ export interface CayScrubPlan {
 }
 
 /** The scan's spacing (m): one chance of a thicket per cell of this grid. */
-export const CAY_SCRUB_STEP = 3;
+export const CAY_SCRUB_STEP = 2.5;
 /** The seed of a key's flora rng (its thickets, then the client's palms). */
 export const cayFloraSeed = (c: CayDef): number => c.seed ^ 0x5eed;
 
 /** Metres kept clear each side of a trail's centre line, round a landing's root, and round a lookout or pool. */
-export const CAY_TRAIL_CLEAR = 2.4;
+export const CAY_TRAIL_CLEAR = 3;
 const LANDING_CLEAR = 14;
 const SIGHT_CLEAR = 7;
 /** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
@@ -206,12 +206,12 @@ export function* cayScrubBuild(c: CayDef): Generator<void, CayScrubPlan> {
       if (inland < 2.5) continue;
       const cv = coverAt(c, px, pz, h, inland, 0);
       const glade = bankNoise(px / 38, pz / 38, c.seed + 5) * 0.7 + bankNoise(px / 13, pz / 13, c.seed + 6) * 0.3;
-      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.35) * 1.8)) * (glade < -0.3 ? 0.08 : glade < -0.12 ? 0.5 : 0.95);
+      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97);
       if (next() > chance) continue;
       if (!cayClearOf(c, px, pz, CAY_TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
       const shelter = Math.min(1, inland / 25);
-      const s = (0.42 + 0.28 * shelter + next() * 0.22) * (c.barren ? BARREN_GROW : 1);
+      const s = (0.42 + 0.28 * shelter + next() * 0.24) * (c.barren ? BARREN_GROW : 1);
       const yaw = next() * Math.PI * 2;
       const kind = Math.floor(next() * 4);
       scrub.push({

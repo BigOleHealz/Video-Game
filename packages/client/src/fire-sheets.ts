@@ -51,19 +51,21 @@ export class FireSheets {
     const x = abs(u.sub(0.5).sub(sway)).mul(2);
     const width = pow(float(1).sub(v), 0.5);
     const body = clamp(float(1).sub(pow(x.div(width.max(0.001)), 1.6)), 0, 1);
-    const shape = body.mul(float(1.05).sub(v.mul(0.6))).sub(noise.mul(0.9)).add(0.3);
-    const mask = smoothstep(0.02, 0.14, shape).mul(smoothstep(0, 0.1, v));
+    // Noise eats deep into the tongue, so it tears into ragged licks rather than a clean triangle (#946).
+    const shape = body.mul(float(1.1).sub(v.mul(0.6))).sub(noise.mul(1.3)).add(0.5);
+    // A soft edge: a crisp one read as a flat orange cut-out pasted in a window (#946).
+    const mask = smoothstep(0.0, 0.32, shape).mul(smoothstep(0, 0.1, v));
     // How hot this part burns: deep in the flame and low over the fuel hottest, the frayed edges and tips coolest.
     const core = clamp(shape.mul(1.5).add(float(0.2).sub(v.mul(0.45))), 0, 1);
     // AgX washes bright fire toward peach and white, so the inputs are redder and kept low; only the very core goes yellow.
     const red = vec3(0.7, 0.05, 0.0);
-    const orange = vec3(1.7, 0.33, 0.0);
-    const yellow = vec3(2.0, 0.9, 0.12);
+    const orange = vec3(1.35, 0.25, 0.0);
+    const yellow = vec3(1.7, 0.75, 0.1);
     const colour = mix(mix(red, orange, smoothstep(0.05, 0.3, core)), yellow, smoothstep(0.5, 0.9, core));
     this.material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.material.colorNode = colour.mul(heat.mul(0.3).add(0.85));
     // Thinner at the frayed edges, so the flames don't read as cut-out cards.
-    this.material.opacityNode = mask.mul(smoothstep(0, 0.35, core).mul(0.35).add(0.65)).mul(clamp(heat.mul(1.4), 0, 1));
+    this.material.opacityNode = mask.mul(smoothstep(0, 0.45, core).mul(0.5).add(0.5)).mul(clamp(heat.mul(1.4), 0, 1));
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, MAX_SHEETS);
     this.mesh.name = 'fire-sheets';
     this.mesh.count = 0;
