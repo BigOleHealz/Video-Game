@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, step, uniform, uv, vertexColor } from 'three/tsl';
+import { abs, attribute, color, dot, float, floor, fract, hash, mix, normalWorld, positionLocal, sin, smoothstep, step, texture, uniform, uv, vec3, vertexColor } from 'three/tsl';
+import type { Node } from 'three/webgpu';
 import type { BlockLayout, DestructibleBuilding, Destruction, Stairwell } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
@@ -213,11 +214,24 @@ export class Kit {
     return m;
   }
 
-  /** Stucco tinted to a building's colour, for debris and rubble from it. */
+  /**
+   * Broken masonry tinted to a building's colour, for debris and rubble from it: the stucco's grain at a finer scale,
+   * mottled darker and lighter over each lump (dust, soot, the broken core showing through) and flecked with grit, so a
+   * heap reads as rough rubble rather than smooth pale stones all of one colour (#928).
+   */
   debrisMaterial(tint: number): THREE.Material {
     const base = this.materials.get('stucco') as THREE.MeshStandardNodeMaterial;
     const m = new THREE.MeshStandardNodeMaterial({ map: base.map, normalMap: base.normalMap, roughnessMap: base.roughnessMap, roughness: 1 });
     m.color.setRGB(...hexToLinear(tint), THREE.LinearSRGBColorSpace);
+    if (base.map) {
+      const grain = texture(base.map, uv().mul(DEBRIS_GRAIN)).rgb;
+      const p = positionLocal.mul(DEBRIS_MOTTLE);
+      const n = valueNoise(p).mul(0.6).add(valueNoise(p.mul(2.7).add(vec3(5.2, 1.3, 7.7))).mul(0.4));
+      // Dark patches (soot, dust, the core) and a few bright chips; fine grit specks over all of it.
+      const shade = mix(float(DEBRIS_DARK), float(1.04), smoothstep(0.25, 0.75, n));
+      const grit = step(0.9, valueNoise(positionLocal.mul(40))).mul(0.35);
+      m.colorNode = grain.mul(color(m.color)).mul(shade.sub(grit));
+    }
     return m;
   }
 
@@ -837,3 +851,21 @@ export function blockDrop(t: number): number {
   return 0.5 * BLOCK_FALL * t * t;
 }
 const BLOCK_FALL = 6.5;
+
+/** The debris stucco's grain repeats this many times across a lump's face (one tile per metre-lump read as smooth). */
+const DEBRIS_GRAIN = 3;
+/** Mottling scale over a lump (per metre of the 1 m lump shape). */
+const DEBRIS_MOTTLE = 4;
+/** How dark the darkest mottled patches go (of the tint). */
+const DEBRIS_DARK = 0.5;
+
+/** Smooth value noise in 0..1 over 3-D space (no texture), from a hash of the lattice corners. */
+function valueNoise(p: Node<'vec3'>): Node<'float'> {
+  const i = floor(p);
+  const f = fract(p);
+  const u = f.mul(f).mul(float(3).sub(f.mul(2)));
+  const h = (x: number, y: number, z: number) => fract(sin(dot(i.add(vec3(x, y, z)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+  const x0 = mix(mix(h(0, 0, 0), h(1, 0, 0), u.x), mix(h(0, 1, 0), h(1, 1, 0), u.x), u.y);
+  const x1 = mix(mix(h(0, 0, 1), h(1, 0, 1), u.x), mix(h(0, 1, 1), h(1, 1, 1), u.x), u.y);
+  return mix(x0, x1, u.z) as unknown as Node<'float'>;
+}
