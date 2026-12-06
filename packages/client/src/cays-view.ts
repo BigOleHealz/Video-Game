@@ -565,7 +565,7 @@ export class CaysView {
     this.stones = new CayStones(assets, tier);
     this.battery = new CayBattery(assets, tier, { concrete: materials.concrete, grass: materials.grass });
     this.trail = trailMaterial(materials, placeholders);
-    this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
+    this.gritTrail = gritTrailMaterial((uv) => this.palmTex.node('coral-grit', uv));
     this.seabed = sandMaterial(null);
     this.seabed.name = 'cay-seabed';
     // The proxy: the cover's colours averaged, hazed into the distance as the far shore and the highway are.
@@ -674,10 +674,6 @@ export class CaysView {
         if (this.disposed) return void assets.releaseTexture(t);
         this.ironHeld.push(t);
         this.ironMaps.normal.value = t;
-        // Rebuilt once the real normal map is in: swapping the flat placeholder's value alone left the compiled ground
-        // drawing with a stale binding (seen on WebGL2: the same shader, but the key read as dark blue-grey slate lit
-        // only by the sky until the material was rebuilt).
-        this.ironGround.needsUpdate = true;
       });
     }
   }
