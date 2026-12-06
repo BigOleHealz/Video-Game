@@ -61,8 +61,8 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'stand', at: [1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
     // The Phalanx is worked from inside the hangar under armour; the 25 mm gunners stand at their mounts in the open.
     { kind: 'stand', at: [0, 8, 24] },
-    { kind: 'stand', at: [-5.6, 8.1, 5.4] },
-    { kind: 'stand', at: [5.6, 8.1, 5.4] },
+    { kind: 'stand', at: [-7.1, 6.15, 2.6] },
+    { kind: 'stand', at: [6.65, 6.1, 3.7] },
     { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     // The missile station (warship-missiles.ts): the combat information centre under the bridge, under armour.
