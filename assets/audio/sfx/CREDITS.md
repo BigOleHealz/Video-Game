@@ -271,3 +271,9 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 | `ship-engine` | [Slowboat Engine Reving by FillSoko](https://freesound.org/people/FillSoko/sounds/456083/) | A 32 s stretch slowed to 0.8x and low-passed at 700 Hz, an 8-second seamless loop. |
 | `airboat-run` | [Airplane Engine Sound 1 by 77Pacer](https://freesound.org/people/77Pacer/sounds/425269/), [Prop Plane by Mozfoo](https://freesound.org/people/Mozfoo/sounds/440163/) | Both high-passed at 80 Hz and mixed, a 7.5-second seamless loop: a propeller's drone over a big engine. |
 | `gator-growl-1..3`, `gator-hiss-1` | [G12-01-Alligator Growl by craigsmith](https://freesound.org/people/craigsmith/sounds/437933/) | Three bellows cut from the recording; the hiss is one of them high-passed at 1.4 kHz and mixed over the original. |
+
+## Daytime marsh (`ambience/marsh-day`)
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `ambience/marsh-day` (Sawgrass Island's daytime insects, frogs and birds) | [SummerMorningSwampSoundscapeJune2016 by kvgarlic](https://freesound.org/people/kvgarlic/sounds/348570/) (CC0 1.0) | A 16-second seamless loop from the steady stretch (30 to 49 s), high-passed at 60 Hz and level-matched to the night loop it replaces. Built by `reference/tools/sfx-build/build_marsh_day.py`. |

@@ -290,4 +290,8 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
     const rows = await this.sql`insert into payment_webhook_events (event_id, received_at) values (${eventId}, ${new Date(now)}) on conflict do nothing returning event_id`;
     return rows.length === 1;
   }
+
+  async releaseWebhookEvent(eventId: string): Promise<void> {
+    await this.sql`delete from payment_webhook_events where event_id = ${eventId}`;
+  }
 }
