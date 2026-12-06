@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BAY_BOUNDS, BOAT_ID_BASE, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState, PropKind } from '@game/shared';
+import { BAY_BOUNDS, BOAT_ID_BASE, gladeInland, Buttons, CITY, initPhysics, MAINLAND_LAND, MAX_HEALTH, MoveMode, onLand, onLandOrWall, startSwimming, SWIM_REST_Y, type PlayerState, PropKind } from '@game/shared';
 import { Room } from './room';
 import { HOLD_RANGE, PATROL_ID_BASE, PATROL_ID_END } from './patrol-boats';
 import { CRUISER_ID_BASE, CRUISER_ID_END } from './pursuit';
@@ -41,6 +41,28 @@ const cruisers = (room: Room) => [...room.sim.vehicles.values()].filter((v) => v
 const afloat = (x: number, z: number) => !onLandOrWall(CITY.lands, x, z, 0) && x > BAY_BOUNDS.west && x < BAY_BOUNDS.east && z > BAY_BOUNDS.north && z < BAY_BOUNDS.south;
 
 describe('patrol boats', () => {
+  it("won't follow a wanted swimmer into Sawgrass Island's creeks: the flats are a refuge", () => {
+    const room = new Room(CITY, { police: true, traffic: 0, peds: 0 });
+    const p = room.addPlayer();
+    // In the station creek, 2.5 m deep, well inside the coast.
+    const [x, z] = [1720, -1100];
+    expect(gladeInland(x, z)).toBeGreaterThan(20);
+    room.sim.setPlayer(p.id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
+    const me = room.sim.players.get(p.id)!;
+    startSwimming(me, x, z);
+    room.sim.physics.placeCharacter(p.id, me.x, me.y, me.z);
+    room.step();
+    room.police.record(p.id, 'theft', room.tick);
+    room.police.record(p.id, 'theft', room.tick);
+    let inside = 0;
+    for (let i = 0; i < 30 * 45; i++) {
+      room.step();
+      me.mode = MoveMode.Swim;
+      for (const b of patrols(room)) if (gladeInland(b.x, b.z) > 0) inside++;
+    }
+    expect(inside).toBe(0);
+  });
+
   it('come out of open water for a wanted swimmer, never touch land, hold off them and shoot', () => {
     const { room, p, me } = swimmer(30);
     let first: { x: number; z: number } | null = null;

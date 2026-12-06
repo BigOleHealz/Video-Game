@@ -1,4 +1,5 @@
 import {
+  gladeInland,
   inBay,
   BOAT_SHOAL_DEPTH,
   boatSpec,
@@ -347,6 +348,8 @@ export class PatrolBoats {
   /** Open water at (x, z), at least `clear` from any land, inside the bay, and not a beach's shallows (where hulls ground). */
   private wet(x: number, z: number, clear: number): boolean {
     if (!inBay(x, z, clear)) return false;
+    // Sawgrass Island's flats and creeks are a refuge: a patrol boat stops at its coast (only the helicopter follows in).
+    if (gladeInland(x, z) > -clear) return false;
     const lands = this.sim.layout.lands;
     return !onLandOrWall(lands, x, z, clear) && seabedY(lands, x, z) < WATER_LEVEL - BOAT_SHOAL_DEPTH - 0.5 && !this.underLowDeck(x, z, clear);
   }

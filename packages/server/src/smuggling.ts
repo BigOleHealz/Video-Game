@@ -17,6 +17,10 @@ import {
   packageY,
   passEnd,
   pickDropZone,
+  pickGladeZone,
+  atCampStash,
+  CAMP_STASH,
+  GLADE_DROP_EVERY,
   planDrop,
   POLICE_DELAY_TICKS,
   PURSUIT_TICKS,
@@ -28,6 +32,7 @@ import {
   SmugglePhase,
   starsFor,
   SWIM_DRAFT,
+  TICK_HZ,
   WATER_LEVEL,
   type BuyerSpot,
   type PlanePass,
@@ -51,6 +56,8 @@ export interface SmugglingOptions {
   first?: number;
   /** Off: no drops (zombie rooms, tests that don't want them). */
   enabled?: boolean;
+  /** Every this many drops comes in over Sawgrass Island's swamp (where the layout has it; 0 never). */
+  swampEvery?: number;
 }
 
 /**
@@ -71,12 +78,20 @@ export class SmugglingRun {
   private forced = new Set<number>();
   private phase: SmugglePhase = SmugglePhase.Idle;
   private round = 0;
+  /** Drops started in this room, for the swamp's turn. */
+  private drops = 0;
   private zone = { x: 0, z: 0 };
   private pass: PlanePass = { x: 0, z: 0, yaw: 0, start: 0 };
   private buyer = 255;
   private warned = 0;
   private dropTick = 0;
   private guarded = false;
+  /** This drop is over the swamp: the buyer waits at the smuggler's camp, and no police boats come (they can't follow into the flats). */
+  private swamp = false;
+  private readonly swampEvery: number;
+  /** The camp's footlocker: the tick it's full again (0: full). Only where the layout has the camp. */
+  private stash = 0;
+  private readonly hasStash: boolean;
   private nextDrop: number;
   private nextId = 1;
   private readonly period: number;
@@ -94,6 +109,8 @@ export class SmugglingRun {
   ) {
     this.spots = buyerSpots(sim.layout.lands);
     this.period = options.period ?? SMUGGLE_PERIOD_TICKS;
+    this.swampEvery = this.spots.some((s) => s.swamp) ? (options.swampEvery ?? GLADE_DROP_EVERY) : 0;
+    this.hasStash = this.spots.some((s) => s.swamp);
     this.nextDrop = options.first ?? SMUGGLE_FIRST_TICKS;
     this.enabled = (options.enabled ?? true) && this.spots.length > 0 && sim.layout.lands.length > 0;
   }
@@ -121,18 +138,53 @@ export class SmugglingRun {
     return this.spots[this.buyer];
   }
 
-  /** Starts a drop now at (x, z), or at a zone picked as usual (tests, and the SMUGGLE_AT knob). False when none could be planned. */
-  start(tick: number, at?: { x: number; z: number }): boolean {
-    const zone = at ?? pickDropZone(this.sim.layout.lands, this.rng);
+  /**
+   * Interact at the smuggler's camp's footlocker: a full one pays CAMP_STASH.cash at once (like the heists) and fills
+   * again CAMP_STASH.refillSeconds later. True when it paid.
+   */
+  use(id: number, tick: number): boolean {
+    if (!this.enabled || !this.hasStash) return false;
+    if (this.stash && tick >= this.stash) this.stash = 0;
+    if (this.stash) return false;
+    const p = this.sim.players.get(id);
+    if (!p || isDead(p) || p.down || p.vehicle || !atCampStash(p.x, p.y, p.z)) return false;
+    this.stash = Math.max(1, tick + Math.round(CAMP_STASH.refillSeconds * TICK_HZ));
+    this.hooks.give(id, CAMP_STASH.cash, 'stash');
+    this.revision++;
+    return true;
+  }
+
+  /** The footlocker's state: the tick it's full again, 0 while it's full. */
+  get stashFull(): number {
+    return this.stash;
+  }
+
+  /** Whether a drop is over Sawgrass Island's swamp. */
+  get overSwamp(): boolean {
+    return this.swamp;
+  }
+
+  /**
+   * Starts a drop now at (x, z), or at a zone picked as usual (tests, and the SMUGGLE_AT knob). Every `swampEvery`th
+   * drop (or one asked for with `swamp`) comes in over the swamp, the buyer waiting at the smuggler's camp. False when
+   * none could be planned.
+   */
+  start(tick: number, at?: { x: number; z: number }, swamp?: boolean): boolean {
+    const over = swamp ?? (this.swampEvery > 0 && (this.drops + 1) % this.swampEvery === 0);
+    const zone = at ?? (over ? pickGladeZone(this.sim.layout.lands, this.rng) : pickDropZone(this.sim.layout.lands, this.rng));
     if (!zone) return false;
+    this.drops++;
+    this.swamp = over;
     this.round = (this.round + 1) & 0xffff;
     this.phase = SmugglePhase.Warning;
     this.zone = { x: zone.x, z: zone.z };
     this.warned = tick;
     this.dropTick = tick + SMUGGLE_WARNING_TICKS;
     this.guarded = false;
-    this.buyer = this.rng.int(0, this.spots.length);
-    const plan = planDrop(this.sim.layout.lands, this.rng, zone.x, zone.z, this.dropTick, this.nextId);
+    // The camp's buyer deals only for the swamp's drops; the sea's are at the city spots.
+    const choices = this.spots.map((s, k) => (!!s.swamp === over ? k : -1)).filter((k) => k >= 0);
+    this.buyer = choices.length ? choices[this.rng.int(0, choices.length)]! : 255;
+    const plan = planDrop(this.sim.layout.lands, this.rng, zone.x, zone.z, this.dropTick, this.nextId, over);
     this.nextId = ((this.nextId + plan.packages.length - 1) % 250) + 1;
     this.pass = plan.pass;
     // A drop on top of one still out there (only a test does that): the old packages stay where they are.
@@ -147,6 +199,11 @@ export class SmugglingRun {
   }
 
   step(tick: number): void {
+    // The footlocker fills again: everyone is told, so the prompt comes back.
+    if (this.stash && tick >= this.stash) {
+      this.stash = 0;
+      this.revision++;
+    }
     if (this.enabled && this.phase === SmugglePhase.Idle && tick >= this.nextDrop && !this.start(tick)) this.nextDrop = tick + this.period;
     if (this.phase === SmugglePhase.Warning && tick >= this.dropTick) {
       this.phase = SmugglePhase.Live;
@@ -169,7 +226,7 @@ export class SmugglingRun {
       if (!this.guarded && tick >= firstLand + POLICE_DELAY_TICKS) {
         this.guarded = true;
         const until = Math.max(tick, ...[...this.packages.values()].map((p) => p.land + PACKAGE_LIFE_TICKS));
-        if (this.packages.size || this.carrying.size) this.hooks.guard(this.zone.x, this.zone.z, GUARD_BOATS, until, tick);
+        if ((this.packages.size || this.carrying.size) && !this.swamp) this.hooks.guard(this.zone.x, this.zone.z, GUARD_BOATS, until, tick);
       }
       if (!this.packages.size && tick >= passEnd(this.pass)) {
         this.phase = SmugglePhase.Idle;
@@ -303,6 +360,7 @@ export class SmugglingRun {
       zone: this.zone,
       buyer: this.buyer,
       warned: this.warned,
+      stash: this.stash,
       pass: this.pass,
       packages: this.list(),
       carriers: [...this.carrying].map(([id, count]) => ({ id, count })),

@@ -10,6 +10,7 @@ const state = (over: Partial<SmuggleStateMessage> = {}): SmuggleStateMessage => 
   zone: { x: 0, z: -600 },
   buyer: 0,
   warned: 100,
+  stash: 0,
   pass: { x: 0, z: 0, yaw: 0, start: 400 },
   packages: [],
   carriers: [],
