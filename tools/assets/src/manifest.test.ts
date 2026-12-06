@@ -34,7 +34,7 @@ describe('asset manifest helpers', () => {
   });
   it("keeps the helicopters' and the tank's middle LOD (Low's close-up) tight enough for cockpit frames and wheels", () => {
     // At 0.01 of a 20 m helicopter (20 cm) the Black Hawk's cockpit frames folded into shards and its wheels into polygons.
-    for (const id of ['military/uh-60-black-hawk', 'military/ah-64-apache', 'simple-tank']) expect(lodError(id, 1)).toBeLessThanOrEqual(0.003);
+    for (const id of ['military/uh-60-black-hawk', 'military/ah-64-apache', 'military/m1-abrams']) expect(lodError(id, 1)).toBeLessThanOrEqual(0.003);
     expect(lodError('military/uh-60-black-hawk', 2)).toBe(0.2);
   });
 });
