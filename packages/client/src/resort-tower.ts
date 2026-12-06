@@ -249,9 +249,22 @@ export class ResortTower {
     m.aoNode = roof.select(float(0.4), float(1));
     m.normalNode = roof.select(transformNormalToView(normalWorld), transformNormalToView(bent));
     // At night under half the rooms are lit, each its own warmth, set back behind the glass (none at the spandrel).
-    const lit = fract(sin(floorId.add(stage.mul(5.3)).mul(12.9898).add(panelId.div(2).floor().mul(78.233))).mul(43758.5453)).greaterThan(0.55);
-    const warmth = mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.75, 0.45), cellB);
-    const rooms = warmth.mul(lit.select(float(0.1).add(cellA.mul(0.08)), float(0.006))).mul(glassMask).mul(spandrel.oneMinus()).mul(this.night);
+    // Each room is two panels wide. A third or so are lit, and a lit room isn't a flat tile: it's brightest up by its
+    // ceiling light and toward its middle, half its windows may be behind drawn curtains (a dim warm glow), rooms differ
+    // a lot in brightness, and the odd one is lit cool by a TV. Unlit rooms keep a faint glimmer.
+    const roomId = panelId.div(2).floor();
+    const roomHash = (k: number) => fract(sin(floorId.add(stage.mul(5.3)).mul(12.9898 + k).add(roomId.mul(78.233 + k * 3.1))).mul(43758.5453));
+    const lit = roomHash(0).greaterThan(0.62);
+    const roomU = fract(panelId.div(2)).mul(2).add(u).div(2);
+    const ceiling = mix(float(0.45), float(1), smoothstep(0.25, 0.95, v));
+    const middle = float(1).sub(roomU.sub(0.5).abs().mul(0.9));
+    const curtain = roomHash(1).mul(0.9);
+    const behindCurtain = roomU.lessThan(curtain.mul(0.5)).or(roomU.greaterThan(curtain.mul(-0.5).add(1)));
+    const brightness = roomHash(2).pow(1.6).mul(0.24).add(0.06);
+    const tv = roomHash(3).greaterThan(0.9);
+    const warmth = tv.select(vec3(0.55, 0.7, 1.0), mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.78, 0.5), cellB));
+    const roomLight = brightness.mul(ceiling).mul(middle).mul(behindCurtain.select(float(0.3), float(1)));
+    const rooms = warmth.mul(lit.select(roomLight, float(0.006))).mul(glassMask).mul(spandrel.oneMinus()).mul(this.night);
     // The lobby glows warm through its glass day and night (chandeliers inside), brighter after dark.
     // Brightest up under the lobby's ceiling (its chandeliers), falling off toward the floor, with each pane a touch different.
     const lobbyLight = smoothstep(0.5, 5.6, height).pow(2).mul(cellA.mul(0.4).add(0.8));
