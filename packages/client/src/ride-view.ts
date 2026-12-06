@@ -359,7 +359,6 @@ export class SkateParkView {
   constructor(concrete: THREE.Material | null = null) {
     this.group.name = P.name;
     const w = P.east - P.west;
-    const d = P.south - P.north;
     // The pad and the fun boxes in one faceted mesh: a flat slab, and each box as planes between its profile's points
     // (sharp lips and edges, which the old 0.2 m height grid smoothed into soft mounds: #922). Heights from the shared
     // floor at those points, so what you see is what you roll on. UVs are world metres for the concrete's grain.
