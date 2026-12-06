@@ -443,8 +443,30 @@ const PARTY_FADE = 0.25;
  * hand-over of the vault keycard.
  */
 export const HOSTAGE_CLIPS = ['handsUpIn', 'handsUpHold', 'handsUpOut', 'cowerIn', 'cowerHold', 'cowerOut', 'handOver'] as const;
-/** How a person at gunpoint holds themselves: arms raised where they stand, or ducked down with the hands over the head. */
-export type Surrender = 'handsUp' | 'cower';
+/**
+ * The kneel (CMU 23_03, a kneel to comfort someone) is in hostage sets built since 2026-12-06. A set without it still
+ * plays the rest, and a kneel then falls back to hands up standing.
+ */
+export const KNEEL_CLIPS = ['kneelIn', 'kneelHold', 'kneelOut'] as const;
+/**
+ * How a person at gunpoint holds themselves: arms raised where they stand, ducked down with the hands over the head, or
+ * down on their knees with their hands raised before their face.
+ */
+export type Surrender = 'handsUp' | 'cower' | 'kneel';
+
+/** Bones of the upper body (arms, neck and head) that a kneeling hostage takes from the cowering clips. */
+const UPPER = /Clavicle|UpperArm|Forearm|Hand|Finger|Neck|Head/;
+
+/**
+ * The kneel's legs, hips and back with another clip's arms and head (the cower's: hands raised before the face, head
+ * ducked). CMU has no surrender take; the kneel's own arms reach out to comfort someone, and the hands-up clip's (a reach
+ * up to grab something) reach forward over a kneeling body.
+ */
+export function kneelWithArms(kneel: THREE.AnimationClip, hands: THREE.AnimationClip, name: string): THREE.AnimationClip {
+  const upper = (t: THREE.KeyframeTrack): boolean => UPPER.test(t.name.split('.')[0]!);
+  const tracks = [...kneel.tracks.filter((t) => !upper(t)), ...hands.tracks.filter(upper)].map((t) => t.clone());
+  return new THREE.AnimationClip(name, Math.max(kneel.duration, hands.duration), tracks);
+}
 /** Seconds the hand-over blends in and out over. */
 const HAND_OVER_FADE = 0.3;
 
@@ -701,7 +723,11 @@ export class Locomotion {
     if (this.hostageClips) return;
     const found = HOSTAGE_CLIPS.map((n) => [n, clips.get(n)] as const).filter((e): e is readonly [(typeof HOSTAGE_CLIPS)[number], THREE.AnimationClip] => !!e[1]);
     if (found.length < HOSTAGE_CLIPS.length) return;
-    this.hostageClips = new Map(found.map(([n, clip]) => {
+    const all: (readonly [string, THREE.AnimationClip])[] = [...found];
+    if (KNEEL_CLIPS.every((n) => clips.has(n))) {
+      for (const part of ['In', 'Hold', 'Out'] as const) all.push([`kneel${part}`, kneelWithArms(clips.get(`kneel${part}`)!, clips.get(`cower${part}`)!, `kneel${part}`)]);
+    }
+    this.hostageClips = new Map(all.map(([n, clip]) => {
       const a = this.mixer.clipAction(clip);
       a.play();
       a.timeScale = 0; // timed by hand
@@ -1195,7 +1221,7 @@ export class Locomotion {
     let surrendering = 0;
     const hc = this.hostageClips;
     if (hc) {
-      if (this.surrender) this.surrenderPose = this.surrender;
+      if (this.surrender) this.surrenderPose = this.surrender === 'kneel' && !hc.has('kneelIn') ? 'handsUp' : this.surrender;
       const pose = this.surrenderPose;
       const into = hc.get(`${pose}In`)!;
       const hold = hc.get(`${pose}Hold`)!;
@@ -1286,6 +1312,26 @@ export class Locomotion {
       this.swim.timeScale = swimTimeScale(pace, towed);
     }
     this.mixer.update(this.rise && this.rising >= 0 ? 0 : dt);
+  }
+
+  /**
+   * Stands idle in `clip` rather than the clip set's own idle, `start` seconds into it: a crowd standing about, each
+   * with their own idle and out of step with each other.
+   */
+  useIdle(clip: THREE.AnimationClip, start = 0): void {
+    const next = this.mixer.clipAction(clip);
+    if (next === this.idle) return;
+    next.play();
+    next.time = ((start % clip.duration) + clip.duration) % clip.duration;
+    next.setEffectiveWeight(this.idle.getEffectiveWeight());
+    this.idle.stop();
+    this.idle = next;
+  }
+
+  /** Starts the idle `start` seconds in, so people who arrive together don't fidget in step. */
+  offsetIdle(start: number): void {
+    const d = this.idle.getClip().duration;
+    this.idle.time = ((start % d) + d) % d;
   }
 
   /** Forget the last position, e.g. after the avatar was hidden in a car. */
