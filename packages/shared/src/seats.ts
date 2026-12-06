@@ -68,6 +68,11 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     // The missile station (warship-missiles.ts): the combat information centre under the bridge, under armour.
     { kind: 'stand', at: [-1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
   ],
+  // The airboat (boat.ts AIRBOAT): the driver up on the seat before the fan cage, a rider on the bench forward.
+  [VehicleModel.Airboat]: [
+    { kind: 'seat', at: [0, 0.62, 0.55] },
+    { kind: 'seat', at: [0, 0.42, -0.6] },
+  ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },
     { kind: 'stand', at: [-0.42, -0.1, 2.35] },

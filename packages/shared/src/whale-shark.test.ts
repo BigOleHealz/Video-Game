@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_WITH_BASE } from './world/military';
-import { WHALE_SHARK, whaleSharkClearance, whaleSharkPose } from './whale-shark';
+import { WHALE_SHARK, WHALE_SHARK_FEED, whaleSharkClearance, whaleSharkFeeding, whaleSharkPose } from './whale-shark';
 import { insideWreck, wreckTouches } from './shipwreck';
 import { onLandOrWall, WATER_LEVEL } from './water';
 
@@ -45,5 +45,20 @@ describe('whale shark', () => {
       expect(Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z)).toBeLessThan(0.1);
       last = { ...p };
     }
+  });
+  it('filter-feeds now and then: mouth wide open for a while, then shut while it cruises', () => {
+    let open = 0;
+    let shut = 0;
+    for (let t = 0; t < WHALE_SHARK_FEED.every; t += 0.5) {
+      const g = whaleSharkPose(t).gape;
+      expect(g).toBeGreaterThanOrEqual(0);
+      expect(g).toBeLessThanOrEqual(1);
+      if (g > 0.6) open += 0.5;
+      if (g === 0) shut += 0.5;
+    }
+    expect(open).toBeGreaterThan(20);
+    expect(shut).toBeGreaterThan(60);
+    // It opens and closes gradually.
+    for (let t = 0; t < 400; t += 1 / 30) expect(Math.abs(whaleSharkFeeding(t + 1 / 30) - whaleSharkFeeding(t))).toBeLessThan(0.02);
   });
 });

@@ -384,8 +384,8 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/make-whale-shark.ts) the model is
-turned nose forward and scaled, reduced from 40,128 to 9,000 triangles, and its textures are removed. The skin is
-shaded procedurally in game.
+turned nose forward and scaled, its front half widened and its head flattened, reduced from 40,128 to 9,000 triangles,
+and its textures are removed. The skin is shaded procedurally in game.
 
 ## ss-minnow
 
@@ -1911,6 +1911,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
+## glades/airboat
+
+"Rascal Mini Airboat" by boatusfoundation
+https://sketchfab.com/3d-models/rascal-mini-airboat-9059a19d244a424c8bf60a9314743c8e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The airboats at Sawgrass Island's ranger station dock (shared/src/boat.ts AIRBOAT). Turned bow to -Z, scaled to 4.4 m, reduced to about 14,000 triangles and its blended materials cut out instead by tools/assets/src/make-airboat.ts.
 
 ## cays/scrub-cards
 

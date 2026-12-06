@@ -139,3 +139,45 @@ describe('wreckPose', () => {
     expect(last).toBeLessThan(3);
   });
 });
+
+describe('Marine model loading', () => {
+  const cruiser = (x: number, wrecked = false): VehicleSnapshot => ({
+    id: 9, x, y: WATER_LEVEL, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 100, wrecked, model: VehicleModel.Paloma, occupant: 0, police: false, siren: false, fuel: 1,
+  });
+  /** An asset library that records each LOD asked for and never resolves (nothing here needs the model). */
+  const library = () => {
+    const asked: number[] = [];
+    const assets = { has: () => true, lods: () => 4, instantiate: (_id: string, lod: number) => (asked.push(lod), new Promise(() => {})) };
+    return { asked, assets: assets as unknown as ConstructorParameters<typeof Marine>[0] };
+  };
+
+  it('fetches only the far LOD for a cruiser in sight but past the far range, and the near one once it closes in', () => {
+    const { asked, assets } = library();
+    const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
+    marine.drawDistance = 320;
+    // Moored ~420 m off (the marina from spawn): in loading range, far past where the near LOD is drawn.
+    marine.update([cruiser(420)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([3]);
+    marine.update([cruiser(150)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([3, 2]);
+    marine.dispose();
+  });
+
+  it('fetches only the near LOD for cruisers moored close by (the two at the spawn dock)', () => {
+    const { asked, assets } = library();
+    const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
+    marine.drawDistance = 320;
+    marine.update([cruiser(45)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([2]);
+    marine.dispose();
+  });
+
+  it('fetches the near LOD for a far wreck (its breakup splits from it)', () => {
+    const { asked, assets } = library();
+    const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
+    marine.drawDistance = 320;
+    marine.update([cruiser(420, true)], 1 / 60, { x: 0, z: 0 });
+    expect(asked.sort()).toEqual([2, 3]);
+    marine.dispose();
+  });
+});

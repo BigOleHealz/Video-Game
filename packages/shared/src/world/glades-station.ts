@@ -415,9 +415,12 @@ export function moundPathDistance(x: number, z: number): number {
   return best;
 }
 
+/** How far out from the dock (m) the berths' water is kept clear of trees. */
+const BERTH_WATER = 12;
+
 /**
  * Whether (x, z) is within `margin` of the visitor works' footprint (the boardwalk, the tower, the station and its
- * porch, the helipad, the dock, the mound's footpaths): the plants keep out of it.
+ * porch, the helipad, the dock and the airboats' berths, the mound's footpaths): the plants keep out of it.
  */
 export function nearGladeWorks(x: number, z: number, margin: number): boolean {
   if (x < 1640 - margin || x > 1940 + margin || z < -1700 - margin || z > -1000 + margin) return false;
@@ -427,6 +430,8 @@ export function nearGladeWorks(x: number, z: number, margin: number): boolean {
   if (Math.hypot(x - GLADE_HELIPAD.x, z - GLADE_HELIPAD.z) < GLADE_HELIPAD.radius + margin) return true;
   const d = GLADE_DOCK;
   if (x > d.west - margin && x < d.east + margin && z > d.north - margin && z < d.south + margin) return true;
+  // The airboats' berths either side of the dock and the water out to the entry channel: clear for the boats.
+  if (x > d.west - BERTH_WATER - margin && x < d.east + BERTH_WATER + margin && z > d.north - margin && z < d.south + BERTH_WATER + margin) return true;
   if (moundPathDistance(x, z) < 1.2 + margin) return true;
   return boardwalkDistance(x, z) < BOARDWALK.width / 2 + margin;
 }

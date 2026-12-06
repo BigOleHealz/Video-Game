@@ -22,7 +22,7 @@ export function boardPrompt(v: Craft | null, taken: number, touch: boolean, deck
     return `${use} to ride along · ${free} ${free === 1 ? 'seat' : 'seats'} free`;
   }
   if (!isBoat(v) || v.occupant) return null;
-  return `${use} to ${v.model === VehicleModel.JetSki ? 'ride the jet ski' : v.model === VehicleModel.Sub ? 'pilot the submarine' : v.model === VehicleModel.Destroyer ? 'take the destroyer\'s helm' : 'take the helm'}`;
+  return `${use} to ${v.model === VehicleModel.JetSki ? 'ride the jet ski' : v.model === VehicleModel.Airboat ? 'drive the airboat' : v.model === VehicleModel.Sub ? 'pilot the submarine' : v.model === VehicleModel.Destroyer ? 'take the destroyer\'s helm' : 'take the helm'}`;
 }
 
 /**

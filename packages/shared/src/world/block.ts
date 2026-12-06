@@ -285,6 +285,24 @@ export function polygonDistance(poly: readonly (readonly [number, number])[], x:
 }
 
 /**
+ * {@link polygonDistance} for callers that only care how far the point is up to `cap`: exactly polygonDistance while its
+ * size is under `cap`, and ±cap (with polygonDistance's sign) past it. On a long coast the search stops once every edge
+ * left is at least `cap` away, so deep inland it looks at a couple of rings of cells instead of walking to the shore.
+ */
+export function polygonDistanceWithin(poly: readonly (readonly [number, number])[], x: number, z: number, cap: number): number {
+  if (poly.length >= COAST_INDEX_MIN) {
+    let ix = COAST_INDEXES.get(poly);
+    if (!ix) COAST_INDEXES.set(poly, (ix = coastIndex(poly)));
+    if (x >= ix.x0 && z >= ix.z0 && x < ix.x0 + ix.nx * COAST_CELL && z < ix.z0 + ix.nz * COAST_CELL) {
+      const d = indexedDistance(poly, ix, x, z, cap);
+      return Math.max(-cap, Math.min(cap, d));
+    }
+  }
+  const d = polygonDistance(poly, x, z);
+  return Math.max(-cap, Math.min(cap, d));
+}
+
+/**
  * Whether (x, z) is inside a closed polygon: the sign of {@link polygonDistance} (inside means distance < 0, or exactly
  * 0 on the boundary, which this calls outside), without finding the nearest edge. Long coasts test only the edges in
  * the point's band of z.
@@ -429,7 +447,8 @@ function nearestCandidates(poly: readonly (readonly [number, number])[], ix: Coa
   return (ix.far[cell] = Uint32Array.from(keep));
 }
 
-function indexedDistance(poly: readonly (readonly [number, number])[], ix: CoastIndex, x: number, z: number): number {
+/** `cap`: stop once every edge not yet looked at is at least this far (the answer is then only good up to `cap`). */
+function indexedDistance(poly: readonly (readonly [number, number])[], ix: CoastIndex, x: number, z: number, cap = Infinity): number {
   const n = poly.length;
   const prev = (i: number) => (i === 0 ? n - 1 : i - 1);
   let inside = false;
@@ -457,7 +476,7 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
       }
     }
     // Every cell further out is at least r cells' width away.
-    if (near.best <= r * COAST_CELL) break;
+    if (near.best <= r * COAST_CELL || cap <= r * COAST_CELL) break;
   }
   return inside ? -near.best : near.best;
 }
