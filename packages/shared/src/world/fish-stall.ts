@@ -28,13 +28,21 @@ export const fishStallAt = (x: number, z: number): boolean => x >= FISH_STALL_ZO
 
 const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): StaticBox => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2 });
 
-/** The counter and the two end boards (the first is the counter, the rest the boards). Solid for everyone: server, prediction and bullets. */
+/**
+ * The counter, the two end boards and the back wall (in that order: the view builds the first three from these). Solid
+ * for everyone: server, prediction, bullets and the camera, which without the wall swung round behind it and showed
+ * the whole screen as the wall's back (#962).
+ */
 export function fishStallStatics(): StaticBox[] {
   const s = FISH_STALL;
   return [
     box(s.west, s.east, 0, s.counterTop, s.counterBack, s.counterFront),
     box(s.west - s.board, s.west, 0, s.height, s.edge, s.counterFront),
     box(s.east, s.east + s.board, 0, s.height, s.edge, s.counterFront),
+    box(s.west, s.east, 0, FISH_STALL_WALL.height, s.edge, s.edge + FISH_STALL_WALL.thick),
   ];
 }
+
+/** The stall's back wall along the head's north edge (the view draws it this tall and thick). */
+export const FISH_STALL_WALL = { height: 3.3, thick: 0.1 } as const;
 
