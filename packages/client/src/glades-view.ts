@@ -663,7 +663,14 @@ export class GladesView {
     // Lambert: a sheet of grass or leaves has no glossy sheen, and seen edge-on a PBR one turns sky-white.
     this.shell = new THREE.MeshLambertNodeMaterial();
     const lumps = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21))).mul(0.22).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.12)).add(1);
-    this.shell.colorNode = vcol.mul(lumps);
+    // Up close the shell is the stand seen from above: tussocks with dark water-filled gaps between them, and blades
+    // leaning one way in streaks. Without it the marsh past the plants read as a smooth ochre sheet (#887). Faded out
+    // with distance, where it would shimmer at under a pixel per tussock.
+    const near = smoothstep(float(320), float(70), positionWorld.sub(cameraPosition).length());
+    const streak = mx_noise_float(vec2(p.x.mul(0.62).add(p.y.mul(0.31)), p.y.mul(2.1).sub(p.x.mul(0.4)))).mul(0.2);
+    const tussock = smoothstep(-0.25, 0.45, mx_noise_float(vec2(p.x.mul(0.42), p.y.mul(0.42))));
+    const detail = float(1).add(streak.mul(near)).mul(float(1).sub(float(1).sub(tussock).mul(0.38).mul(near)));
+    this.shell.colorNode = vcol.mul(lumps).mul(detail);
     const seen = positionWorld.sub(cameraPosition).length();
     const dither = mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(5);
     this.shell.maskNode = seen.greaterThan(attribute<'float'>('reach', 'float').add(dither));

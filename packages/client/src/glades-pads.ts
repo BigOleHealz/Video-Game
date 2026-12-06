@@ -93,8 +93,8 @@ export function padsInCell(i: number, j: number): Pad[] {
         z: pz,
         yaw: r() * Math.PI * 2,
         scale: 0.13 + 0.17 * age,
-        r: gr + (0.16 - gr) * fade,
-        g: gg + (0.1 - gg) * fade,
+        r: gr + (0.1 - gr) * fade,
+        g: gg + (0.075 - gg) * fade,
         b: gb + (0.03 - gb) * fade,
       });
     }
@@ -106,11 +106,11 @@ export function padsInCell(i: number, j: number): Pad[] {
 export function padGeometry(): THREE.BufferGeometry {
   const seg = 12;
   const notch = 0.32;
-  const pos: number[] = [0, 0, 0];
+  const pos: number[] = [0, 0.02, 0];
   const nor: number[] = [0, 1, 0];
   for (let s = 0; s <= seg; s++) {
     const a = notch / 2 + (s / seg) * (Math.PI * 2 - notch);
-    pos.push(Math.cos(a), 0.06, Math.sin(a));
+    pos.push(Math.cos(a), 0.05, Math.sin(a));
     nor.push(0, 1, 0);
   }
   const index: number[] = [];
@@ -198,7 +198,7 @@ export class GladePads {
     }
     near.sort((a, b) => a[0] - b[0]);
     let n = 0;
-    const y = WATER_LEVEL + 0.015;
+    const y = WATER_LEVEL + 0.035;
     for (const [, i, j] of near) {
       if (n >= this.cap) break;
       const key = `${i},${j}`;
