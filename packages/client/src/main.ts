@@ -90,6 +90,7 @@ import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, s
 /** Palm Cay's ground over the Sunbreak Caves (their roof's top), for the caves' camera, darkness and head torches. */
 const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 import { SmuggleView } from './smuggle-view';
+import { alertVisible } from './alerts';
 import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
@@ -1623,6 +1624,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const has = message.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const buyer = smuggleView.buyer;
     for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) {
+      // The drop warning is local to the zone: a player across the map isn't told (#787).
+      if (note.alert && !alertVisible(note.alert, predictor?.state ?? null, !!predictor?.state?.vehicle)) continue;
       hud.say(note.text, note.ms);
       smuggleSaidAt = performance.now();
     }
@@ -1659,7 +1662,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
-  const bountyView = new BountyView(() => playerId);
+  const bountyView = new BountyView(() => playerId, () => predictor?.state ?? null);
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
   let crew = new Map<number, number>();
