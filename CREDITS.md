@@ -384,8 +384,8 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/make-whale-shark.ts) the model is
-turned nose forward and scaled, reduced from 40,128 to 9,000 triangles, and its textures are removed. The skin is
-shaded procedurally in game.
+turned nose forward and scaled, its front half widened and its head flattened, reduced from 40,128 to 9,000 triangles,
+and its textures are removed. The skin is shaded procedurally in game.
 
 ## ss-minnow
 

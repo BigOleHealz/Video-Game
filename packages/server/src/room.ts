@@ -1375,7 +1375,7 @@ export class Room {
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) || isHimars(v) || isDestroyer(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
-      ...(isDestroyer(v) ? { mounts: v.mounts ?? [Math.PI, 0] } : {}),
+      ...(isDestroyer(v) ? { mounts: v.mounts ?? [Math.PI, 0], magazine: this.combat.magazineWire(v.id) } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));

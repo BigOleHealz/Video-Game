@@ -358,6 +358,8 @@ export interface Arms {
   nextFlare?: number;
   /** Flying the F-35, or aiming down a Stinger: what the seeker is on, and since when (homing.ts). */
   lock?: Lock | null;
+  /** At the destroyer's missile station: land attack, anti-air or torpedo (warship-missiles.ts MissileMode). */
+  missileMode?: number;
   /** The ticks that seeker takes to lock (the jet's or the shoulder launcher's). */
   lockTicks?: number;
   /** In a tank: the tick the smoke dischargers may fire again. */
@@ -400,6 +402,40 @@ export const SHELL_POWER = 1.5;
 /** A mortar shell's blast, against a rocket's: a 60 mm bomb, a little heavier than an RPG's warhead. */
 export const MORTAR_POWER = 1.25;
 
+import {
+  AIR_MISSILE_LOCK_RANGE,
+  AIR_MISSILE_TURN,
+  aimPoint,
+  cruiseDirection,
+  isAirMissile,
+  isLandMissile,
+  isMissileStation,
+  isShipMunition,
+  isTorpedo,
+  LAND_MISSILE_RANGE,
+  magazineFire,
+  magazineReady,
+  MAGAZINE,
+  missileLaunch,
+  MissileMode,
+  MISSILE_MODES,
+  newMagazine,
+  REARM_TICKS,
+  shipPoint,
+  STATION_EYE,
+  stepRearm,
+  torpedoDirection,
+  torpedoSeek,
+  TORPEDO_SHIP_HITS,
+  underHull,
+  WARSHIP_ANCHORAGES,
+  WARSHIP_ID_BASE as SHIP_ID_BASE,
+  DESTROYER_BEAM,
+  DESTROYER_LENGTH,
+  type Magazine,
+  type MissileVec,
+  type TorpedoTarget,
+} from '@game/shared';
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
 import type { Zombies } from './zombies';
@@ -789,6 +825,14 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down && !flying.wrecked) this.mountFire(id, flying, mount, input, tick, arms);
+      return;
+    }
+    // At the missile station: its missiles and torpedoes (warship-missiles.ts).
+    if (flying && isMissileStation(flying, p.seat)) {
+      arms.driveBy = false;
+      arms.sights = false;
+      if (!p.down && !flying.wrecked) this.missileStation(id, flying, input, tick, arms);
+      else arms.lock = null;
       return;
     }
     // Flying a wingsuit: both arms are holding the wings out, so no weapon comes out or fires.
@@ -1948,7 +1992,7 @@ export class Combat {
   private intercept(ray: Ray, length: number, ship: VehicleState, tick: number): void {
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i]!;
-      if (r.vehicle === ship.id || this.sim.players.get(r.shooter)?.vehicle === ship.id) continue;
+      if (r.vehicle === ship.id || this.sim.players.get(r.shooter)?.vehicle === ship.id || isTorpedo(r.kind)) continue;
       const at = rocketAt(r, tick);
       if (rayMiss(ray, length, at.x, at.y, at.z).miss > INTERCEPT_RADIUS) continue;
       const roll = Math.sin(r.id * 91.17 + tick * 3.731) * 15731.743;
@@ -1967,6 +2011,103 @@ export class Combat {
       this.blast(to[0], to[1], to[2], tick, ship.id, attacker, CHAIN_GUN_BLAST_POWER, CHAIN_GUN_BLAST_REACH);
       return;
     }
+  }
+
+  /** Each destroyer's missile magazine, by ship id, once she has fired (warship-missiles.ts). */
+  private readonly magazines = new Map<number, Magazine>();
+
+  /**
+   * The missile station on its operator's input: the reload control cycles land attack, anti-air and torpedo; the anti-air
+   * seeker holds a lock while the aim stays on an aircraft; each fresh press of the trigger looses one round of the mode
+   * up, if the magazine has one and its gap since the last has passed (a land attack missile needs a point in range, an
+   * anti-air missile a lock).
+   */
+  private missileStation(id: number, ship: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    if (input.buttons & Buttons.Reload) {
+      arms.missileMode = ((arms.missileMode ?? 0) + 1) % MISSILE_MODES;
+      arms.lock = null;
+    }
+    const mode = arms.missileMode ?? MissileMode.Land;
+    const dir = rocketDirection(input.yaw, input.pitch ?? 0);
+    const eye = shipPoint(ship, STATION_EYE);
+    if (mode === MissileMode.Air) {
+      arms.lock = updateLock(arms.lock ?? null, eye, { x: dir.dx, y: dir.dy, z: dir.dz }, { x: dir.dx, y: dir.dy, z: dir.dz }, this.airTargets(tick), ship.id, tick, { range: AIR_MISSILE_LOCK_RANGE, clear: (t) => this.clearView(eye, t, tick) });
+      arms.lockTicks = SHOULDER_LOCK_TICKS;
+    } else arms.lock = null;
+    if (!(input.buttons & Buttons.Fire)) {
+      arms.fireHeld = false;
+      return;
+    }
+    if (arms.fireHeld) return;
+    arms.fireHeld = true;
+    let mag = this.magazines.get(ship.id);
+    if (!mag) this.magazines.set(ship.id, (mag = newMagazine()));
+    if (!magazineReady(mag, mode, tick)) return;
+    let goal: MissileVec | null = null;
+    if (mode === MissileMode.Land) {
+      goal = this.missileAim(ship, input.yaw, input.pitch ?? 0);
+      if (!goal) return;
+    }
+    if (mode === MissileMode.Air && !isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS)) return;
+    magazineFire(mag, mode, tick);
+    const { at, dir: d } = missileLaunch(ship, mode, input.yaw);
+    const kind = mode === MissileMode.Land ? RocketKind.LandMissile : mode === MissileMode.Air ? RocketKind.AirMissile : RocketKind.Torpedo;
+    this.putRocket({ id: 0, shooter: id, x: at.x, y: at.y, z: at.z, dx: d.x, dy: d.y, dz: d.z, tick, kind, ...(goal ? { goal } : {}), ...(mode === MissileMode.Air ? { target: arms.lock!.target } : {}) }, ship.x, ship.z, tick);
+  }
+
+  /** What the anti-air seeker can lock: aircraft, police helicopters and lit jet wings, never a car or a boat. */
+  private airTargets(tick: number): LockTarget[] {
+    return this.lockables(tick).filter((t) => t.id >= HELI_TARGET || isAircraft(this.sim.vehicles.get(t.id) ?? {}));
+  }
+
+  /** Where the missile station's view (from its eye high over the bridge) meets the ground or sea within the land attack missile's reach of her, or null. */
+  missileAim(ship: VehicleState, yaw: number, pitch: number): MissileVec | null {
+    const eye = shipPoint(ship, STATION_EYE);
+    const d = rocketDirection(yaw, pitch);
+    const dir = { x: d.dx, y: d.dy, z: d.dz };
+    const at = aimPoint(eye, dir, (x, z) => this.sim.physics.carGround(x, z).y, LAND_MISSILE_RANGE + 200, (o, v, max) => this.sim.physics.raycast(o.x, o.y, o.z, v.x, v.y, v.z, max, ship.id)?.t ?? null);
+    return at && Math.hypot(at.x - ship.x, at.z - ship.z) <= LAND_MISSILE_RANGE ? at : null;
+  }
+
+  /** Each tick: a magazine whose ship is gone or sunk is dropped (a fresh ship comes back full), and one stopped at her buoy re-arms. */
+  private stepMagazines(): void {
+    for (const [id, mag] of this.magazines) {
+      const v = this.sim.vehicles.get(id);
+      if (!v || v.wrecked) {
+        this.magazines.delete(id);
+        continue;
+      }
+      const anchorage = WARSHIP_ANCHORAGES[id - SHIP_ID_BASE];
+      if (anchorage) stepRearm(mag, v, anchorage);
+    }
+  }
+
+  /** A destroyer's magazine for the snapshot: rounds left by mode and how far along re-arming is (full if she hasn't fired). */
+  magazineWire(ship: number): number[] {
+    const mag = this.magazines.get(ship);
+    return mag ? [...mag.rounds, mag.rearm / REARM_TICKS] : [...MAGAZINE.map((m) => m.rounds), 0];
+  }
+
+  /** The hulls a torpedo can go for: every boat and the submarine afloat, and the other destroyers, never the ship that fired it. */
+  private torpedoHulls(r: Rocket): TorpedoTarget[] {
+    const own = this.sim.players.get(r.shooter)?.vehicle;
+    const out: TorpedoTarget[] = [];
+    for (const v of this.sim.vehicles.values()) {
+      if (v.id === own || v.wrecked || !isBoat(v)) continue;
+      const ship = isDestroyer(v);
+      const spec = ship ? null : boatSpec(v);
+      out.push({ id: v.id, x: v.x, y: v.y ?? WATER_LEVEL, z: v.z, yaw: v.yaw, halfWidth: ship ? DESTROYER_BEAM / 2 : spec!.halfWidth, halfLength: ship ? DESTROYER_LENGTH / 2 : spec!.halfLength });
+    }
+    return out;
+  }
+
+  /** A torpedo going off under a hull: it breaks a boat's or the submarine's back at once, and counts as TORPEDO_SHIP_HITS rockets on a destroyer. */
+  private torpedoHit(id: number, at: { x: number; z: number }, tick: number, attacker: number): void {
+    const v = this.sim.vehicles.get(id);
+    if (!v || v.wrecked) return;
+    if (isDestroyer(v)) {
+      for (let k = 0; k < TORPEDO_SHIP_HITS; k++) this.damageVehicle(id, BLAST_VEHICLE_DAMAGE, tick, attacker, 'blast', at);
+    } else this.destroyVehicle(id, tick, attacker);
   }
 
   /** Rounds left in a destroyer's 5-inch drum, and whether it's refilling (the gunner's HUD; null for a ship that hasn't fired). */
@@ -2062,6 +2203,26 @@ export class Combat {
       let step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      // The destroyer's land attack missile flies its own profile (up, over, low, down) and a torpedo its own run; both
+      // move their launch up to here each tick, as a homing missile does, so the wire still places them.
+      let hulls: TorpedoTarget[] | null = null;
+      if ((isLandMissile(r.kind) && r.goal) || isTorpedo(r.kind)) {
+        r.born ??= r.tick;
+        const dir = { x: r.dx, y: r.dy, z: r.dz };
+        let d: MissileVec;
+        if (isTorpedo(r.kind)) {
+          hulls = this.torpedoHulls(r);
+          // Not until it's in the water: the drop from the tube is a plain fall.
+          d = from.y < WATER_LEVEL ? torpedoDirection(dir, from, torpedoSeek(from, dir, hulls)) : dir;
+        } else d = cruiseDirection(dir, from, r.goal!, tick - r.born, (x, z) => this.sim.physics.carGround(x, z).y);
+        r.x = from.x;
+        r.y = from.y;
+        r.z = from.z;
+        r.dx = d.x;
+        r.dy = d.y;
+        r.dz = d.z;
+        r.tick = tick - 1;
+      }
       // A homing missile's seeker can be pulled off its target by a flare it sees (flares.ts decoy).
       if (r.target !== undefined && this.salvos.length) {
         r.seen ??= new Set();
@@ -2077,7 +2238,7 @@ export class Combat {
       }
       const target = r.target === undefined ? undefined : (r.target >= JET_TARGET ? this.lockables(tick) : r.target >= SMOKE_TARGET ? smokeSources(this.smoke, tick) : r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
       if (target) {
-        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : undefined);
+        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : isAirMissile(r.kind) ? AIR_MISSILE_TURN : undefined);
         r.born ??= r.tick;
         r.x = from.x;
         r.y = from.y;
@@ -2094,14 +2255,15 @@ export class Combat {
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
-      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) || isNavalShell(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
+      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) || isShipMunition(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
       const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
       const wet = this.wetLength(from.y, seg.dy, reach);
-      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL) {
+      // (A torpedo is made for it: it runs on under water to the end of its life.)
+      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL && !isTorpedo(r.kind)) {
         const left = PLUNGE_RUN - (r.wet ?? 0);
         if (wet > left) reach = Math.max(0, reach - (wet - left));
       }
@@ -2124,7 +2286,13 @@ export class Combat {
         reach = near!.t;
         if (target!.id >= HELI_TARGET && target!.id < FLYER_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
-      const hit = air || person || animal || wall || fused || reach < step - 1e-6;
+      // A torpedo goes off once it's under a hull (never the ship that fired it).
+      let hull: TorpedoTarget | null = null;
+      if (hulls) {
+        const end = { x: from.x + seg.dx * reach, y: from.y + seg.dy * reach, z: from.z + seg.dz * reach };
+        if (end.y < WATER_LEVEL) hull = hulls.find((h) => underHull(end, h)) ?? null;
+      }
+      const hit = air || person || animal || wall || fused || hull || reach < step - 1e-6;
       if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) {
         r.wet = (r.wet ?? 0) + wet;
         continue;
@@ -2142,7 +2310,9 @@ export class Combat {
         const v = this.sim.vehicles.get(wall.vehicle);
         if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
       }
-      this.burst(r, tick, { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back });
+      const burstAt = { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back };
+      if (hull || (isTorpedo(r.kind) && wall?.vehicle !== undefined)) this.torpedoHit(hull?.id ?? wall!.vehicle!, burstAt, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+      this.burst(r, tick, burstAt);
     }
   }
 
@@ -2167,8 +2337,10 @@ export class Combat {
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
     // A warship's shell landing ashore brings the police at four stars (heat.ts); one into the open sea doesn't.
-    if (isNavalShell(r.kind) && this.sim.players.has(r.shooter) && this.sim.physics.carGround(at.x, at.z).y > WATER_LEVEL + 0.2) this.onCrime?.(r.shooter, 'navalStrike', tick);
-    if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+    if ((isNavalShell(r.kind) || isLandMissile(r.kind)) && this.sim.players.has(r.shooter) && this.sim.physics.carGround(at.x, at.z).y > WATER_LEVEL + 0.2) this.onCrime?.(r.shooter, 'navalStrike', tick);
+    // Her land attack missile hits like a HIMARS rocket (docs/PLAN.md: a big hole, never a whole building).
+    if (isHimarsRocket(r.kind) || isLandMissile(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+    else if (isTorpedo(r.kind)) this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, SHELL_POWER);
     else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) ? MORTAR_POWER : 1);
   }
 
@@ -2983,6 +3155,7 @@ export class Combat {
     this.clearSunk(tick);
     this.respawnWrecks(tick);
     this.shipWrecks.step(tick);
+    this.stepMagazines();
     for (const [id, arms] of this.arms) {
       const p = this.sim.players.get(id);
       if (!p) continue;

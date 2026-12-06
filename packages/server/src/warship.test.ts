@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, HEAT_THRESHOLDS, MK38_PORT, MK38_PORT_SEAT, mountRay, NAVAL_SHELL_KIND, PHALANX, PHALANX_SEAT, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand } from '@game/shared';
+import { Buttons, CITY_WITH_BASE, DESTROYER_ANCHORAGE, DESTROYER_BEAM, DESTROYER_GUN_SEAT, DESTROYER_KEEL, destroyerFloor, FLOOD_BOW, FLOOD_PORT, FLOOD_STARBOARD, FLOOD_STERN, floodSpeedFactor, HEAT_THRESHOLDS, MK38_PORT, MK38_PORT_SEAT, mountRay, NAVAL_SHELL_KIND, PHALANX, PHALANX_SEAT, initPhysics, isNavalShell, MAX_HEALTH, MK45_DRUM, MK45_INTERVAL_TICKS, VEHICLE_HEALTH, VehicleModel, WARSHIP_ID_BASE, WATER_LEVEL, type InputCommand , MISSILE_SEAT, shipPoint, STATION_EYE, isLandMissile, isAirMissile, isTorpedo, rocketAt, RocketKind } from '@game/shared';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
 
@@ -60,10 +60,10 @@ describe("the destroyer's 5-inch gun", () => {
     send({ select: DESTROYER_GUN_SEAT });
     expect(room.sim.players.get(a.id)!.seat).toBe(DESTROYER_GUN_SEAT);
     expect(ship.driver).toBe(0);
-    // SEAT round her stations: the Phalanx, the 25 mm mounts and the wings, then back to the free helm.
+    // SEAT round her stations: the Phalanx, the 25 mm mounts, the wings and the missile station, then back to the free helm.
     send({ buttons: Buttons.Switch });
     expect(room.sim.players.get(a.id)!.seat).toBe(PHALANX_SEAT);
-    for (let i = 0; i < 5; i++) send({ buttons: Buttons.Switch });
+    for (let i = 0; i < 6; i++) send({ buttons: Buttons.Switch });
     expect(room.sim.players.get(a.id)!.seat ?? 0).toBe(0);
     expect(ship.driver).toBe(a.id);
   });
@@ -243,5 +243,130 @@ describe("the destroyer's Phalanx and 25 mm guns", () => {
     expect(room.police.heat(p.id)).toBe(0);
     burst(0, 0);
     expect(room.police.heat(p.id)).toBeGreaterThanOrEqual(HEAT_THRESHOLDS[3]);
+  });
+});
+
+describe("the destroyer's missiles and torpedoes", () => {
+  /** Aboard at the missile station. */
+  const station = () => {
+    const at = aboard();
+    at.send({ select: MISSILE_SEAT });
+    expect(at.room.sim.players.get(at.a.id)!.seat).toBe(MISSILE_SEAT);
+    return at;
+  };
+  const tap = (send: (input?: Partial<InputCommand>, ticks?: number) => void, input: Partial<InputCommand>): void => {
+    send(input);
+    send({ ...input, buttons: 0 });
+  };
+
+  it('sends a land attack missile up out of its cell, over and down onto the point the view picks, and holds the next for 20 s', () => {
+    const { room, ship, send } = station();
+    const eye = shipPoint(ship, STATION_EYE);
+    // Ahead of her bow, 600 m out on the open sea.
+    const pitch = -Math.atan2(eye.y - WATER_LEVEL, 600);
+    const goal = room.combat.missileAim(ship, ship.yaw, pitch)!;
+    expect(goal).not.toBeNull();
+    tap(send, { yaw: ship.yaw, pitch, buttons: Buttons.Fire });
+    const missile = room.combat.rocketList().find((r) => isLandMissile(r.kind))!;
+    expect(missile).toBeTruthy();
+    expect(missile.dy).toBeCloseTo(1, 3);
+    // A second press inside 20 s does nothing.
+    tap(send, { yaw: ship.yaw, pitch, buttons: Buttons.Fire });
+    expect(room.combat.rocketList().filter((r) => isLandMissile(r.kind)).length).toBe(1);
+    let peak = 0;
+    let blast: { x: number; y: number; z: number } | undefined;
+    for (let i = 0; i < 30 * 15 && !blast; i++) {
+      const r = room.combat.rocketList().find((k) => isLandMissile(k.kind));
+      if (r) peak = Math.max(peak, rocketAt(r, room.tick).y);
+      send({ yaw: ship.yaw, pitch });
+      blast = room.combat.takeBlasts().find((b) => Math.hypot(b.x - goal.x, b.z - goal.z) < 40);
+    }
+    expect(peak).toBeGreaterThan(25);
+    expect(blast).toBeTruthy();
+    expect(Math.hypot(blast!.x - goal.x, blast!.z - goal.z)).toBeLessThan(12);
+    expect(room.snapshotVehicles().find((v) => v.id === ship.id)!.magazine!.slice(0, 3)).toEqual([3, 8, 6]);
+  });
+
+  it('bursts a land attack missile the way a HIMARS rocket does, and puts its operator at four stars for one ashore', () => {
+    const room = new Room(CITY_WITH_BASE, { ...quiet, warships: 1, police: true, policeOn: true });
+    const p = room.addPlayer();
+    room.step();
+    const himars: unknown[] = [];
+    const real = room.combat.himarsBurst.bind(room.combat);
+    room.combat.himarsBurst = (at, tick, attacker) => {
+      himars.push(at);
+      real(at, tick, attacker);
+    };
+    (room.combat as unknown as { burst(r: object, tick: number, at: object): void }).burst({ id: 1, shooter: p.id, x: 0, y: 30, z: 0, dx: 0, dy: -1, dz: 0, tick: room.tick, kind: RocketKind.LandMissile }, room.tick, { x: 0, y: 0.5, z: 0 });
+    expect(himars.length).toBe(1);
+    expect(room.police.heat(p.id)).toBeGreaterThanOrEqual(HEAT_THRESHOLDS[3]);
+  });
+
+  it('cycles land attack, anti-air and torpedo on the reload control; anti-air fires only on a lock, and homes on the aircraft', () => {
+    const { room, ship, send } = station();
+    tap(send, { yaw: ship.yaw, buttons: Buttons.Reload });
+    // The base's Apache, brought to hover 900 m off her bow, 150 m up.
+    const fx = -Math.sin(ship.yaw);
+    const fz = -Math.cos(ship.yaw);
+    const heli = [...room.sim.vehicles.values()].find((k) => k.model === VehicleModel.Apache)!.id;
+    room.sim.setVehicle({ ...room.sim.vehicles.get(heli)!, x: ship.x + fx * 900, z: ship.z + fz * 900, y: 150 });
+    const v = room.sim.vehicles.get(heli)!;
+    const eye = shipPoint(ship, STATION_EYE);
+    const aim = { yaw: Math.atan2(-(v.x - eye.x), -(v.z - eye.z)), pitch: Math.atan2(150 + 2 - eye.y, Math.hypot(v.x - eye.x, v.z - eye.z)) };
+    // Straight away: no lock yet, nothing goes.
+    tap(send, { ...aim, buttons: Buttons.Fire });
+    expect(room.combat.rocketList().some((r) => isAirMissile(r.kind))).toBe(false);
+    // Hold the aim on it for the lock (held up there: nobody flies it), then fire.
+    const hover = (): void => room.sim.setVehicle({ ...room.sim.vehicles.get(heli)!, y: 150, speed: 0, vy: 0 });
+    for (let i = 0; i < 30 * 2; i++) {
+      hover();
+      send(aim);
+    }
+    hover();
+    tap(send, { ...aim, buttons: Buttons.Fire });
+    const missile = room.combat.rocketList().find((r) => isAirMissile(r.kind));
+    expect(missile?.target).toBe(heli);
+    let gone = false;
+    for (let i = 0; i < 30 * 10 && !gone; i++) {
+      hover();
+      send(aim);
+      gone = !room.combat.rocketList().some((r) => isAirMissile(r.kind));
+    }
+    expect(gone).toBe(true);
+    expect(room.sim.vehicles.get(heli)!.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
+  });
+
+  it('drops a torpedo from the tube facing the aim, runs it under and homes it onto a boat, which it sinks in one', () => {
+    const { room, ship, send } = station();
+    tap(send, { yaw: ship.yaw, buttons: Buttons.Reload });
+    tap(send, { yaw: ship.yaw, buttons: Buttons.Reload });
+    // A RIB 220 m off her port beam, a little forward: the torpedo is aimed off to one side of it, and homes.
+    const port = ship.yaw + Math.PI / 2;
+    const rib = room.sim.parkVehicle({ x: ship.x - Math.sin(port) * 220 - Math.sin(ship.yaw) * 30, z: ship.z - Math.cos(port) * 220 - Math.cos(ship.yaw) * 30, yaw: 0, model: VehicleModel.Rib });
+    tap(send, { yaw: port + 0.12, buttons: Buttons.Fire });
+    const torpedo = room.combat.rocketList().find((r) => isTorpedo(r.kind))!;
+    expect(torpedo).toBeTruthy();
+    // Out of the port tube.
+    const side = (torpedo.x - ship.x) * Math.cos(ship.yaw) - (torpedo.z - ship.z) * Math.sin(ship.yaw);
+    expect(side).toBeLessThan(0);
+    let deepest = 0;
+    for (let i = 0; i < 30 * 20 && !room.sim.vehicles.get(rib)!.wrecked; i++) {
+      const r = room.combat.rocketList().find((k) => isTorpedo(k.kind));
+      if (r) deepest = Math.min(deepest, rocketAt(r, room.tick).y);
+      send({ yaw: port });
+    }
+    expect(deepest).toBeLessThan(WATER_LEVEL - 2.5);
+    expect(room.sim.vehicles.get(rib)!.wrecked).toBe(true);
+  });
+
+  it('re-arms at her anchorage: stopped within 100 m of it for a minute', () => {
+    const { room, ship, send } = station();
+    const pitch = -Math.atan2(shipPoint(ship, STATION_EYE).y - WATER_LEVEL, 600);
+    tap(send, { yaw: ship.yaw, pitch, buttons: Buttons.Fire });
+    expect(room.combat.magazineWire(ship.id).slice(0, 3)).toEqual([3, 8, 6]);
+    send({ yaw: ship.yaw }, 30 * 30);
+    expect(room.combat.magazineWire(ship.id)[3]).toBeGreaterThan(0.4);
+    send({ yaw: ship.yaw }, 30 * 31);
+    expect(room.combat.magazineWire(ship.id).slice(0, 3)).toEqual([4, 8, 6]);
   });
 });

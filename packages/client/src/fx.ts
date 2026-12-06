@@ -1735,6 +1735,46 @@ export class Effects {
    * flame slamming back out of the pod, and a billow of grey-white exhaust that rolls down over the truck and spreads
    * along the ground `base` metres below the mouth. Six of these in a ripple bury the truck in its own smoke.
    */
+  /**
+   * A missile out of a warship's vertical launch cell at (x, y, z) (the hatch, on deck): a bright flash, the motor's
+   * flame, the white exhaust venting up out of the cell's uptake beside it and rolling out low over the deck. White, not
+   * the HIMARS's ground dust: nothing here is dirt.
+   */
+  cellLaunch(x: number, y: number, z: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y: y + 1, z, vx: 0, vy: 14, vz: 0, life: 0.18, s0: 2, s1: 4, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
+    core.c0.set(0xfff6d8);
+    core.c1.set(0xffb050);
+    for (let i = 0, n = this.count(6); i < n; i++) {
+      const f = this.fire.spawn();
+      Object.assign(f, { x: x + (this.r() - 0.5), y, z: z + (this.r() - 0.5), vx: (this.r() - 0.5) * 4, vy: 6 + this.r() * 8, vz: (this.r() - 0.5) * 4, life: 0.2 + this.r() * 0.15, s0: 0.9, s1: 2.2, alpha: 1, lift: 0, drag: 3, spin: (this.r() - 0.5) * 4, floor: y - 0.2 });
+      f.c0.set(0xffe2a0);
+      f.c1.set(0xff7a24);
+    }
+    // The column venting up out of the uptake.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 1.5, y: y + this.r() * 2, z: z + (this.r() - 0.5) * 1.5, vx: (this.r() - 0.5) * 2.5, vy: 4 + this.r() * 9, vz: (this.r() - 0.5) * 2.5, life: 3 + this.r() * 3, s0: 1.4, s1: 6 + this.r() * 4, alpha: 0.6, lift: 0.5, drag: 1.4, spin: (this.r() - 0.5) * 0.4, floor: y - 0.3 });
+      s.c0.set(i % 2 ? 0xf2f2ee : 0xe2e2dc);
+      s.c1.set(0xf4f4f0);
+    }
+    // And a ring of it rolling out over the deck round the hatch.
+    for (let i = 0, n = this.count(10); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.5;
+      const speed = 3 + this.r() * 4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: y + 0.4, z, vx: Math.cos(a) * speed, vy: 0.3 + this.r() * 0.5, vz: Math.sin(a) * speed, life: 2.5 + this.r() * 2, s0: 0.9, s1: 3.6 + this.r() * 1.5, alpha: 0.5, lift: 0.15, drag: 2.2, spin: (this.r() - 0.5) * 0.5, floor: y - 0.2 });
+      s.c0.set(0xe8e8e2);
+      s.c1.set(0xf2f2ee);
+    }
+    this.flash = Math.max(this.flash, 0.7);
+    if (camera) {
+      const d = camera.position.distanceTo(this.v.set(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 5 / (d * d * 0.06 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
   himarsLaunch(x: number, y: number, z: number, dx: number, dy: number, dz: number, base: number, camera?: THREE.Camera): void {
     const core = this.fire.spawn();
     Object.assign(core, { x, y, z, vx: dx * 10, vy: dy * 10, vz: dz * 10, life: 0.12, s0: 1.6, s1: 3.2, alpha: 1, lift: 0, drag: 0, spin: 0 });
