@@ -1921,6 +1921,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The airboats at Sawgrass Island's ranger station dock (shared/src/boat.ts AIRBOAT). Turned bow to -Z, scaled to 4.4 m, reduced to about 14,000 triangles and its blended materials cut out instead by tools/assets/src/make-airboat.ts.
 
+## glades/alligator
+
+"Mississippi Alligator (Animated, downloadable)" by Andrey (andrey.)
+https://sketchfab.com/3d-models/mississippi-alligator-animated-downloadable-f0cc55fd5e4448e6bbd2ee65b2f1ea66
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Sawgrass Island's alligators (server/src/gators.ts). Only the animal is kept from the diorama: posed on its own skeleton with the tail laid straight, turned nose to -Z, scaled to 1 m, reduced to about 22,000 triangles and given a small skeleton of its own (neck, jaw, four tail joints) by tools/assets/src/make-alligator.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
