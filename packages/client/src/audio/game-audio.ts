@@ -245,7 +245,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
+export const LATE_SOUNDS = ['naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -425,7 +425,7 @@ export class GameAudio {
     // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
     const playlist = manifest.music.every((m) => m.duration && m.duration > 0) ? manifest.music.map((m) => ({ url: AUDIO_BASE + m.file, duration: m.duration! })) : [];
     this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ, 0.9, playlist);
-    this.horns = new HornSounds(this.bus);
+    this.horns = new HornSounds(this.bus, this.bank);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -780,6 +780,36 @@ export class GameAudio {
     this.flares(at);
   }
 
+  /**
+   * The destroyer's 5-inch Mk 45: a real howitzer's report with a heavier body under it, and a long distant take
+   * past a few hundred metres. Its own gunner hears it at the shoulder.
+   */
+  navalGun(at: { x: number; y: number; z: number }, own = false): void {
+    const l = this.listener;
+    if (!l) return;
+    const d = own ? 0 : Math.hypot(at.x - l.x, at.y - l.y, at.z - l.z);
+    const far = distantBlend(d, 250, 900);
+    if (far < 1) this.play('naval-gun', at, PROFILES.blast, { own, level: 1.3 * (1 - far) });
+    if (far > 0) this.play('naval-gun-far', at, PROFILES.blast, { level: 1.4 * far });
+  }
+
+  /** A missile climbing out of the destroyer's vertical launch cell: a booster's ignition and roar that carries across the bay. */
+  vlsLaunch(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('vls-launch', at, PROFILES.blast, { own, level: own ? 1.1 : 1.3 });
+  }
+
+  /** A torpedo leaving its tube: the compressed-air thump and the slap on the water, low and short. */
+  torpedoLaunch(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('naval-gun', at, PROFILES.blast, { level: 0.5, rate: 0.6 });
+    this.splash(at, 0.8);
+  }
+
+  /** An alligator's bellow or hiss (Sawgrass): a growl for a lunge or a roar, a hiss when it is warning something off. */
+  gatorCall(at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss' = 'growl'): void {
+    if (this.listener) this.play(kind === 'hiss' ? 'gator-hiss' : 'gator-growl', at, PROFILES.impact, { level: kind === 'hiss' ? 1.2 : 1.4 });
+  }
+
   /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
   cannon(at: { x: number; y: number; z: number }, own = false): void {
     if (this.listener) this.play('explosion', at, PROFILES.blast, { own, level: 1.2, rate: 0.8 });
@@ -796,9 +826,9 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     const closing = own || d < 0.5 ? 0 : (gunner.vx * (listener.x - from.x) + gunner.vy * (listener.y - from.y) + gunner.vz * (listener.z - from.z)) / d;
     this.gunRounds++;
-    if (gunner.gun === 'chain') {
-      this.gunBursts?.round(own ? -1 : gunner.id ?? 0, from, { x: gunner.vx, y: gunner.vy, z: gunner.vz }, own, listener);
-      this.played.chain = (this.played.chain ?? 0) + 1;
+    if (gunner.gun === 'chain' || gunner.gun === 'phalanx') {
+      this.gunBursts?.round(own ? -1 : gunner.id ?? 0, from, { x: gunner.vx, y: gunner.vy, z: gunner.vz }, own, listener, gunner.gun);
+      this.played[gunner.gun] = (this.played[gunner.gun] ?? 0) + 1;
       return;
     }
     for (const v of gunVoices(gunner.gun, d, closing, this.gunRounds)) this.play(v.name, from, PROFILES.gun, { own, level: v.level * (0.9 + 0.2 * unit(this.gunRounds * 5 + 1)), rate: v.rate });

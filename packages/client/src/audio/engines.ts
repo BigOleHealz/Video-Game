@@ -43,11 +43,12 @@ export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.Paloma) return 'inboard';
   // The submarine has its own synthesised drive (sub-hum.ts); this is only a fallback.
   if (model === VehicleModel.Sub) return 'inboard';
-  // The destroyer's gas turbines: the inboard's low note is the nearest recording we have.
-  if (model === VehicleModel.Destroyer) return 'inboard';
+  // The destroyer's turbines and the Sawgrass airboat each have a recording of their own.
+  if (model === VehicleModel.Destroyer) return 'ship';
+  if (model === VehicleModel.Airboat) return 'airboat';
   return 'outboard';
 }
-const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard' };
+const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard', ship: 'engine-ship', airboat: 'engine-airboat' };
 
 /**
  * The recordings a boat's engine needs, and the tank's. Neither is in the first download: they are fetched the first time
