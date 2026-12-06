@@ -17,6 +17,12 @@ import type { AssetLibrary } from './assets';
 
 /** The blackjack stools' overall height (back included), fitted so the seat sits at about STOOL_SEAT. */
 const STOOL_HEIGHT = 0.8;
+/** How far in front of a slot machine's middle its stool stands (its player stands at `front`, 0.95 m out). */
+const SLOT_STOOL_OUT = 0.78;
+/** Within this of a stool, the player is taken to be at that machine and the stool steps aside. */
+const STOOL_CLEAR = 0.75;
+/** A stool in front of each slot machine, facing it. */
+export const SLOT_STOOLS: readonly { x: number; z: number; yaw: number }[] = SLOT_MACHINES.map((m) => ({ x: m.x, z: m.z + m.facing * SLOT_STOOL_OUT, yaw: m.facing === 1 ? 0 : Math.PI }));
 import { cofferedCeiling, glowTexture, inlaidFloor, INTERIOR_HEIGHT, materials, panelWall, sconcePlaces, WING_DOORWAYS, type Palette } from './casino-wings';
 import { carpetTexture, disposeInstances, goldLettering, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, type Placement } from './interior-kit';
 
@@ -47,6 +53,9 @@ export class CasinoFloor {
   private readonly mats: InteriorMaterials;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private disposed = false;
+  /** The slot stools' instanced meshes, with each one's matrices as placed (so a hidden stool can come back). */
+  private slotStools: { mesh: THREE.InstancedMesh; rest: Float32Array }[] = [];
+  private hiddenStool = -1;
 
   constructor(lights: boolean, assets: AssetLibrary | null, textureSize: 512 | 1024, lod = 0) {
     this.group.name = 'casino-floor';
@@ -258,6 +267,17 @@ export class CasinoFloor {
     };
     // The machines you can play, where the shared layout puts them, screens toward their players.
     add('props/casino/slot-machine', SLOT_MACHINES.map((s) => ({ x: s.x, z: s.z, yaw: s.facing === 1 ? 0 : Math.PI })), { height: 1.7 });
+    // A leather stool in front of every machine, as on any real floor. They're scenery, not seats: the one in front of
+    // the machine the player is playing steps aside (standAt), so nobody stands inside it.
+    void instanceModel(assets, 'props/casino/bar-stool-leather', SLOT_STOOLS.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw })), { height: STOOL_HEIGHT }, Math.max(lod, 1))
+      .then((group) => {
+        if (!group) return;
+        if (this.disposed) return disposeInstances(group);
+        this.props.add(group);
+        this.slotStools = group.children.filter((c): c is THREE.InstancedMesh => (c as THREE.InstancedMesh).isInstancedMesh).map((mesh) => ({ mesh, rest: mesh.instanceMatrix.array.slice() as Float32Array }));
+        this.applyStool(this.hiddenStool, true);
+      })
+      .catch((e: unknown) => console.warn('slot stools failed to load', e));
     // The blackjack table: players on its curved side (south), the dealer on the straight side.
     add('props/casino/blackjack-table', [{ x: BLACKJACK_TABLE.x, z: BLACKJACK_TABLE.z }], { height: BLACKJACK_TABLE.height });
     // Leather stools round its curved front, where seated players are drawn (the far LOD: they're only ever seen up close
@@ -283,6 +303,27 @@ export class CasinoFloor {
     add('props/casino/floor-lamp-brass', [{ x: CX + 3.6, z: (SPLIT_S + SOUTH) / 2 - 5 }, { x: CX + 3.6, z: (SPLIT_S + SOUTH) / 2 + 5 }], { height: 1.65 });
     add('props/casino/planter-urn', [{ x: GRAND_STAIRS.x - GRAND_STAIRS.hx - 0.5, z: GRAND_STAIRS.z - GRAND_STAIRS.hz - 0.2 }, { x: GRAND_STAIRS.x - GRAND_STAIRS.hx - 0.5, z: GRAND_STAIRS.z + GRAND_STAIRS.hz + 0.2 }], { height: 1.3 });
     add('props/estate/plant-potted', [{ x: CASINO_EXIT_PAD.x - EXIT_HALF - 1, z: SOUTH - 0.7 }, { x: CASINO_EXIT_PAD.x + EXIT_HALF + 1, z: SOUTH - 0.7 }, { x: WEST + 0.8, z: NORTH + 0.8 }, { x: EAST - 0.8, z: NORTH + 0.8 }], { height: 1.7 });
+  }
+
+  /** Where the local player stands: the stool in front of the machine they're at steps aside, and the last one comes back. */
+  standAt(x: number, z: number): void {
+    let near = -1;
+    SLOT_STOOLS.forEach((p, i) => {
+      if (Math.hypot(p.x - x, p.z - z) < STOOL_CLEAR) near = i;
+    });
+    if (near === this.hiddenStool) return;
+    this.applyStool(this.hiddenStool, false);
+    this.hiddenStool = near;
+    this.applyStool(near, true);
+  }
+
+  private applyStool(i: number, hide: boolean): void {
+    if (i < 0) return;
+    for (const { mesh, rest } of this.slotStools) {
+      const a = mesh.instanceMatrix.array as Float32Array;
+      for (let k = 0; k < 16; k++) a[i * 16 + k] = hide ? 0 : rest[i * 16 + k]!;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose(): void {
