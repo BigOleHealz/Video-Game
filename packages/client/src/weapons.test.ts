@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, solveElbow } from './weapons';
+import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, settleShoulder, solveElbow, SQUARE_MAX, squareTwist } from './weapons';
 import { Weapon, WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -176,5 +176,116 @@ describe('carbine model', () => {
     model.add(body, edges);
     weapons.setCarbine(model);
     expect(model.children).toEqual([body]);
+  });
+});
+
+/**
+ * A Bip01 body facing -Z: hips, a three-bone spine, neck, collarbones and two arms (0.28 m upper, 0.26 m forearm), the
+ * right shoulder where the characters' idle clip puts it.
+ */
+function rig(): { avatar: THREE.Group; pelvis: THREE.Bone; spine: THREE.Bone; clavicles: THREE.Bone[] } {
+  const avatar = new THREE.Group();
+  const bone = (name: string, x: number, y: number, z: number, parent: THREE.Object3D): THREE.Bone => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    parent.add(b);
+    return b;
+  };
+  const pelvis = bone('Bip01_Pelvis', 0, 0.95, 0.02, avatar);
+  const spine = bone('Bip01_Spine', 0, 0.1, 0, pelvis);
+  const spine1 = bone('Bip01_Spine1', 0, 0.12, 0, spine);
+  const spine2 = bone('Bip01_Spine2', 0, 0.12, 0, spine1);
+  const neck = bone('Bip01_Neck', 0, 0.1, 0, spine2);
+  bone('Bip01_Head', 0, 0.1, 0, neck);
+  const clavicles: THREE.Bone[] = [];
+  for (const [s, side] of [['R', 1], ['L', -1]] as const) {
+    const clav = bone(`Bip01_${s}_Clavicle`, side * 0.03, -0.01, 0, neck);
+    clavicles.push(clav);
+    const upper = bone(`Bip01_${s}_UpperArm`, side * 0.15, 0, 0, clav);
+    const fore = bone(`Bip01_${s}_Forearm`, 0, -0.28, 0, upper);
+    bone(`Bip01_${s}_Hand`, 0, -0.26, 0, fore);
+  }
+  return { avatar, pelvis, spine, clavicles };
+}
+
+/** The elbow (forearm bone) in the gun root's frame. */
+function elbowInGun(avatar: THREE.Object3D, side: 'R' | 'L'): THREE.Vector3 {
+  const root = avatar.children.find((c) => c instanceof THREE.Group)!;
+  const elbow = avatar.getObjectByName(`Bip01_${side}_Forearm`)!.getWorldPosition(new THREE.Vector3());
+  return root.worldToLocal(elbow);
+}
+
+describe('long guns on the run (#719)', () => {
+  /**
+   * Poses a carbine over `frames` of a run stride the way a run clip moves the body: the hips bob, the chest twists and
+   * the collarbones swing every step, while the body moves forward at `speed`. Returns each frame's elbows in the gun's frame.
+   */
+  function stride(frames: number, speed: number, weapons = new Weapons({ light: false }), body = rig()): { right: THREE.Vector3[]; left: THREE.Vector3[]; body: ReturnType<typeof rig>; weapons: Weapons } {
+    const dt = 1 / 60;
+    const right: THREE.Vector3[] = [];
+    const left: THREE.Vector3[] = [];
+    for (let f = 0; f < frames; f++) {
+      const phase = (f * dt * Math.PI * 2) / 0.7;
+      const k = speed > 0 ? 1 : 0;
+      // What the mixer writes each frame, before the arms are posed.
+      body.pelvis.position.y = 0.95 + k * 0.05 * Math.abs(Math.sin(phase));
+      body.spine.quaternion.setFromEuler(new THREE.Euler(k * 0.25, k * 0.35 * Math.sin(phase), 0, 'YXZ'));
+      body.clavicles.forEach((c, i) => c.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), k * 0.2 * Math.sin(phase + i * Math.PI)));
+      body.avatar.position.z -= speed * dt;
+      body.avatar.updateMatrixWorld(true);
+      weapons.pose(1, body.avatar, Weapon.Carbine, 0, false, dt);
+      body.avatar.updateMatrixWorld(true);
+      right.push(elbowInGun(body.avatar, 'R'));
+      left.push(elbowInGun(body.avatar, 'L'));
+    }
+    return { right, left, body, weapons };
+  }
+  const spread = (points: THREE.Vector3[]) => new THREE.Box3().setFromPoints(points).getSize(new THREE.Vector3()).length();
+  const step = (points: THREE.Vector3[]) => Math.max(...points.slice(1).map((p, i) => p.distanceTo(points[i]!)));
+
+  it('keeps both elbows still against the gun through a sprint stride', () => {
+    // Standing first (the rest pose is learnt standing still), then two strides at a sprint.
+    const still = stride(30, 0);
+    const run = stride(84, 7, still.weapons, still.body);
+    for (const elbows of [run.right, run.left]) {
+      // Before #719 the right elbow wandered 10 cm over this stride (and 10-40 cm in the game).
+      expect(spread(elbows)).toBeLessThan(0.01);
+      expect(step(elbows)).toBeLessThan(0.002);
+    }
+  });
+
+  it('keeps the elbows still against the gun for a body first seen running', () => {
+    const run = stride(120, 7);
+    for (const elbows of [run.right.slice(30), run.left.slice(30)]) expect(spread(elbows)).toBeLessThan(0.03);
+  });
+});
+
+describe('settleShoulder', () => {
+  it('learns the shoulder standing still and holds it while moving or crouched', () => {
+    const rest = settleShoulder(undefined, v(0.18, 1.38, 0.02), 'still', 1 / 60);
+    expect(rest.seen).toBe(true);
+    settleShoulder(rest, v(0.18, 1.2, -0.1), 'moving', 1);
+    settleShoulder(rest, v(0.18, 0.75, -0.05), 'low', 1);
+    expect(rest.y).toBeCloseTo(1.38, 5);
+  });
+
+  it('starts from a standing shoulder for a body first seen crouched, and never settles onto the crouch', () => {
+    const standing = v(0.18, 1.376, 0.02);
+    const rest = settleShoulder(undefined, v(0.2, 0.75, -0.05), 'low', 1 / 60, standing);
+    for (let i = 0; i < 600; i++) settleShoulder(rest, v(0.2, 0.75, -0.05), 'low', 1 / 60, standing);
+    expect(rest.distanceTo(standing)).toBeLessThan(1e-9);
+    // Once seen standing, that's where it rests.
+    settleShoulder(rest, v(0.19, 1.4, 0.02), 'still', 1 / 60);
+    expect(rest.y).toBeCloseTo(1.4, 5);
+  });
+});
+
+describe('squareTwist', () => {
+  it('turns the chest back by the clip\'s twist, up to SQUARE_MAX', () => {
+    const rest = v(-0.36, 0, 0);
+    const twisted = rest.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.3);
+    expect(twisted.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), squareTwist(rest, twisted)).angleTo(rest)).toBeLessThan(1e-6);
+    expect(squareTwist(rest, rest.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.2))).toBeCloseTo(-SQUARE_MAX, 6);
   });
 });

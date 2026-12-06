@@ -47,6 +47,28 @@ export const NAVAL_SHELL_SPEED = 300;
 export const NAVAL_SHELL_LIFE_TICKS = Math.round(7.5 / TICK_DT);
 export const isNavalShell = (kind: number | undefined): boolean => kind === NAVAL_SHELL_KIND;
 
+/**
+ * The destroyer's missiles and torpedoes (warship-missiles.ts) take the next rocket kinds: the land attack missile
+ * (Tomahawk-like, cruising low to a point), the anti-air missile (SM-2-like, homing on a lock) and the torpedo (Mk 54-like,
+ * running under the surface). Their speeds (m/s) and lives (ticks) are here so rockets.ts can size them without an
+ * import cycle.
+ */
+export const LAND_MISSILE_KIND = NAVAL_SHELL_KIND + 1;
+export const AIR_MISSILE_KIND = NAVAL_SHELL_KIND + 2;
+export const TORPEDO_KIND = NAVAL_SHELL_KIND + 3;
+export const LAND_MISSILE_SPEED = 140;
+export const AIR_MISSILE_SPEED = 280;
+export const TORPEDO_SPEED = 20;
+/** About 2.9 km of flight for the land attack missile (2.5 km range, plus the climb), 3.2 km for the anti-air, 1.6 km of run for a torpedo. */
+export const LAND_MISSILE_LIFE_TICKS = Math.round(2900 / LAND_MISSILE_SPEED / TICK_DT);
+export const AIR_MISSILE_LIFE_TICKS = Math.round(3200 / AIR_MISSILE_SPEED / TICK_DT);
+export const TORPEDO_LIFE_TICKS = Math.round(1600 / TORPEDO_SPEED / TICK_DT);
+export const isLandMissile = (kind: number | undefined): boolean => kind === LAND_MISSILE_KIND;
+export const isAirMissile = (kind: number | undefined): boolean => kind === AIR_MISSILE_KIND;
+export const isTorpedo = (kind: number | undefined): boolean => kind === TORPEDO_KIND;
+/** Any of the destroyer's own munitions that pass through her own hull on the way out. */
+export const isShipMunition = (kind: number | undefined): boolean => isNavalShell(kind) || isLandMissile(kind) || isAirMissile(kind) || isTorpedo(kind);
+
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const toward = (from: number, to: number, step: number): number => from + clamp(to - from, -step, step);

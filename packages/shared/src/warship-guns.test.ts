@@ -30,7 +30,7 @@ const ship = (yaw = Math.PI / 2) => ({ x: 3300, y: WATER_LEVEL, z: 270, yaw, tur
 describe('the destroyer 5-inch gun', () => {
   it('has its own station, picked by number key or SEAT', () => {
     const v = { id: 96, model: VehicleModel.Destroyer, police: false };
-    expect(seatCount(v)).toBe(7);
+    expect(seatCount(v)).toBe(8);
     expect(seatKeys(v)).toBe(true);
     expect(seatName(v, DESTROYER_GUN_SEAT)).toBe('5-inch gun');
     expect(isDestroyerGunner(v, DESTROYER_GUN_SEAT)).toBe(true);

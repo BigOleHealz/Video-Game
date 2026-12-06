@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, color, dot, float, Fn, fract, instancedDynamicBufferAttribute, length, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, instancedBufferAttribute, color, dot, float, Fn, fract, instancedDynamicBufferAttribute, length, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import { WATER_LEVEL, WHALE_SHARK, whaleSharkPose, type WhaleSharkPose } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
+import { fishGeometry } from '../reef/ambient-fish';
 
 /**
  * The whale shark. Its body is CanYuTsai's sculpt (CC BY, reduced by tools/assets/src/make-whale-shark.ts): the broad,
@@ -12,9 +13,10 @@ import { causticLight, throughWater } from '../reef/water-light';
  * vertex colours. Without the asset build a lofted stand-in of the same proportions is used, with the mouth and gill
  * slits painted on.
  *
- * Its skin is shaded from body coordinates: slate blue-grey above with the checkerboard of pale spots and thin pale
- * stripes that every whale shark carries (each one's own), smaller and denser spots on the head, a white belly, and
- * dark eyes.
+ * Its skin is shaded from body coordinates: dark grey above with the checkerboard of pale spots and broken pale bars
+ * that every whale shark carries (each one's own), pale lines along the three raised ridges down each side, smaller and
+ * denser spots on the head, a dull grey-white belly, five gill slits ahead of the pectorals, and dark eyes. A shoal of
+ * young golden trevally swims at its mouth and remoras ride its belly (`Escorts`).
  *
  * One mesh, 1 unit long nose (-Z) to tail; the vertex stage swims it: a wave of sideways bend running back along the
  * body, growing towards the tail, and the pectorals rising and falling a little.
@@ -23,7 +25,7 @@ import { causticLight, throughWater } from '../reef/water-light';
 export const WHALE_SHARK_MODEL = 'whale-shark';
 
 /** Where the model's eyes are (one side; the other is mirrored), in its 1-unit body space. */
-const MODEL_EYE = new THREE.Vector3(0.0719, -0.0148, -0.4387);
+const MODEL_EYE = new THREE.Vector3(0.0805, -0.016, -0.4387);
 /** The height of the model's lips (its mouth's line across the front). */
 const MOUTH_Y = -0.022;
 /** The stand-in's eyes. */
@@ -237,6 +239,7 @@ export class WhaleSharkView {
   private source: THREE.BufferGeometry | undefined;
   private material?: THREE.Material;
   private sculpt?: WhaleSharkLook;
+  private escorts?: Escorts;
   private loading = false;
   private disposed = false;
   private rows = [0, 1, 2].map(() => new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage));
@@ -275,6 +278,7 @@ export class WhaleSharkView {
     for (let k = 0; k < 3; k++) this.rows[k]!.setXYZW(0, e[k]!, e[k + 4]!, e[k + 8]!, e[k + 12]!);
     this.poseAttr.setXYZW(0, p.phase, seconds % 3600, 0, 0);
     for (const a of [...this.rows, this.poseAttr]) a.needsUpdate = true;
+    this.escorts?.update(p, seconds);
   }
 
   /** Whether the sculpted body has replaced the stand-in. */
@@ -294,6 +298,8 @@ export class WhaleSharkView {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     this.group.add(this.mesh);
+    this.escorts = new Escorts();
+    this.group.add(this.escorts.mesh);
   }
 
   /** Downloads the sculpted body (once, the first time it's in range) and swaps it in for the stand-in. */
@@ -314,6 +320,7 @@ export class WhaleSharkView {
         this.source = source;
         this.sculpt!.sculpted.value = 1;
         this.sculpt!.eye.value.copy(MODEL_EYE);
+        this.escorts?.seat(source);
       })
       .catch((e: unknown) => console.warn('whale shark failed to load', e));
   }
@@ -338,11 +345,147 @@ export class WhaleSharkView {
     this.geometry?.dispose();
     this.source?.dispose();
     this.material?.dispose();
+    this.escorts?.dispose();
     this.group.clear();
   }
 }
 
 type F = THREE.Node<'float'>;
+
+/** The body's sideways bend (in body lengths) at t (0 nose .. 1 tail tip) for stroke phase `phase`: the shader's `bend`. */
+export function bendAt(t: number, phase: number): number {
+  const k = Math.max(0, Math.min(1, (t - 0.25) / 0.8));
+  return (k * k * (3 - 2 * k)) ** 1.6 * 0.075 * Math.sin(phase - t * 5.2) + Math.sin(phase - 1.2) * 0.006;
+}
+
+/**
+ * Its company: the young golden trevally that swim in a loose shoal just ahead of and under its mouth (they ride its
+ * pressure wave), and remoras stuck to its belly and flank, riding the body's bend. Built from the reef's fish body,
+ * one instanced draw, posed on the CPU in the shark's frame.
+ */
+const TREVALLY = 16;
+/**
+ * Remoras: where each rides on the body (m, shark frame: x right, y up, z towards the tail), its length and roll (they
+ * hold on by the sucker on top of the head, so they ride upside down under the belly, back to the skin).
+ */
+const REMORAS: readonly { x: number; y: number; z: number; length: number; roll: number }[] = [
+  { x: 0.22, y: -1.0, z: -0.9, length: 0.75, roll: Math.PI },
+  { x: -0.3, y: -0.98, z: 0.5, length: 0.65, roll: Math.PI },
+  { x: 0.7, y: -0.42, z: 0.4, length: 0.6, roll: 2.0 },
+];
+const escortM = new THREE.Matrix4();
+const sharkM = new THREE.Matrix4();
+const ePos = new THREE.Vector3();
+const eQuat = new THREE.Quaternion();
+const eEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const eScl = new THREE.Vector3();
+const ONE = new THREE.Vector3(1, 1, 1);
+
+export class Escorts {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly geometry = fishGeometry('fork');
+  private readonly material: THREE.MeshStandardNodeMaterial;
+  readonly count = TREVALLY + REMORAS.length;
+
+  constructor() {
+    const kind = new THREE.InstancedBufferAttribute(new Float32Array(this.count * 4), 4);
+    for (let i = 0; i < this.count; i++) {
+      const remora = i >= TREVALLY;
+      // Trevally: gold with dark bars, yellow fins. Remora: dark grey-brown with a darker stripe down the side.
+      const c = new THREE.Color(remora ? 0x3d3a36 : 0xb39538).multiplyScalar(0.9 + ((i * 0.618) % 1) * 0.2);
+      kind.setXYZW(i, c.r, c.g, c.b, remora ? 2 : 1);
+    }
+    this.geometry.setAttribute('escort', kind);
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide });
+    const e = instancedBufferAttribute(kind, 'vec4' as const);
+    const p = positionGeometry;
+    const shadeV = attribute('color', 'vec3');
+    const finMask = attribute('fin', 'float');
+    const bars = smoothstep(0.6, 0.85, sin(p.z.mul(24)).abs().oneMinus()).mul(e.w.equal(1).select(float(1), float(0))).mul(smoothstep(-0.05, 0.1, p.y));
+    const stripe = float(1).sub(smoothstep(0.03, 0.08, abs(p.y.sub(0.01)))).mul(e.w.equal(2).select(float(1), float(0)));
+    const eye = smoothstep(0.045, 0.02, p.z.add(0.43).abs().add(p.y.sub(0.07).abs().mul(0.8))).mul(smoothstep(0.02, 0.05, p.x.abs()));
+    const body = e.xyz.mul(shadeV).mul(float(1).sub(bars.mul(0.55)).sub(stripe.mul(0.6))).mul(float(1).sub(eye.mul(0.9)));
+    const fins = mix(body, e.xyz.mul(vec3(1.1, 1.05, 0.6)), finMask.mul(e.w.equal(1).select(float(0.7), float(0))));
+    m.colorNode = throughWater(fins);
+    m.emissiveNode = causticLight(0.6).mul(fins).mul(normalWorld.y.max(0)).add(fins.mul(0.05));
+    this.material = m;
+    this.mesh = new THREE.InstancedMesh(this.geometry, m, this.count);
+    this.mesh.name = 'whale-shark-escorts';
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+
+  /** Where each remora's back touches the skin: the table's guess until `seat` fits them to the body. */
+  private seats = REMORAS.map((r) => ({ x: r.x, y: r.y }));
+
+  /**
+   * Sits each remora on the body (`body`: nose -Z, 1 unit long): a ray in from where the table puts it, along the way
+   * its back faces, to the skin. Its centre sits half its depth off it.
+   */
+  seat(body: THREE.BufferGeometry): void {
+    const L = WHALE_SHARK.length;
+    const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const ray = new THREE.Raycaster();
+    REMORAS.forEach((r, i) => {
+      // The way its back faces (up rolled by its roll), and the ray from 0.4 m out on the far side towards the body.
+      const back = new THREE.Vector3(-Math.sin(r.roll), Math.cos(r.roll), 0);
+      const from = new THREE.Vector3(r.x, r.y, r.z).divideScalar(L).addScaledVector(back, -0.4 / L);
+      ray.set(from, back);
+      const hit = ray.intersectObject(mesh, false)[0];
+      if (!hit) return;
+      const half = (r.length * 0.16 * 0.25) / L;
+      const p = hit.point.addScaledVector(back, -half).multiplyScalar(L);
+      this.seats[i] = { x: p.x, y: p.y };
+    });
+    (mesh.material as THREE.Material).dispose();
+  }
+
+  update(shark: WhaleSharkPose, seconds: number): void {
+    const L = WHALE_SHARK.length;
+    sharkM.compose(ePos.set(shark.x, shark.y, shark.z), eQuat.setFromEuler(eEuler.set(shark.pitch, shark.yaw, shark.roll)), ONE);
+    for (let i = 0; i < this.count; i++) {
+      let x: number;
+      let y: number;
+      let z: number;
+      let yaw: number;
+      let roll = 0;
+      let size: number;
+      if (i < TREVALLY) {
+        // A loose ball ahead of and under the mouth, each fish weaving its own slow figure in it.
+        const f = (i * 0.618034) % 1;
+        const g = (i * 0.754877) % 1;
+        const w = seconds * (0.5 + f * 0.4) + i * 2.4;
+        x = (f - 0.5) * 1.5 + Math.sin(w) * 0.25;
+        y = -0.35 + (g - 0.5) * 0.9 + Math.sin(w * 0.7 + 1) * 0.12;
+        z = -L / 2 - 0.35 - g * 0.9 + Math.cos(w * 0.9) * 0.2;
+        yaw = Math.sin(w * 1.3) * 0.25 + Math.sin(seconds * (6 + (i % 4)) + i) * 0.12;
+        size = 0.26 + f * 0.14;
+      } else {
+        // Stuck on: carried by the body's bend where it rides (a little tail waggle of its own).
+        const r = REMORAS[i - TREVALLY]!;
+        const seat = this.seats[i - TREVALLY]!;
+        const t = r.z / L + 0.5;
+        x = seat.x + bendAt(t, shark.phase) * L;
+        y = seat.y;
+        z = r.z;
+        yaw = -(bendAt(t + 0.02, shark.phase) - bendAt(t - 0.02, shark.phase)) / 0.04 + Math.sin(seconds * 2 + i) * 0.05;
+        roll = r.roll;
+        size = r.length;
+      }
+      const remora = i >= TREVALLY;
+      eQuat.setFromEuler(eEuler.set(0, yaw, roll));
+      escortM.compose(ePos.set(x, y, z), eQuat, eScl.set(size, size * (remora ? 0.16 : 0.36), size));
+      this.mesh.setMatrixAt(i, escortM.premultiply(sharkM));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+    this.mesh.dispose();
+  }
+}
 
 /** The sideways bend at body position t (0 nose .. 1 tail tip) for stroke phase `phase`. */
 const bend = (t: F, phase: F): F => smoothstep(0.25, 1.05, t).pow(1.6).mul(0.075).mul(sin(phase.sub(t.mul(5.2)))).add(sin(phase.sub(1.2)).mul(0.006));
@@ -389,7 +532,6 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const ao = a.x;
   const isBody = float(1).sub(a.z);
   const isPect = a.w;
-  const sculpted = look.sculpted;
   // Noise in body space at a few scales (1 unit is the whole 12 m animal), shared by the colour and the relief.
   const n1 = mx_noise_float(p.mul(9));
   const n2 = mx_noise_float(p.mul(37).add(11.3));
@@ -400,47 +542,77 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   // by which way they face).
   const mottle = mx_fractal_noise_float(p.mul(6), 3, 2, 0.5).mul(0.5).add(0.5);
   const spine = float(1).sub(smoothstep(0.02, 0.3, a.y)).mul(isBody);
-  const back = mix(color(0x2f3538), color(0x474b4a), mottle).mul(n2.mul(0.05).add(n3.mul(0.03)).add(1)).mul(float(1).sub(spine.mul(0.18)));
-  const belly = mix(color(0xc9c8c1), color(0xa9adaa), smoothstep(0.85, 0.6, a.y).mul(0.6).add(n1.mul(0.15)).clamp(0, 1));
+  const back = mix(color(0x2a3033), color(0x434745), mottle).mul(n2.mul(0.06).add(n3.mul(0.035)).add(1)).mul(float(1).sub(spine.mul(0.2)));
+  // The belly is a dull grey-white, never bright: it greys and mottles towards the flanks and the tail.
+  const belly = mix(color(0xaeb0aa), color(0x8e9391), smoothstep(0.88, 0.62, a.y).mul(0.7).add(n1.mul(0.18)).add(smoothstep(0.55, 0.95, t).mul(0.3)).clamp(0, 1));
   const head = float(1).sub(smoothstep(0.08, 0.2, t));
   // At the front of the sculpt's head the line is the mouth: dark upper jaw, white lower jaw.
   const jaw = float(1).sub(smoothstep(-0.45, -0.41, p.z)).mul(look.sculpted);
   const flankLine = a.y.add(n1.mul(0.035)).add(n2.mul(0.012));
-  const bodyUnder = mix(smoothstep(mix(float(0.63), float(0.56), head), mix(float(0.71), float(0.76), head), flankLine), float(1).sub(smoothstep(MOUTH_Y - 0.004, MOUTH_Y + 0.0005, p.y)), jaw);
+  const bodyUnder = mix(smoothstep(mix(float(0.64), float(0.56), head), mix(float(0.73), float(0.76), head), flankLine), float(1).sub(smoothstep(MOUTH_Y - 0.004, MOUTH_Y + 0.0005, p.y)), jaw);
   const under = mix(smoothstep(0.3, 0.65, up.negate()), bodyUnder, isBody);
-  // The checkerboard: rows of pale spots between pale bars across the body and lines along it, each animal's own.
-  // Nothing in it is regular: the grid is warped, the spots vary in size and brightness and have ragged edges, the
-  // bars wave, thin out and break, and the lines along the flank come and go. On the head the spots crowd smaller.
-  const density = mix(float(85), float(150), head);
+  // The three ridges down each side of the back: the top one from behind the head to the first dorsal, the middle one
+  // along the upper flank, the lowest along the mid flank and on to the keel at the root of the tail. They wander a
+  // little, are raised a few centimetres (in the relief below) and carry the pale lines of the pattern.
+  const wander = n1.mul(0.012);
+  const ridgeAt = (c: number, from: number, fadeIn: number, to: number, fadeOut: number, w: number): F =>
+    float(1).sub(smoothstep(0, w, abs(a.y.add(wander).sub(c)))).mul(smoothstep(from, from + fadeIn, t)).mul(float(1).sub(smoothstep(to - fadeOut, to, t))).mul(isBody);
+  const ridgeTall = ridgeAt(0.14, 0.13, 0.06, 0.52, 0.08, 0.05).add(ridgeAt(0.27, 0.13, 0.06, 0.74, 0.1, 0.05)).add(ridgeAt(0.41, 0.18, 0.06, 0.93, 0.06, 0.05).mul(1.2));
+  const ridgeLine = ridgeAt(0.14, 0.13, 0.06, 0.52, 0.08, 0.012).add(ridgeAt(0.27, 0.13, 0.06, 0.74, 0.1, 0.012)).add(ridgeAt(0.41, 0.18, 0.06, 0.9, 0.06, 0.014)).clamp(0, 1);
+  // The checkerboard: rows of pale spots between pale bars across the body, and pale lines along the ridges, each
+  // animal's own. Nothing in it is regular: the grid is warped, the spots vary in size and brightness and have ragged
+  // edges, the bars are spots run together (they wave, thin out and break), and the lines come and go. On the head the
+  // spots crowd smaller; on the flanks between the bars they're biggest; towards the belly they thin out.
+  const density = mix(float(78), float(150), head);
   const warp = vec2(mx_noise_float(p.mul(28)), mx_noise_float(p.mul(28).add(19.1))).mul(0.22);
   // Spots from cells in 3D, so they stay round over the snout and round the fins' roots where the body's own
   // coordinates bunch up.
-  const cell = mx_worley_noise_float(p.mul(density.mul(0.95)).add(vec3(warp, 0)).add(vec3(3.1, 7.7, 1.3))).add(n3.mul(0.04));
-  const radius = n2.mul(0.06).add(0.25);
-  const spot = float(1).sub(smoothstep(radius.sub(0.04), radius.add(0.025), cell)).mul(mx_noise_float(p.mul(61).add(2.2)).mul(0.15).add(0.85));
-  const body = smoothstep(0.12, 0.2, t).mul(float(1).sub(smoothstep(0.72, 0.82, t)));
-  const barX = abs(fract(t.mul(26).add(n1.mul(0.3)).add(n2.mul(0.1))).sub(0.5));
-  const barW = mx_noise_float(p.mul(15).add(5.5)).mul(0.014).add(0.034);
-  const barBreak = smoothstep(-0.35, 0.15, mx_noise_float(p.mul(21).add(8.8)));
-  const bars = float(1).sub(smoothstep(barW.sub(0.022), barW, barX)).mul(body).mul(barBreak);
-  const lineX = abs(fract(ang.mul(1.15).add(n2.mul(0.08))).sub(0.5));
-  const lines = float(1).sub(smoothstep(0.012, 0.032, lineX)).mul(body).mul(smoothstep(-0.2, 0.3, mx_noise_float(p.mul(13).add(3.3))));
+  const cell = mx_worley_noise_float(p.mul(density.mul(0.95)).add(vec3(warp, 0)).add(vec3(3.1, 7.7, 1.3))).add(n3.mul(0.05));
+  const flank = smoothstep(0.15, 0.35, a.y).mul(float(1).sub(smoothstep(0.55, 0.7, a.y))).mul(float(1).sub(head));
+  const radius = n2.mul(0.07).add(0.23).add(flank.mul(0.05)).sub(smoothstep(0.5, 0.7, a.y).mul(0.06));
+  const ragged = mx_noise_float(p.mul(420).add(6.6)).mul(0.035);
+  const spot = float(1).sub(smoothstep(radius.sub(0.035), radius.add(0.02), cell.add(ragged))).mul(mx_noise_float(p.mul(61).add(2.2)).mul(0.2).add(0.8));
+  const body = smoothstep(0.12, 0.2, t).mul(float(1).sub(smoothstep(0.74, 0.86, t)));
+  const barX = abs(fract(t.mul(25).add(n1.mul(0.35)).add(n2.mul(0.12))).sub(0.5));
+  const barW = mx_noise_float(p.mul(15).add(5.5)).mul(0.018).add(0.04).add(ragged.mul(0.6));
+  const barBreak = smoothstep(-0.4, 0.1, mx_noise_float(p.mul(19).add(8.8)));
+  // The bars fade out above the top ridge (the back is spotted only) and below the lowest one.
+  const barBand = smoothstep(0.1, 0.2, a.y).mul(float(1).sub(smoothstep(0.5, 0.62, a.y)));
+  // Broken into the run-together spots they're made of: dashes and blobs, not painted strokes.
+  const beads = float(1).sub(smoothstep(0.32, 0.5, mx_worley_noise_float(p.mul(vec3(140, 60, 140)).add(1.7)).add(n3.mul(0.08))));
+  const bars = float(1).sub(smoothstep(barW.sub(0.02), barW, barX)).mul(body).mul(barBreak).mul(barBand).mul(beads.mul(0.75).add(0.25));
+  const lines = ridgeLine.mul(smoothstep(-0.3, 0.2, mx_noise_float(p.mul(13).add(3.3)))).mul(body.max(0.4)).mul(beads.mul(0.6).add(0.4));
   // The pectorals carry spots only, even where they join the body.
   const striped = float(1).sub(isPect);
-  const marks = spot.max(bars.mul(0.7).mul(striped)).max(lines.mul(0.5).mul(striped)).mul(float(1).sub(under.mul(0.9)));
+  const marks = spot.max(bars.mul(0.62).mul(striped)).max(lines.mul(0.45).mul(striped)).mul(float(1).sub(under.mul(0.95)));
   let col: THREE.Node<'vec3'> = mix(back, belly, under);
   // Fins: the back's colour, spotted (no bars or lines), a pectoral's underside paler.
   const finSpot = float(1).sub(smoothstep(0.14, 0.26, mx_worley_noise_float(p.xz.add(p.yy).mul(70).add(warp)).add(n3.mul(0.05))));
-  const marked = mix(marks, finSpot.mul(0.65).mul(float(1).sub(isPect.mul(smoothstep(0.1, 0.4, up.negate())))), float(1).sub(isBody));
-  // The spots are cream-grey, a little uneven, never white.
-  const spotColour = mix(color(0xb9bdb5), color(0xd6d3c6), mx_noise_float(p.mul(48)).mul(0.5).add(0.5));
-  col = mix(col, spotColour, marked.mul(0.92));
+  const marked = mix(marks, finSpot.mul(0.6).mul(float(1).sub(isPect.mul(smoothstep(0.1, 0.4, up.negate())))), float(1).sub(isBody));
+  // The spots are a dull cream-grey, a little uneven, never white (in the blue they'd glow).
+  const spotColour = mix(color(0xa8a196), color(0xcfc4b0), mx_noise_float(p.mul(48)).mul(0.5).add(0.5));
+  col = mix(col, spotColour, marked.mul(0.85));
   col = mix(col, belly.mul(0.85), isPect.mul(smoothstep(0.2, 0.6, up.negate())));
   // Old scars: a few thin pale scratches and nicks, the kind boats and rough water leave, faint.
   const scratch = float(1).sub(smoothstep(0.0, 0.03, abs(mx_noise_float(p.mul(vec3(5, 26, 3)).add(31.7))))).mul(smoothstep(0.55, 0.75, mx_noise_float(p.mul(4).add(12.1)))).mul(isBody);
-  col = mix(col, color(0x9aa09d), scratch.mul(0.35).mul(float(1).sub(under)));
+  col = mix(col, color(0x8f9592), scratch.mul(0.3).mul(float(1).sub(under)));
+  // The gill slits: five long slits down each flank just ahead of the pectorals, each a dark crease leaning back at
+  // its foot, with the flap behind it overlapping (its edge catches the light). The sculpt only hints at them; the
+  // stand-in has its own painted set below.
+  const sculpted = look.sculpted;
+  const gillSpan = smoothstep(0.24, 0.3, a.y).mul(float(1).sub(smoothstep(0.66, 0.72, a.y))).mul(isBody).mul(sculpted);
+  const gillZ = p.z.sub(a.y.sub(0.45).mul(0.022)).add(0.337);
+  const gillK = gillZ.div(0.0205);
+  const gillD = fract(gillK).sub(0.5).mul(0.0205);
+  const gillIn = smoothstep(-0.6, -0.4, gillK).mul(float(1).sub(smoothstep(4.4, 4.6, gillK)));
+  // The last slits are shorter, ending above the pectoral's root.
+  const gillLen = float(1).sub(smoothstep(0.58, 0.66, a.y).mul(smoothstep(2.5, 4, gillK)));
+  const gillSlit = float(1).sub(smoothstep(0.0009, 0.0024, abs(gillD.add(0.002)))).mul(gillSpan).mul(gillIn).mul(gillLen);
+  const gillLip = smoothstep(-0.0015, 0.0005, gillD).mul(float(1).sub(smoothstep(0.0015, 0.0055, gillD))).mul(gillSpan).mul(gillIn).mul(gillLen);
+  col = mix(col, col.mul(1.25).add(0.03), gillLip.mul(0.5));
+  col = mix(col, color(0x0d1013), gillSlit.mul(0.92));
   // The stand-in's face is painted: five gill slits down each flank behind the head, and the mouth, a dark line
-  // straight across the front. The sculpt has them in its shape, and its baked occlusion darkens them.
+  // straight across the front.
   const painted = float(1).sub(sculpted);
   const gillT = float(1).sub(smoothstep(0.0016, 0.0034, abs(fract(t.sub(0.155).div(0.017)).sub(0.5).mul(0.017)))).mul(smoothstep(0.15, 0.155, t)).mul(float(1).sub(smoothstep(0.235, 0.24, t)));
   const gills = gillT.mul(smoothstep(1.0, 1.25, ang)).mul(float(1).sub(smoothstep(1.85, 2.1, ang))).mul(isBody).mul(0.75);
@@ -450,27 +622,29 @@ export function whaleSharkMaterial(rows: THREE.InstancedBufferAttribute[], poseA
   const eyeD = length(vec3(abs(p.x), p.y, p.z).sub(look.eye));
   const eye = float(1).sub(smoothstep(0.0028, 0.0036, eyeD));
   const rim = float(1).sub(smoothstep(0.0036, 0.0052, eyeD)).sub(eye);
-  col = mix(col, color(0x8a949a), rim.mul(0.5));
-  col = mix(col, color(0x1a1f24), gills.mul(0.8).max(mouth.mul(0.9)).mul(painted).max(eye));
+  col = mix(col, color(0x7d878c), rim.mul(0.5));
+  col = mix(col, color(0x161a1e), gills.mul(0.8).max(mouth.mul(0.9)).mul(painted).max(eye));
   // Creases (the mouth's gape, the gill slits, round the fins' roots) darken with the baked occlusion; the mouth's
   // gape goes nearly black.
-  col = col.mul(smoothstep(0.45, 0.97, ao).mul(0.7).add(0.3));
+  col = col.mul(smoothstep(0.45, 0.97, ao).mul(0.75).add(0.25));
   col = mix(col, color(0x14181c), float(1).sub(smoothstep(0.62, 0.88, ao)).mul(0.85));
   // The sculpt's gape is a shallow groove: a dark line along it, straight across the front at the lips' height and
   // round to the corners, so the mouth reads from any side.
   const gape = float(1).sub(smoothstep(0.0012, 0.003, abs(p.y.sub(MOUTH_Y)))).mul(float(1).sub(smoothstep(-0.466, -0.458, p.z))).mul(sculpted);
   col = mix(col, color(0x101316), gape.mul(0.9));
   m.colorNode = throughWater(col);
-  // The skin's relief: thick, rough hide, finely pitted, with shallow folds and the scratches pressed in. In metres.
-  // It fades out with distance before it can shimmer.
+  // The skin's relief, in metres: thick, rough hide, finely pitted, with shallow folds, the ridges standing a few
+  // centimetres proud, the gill flaps overlapping and the scratches pressed in. The fine detail fades out with
+  // distance before it can shimmer; the ridges and gills stay.
   const near = float(1).sub(smoothstep(8, 30, positionView.z.negate()));
   const pits = mx_worley_noise_float(p.mul(800)).mul(0.002);
   const folds = n2.mul(0.008).add(n3.mul(0.003));
-  const relief = pits.add(folds).sub(scratch.mul(0.002)).mul(near);
+  const gillStep = smoothstep(-0.002, 0.0005, gillD).mul(float(1).sub(smoothstep(0.002, 0.009, gillD))).mul(gillSpan).mul(gillIn).mul(gillLen).mul(0.012);
+  const relief = pits.add(folds).sub(scratch.mul(0.002)).mul(near).add(ridgeTall.mul(0.035)).add(gillStep);
   m.normalNode = bumpMap(relief, float(1));
   // Wet but not glossy: denticles keep the hide fairly matte, a little shinier where it's smoother.
-  m.roughnessNode = n2.mul(0.06).add(0.56).sub(scratch.mul(0.05));
-  m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.18));
+  m.roughnessNode = n2.mul(0.06).add(0.52).sub(scratch.mul(0.05));
+  m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.08));
   m.side = THREE.DoubleSide;
   return m;
 }
