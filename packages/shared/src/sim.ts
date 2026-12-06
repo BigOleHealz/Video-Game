@@ -2,6 +2,7 @@ import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
+import { isDestroyerGunner, stepMk45 } from './warship-guns';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
@@ -9,7 +10,8 @@ import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
 import { chargeScooter } from './scooter';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
-import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
+import { checkFall, endThrow, HARD_LANDING, isFalling, startThrow, stepFall } from './fall';
+import type { Ejection } from './eject';
 import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
 import { lightJetWing, wantsJetWing } from './jet-wing';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
@@ -764,6 +766,8 @@ export class Simulation {
     if (isDead(p)) {
       p.vx = 0;
       p.vz = 0;
+      // Killed in the air (a throw through a windscreen into a wall): the body drops to the ground rather than hang there.
+      if (isFalling(p) && !isChute(p) && !isWing(p) && !isJetting(p)) this.fall(id, p, dt);
       return;
     }
     // Knocked down: no control, just the knockback slide (same on the server and in prediction).
@@ -840,11 +844,25 @@ export class Simulation {
     if (v && input.select !== undefined && seatKeys(v)) this.switchSeat(id, p, v, input.select);
     // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
     // seat; a door gunner faces where they aim.
+    // Aboard the destroyer Q (SEAT on a phone) moves along to her next free station, the helm included.
+    if (v && isDestroyer(v) && input.buttons & Buttons.Switch && (p.seat || v.driver === id)) {
+      const from = p.seat ?? 0;
+      const count = seatCount(v);
+      for (let k = 1; k < count; k++) {
+        const seat = (from + k) % count;
+        if (seat === 0 ? v.driver === 0 : !this.seatTaken(v, seat)) {
+          this.switchSeat(id, p, v, seat);
+          break;
+        }
+      }
+    }
     if (p.seat) {
       if (v && isAircraft(v) && input.buttons & Buttons.Switch) {
         const next = this.nextSeat(v, p.seat);
         if (next) p.seat = next;
       }
+      // At the destroyer's 5-inch: the mount slews after the gunner's view (warship-guns.ts).
+      if (v && isDestroyerGunner(v, p.seat) && !v.wrecked) stepMk45(v, input.yaw, input.pitch ?? 0, dt);
       if (v) this.seatPassenger(p, v, doorGun(v, p.seat) ? input.yaw : undefined);
       else this.unseat(p);
       return;
@@ -1038,6 +1056,8 @@ export class Simulation {
    * server, which hurts them by the drop; coming down in the bay is soft.
    */
   private fall(id: number, p: SimPlayer, dt: number, input?: InputCommand): void {
+    // Back in control partway through a throw (eject.ts): a plain fall from here, which a canopy or a wingsuit can take.
+    if (input) endThrow(p);
     // Jump in a fall opens the parachute (chute.ts); Sprint with room below spreads the wingsuit (wingsuit.ts).
     if (input && canDeploy(p, input)) deployChute(p);
     else if (input && wantsWing(p, input) && this.roomToFly(id, p)) spreadWing(p);
@@ -1241,6 +1261,27 @@ export class Simulation {
     p.seat = seat;
     this.seatPassenger(p, v);
     return true;
+  }
+
+  /**
+   * Server only: throws a seated player out through the windscreen (eject.ts): out of the seat, at the start point just
+   * outside the glass, knocked down and flying with the launch. The fall step carries them from here, on both sides.
+   */
+  throwOut(id: number, e: Ejection): void {
+    const p = this.players.get(id);
+    if (!p?.vehicle) return;
+    const v = this.vehicles.get(p.vehicle);
+    const seat = p.seat ?? 0;
+    this.unseat(p);
+    if (v && v.driver === id && !seat) v.driver = 0;
+    p.x = Math.fround(e.x);
+    p.y = Math.fround(e.y);
+    p.z = Math.fround(e.z);
+    p.vx = Math.round(e.vx * 100) / 100;
+    p.vz = Math.round(e.vz * 100) / 100;
+    startThrow(p, e.vy);
+    p.down = true;
+    this.physics.placeCharacter(id, p.x, p.y, p.z);
   }
 
   /** Out of whatever seat they had (the car's own state is the caller's). */

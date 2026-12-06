@@ -52,6 +52,8 @@ export interface LayoutState {
   stomp?: boolean;
   /** At the submarine's controls (sub.ts): GAS and BRAKE, and RISE and DIVE for its ballast. Optional, false when left out. */
   sub?: boolean;
+  /** Aboard the destroyer (any station): SEAT (the swap button) moves to her next free station. Optional, false when left out. */
+  aboard?: boolean;
 }
 
 export const layoutKey = (s: LayoutState): LayoutKey => {
@@ -101,6 +103,8 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     use: DRIVE_USE,
     fire: { r: 24, b: 100, s: 68 },
     boom: { r: 196, b: 84, s: 50 },
+    // Aboard the destroyer: SEAT moves to her next free station.
+    swap: { r: 100, b: 160, s: 50 },
   },
   tank: {
     gas: { r: 16, b: 4, s: 88 },
@@ -164,6 +168,7 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
     case 'car':
       add('gas', 'brake', 'drift', 'use');
       if (s.driveBy) add('fire');
+      if (s.aboard) add('swap');
       break;
     case 'tank':
       add('gas', 'brake', 'drift', 'use', 'fire', 'scope');

@@ -122,6 +122,8 @@ export interface HudState {
   touchScope?: boolean | undefined;
   /** In a tank: how loaded the main gun is (0 just fired, 1 ready). */
   tank?: number | undefined;
+  /** At the destroyer's 5-inch (warship-guns.ts): rounds in the drum, how loaded the next is (0..1), seconds of drum refill left. Shown in the tank's box. */
+  naval?: NavalGunView | undefined;
   /** In a tank: smoke salvos left in the dischargers. */
   smoke?: number | undefined;
   /** Where the tank's gun points on screen (px), or null off screen. */
@@ -266,6 +268,22 @@ export function helmLabel(h: HelmView): { text: string; level: 'ok' | 'low' | 'e
   return { text: `${order} · ${kn}${h.speed < -0.05 ? ' KN ASTERN' : ' KN'} · ${rudder} · ${depth}`, level: keel < 1 ? 'empty' : keel < 3 ? 'low' : 'ok' };
 }
 
+/** The 5-inch gun's readout: the drum and the next round's load, or the drum's refill. */
+export interface NavalGunView {
+  rounds: number;
+  load: number;
+  refill: number;
+}
+
+const TANK_HINT = 'FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE';
+const NAVAL_HINT = 'FIRE: 5-INCH · THE MARKER IS WHERE IT LANDS';
+
+/** "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S". Pure, for tests. */
+export function navalLine(n: NavalGunView): string {
+  if (n.rounds <= 0) return `DRUM REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
+  return `5-INCH ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/20`;
+}
+
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
 /** The submarine's depth gauge: whole metres under the surface, or SURFACED. Pure, for tests. */
 export function depthLabel(depth: number): string {
@@ -279,8 +297,8 @@ export function fuelLabel(fuel: number, pump?: string): string {
 }
 
 /** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. In a tank it shows where the turret is turning to. */
-export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank'> & { driving?: boolean }): boolean {
-  if (s.tank !== undefined) return s.health > 0;
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank' | 'naval'> & { driving?: boolean }): boolean {
+  if (s.tank !== undefined || s.naval !== undefined) return s.health > 0;
   return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
@@ -342,6 +360,7 @@ export class Hud {
   private tank: HTMLElement;
   private tankBar: HTMLElement;
   private tankText: HTMLElement;
+  private tankHint: HTMLElement;
   private himars: HTMLElement;
   private himarsText: HTMLElement;
   private himarsBar: HTMLElement;
@@ -397,6 +416,7 @@ export class Hud {
     this.tank = q('.hud-tank');
     this.tankBar = q('.hud-tank b i');
     this.tankText = q('.hud-tank span');
+    this.tankHint = q('.hud-tank small');
     this.himars = q('.hud-himars');
     this.himarsText = q('.hud-himars span');
     this.himarsBar = q('.hud-himars b i');
@@ -428,7 +448,7 @@ export class Hud {
       // Pulled, the knob rises; pushed, it drops.
       if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
-    this.ammo.style.display = dead || s.driving || s.swimming || s.sport ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
     if (air) {
@@ -502,7 +522,7 @@ export class Hud {
     } else if (this.scopeText) {
       this.scopeLabel.textContent = this.scopeText = '';
     }
-    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport);
+    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport || s.naval !== undefined);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
@@ -523,19 +543,26 @@ export class Hud {
       if (this.himarsText.textContent !== text) this.himarsText.textContent = text;
       this.himarsBar.style.width = `${(Math.max(0, Math.min(1, s.himars!.load)) * 100).toFixed(0)}%`;
     }
-    const tank = s.tank !== undefined && !dead;
+    const naval = s.naval !== undefined && !dead;
+    const tank = (s.tank !== undefined || naval) && !dead;
     this.tank.style.display = tank ? 'block' : 'none';
-    if (tank) {
+    if (naval) {
+      const text = navalLine(s.naval!);
+      if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      if (this.tankHint.textContent !== NAVAL_HINT) this.tankHint.textContent = NAVAL_HINT;
+      this.tankBar.style.width = `${(Math.min(1, s.naval!.load) * 100).toFixed(0)}%`;
+    } else if (tank) {
       const ready = s.tank! >= 1;
       const text = `${ready ? 'CANNON READY' : 'LOADING'}${s.smoke !== undefined ? ` · SMOKE ${s.smoke}` : ''}`;
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      if (this.tankHint.textContent !== TANK_HINT) this.tankHint.textContent = TANK_HINT;
       this.tankBar.style.width = `${(Math.min(1, s.tank!) * 100).toFixed(0)}%`;
     }
     const gun = (tank || (!dead && !!s.doorGun)) && s.gunAt;
     this.gun.style.display = gun ? 'block' : 'none';
     if (gun) {
       this.gun.style.transform = `translate(${s.gunAt!.x.toFixed(0)}px,${s.gunAt!.y.toFixed(0)}px)`;
-      this.gun.classList.toggle('loading', tank && s.tank! < 1);
+      this.gun.classList.toggle('loading', tank && (naval ? s.naval!.load < 1 : s.tank! < 1));
     }
   }
 

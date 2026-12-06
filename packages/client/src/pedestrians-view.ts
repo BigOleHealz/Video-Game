@@ -4,7 +4,7 @@ import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infect
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
 import type { AssetLibrary } from './assets';
-import type { Ragdolls } from './ragdoll/ragdolls';
+import type { Launch, Ragdolls } from './ragdoll/ragdolls';
 import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
@@ -143,8 +143,8 @@ export class PedestrianView {
   volley?: (id: number) => VolleyPose | null | undefined;
   private volleySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
-  /** The shove of a driver just thrown out of a car near (x, z), if any: they go down tumbling out with it. */
-  launch?: (x: number, z: number) => { vx: number; vz: number; thrown?: boolean } | null;
+  /** The shove of a driver just thrown out of a car (person `id`, or anyone near (x, z)), if any: they go down tumbling out with it. */
+  launch?: (id: number, x: number, z: number) => Launch | null;
   /** Whether someone is on fire (the snapshot): they flail as they run. */
   burning?: (id: number) => boolean;
   /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
@@ -464,7 +464,7 @@ export class PedestrianView {
       else if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
       const key = `n${p.id}`;
       const mode = this.ragdolls
-        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick, launch: p.down ? (this.launch?.(p.x, p.z) ?? null) : null }, dt, () => view.loco?.getUp() ?? null)
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick, launch: p.down ? (this.launch?.(p.id, p.x, p.z) ?? null) : null }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
       if (this.legless && p.crawl) {
         this.ragdolls?.sever(key, 'Lcalf', true);

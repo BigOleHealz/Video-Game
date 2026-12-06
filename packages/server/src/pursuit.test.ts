@@ -154,6 +154,8 @@ describe('police pursuit', () => {
 
   it(`sets a roadblock across the road ahead of a fleeing car at ${ROADBLOCK_STARS} stars`, () => {
     const { room, p, car } = suspect('defeat', 5);
+    // Belted: the flight up the avenue can end in the roadblock hard enough to throw an unbelted driver out (ejections.ts).
+    room.ejections.setBelt(p.id, true);
     expect(room.police.view(p.id, room.tick).stars).toBeGreaterThanOrEqual(ROADBLOCK_STARS);
     // Flee north up the middle avenue, the longest straight road.
     let block: VehicleState[] = [];

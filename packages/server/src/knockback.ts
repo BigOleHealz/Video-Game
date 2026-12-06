@@ -6,7 +6,12 @@ export interface Slider {
   z: number;
   kvx: number;
   kvz: number;
+  /** Ticks still in the air (thrown through a windscreen): no friction until they come down. */
+  fly?: number | undefined;
 }
+
+/** A body in the air misses every car. */
+const overCars = (): boolean => true;
 
 /** Height of the wall probe: above kerbs, below roofs. */
 const PROBE = 0.5;
@@ -18,9 +23,11 @@ const SKIN = 0.35;
  * by KNOCKBACK_DECEL. Cheap: nothing is allocated and nothing runs once the body has stopped.
  */
 export function slide(sim: Simulation, b: Slider): void {
+  const flying = !!b.fly;
+  if (b.fly) b.fly--;
   const speed = Math.hypot(b.kvx, b.kvz);
   if (speed === 0) return;
-  const next = Math.max(0, speed - KNOCKBACK_DECEL * TICK_DT);
+  const next = flying ? speed : Math.max(0, speed - KNOCKBACK_DECEL * TICK_DT);
   const k = next / speed;
   b.kvx *= k;
   b.kvz *= k;
@@ -28,12 +35,15 @@ export function slide(sim: Simulation, b: Slider): void {
   let dz = b.kvz * TICK_DT;
   const len = Math.hypot(dx, dz);
   if (len > 0) {
-    const hit = sim.physics.raycast(b.x, PROBE, b.z, dx / len, 0, dz / len, len + SKIN);
+    // In the air, the body passes over the cars (the clients' ragdolls fly over them).
+    const hit = sim.physics.raycast(b.x, PROBE, b.z, dx / len, 0, dz / len, len + SKIN, flying ? overCars : undefined);
     if (hit) {
       const allowed = Math.max(0, hit.t - SKIN);
       dx *= allowed / len;
       dz *= allowed / len;
       b.kvx = b.kvz = 0;
+      // Thrown into a wall: the flight ends there, and they drop at its foot.
+      if (b.fly) b.fly = 0;
     }
   }
   b.x += dx;

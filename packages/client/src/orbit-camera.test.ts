@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
+import { DESTROYER_SUPERSTRUCTURE, enterBoxFraction, insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
 import { clampPitch, PITCH_LIMIT } from './input';
 
 const target = { x: 10, y: 1.6, z: -4 };
@@ -57,5 +57,19 @@ describe('insideBoxFraction', () => {
   });
   it('ignores an axis the start is already outside of', () => {
     expect(insideBoxFraction({ x: 1.2, y: 1, z: 0 }, { x: 0.5, y: 0, z: 0 }, min, max)).toBe(1);
+  });
+});
+
+describe('enterBoxFraction', () => {
+  const { min, max } = DESTROYER_SUPERSTRUCTURE;
+  it("stops the 5-inch gunner's camera short of the bridge when looking forward", () => {
+    // Over the mount (z -46.6), the camera 26 m aft of it: it would sit inside the bridge.
+    const t = enterBoxFraction({ x: -0.3, y: 12.5, z: -46.6 }, { x: 0, y: 2, z: 26 }, min, max);
+    expect(-46.6 + 26 * t).toBeCloseTo(-35, 5);
+  });
+  it('leaves the camera alone looking aft (camera forward over the bow) or above the masts', () => {
+    expect(enterBoxFraction({ x: -0.3, y: 12.5, z: -46.6 }, { x: 0, y: 2, z: -26 }, min, max)).toBe(1);
+    expect(enterBoxFraction({ x: 0, y: 50, z: -46.6 }, { x: 0, y: 0, z: 40 }, min, max)).toBe(1);
+    expect(enterBoxFraction({ x: 20, y: 12, z: -46.6 }, { x: 0, y: 0, z: 40 }, min, max)).toBe(1);
   });
 });

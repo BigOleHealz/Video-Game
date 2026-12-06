@@ -21,7 +21,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, caveDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, caveDark, sunbreakFloodDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { DropOffRocks } from './reef/drop-off-rocks';
 import type { AssetLibrary } from './assets';
@@ -45,6 +45,8 @@ const MURKY = new THREE.Color(0.09, 0.19, 0.13);
 const CLEAR = new THREE.Color(0.03, 0.24, 0.37);
 /** Fog density well inside the caves: black within about 13 m, so the dive light's reach is what you see. */
 const CAVE_DENSITY = 0.13;
+/** The Sunbreak Caves' flooded level's water. */
+const FLOOD_DENSITY = 0.05;
 /** Fog density at clarity 0 and 1 (exp2: 95 % hidden at about 1.73 / density, so ~13 m and ~40 m). */
 const DENSITY_MURKY = 0.13;
 const DENSITY_CLEAR = 0.043;
@@ -221,14 +223,17 @@ export class Underwater {
       this.fog.density = (DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity) * (1 - ocean) + DENSITY_OCEAN * ocean;
       // In the caves the murk closes in black: the dive lights are what you see by. In a pocket's air it thins (the
       // dark stays, but you're out of the water).
-      const dark = caveDark(p.x, p.y, p.z);
+      // (So in the Sunbreak Caves' flooded level, under Palm Cay.)
+      const flooded = sunbreakFloodDark(p.x, p.y, p.z);
+      const dark = Math.max(caveDark(p.x, p.y, p.z), flooded);
       this.caveDark = dark;
       this.caves.setCameraDark(dark);
       if (dark > 0) {
         const pocket = inPocketAir(p.x, p.y, p.z);
         this.color.multiplyScalar(1 - 0.94 * dark);
         this.fog.color.copy(this.color);
-        this.fog.density += ((pocket ? 0.02 : CAVE_DENSITY) - this.fog.density) * dark;
+        // (The flooded level under Palm Cay is still, filtered water, clear as a cenote's: the dive light carries.)
+        this.fog.density += ((pocket ? 0.02 : flooded >= dark ? FLOOD_DENSITY : CAVE_DENSITY) - this.fog.density) * dark;
         if (pocket) murkOverride = 0;
       }
       this.sight = Math.max(25, 2.2 / this.fog.density);

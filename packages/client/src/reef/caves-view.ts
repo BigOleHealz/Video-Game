@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
-import { CAVE_COLLISION_CELL, CAVE_NODES, CAVE_POCKETS, CAVE_SITE, caveDark, caveMeshSteps, cavePocketAt, caveStone, type CaveMesh, type CaveNodeName } from '@game/shared';
+import { inSunbreakFlood, sunbreakFloodBore, sunbreakFloodDark, sunbreakFloodPocketAt, CAVE_COLLISION_CELL, CAVE_NODES, CAVE_POCKETS, CAVE_SITE, caveDark, caveMeshSteps, cavePocketAt, caveStone, type CaveMesh, type CaveNodeName } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { archesQuality, enclosure, TriplanarRock, type ArchesQuality } from './arches-view';
 
@@ -237,7 +237,7 @@ export const DIVE_LIGHT_DEPTH = 30;
 
 /** Whether a diver at (x, y, z) has their light on: in the caves, or deep. */
 export function diveLightOn(x: number, y: number, z: number, surface: number): boolean {
-  return caveDark(x, y, z) > 0.05 || surface - y > DIVE_LIGHT_DEPTH;
+  return caveDark(x, y, z) > 0.05 || sunbreakFloodDark(x, y, z) > 0.05 || surface - y > DIVE_LIGHT_DEPTH;
 }
 
 /**
@@ -328,12 +328,16 @@ export class DiveLights {
 /** How far (m) a beam from (x, y, z) along unit (dx, dy, dz) goes before it meets the caves' stone, up to where a light hangs freely. */
 export function beamReach(h: { x: number; y: number; z: number }, dx: number, dy: number, dz: number): number {
   const most = LIGHT_AHEAD + WALL_GAP;
-  for (let s = 0.4; s < most; s += 0.4) if (caveStone(h.x + dx * s, h.y + dy * s, h.z + dz * s) < 0) return s;
+  const flood = inSunbreakFlood(h.x, h.y, h.z, 1);
+  for (let s = 0.4; s < most; s += 0.4) {
+    const [x, y, z] = [h.x + dx * s, h.y + dy * s, h.z + dz * s];
+    if (flood ? sunbreakFloodBore(x, y, z) > 0 : caveStone(x, y, z) < 0) return s;
+  }
   return most;
 }
 
 /** Whether the camera at (x, y, z) is in an air pocket's air (above its water), where it's not under water. */
 export function inPocketAir(x: number, y: number, z: number): boolean {
-  const p = cavePocketAt(x, y, z);
+  const p = cavePocketAt(x, y, z) ?? sunbreakFloodPocketAt(x, y, z);
   return !!p && y > p.surface;
 }

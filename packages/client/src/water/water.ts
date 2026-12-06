@@ -32,7 +32,7 @@ import {
 import { isScreenOnly } from '../screen-only';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
-import { BEACH_WATERLINE, SHELF_BOUNDS } from '@game/shared';
+import { BEACH_WATERLINE, GLADE_BOX, GLADE_STEP, gladeField, GladeZone, SHELF_BOUNDS } from '@game/shared';
 import { clarity } from '../reef/water-light';
 import { deepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
@@ -92,6 +92,50 @@ export interface BayWaterOptions {
    */
   coasts?: readonly (readonly (readonly [number, number])[])[] | undefined;
   quality: WaterQuality;
+  /** Sawgrass Island is in the world: tint the water over its marsh, creeks and flats (gladeTint). */
+  glade?: boolean;
+}
+
+/** Texels per side of the glade's tint map (m per texel). */
+const GLADE_TEXEL = 8;
+
+/**
+ * Sawgrass Island's water tint, a small map over its box: R how much of the bed shows (the marsh a hand's breadth deep,
+ * the flats a metre or two), G how tea-stained the water is (the creeks, the mangroves and cypress), B inside the coast
+ * (calm, no surf). Its edge texels are open sea (all zero), so clamping to the edge needs no bounds test.
+ */
+export function gladeTint(): { data: Uint8Array; width: number; height: number } {
+  const f = gladeField();
+  const width = Math.floor((GLADE_BOX.east - GLADE_BOX.west) / GLADE_TEXEL);
+  const height = Math.floor((GLADE_BOX.south - GLADE_BOX.north) / GLADE_TEXEL);
+  const data = new Uint8Array(width * height * 4);
+  const per = GLADE_TEXEL / GLADE_STEP;
+  for (let ty = 0; ty < height; ty++) {
+    for (let tx = 0; tx < width; tx++) {
+      let shallow = 0;
+      let tea = 0;
+      let inside = 0;
+      let n = 0;
+      for (let b = 0; b < per; b++) {
+        for (let a = 0; a < per; a++) {
+          const k = (ty * per + b) * f.nx + tx * per + a;
+          const depth = -0.9 - f.heights[k]! / 100;
+          const z = f.zones[k]!;
+          shallow += 1 - Math.min(1, Math.max(0, (depth - 0.1) / 2.6));
+          tea += z === GladeZone.Mangrove || z === GladeZone.Cypress || z === GladeZone.Bank ? 1 : z === GladeZone.Water ? 0.8 : z === GladeZone.Sawgrass ? 0.25 : 0;
+          inside += z === GladeZone.Flat ? 0 : 1;
+          n++;
+        }
+      }
+      const edge = tx === 0 || ty === 0 || tx === width - 1 || ty === height - 1;
+      const o = (ty * width + tx) * 4;
+      data[o] = edge ? 0 : Math.round((shallow / n) * 255);
+      data[o + 1] = edge ? 0 : Math.round((tea / n) * 255);
+      data[o + 2] = edge ? 0 : Math.round((inside / n) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  return { data, width, height };
 }
 
 /**
@@ -304,6 +348,20 @@ export class BayWater {
       lost = lost.add(float(1).sub(shown).mul(layer.weight * CHOP_RMS).pow(2));
       if (i < 2) crest = crest.add(sample.z.mul(i === 0 ? 0.6 : 0.4));
     });
+    // Sawgrass Island: the bed showing through its shallows, tea-stained creeks and swamps, no surf behind the mangroves.
+    let glade: THREE.Node<'vec4'> | null = null;
+    if (options.glade) {
+      const tint = gladeTint();
+      const tintTex = new THREE.DataTexture(tint.data, tint.width, tint.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tintTex.minFilter = tintTex.magFilter = THREE.LinearFilter;
+      tintTex.wrapS = tintTex.wrapT = THREE.ClampToEdgeWrapping;
+      tintTex.needsUpdate = true;
+      this.disposables.push(tintTex);
+      const size = vec2(tint.width * GLADE_TEXEL, tint.height * GLADE_TEXEL);
+      glade = texture(tintTex, p.xz.sub(vec2(GLADE_BOX.west, GLADE_BOX.north)).div(size));
+    }
+    // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
+    if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     material.normalNode = transformNormalToView(normal);
 
@@ -321,11 +379,18 @@ export class BayWater {
       const coastUv = p.xz.sub(vec2(coast.x0, coast.z0)).div(coast.size);
       toShore = min(toShore, texture(coastTex, coastUv).r.mul(SHORE_RANGE));
     }
+    if (glade) toShore = max(toShore, glade.z.mul(SHORE_RANGE));
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
     const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
-    const body = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    let body: Vec3Node = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    if (glade) {
+      // Little water to scatter light back in the shallows; what there is, milky green over the flats and tea-brown in
+      // the creeks and under the trees.
+      body = mix(body, vec3(0.05, 0.075, 0.055), glade.x.mul(0.6));
+      body = mix(body, vec3(0.018, 0.013, 0.006), glade.y);
+    }
 
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
     if (quality.refraction) {
@@ -339,7 +404,9 @@ export class BayWater {
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
-      const absorb = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
+      let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
+      // The marsh's water is clear but tannin-stained: blue goes first, then green, so the bed shows golden-brown.
+      if (glade) absorb = mix(mix(absorb, vec3(0.35, 0.5, 0.9), glade.x), vec3(0.9, 1.5, 2.6), glade.y);
       const transmit = exp(absorb.mul(thickness.add(thickness.mul(view.y))).negate());
       const seen = viewportSharedTexture(uv).rgb;
       material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(float(1).sub(foam));
@@ -347,7 +414,10 @@ export class BayWater {
       material.transparent = true;
       material.depthWrite = true;
     } else {
-      material.colorNode = mix(body, vec3(0.75, 0.76, 0.74), foam);
+      // Without refraction the bed can't be seen through the surface: on Sawgrass Island's shallows the water takes its
+      // colour (the golden marl and periphyton of the prairie, the flats' pale marl, peat under the trees) instead.
+      const seen = glade ? mix(body, mix(vec3(0.2, 0.18, 0.1), vec3(0.03, 0.022, 0.012), glade.y), glade.x.mul(0.85)) : body;
+      material.colorNode = mix(seen, vec3(0.75, 0.76, 0.74), foam);
     }
     // Sub-pixel waves far off widen the sun's glitter path; foam is matte.
     // Beckmann-style: alpha grows with the square root of the unresolved slope variance (half of it,

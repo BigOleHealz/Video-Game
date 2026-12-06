@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { boatSpec, VehicleModel, WATER_LEVEL } from '@game/shared';
+import { boatSpec, SUB_DOME, SUB_SCALE, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { hullCovers } from './water/hull-mask';
-import { HULL_WATERLINE, POLICE_HULL, waterlineFootprint, wreckPose } from './marine';
+import { HULL_WATERLINE, Marine, POLICE_HULL, SUB_DOME_WATERLINE, waterlineFootprint, wreckPose } from './marine';
 import { sinkingHull } from './boat-wreck';
 
 describe('the water mask follows each hull drawing’s waterline', () => {
@@ -26,6 +26,73 @@ describe('the water mask follows each hull drawing’s waterline', () => {
     expect(hullCovers(f, ...p(0, -4.6))).toBe(false);
     expect(hullCovers(f, ...p(0.6, -3.6))).toBe(false);
     expect(hullCovers(f, ...p(1.3, 0))).toBe(false);
+  });
+});
+
+describe('the surfaced sub’s cut-out', () => {
+  const at = { x: -12, z: 30, yaw: 2.1 };
+  /** A point in the hull frame (right, astern) at this pose. */
+  const p = (right: number, astern: number) => [at.x + Math.cos(at.yaw) * right + Math.sin(at.yaw) * astern, at.z - Math.sin(at.yaw) * right + Math.cos(at.yaw) * astern] as const;
+  const hull = waterlineFootprint({ ...at, model: VehicleModel.Sub });
+
+  it('stays under the hull’s dry top, so its submerged flanks never show dry through the sea', () => {
+    // Measured off the drawn model: its top is out of the water across ±1.45 m from z -3 to +3, narrowing past that.
+    expect(hullCovers(hull, ...p(0, 0))).toBe(true);
+    expect(hullCovers(hull, ...p(1.3, 2.5))).toBe(true);
+    // The stern quarters (only ±0.7 m of top out at z 3.4) and the cage alongside are left to the sea.
+    expect(hullCovers(hull, ...p(1, 3.4))).toBe(false);
+    expect(hullCovers(hull, ...p(0, 3.6))).toBe(false);
+    expect(hullCovers(hull, ...p(1.6, 0))).toBe(false);
+  });
+
+  it('keeps the bow dome dry inside its glass, and nothing of the sea round it', () => {
+    const d = SUB_DOME_WATERLINE;
+    const dome = { x: at.x + Math.sin(at.yaw) * d.centre, z: at.z + Math.cos(at.yaw) * d.centre, yaw: at.yaw, halfLength: d.halfLength, halfWidth: d.halfWidth };
+    // The dome's glass sphere (sub-parts.ts: radius 0.69 at 1.15 up the 1x model) cut by the waterline.
+    const r = Math.sqrt((0.69 * SUB_SCALE) ** 2 - SUB_DOME.y ** 2);
+    let inside = 0;
+    for (let right = -1.2; right <= 1.2; right += 0.02) {
+      for (let astern = SUB_DOME.z - 1.2; astern <= SUB_DOME.z + 1.2; astern += 0.02) {
+        if (!hullCovers(dome, ...p(right, astern))) continue;
+        inside++;
+        expect(Math.hypot(right, astern - SUB_DOME.z), `${right}, ${astern}`).toBeLessThan(r - 0.02);
+      }
+    }
+    // Most of the glass's half ahead of the hull is kept dry.
+    expect(hullCovers(dome, ...p(0, SUB_DOME.z - 0.6))).toBe(true);
+    expect(hullCovers(dome, ...p(0.5, SUB_DOME.z - 0.2))).toBe(true);
+    expect(inside).toBeGreaterThan(1500);
+  });
+});
+
+describe('Marine.waterlines', () => {
+  const boat = (model: number, y = WATER_LEVEL): VehicleSnapshot => ({
+    id: 7, x: 3, y, z: -4, yaw: 0.3, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: 100, wrecked: false, model, occupant: 0, police: false, siren: false, fuel: 1,
+  });
+
+  it('cuts nothing out of the sea until the hull has really drawn, so its shape never flashes on the water while it loads', () => {
+    const marine = new Marine(null, 0, new THREE.MeshBasicNodeMaterial());
+    let drawn = false;
+    marine.isDrawn = () => drawn;
+    const v = boat(VehicleModel.Speedboat);
+    marine.update([v], 1 / 60, { x: 0, z: 0 });
+    expect(marine.waterlines(v)).toEqual([]);
+    drawn = true;
+    expect(marine.waterlines(v)).toHaveLength(1);
+    // Once drawn, it stays (a mesh out of the view later isn't redrawn every frame).
+    drawn = false;
+    expect(marine.waterlines(v)).toHaveLength(1);
+    marine.dispose();
+  });
+
+  it('gives a surfaced sub its hull and dome, and drops the dome as it goes under', () => {
+    const marine = new Marine(null, 0, new THREE.MeshBasicNodeMaterial());
+    const v = boat(VehicleModel.Sub);
+    marine.update([v], 1 / 60, { x: 0, z: 0 });
+    expect(marine.waterlines(v)).toHaveLength(2);
+    const diving = { ...v, y: WATER_LEVEL - 0.4 };
+    expect(marine.waterlines(diving)).toHaveLength(1);
+    marine.dispose();
   });
 });
 

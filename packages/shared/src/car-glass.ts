@@ -17,6 +17,8 @@ export const Pane = { Windscreen: 0, Rear: 1, FrontLeft: 2, RearLeft: 3, FrontRi
 export type Pane = (typeof Pane)[keyof typeof Pane];
 export const PANES = 6;
 /** A pane's level: 0 whole, 1 holed, 2 spider-webbed, 3 gone. */
+/** Spider-webbed: still in the frame (a laminated windscreen after a hard crash). */
+export const WEBBED = 2;
 export const SHATTERED = 3;
 /** Every pane gone (a blown-up car). */
 export const ALL_SHATTERED = 0xfff;

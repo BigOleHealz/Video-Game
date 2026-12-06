@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
-import { boatSpec, type BoatSpec, isSub, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
+import { boatSpec, type BoatSpec, isDestroyer, isSub, MK45_MODEL_ELEVATION, SUB_DOME, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
+import { carveParts, DESTROYER_PARTS, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
@@ -208,8 +209,10 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   // A deep vee under its tubes: only 0.3 m half-beam where it meets the water.
   [VehicleModel.Rib]: { centre: 0.5, halfLength: 3.2, halfWidth: 0.27 },
   [POLICE_HULL]: { centre: 0.12, halfLength: 4.15, halfWidth: 0.8 },
-  // The sub's pressure hull inside its cage, afloat (under the water it masks nothing).
-  [VehicleModel.Sub]: { centre: 0, halfLength: 2.7 * SUB_SCALE, halfWidth: 0.95 * SUB_SCALE },
+  // The sub's hull afloat (under the water it masks nothing): only as far as its top stays out of the water, measured
+  // off the drawn model. It's a deep box, so past that (the stern quarters, the cage) a cut-out showed its submerged
+  // flanks dry through the sea. Its bow dome's glass, half under, has its own (SUB_DOME_WATERLINE).
+  [VehicleModel.Sub]: { centre: 0, halfLength: 3.15, halfWidth: 1.45 },
   // The destroyer's waterline: from the stem at z -70 to the transom at +75, 20 m across amidships.
   [VehicleModel.Destroyer]: { centre: 2.5, halfLength: 72, halfWidth: 9.6 },
 };
@@ -244,6 +247,15 @@ export interface WakeStyle {
   wash: number;
 }
 const SMALL_WAKE: WakeStyle = { life: 3.3, interval: 0.125, width: 1, jump: 10, spread: 1, wash: 0 };
+
+/**
+ * The sub's bow dome where the waterline cuts it (a circle of radius ~0.78 m round SUB_DOME, its front half under the
+ * clear glass): kept dry, so through the glass the pilot sits in air, not under a sheet of sea. Inside that circle, in the
+ * hull frame like HULL_WATERLINE, after HULL_INSET and the bow's taper (a test checks every corner).
+ */
+export const SUB_DOME_WATERLINE = { centre: SUB_DOME.z - 0.2, halfLength: 0.58, halfWidth: 0.62 } as const;
+/** The dome's own cut-out goes once it is this far under (m): past that the glass is under the sea and should look it. */
+const SUB_DOME_DRY = 0.3;
 
 /** The water mask's footprint for a boat at its pose: its drawing's waterline, carried forward or aft of its centre. */
 export function waterlineFootprint(v: { x: number; z: number; yaw: number; model?: number | undefined; police?: boolean | undefined }): HullFootprint {
@@ -512,6 +524,11 @@ export interface BoatBlast {
 }
 
 /** A fire on a boat wreck's deck (Effects.deckFire), one of a few along it. */
+/** The destroyer's main deck over the waterline (m), where her fires burn. */
+const SHIP_DECK = 7.6;
+/** How long air streams out of a sinking destroyer (s): through her 75 s going down and a while on the bottom. */
+const SHIP_BUBBLE_SECONDS = 95;
+
 export interface DeckFire {
   key: number;
   x: number; y: number; z: number;
@@ -519,6 +536,8 @@ export interface DeckFire {
   heat: number;
   /** Across the hull here (m). */
   width: number;
+  /** A ship's fire: a tall smoke column (Effects.deckFire). */
+  plume?: boolean;
 }
 
 /** The burning slick round a boat wreck (Effects.slickFire). */
@@ -573,6 +592,11 @@ interface BoatView {
   drop: number;
   /** The hull model it's drawn with: a VehicleModel, or POLICE_HULL. */
   model: number;
+  /**
+   * Every mesh of the model it's dressed in has really been drawn (shader built, pipeline ready): until then the water
+   * keeps its cut-out back, or the hull's shape shows as a hole in the sea with nothing over it.
+   */
+  ready: boolean;
   /** A jet ski's skipping over the chop (null for every other hull). */
   hop: Hop | null;
   /** A big hull's LOD it's dressed with (an asset LOD index), or -1 while none is in (see BIG_HULLS). */
@@ -580,6 +604,10 @@ interface BoatView {
   /** As drawn this frame: how far the hull is raised off its waterline (m), and its bow-up pitch (rad), for the water mask. */
   lift: number;
   bowUp: number;
+  /** The destroyer's moving parts on the model it's dressed with (warship-parts.ts), or null. */
+  parts: ShipParts | null;
+  /** The destroyer's flooding as last seen (warship-damage.ts: bow, midships, stern, port, starboard), for her fires. */
+  flood: number[] | undefined;
 }
 
 /** A jet ski hitting the water after a hop (impact in m/s), or throwing its rooster tail (per frame). */
@@ -611,6 +639,8 @@ export class Marine {
   private foam = foamMaterial();
   private bowGeometry = bowWaveGeometry();
   private placeholder = new THREE.BoxGeometry(1, 1, 1);
+  /** Hull models that failed to load: their boats keep the placeholder box. */
+  private failed = new Set<number>();
   private time = 0;
   /** The water's height offset at a point (the bay's swell), when the water renders one; else the hulls bob on their own. */
   surface: ((x: number, z: number) => number) | null = null;
@@ -657,12 +687,38 @@ export class Marine {
    */
   waterline(v: VehicleSnapshot): HullFootprint | null {
     const b = this.boats.get(v.id);
-    const level = waterlineFootprint(v);
-    if (!b) return level;
-    if (!b.root.visible) return null;
+    if (!b || !b.root.visible || !this.hullReady(b)) return null;
     const w = HULL_WATERLINE[hullModel(v)] ?? HULL_WATERLINE[VehicleModel.Paloma]!;
-    return riddenFootprint(level, w.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
+    return riddenFootprint(waterlineFootprint(v), w.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
   }
+
+  /** Every cut-out boat `v` needs this frame ({@link waterline}, and a surfaced sub's dome). */
+  waterlines(v: VehicleSnapshot, out: HullFootprint[] = []): HullFootprint[] {
+    const hull = this.waterline(v);
+    if (hull) out.push(hull);
+    if (hull && isSub(v) && WATER_LEVEL - v.y < SUB_DOME_DRY) {
+      const d = SUB_DOME_WATERLINE;
+      const level = { x: v.x + Math.sin(v.yaw) * d.centre, z: v.z + Math.cos(v.yaw) * d.centre, yaw: v.yaw, halfLength: d.halfLength, halfWidth: d.halfWidth };
+      const b = this.boats.get(v.id)!;
+      const dome = riddenFootprint(level, d.centre, WATER_LEVEL - boatSpec(v).keel, b.lift, b.bowUp);
+      if (dome) out.push(dome);
+    }
+    return out;
+  }
+
+  /** Whether boat `b`'s model has drawn whole at least once since it was dressed (see BoatView.ready). */
+  private hullReady(b: BoatView): boolean {
+    if (b.ready) return true;
+    let all = b.hull.children.length > 0;
+    b.hull.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (all && mesh.isMesh && mesh.layers.isEnabled(0) && !this.isDrawn(mesh)) all = false;
+    });
+    return (b.ready = all);
+  }
+
+  /** Whether a mesh has really been drawn (deferred-builds.ts); by default everything has. */
+  isDrawn: (mesh: THREE.Mesh) => boolean = () => true;
 
   /** Whether a jet ski is clear of the water this frame, for its engine note. */
   airborne(id: number): boolean {
@@ -731,7 +787,11 @@ export class Marine {
         if (this.shadows) this.mergeHullShadows(m);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       })
-      .catch((e: unknown) => console.warn('boat failed to load', hull.asset, e));
+      .catch((e: unknown) => {
+        console.warn('boat failed to load', hull.asset, e);
+        this.failed.add(model);
+        for (const b of this.boats.values()) if (b.model === model) this.dress(b);
+      });
     if (Number.isFinite(this.farRange) && this.assets.lods(hull.asset) > this.lod + 1) {
       this.farModels.set(model, null);
       void this.assets
@@ -796,11 +856,17 @@ export class Marine {
   private dress(b: BoatView, far = false): void {
     if (b.wreck) this.mend(b);
     for (const c of [...b.hull.children]) b.hull.remove(c);
+    b.ready = false;
     b.props = null;
     if (BIG_HULLS[b.model]) {
       // A big hull is its LOD or nothing (the far silhouette draws it while it loads): never a 150 m grey box.
       const m = b.bigLod >= 0 ? this.bigModels.get(b.model * 8 + b.bigLod) : null;
-      if (m) b.hull.add(m.clone());
+      b.parts = null;
+      if (m) {
+        const clone = m.clone();
+        b.hull.add(clone);
+        b.parts = shipParts(clone);
+      }
       return;
     }
     const farModel = far ? this.farModels.get(b.model) : null;
@@ -811,6 +877,9 @@ export class Marine {
       if (b.model === VehicleModel.Sub) b.props = subProps(b.hull);
       return;
     }
+    // A model still on its way draws nothing (a box the size of the hull flashed on the water first); a build without
+    // the model (dev capsules) or one that failed keeps the box.
+    if (this.assets?.has(hullOf(b.model).asset) && !this.failed.has(b.model)) return;
     const spec = boatSpec({ model: b.model });
     const box = new THREE.Mesh(this.placeholder, this.placeholderMaterial);
     box.scale.set(spec.halfWidth * 2, spec.halfHeight * 2, spec.halfLength * 2);
@@ -848,6 +917,8 @@ export class Marine {
       .then((loaded) => {
         if (this.disposed) return disposeObject(loaded);
         this.place(model, loaded);
+        // Her 5-inch mount and barrel cut out to turn (before the shadow merge reads the meshes).
+        if (model === VehicleModel.Destroyer) carveParts(loaded, DESTROYER_PARTS);
         // Only the near LOD casts (the sun's shadow box is a few tens of metres: a far hull's shadow is never drawn).
         if (this.shadows && lod === Math.max(lods[0]![1], this.bigLodFloor)) this.mergeHullShadows(loaded);
         else loaded.traverse((o) => (o.castShadow = false));
@@ -886,7 +957,7 @@ export class Marine {
       root.add(beams);
     }
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, lift: 0, bowUp: 0, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -943,7 +1014,10 @@ export class Marine {
         b.blasted = false;
       }
       const age = b.wreckedAt === null ? 0 : this.time - b.wreckedAt;
-      const free = b.wreckedAt === null ? null : wreckTimeline(age);
+      // The destroyer goes down on the server's poses (warship-damage.ts: y, pitch and roll on the wire), not a boat's.
+      const ship = isDestroyer(v);
+      b.flood = v.dents;
+      const free = b.wreckedAt === null || ship ? null : wreckTimeline(age);
       const sink = !free ? null : this.seabed ? wreckPose(free, spec, v.x, v.z, v.yaw, this.seabed) : { ...free, settled: 0 };
       const sw = this.surface ? this.ride(v, spec.halfLength, spec.halfWidth) : swell(v.x, v.z, this.time);
       // Under way, the hull rides over the swell rather than with it.
@@ -975,7 +1049,8 @@ export class Marine {
       b.bowUp = sink ? 0 : bowUp;
       b.root.rotateZ(-(v.roll + sw.roll * calm) + (sink?.list ?? 0));
       const far = BIG_HULLS[b.model] ? Math.hypot(v.x - eye.x, v.z - eye.z) : Math.hypot(v.x - viewer.x, v.z - viewer.z);
-      b.drop = Math.max(0, sink?.drop ?? 0);
+      // The destroyer's own sinking is her waterline's height (the server's y): how far under she has gone.
+      b.drop = ship ? Math.max(0, WATER_LEVEL - (v.y ?? WATER_LEVEL)) : Math.max(0, sink?.drop ?? 0);
       // Whole and far off: the far model (with a margin each way, so one at the edge doesn't swap back and forth).
       const big = BIG_HULLS[b.model];
       if (big) this.bigLod(b, big.lods, far);
@@ -983,7 +1058,21 @@ export class Marine {
         const wantFar = !v.wrecked && !b.wreck && !!this.farModels.get(b.model) && far > this.farRange * (b.far ? 0.9 : 1.1);
         if (wantFar !== b.far) this.dress(b, wantFar);
       }
-      if (v.wrecked) this.wrecked(b, v, spec, age, dt);
+      if (v.wrecked && !ship) this.wrecked(b, v, spec, age, dt);
+      if (v.wrecked && ship && this.bubbles && b.root.visible && far < WAKE_RANGE + spec.halfLength && age < SHIP_BUBBLE_SECONDS) {
+        // Air rushing out of her as she floods and goes under, all along her length.
+        const under = Math.max(0, WATER_LEVEL - (v.y ?? WATER_LEVEL));
+        b.bubbles += BUBBLE_RATE * 6 * Math.min(1, 0.2 + under / 4) * dt;
+        const n = Math.floor(b.bubbles);
+        b.bubbles -= n;
+        for (let i = 0; i < n; i++) {
+          const along = (((i * 0.618 + this.time * 0.37) % 1) - 0.5) * spec.halfLength * 1.6;
+          this.bubbles(v.x - Math.sin(v.yaw) * along, WATER_LEVEL - 0.3, v.z - Math.cos(v.yaw) * along, 1, spec.halfWidth);
+        }
+      }
+      // The 5-inch mount where its gunner has turned it (the turret and gun fields, warship-guns.ts).
+      if (b.parts?.mount) b.parts.mount.rotation.y = v.turret ?? 0;
+      if (b.parts?.barrel) b.parts.barrel.rotation.x = (v.gun ?? 0) - MK45_MODEL_ELEVATION;
       b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
@@ -1118,6 +1207,10 @@ export class Marine {
   deckFires(out: DeckFire[] = []): DeckFire[] {
     out.length = 0;
     for (const [id, b] of this.boats) {
+      if (b.model === VehicleModel.Destroyer) {
+        if (b.root.visible) this.shipDeckFires(id, b, out);
+        continue;
+      }
       if (b.wreckedAt === null || !b.root.visible) continue;
       const heat = hullFire(this.time - b.wreckedAt);
       if (heat <= 0) continue;
@@ -1136,11 +1229,26 @@ export class Marine {
     return out;
   }
 
+  private readonly shipFireList: ShipFire[] = [];
+
+  /** The destroyer's deck fires where she's been hit (warship-parts.ts shipFires), above the water only. */
+  private shipDeckFires(id: number, b: BoatView, out: DeckFire[]): void {
+    const sinking = b.wreckedAt !== null;
+    // Burning on the bottom makes no sense: her fires go out once she's well under (the water filter does the rest).
+    if (sinking && this.time - b.wreckedAt! > SHIP_BUBBLE_SECONDS) return;
+    b.root.updateMatrix();
+    shipFires(b.flood, sinking, this.shipFireList).forEach((f, k) => {
+      const w = this.v3.set(f.across, SHIP_DECK, f.along).applyMatrix4(b.root.matrix);
+      if (w.y < WATER_LEVEL + 0.05) return;
+      out.push({ key: id * 8 + k, x: w.x, y: w.y, z: w.z, heat: f.heat, width: 3, plume: true });
+    });
+  }
+
   /** The burning slick on the water round each wreck. */
   slicks(out: Slick[] = []): Slick[] {
     out.length = 0;
     for (const [id, b] of this.boats) {
-      if (b.wreckedAt === null || !b.root.visible || !b.last) continue;
+      if (b.wreckedAt === null || !b.root.visible || !b.last || b.model === VehicleModel.Destroyer) continue;
       const age = this.time - b.wreckedAt;
       const s = slickAt(age);
       if (s.smoke <= 0) continue;
