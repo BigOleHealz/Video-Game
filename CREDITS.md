@@ -2067,6 +2067,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
 
+## cays/scrub-near
+
+"Shrub 02" from Poly Haven
+https://polyhaven.com/a/shrub_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The same four thickets as cays/scrub-cards, for close to the camera (packages/client/src/cays-flora.ts): each of a thicket's stems as a pair of crossed cards textured with its own sprig, drawn in software from the front and the side, stood and leaned as when the thicket was baked (tools/assets/src/make-cay-scrub.ts).
+
 ## cays/limestone-boulder
 
 "Bored Limestone" by NaRoCreations
