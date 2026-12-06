@@ -268,7 +268,7 @@ import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
 import { WhalesView, whaleQuality } from './sea-life/whales';
-import { FIGHT_FOR, fightSite, nextFight } from '@game/shared';
+import { FIGHT_FOR, fightSite, HUMPBACK_COUNT, nextFight } from '@game/shared';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
 import { archGrowth } from './reef/arches-view';
@@ -2037,6 +2037,55 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
     bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
   };
+  /**
+   * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 24 m off, kept
+   * underwater, until the player presses a key or taps (ignoring the first 2 s, so the click that joined doesn't count).
+   */
+  const whaleWatch = (() => {
+    const focus = new THREE.Vector3();
+    const aim = new THREE.Vector3();
+    const squidAt = new THREE.Vector3();
+    let since = -1;
+    let banner: HTMLDivElement | null = null;
+    const stop = (force?: unknown): void => {
+      if (!w.on || (force !== true && performance.now() / 1000 - since < 2)) return;
+      w.on = false;
+      debug.view = null;
+      banner?.remove();
+      banner = null;
+      removeEventListener('keydown', stop);
+      removeEventListener('pointerdown', stop);
+    };
+    const w = {
+      on: params.has('whalefight'),
+      frame(now: number): void {
+        const bull = whales.where[HUMPBACK_COUNT];
+        if (!bull) return;
+        if (since < 0) {
+          since = now;
+          focus.set(bull.x, bull.y, bull.z);
+          addEventListener('keydown', stop);
+          addEventListener('pointerdown', stop);
+          banner = document.createElement('div');
+          banner.textContent = 'Watching the whale fight. It starts in a few seconds. Tap or press any key to play.';
+          banner.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,0.55);color:#fff;font:600 14px system-ui,sans-serif;z-index:20;pointer-events:none;text-align:center;max-width:90vw';
+          document.body.appendChild(banner);
+        }
+        // Between the bull and the squid while they fight, on the bull otherwise; eased so the camera never jumps.
+        const squid = whales.where[HUMPBACK_COUNT + 1];
+        aim.set(bull.x, bull.y, bull.z);
+        if (squid?.present && squid.fight > 0) aim.lerp(squidAt.set(squid.x, squid.y, squid.z), 0.3);
+        focus.lerp(aim, 0.05);
+        const a = (now - since) * 0.06 + 0.8;
+        const y = Math.min(WATER_LEVEL - 2, focus.y + 4);
+        debug.view = [focus.x + Math.cos(a) * 24, y, focus.z + Math.sin(a) * 24, focus.x, focus.y, focus.z];
+      },
+      dispose(): void {
+        stop(true);
+      },
+    };
+    return w;
+  })();
   /** ?whalefight: whether to bring the next whale fight on, and when the one brought on ends (room seconds as drawn). */
   let whaleFightDue = true;
   const whaleFightEnds = (): number => nextFight(whales.seconds - FIGHT_FOR - 25) + FIGHT_FOR + 25;
@@ -5401,13 +5450,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
     whaleShark.update(performance.now() / 1000, camera);
-    // ?whalefight: the next fight comes on 20 s after joining (and again 20 s after each one ends), for testing.
+    // ?whalefight: the next fight comes on 10 s after joining (and again 10 s after each one ends), and the camera
+    // watches it from beside the sperm whale until the player presses a key or taps.
     if (params.has('whalefight') && buffer.latestTick > 0 && whaleFightDue) {
       whaleFightDue = false;
-      whales.fightIn(20, serverTick() * TICK_DT);
+      whales.fightIn(10, serverTick() * TICK_DT);
     }
     whales.update(serverTick() * TICK_DT, camera);
     if (params.has('whalefight') && !whaleFightDue && whales.seconds > whaleFightEnds()) whaleFightDue = true;
+    if (whaleWatch.on && buffer.latestTick > 0) whaleWatch.frame(performance.now() / 1000);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -6664,6 +6715,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaJellies.dispose();
     whaleShark.dispose();
     whales.dispose();
+    whaleWatch.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();
