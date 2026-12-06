@@ -17,6 +17,7 @@ import {
   positionLocal,
   positionView,
   positionWorld,
+  mx_noise_float,
   pow,
   reflect,
   reflector,
@@ -261,6 +262,8 @@ const REFLECTION_WOBBLE = 0.6;
 const FAR_REFLECTION = [60, 250] as const;
 /** How much of the planar reflection gives way to the sky's image lighting where the chop is roughest. */
 const PLANAR_ROUGH_FADE = 0.6;
+/** The sea's roughness at full night (see BayWater.setNight). */
+const NIGHT_ROUGHNESS = 0.2;
 
 /**
  * A grid centred on the origin that is dense near the middle and coarse further out, with its
@@ -361,6 +364,8 @@ export class BayWater {
   private readonly surface: THREE.Mesh;
   private plain: THREE.MeshStandardNodeMaterial | null = null;
   private readonly offset = uniform(new THREE.Vector2());
+  /** 0 by day, 1 at full night (setNight): roughens the surface's sheen so the moon's path is a soft silver spread (#916). */
+  private readonly night = uniform(0);
   private readonly disposables: { dispose(): void }[] = [];
   private readonly grid: boolean;
   /** The buoy line round the pocket rooms' fenced-off water. */
@@ -483,7 +488,7 @@ export class BayWater {
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
-    const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
+    let foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
     let body: Vec3Node = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
     if (glade) {
       // Little water to scatter light back in the shallows; what there is, milky green over the flats and tea-brown in
@@ -510,6 +515,14 @@ export class BayWater {
       const behind = zAt(offsetUv).lessThan(waterZ);
       const uv = select(behind, offsetUv, screenUV);
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
+      // The edge foam from the water's real depth here rather than the coarse shore field (a texel is metres wide, so its
+      // band came out as a flat, milky strip with ruled edges off every beach): a thin broken line where the water
+      // thins out to the sand, and a collar where it meets a wall, a pile or a hull. The sand's own swash
+      // (beach-shore.ts) carries the foam up the beach from there.
+      const depthHere = max(waterZ.sub(zAt(screenUV)), 0).mul(distance.div(max(waterZ.negate(), 0.01))).mul(view.y.abs());
+      const bubbles = smoothstep(-0.1, 0.45, mx_noise_float(p.xz.mul(2.6).add(vec2(time.mul(0.2), 0))).add(mx_noise_float(p.xz.mul(9)).mul(0.35)));
+      const contact = smoothstep(0.05, 0.005, depthHere).mul(bubbles).mul(breakup.mul(0.5).add(0.5));
+      foam = clamp(contact.add(wash.mul(breakup).mul(0.65)), 0, 1);
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
       let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
@@ -532,7 +545,10 @@ export class BayWater {
     // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
     const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
     // Over the marsh's shallows, periphyton, floating litter and stems break the surface up: a duller, blurred sheen.
-    const rough = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    const smooth = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    // The moon isn't the sun: its path on the sea is a soft silvery spread, not a blown-out white strip as bright as
+    // midday's. A rougher sheen at night spreads its one directional light (a peak about 1/alpha^2 as bright).
+    const rough = max(smooth, this.night.mul(NIGHT_ROUGHNESS));
     material.roughnessNode = mix(rough, float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
@@ -632,6 +648,11 @@ export class BayWater {
    * Keeps the surface centred under the camera, in whole steps so vertices don't swim: the tessellated grid, and Low's
    * single quad too, so its edge stays FAR_WATER off wherever the sea takes you.
    */
+  /** How dark it is (world.night, 0..1), for the moonlit sheen. */
+  setNight(night: number): void {
+    this.night.value = night;
+  }
+
   update(camera: THREE.Camera): void {
     this.buoys.update(camera.position.x, camera.position.z);
     const step = 2;

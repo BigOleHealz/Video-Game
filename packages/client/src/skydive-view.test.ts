@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKYDIVE_COURSES } from '@game/shared';
-import { RING_COUNT, nearestCourse, ringRoles } from './skydive-view';
+import { RING_COUNT, nearestCourse, ringRoles, SkydiveView } from './skydive-view';
 
 const idle = { phase: 'idle' as const, course: 0, gate: 0 };
 
@@ -31,5 +31,19 @@ describe('skydive rings', () => {
     const g = SKYDIVE_COURSES[1]!.gates[0]!;
     expect(nearestCourse(g.x, g.y, g.z)).toBe(SKYDIVE_COURSES[1]!.id);
     expect(nearestCourse(g.x + 1000, g.y, g.z)).toBe(0);
+  });
+});
+
+describe('skydive rings at night', () => {
+  it('marks only the gates\' inner fill to fade after dark, never a band or a pad', () => {
+    const view = new SkydiveView();
+    const mesh = view.group.children[0] as unknown as { geometry: { getAttribute(n: string): { count: number; getX(i: number): number } } };
+    const disc = mesh.geometry.getAttribute('disc');
+    let fill = 0;
+    for (let i = 0; i < disc.count; i++) fill += disc.getX(i);
+    // Some vertices are fill, and most are not (bands, pads).
+    expect(fill).toBeGreaterThan(0);
+    expect(fill).toBeLessThan(disc.count);
+    view.setNight(1);
   });
 });

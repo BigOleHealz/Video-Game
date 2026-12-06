@@ -189,6 +189,21 @@ export function buildingTint(b: Footprint): number {
   return LANDMARK[styleFor(b)]?.tint ?? PASTELS[hash(b.id) % PASTELS.length]!;
 }
 
+const PLANNED = new WeakMap<BlockLayout, WeakMap<Footprint, readonly Placement[]>>();
+
+/**
+ * A building's kit pieces with nothing kept clear, planned once per layout: the walk-in plan's doorways and balcony
+ * doors, the balconies' fixtures and the glass all read the same plan, and each used to plan it again (most of a room's
+ * opening time went to repeats). Read only: anything that changes pieces plans its own with planBuilding.
+ */
+export function plannedPieces(b: Footprint, layout: BlockLayout): readonly Placement[] {
+  let byBuilding = PLANNED.get(layout);
+  if (!byBuilding) PLANNED.set(layout, (byBuilding = new WeakMap()));
+  let pieces = byBuilding.get(b);
+  if (!pieces) byBuilding.set(b, (pieces = planBuilding(b, layout)));
+  return pieces;
+}
+
 export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: readonly { x0: number; x1: number; z0: number; z1: number }[] = []): Placement[] {
   const style = styleFor(b);
   const rng = createRng(hash(b.id));
@@ -210,9 +225,11 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
     const yaw = Math.atan2(-side.dz, side.dx);
     const n = Math.max(1, Math.round(side.length / MODULE));
     const sx = side.length / n / MODULE;
-    const at = (along: number, y: number) => ({ x: side.ox + side.dx * along, y, z: side.oz + side.dz * along });
-    const put = (piece: string, i: number, y: number, sy: number, extra: Partial<Placement> = {}, along = i * MODULE * sx) => {
-      out.push({ piece, ...at(along, y), yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0, ...extra });
+    const put = (piece: string, i: number, y: number, sy: number, extra?: Partial<Placement>, along = i * MODULE * sx) => {
+      // Built whole, then `extra` laid over it: the same keys in the same order as spreading, without the spreads' cost.
+      const p: Placement = { piece, x: side.ox + side.dx * along, y, z: side.oz + side.dz * along, yaw, sx, sy, sz: 1, u: i * MODULE, v: y, tint, accent, lit: 0 };
+      if (extra) Object.assign(p, extra);
+      out.push(p);
     };
     const mid = Math.floor(n / 2);
 

@@ -14,6 +14,7 @@ import { drawRank } from './people-rank';
 import { dyeModel } from './outfit-dye';
 import { dressModel } from './accessories';
 import { pedStyle, type PedRole, type PedSetting } from './ped-style';
+import { headDonor, swapHead } from './head-swap';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -209,7 +210,11 @@ export class PedestrianView {
   ) {
     this.group.name = 'pedestrians';
     this.castSize = Math.max(1, Math.min(PED_CAST.length, castSize));
+    this.heldModels = tierCast(this.castSize).map((c) => c.model);
   }
+
+  /** The street bodies this tier holds (the heads a swap may borrow). */
+  private readonly heldModels: readonly string[];
 
   /**
    * Loads the tier's cast and clip sets and compiles them against `scene`, ahead of the first person; or only `only`
@@ -297,11 +302,13 @@ export class PedestrianView {
   role?: (id: number, x: number, z: number) => PedRole | null;
 
   /** Gives a street-cast body its own colours and accessories (before any clip plays: accessories ride the bind pose). */
-  private style(id: number, model: THREE.Object3D, modelId: string, female: boolean, x: number, z: number): void {
+  private style(id: number, model: THREE.Object3D, modelId: string, female: boolean, x: number, z: number, swappedHead = false): void {
     if (!this.setting) return;
     const st = pedStyle(id, modelId, female, this.setting(x, z), this.role?.(id, x, z) ?? null);
-    dyeModel(model, modelId, this.accessories ? st.dye : { ...st.dye, hat: null });
-    if (this.accessories) dressModel(model, modelId, st);
+    // A swapped head's hair and fit are its donor's: leave its hair colour and anything worn on the head alone.
+    const dye = swappedHead || !this.accessories ? { ...st.dye, hat: null, ...(swappedHead ? { hair: null } : {}) } : st.dye;
+    dyeModel(model, modelId, dye);
+    if (this.accessories) dressModel(model, modelId, swappedHead ? { ...st, hat: 0, eyes: 0 } : st);
   }
   private zombieSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
 
@@ -326,10 +333,18 @@ export class PedestrianView {
     this.views.set(id, view);
     this.group.add(root);
     if (this.assets?.has(cast.model)) {
-      void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
-        .then(([model, set]) => {
-          if (this.views.get(id) !== view) return;
-          if (!isInfected(look) && !isOfficer(look) && !isClubLook(look) && !this.uniform?.(id)) this.style(id, model, cast.model, cast.clips === 'rocketbox/female', x, z);
+      const street = !isInfected(look) && !isOfficer(look) && !isClubLook(look) && !this.uniform?.(id);
+      // Some of the street's women wear another woman's head (head-swap.ts), from a body this tier already holds.
+      const donorId = street && this.setting ? headDonor(id, cast.model, this.heldModels) : null;
+      void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips), donorId ? this.assets.instantiate(donorId, this.lod).catch(() => null) : null])
+        .then(([model, set, donor]) => {
+          if (this.views.get(id) !== view) {
+            if (donor) releaseClone(donor);
+            return;
+          }
+          const swapped = !!donor && swapHead(model, donor);
+          if (donor) releaseClone(donor);
+          if (street) this.style(id, model, cast.model, cast.clips === 'rocketbox/female', x, z, swapped);
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, cameraViewMatrix, float, normalViewGeometry, positionViewDirection, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
-import { bankNoise, cayInland, cayNaturalHeight, createRng, hammockTrees, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
+import { bankNoise, batteryStand, cayInland, cayNaturalHeight, createRng, hammockTrees, isleFieldAt, nearSunbreak, sunbreakOpenAt, WATER_LEVEL, type CayDef, type IsleField } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { OAK_FAR_MODEL, OAK_MODEL, treeMaterial } from './glades-flora';
@@ -92,6 +92,8 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
     for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
     for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
     for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
+    // Nothing grows on Turtle Rocks' battery or the earth bank round it (turtle-battery.ts): it would stand buried in it.
+    if (c.id === 'turtle-rocks' && batteryStand(x, z) !== undefined) return false;
     // Nothing grows in a cave's open cuts or on the rock rim round them (the Sunbreak Caves).
     if (c.carve && nearSunbreak(x, z, 3)) {
       for (const [dx, dz] of CAVE_CLEAR) if (sunbreakOpenAt(x + dx, z + dz, (px, pz) => cayNaturalHeight(c, px, pz))) return false;
@@ -163,10 +165,49 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
 }
 
 
-const SCRUB_MODEL = 'cays/scrub-cards';
+/**
+ * The scrub cards' material: alpha-tested over the atlas (the loader's MASK material didn't cut the cards' clear parts),
+ * each card fading as it turns edge-on and lit as one mass. Shared with Isla Larga's sea grape (isla-dressing-view.ts).
+ */
+export function scrubCardMaterial(map: THREE.Texture | null, name: string, near = false): THREE.MeshStandardNodeMaterial {
+  // The near cards (scrub-near) are single sprigs whose thin leaves sit at the cutoff's edge: a lower cutoff and a
+  // narrower edge-on fade (each stem is a star of four cards, so one always faces the camera) keep the bush full.
+  const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: near ? 0.32 : 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  m.name = name;
+  if (map) {
+    // A card fades out (its leaves thinning under the alpha test) as it turns edge-on to the camera: the uprights
+    // from above, the flat top card from the side, so no card's straight edge shows.
+    const facing = abs(normalViewGeometry.dot(positionViewDirection));
+    m.opacityNode = texture(map, uv()).a.mul(near ? smoothstep(0.05, 0.3, facing) : smoothstep(0.12, 0.45, facing));
+    // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
+    // so each card casts its leaves' shadow and never its whole square.
+    m.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
+  }
+  // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
+  // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
+  // glancing reflection and went grey.
+  m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
+  return m;
+}
+
+export const SCRUB_MODEL = 'cays/scrub-cards';
+/** The same thickets for close up: a pair of crossed cards per stem (tools/assets/src/make-cay-scrub.ts). */
+const SCRUB_NEAR_MODEL = 'cays/scrub-near';
+/** Within this many metres of the camera a thicket draws as its near model, past it as its three cards (by tier). */
+const SCRUB_NEAR: Record<QualityTier, number> = { low: 12, medium: 24, high: 34 };
+
+/** One thicket kind of one key: each bush's pose (before the model's own transform), drawn as cards or near model. */
+interface ScrubKind {
+  base: THREE.Matrix4[];
+  /** Each bush's x, z. */
+  at: Float32Array;
+  colour: THREE.Color[];
+  far: PalmPart;
+  near: PalmPart | null;
+}
 /** Tints over the baked thickets: fresh green, and dry olive and straw. */
-const GREEN = new THREE.Color(1.12, 1.16, 0.86);
-const DRY = new THREE.Color(1.3, 1.12, 0.76);
+export const SCRUB_GREEN = new THREE.Color(1.12, 1.16, 0.86);
+export const SCRUB_DRY = new THREE.Color(1.3, 1.12, 0.76);
 
 interface PalmPart {
   mesh: THREE.InstancedMesh;
@@ -182,6 +223,8 @@ interface KeyFlora {
   lastEye: THREE.Vector3;
   /** The hammock's trees (Palm Cay): the full tree near, its crossed cards further off. */
   trees: { at: THREE.Sphere[]; base: THREE.Matrix4[]; near: PalmPart[]; far: PalmPart[]; lastEye: THREE.Vector3 };
+  /** The thickets, by kind, and where the camera was when they were last split into near and far. */
+  scrub: { kinds: ScrubKind[]; lastEye: THREE.Vector3 };
 }
 
 /** The hammock trees' full tree out to the first distance (m), their cards out to the second, by tier. */
@@ -224,13 +267,18 @@ export class CayFlora {
 
   /** Plants a key into `group` (its near group, shown and hidden with its ground). */
   add(c: CayDef, plan: FloraPlan, group: THREE.Group): void {
-    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0), trees: { at: [], base: [], near: [], far: [], lastEye: new THREE.Vector3(Infinity, 0, 0) } };
+    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0), trees: { at: [], base: [], near: [], far: [], lastEye: new THREE.Vector3(Infinity, 0, 0) }, scrub: { kinds: [], lastEye: new THREE.Vector3(Infinity, 0, 0) } };
     this.keys.push(flora);
     this.counts.scrub += plan.scrub.length;
     this.counts.palms += plan.palms.length;
     void this.load().then((m) => {
       if (this.disposed) return;
-      if (m.scrub) this.plantScrub(c, plan, m.scrub, group);
+      if (m.scrub) {
+        this.plantScrub(c, plan, m.scrub, group, flora);
+        void this.loadScrubNear().then((near) => {
+          if (!this.disposed && near) this.plantScrubNear(c, near, flora);
+        });
+      }
       if (m.palm) this.plantPalms(flora, plan.palms, m);
     });
     const trees = hammockTrees(c);
@@ -238,6 +286,67 @@ export class CayFlora {
       void this.loadTrees().then((m) => {
         if (!this.disposed && m.near) this.plantTrees(flora, trees, m.near, m.far);
       });
+    }
+  }
+
+  private scrubNear: Promise<GLTF | null> | null = null;
+  private scrubNearMat: THREE.MeshStandardNodeMaterial | null = null;
+  private loadScrubNear() {
+    const a = this.assets;
+    this.scrubNear ??= a && a.has(SCRUB_NEAR_MODEL) ? a.gltf(SCRUB_NEAR_MODEL).catch(() => null) : Promise.resolve(null);
+    return this.scrubNear;
+  }
+
+  /** The near thickets: an instanced mesh per kind beside the cards', filled by update() with the bushes in reach. */
+  private plantScrubNear(c: CayDef, gltf: GLTF, flora: KeyFlora): void {
+    const kinds: THREE.Mesh[] = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) kinds.push(o as THREE.Mesh);
+    });
+    kinds.sort((a, b) => a.name.localeCompare(b.name));
+    if (!kinds.length) return;
+    this.scrubNearMat ??= this.own(scrubCardMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub-near', true));
+    flora.scrub.kinds.forEach((kind, k) => {
+      const src = kinds[k];
+      if (!src) return;
+      const inst = new THREE.InstancedMesh(src.geometry, this.scrubNearMat!, kind.base.length);
+      inst.count = 0;
+      inst.name = `cay-${c.id}-scrub-near-${k}`;
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      kind.far.mesh.parent?.add(inst);
+      this.mine.push(inst);
+      kind.near = { mesh: inst, src: src.matrixWorld.clone() };
+    });
+    flora.scrub.lastEye.set(Infinity, 0, 0);
+  }
+
+  private own<T extends { dispose(): void }>(d: T): T {
+    this.mine.push(d);
+    return d;
+  }
+
+  /** Splits a key's thickets into the near model's (within SCRUB_NEAR of the camera) and the cards' (the rest). */
+  private splitScrub(k: KeyFlora, eye: THREE.Vector3): void {
+    const reach2 = SCRUB_NEAR[this.tier] ** 2;
+    for (const kind of k.scrub.kinds) {
+      if (!kind.near) continue;
+      let [nf, nn] = [0, 0];
+      for (let i = 0; i < kind.base.length; i++) {
+        const dx = kind.at[i * 2]! - eye.x;
+        const dz = kind.at[i * 2 + 1]! - eye.z;
+        const part: PalmPart = dx * dx + dz * dz < reach2 ? kind.near : kind.far;
+        const n = part === kind.near ? nn++ : nf++;
+        part.mesh.setMatrixAt(n, this.scratch.copy(kind.base[i]!).multiply(part.src));
+        part.mesh.setColorAt(n, kind.colour[i]!);
+      }
+      for (const [part, n] of [[kind.far, nf], [kind.near, nn]] as const) {
+        part.mesh.count = n;
+        part.mesh.instanceMatrix.needsUpdate = true;
+        if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -302,7 +411,7 @@ export class CayFlora {
     t.lastEye.set(Infinity, 0, 0);
   }
 
-  private plantScrub(c: CayDef, plan: FloraPlan, gltf: GLTF, group: THREE.Group): void {
+  private plantScrub(c: CayDef, plan: FloraPlan, gltf: GLTF, group: THREE.Group, flora?: KeyFlora): void {
     const kinds: THREE.Mesh[] = [];
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
@@ -311,25 +420,7 @@ export class CayFlora {
     kinds.sort((a, b) => a.name.localeCompare(b.name));
     if (!kinds.length) return;
     // Our own alpha-tested material over the atlas (the loader's MASK material didn't cut the cards' clear parts).
-    if (!this.scrubMat) {
-      const map = (kinds[0]!.material as THREE.MeshStandardMaterial).map;
-      this.scrubMat = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
-      this.scrubMat.name = 'cay-scrub';
-      if (map) {
-        // A card fades out (its leaves thinning under the alpha test) as it turns edge-on to the camera: the uprights
-        // from above, the flat top card from the side, so no card's straight edge shows.
-        const facing = abs(normalViewGeometry.dot(positionViewDirection));
-        this.scrubMat.opacityNode = texture(map, uv()).a.mul(smoothstep(0.12, 0.45, facing));
-        // The shadow pass cuts the leaves by the atlas's own alpha (not the view fade, which follows the light's camera),
-        // so each card casts its leaves' shadow and never its whole square.
-        this.scrubMat.maskShadowNode = texture(map, uv()).a.greaterThan(0.5);
-      }
-      // Lit as one mass from above and toward the viewer (the bake has the shade inside and under the bush): a card's
-      // own normal swung its leaves from sunlit to sky-blue shadow as it turned, and straight up they caught the sky's
-      // glancing reflection and went grey.
-      this.scrubMat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.65).add(positionViewDirection.mul(0.75)).normalize();
-      this.mine.push(this.scrubMat);
-    }
+    this.scrubMat ??= this.own(scrubCardMaterial((kinds[0]!.material as THREE.MeshStandardMaterial).map, 'cay-scrub'));
     const colour = new THREE.Color();
     const q = new THREE.Quaternion();
     const all = plan.scrub;
@@ -337,12 +428,18 @@ export class CayFlora {
       const mine = all.filter((p) => p.kind === k);
       if (!mine.length) return;
       const inst = new THREE.InstancedMesh(src.geometry, this.scrubMat!, mine.length);
+      const kind: ScrubKind = { base: [], at: new Float32Array(mine.length * 2), colour: [], far: { mesh: inst, src: src.matrixWorld.clone() }, near: null };
       mine.forEach((p, i) => {
         // On a bare, wind-scoured key the thickets are pruned low and wide by the salt wind.
         const squat = c.barren ? 0.76 : 1;
-        inst.setMatrixAt(i, this.scratch.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat))).multiply(src.matrixWorld));
-        inst.setColorAt(i, colour.copy(GREEN).lerp(DRY, p.tint));
+        const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(UP, p.yaw), new THREE.Vector3(p.scale * (2 - squat), p.scale * squat, p.scale * (2 - squat)));
+        kind.base.push(base);
+        kind.at.set([p.x, p.z], i * 2);
+        kind.colour.push(colour.copy(SCRUB_GREEN).lerp(SCRUB_DRY, p.tint).clone());
+        inst.setMatrixAt(i, this.scratch.copy(base).multiply(src.matrixWorld));
+        inst.setColorAt(i, kind.colour[i]!);
       });
+      flora?.scrub.kinds.push(kind);
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
@@ -446,6 +543,10 @@ export class CayFlora {
         this.writeParts(sets.near, t.near, t.base);
         this.writeParts(sets.far, t.far, t.base);
       }
+      if (k.group.visible && k.scrub.kinds.some((kd) => kd.near) && k.scrub.lastEye.distanceToSquared(eye) >= 4) {
+        k.scrub.lastEye.copy(eye);
+        this.splitScrub(k, eye);
+      }
       if (!k.group.visible || !k.near.length) continue;
       if (k.lastEye.distanceToSquared(eye) < 16) continue;
       k.lastEye.copy(eye);
@@ -484,3 +585,4 @@ export class CayFlora {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+

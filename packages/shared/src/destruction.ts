@@ -227,18 +227,78 @@ export function furnitureHold(f: Furniture, plan: WalkInPlan, chunks: readonly C
 }
 
 /** The ceiling tile over a point of storey `storey`: the slab of the storey above, or the roof deck over the top storey. */
-export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number, z: number): number {
+export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number, z: number, boxes = new Float64Array(chunks.length)): number {
+  return nearestTile(chunks, x, z, (c) => (c.kind === 'slab' && c.storey === storey + 1) || (c.kind === 'roof' && c.storey === storey), boxes);
+}
+
+/**
+ * The first chunk (of those `ok` keeps) nearest a point by box distance in plan, ties broken by centre distance x 1e-3.
+ * Same answer as one pass over the full distance, in two cheaper ones: the box distances first (kept in `boxes`), whose
+ * least bounds the winner's full distance (that tile's own); then the full distance only for chunks within the bound.
+ * A chunk past it can't be the first minimum, and leaving those out doesn't change which one is. (A hypot for every
+ * tile was most of a city build.)
+ */
+function nearestTile(chunks: readonly Chunk[], x: number, z: number, ok: (c: Chunk) => boolean, boxes: Float64Array): number {
+  let least = Infinity;
+  let at = -1;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i]!;
+    const box = ok(c) ? Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) : Infinity;
+    boxes[i] = box;
+    if (box < least) {
+      least = box;
+      at = i;
+    }
+  }
+  if (at < 0) return -1;
+  const bound = least + Math.hypot(x - chunks[at]!.x, z - chunks[at]!.z) * 1e-3;
   let best = -1;
   let bestD = Infinity;
-  for (const c of chunks) {
-    if (!((c.kind === 'slab' && c.storey === storey + 1) || (c.kind === 'roof' && c.storey === storey))) continue;
-    const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
+  for (let i = 0; i < chunks.length; i++) {
+    const box = boxes[i]!;
+    if (box > bound || box >= bestD) continue; // the tie-break term only adds
+    const c = chunks[i]!;
+    const d = box + Math.hypot(x - c.x, z - c.z) * 1e-3;
     if (d < bestD) {
       bestD = d;
       best = c.id;
     }
   }
   return best;
+}
+
+const NO_CHUNKS: readonly Chunk[] = [];
+
+/**
+ * A building's chunks sorted for furnitureOwners, so that each piece looks only at the chunks that can hold it, not at
+ * all of them: a tower has thousands of chunks and pieces, and the all-pairs search was most of a room's opening time
+ * (Destruction's constructor). Every subset keeps the chunks' own order, so ties resolve exactly as a full pass does.
+ */
+class OwnerIndex {
+  /** Slab tiles by storey. */
+  readonly slabs = new Map<number, Chunk[]>();
+  /** What is over each storey: the next storey's slab tiles and this storey's roof tiles (ceilingOver's candidates). */
+  readonly ceilings = new Map<number, Chunk[]>();
+  /** Partitions standing on the roof (the stair bulkhead's walls). */
+  readonly roofParts: Chunk[] = [];
+  /** Wall and partition panels by storey (the only chunks wallBehind accepts). */
+  readonly walls = new Map<number, Chunk[]>();
+
+  constructor(chunks: readonly Chunk[], roof: number) {
+    const push = <K>(m: Map<K, Chunk[]>, k: K, c: Chunk): void => {
+      const list = m.get(k);
+      if (list) list.push(c);
+      else m.set(k, [c]);
+    };
+    for (const c of chunks) {
+      if (c.kind === 'slab') {
+        push(this.slabs, c.storey, c);
+        push(this.ceilings, c.storey - 1, c);
+      } else if (c.kind === 'roof') push(this.ceilings, c.storey, c);
+      if (c.kind === 'partition' && c.y - c.hy >= roof - 0.01) this.roofParts.push(c);
+      if (c.kind === 'wall' || c.kind === 'partition') push(this.walls, c.storey, c);
+    }
+  }
 }
 
 /**
@@ -248,13 +308,17 @@ export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number,
  * is left floating where its wall or ceiling has gone (docs/DESTRUCTION.md), and it comes back with that chunk's rebuild.
  */
 export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): number[] {
+  const index = new OwnerIndex(chunks, plan.storeys.roof);
+  const boxes = new Float64Array(chunks.length); // nearestTile's scratch: every list searched is a part of `chunks`
   return plan.furniture.map((f) => {
-    const hold = furnitureHold(f, plan, chunks);
+    // Only the panels of its own storey can be behind it (wallBehind).
+    const walls = index.walls.get(f.storey) ?? NO_CHUNKS;
+    const hold = furnitureHold(f, plan, walls);
     if (hold === 'wall') {
       // The panel most of it is on (a piece near a corner touches the side wall's end too).
       let best = -1;
       let most = 0;
-      for (const p of wallPatches(f, chunks)) {
+      for (const p of wallPatches(f, walls)) {
         const area = (p.u1 - p.u0) * (p.y1 - p.y0);
         if (area > most) {
           most = area;
@@ -264,7 +328,7 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
       if (best >= 0) return best;
       const r = plan2d(f);
       let bestD = Infinity;
-      for (const c of chunks) {
+      for (const c of walls) {
         if (!wallBehind(f, r, c)) continue;
         const d = Math.hypot(f.x - c.x, f.y + f.h / 2 - c.y, f.z - c.z);
         if (d < bestD) {
@@ -274,23 +338,13 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
       }
       return best;
     }
-    if (hold === 'ceiling') return ceilingOver(chunks, f.storey, f.x, f.z);
+    if (hold === 'ceiling') return ceilingOver(index.ceilings.get(f.storey) ?? NO_CHUNKS, f.storey, f.x, f.z, boxes);
     if (f.storey === 0) return -1;
-    let best = -1;
-    let bestD = Infinity;
     const { x, z } = f.anchor ?? f;
     // Up on the roof (the bulkhead's door and frame): held by the bulkhead's nearest wall, so it goes when that does.
     const roof = plan.storeys.roof;
-    const onRoof = f.y >= roof - 0.01;
-    for (const c of chunks) {
-      if (onRoof ? c.kind !== 'partition' || c.y - c.hy < roof - 0.01 : c.kind !== 'slab' || c.storey !== f.storey) continue;
-      const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
-      if (d < bestD) {
-        bestD = d;
-        best = c.id;
-      }
-    }
-    return best;
+    if (f.y >= roof - 0.01) return nearestTile(index.roofParts, x, z, (c) => c.kind === 'partition' && c.y - c.hy >= roof - 0.01, boxes);
+    return nearestTile(index.slabs.get(f.storey) ?? NO_CHUNKS, x, z, (c) => c.kind === 'slab' && c.storey === f.storey, boxes);
   });
 }
 
