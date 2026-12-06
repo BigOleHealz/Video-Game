@@ -74,9 +74,10 @@ export const CABINS: readonly CarCabin[] = [
   cabin(0.82, 1.2, [-0.84, -0.41], [1.89, 1.64], 0.68, 0.85, [-0.31, 0.51, -0.07], 0.65, 0.65),
   cabin(0.91, 1.39, [-0.98, -0.4], [1.69, 1.13], 0.74, 0.93, [-0.35, 0.55, -0.13], 0.6, 0.7),
   cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.34, 0.71, -0.29], 0.03),
-  cabin(0.99, 1.39, [-1.0, -0.79], [1.44, 1.21], 0.7, 0.92, [-0.31, 0.67, -0.35], 0.43, 0.9),
+  // The taxi is the police cruiser's car without the push bar: its measurements, scaled 1.017 and 0.037 m forward.
+  cabin(0.83, 1.22, [-0.85, -0.25], [1.49, 1.08], 0.7, 0.85, [-0.366, 0.53, -0.144], 0.19, 0.81),
 ];
-export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [-0.33, 0.51, -0.09], 0.65, 0.68);
+export const POLICE_CABIN: CarCabin = cabin(0.82, 1.2, [-0.8, -0.21], [1.5, 1.1], 0.69, 0.84, [-0.36, 0.52, -0.105], 0.22, 0.8);
 
 /**
  * The cash truck: armoured all over, its glass bulletproof. The body is its whole box (sill to the box roof, its own

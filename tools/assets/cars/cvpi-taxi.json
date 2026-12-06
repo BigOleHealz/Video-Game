@@ -1,0 +1,165 @@
+{
+  "rename": [
+    [
+      "^Wheel_FL",
+      "Wheel_FL"
+    ],
+    [
+      "^Wheel_FR",
+      "Wheel_FR"
+    ],
+    [
+      "^Wheel_RL",
+      "Wheel_RL"
+    ],
+    [
+      "^Wheel_RR",
+      "Wheel_RR"
+    ],
+    [
+      ".*",
+      "Body"
+    ]
+  ],
+  "decals": [
+    {
+      "material": "main_frame",
+      "ellipse": [
+        510,
+        199,
+        575,
+        245
+      ],
+      "fill": "#121212",
+      "text": "Bay Cab",
+      "textColor": "#f2b705",
+      "flip": "y"
+    },
+    {
+      "material": "main_frame",
+      "ellipse": [
+        545,
+        314,
+        611,
+        360
+      ],
+      "fill": "#121212",
+      "text": "Bay Cab",
+      "textColor": "#f2b705",
+      "flip": "y"
+    },
+    {
+      "material": "main_frame",
+      "ellipse": [
+        150,
+        759,
+        176,
+        788
+      ],
+      "fill": "#0f0f0f",
+      "rect": true
+    }
+  ],
+  "paint": [
+    {
+      "material": "wheels_and_parts",
+      "box": [
+        -0.1,
+        0.1,
+        0.15,
+        0.3,
+        -2.9,
+        -2.82
+      ],
+      "color": "#2b2c2e"
+    },
+    {
+      "material": "wheels_and_parts",
+      "box": [
+        -0.17,
+        0.17,
+        -0.1,
+        0.09,
+        3.2,
+        3.3
+      ],
+      "color": "#1c1d1f"
+    }
+  ],
+  "materials": {
+    "Taxi_Body": {
+      "from": [
+        "main_frame"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Taxi_Glass": {
+      "from": [
+        "glass_window"
+      ],
+      "color": "#9aa2a6",
+      "alpha": 0.35,
+      "blend": true,
+      "texture": false
+    },
+    "Taxi_Lens": {
+      "from": [
+        "glass"
+      ],
+      "texture": true,
+      "color": "#ffffff",
+      "alpha": 1,
+      "blend": false
+    },
+    "Taxi_Interior": {
+      "from": [
+        "interior2"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Taxi_Cabin": {
+      "from": [
+        "interior_bottom"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Taxi_Plate": {
+      "from": [
+        "plate"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Taxi_Sign": {
+      "from": [
+        "taxi_sign"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    },
+    "Taxi_Wheels": {
+      "from": [
+        "wheels_and_parts"
+      ],
+      "texture": true,
+      "color": "#ffffff"
+    }
+  },
+  "bake": {
+    "Taxi_Body": {
+      "ao": true
+    },
+    "Taxi_Interior": {
+      "ao": true
+    },
+    "Taxi_Cabin": {
+      "ao": true
+    },
+    "Taxi_Wheels": {
+      "ao": true
+    }
+  }
+}

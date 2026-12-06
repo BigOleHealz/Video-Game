@@ -68,12 +68,13 @@ export const CHEETAH_STYLE: CarStyle = {
 const GLASS = 'UCB_GLASS_CLEAN';
 
 /**
- * Civilian traffic: a modern four-door sedan (MMC Works' generic design, CC BY), and 1980s wagon, compact, pickup and
- * taxi (Daniel Zhabotinsky, CC BY): see CREDITS.md.
+ * Civilian traffic: a modern four-door sedan (MMC Works' generic design, CC BY), a 2001 full-size taxi (haoliu95's
+ * cruiser prop with its cab livery, CC BY, the same car as the police cruiser), and 1980s wagon, compact and pickup
+ * (Daniel Zhabotinsky, CC BY): see CREDITS.md.
  * Each seat was measured off a cross-section of the fitted model through the driver's seat (the cushion top, the
  * seatback, the steering wheel's rim, the footwell floor and the toe board), so a seated body fits its own car. The
- * models are scaled down to the Cheetah's length and the people are not, so the cabins are snug: in the pickup and
- * taxi the knees rise toward the wheel.
+ * models are scaled down to the Cheetah's length and the people are not, so the cabins are snug: in the pickup the
+ * knees rise toward the wheel.
  */
 export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
@@ -81,25 +82,26 @@ export const STYLES: readonly CarStyle[] = [
   { id: 'wagon', model: 'traffic-wagon', body: ['Body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.31, 0.51, -0.07), cabin: { wheel: new THREE.Vector3(-0.31, 0.775, -0.35), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.21 }, share: 3, door: { front: -0.72, rear: 0.03, sill: 0.3, top: 1.16 } },
   { id: 'compact', model: 'traffic-compact', body: ['Bodycolor'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.35, 0.55, -0.13), cabin: { wheel: new THREE.Vector3(-0.35, 0.8, -0.42), spread: 0.12, floor: 0.33, pedals: -0.87, recline: 0.38, roof: 1.35 }, share: 3, door: { front: -0.84, rear: 0.21, sill: 0.3, top: 1.33 } },
   { id: 'pickup', model: 'traffic-pickup', body: ['krmlghtbdy85_body'], glass: [GLASS], repaint: true, seat: new THREE.Vector3(-0.34, 0.71, -0.29), cabin: { wheel: new THREE.Vector3(-0.36, 1.03, -0.58), spread: 0.12, floor: 0.5, pedals: -0.96, recline: 0.35, roof: 1.527 }, share: 2, door: { front: -0.92, rear: 0.03, sill: 0.45, top: 1.48 } },
-  { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_old_bodycolour'], glass: [GLASS], repaint: false, seat: new THREE.Vector3(-0.31, 0.67, -0.35), cabin: { wheel: new THREE.Vector3(-0.31, 0.92, -0.57), spread: 0.12, floor: 0.31, pedals: -1.0, recline: 0.38, roof: 1.434 }, share: 1, door: { front: -0.83, rear: -0.01, sill: 0.3, top: 1.31 } },
+  { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_Body'], glass: ['Taxi_Glass'], repaint: false, seat: new THREE.Vector3(-0.366, 0.53, -0.144), cabin: { wheel: new THREE.Vector3(-0.366, 0.803, -0.454), spread: 0.12, floor: 0.254, pedals: -0.932, recline: 0.3, roof: 1.24 }, share: 1, door: { front: -0.83, rear: 0.166, sill: 0.285, top: 1.19 } },
 ];
 
 /**
- * The police cruiser: a 1980s patrol sedan in its own black-and-white livery (Daniel Zhabotinsky, CC BY: see CREDITS.md). It
- * is not in traffic's share; every tier gets it as the last fleet after its traffic styles, and the roof bar is the
- * PoliceLights one (the model's own bar is dropped). The model is mirrored to left-hand drive like every other car
- * (tools/assets/src/mirror-model.ts), so the officer at the wheel sits on the left.
+ * The police cruiser: a 2000s full-size patrol interceptor in a black-and-white "Metro Police" livery, with its push
+ * bar and pillar spotlights (haoliu95, CC BY: see CREDITS.md; the maker's ovals painted out). It is not in traffic's
+ * share; every tier gets it as the last fleet after its traffic styles, and the roof bar is the PoliceLights one (the
+ * model's own bar is dropped). Fitted to the Cheetah's length like every car, so its cabin is snug: measured off
+ * cross-sections of the fitted model through the driver's line.
  */
 export const POLICE_STYLE: CarStyle = {
   id: 'police',
   model: 'traffic-police',
-  body: ['Bodycolor'],
-  glass: [GLASS],
+  body: ['Police_Body'],
+  glass: ['Police_Glass'],
   repaint: false,
-  seat: new THREE.Vector3(-0.33, 0.51, -0.09),
-  cabin: { wheel: new THREE.Vector3(-0.33, 0.77, -0.4), spread: 0.12, floor: 0.31, pedals: -0.86, recline: 0.4, roof: 1.188 },
+  seat: new THREE.Vector3(-0.36, 0.52, -0.105),
+  cabin: { wheel: new THREE.Vector3(-0.36, 0.79, -0.41), spread: 0.12, floor: 0.25, pedals: -0.88, recline: 0.3, roof: 1.22 },
   share: 0,
-  door: { front: -0.74, rear: 0.04, sill: 0.32, top: 1.2 },
+  door: { front: -0.78, rear: 0.2, sill: 0.28, top: 1.17 },
 };
 
 /**

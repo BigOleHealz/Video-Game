@@ -15,12 +15,18 @@
  *       blend?: bool } }  Every primitive drawn with one of `from` is drawn with Target instead: the first source's
  *       material renamed, its colour texture kept only when `texture` is true, and the given factors set.
  *       Materials no rule names are left alone, and listed at the end so a forgotten one shows.
+ *   decals: [{ material, ellipse: [x0, y0, x1, y1], fill, text, textColor, rotate? }]  Draw a label of our own (a word
+ *       in an ellipse, in texels) over a real company's name in a colour map.
+ *   paint: [{ material, box: [x0, x1, y0, y1, z0, z1], color }]  Paint a maker's badge out of a colour map: every
+ *       texel under a triangle of that (source) material whose middle is inside the box, in the source's own frame.
+ *   split: { Name: { from, uv: [[u0, v0, u1, v1], ...] } }  Before folding, move the triangles of `from` whose middle
+ *       lies in one of those texture rectangles to a copy of it named Name (lamp lenses that share the windows' map).
  *   bake: { Target: { ao?: true, white?: '#rrggbb' } }  Burn the material's occlusion map into its colour map (ambient
  *       occlusion in the panel gaps, which colour-only cars otherwise lose), and divide by `white` (the source's
  *       flat paint colour) so painted areas come out white and take the car's instance colour as it is.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { NodeIO, type Material, type Node, type Texture } from '@gltf-transform/core';
+import { NodeIO, type Document, type Material, type Node, type Texture } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune } from '@gltf-transform/functions';
 import sharp from 'sharp';
@@ -35,8 +41,44 @@ interface MaterialRule {
   blend?: boolean;
 }
 
+/** Texels to paint over: those under every triangle of `material` whose middle lies in `box` (the source's own frame, after its node transforms). */
+interface PaintRule {
+  material: string;
+  box: [number, number, number, number, number, number];
+  color: string;
+}
+
+/** Triangles of a source material moved to a material of their own by where they sit in its texture (u0, v0, u1, v1 rectangles). */
+interface SplitRule {
+  from: string;
+  uv: [number, number, number, number][];
+}
+
+/** A label drawn into a colour map over someone else's (a real company's name): an ellipse with text, in texels. */
+interface DecalRule {
+  material: string;
+  /** The ellipse's bounding box, x0, y0, x1, y1 in texels. */
+  ellipse: [number, number, number, number];
+  fill: string;
+  /** The word; leave it out to just cover the mark with `fill`. */
+  text?: string;
+  textColor?: string;
+  /** Degrees the label is turned in the map (it reads upright on the car). */
+  rotate?: number;
+  /** Mirror the label in the map, for UV islands laid out mirrored ('y' flips it top to bottom). */
+  flip?: 'x' | 'y';
+  /** Cover a rounded rectangle instead of an ellipse (a square sticker). */
+  rect?: boolean;
+}
+
 export interface PrepConfig {
   rename: [string, string][];
+  /** Labels drawn over a real company's name before anything else. */
+  decals?: DecalRule[];
+  /** New source materials split off by texture region before folding (lamp lenses sharing the window glass's map). */
+  split?: Record<string, SplitRule>;
+  /** Badges and makers' marks painted out of a colour map before anything else (a maker's oval on the boot and grille). */
+  paint?: PaintRule[];
   materials: Record<string, MaterialRule>;
   bake?: Record<string, { ao?: boolean; white?: string }>;
 }
@@ -64,6 +106,142 @@ async function bakeAo(base: Texture | null, occlusion: Texture | null, white: nu
   return sharp(out, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
 }
 
+/** Draw a label (an ellipse with a word in it) over a material's colour map: see DecalRule. */
+async function drawDecal(doc: Document, rule: DecalRule): Promise<void> {
+  const texture = doc.getRoot().listMaterials().find((m) => m.getName() === rule.material)?.getBaseColorTexture();
+  if (!texture) throw new Error(`decal: no colour map on ${rule.material}`);
+  const image = sharp(Buffer.from(texture.getImage()!));
+  const { width, height } = await image.metadata();
+  const [x0, y0, x1, y1] = rule.ellipse;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const rx = (x1 - x0) / 2;
+  const ry = (y1 - y0) / 2;
+  const size = Math.round(ry * 0.62);
+  const mirror =
+    rule.flip === 'y'
+      ? ` translate(0 ${2 * cy}) scale(1 -1)`
+      : rule.flip === 'x'
+        ? ` translate(${2 * cx} 0) scale(-1 1)`
+        : '';
+  const shape = rule.rect
+    ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="${Math.min(rx, ry) * 0.2}" fill="${rule.fill}"/>`
+    : `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${rule.fill}"/>`;
+  const text = rule.text
+    ? `<text x="${cx}" y="${cy + size * 0.36}" font-family="DejaVu Serif" font-weight="bold" font-size="${size}" fill="${rule.textColor ?? '#ffffff'}" text-anchor="middle" textLength="${rx * 1.5}" lengthAdjust="spacingAndGlyphs">${rule.text}</text>`
+    : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <g transform="rotate(${rule.rotate ?? 0} ${cx} ${cy})${mirror}">${shape}${text}</g></svg>`;
+  const png = await image.composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).png().toBuffer();
+  texture.setImage(new Uint8Array(png)).setMimeType('image/png');
+}
+
+/** Move the triangles of `rule.from` whose middle (in texture space) is in one of the rectangles to a copy of it named `name`. */
+function splitByUv(doc: Document, name: string, rule: SplitRule): void {
+  const source = doc.getRoot().listMaterials().find((m) => m.getName() === rule.from);
+  if (!source) throw new Error(`split: no material ${rule.from}`);
+  const target = source.clone().setName(name);
+  let moved = 0;
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      if (prim.getMaterial() !== source) continue;
+      const uv = prim.getAttribute('TEXCOORD_0');
+      const idx = prim.getIndices();
+      if (!uv || !idx) continue;
+      const keep: number[] = [];
+      const take: number[] = [];
+      const t = [0, 0];
+      for (let i = 0; i + 2 < idx.getCount(); i += 3) {
+        let u = 0;
+        let v = 0;
+        for (let k = 0; k < 3; k++) {
+          uv.getElement(idx.getScalar(i + k), t);
+          u += t[0]! / 3;
+          v += t[1]! / 3;
+        }
+        const inside = rule.uv.some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1);
+        (inside ? take : keep).push(idx.getScalar(i), idx.getScalar(i + 1), idx.getScalar(i + 2));
+      }
+      if (!take.length) continue;
+      moved += take.length / 3;
+      const part = prim.clone().setMaterial(target);
+      part.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(take)));
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep)));
+      mesh.addPrimitive(part);
+    }
+  }
+  console.error(`split ${name}: ${moved} triangles from ${rule.from}`);
+}
+
+/** Fill the colour-map texels under the rule's triangles with its colour (see PaintRule). */
+async function paintOver(doc: Document, rule: PaintRule): Promise<void> {
+  const material = doc.getRoot().listMaterials().find((m) => m.getName() === rule.material);
+  const texture = material?.getBaseColorTexture();
+  if (!material || !texture) throw new Error(`paint: no colour map on ${rule.material}`);
+  const image = sharp(Buffer.from(texture.getImage()!));
+  const { width, height } = await image.metadata();
+  const w = width!;
+  const h = height!;
+  const px = await image.ensureAlpha().raw().toBuffer();
+  const rgb = hexRgb(rule.color).map((c) => Math.round(c * 255));
+  const [x0, x1, y0, y1, z0, z1] = rule.box;
+  let painted = 0;
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const m = node.getWorldMatrix();
+    for (const prim of mesh.listPrimitives()) {
+      if (prim.getMaterial() !== material) continue;
+      const pos = prim.getAttribute('POSITION')!;
+      const uv = prim.getAttribute('TEXCOORD_0')!;
+      const idx = prim.getIndices()!;
+      const p = [0, 0, 0];
+      const t = [0, 0];
+      for (let i = 0; i + 2 < idx.getCount(); i += 3) {
+        const corners = [0, 1, 2].map((k) => idx.getScalar(i + k));
+        let mx = 0;
+        let my = 0;
+        let mz = 0;
+        for (const c of corners) {
+          pos.getElement(c, p);
+          mx += (m[0]! * p[0]! + m[4]! * p[1]! + m[8]! * p[2]! + m[12]!) / 3;
+          my += (m[1]! * p[0]! + m[5]! * p[1]! + m[9]! * p[2]! + m[13]!) / 3;
+          mz += (m[2]! * p[0]! + m[6]! * p[1]! + m[10]! * p[2]! + m[14]!) / 3;
+        }
+        if (mx < x0 || mx > x1 || my < y0 || my > y1 || mz < z0 || mz > z1) continue;
+        // Rasterise the triangle in texel space (wrapped into 0..1), a texel's middle inside it, one texel of margin.
+        const q = corners.map((c) => {
+          uv.getElement(c, t);
+          return [(((t[0]! % 1) + 1) % 1) * w, (((t[1]! % 1) + 1) % 1) * h];
+        });
+        const minX = Math.max(0, Math.floor(Math.min(...q.map((v) => v[0]!))) - 1);
+        const maxX = Math.min(w - 1, Math.ceil(Math.max(...q.map((v) => v[0]!))) + 1);
+        const minY = Math.max(0, Math.floor(Math.min(...q.map((v) => v[1]!))) - 1);
+        const maxY = Math.min(h - 1, Math.ceil(Math.max(...q.map((v) => v[1]!))) + 1);
+        const area = (a: number[], b: number[], c: number[]): number => (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!);
+        const total = area(q[0]!, q[1]!, q[2]!);
+        if (Math.abs(total) < 1e-9) continue;
+        for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+          const s = [x + 0.5, y + 0.5];
+          const a = area(q[1]!, q[2]!, s) / total;
+          const b = area(q[2]!, q[0]!, s) / total;
+          const c = 1 - a - b;
+          const margin = -1.5 / Math.sqrt(Math.abs(total));
+          if (a < margin || b < margin || c < margin) continue;
+          const o = (y * w + x) * 4;
+          px[o] = rgb[0]!;
+          px[o + 1] = rgb[1]!;
+          px[o + 2] = rgb[2]!;
+          painted++;
+        }
+      }
+    }
+  }
+  const png = await sharp(px, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+  texture.setImage(new Uint8Array(png)).setMimeType('image/png');
+  console.error(`paint ${rule.material}: ${painted} texels`);
+}
+
 export async function prepCar(input: Uint8Array, config: PrepConfig): Promise<Uint8Array> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const doc = await io.readBinary(input);
@@ -86,6 +264,9 @@ export async function prepCar(input: Uint8Array, config: PrepConfig): Promise<Ui
     counts.set(name, k + 1);
     node.setName(`${name}_${k}`);
   }
+  for (const rule of config.decals ?? []) await drawDecal(doc, rule);
+  for (const rule of config.paint ?? []) await paintOver(doc, rule);
+  for (const [name, rule] of Object.entries(config.split ?? {})) splitByUv(doc, name, rule);
   // A material's maps are baked before its sources are folded together.
   const byName = new Map(root.listMaterials().map((m) => [m.getName(), m] as const));
   const made = new Map<string, Material>();
