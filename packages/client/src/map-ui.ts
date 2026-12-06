@@ -3,11 +3,11 @@ import { bakeMap, disposeBake, MAP_COLOURS, type BakedMap } from './map-bake';
 import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
-.mm{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px);z-index:11;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8);transition:opacity .2s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.mm{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 12px);z-index:11;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35);transition:opacity .2s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
 .mm.off{opacity:0;pointer-events:none}
 .mm canvas{display:block;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:#16394f;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .mm-label{max-width:150px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mm-hint{margin-top:3px;opacity:.7;letter-spacing:.06em}
+.mm-hint{margin-top:3px;color:rgba(255,255,255,.82);letter-spacing:.06em}
 @media (pointer:coarse){.mm-hint{display:none}}
 @media (max-width:420px){.mm{display:none}}
 .mp{position:fixed;inset:0;z-index:25;display:none;background:#0d2433;font:600 14px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
