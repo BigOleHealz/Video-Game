@@ -246,13 +246,34 @@ export function ceilingOver(chunks: readonly Chunk[], storey: number, x: number,
  * is left floating where its wall or ceiling has gone (docs/DESTRUCTION.md), and it comes back with that chunk's rebuild.
  */
 export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): number[] {
+  // Each search below only ever looks at one kind of chunk on one storey: index them once, in their order (ties go to
+  // the first, as they did over the whole list), instead of every piece scanning every chunk of the building.
+  const walls = new Map<number, Chunk[]>();
+  const slabs = new Map<number, Chunk[]>();
+  const ceilings = new Map<number, Chunk[]>();
+  const partitions: Chunk[] = [];
+  const into = (m: Map<number, Chunk[]>, k: number, c: Chunk): void => {
+    const list = m.get(k);
+    if (list) list.push(c);
+    else m.set(k, [c]);
+  };
+  for (const c of chunks) {
+    if (c.kind === 'wall' || c.kind === 'partition') into(walls, c.storey, c);
+    if (c.kind === 'partition') partitions.push(c);
+    if (c.kind === 'slab') {
+      into(slabs, c.storey, c);
+      into(ceilings, c.storey - 1, c);
+    } else if (c.kind === 'roof') into(ceilings, c.storey, c);
+  }
+  const none: Chunk[] = [];
   return plan.furniture.map((f) => {
-    const hold = furnitureHold(f, plan, chunks);
+    const behind = walls.get(f.storey) ?? none;
+    const hold = furnitureHold(f, plan, behind);
     if (hold === 'wall') {
       // The panel most of it is on (a piece near a corner touches the side wall's end too).
       let best = -1;
       let most = 0;
-      for (const p of wallPatches(f, chunks)) {
+      for (const p of wallPatches(f, behind)) {
         const area = (p.u1 - p.u0) * (p.y1 - p.y0);
         if (area > most) {
           most = area;
@@ -262,7 +283,7 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
       if (best >= 0) return best;
       const r = plan2d(f);
       let bestD = Infinity;
-      for (const c of chunks) {
+      for (const c of behind) {
         if (!wallBehind(f, r, c)) continue;
         const d = Math.hypot(f.x - c.x, f.y + f.h / 2 - c.y, f.z - c.z);
         if (d < bestD) {
@@ -272,7 +293,7 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
       }
       return best;
     }
-    if (hold === 'ceiling') return ceilingOver(chunks, f.storey, f.x, f.z);
+    if (hold === 'ceiling') return ceilingOver(ceilings.get(f.storey) ?? none, f.storey, f.x, f.z);
     if (f.storey === 0) return -1;
     let best = -1;
     let bestD = Infinity;
@@ -280,7 +301,7 @@ export function furnitureOwners(plan: WalkInPlan, chunks: readonly Chunk[]): num
     // Up on the roof (the bulkhead's door and frame): held by the bulkhead's nearest wall, so it goes when that does.
     const roof = plan.storeys.roof;
     const onRoof = f.y >= roof - 0.01;
-    for (const c of chunks) {
+    for (const c of onRoof ? partitions : (slabs.get(f.storey) ?? none)) {
       if (onRoof ? c.kind !== 'partition' || c.y - c.hy < roof - 0.01 : c.kind !== 'slab' || c.storey !== f.storey) continue;
       const d = Math.max(0, Math.abs(x - c.x) - c.hx) + Math.max(0, Math.abs(z - c.z) - c.hz) + Math.hypot(x - c.x, z - c.z) * 1e-3;
       if (d < bestD) {

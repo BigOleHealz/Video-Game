@@ -670,7 +670,7 @@ export class PhysicsWorld {
 
   /** Adds a collider (by handle) to the ground's set and its collision group. */
   private addGround(handle: number): void {
-    this.addGround(handle);
+    this.ground.add(handle);
     this.world.getCollider(handle).setCollisionGroups(GROUND);
   }
 
