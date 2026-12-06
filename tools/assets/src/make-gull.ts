@@ -10,7 +10,8 @@
  *   browser with three, gull-bake.html) from above and from below into the two halves of an atlas, onto a flat card
  *   of a few triangles each side, the shoulder at the origin. birds-view.ts hinges it there, mirrors it for the left.
  *
- * Nothing is modelled or repainted.
+ * Nothing is modelled. The source's wings are beige and its back white, so the bake paints a herring gull's grey
+ * mantle and black wingtips over them (`MANTLE`, `TIP`), keeping the feather detail.
  *
  *   tsx src/make-gull.ts <seagull v1.glb (Sketchfab f3fa166ff6bd4ffe8133f6f6eed74d64)>
  */
@@ -33,6 +34,17 @@ const ROOT = 0.06;
 /** The wing atlas (px): above in the top half, below in the bottom half. */
 const ATLAS_W = 512;
 const ATLAS_H = 512;
+/**
+ * A herring gull's colours (sRGB): the source is a white gull with beige wings, so the bake paints the species on,
+ * keeping the feather detail. The upper wing and the mantle are pale silver-grey; the outer primaries are black from
+ * `TIP_FROM` of the span out (blended over `TIP_BLEND`), with a white spot near each tip; below, the wing stays white
+ * but for the black tips.
+ */
+const MANTLE = [150, 158, 167] as const;
+const TIP = [26, 26, 28] as const;
+const TIP_FROM = 0.74;
+const TIP_BLEND = 0.08;
+
 /** The wing card's grid (quads along the span, and front to back). */
 const CARD_X = 6;
 const CARD_Z = 2;
@@ -147,6 +159,27 @@ const merge = (parts: { pos: Float32Array; nor: Float32Array; col: Float32Array;
   return { pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Float32Array(col), idx: new Uint16Array(idx) };
 };
 const body = merge([core]);
+// The source's plumage is cream; a herring gull's head and body are white. Neutralise every pale, barely warm vertex
+// (not the bill, the eye or the dark tail tips) to its own brightness in grey.
+for (let i = 0; i < body.col.length; i += 3) {
+  const [r, g, b] = [body.col[i]!, body.col[i + 1]!, body.col[i + 2]!];
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (l > 0.25 && r - b < 0.25) body.col.set([l * 1.02, l * 1.02, l * 1.04].map((v) => Math.min(1, v)), i);
+}
+// The mantle: the back, from the shoulders to the base of the tail, grey like the upper wing.
+{
+  const top = Math.max(...Array.from({ length: body.pos.length / 3 }, (_, i) => body.pos[i * 3 + 1]!));
+  for (let i = 0; i < body.pos.length / 3; i++) {
+    const [x, y, z] = [body.pos[i * 3]!, body.pos[i * 3 + 1]!, body.pos[i * 3 + 2]!];
+    const ny = body.nor[i * 3 + 1]!;
+    const k = Math.min(1, Math.max(0, (ny - 0.25) / 0.35)) * (z > -0.06 && z < 0.2 ? 1 : 0) * (y > top - 0.09 ? 1 : 0) * (Math.abs(x) < 0.09 ? 1 : 0);
+    if (!k) continue;
+    for (let c = 0; c < 3; c++) {
+      const lin = Math.pow(MANTLE[c]! / 255, 2.2);
+      body.col[i * 3 + c] = body.col[i * 3 + c]! * (1 - k) + lin * k;
+    }
+  }
+}
 const bodyMat = doc.createMaterial('gull-body').setRoughnessFactor(0.8).setMetallicFactor(0);
 const bodyPrim = doc
   .createPrimitive()
@@ -207,6 +240,33 @@ for (let pass = 0; pass < 8; pass++) {
         r += src[q]!; g += src[q + 1]!; b += src[q + 2]!; n++;
       }
       if (n) { px[o] = r / n; px[o + 1] = g / n; px[o + 2] = b / n; }
+    }
+  }
+}
+// The species' colours, by where each texel is on the wing: u across the span (0 shoulder, 1 tip), v front to back.
+{
+  const half = info.height / 2;
+  let lum = 0, n = 0;
+  for (let o = 0; o < px.length; o += 4) if (px[o + 3]! >= 128) { lum += px[o]! + px[o + 1]! + px[o + 2]!; n++; }
+  const mean = lum / n / 3;
+  for (let y = 0; y < info.height; y++) {
+    const below = y >= half;
+    // Front-to-back position (0 leading edge, 1 trailing edge) in either half.
+    const fz = below ? 1 - (y - half) / half : y / half;
+    for (let x = 0; x < info.width; x++) {
+      const o = (y * info.width + x) * 4;
+      const u = x / (info.width - 1);
+      // Detail: the texel's brightness against the wing's mean, so feathers stay drawn.
+      const d = Math.min(1.25, ((px[o]! + px[o + 1]! + px[o + 2]!) / 3) / mean);
+      // The black tips reach further in along the trailing edge than the leading edge (the outer primaries).
+      const t = Math.min(1, Math.max(0, (u - TIP_FROM - (1 - fz) * 0.08) / TIP_BLEND));
+      // A white "mirror" spot on the outermost primaries, just in from the tip.
+      const mirror = u > 0.9 && u < 0.96 && fz > 0.35 && fz < 0.8 ? 1 : 0;
+      const base = below ? [236, 238, 240] : MANTLE;
+      for (let c = 0; c < 3; c++) {
+        const col = base[c]! * (1 - t) + TIP[c]! * t;
+        px[o + c] = Math.min(255, (mirror ? 240 : col) * d);
+      }
     }
   }
 }
