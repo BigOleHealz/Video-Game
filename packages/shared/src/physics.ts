@@ -28,6 +28,7 @@ import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
@@ -279,6 +280,8 @@ export class PhysicsWorld {
   private sunbreakProps = false;
   /** Every collider of the Sunbreak Caves' tiles (walls and floors), for the flooded level's floor and roof probes. */
   private readonly sunbreakRock = new Set<number>();
+  /** Whether the layout has Turtle Rocks, whose coastal battery is stood on through slopeAt (world/turtle-battery.ts). */
+  private battery = false;
   /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
   private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
@@ -503,6 +506,9 @@ export class PhysicsWorld {
     // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
     if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {
       for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
+      for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      this.battery = true;
     }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
     // basketball hoop and the volleyball net are knockable props: addProp.)
@@ -822,6 +828,11 @@ export class PhysicsWorld {
         if (deck !== undefined) return deck;
       }
       const y = isleFieldAt(isleField(l), x, z);
+      // Turtle Rocks' battery: its berm, gun platforms, stairs and roof, never under the levelled pad round it.
+      if (this.battery && y !== undefined) {
+        const on = batteryStand(x, z);
+        if (on !== undefined) return Math.max(on, y);
+      }
       if (y !== undefined) return y;
     }
     return beachGround(this.lands, x, z);

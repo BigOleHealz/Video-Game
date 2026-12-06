@@ -13,6 +13,8 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) =>
 // Per-address socket cap (net-limits.ts). TRUST_PROXY_HOPS: proxies that append to X-Forwarded-For (unset: its first entry).
 const socketsPerAddress = Math.max(1, Number(process.env.MAX_SOCKETS_PER_IP ?? DEFAULT_SOCKETS_PER_ADDRESS) || DEFAULT_SOCKETS_PER_ADDRESS);
 const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined || process.env.TRUST_PROXY_HOPS === '' ? undefined : Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS) || 0));
+// Empty allows sockets and API calls from any site. Tokens aren't cookies, so that isn't a hole on its own, but say so.
+if (allowedOrigins.length === 0 && process.env.NODE_ENV === 'production') console.warn('ALLOWED_ORIGINS is not set: any site may open sockets and call the API. Set it to the game URL(s).');
 
 const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);
