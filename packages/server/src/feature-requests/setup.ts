@@ -25,7 +25,8 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
     log('Feature requests need accounts (GOOGLE_CLIENT_ID or AUTH_DEV_SECRET): left off');
     return undefined;
   }
-  const google = Boolean(env.GOOGLE_CLIENT_ID?.trim());
+  // The fakes take no payment and build nothing: never where real players are (Google sign-in, or the production image).
+  const google = Boolean(env.GOOGLE_CLIENT_ID?.trim()) || env.NODE_ENV === 'production';
 
   let triage: Triage | null = null;
   if (env.FR_TRIAGE === 'fake') triage = new FakeTriage();
@@ -43,7 +44,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
 
   let payments: Payments | null = null;
   if (env.FR_FAKE_PAYMENTS === '1') {
-    if (google) throw new Error('FR_FAKE_PAYMENTS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
+    if (google) throw new Error('FR_FAKE_PAYMENTS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set or NODE_ENV is production');
     payments = new FakePayments();
   }
   const stripeKey = env.STRIPE_SECRET_KEY?.trim();
@@ -57,7 +58,7 @@ export function featureRequestsFromEnv(env: NodeJS.ProcessEnv, accounts: Account
 
   let builds: BuildRunner | null = null;
   if (env.FR_FAKE_BUILDS === '1') {
-    if (google) throw new Error('FR_FAKE_BUILDS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
+    if (google) throw new Error('FR_FAKE_BUILDS is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set or NODE_ENV is production');
     builds = new FakeBuildRunner(Number(env.FR_FAKE_BUILD_MS) || 3000);
   }
   const ghToken = env.FR_GITHUB_TOKEN?.trim();

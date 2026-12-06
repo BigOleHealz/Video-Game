@@ -75,10 +75,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+      # No pnpm cache here: the store would be saved after the agent's code (and the tests) ran, into main's cache scope,
+      # where ci.yml and the full suite restore it.
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
 
       - name: Build with Claude Code
@@ -128,6 +129,12 @@ jobs:
           git add -A
           git diff --cached --binary HEAD > "$RUNNER_TEMP/handover/change.patch"
           jq -r '.result // empty' "$RUNNER_TEMP/agent.json" | head -c 20000 > "$RUNNER_TEMP/handover/summary.md" || true
+          # The agent had the API key in its environment: refuse a hand-over that carries it (or anything shaped like a key)
+          # into a public PR.
+          if grep -qE 'sk-ant-[A-Za-z0-9_-]{8,}' "$RUNNER_TEMP/handover/change.patch" "$RUNNER_TEMP/handover/summary.md"; then
+            echo "::error::the change contains something shaped like an Anthropic API key"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: feature-request-change
@@ -208,7 +215,17 @@ jobs:
           } > "$RUNNER_TEMP/body.md"
           number=$(jq -n --arg t "Feature request: $title" --arg h "$branch" --rawfile b "$RUNNER_TEMP/body.md" '{title: $t, head: $h, base: "main", body: $b}' \
             | gh api "repos/$GITHUB_REPOSITORY/pulls" --input - --jq .number)
-          gh api "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=feature-request" > /dev/null || true
+          # The label is what keeps anyone but the owner from merging: a PR without it must not be left open.
+          labelled=0
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=feature-request" > /dev/null; then labelled=1; break; fi
+            sleep $((attempt * 5))
+          done
+          if [ "$labelled" -ne 1 ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f state=closed > /dev/null || true
+            echo "::error::could not label PR #$number feature-request, so it was closed"
+            exit 1
+          fi
           # Pushes made with the workflow token don't start other workflows; a dispatch does.
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$branch" || true
           echo "number=$number" >> "$GITHUB_OUTPUT"

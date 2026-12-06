@@ -89,6 +89,20 @@ describe('feature request API', () => {
     expect(res.headers.get('location')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?fr=/);
   });
 
+  it('ignores an Origin header the caller wrote when an allow-list is set', async () => {
+    const { call, signIn, fr } = await setup();
+    const player = await signIn();
+    const owner = await signIn('owner');
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    await call(`/api/fr/admin/${id}/approve`, owner, { spec: 'A fishing pier on Harbor Key.', tier: 'small' });
+    // A script can send any Origin: it mustn't turn our checkout into a link back to a site of its choosing.
+    const checkout = await call(`/api/fr/${id}/checkout`, player, { acceptTerms: true, returnTo: 'https://evil.example' }, { origin: 'https://evil.example' });
+    const session = new URL(checkout.json.url as string).searchParams.get('session')!;
+    const res = await fetch(`${new URL(checkout.json.url as string).origin}/api/fr/dev/checkout`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ session, pay: '0' }) });
+    expect(res.headers.get('location')).not.toContain('evil.example');
+  });
+
   it('rejects unknown admin actions and oversized bodies, and refuses webhooks with no payment provider signature', async () => {
     const { call, signIn } = await setup();
     const owner = await signIn('owner');

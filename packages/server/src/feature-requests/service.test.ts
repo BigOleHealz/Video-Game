@@ -5,7 +5,7 @@ import { AccountError } from '../accounts/errors';
 import { MemoryStore, type Account } from '../accounts/store';
 import { FakeBuildRunner, type BuildJob } from './builds';
 import { FakePayments } from './payments';
-import { FeatureRequestService, monthStart, type FrConfig } from './service';
+import { FeatureRequestService, MAX_CHECKOUTS_PER_HOUR, monthStart, type FrConfig } from './service';
 import { nextState } from './state';
 import { FakeTriage, type Triage } from './triage';
 
@@ -207,6 +207,58 @@ describe('feature request service', () => {
     expect(await store.featureRequests().get(r.id)).toMatchObject({ status: 'shipped', prNumber: 777 });
   });
 
+  it('starts a queued build once when approve, a webhook and the sweep all dispatch at the same moment', async () => {
+    class SlowRunner extends FakeBuildRunner {
+      starts = 0;
+      override async start(job: BuildJob): Promise<string> {
+        this.starts++;
+        // The GitHub dispatch call takes a while: long enough for another pass to read the same queue.
+        await wait(30);
+        return super.start(job);
+      }
+    }
+    const builds = new SlowRunner(60_000);
+    const { fr, account, store } = setup({ builds, config: { freePerMonth: { player: 0, tester: 1, admin: 10, owner: null } } });
+    const tester = await account('tester');
+    const owner = await account('owner');
+    const r = await fr.submit(tester, REQUEST);
+    await fr.idle();
+    await fr.approve(owner, r.id, { spec: 'A fishing pier on Harbor Key.', tier: 'small' });
+    await Promise.all([fr.dispatch(), fr.dispatch(), fr.sweep()]);
+    await fr.idle();
+    expect(builds.starts).toBe(1);
+    expect((await store.featureRequests().get(r.id))?.status).toBe('building');
+    builds.dispose();
+  });
+
+  it('applies a paid webhook on Stripe\u2019s retry when the first delivery failed part way', async () => {
+    const { fr, account, store } = setup({ builds: null });
+    const player = await account();
+    const owner = await account('owner');
+    const r = await fr.submit(player, REQUEST);
+    await fr.idle();
+    await fr.approve(owner, r.id, { spec: 'A fishing pier on Harbor Key.', tier: 'medium', priceCents: 1200 });
+    const { url } = await fr.checkout(player, r.id, true, CTX);
+    const sessionId = decodeURIComponent(url.split('session=')[1]!);
+    const event = { id: 'evt_flaky', type: 'paid' as const, sessionId, paymentIntent: 'pi_9', amountCents: 1200 };
+    const frStore = store.featureRequests();
+    const realMove = frStore.update.bind(frStore);
+    let fail = true;
+    frStore.update = (...args: Parameters<typeof frStore.update>) => {
+      if (fail) {
+        fail = false;
+        return Promise.reject(new Error('connection reset'));
+      }
+      return realMove(...args);
+    };
+    // The payment is marked paid, then moving the request fails: the handler answers 500.
+    await expect(fr.applyPaymentEvent(event)).rejects.toThrow('connection reset');
+    // Stripe retries the same event: it must be applied, not skipped as already seen.
+    await fr.applyPaymentEvent(event);
+    expect((await frStore.get(r.id))?.status).toBe('queued');
+    expect((await frStore.paymentsFor(r.id))[0]).toMatchObject({ status: 'paid' });
+  });
+
   it('refunds a payment that lands after the request was cancelled', async () => {
     const { fr, account, store, payments } = setup({ builds: null });
     const player = await account();
@@ -322,6 +374,26 @@ describe('feature request service', () => {
     await expectError(fr.checkout(player, b.id, true, CTX), 429);
     await fr.applyPaymentEvent({ id: 'evt_d', type: 'disputed', paymentIntent: 'pi_a' });
     await expectError(fr.checkout(player, b.id, true, CTX), 403);
+  });
+
+  it('counts open checkouts on other requests toward the 30-day cap, and limits checkouts per hour', async () => {
+    const { fr, account, advance } = setup({ builds: null, config: { spendCap30dCents: 1000, submissionsPerDay: 5 } });
+    const player = await account();
+    const owner = await account('owner');
+    const a = await fr.submit(player, REQUEST);
+    const b = await fr.submit(player, REQUEST);
+    await fr.idle();
+    await fr.approve(owner, a.id, { spec: 'An eight dollar feature.', tier: 'small', priceCents: 800 });
+    await fr.approve(owner, b.id, { spec: 'Another feature priced at five.', tier: 'small', priceCents: 500 });
+    await fr.checkout(player, a.id, true, CTX);
+    // Both checkouts open at once would let the player pay $13 against a $10 cap.
+    await expectError(fr.checkout(player, b.id, true, CTX), 429);
+    // An abandoned checkout stops counting after an hour.
+    advance(61 * 60_000);
+    await fr.checkout(player, b.id, true, CTX);
+    // Re-opening checkout on one request: a few times an hour, not thousands.
+    for (let i = 1; i < MAX_CHECKOUTS_PER_HOUR; i++) await fr.checkout(player, b.id, true, CTX);
+    await expectError(fr.checkout(player, b.id, true, CTX), 429);
   });
 
   it('refuses checkout when payments are off, and approval prices stay in bounds', async () => {

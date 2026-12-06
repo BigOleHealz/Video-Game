@@ -1,7 +1,7 @@
 import { distantBlend, dopplerFactor } from './spatial';
 
 /** An aircraft's gun as heard: the Apache's 30 mm chain gun, the F-35B's 25 mm cannon, or a Black Hawk's door minigun. */
-export type GunKind = 'chain' | 'cannon' | 'minigun';
+export type GunKind = 'chain' | 'cannon' | 'minigun' | 'phalanx';
 
 /** Who is firing an aircraft's gun, and how fast their aircraft moves (m/s), for the doppler shift. */
 export interface AircraftGunner {
@@ -22,7 +22,7 @@ export interface GunVoice {
 
 /**
  * The F-35B's cannon plays a recording of a round (slices of an M61A2's burst), unpitched: pitching a recording is what
- * made the old take sound fake. The Apache's chain gun is not here: it is one long recording of an M230 burst
+ * made the old take sound fake. The Apache's chain gun and the Phalanx are not here: it is one long recording of an M230 burst
  * (gun-bursts.ts), so it has no per-round voices.
  */
 const CANNON = { near: 'cannon', far: 'cannon-far', level: 1.1 } as const;
@@ -36,7 +36,7 @@ const MINIGUN = { ...CANNON, level: 0.9 } as const;
  * them every tenth of a second would pile up into noise. The chain gun returns nothing: see GunBursts.
  */
 export function gunVoices(kind: GunKind, distance: number, closing: number, round: number): GunVoice[] {
-  if (kind === 'chain') return [];
+  if (kind === 'chain' || kind === 'phalanx') return [];
   const v = kind === 'minigun' ? MINIGUN : CANNON;
   const doppler = dopplerFactor(closing);
   const far = distantBlend(distance, 60, 260);
