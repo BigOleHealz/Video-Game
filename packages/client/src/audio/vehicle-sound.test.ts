@@ -80,6 +80,9 @@ describe('boat engines', () => {
     expect(boatKind(VehicleModel.JetSki)).toBe('jetski');
     expect(boatKind(VehicleModel.Speedboat)).toBe('outboard');
     expect(boatKind(VehicleModel.Rib)).toBe('outboard');
+    // The warship and the airboat have recordings of their own.
+    expect(boatKind(VehicleModel.Destroyer)).toBe('ship');
+    expect(boatKind(VehicleModel.Airboat)).toBe('airboat');
     // The jet ski screams above the outboard at the same pace; the cruiser's diesel stays lowest.
     expect(boatEngine('jetski', 1, true).rate).toBeGreaterThan(boatEngine('outboard', 1, true).rate);
     expect(boatEngine('inboard', 1, true).rate).toBeLessThan(boatEngine('outboard', 1, true).rate);

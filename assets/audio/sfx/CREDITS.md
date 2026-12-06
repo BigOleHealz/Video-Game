@@ -256,3 +256,28 @@ Rounds into paving and dirt reuse the existing FilmmakersManual bullet-hit takes
 ## Crushed under rubble (`impacts/body-crush-*`)
 
 Three takes mixed from six CC0 recordings: a flesh thud ([bone flesh crush/ punch](https://freesound.org/people/satanicupsman/sounds/144015/) by satanicupsman, slowed to 0.8x and low-passed) under a wet bone crunch ([bonebreaker](https://freesound.org/people/morgothFLOW/sounds/124971/) by morgothFLOW, [Bones Breaking 2](https://freesound.org/people/Gammelsmurfen778/sounds/474002/) and [3](https://freesound.org/people/Gammelsmurfen778/sounds/474003/) by Gammelsmurfen778, [Bones crunch human bone](https://freesound.org/people/Bonniefan2004/sounds/573051/) by Bonniefan2004) and a splat ([goreSplat](https://freesound.org/people/ThefitzyG/sounds/414296/) by ThefitzyG). Built by `reference/tools/sfx-build/build_body_crush.py`.
+
+## Destroyer, Phalanx, airboat and alligator sounds (`weapons/naval-gun-*`, `phalanx*`, `vls-launch`, `vehicles/ship-*`, `airboat-run`, `animals/gator-*`)
+
+All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and cut, filtered, looped, level-matched and encoded by `reference/tools/sfx-build/build_ship_airboat_gator.py`. Each is fetched the first time it is needed, never at start-up.
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `naval-gun-1..3` (the destroyer's 5-inch) | [howitzer gun shots 3 by qubodup](https://freesound.org/people/qubodup/sounds/67518/), [Howitzer Artillery Gun Shot Sound Effect by qubodup](https://freesound.org/people/qubodup/sounds/161341/), [howitzer gun shot 2 by qubodup](https://freesound.org/people/qubodup/sounds/67506/) | High-passed at 30 Hz, with a copy slowed to 0.75 to 0.8x and low-passed under it for the weight of a 5-inch round. |
+| `naval-gun-far-1` | [Gun big reverb 1](https://freesound.org/people/deleted_user_2104797/sounds/164666/) | First 5 s, the report and its distant reverb; played beyond a few hundred metres. |
+| `phalanx`, `phalanx-tail` (the Phalanx's burst) | [Gatling Gun Close by mikewest](https://freesound.org/people/mikewest/sounds/239596/) | The spin-up and a steady stretch (2.0 to 4.0 s loops while it fires), and the last of the burst as the tail. |
+| `vls-launch` (missile out of its launch cell) | [Tomahawk Missile Rocket Launch 2 by qubodup](https://freesound.org/people/qubodup/sounds/162379/) | First 5.5 s, the ignition and climb-out, faded out over 1.6 s. |
+| `ship-horn` | [ship horn very close by tierrafilm@gmail.com](https://freesound.org/people/tierrafilm%40gmail.com/sounds/420716/) | First 5.6 s; the steady note (1.2 to 4.2 s) loops while the key is held. |
+| `ship-engine` | [Slowboat Engine Reving by FillSoko](https://freesound.org/people/FillSoko/sounds/456083/) | A 32 s stretch slowed to 0.8x and low-passed at 700 Hz, an 8-second seamless loop. |
+| `airboat-run` | [Airplane Engine Sound 1 by 77Pacer](https://freesound.org/people/77Pacer/sounds/425269/), [Prop Plane by Mozfoo](https://freesound.org/people/Mozfoo/sounds/440163/) | Both high-passed at 80 Hz and mixed, a 7.5-second seamless loop: a propeller's drone over a big engine. |
+| `gator-growl-1..3`, `gator-hiss-1` | [G12-01-Alligator Growl by craigsmith](https://freesound.org/people/craigsmith/sounds/437933/) | Three bellows cut from the recording; the hiss is one of them high-passed at 1.4 kHz and mixed over the original. |
+
+## Daytime marsh (`ambience/marsh-day`)
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `ambience/marsh-day` (Sawgrass Island's daytime insects, frogs and birds) | [SummerMorningSwampSoundscapeJune2016 by kvgarlic](https://freesound.org/people/kvgarlic/sounds/348570/) (CC0 1.0) | A 16-second seamless loop from the steady stretch (30 to 49 s), high-passed at 60 Hz and level-matched to the night loop it replaces. Built by `reference/tools/sfx-build/build_marsh_day.py`. |
+
+## A tower giving way (`impacts/topple-creak-*`)
+
+Two 5.4-second takes mixed from four CC0 recordings: the steel frame's groan ([Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, pitched down to 0.68x and low-passed), the structure cracking apart ([RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) or [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, pitched down) and the ground rumbling under it ([Cracking Earthquake](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu, low-passed). Built by `reference/tools/sfx-build/build_topple.py`.

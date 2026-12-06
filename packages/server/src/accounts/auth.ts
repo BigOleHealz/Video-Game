@@ -36,6 +36,8 @@ const SESSION_ISSUER = 'game-session';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** How long a sign-in lasts on a device. /api/me hands back a fresh token as it's used, so active players stay in. */
 export const SESSION_DAYS = 60;
+/** Refreshing stops this long after a real sign-in, so a stolen token can't be kept alive for ever. */
+export const MAX_SIGN_IN_DAYS = 180;
 
 /** Separate keys for separate jobs, all from one AUTH_SECRET. */
 export const deriveKey = (secret: string, label: string): string => createHmac('sha256', secret).update(label).digest('hex');
@@ -48,17 +50,23 @@ export class SessionTokens {
     this.key = new TextEncoder().encode(secret);
   }
 
-  issue(account: string): Promise<string> {
+  /** `signedInAt` (ms): when the player last really signed in, carried across refreshes (MAX_SIGN_IN_DAYS). Default now. */
+  issue(account: string, signedInAt?: number): Promise<string> {
     const iat = Math.floor(this.now() / 1000);
-    return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(account).setIssuer(SESSION_ISSUER).setIssuedAt(iat).setExpirationTime(iat + SESSION_DAYS * 86_400).sign(this.key);
+    const sat = Math.floor((signedInAt ?? this.now()) / 1000);
+    return new SignJWT({ sat }).setProtectedHeader({ alg: 'HS256' }).setSubject(account).setIssuer(SESSION_ISSUER).setIssuedAt(iat).setExpirationTime(iat + SESSION_DAYS * 86_400).sign(this.key);
   }
 
   /** The account id in a valid token, and when it was issued (ms), or null. */
-  async check(token: string): Promise<{ account: string; issuedAt: number } | null> {
+  async check(token: string): Promise<{ account: string; issuedAt: number; signedInAt: number } | null> {
     if (!token || token.length > MAX_TOKEN) return null;
     try {
       const { payload } = await jwtVerify(token, this.key, { issuer: SESSION_ISSUER, algorithms: ['HS256'], currentDate: new Date(this.now()) });
-      return typeof payload.sub === 'string' && UUID.test(payload.sub) ? { account: payload.sub, issuedAt: (payload.iat ?? 0) * 1000 } : null;
+      if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) return null;
+      const issuedAt = (payload.iat ?? 0) * 1000;
+      // Tokens from before `sat` existed count from their own issue time.
+      const signedInAt = typeof payload.sat === 'number' && Number.isFinite(payload.sat) ? Math.min(payload.sat * 1000, issuedAt) : issuedAt;
+      return { account: payload.sub, issuedAt, signedInAt };
     } catch {
       return null;
     }
