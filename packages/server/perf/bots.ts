@@ -26,6 +26,9 @@ export interface Bot {
   describe(): string;
 }
 
+/** Where the lap walkers' turning starts (s): the uptime a local perf:server run reached when its bots set off. */
+const WALK_TURN_FROM = 6.4;
+
 /**
  * A scripted player on a real socket. Role `driver` walks to the Cheetah, gets in and drives
  * it into the café; any other index walks slow laps, every third one sprinting.
@@ -120,7 +123,10 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
         input = { seq: ++seq, moveX: 0, moveZ: phase === 'walk' ? -1 : 0, yaw: want, buttons: press ? Buttons.Use : 0 };
       }
     } else {
-      input = { seq: ++seq, moveX: 0.3, moveZ: -1, yaw: role * 0.7 + t * 0.4, buttons: role % 3 === 0 ? Buttons.Sprint : 0 };
+      // Turning on the bot's own input count, not the clock: the process's uptime (the warm-up's length, the runner's speed)
+      // used to set where each walker went, so runs walked different streets and interiors and the tick's mean followed
+      // the route. WALK_TURN_FROM keeps the route a local run used to take (its walkers started ~6.4 s into the process).
+      input = { seq: ++seq, moveX: 0.3, moveZ: -1, yaw: role * 0.7 + (WALK_TURN_FROM + seq / 30) * 0.4, buttons: role % 3 === 0 ? Buttons.Sprint : 0 };
     }
     ws.send(encode({ type: MessageType.Input, inputs: [input] }));
   }, 1000 / 30);

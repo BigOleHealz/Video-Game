@@ -5,6 +5,7 @@ import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
 import { SUB_PILOT_HIP } from './sub';
+import { DESTROYER_HELM } from './warship';
 import { WATER_LEVEL } from './water';
 import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
 
@@ -52,6 +53,12 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: SUB_PILOT_HIP },
     { kind: 'seat', at: [-0.75, -1.3, -0.9] },
     { kind: 'seat', at: [0.75, -1.3, -0.9] },
+  ],
+  // The destroyer (warship.ts): the helmsman on the bridge, two riders out on the bridge wings at the rail.
+  [VehicleModel.Destroyer]: [
+    { kind: 'stand', at: DESTROYER_HELM },
+    { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
+    { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
   ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },

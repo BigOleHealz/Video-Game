@@ -42,6 +42,15 @@ function sparkColour(t: number, out: THREE.Color): THREE.Color {
   return out.setRGB(4 - 1.5 * t, 2.4 - 2 * t, 0.9 - 0.85 * t);
 }
 
+/**
+ * A bullet spark off steel: small, pale yellow-white, dimming to grey and gone in a blink. Not the explosion ramp
+ * above: a round striking metal throws bits of hot steel, not embers, and orange read as fire (#782).
+ */
+export function steelSparkColour(t: number, out: THREE.Color): THREE.Color {
+  const k = 1 - t;
+  return out.setRGB(1.5 * k + 0.1, 1.35 * k + 0.1, 1.0 * k + 0.1);
+}
+
 const GRAVITY = 9.8;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -52,6 +61,8 @@ interface Spark {
   age: number; life: number;
   floor: number;
   bounced: boolean;
+  /** A bullet spark off steel: pale, thin and short. */
+  steel: boolean;
 }
 
 /** Shared bookkeeping for the layers below: an instanced mesh with a per-instance fade, warmed up at load. */
@@ -136,8 +147,8 @@ export class SparkLayer extends Layer<Spark> {
     this.mesh.renderOrder = 4;
   }
 
-  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, floor: number): void {
-    this.add({ x, y, z, vx, vy, vz, age: 0, life, floor, bounced: false });
+  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, floor: number, steel = false): void {
+    this.add({ x, y, z, vx, vy, vz, age: 0, life, floor, bounced: false, steel });
   }
 
   update(dt: number, camera: THREE.Camera): void {
@@ -166,13 +177,13 @@ export class SparkLayer extends Layer<Spark> {
       if (this.right.lengthSq() < 1e-6) this.right.set(1, 0, 0);
       this.right.normalize();
       this.normal.crossVectors(this.right, this.dir);
-      const length = Math.min(1.1, Math.max(0.12, speed * 0.045));
-      const width = 0.06 * (1 - t * 0.5);
+      const length = s.steel ? Math.min(0.3, Math.max(0.06, speed * 0.02)) : Math.min(1.1, Math.max(0.12, speed * 0.045));
+      const width = (s.steel ? 0.025 : 0.06) * (1 - t * 0.5);
       this.m.makeBasis(this.right.multiplyScalar(width), this.dir.multiplyScalar(length), this.normal);
       // The streak trails behind the spark's head.
       this.m.setPosition(s.x - this.dir.x * 0.5, s.y - this.dir.y * 0.5, s.z - this.dir.z * 0.5);
       this.mesh.setMatrixAt(n, this.m);
-      this.mesh.setColorAt(n, sparkColour(t, this.c));
+      this.mesh.setColorAt(n, s.steel ? steelSparkColour(t, this.c) : sparkColour(t, this.c));
       this.fade[n] = Math.min(1, (1 - t) * 3);
       return true;
     });

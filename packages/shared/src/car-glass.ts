@@ -1,5 +1,6 @@
 import type { Ray } from './combat';
 import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, type VehicleState } from './vehicle';
+import { DESTROYER_HELM } from './warship';
 
 /**
  * Car glass, and the people behind it. Every car shares the Cheetah's collision box for driving, but a bullet meets the
@@ -386,6 +387,20 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
 }
 
 /**
+ * The pane a round fired from seat `seat` of a car at `pose` leaves the glasshouse by, along the world direction `dir`
+ * (from the occupant's head). Null when it leaves through the roof or the belt, or the seat is outside the glasshouse.
+ */
+export function exitPane(c: CarCabin, pose: { x: number; y: number; z: number; yaw: number }, seat: number, dir: readonly [number, number, number]): Pane | null {
+  const o = cabinHead(c, seat);
+  const cs = Math.cos(pose.yaw);
+  const sn = Math.sin(pose.yaw);
+  const d = [dir[0] * cs - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * cs];
+  const g = clip(planesOf(c, false), o, d, 12);
+  if (!g || g.leave < 0) return null;
+  return paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1);
+}
+
+/**
  * Where a boat's helmsman is, in the hull's frame (the waterline amidships, bow along -Z, as marine.ts draws it): a
  * seated hip (`seat`), a straddling hip leaning over the bars (`straddle`), or the feet of someone standing at a
  * console (`stand`). The same points client vehicle-seat.ts seats them at.
@@ -401,6 +416,8 @@ export const BOAT_RIDERS: Readonly<Record<number, BoatRider>> = {
   2: { kind: 'straddle', at: [0, 0.62, 0.3] },
   3: { kind: 'seat', at: [0.5, 0.55, 0.6] },
   4: { kind: 'stand', at: [0, -0.1, 1.45] },
+  // The destroyer's helmsman, inside the bridge (warship.ts).
+  12: { kind: 'stand', at: DESTROYER_HELM },
 };
 /** A patrol boat is drawn as the police RHIB: its helmsman stands to port of the console. */
 export const POLICE_BOAT_RIDER: BoatRider = { kind: 'stand', at: [-0.29, 0.18, 1.85] };
