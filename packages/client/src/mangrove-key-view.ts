@@ -50,7 +50,7 @@ export function mangroveSets(
 }
 
 /** Lit as one mass, from above and toward the viewer: a card's own normal turned its back leaves black. */
-function massNormal() {
+export function massNormal() {
   return cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.mul(0.6).add(positionViewDirection.mul(0.8)).normalize();
 }
 
@@ -58,7 +58,7 @@ function massNormal() {
  * The crown's and far cards' leaves: the baked atlas, toned to red mangrove's dark glossy green, alpha-tested, lit as
  * one mass, and faded out as a card turns edge-on (a cluster card seen side-on is a line).
  */
-function crownMaterial(map: THREE.Texture | null, name: string, cluster: boolean): THREE.MeshStandardNodeMaterial {
+export function crownMaterial(map: THREE.Texture | null, name: string, cluster: boolean): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82, metalness: 0 });
   if (map) {
     m.colorNode = texture(map, uv()).rgb.mul(vec3(0.4, 0.52, 0.3));
@@ -75,7 +75,7 @@ function crownMaterial(map: THREE.Texture | null, name: string, cluster: boolean
 }
 
 /** The roots and trunk: the model's bark, dark and slick with weed where the tide covers it. */
-function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE.MeshStandardNodeMaterial {
+export function barkMaterial(src: THREE.MeshStandardMaterial | undefined): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map: src?.map ?? null, normalMap: src?.normalMap ?? null, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   const tide = smoothstep(WATER_LEVEL + 0.55, WATER_LEVEL + 0.05, positionWorld.y);
   // The source's bark is a pale grey; red mangrove's roots and trunk are a warm grey-brown.

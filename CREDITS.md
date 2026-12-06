@@ -1885,6 +1885,33 @@ The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a
 Taken from the @iconify-json/game-icons 1.2.4 package. The long guns and blades are rotated to lie level and the
 paths are inlined in packages/client/src/weapon-icons.ts; otherwise unchanged.
 
+## glades/sawgrass
+
+"Grass Medium 02" from Poly Haven
+https://polyhaven.com/a/grass_medium_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The sawgrass on Sawgrass Island (packages/client/src/glades-flora.ts). The scan's single blades, green and dry sets side by side in one atlas, bent into clumps of blade strips: a full clump for near and a light one for the middle distance (tools/assets/src/make-sawgrass.ts).
+
+## glades/bald-cypress
+
+"Bald Cypress" by BaptisteBerard
+https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The bald cypresses in Sawgrass Island's domes and swamps, Spanish moss and all (packages/client/src/glades-flora.ts). Stood on the ground and scaled to 21 m by tools/assets/src/import-model.ts. Its far cards (glades/bald-cypress-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
+## glades/hammock-oak
+
+"Lowpoly Scan Trees Pack 1: Live Oak w/ Graffiti" by sixonetwo (evan4129)
+https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19d8e9a7c32f4c3b87ae787884d03e09
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
