@@ -1095,6 +1095,23 @@ export class Combat {
     return added;
   }
 
+  /** Puts a weapon straight into someone's hands (a gun bought in a zombie room). */
+  draw(id: number, weapon: number, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms && arms.owned & weaponBit(weapon) && !this.sim.players.get(id)?.vehicle) this.equip(arms, weapon, tick);
+  }
+
+  /** Fills a carried gun's magazine and spare rounds (a zombie room's ammo buy). False if it was full or isn't carried. */
+  refill(id: number, weapon: number): boolean {
+    const arms = this.arms.get(id);
+    const full = reserveFull(weapon);
+    if (!arms?.reserve || !full || !(arms.owned & weaponBit(weapon))) return false;
+    if (arms.reserve[weapon]! >= full && arms.ammo[weapon]! >= WEAPONS[weapon]!.magazine) return false;
+    arms.reserve[weapon] = full;
+    arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
+    return true;
+  }
+
   /** What someone carries, the weapon in hand, and their spare rounds (null where reloads are free). */
   kit(id: number): { owned: number; bought: number; weapon: number; reserve: readonly number[] | null } | null {
     const arms = this.arms.get(id);
