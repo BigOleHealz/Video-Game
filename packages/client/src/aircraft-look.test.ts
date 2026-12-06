@@ -24,4 +24,13 @@ describe('aircraft lights', () => {
     expect(starboard.color.g).toBeGreaterThan(starboard.color.r);
     expect(f35Material(new THREE.MeshStandardMaterial({ name: 'something else' }))).toBeNull();
   });
+
+  it("paints the F-35's skin from its own panel outlines (normal map), not its lifted weathering blobs (#934 follow-up)", () => {
+    const normalMap = new THREE.Texture();
+    const base = new THREE.MeshStandardMaterial({ name: 'f35_paint_top', map: new THREE.Texture(), normalMap });
+    const skin = f35Material(base) as THREE.MeshStandardNodeMaterial;
+    expect(skin.normalMap).toBe(normalMap);
+    expect(skin.normalScale.x).toBeGreaterThan(1);
+    expect(skin.colorNode).toBeTruthy();
+  });
 });
