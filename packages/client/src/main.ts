@@ -5517,7 +5517,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         lit.push({ ...h, dx, dy: 0, dz, reach: beamReach(h, dx, 0, dz) });
       }
       lit.sort((a, b) => Math.hypot(a.x - camera.position.x, a.z - camera.position.z) - Math.hypot(b.x - camera.position.x, b.z - camera.position.z));
-      diveLights.update(mine, lit);
+      // The lamp's spill onto my own back: hung between me and the camera, a little above my shoulders.
+      const fill = mine && self ? { x: mine.x + (camera.position.x - mine.x) * 0.45, y: mine.y + 0.25, z: mine.z + (camera.position.z - mine.z) * 0.45 } : null;
+      diveLights.update(mine, lit, fill);
     }
     reefs.update(camera);
     shipwreck.update(camera);

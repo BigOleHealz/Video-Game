@@ -251,6 +251,9 @@ const LIGHT_RANGE = 16;
 const LIGHT_INTENSITY = 26;
 /** The light is hung this far (m) out along the beam: where it lands, so it lights what's ahead more than the diver. */
 const LIGHT_AHEAD = 3.2;
+/** My lamp's spill back onto me (m, and brightness): one of the other divers' slots when it's free. */
+const FILL_RANGE = 4.5;
+const FILL_INTENSITY = 1.6;
 /** The beam: length and radius at its far end (m). */
 const BEAM_LENGTH = 9;
 const BEAM_RADIUS = 1.7;
@@ -310,14 +313,29 @@ export class DiveLights {
    * Places the lights: mine (with where the beam lands, so the light can hang there) and the nearest others whose
    * lights are on, up to OTHER_LIGHTS.
    */
-  update(mine: (Diver & { reach: number }) | null, others: readonly (Diver & { reach: number })[]): void {
+  update(mine: (Diver & { reach: number }) | null, others: readonly (Diver & { reach: number })[], fill: { x: number; y: number; z: number } | null = null): void {
     this.place(0, mine);
-    for (let i = 0; i < OTHER_LIGHTS; i++) this.place(i + 1, others[i] ?? null);
+    for (let i = 0; i < OTHER_LIGHTS; i++) {
+      // A spare slot lights my own back (see FILL_*): the lamp is on my head pointing away from the camera, so in an
+      // unlit gallery the player drew as a black cut-out against the lit rock.
+      if (i === OTHER_LIGHTS - 1 && !others[i] && mine && fill) this.placeFill(i + 1, fill);
+      else this.place(i + 1, others[i] ?? null);
+    }
+  }
+
+  /** A dim, short spill at `at` (between the camera and me), with no beam: what the lamp throws back off the walls. */
+  private placeFill(i: number, at: { x: number; y: number; z: number }): void {
+    const light = this.lights[i]!;
+    light.intensity = FILL_INTENSITY;
+    light.distance = FILL_RANGE;
+    light.position.set(at.x, at.y, at.z);
+    this.beams[i]!.visible = false;
   }
 
   private place(i: number, d: (Diver & { reach: number }) | null): void {
     const light = this.lights[i]!;
     const beam = this.beams[i]!;
+    light.distance = LIGHT_RANGE;
     if (!d) {
       light.intensity = 0;
       beam.visible = false;
