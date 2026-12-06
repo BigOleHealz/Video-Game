@@ -1,3 +1,4 @@
+import { DESTROYER_ANCHORAGE } from '../warship';
 import { OVERLOOK, PARK_CENTRE } from './lantern-park';
 import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
@@ -19,6 +20,7 @@ import { routesIn } from './races';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
+import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
 import { CAYS, landingLand } from './cays';
 import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
@@ -68,6 +70,8 @@ export const PoiKind = {
   Stunt: 'stunt',
   Airport: 'airport',
   Town: 'town',
+  Ship: 'ship',
+  Guns: 'guns',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -97,6 +101,9 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
 
   building('bank', PoiKind.Bank, 'Bank', BANK_DOOR);
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);
+  // The gun store (gun-store.ts), at its shop's front door on the street side.
+  const guns = buildings.find((q) => q.id === GUN_STORE_BUILDING);
+  if (guns) out.push({ id: 'gun-store', kind: PoiKind.Guns, name: GUN_STORE_NAME, note: 'guns, ammo and body armor', x: guns.x, z: guns.z - guns.d / 2 });
   building('estate-palazzo-mare', PoiKind.Estate, 'Palazzo Mare');
   building('estate-casa-luma', PoiKind.Estate, 'Casa Luma');
   // Lantern Park and its Sunset Overlook, where the layout has the overlook's terrace.
@@ -161,6 +168,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'caves', kind: PoiKind.Reef, name: CAVE_NAME, note: 'cave mouth 19 m down: bring air, stash at the back', x: CAVE_SITE.x, z: CAVE_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   // The crossing: the airport over its drawbridge, and Isla Larga across the high bridge.
+  // The destroyer's anchorage (warship.ts): Free Roam rooms keep her there, and she comes back there when left.
+  if (lands.length) out.push({ id: 'destroyer', kind: PoiKind.Ship, name: 'Destroyer', note: 'Free Roam: swim out and climb aboard; her helipad takes a helicopter', x: DESTROYER_ANCHORAGE.x, z: DESTROYER_ANCHORAGE.z, sea: true });
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   // The tropical keys north of the highway (cays.ts): each one, its boat landing and what's there.

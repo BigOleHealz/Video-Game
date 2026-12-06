@@ -57,6 +57,27 @@ function brotli(): Plugin {
   };
 }
 
+/**
+ * Ships Rapier's WebAssembly as its own file instead of the base64 string the compat package inlines in its script.
+ * Base64 Brotli-compresses badly: the engine was ~1.17 MB of the first download as text and is ~0.86 MB as a `.wasm`
+ * (Brotli beside it, see brotli()), and the browser compiles it as it streams in instead of decoding a 4 MB string first.
+ * wasm-bindgen's init fetches a URL it's given. Build only: dev keeps the package as it is.
+ */
+function rapierWasm(): Plugin {
+  const INLINED = /([A-Za-z_$][\w$]*)\.toByteArray\("([A-Za-z0-9+/=]{100000,})"\)\.buffer/;
+  return {
+    name: 'game-rapier-wasm',
+    apply: 'build',
+    transform(code, id) {
+      if (!/rapier3d[\w-]*compat[\\/]dist[\\/]rapier\.mjs$/.test(id.split('?')[0] ?? '')) return null;
+      const m = INLINED.exec(code);
+      if (!m) throw new Error(`rapier wasm: no inlined module found in ${id} (the package changed: update rapierWasm())`);
+      const ref = this.emitFile({ type: 'asset', name: 'rapier.wasm', source: Buffer.from(m[2]!, 'base64') });
+      return { code: code.slice(0, m.index) + `import.meta.ROLLUP_FILE_URL_${ref}` + code.slice(m.index + m[0].length), map: null };
+    },
+  };
+}
+
 /** The opt-in asset cache's worker (src/offline/sw.ts), bundled on its own into one classic script. */
 async function bundleWorker(): Promise<string> {
   const out = await build({
@@ -107,7 +128,7 @@ function offlineWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [staticDirs(), brotli(), offlineWorker()],
+  plugins: [staticDirs(), brotli(), offlineWorker(), rapierWasm()],
   server: {
     port: 5173,
     proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },

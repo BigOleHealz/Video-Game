@@ -72,6 +72,8 @@ const BOAT_SEATS: Record<number, Seat> = {
   [VehicleModel.JetSki]: { kind: SeatKind.Straddle, hip: v3(0, 0.62, 0.3), grip: v3(0, 0.82, -0.12), spread: 0.28, tilt: 0, lean: 0.35, feet: { x: 0.27, y: 0.27, z: 0.15 } },
   // The helm seat to starboard, behind the windscreen.
   [VehicleModel.Speedboat]: { kind: SeatKind.Wheel, hip: v3(0.5, 0.55, 0.6), grip: v3(0.5, 0.9, 0.17), spread: 0.16, tilt: 0.55 },
+  // Up on the airboat's seat before the fan cage, the rudder stick at the left hand.
+  [VehicleModel.Airboat]: { kind: SeatKind.Wheel, hip: v3(0, 0.62, 0.55), grip: v3(-0.25, 0.85, 0.2), spread: 0.18, tilt: 0.3 },
   // Standing at the centre console.
   [VehicleModel.Rib]: { kind: SeatKind.Stand, hip: v3(0, -0.1, 1.45), grip: v3(0, 0.75, 1.02), spread: 0.15, tilt: 0.9 },
   // The sub's pilot, seated in its bow dome with their feet on its floor, hands on the joystick console before them.

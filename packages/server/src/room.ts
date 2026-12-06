@@ -113,8 +113,9 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST } from '@game/shared';
 import { Gear } from './gear';
+import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
 import { FishMarket } from './fish-market';
 import { Combat } from './combat';
@@ -274,6 +275,8 @@ export class Room {
   readonly clerks: ShopClerks;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
+  /** Ocean Deco Arms, the Free Roam gun store, and body armor (gun-store.ts). */
+  readonly gunStore: GunStore;
   /** Kills and deaths per player this session (tallyOf). */
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
@@ -304,6 +307,8 @@ export class Room {
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
   /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
   private shipHits: { count: number; tick: number } | null;
+  /** Where each warship was last tick (Simulation.carryOnDecks). */
+  private readonly deckPoses = new Map<number, { x: number; z: number; yaw: number }>();
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
@@ -331,6 +336,11 @@ export class Room {
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
       if (options.carAt.driver) v.occupant = options.carAt.driver;
       if (options.carAt.police) v.police = true;
+      // An aircraft stands on whatever is under it: a roof, or the destroyer's flight deck (local testing).
+      if (isAircraft(v)) {
+        const hit = this.sim.physics.raycast(v.x, 80, v.z, 0, -1, 0, 120, v.id, true);
+        if (hit && 80 - hit.t > WATER_LEVEL) this.sim.setVehicle({ ...v, y: Math.fround(80 - hit.t) });
+      }
     }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
@@ -455,6 +465,7 @@ export class Room {
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
+        this.gunStore.died(id);
         this.bank.playerDied(id);
         this.truck?.playerDied(id);
         this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
@@ -496,7 +507,7 @@ export class Room {
       const p = this.sim.players.get(target);
       // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
       if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
-      else if (p && this.combat.hurt(target, damage, tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
+      else if (p && this.combat.hurt(target, this.combat.armored(target, damage, tick), tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
       this.combat.addShot(shot);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
@@ -655,6 +666,16 @@ export class Room {
     );
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies', ...(options.startingGear ? { starting: options.startingGear } : {}) });
+    this.gunStore = new GunStore(this.sim, {
+      cash: (id) => this.economy.cash(id),
+      pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
+      refund: (id, amount, reason) => this.economy.give(id, amount, reason),
+      kit: (id) => this.combat.kit(id),
+      buy: (id, weapon, tick) => this.combat.buy(id, weapon, tick),
+      addSpare: (id, weapon, rounds) => this.combat.addSpare(id, weapon, rounds),
+      staffed: () => this.clerks.staffed(GUN_STORE_BUILDING),
+    }, { armory: this.combat.armory, enabled: this.mode !== 'zombies', counter: this.mode !== 'zombies' ? gunStoreCounter(layout) : null });
+    this.combat.soak = (id, amount) => this.gunStore.soak(id, amount);
     this.fishing = new Fishing(
       this.sim,
       {
@@ -753,6 +774,7 @@ export class Room {
     this.buildingFire.join(id);
     this.smuggling.join(id);
     this.gear.join(id);
+    this.gunStore.join(id);
     this.drinks.join(id);
     this.fishMarket.join(id);
     this.looks.join(id);
@@ -827,6 +849,7 @@ export class Room {
     this.buildingFire.remove(id);
     this.smuggling.remove(id);
     this.gear.remove(id);
+    this.gunStore.remove(id);
     this.caveLoot.remove(id);
     this.drinks.remove(id);
     this.fishMarket.remove(id);
@@ -977,8 +1000,11 @@ export class Room {
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
           this.bank.holdUp(player.id, this.tick);
-          // ...and a shop's till, in Free Roam.
-          if (this.mode !== 'zombies') this.clerks.holdUp(player.id, this.tick);
+          // ...and a shop's till, in Free Roam. Drawn in the gun store, it also shuts the counter to them for a while.
+          if (this.mode !== 'zombies') {
+            this.clerks.holdUp(player.id, this.tick);
+            this.gunStore.threat(player.id, this.tick);
+          }
         }
         // Carrying smuggled packages holds the police on until the load is sold or lost.
         if (input.buttons & Buttons.Police && !this.smuggling.holdsPolice(player.id)) this.police.toggle(player.id);
@@ -1002,6 +1028,8 @@ export class Room {
     this.ejections.flush(this.tick);
     // Everyone riding along goes where their vehicle went.
     this.sim.carryPassengers();
+    // A helicopter on a destroyer's deck rides with her; anyone walking it is put in a rider's place (warship-deck.ts).
+    this.sim.carryOnDecks(this.deckPoses);
     this.ejections.step(this.tick);
     this.traffic.step(this.tick);
     this.bailOut();

@@ -1,5 +1,6 @@
 import {
   CAY_LANDS,
+  GLADE_DOCK,
   isBoat,
   isDead,
   isSwimming,
@@ -311,6 +312,8 @@ export class Marine {
    * within FRENZY_PREY_RANGE leaves the blood and runs it down, and whatever owns it decides when it's taken.
    */
   prey: () => readonly { x: number; z: number }[] = () => [];
+  /** Per hammerhead site, per bearing (LOOP_BINS round), how far out (m) the water stays deep enough for the school's loop. */
+  private readonly loopReach: readonly Float32Array[];
 
   constructor(
     private sim: Simulation,
@@ -358,6 +361,7 @@ export class Marine {
         if (i < GROUP_CALVES) mothers.push(m);
       }
     }
+    this.loopReach = HAMMERHEAD_SITES.map((site) => loopReach(this.lands, site));
     const school = counts.hammerheads ?? HAMMERHEAD_SCHOOL;
     HAMMERHEAD_SITES.forEach((site, k) => {
       for (let i = 0; i < school; i++) {
@@ -411,9 +415,11 @@ export class Marine {
 
   /**
    * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
-   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were.
+   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were. Nor is
+   * Sawgrass Island's station dock: a group put there grazed the entry channel's shallows, blocked at every turn, which
+   * cost four times the bay's whole sea life a tick.
    */
-  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l))): { x: number; z: number } {
+  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l) && l !== GLADE_DOCK)): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;
@@ -1061,11 +1067,11 @@ export class Marine {
     const seconds = tick * TICK_DT;
     const way = h.pod % 2 ? 1 : -1;
     const around = Math.atan2(h.x - site.x, h.z - site.z) + way * 0.4;
-    let radius = site.radius * (0.85 + 0.25 * Math.sin(seconds * 0.04 + h.pod * 1.7)) + 5 + h.slotX;
     // Not out into the shallows (a reef near the quays): a loop point too shallow to swim to holds the school on the
-    // edge of the depth it keeps to, turning back and forth for good. Pulled in towards the site until it's deep enough.
-    const minDepth = SPECIES[Species.Hammerhead].minDepth + 0.5;
-    while (radius > 6 && !openWater(this.lands, site.x + Math.sin(around) * radius, site.z + Math.cos(around) * radius, minDepth, 3)) radius -= 3;
+    // edge of the depth it keeps to, turning back and forth for good. Kept within the deep water on that bearing.
+    const bins = this.loopReach[h.pod]!;
+    const bin = (Math.round((around / TAU) * LOOP_BINS) % LOOP_BINS + LOOP_BINS) % LOOP_BINS;
+    const radius = Math.min(site.radius * (0.85 + 0.25 * Math.sin(seconds * 0.04 + h.pod * 1.7)) + 5 + h.slotX, bins[bin]!);
     const gx = site.x + Math.sin(around) * radius;
     const gz = site.z + Math.cos(around) * radius;
     const floor = WATER_LEVEL - seabedY(this.lands, gx, gz);
@@ -1452,6 +1458,26 @@ export class Marine {
     }
     return out;
   }
+}
+
+/** Bearings round a hammerhead site that loopReach measures. */
+const LOOP_BINS = 48;
+
+/**
+ * Round a hammerhead site, per bearing, how far out (m) the water stays deep enough for the school's loop: out from
+ * 6 m in 1 m steps until a point is too shallow (or too near a shore), worked out once per room.
+ */
+function loopReach(lands: readonly Land[], site: { x: number; z: number; radius: number }): Float32Array {
+  const out = new Float32Array(LOOP_BINS);
+  const depth = SPECIES[Species.Hammerhead].minDepth + 0.5;
+  const most = site.radius * 1.1 + 5 + HAMMERHEAD_SCHOOL * 3;
+  for (let b = 0; b < LOOP_BINS; b++) {
+    const a = (b / LOOP_BINS) * TAU;
+    let r = 6;
+    while (r + 1 <= most && openWater(lands, site.x + Math.sin(a) * (r + 1), site.z + Math.cos(a) * (r + 1), depth, 3)) r++;
+    out[b] = r;
+  }
+  return out;
 }
 
 /** The shipwreck's steel, the Arches' rock, or the debris field's containers and plane within `r` of (x, y, z). */
