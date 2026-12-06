@@ -3491,6 +3491,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gunStoreClose: () => storeUi.close(),
     /** Press a card's buy button in the menu (an index into GUN_STORE), as a tap and its confirm would. */
     gunStoreBuy: (item: number, action?: number) => storeUi.press(item, action),
+    set gunStoreConfirmMs(ms: number) { storeUi.confirmMs = ms; },
     /** The holster selector: open, and what's picked. `holsterFlick` picks a holster as a mouse flick would (headless has no pointer lock). */
     get holsters() { return { open: holsterUi.open, ...holsterUi.picked }; },
     holsterFlick: (id: HolsterId) => holsterUi.flick(id),

@@ -292,6 +292,9 @@ export class GunStoreUi {
   }
 
   /** Each frame: where the local player stands, whether they're on foot and up, their health, cash and weapons. */
+  /** How long a tapped Buy stays armed for its confirm. Tests on software rendering stretch it. */
+  confirmMs = CONFIRM_MS;
+
   frame(x: number, y: number, z: number, onFoot: boolean, health: number, cash: number, owned: number): void {
     this.near = this.enabled && onFoot && health > 0 && atCounter(this.counter, x, y, z);
     // Walked away, hurt or dead: the menu shuts.
@@ -418,7 +421,7 @@ export class GunStoreUi {
               if (b.price === null) return;
               if (armed) this.buy(c.index, b.action);
               else {
-                this.armed = { index: c.index, action: b.action, until: performance.now() + CONFIRM_MS };
+                this.armed = { index: c.index, action: b.action, until: performance.now() + this.confirmMs };
                 this.shown = '';
                 this.render();
               }

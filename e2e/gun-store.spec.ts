@@ -35,6 +35,7 @@ interface GameDebug {
   gunStore: { prompt: boolean; open: boolean; notice: string; cards: Card[]; state: { armor: number; bought: number } | null };
   gunStoreOpen(): void;
   gunStoreBuy(item: number, action?: number): void;
+  gunStoreConfirmMs: number;
 }
 
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
@@ -82,6 +83,8 @@ test('one player buys a gun at the counter, the other sees it in their hands, an
   await expect.poll(() => game(b, (g) => g.gunStore.prompt)).toBe(true);
   await b.locator('.gs-prompt button', { hasText: 'SHOP' }).tap();
   await expect(b.locator('.gs-sheet')).toBeVisible();
+  // Software rendering can take longer than the 3 s confirm window between two taps.
+  await game(b, (g) => { g.gunStoreConfirmMs = 120_000; });
   await b.locator('.gs-tab', { hasText: 'Armor' }).tap();
   const buy = b.locator(`.gs-card[data-item="${ARMOR_ITEM}"] .gs-buy`);
   await buy.tap();
