@@ -62,7 +62,8 @@ describe('car styles', () => {
     for (const style of [...STYLES, POLICE_STYLE]) {
       expect(Math.abs(style.seat.x), style.id).toBeGreaterThan(0.2);
       expect(style.seat.y, style.id).toBeGreaterThan(0.15);
-      expect(style.seat.y, style.id).toBeLessThan(0.8);
+      // A full-size pickup's hip is high (0.86 m drawn at its 5.2 m), a car's 0.3 to 0.7.
+      expect(style.seat.y, style.id).toBeLessThan(style.id === 'pickup' ? 0.95 : 0.8);
       expect(Math.abs(style.seat.z), style.id).toBeLessThan(0.6);
     }
   });

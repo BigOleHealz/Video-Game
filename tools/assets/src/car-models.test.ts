@@ -93,7 +93,8 @@ describe('car models', () => {
         }
         return best;
       };
-      const ground = Math.min(...tris.flatMap((t) => [t[1]!, t[4]!, t[7]!]));
+      // A reduce, not Math.min(...): a 40k-triangle model overflows the call stack as spread arguments.
+      const ground = tris.reduce((low, t) => Math.min(low, t[1]!, t[4]!, t[7]!), Infinity);
       const sample: number[] = [];
       for (let x = -0.6; x <= 0.601; x += 0.1) for (let dz = 0.2; dz <= 1.401; dz += 0.1) sample.push(top(x, nose + dz) - ground);
       const lowest = Math.min(...sample);

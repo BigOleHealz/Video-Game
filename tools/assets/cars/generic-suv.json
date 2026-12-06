@@ -1,0 +1,24 @@
+{
+  "rename": [
+    ["^(tire-low|wheel)-fl", "Wheel_FL"],
+    ["^(tire-low|wheel)-fr", "Wheel_FR"],
+    ["^(tire-low|wheel)-rl", "Wheel_RL"],
+    ["^(tire-low|wheel)-rr", "Wheel_RR"],
+    ["^(brake-|engine-|spring-damper|suspension-|chassis-mechanics|exhaust-pipe|door-panel-|wiper-|roof-lining-sunroof-cover|trunk-panel|trunk-lid-cover|pedals)", "DROP"],
+    ["^steering-wheel", "Steering_wheel"],
+    ["^seat-front-left", "Seat"],
+    [".*", "Body"]
+  ],
+  "materials": {
+    "Suv_Body": { "from": ["body"], "color": "#ffffff", "texture": true },
+    "Suv_Glass": { "from": ["Glass_ext-tinted", "glass-windshield"], "color": "#3c4347", "alpha": 0.35, "blend": true },
+    "Suv_Lens": { "from": ["glass-headlight-cover"], "color": "#9aa0a4", "alpha": 0.3, "blend": true },
+    "Suv_Trim": { "from": ["black-plastic-glossy", "headligth-lines", "Car_paint_-_black_matte", "mirror"], "color": "#141414", "blend": false },
+    "Suv_Chrome": { "from": ["Headlight_Metal"], "color": "#c8cacc" },
+    "Suv_Taillight": { "from": ["Glass_-_Red_-_Rough_0.001", "Glass_-_Red"], "color": "#6e0303", "alpha": 1, "blend": false },
+    "Suv_Interior": { "from": ["interior"], "texture": true },
+    "Suv_Tire": { "from": ["tire-low"], "texture": true },
+    "Suv_Rim": { "from": ["wheels-brakes"], "texture": true }
+  },
+  "bake": { "Suv_Body": { "ao": true, "white": "#968a7e" } }
+}

@@ -1,0 +1,159 @@
+{
+  "rename": [
+    [
+      "^wheel\\.Ft\\.L",
+      "Wheel_FL"
+    ],
+    [
+      "^wheel\\.Ft\\.R",
+      "Wheel_FR"
+    ],
+    [
+      "^wheel\\.Bk\\.L",
+      "Wheel_RL"
+    ],
+    [
+      "^wheel\\.Bk\\.R",
+      "Wheel_RR"
+    ],
+    [
+      ".*",
+      "Body"
+    ]
+  ],
+  "cut": [
+    {
+      "material": "chrome",
+      "box": [
+        -0.16,
+        0.16,
+        -0.06,
+        0.28,
+        2.6,
+        2.95
+      ]
+    },
+    {
+      "material": "chrome",
+      "box": [
+        -0.17,
+        0.17,
+        -0.02,
+        0.36,
+        -2.9,
+        -2.55
+      ]
+    },
+    {
+      "material": "blk_Paint",
+      "box": [
+        -0.4,
+        0.4,
+        0.233,
+        0.295,
+        2.4,
+        3.0
+      ]
+    },
+    {
+      "material": "pearl_paint",
+      "box": [
+        -0.4,
+        0.4,
+        0.233,
+        0.295,
+        2.4,
+        3.0
+      ]
+    }
+  ],
+  "materials": {
+    "Pickup_Body": {
+      "from": [
+        "carpaint"
+      ],
+      "color": "#ffffff",
+      "metal": 0,
+      "rough": 0.35
+    },
+    "Pickup_Glass": {
+      "from": [
+        "Car_Glass"
+      ],
+      "color": "#3c4347",
+      "alpha": 0.35,
+      "blend": true
+    },
+    "Pickup_Lens": {
+      "from": [
+        "Front_Lights_Glass"
+      ],
+      "color": "#9aa0a4",
+      "alpha": 0.3,
+      "blend": true
+    },
+    "Pickup_Trim": {
+      "from": [
+        "black_rougness",
+        "pearl_paint",
+        "plastic_textured",
+        "blk_Paint",
+        "plastic_rough_plus",
+        "plastic_smooth",
+        "blackChrome",
+        "material",
+        "Aluminium_-_Brushed",
+        "Aluminium_brush"
+      ],
+      "color": "#141414",
+      "blend": false
+    },
+    "Pickup_Chrome": {
+      "from": [
+        "chrome",
+        "metal_paint",
+        "Mirror",
+        "lights"
+      ],
+      "color": "#c8cacc"
+    },
+    "Pickup_Taillight": {
+      "from": [
+        "glass_red",
+        "glass_redB"
+      ],
+      "color": "#6e0303",
+      "alpha": 1,
+      "blend": false
+    },
+    "Pickup_Tire": {
+      "from": [
+        "Car_wheels_rubber"
+      ],
+      "color": "#1a1a1a"
+    },
+    "Pickup_Rim": {
+      "from": [
+        "wheel"
+      ],
+      "color": "#9da1a5"
+    }
+  },
+  "sloppy": {
+    "Car_wheels_rubber": 0.08,
+    "plastic_rough_plus": 0.35,
+    "wheel": 0.45
+  },
+  "fill": [
+    {
+      "material": "plastic_rough_plus",
+      "quad": [
+        -0.8,
+        0.8,
+        0.38,
+        1.44,
+        1.66
+      ]
+    }
+  ]
+}

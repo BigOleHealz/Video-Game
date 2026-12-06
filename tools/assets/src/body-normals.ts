@@ -5,7 +5,7 @@ import type { Document, Primitive, Transform } from '@gltf-transform/core';
  * shells, an outer skin over an inner one: simplifying collapses edges across the two, and an outer triangle that keeps
  * an inner-skin vertex takes its inward normal with it, which drew as dark blotches over the doors and the boot.
  */
-export const RENORMAL_MODELS: ReadonlySet<string> = new Set(['traffic-sedan', 'traffic-police', 'traffic-taxi']);
+export const RENORMAL_MODELS: ReadonlySet<string> = new Set(['traffic-sedan', 'traffic-police', 'traffic-taxi', 'traffic-wagon', 'traffic-compact', 'traffic-pickup']);
 
 /** Material names whose normals are worked out again: a car's paint. */
 const BODY = /body/i;
