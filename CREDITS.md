@@ -397,6 +397,17 @@ https://creativecommons.org/licenses/by/4.0/
 The model is displayed as Paloma at Lantern Point Marina. Its scale, placement,
 and collision and helm integration were adapted for Goy Theft Auto Brickell.
 
+## destroyer
+
+"USS Jack H. Lucas DDG-125" by hrd4588
+https://sketchfab.com/3d-models/uss-jack-h-lucas-ddg-125-1c9229b49915454c8ff22605f8cc7b66
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The destroyer at her anchorage east of the cruise channel (154 m, bow to -Z). Converted by tools/assets/src/import-model.ts:
+the helicopter parked on its flight deck dropped, turned bow to -Z, scaled to 154 m and sat on its keel, textures
+re-encoded as 1024 px WebP.
+
 ## submarine
 
 "Atlantic Explorer Submarine(glb)" by JosephWPugsley

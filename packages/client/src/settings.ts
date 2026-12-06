@@ -78,3 +78,22 @@ export function saveControlsHintSeen(): void {
     /* storage off */
   }
 }
+
+const SPEED_UNIT_KEY = 'speedUnit';
+
+/** The speedometer's unit: mph unless the player picked km/h. */
+export function loadSpeedUnit(): 'mph' | 'kmh' {
+  try {
+    return localStorage.getItem(SPEED_UNIT_KEY) === 'kmh' ? 'kmh' : 'mph';
+  } catch {
+    return 'mph';
+  }
+}
+
+export function saveSpeedUnit(unit: 'mph' | 'kmh'): void {
+  try {
+    localStorage.setItem(SPEED_UNIT_KEY, unit);
+  } catch {
+    /* storage off */
+  }
+}
