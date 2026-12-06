@@ -240,7 +240,7 @@ The step-by-step checklist lives in the project files as `feature-requests/SETUP
 
 # Part 2: Upvotes, crowdfunding and automatic builds (FR6 to FR11)
 
-As of 2026-12-06. **Built so far: FR6** (board, votes, reports; `FR_BOARD=1`, see "Built: FR6" below). The rest is spec. The owner's ask: players can see each other's requests and upvote them, players can chip in money, and when a request gets enough support **it gets implemented automatically**. Part 1 (above, FR1 to FR4) is built and stays the base: the same state machine, triage, tiers, caps, sandboxed builds and refunds. Part 2 adds a public board, votes, pooled money and a path to a build that doesn't wait for the owner to approve the spec.
+As of 2026-12-06. **Built so far: FR6** (board, votes, reports; `FR_BOARD=1`) **and FR7** (automatic queue; `FR_AUTO_BUILD=1`); see "Built" below. The rest is spec. The owner's ask: players can see each other's requests and upvote them, players can chip in money, and when a request gets enough support **it gets implemented automatically**. Part 1 (above, FR1 to FR4) is built and stays the base: the same state machine, triage, tiers, caps, sandboxed builds and refunds. Part 2 adds a public board, votes, pooled money and a path to a build that doesn't wait for the owner to approve the spec.
 
 ## Honest problems first (Part 2)
 
@@ -420,6 +420,15 @@ fr_settings                                    -- owner toggles that work withou
 - Reports are recorded (one per account) and counted on the owner page; automatic hiding at 3 reports is FR11.
 - The hashed IP uses `AUTH_SECRET` as salt; the install id is a random id the browser keeps in localStorage.
 - Tests: `board.test.ts`, the store contract, `http.test.ts`, `e2e/feature-board.spec.ts`.
+
+## Built: FR7 (automatic queue)
+
+- Code: `service.ts` (`autoQueue()` on every vote and in `sweep()`, `contentGates()`, `sponsor()`, `sponsorPaid()`, `veto()`, `releaseNow()`, `setAutoPaused()`, `thresholdFor()`), `spec-check.ts` (the independent check: `FakeSpecCheck`, `AnthropicSpecCheck`, mechanical `scopeCheck()`), migration `FEATURE_AUTO_MIGRATION` (`funding`, `threshold_met_at`, `veto_until`, `auto`, `spec_check`, `fr_settings`), `accounts` `activePlayers()` for the threshold. Workflow input `auto` puts `.github/feature-request/prompt-auto.md` in front of the prompt and "Automatic build from community vote" at the top of the PR.
+- Switches: `FR_AUTO_BUILD=1` (needs `FR_BOARD=1`); spec check `FR_SPEC_CHECK=fake` in dev, else `ANTHROPIC_API_KEY` with `FR_SPEC_CHECK_MODEL` (default `claude-opus-5-5`). With no spec check, nothing builds automatically (gate 2 fails and the request goes to review).
+- `FR_CONFIG` keys and defaults: `voteFloor` 5, `voteSharePct` 20, `minBoardHours` 48, `autoMaxTier` `medium`, `autoBuildsPerWeek` 3, `vetoHours` 24, `communityBudgetCents` 0, `sweepMs` 30000.
+- Choices made while building: budget, the weekly cap and the pause make a winner **wait on the board** (they pass); only content gates (verdict, risk notes, tier, scope, spec check) send it to review, named in the log. "Active voters" are eligible accounts whose progress saved in the last 30 days. A sponsor's payment for a board request skips the vote but **not** the gates or the veto window (the spec still hasn't been read by anyone); a veto, a reject or a second simultaneous sponsor is refunded in full. With automatic builds off or paused, a sponsored request goes to review and approving it queues it with no new charge. Editing a spec on the board clears its spec check; editing it in the veto window is the owner's edit and builds as edited.
+- **FR11 must merge before `FR_AUTO_BUILD=1` in production.**
+- Tests: `auto.test.ts`, the store contract, `e2e/feature-auto-build.spec.ts`.
 
 ## Phases (Part 2)
 

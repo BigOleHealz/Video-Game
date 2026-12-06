@@ -71,15 +71,22 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
   };
   /** The public feature board (FR6): open to guests too; its code loads only when it opens. */
   let closeBoard: (() => void) | null = null;
-  const openBoard = (): void => {
+  const openBoard = (focus: string | null = null): void => {
     if (!client || closeBoard) return;
     const c = client;
     void import('./feature-board-panel').then(({ openFeatureBoard }) => {
       if (stopped || closeBoard) return;
-      closeBoard = openFeatureBoard(c, () => { closeBoard = null; });
+      closeBoard = openFeatureBoard(c, () => { closeBoard = null; }, focus);
     });
   };
-  const boardLinks = (): HTMLButtonElement[] => (client?.featureRequests?.board ? [link('Feature board', openBoard, 'acct-board')] : []);
+  /** Back from a sponsor checkout (`?board=<id>`): open the board on that request. */
+  const boardReturn = new URLSearchParams(location.search).get('board');
+  if (boardReturn) {
+    const url = new URL(location.href);
+    url.searchParams.delete('board');
+    history.replaceState(history.state, '', url);
+  }
+  const boardLinks = (): HTMLButtonElement[] => (client?.featureRequests?.board ? [link('Feature board', () => openBoard(), 'acct-board')] : []);
   box.className = 'acct';
   box.hidden = true;
 
@@ -247,6 +254,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         if (me) lookSync(me);
         view = !me ? 'guest' : me.username ? 'signed' : 'name';
         if (returnedFrom && view === 'signed' && client.featureRequests) openRequests(returnedFrom);
+        if (boardReturn && client.featureRequests?.board) openBoard(boardReturn);
       }
     } catch (error) {
       if (error instanceof AccountRequestError) say(error.message, 'bad');

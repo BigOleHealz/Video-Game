@@ -56,6 +56,7 @@ const CSS = `.adm{max-width:960px;margin:0 auto;padding:24px 16px 48px}
 const TABS: { label: string; statuses: FrStatus[] | null }[] = [
   { label: 'Review', statuses: ['review', 'submitted', 'triaging'] },
   { label: 'Board', statuses: ['voting'] },
+  { label: 'Veto window', statuses: ['pending_veto'] },
   { label: 'Awaiting payment', statuses: ['awaiting_payment'] },
   { label: 'Building', statuses: ['queued', 'building'] },
   { label: 'Built', statuses: ['built'] },
@@ -121,6 +122,8 @@ function main(): void {
     const verdict = r.triage ? el('span', { className: `adm-pill ${r.triage.verdict === 'ok' ? 'ok' : 'warn'}`, textContent: `triage: ${r.triage.verdict}` }) : el('span', { className: 'adm-pill', textContent: 'no triage' });
     const pills = el('span', {}, verdict, ' ', el('span', { className: 'adm-pill', textContent: FR_STATUS_LABEL[r.status] }));
     if (r.votes || r.status === 'voting') pills.append(' ', el('span', { className: 'adm-pill ok adm-votes', textContent: `${r.votes} ${r.votes === 1 ? 'vote' : 'votes'}` }));
+    if (r.funding) pills.append(' ', el('span', { className: 'adm-pill', textContent: r.funding === 'community' ? 'community budget' : r.funding }));
+    if (r.auto) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: 'automatic build' }));
     if (r.reports) pills.append(' ', el('span', { className: 'adm-pill warn', textContent: `${r.reports} ${r.reports === 1 ? 'report' : 'reports'}` }));
     const top = el('div', { className: 'adm-top' }, el('h2', { textContent: `#${r.number} ${r.title}` }), pills);
     const who = r.account.username
@@ -135,7 +138,7 @@ function main(): void {
       if (r.triage.riskNotes.length) left.append(el('h3', { textContent: 'Risk notes' }), el('ul', { className: 'adm-risk' }, ...r.triage.riskNotes.map((x) => el('li', { textContent: x }))));
     }
     const right = el('div', {});
-    const editable = r.status === 'review' || r.status === 'voting';
+    const editable = r.status === 'review' || r.status === 'voting' || r.status === 'pending_veto';
     const spec = el('textarea', { value: e.spec, maxLength: FR_SPEC_MAX, readOnly: !editable, className: 'adm-spec' });
     spec.addEventListener('input', () => { e.spec = spec.value; });
     right.append(el('h3', { textContent: editable ? 'Spec for the build (edit before approving)' : 'Approved spec' }), spec);
@@ -150,14 +153,17 @@ function main(): void {
       const approve = el('button', { type: 'button', className: 'go adm-approve', textContent: 'Approve', disabled: !owner });
       approve.title = owner ? 'Free if their role has requests left this month, otherwise they pay the price' : 'Only the owner approves';
       approve.addEventListener('click', () => act(r, 'approve', fields(), 'Approved'));
-      right.append(el('div', { className: 'adm-row' }, el('label', {}, 'Tier ', tier), el('label', {}, 'Price $ ', price), save, approve));
+      // In the veto window the owner edits the spec the build gets; approving isn't a step there (veto or let it go).
+      right.append(el('div', { className: 'adm-row' }, el('label', {}, 'Tier ', tier), el('label', {}, 'Price $ ', price), save, ...(r.status === 'pending_veto' ? [] : [approve])));
     } else if (r.tier) {
-      right.append(el('p', { className: 'adm-who', textContent: `${r.tier} · ${r.free ? 'free' : r.priceCents !== null ? frPrice(r.priceCents) : ''}${r.payment ? ` · payment ${r.payment.status}` : ''}${r.buildCostCents !== null ? ` · build cost ${frPrice(r.buildCostCents)}` : ''}` }));
+      right.append(el('p', { className: 'adm-who', textContent: `${r.tier} · ${r.funding === 'community' ? 'community budget' : r.free ? 'free' : r.priceCents !== null ? frPrice(r.priceCents) : ''}${r.payment ? ` · payment ${r.payment.status}` : ''}${r.buildCostCents !== null ? ` · build cost ${frPrice(r.buildCostCents)}` : ''}` }));
     }
     const links = el('div', { className: 'adm-row' });
     if (r.prNumber) links.append(r.prUrl ? el('a', { href: r.prUrl, target: '_blank', rel: 'noopener', textContent: `PR #${r.prNumber}` }) : el('span', { textContent: `PR #${r.prNumber}` }));
     if (r.buildUrl) links.append(el('a', { href: r.buildUrl, target: '_blank', rel: 'noopener', textContent: 'Build runs' }));
     if (links.childElementCount) right.append(links);
+    if (r.specCheck) right.append(el('h3', { textContent: `Spec check (${r.specCheck.model}): ${r.specCheck.verdict}` }), el('ul', { className: r.specCheck.verdict === 'pass' ? '' : 'adm-risk' }, ...r.specCheck.reasons.map((x) => el('li', { textContent: x }))));
+    if (r.status === 'pending_veto' && r.vetoUntil) right.append(el('p', { className: 'adm-msg bad adm-veto-until', textContent: `Builds automatically at ${when(r.vetoUntil)} unless you veto it. You can edit the spec above until then.` }));
     if (r.status === 'voting') {
       right.append(el('h3', { textContent: 'On the board as' }), el('p', { className: 'adm-raw', textContent: `${r.publicTitle ?? ''}\n\n${r.publicSummary ?? ''}` }));
       if (r.votingClosesAt) right.append(el('p', { className: 'adm-raw-note', textContent: `Voting closes ${when(r.votingClosesAt)}` }));
@@ -174,12 +180,19 @@ function main(): void {
     const reason = el('input', { type: 'text', placeholder: 'Reason the player will see', value: e.reason, className: 'reason adm-reason' });
     reason.addEventListener('input', () => { e.reason = reason.value; });
     const row = el('div', { className: 'adm-row' });
-    if (r.status === 'voting') {
+    if (owner && r.status === 'pending_veto') {
+      const veto = el('button', { type: 'button', className: 'no adm-veto', textContent: 'Veto' });
+      veto.addEventListener('click', () => act(r, 'veto', { reason: e.reason }, 'Vetoed'));
+      const release = el('button', { type: 'button', className: 'go adm-release', textContent: 'Start the build now' });
+      release.addEventListener('click', () => act(r, 'release', {}, 'Queued'));
+      row.append(reason, veto, release);
+    }
+    if (r.status === 'voting' || r.status === 'pending_veto') {
       const hide = el('button', { type: 'button', className: 'adm-hide', textContent: 'Hide from board' });
       hide.addEventListener('click', () => act(r, 'hide', { reason: e.reason }, 'Hidden: back in review'));
       row.append(hide);
     }
-    if (['review', 'submitted', 'triaging', 'voting', 'awaiting_payment'].includes(r.status)) {
+    if (['review', 'submitted', 'triaging', 'voting', 'awaiting_payment'].includes(r.status) && !(owner && r.status === 'pending_veto')) {
       const reject = el('button', { type: 'button', className: 'no adm-reject', textContent: 'Reject' });
       reject.addEventListener('click', () => act(r, 'reject', { reason: e.reason }, 'Rejected'));
       row.append(reason, reject);
@@ -239,6 +252,22 @@ function main(): void {
     return d;
   };
 
+  /** The automatic queue: on or off, the owner's pause toggle, the threshold and the budgets. */
+  const autoBar = (a: NonNullable<FrAdminList['auto']>, owner: boolean): HTMLElement => {
+    const state = !a.enabled ? 'Automatic builds are off (FR_AUTO_BUILD): votes only rank this queue.' : a.paused ? 'Automatic builds are PAUSED.' : 'Automatic builds are on.';
+    const line = `${state} Threshold ${a.threshold} ${a.threshold === 1 ? 'vote' : 'votes'} (${a.activeVoters} active voters) · community budget ${frPrice(a.communitySpentCents)} of ${frPrice(a.communityBudgetCents)} this month · ${a.autoBuildsThisWeek} of ${a.autoBuildsPerWeek} automatic builds this week · ${a.vetoHours} h veto window`;
+    const node = el('div', { className: 'adm-card adm-auto' }, el('p', { className: 'adm-sub', textContent: line }));
+    if (owner && a.enabled) {
+      const toggle = el('button', { type: 'button', className: a.paused ? 'go adm-pause' : 'no adm-pause', textContent: a.paused ? 'Resume automatic builds' : 'Pause automatic builds' });
+      toggle.addEventListener('click', () => {
+        toggle.disabled = true;
+        api('POST', '/api/fr/admin/auto-build', { paused: !a.paused }).then(() => void load(), (error: Error) => { toggle.textContent = error.message; });
+      });
+      node.append(toggle);
+    }
+    return node;
+  };
+
   const roles = (): HTMLElement => {
     const name = el('input', { type: 'text', placeholder: 'username' });
     const role = el('select', {}, ...['player', 'tester', 'admin'].map((x) => el('option', { value: x, textContent: x })));
@@ -269,7 +298,7 @@ function main(): void {
     const s = data.services;
     const sub = `Build spend this month ${frPrice(data.monthSpendCents)} of ${frPrice(data.monthBudgetCents)} · triage ${s.triage} · payments ${s.payments} · builds ${s.builds}`;
     host.replaceChildren(el('div', { className: 'adm' },
-      el('h1', { textContent: 'Feature requests' }), el('p', { className: 'adm-sub', textContent: sub }), bar,
+      el('h1', { textContent: 'Feature requests' }), el('p', { className: 'adm-sub', textContent: sub }), ...(data.auto ? [autoBar(data.auto, data.owner)] : []), bar,
       ...(shown.length ? shown.map((r) => card(r, data!.owner)) : [el('p', { className: 'adm-empty', textContent: 'Nothing here.' })]),
       ...(data.owner ? [roles()] : [])));
   };

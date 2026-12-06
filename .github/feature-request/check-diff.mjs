@@ -26,6 +26,7 @@ const PROTECTED = [
   'e2e/accounts.spec.ts',
   'e2e/feature-requests.spec.ts',
   'e2e/feature-board.spec.ts',
+  'e2e/feature-auto-build.spec.ts',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
   '.npmrc',
