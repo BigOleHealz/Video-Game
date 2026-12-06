@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, HIGHWAY_WEST, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { isleParts, sandParts, shoreMaterial } from './beach-shore';
 
@@ -170,6 +170,10 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   // Over a bridge the road, sidewalks and paint ride its raised deck.
   const decks = bridgesOf(layout.lands);
   const rect = (x0: number, x1: number, z0: number, z1: number, y: number) => groundRect(x0, x1, z0, z1, y, decks);
+  // A highway's run on land (the Isla Larga highway's mouth off avenue 32): the junction's fourth arm, so the avenue's
+  // kerb, edge line and centre line stop at its edges and its corners are rounded like any street's.
+  const mouths = (layout.highways ?? []).map(highwayMouth);
+  const streets = [...layout.roads, ...mouths];
   const geometries: THREE.BufferGeometry[] = [];
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
     const merged = mergeGeometries(parts);
@@ -220,10 +224,10 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       return r.axis === 'ns' ? rect(r.at - r.width / 2, r.at + r.width / 2, from, to, 0.02) : rect(from, to, r.at - r.width / 2, r.at + r.width / 2, 0.021);
     }),
     ...layout.roads.flatMap((r) => (r.culDeSac ? [turningCircle(r)] : [])),
-    ...cornerFills(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')),
+    ...cornerFills(streets, layout.lands.filter((l) => l.kind === 'bridge')),
     ...(airport ? airportPavement().map(([w, e, n, s]) => rect(w, e, n, s, 0.022)) : []),
     // A highway's run on land, up to the seawall mouth where its viaduct (highway-view.ts) takes over.
-    ...(layout.highways ?? []).map((h) => rect(h.from, HIGHWAY_WEST, h.at - h.width / 2, h.at + h.width / 2, 0.021)),
+    ...mouths.map((h) => rect(h.from, h.to, h.at - h.width / 2, h.at + h.width / 2, 0.021)),
   ], materials.asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
   const lawns = lawnRects(layout);
@@ -232,7 +236,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
   // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
-  add([...kerbParts(layout.roads, layout.lands.filter((l) => l.kind === 'bridge')), ...edging], materials.concrete, 'kerbs');
+  add([...kerbParts(streets, layout.lands.filter((l) => l.kind === 'bridge')), ...edging], materials.concrete, 'kerbs');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
@@ -264,7 +268,17 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     paint.push(g);
   };
   for (const road of layout.roads) {
-    const cross = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2, r.at + r.width / 2] as const).sort((a, b) => a[0] - b[0]);
+    // Crossing roads' spans, overlapping ones merged (the highway's mouth is wider than the street on its line).
+    const cross = streets
+      .filter((r) => r.axis !== road.axis && road.at >= r.from - 0.01 && road.at <= r.to + 0.01)
+      .map((r) => [r.at - r.width / 2, r.at + r.width / 2] as [number, number])
+      .sort((a, b) => a[0] - b[0])
+      .reduce<[number, number][]>((out, c) => {
+        const last = out.at(-1);
+        if (last && c[0] <= last[1]) last[1] = Math.max(last[1], c[1]);
+        else out.push([...c]);
+        return out;
+      }, []);
     // Runs of road between intersections.
     const runs: [number, number][] = [];
     let from = road.from;
@@ -296,6 +310,22 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
       }
     }
   }
+  // A highway's mouth: its lines (highway-view.ts paints them on the viaduct) carried back from the seawall to the
+  // junction, and a stop line across the inbound carriageway short of the median's crash cushion.
+  for (const h of mouths) {
+    const lane0 = MEDIAN / 2 + INNER_SHOULDER;
+    const edge = lane0 + 2 * LANE_WIDTH;
+    const ns = streets.filter((r) => r.axis === 'ns' && h.from <= r.at + r.width / 2 && h.to > r.at + r.width / 2);
+    const start = Math.max(h.from, ...ns.map((r) => r.at + r.width / 2));
+    const stop = start + HIGHWAY_STOP_LINE;
+    for (const side of [-1, 1]) {
+      // The westbound (inbound, north) side's lines start at its stop line; the eastbound side's at the junction.
+      const from = side < 0 ? stop + 0.4 : start + 0.6;
+      stripe(from, h.to, h.at + side * (lane0 - 0.075) - 0.075, h.at + side * (lane0 - 0.075) + 0.075, 'ew', yellow);
+      stripe(from, h.to, h.at + side * (edge + 0.075) - 0.075, h.at + side * (edge + 0.075) + 0.075, 'ew', white);
+    }
+    stripe(stop, stop + 0.4, h.at - edge - 0.15, h.at - lane0 + 0.15, 'ew', white);
+  }
   if (airport) for (const [w, e, n, so] of airportMarkings()) stripe(w, e, n, so, 'ew', white);
   // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
@@ -312,6 +342,9 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
 }
 
 type Rect = [west: number, east: number, north: number, south: number];
+
+/** How far the stop line on a highway's mouth stands back from the junction (m): clear of the median's crash cushion. */
+const HIGHWAY_STOP_LINE = 0.8;
 
 /** A sidewalk each side of one of Isla Larga's streets (3 m wide, out to the road's ends). */
 function islaSidewalks(r: Road): Rect[] {
