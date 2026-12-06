@@ -387,6 +387,33 @@ For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/mak
 turned nose forward and scaled, its front half widened and its head flattened, reduced from 40,128 to 9,000 triangles,
 and its textures are removed. The skin is shaded procedurally in game.
 
+## humpback
+
+"High-Poly Humbpack Whale" by K9239
+https://sketchfab.com/3d-models/high-poly-humbpack-whale-5a6a09f1c27e4d0f890f2a30c10d7a81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its barnacle clusters, eyes' materials and textures are removed, its body (sculpted mid-stroke) is straightened along the spine, it is turned nose forward, scaled and reduced to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## sperm-whale
+
+"Sperm Whale" by Bluh (amongusgamer)
+https://sketchfab.com/3d-models/sperm-whale-bcbd2c06fd5149e0b767dcc7f070919f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/sperm-whale.glb, built by tools/assets/src/make-whale.ts) it is turned nose forward, scaled and reduced from 257,792 to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## giant-squid
+
+"Sculptjanuary 2019, day 1: Giant Squid" by mvick13497
+https://sketchfab.com/3d-models/sculptjanuary-2019-day-1-giant-squid-1f97e07935bf42e3a9cf1aa02f925d7e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/giant-squid.glb, built by tools/assets/src/make-whale.ts) it is turned mantle forward, its arms drawn out behind it, scaled and reduced from 176,412 to 10,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
 ## ss-minnow
 
 SS Minnow III by gogiart

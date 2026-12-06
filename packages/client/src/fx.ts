@@ -1434,6 +1434,27 @@ export class Effects {
    * A surfacing animal's breath (a manatee's nostrils clearing the water): a soft puff of fine spray off the nose and a
    * small ring spreading on the surface. `size` is about the puff's width (m).
    */
+  /**
+   * A whale's blow at (x, z): a column of mist shot `height` metres up from the blowhole that blooms and drifts as it
+   * slows, leaning along (leanX, leanZ) (a sperm whale's is thrown forward and to the left), with a ring on the water.
+   */
+  spout(x: number, z: number, height: number, leanX: number, leanZ: number): void {
+    const v0 = Math.sqrt(2 * 9.8 * height * 0.55);
+    for (let i = 0, n = this.count(22); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const k = 0.55 + this.r() * 0.6;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.15, y: WATER_LEVEL + 0.4, z: z + Math.sin(a) * 0.15,
+        vx: leanX * v0 * k + Math.cos(a) * 0.6, vy: v0 * k, vz: leanZ * v0 * k + Math.sin(a) * 0.6,
+        life: 2.2 + this.r() * 1.4, s0: 0.35, s1: (1.1 + this.r() * 0.9) * Math.sqrt(height / 5), alpha: 0.42, lift: -5.5, drag: 0.9, spin: (this.r() - 0.5) * 0.4,
+        floor: WATER_LEVEL, e0: 0, e1: 0.4,
+      });
+      this.tintSpray(s, 1, 1.5);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.5, 3, 1.6, 0.25, true, this.r() * Math.PI * 2, true);
+  }
+
   breath(x: number, z: number, size: number): void {
     for (let i = 0, n = this.count(7); i < n; i++) {
       const a = this.r() * Math.PI * 2;
