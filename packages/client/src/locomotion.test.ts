@@ -428,3 +428,51 @@ describe('swimTimeScale', () => {
     for (const pace of [0, 1, 8]) expect(swimTimeScale(pace, true)).toBe(TOWED_STROKE);
   });
 });
+
+describe('Locomotion after a ragdoll (#939)', () => {
+  /** A still idle that holds the hips turned one way, and an arm no clip moves. */
+  function rig() {
+    const root = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'hips';
+    const arm = new THREE.Bone();
+    arm.name = 'arm';
+    root.add(hips, arm);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.3).toArray();
+    const hold = (name: string) => new THREE.AnimationClip(name, 1, [new THREE.QuaternionKeyframeTrack('hips.quaternion', [0, 1], [...q, ...q])]);
+    const set = new Map<string, THREE.AnimationClip>(['idle', ...GAITS].map((n) => [n, hold(n)]));
+    set.set('wave', new THREE.AnimationClip('wave', 1, [new THREE.QuaternionKeyframeTrack('arm.quaternion', [0, 1], [...q, ...q])]));
+    return { root, hips, arm, loco: new Locomotion(root, set, clips), idle: new THREE.Quaternion().fromArray(q) };
+  }
+  const lying = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+
+  it('the mixer alone leaves a pose written behind its back (why the body hung in the air)', () => {
+    const { root, hips, loco } = rig();
+    for (let i = 0; i < 5; i++) loco.update(1 / 60, root.position);
+    hips.quaternion.copy(lying);
+    for (let i = 0; i < 30; i++) loco.update(1 / 60, root.position);
+    expect(hips.quaternion.angleTo(lying)).toBeLessThan(1e-6);
+  });
+
+  it('once the ragdoll lets go (reset while it lay), the still idle poses the body again', () => {
+    const { root, hips, arm, loco, idle } = rig();
+    for (let i = 0; i < 5; i++) loco.update(1 / 60, root.position);
+    // Lying as a ragdoll: the bones are written by it, and the clips are told so.
+    hips.quaternion.copy(lying);
+    loco.reset();
+    loco.update(1 / 60, root.position);
+    expect(hips.quaternion.angleTo(idle)).toBeLessThan(1e-4);
+    // A bone no clip weighs isn't spoiled by the forced write.
+    expect(Number.isFinite(arm.quaternion.x)).toBe(true);
+    expect(Number.isNaN(hips.quaternion.w)).toBe(false);
+  });
+
+  it('a get-up blend that wrote over the clips hands back to them once resync() is called', () => {
+    const { root, hips, loco, idle } = rig();
+    for (let i = 0; i < 5; i++) loco.update(1 / 60, root.position);
+    hips.quaternion.copy(lying);
+    loco.resync();
+    loco.update(1 / 60, root.position);
+    expect(hips.quaternion.angleTo(idle)).toBeLessThan(1e-4);
+  });
+});

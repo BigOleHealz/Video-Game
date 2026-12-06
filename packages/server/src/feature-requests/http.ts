@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_JSON = 32 * 1024;
 /** Stripe events are a few kB; a build callback is tiny. */
 const MAX_RAW = 256 * 1024;
-const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide']);
+const ADMIN_ACTIONS = new Set(['approve', 'reject', 'spec', 'retry', 'built', 'ship', 'reject-result', 'refund', 'open-voting', 'hide', 'veto', 'release']);
 
 async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
   let size = 0;
@@ -131,8 +131,11 @@ export function createFeatureRequestRoutes(
       const { account } = await accounts.identifySession(bearer(req));
       if (path === '/api/fr' && method === 'GET') return send(200, await fr.list(account));
       if (path === '/api/fr' && method === 'POST') return send(200, await fr.submit(account, await readJson(req)));
+      if (path === '/api/fr/inbox' && method === 'GET') return send(200, await fr.inbox(account));
+      if (path === '/api/fr/inbox/read' && method === 'POST') return send(200, await fr.markInboxRead(account, (await readJson(req)).upTo));
       if (path === '/api/fr/admin' && method === 'GET') return send(200, await fr.adminList(account, new URL(req.url ?? '/', 'http://x').searchParams.get('status')));
       const parts = path.split('/').slice(3); // after /api/fr/
+      if (path === '/api/fr/admin/auto-build' && method === 'POST') return send(200, await fr.setAutoPaused(account, (await readJson(req)).paused));
       if (parts[0] === 'admin' && parts[1] === 'votes' && parts.length === 3 && method === 'GET') {
         if (!UUID.test(parts[2]!)) return send(404, { error: 'Not found' });
         return send(200, { voters: await fr.voters(account, parts[2]!) });
@@ -154,12 +157,18 @@ export function createFeatureRequestRoutes(
         if (action === 'reject-result') return send(200, await fr.rejectResult(account, id, body.reason));
         if (action === 'open-voting') return send(200, await fr.openVoting(account, id, body));
         if (action === 'hide') return send(200, await fr.hide(account, id, body.reason));
+        if (action === 'veto') return send(200, await fr.veto(account, id, body.reason));
+        if (action === 'release') return send(200, await fr.releaseNow(account, id));
         return send(200, await fr.refund(account, id));
       }
       if (parts.length === 2 && UUID.test(parts[0]!) && method === 'POST') {
         const id = parts[0]!;
         if (parts[1] === 'cancel') return send(200, await fr.cancel(account, id));
         if (parts[1] === 'report') return send(200, await fr.reportRequest(account, id, (await readJson(req)).reason));
+        if (parts[1] === 'sponsor') {
+          const body = await readJson(req);
+          return send(200, await fr.sponsor(account, id, body.acceptTerms, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));
+        }
         if (parts[1] === 'checkout') {
           const body = await readJson(req);
           return send(200, await fr.checkout(account, id, body.acceptTerms, { returnTo: returnTo(req, body.returnTo, allowedOrigins), serverBase: serverBase(req) }));

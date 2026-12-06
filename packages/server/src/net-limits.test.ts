@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { AddressCounter, clientAddress, MessageBudget } from './net-limits';
+import { AddressBudget, AddressCounter, API_BURST, API_RATE, clientAddress, MessageBudget } from './net-limits';
 
 const req = (xff: string | undefined, socket = '10.0.0.9'): IncomingMessage => ({ headers: xff === undefined ? {} : { 'x-forwarded-for': xff }, socket: { remoteAddress: socket } }) as unknown as IncomingMessage;
 
@@ -59,5 +59,37 @@ describe('MessageBudget', () => {
       t += slow ? 250 : 1000 / 30;
       for (let i = 0; i < (slow ? 8 : 1) + 1; i++) expect(b.spend(t)).toBe(true);
     }
+  });
+});
+
+describe('AddressBudget', () => {
+  it('limits each address on its own', () => {
+    const b = new AddressBudget(1, 3);
+    for (let i = 0; i < 3; i++) expect(b.spend('a', 0)).toBe(true);
+    expect(b.spend('a', 0)).toBe(false);
+    expect(b.spend('b', 0)).toBe(true);
+    expect(b.spend('a', 1000)).toBe(true);
+  });
+
+  it('forgets refilled addresses instead of growing without bound', () => {
+    const b = new AddressBudget(10, 5, 100);
+    for (let i = 0; i < 1000; i++) b.spend(`10.0.${i >> 8}.${i & 255}`, i * 1000);
+    expect(b.size).toBeLessThanOrEqual(100);
+    // Even when every address is mid-burst at once.
+    for (let i = 0; i < 1000; i++) b.spend(`10.1.${i >> 8}.${i & 255}`, 2_000_000);
+    expect(b.size).toBeLessThanOrEqual(100);
+  });
+
+  it('leaves the home screen and a household of players well inside the allowance', () => {
+    // Eight players behind one address, each polling rooms every 3 s and friends every 15 s, for ten minutes.
+    const b = new AddressBudget(API_RATE, API_BURST);
+    for (let t = 0; t < 600_000; t += 1000) {
+      for (let p = 0; p < 8; p++) {
+        if ((t / 1000 + p) % 3 === 0) expect(b.spend('home', t)).toBe(true);
+        if ((t / 1000 + p) % 15 === 0) expect(b.spend('home', t)).toBe(true);
+      }
+    }
+    // And a sign-in burst: config, google, me, username checks while typing, ticket.
+    for (let i = 0; i < 20; i++) expect(b.spend('home', 600_000)).toBe(true);
   });
 });

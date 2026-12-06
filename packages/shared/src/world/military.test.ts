@@ -12,7 +12,7 @@ import { buildLanes, routableLanes } from './lanes';
 import { onLand } from './block';
 import { CITY, HARBOR_KEY } from './city';
 import { PhysicsWorld } from '../physics';
-import { archY, BASE_BUILDINGS, CHECKPOINT, CONTROL_TOWER_SCALE, HANGAR_EAVE, RADOME_SHAPE, BASE_LANDS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, RUNWAY, RUNWAY_X, THRESHOLDS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X } from './military';
+import { archY, BASE_BUILDINGS, CHECKPOINT, CONTROL_TOWER_SCALE, HANGAR_EAVE, RADOME_SHAPE, BASE_LANDS, BASE_ROAD_Z, BASE_STATICS, BUND_STAIRS, RUNWAY, RUNWAY_X, THRESHOLDS, CITY_WITH_BASE, FUEL_BUND, FUEL_TANKS, hasBase, MILITARY_BRIDGE, MILITARY_ISLAND, SPINE_X, CONTAINERS, CONTAINER_SIZE, HESCO_RUNS, HESCO_SIZE } from './military';
 
 const bridges = bridgesOf(CITY_WITH_BASE.lands);
 const span = bridges.find((b) => b.name === MILITARY_BRIDGE.name)!;
@@ -89,6 +89,27 @@ describe('the military island layout', () => {
         expect(hit, `static at ${s.x.toFixed(1)}, ${s.z.toFixed(1)} on a road`).toBe(false);
       }
     }
+  });
+
+  it('stands the containers and blast walls on the island, clear of every other solid (stacks sit on their base)', () => {
+    const boxes: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }[] = [
+      ...CONTAINERS.map((c) => ({ x0: c.x - CONTAINER_SIZE.length / 2, x1: c.x + CONTAINER_SIZE.length / 2, y0: c.tier * CONTAINER_SIZE.height, y1: (c.tier + 1) * CONTAINER_SIZE.height, z0: c.z - CONTAINER_SIZE.width / 2, z1: c.z + CONTAINER_SIZE.width / 2 })),
+      ...HESCO_RUNS.map(([ax, az, bx, bz]) => ({ x0: Math.min(ax, bx) - HESCO_SIZE.width / 2, x1: Math.max(ax, bx) + HESCO_SIZE.width / 2, y0: 0, y1: HESCO_SIZE.height, z0: Math.min(az, bz) - HESCO_SIZE.width / 2, z1: Math.max(az, bz) + HESCO_SIZE.width / 2 })),
+    ];
+    const same = (s: (typeof BASE_STATICS)[number], b: (typeof boxes)[number]) => Math.abs(s.x - (b.x0 + b.x1) / 2) < 1e-6 && Math.abs(s.z - (b.z0 + b.z1) / 2) < 1e-6 && Math.abs(s.y - (b.y0 + b.y1) / 2) < 1e-6;
+    for (const b of boxes) {
+      expect(b.x0 > MILITARY_ISLAND.west && b.x1 < MILITARY_ISLAND.east && b.z0 > MILITARY_ISLAND.north && b.z1 < MILITARY_ISLAND.south).toBe(true);
+      expect(BASE_STATICS.some((s) => same(s, b)), 'collided').toBe(true);
+      for (const s of BASE_STATICS) {
+        if (boxes.some((o) => same(s, o))) continue;
+        const hit = b.x1 > s.x - s.hx && b.x0 < s.x + s.hx && b.z1 > s.z - s.hz && b.z0 < s.z + s.hz && b.y1 > s.y - s.hy && b.y0 < s.y + s.hy;
+        expect(hit, `store at ${b.x0.toFixed(1)}, ${b.z0.toFixed(1)} inside a static at ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`).toBe(false);
+      }
+    }
+    // The fuel tanks are round (not statics): the walls stay outside the bund.
+    for (const [ax, az, bx, bz] of HESCO_RUNS) for (const [x, z] of [[ax, az], [bx, bz]] as const) expect(x > FUEL_BUND.east || z < FUEL_BUND.north).toBe(true);
+    // A stacked container sits on one below it.
+    for (const c of CONTAINERS.filter((k) => k.tier > 0)) expect(CONTAINERS.some((k) => k.tier === c.tier - 1 && Math.abs(k.x - c.x) < 0.01 && Math.abs(k.z - c.z) < 0.01)).toBe(true);
   });
 
   it('has a 300 m runway for jets, on the base, inside the bay and clear of everything', () => {

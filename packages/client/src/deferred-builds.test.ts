@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as THREE from 'three/webgpu';
 import { deferShaderBuilds } from './deferred-builds';
 
-type RO = { initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown; attributes?: unknown };
+type Lights = { list: unknown[]; getLights(): unknown[]; setLights(l: unknown[]): unknown };
+type RO = { lightsNode?: Lights; initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown; attributes?: unknown };
 type View = { _renderTarget: unknown; _mrt: unknown; _currentRenderContext: unknown; _bindings: { getSharedBindGroup(g: unknown): unknown } };
 
 /** A stand-in for the parts of three r187's WebGPURenderer the deferral touches. */
@@ -11,7 +12,7 @@ function fakeRenderer() {
   const data = new Map<unknown, { nodeBuilderState?: unknown }>();
   const renderObjects = new Map<unknown, RO>();
   /** What each node builder saw of the renderer, and of the material's side, at each stage. */
-  const seen: { target: unknown; mrt: unknown; context: unknown; shared: unknown; side: number }[] = [];
+  const seen: { target: unknown; mrt: unknown; context: unknown; shared: unknown; side: number; lights: unknown }[] = [];
   const syncBuilds: RO[] = [];
   const bindingData = new Map<unknown, { initialized?: boolean }>();
   /** Bind groups each render object destroyed on dispose (the shared ones lose a use each time). */
@@ -40,10 +41,11 @@ function fakeRenderer() {
     backend: { get: () => ({}), draw: vi.fn() },
     _renderObjectDirect: () => {},
     _objects: {
-      get: (object: { name: string; parent: object | null }, material: { name: string; side: number }) => {
+      get: (object: { name: string; parent: object | null }, material: { name: string; side: number }, _scene?: unknown, _camera?: unknown, lightsNode?: unknown) => {
         let ro = renderObjects.get(object);
         if (!ro) {
           ro = { initialCacheKey: material.name, material, object };
+          if (lightsNode && typeof (lightsNode as Lights).getLights === 'function') ro.lightsNode = lightsNode as Lights;
           renderObjects.set(object, ro);
         }
         return ro;
@@ -68,7 +70,7 @@ function fakeRenderer() {
         const view = builder.renderer as View;
         // Backend helpers and resource caches must agree with the node builder's renderer.
         expect(view).toBe(r);
-        seen.push({ target: view._renderTarget, mrt: view._mrt, context: view._currentRenderContext, shared: view._bindings.getSharedBindGroup({}), side: ro.material.side });
+        seen.push({ target: view._renderTarget, mrt: view._mrt, context: view._currentRenderContext, shared: view._bindings.getSharedBindGroup({}), side: ro.material.side, lights: ro.lightsNode?.getLights().slice() });
         const state = { ok: true };
         cache.set(ro.initialCacheKey, state);
         d.nodeBuilderState = state;
@@ -91,8 +93,10 @@ function fakeRenderer() {
 
 const SCENE = { isScene: true };
 const mesh = (name: string) => ({ name, parent: {}, geometry: { drawRange: {} } });
-const draw = (r: ReturnType<typeof fakeRenderer>['r'], object: object, material: { name: string; side: number }, scene: object = SCENE) =>
-  (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(object, material, scene, {}, {}, null, null, 'default');
+const draw = (r: ReturnType<typeof fakeRenderer>['r'], object: object, material: { name: string; side: number }, scene: object = SCENE, lightsNode: object = {}) =>
+  (r._renderObjectDirect as unknown as (...a: unknown[]) => void)(object, material, scene, {}, lightsNode, null, null, 'default');
+/** A scene's lights node: three fills it only during a render of the scene and puts the old list back after. */
+const lightsNode = (): Lights => ({ list: [], getLights() { return this.list; }, setLights(l) { this.list = l; return this; } });
 /** Lets queued builds run, a frame at a time. */
 const frames = async (n: number) => { for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(16); };
 
@@ -354,6 +358,25 @@ describe('deferShaderBuilds', () => {
     draw(r, mesh('new'), { name: 'fresh', side: 0 });
     expect(r.backend.draw).toHaveBeenCalledTimes(2);
     expect(builds.pending).toBe(1);
+    builds.dispose();
+  });
+  it('builds a deferred shader with the lights of the pass that met it, not the empty list between renders', async () => {
+    const { r, seen, renderer } = fakeRenderer();
+    const builds = deferShaderBuilds(renderer);
+    builds.enable(SCENE as never);
+    const node = lightsNode();
+    const sun = { id: 1 };
+    const torch = { id: 2 };
+    // beginRender: the render sets the scene's lights; finishRender puts back what was there (nothing).
+    node.setLights([sun, torch]);
+    draw(r, mesh('stalactite'), { name: 'formation', side: 0 }, SCENE, node);
+    node.setLights([]);
+    expect(builds.pending).toBe(1);
+    await frames(2);
+    expect(builds.pending).toBe(0);
+    expect(seen.at(-1)?.lights).toEqual([sun, torch]);
+    // And the node is left as the renderer had it.
+    expect(node.getLights()).toEqual([]);
     builds.dispose();
   });
 });

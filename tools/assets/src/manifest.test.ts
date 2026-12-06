@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetId, isFlatNormal, lodError, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
+import { assetId, LOCK_BORDERS, isFlatNormal, lodError, lodRatios, lodTextureSize, modelLodRatios, outputName } from './manifest';
 
 describe('asset manifest helpers', () => {
   it('derives ids from the path under assets/models', () => {
@@ -43,5 +43,16 @@ describe('isFlatNormal', () => {
     expect(isFlatNormal([{ stdev: 7.6 }, { stdev: 7.7 }, { stdev: 8.6 }])).toBe(false);
     // Relief along one axis only (planks) still counts.
     expect(isFlatNormal([{ stdev: 0.5 }, { stdev: 12.4 }, { stdev: 4.5 }])).toBe(false);
+  });
+});
+
+describe('the patrol officer on Low', () => {
+  // Regression: at the cast's default Low LOD (the same mesh as Medium's) the officer was ~5k triangles, a third more than
+  // anyone else, and Low's triangle check counts every capped person at the heaviest body.
+  it('is cut to about the street cast and simplified with its borders locked', () => {
+    const ratios = modelLodRatios('characters/civilian-6', 12445);
+    expect(ratios).toHaveLength(3);
+    expect(12445 * ratios[2]!).toBeLessThan(4100);
+    expect(LOCK_BORDERS.has('characters/civilian-6')).toBe(true);
   });
 });

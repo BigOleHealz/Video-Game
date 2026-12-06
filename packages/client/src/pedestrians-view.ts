@@ -13,7 +13,7 @@ import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from
 import { drawRank } from './people-rank';
 import { dyeModel } from './outfit-dye';
 import { dressModel } from './accessories';
-import { pedStyle, type PedSetting } from './ped-style';
+import { pedStyle, type PedRole, type PedSetting } from './ped-style';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -291,11 +291,15 @@ export class PedestrianView {
   setting?: (x: number, z: number) => PedSetting;
   /** Whether street-cast people wear accessories (off on Low: each is a draw call and triangles per person). */
   accessories = true;
+  /** A body for someone the street cast can't dress for their job (the bank's guard: the security firm's uniform). */
+  uniform?: (id: number) => (typeof GUARD_CAST)[number] | null;
+  /** Who is at work (bank staff, shop clerks): they dress for the job instead (ped-style.ts PedRole). */
+  role?: (id: number, x: number, z: number) => PedRole | null;
 
   /** Gives a street-cast body its own colours and accessories (before any clip plays: accessories ride the bind pose). */
   private style(id: number, model: THREE.Object3D, modelId: string, female: boolean, x: number, z: number): void {
     if (!this.setting) return;
-    const st = pedStyle(id, modelId, female, this.setting(x, z));
+    const st = pedStyle(id, modelId, female, this.setting(x, z), this.role?.(id, x, z) ?? null);
     dyeModel(model, modelId, this.accessories ? st.dye : { ...st.dye, hat: null });
     if (this.accessories) dressModel(model, modelId, st);
   }
@@ -317,7 +321,7 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : streetCast(body, this.castSize)
-      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : streetCast(look, this.castSize);
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
@@ -325,7 +329,7 @@ export class PedestrianView {
       void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
-          if (!isInfected(look) && !isOfficer(look) && !isClubLook(look)) this.style(id, model, cast.model, cast.clips === 'rocketbox/female', x, z);
+          if (!isInfected(look) && !isOfficer(look) && !isClubLook(look) && !this.uniform?.(id)) this.style(id, model, cast.model, cast.clips === 'rocketbox/female', x, z);
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
