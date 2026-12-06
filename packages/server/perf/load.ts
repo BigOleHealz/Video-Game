@@ -25,6 +25,7 @@ import { CITY, createRng, initPhysics, MAX_HEALTH, ZOMBIE_ZONE } from '@game/sha
 import { Marine } from '../src/marine';
 import { Room } from '../src/room';
 import { WARM_UP_TICKS } from '../src/warmup';
+import { cpus } from 'node:os';
 
 const SECONDS = Number(process.env.PERF_SECONDS ?? 20);
 const BOTS = 16;
@@ -134,6 +135,9 @@ const result = {
   p50TickMs: +pct(0.5).toFixed(3),
   p99TickMs: +pct(0.99).toFixed(3),
   maxTickMs: +sorted.at(-1)!.toFixed(3),
+  // GitHub's runners are several CPU types, and the tick runs 1.4x slower on some (2026-12-06, same commit: Xeon 6975P
+  // 1.65 ms, EPYC 9V74 1.80-1.90, EPYC 7763 2.13, Xeon 8370C 2.17, Xeon 8573C 2.32). Say which one this was.
+  cpu: cpus()[0]?.model ?? 'unknown',
   chunksDestroyed: server.room.sim.destruction.destroyedCount,
   meanSnapshotBytes: Math.round(snapshotBytes / Math.max(1, snapshotCount)),
   rssMb: +(rssEnd / 1e6).toFixed(1), // includes the 16 bot clients in this process

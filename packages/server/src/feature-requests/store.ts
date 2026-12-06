@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FR_CLOSED, FR_NOT_OPEN, type FrEvent, type FrReportReason, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
+import { FR_CLOSED, FR_NOT_OPEN, type FrEvent, type FrFunding, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTier, type FrTriage } from '@game/shared';
 
 /** One feature request as stored (docs/FEATURE-REQUESTS.md, "Data model"). `title`, `body` and `location` are the player's words: untrusted. */
 export interface FrRecord {
@@ -35,6 +35,12 @@ export interface FrRecord {
   votingClosesAt: number | null;
   /** Cached count of votes not voided; the votes themselves are the truth. Kept by the store. */
   voteCount: number;
+  /** Automatic queue (FR7): who pays, when it won, when the veto window ends, whether it builds unapproved, the check. */
+  funding: FrFunding | null;
+  thresholdMetAt: number | null;
+  vetoUntil: number | null;
+  auto: boolean;
+  specCheck: FrSpecCheck | null;
 }
 
 /** Fields an update may change. `status` changes go through the lifecycle check in the service. */
@@ -150,6 +156,10 @@ export interface FeatureRequestStore {
   reportCount(requestId: string): Promise<number>;
   /** Requests the account has reported. */
   reportedBy(accountId: string): Promise<string[]>;
+
+  /** Owner toggles that work without a redeploy (`fr_settings`): null when never set. */
+  setting(key: string): Promise<unknown>;
+  setSetting(key: string, value: unknown): Promise<void>;
   /** Forgets a claimed event whose processing failed, so the provider's retry is applied instead of skipped. */
   releaseWebhookEvent(eventId: string): Promise<void>;
 }
@@ -162,6 +172,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
   /** Votes and reports keyed "requestId|accountId". */
   private readonly votes = new Map<string, FrVote>();
   private readonly reports = new Map<string, { requestId: string; accountId: string; reason: FrReportReason; at: number }>();
+  private readonly settings = new Map<string, unknown>();
   private number = 0;
 
   async create(input: { accountId: string; title: string; body: string; location: string; now: number }): Promise<FrRecord> {
@@ -170,6 +181,7 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
       status: 'submitted', createdAt: input.now, updatedAt: input.now, triage: null, spec: null, tier: null, priceCents: null, free: false,
       rejectReason: null, approvedBy: null, approvedAt: null, buildRun: null, buildStartedAt: null, buildCostCents: null, prNumber: null, shippedAt: null,
       publicTitle: null, publicSummary: null, votingOpenedAt: null, votingClosesAt: null, voteCount: 0,
+      funding: null, thresholdMetAt: null, vetoUntil: null, auto: false, specCheck: null,
     };
     this.requests.set(r.id, r);
     this.log.set(r.id, [{ at: input.now, actor: input.accountId, from: null, to: 'submitted', note: '' }]);
@@ -324,6 +336,14 @@ export class MemoryFeatureRequestStore implements FeatureRequestStore {
 
   async reportedBy(accountId: string): Promise<string[]> {
     return [...this.reports.values()].filter((r) => r.accountId === accountId).map((r) => r.requestId);
+  }
+
+  async setting(key: string): Promise<unknown> {
+    return this.settings.has(key) ? structuredClone(this.settings.get(key)) : null;
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    this.settings.set(key, structuredClone(value));
   }
 
   async releaseWebhookEvent(eventId: string): Promise<void> {

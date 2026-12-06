@@ -10,6 +10,7 @@ import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
+import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX, gunStoreCounter, GUN_STORE } from '@game/shared';
 import { GunStoreUi, spareOf } from './gun-store-ui';
@@ -1212,7 +1213,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   /** Players' looks as the server last sent them (character customization); ours is `myLook` until it echoes back. */
-  const looks = new Map<number, Look>();
+  const looks = new RemoteLooks();
   /** The look each avatar was built (or is being built) in, as hex, so only a changed look rebuilds a body. */
   const builtBody = new Map<number, string>();
   /** The kill cam draws our own body as a stand-in under this id (the real one is dead where it fell): it wears our look. */
@@ -1312,7 +1313,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.remove(avatar);
     avatars.delete(id);
     builtBody.delete(id);
-    looks.delete(id);
+    // Not their look (remote-looks.ts): it goes when they leave the room.
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
@@ -2945,6 +2946,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSnapshot(snapshot) {
       snapshotCount++;
+      looks.keepOnly(snapshot.players);
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       // The smuggling run's buyer stands on his boat's deck, drawn with the pedestrians (he isn't one on the server).
@@ -3435,6 +3437,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   const debug = {
     get playerId() { return playerId; },
+    /**
+     * Tests: while true, this page draws nothing (its socket still takes snapshots). e2e players share one machine, and
+     * on CI's software renderer a page that keeps drawing took the CPU from another page's join: a second player's first
+     * snapshot came 5-11 s later than alone (16-22 s vs 11 s on two cores), past the 30 s wait on a slow runner. Real
+     * players each have a machine of their own, so the e2e fixture holds every other page while one joins.
+     */
+    holdFrames: false,
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
@@ -4295,6 +4304,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
   renderer.setAnimationLoop(() => {
+    if (debug.holdFrames) return;
     frameGuard.run(gameFrame, () => frame.render());
     // A shutter press: copy the canvas now, in the same task as the render (a WebGPU canvas is cleared once presented).
     if (photoShot) {
