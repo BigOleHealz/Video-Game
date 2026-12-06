@@ -62,12 +62,12 @@ function reefStoneMaterial(src: THREE.MeshStandardMaterial): THREE.MeshStandardN
   const lum = tex.dot(vec3(0.3, 0.55, 0.15)).mul(1.8).clamp(0.3, 1.4);
   const n = mx_noise_float(vec2(p.x.mul(1.3).add(p.y), p.z.mul(1.3)));
   const fine = mx_noise_float(vec2(p.x.mul(6.5), p.z.mul(6.5).add(p.y.mul(6.5))));
-  const turf = mix(vec3(0.15, 0.15, 0.07), vec3(0.29, 0.23, 0.11), smoothstep(-0.3, 0.4, n));
-  const coralline = vec3(0.46, 0.26, 0.29);
+  const turf = mix(vec3(0.24, 0.23, 0.12), vec3(0.4, 0.32, 0.17), smoothstep(-0.3, 0.4, n));
+  const coralline = vec3(0.56, 0.33, 0.35);
   let col = mix(turf, coralline, smoothstep(0.45, 0.7, n).mul(0.75));
   col = col.mul(lum).mul(fine.mul(0.2).add(1));
   // What faces down stays bare and dark; what faces up is thickest with turf.
-  col = col.mul(smoothstep(-0.6, 0.6, normalWorld.y).mul(0.45).add(0.55));
+  col = col.mul(smoothstep(-0.6, 0.6, normalWorld.y).mul(0.35).add(0.65));
   m.colorNode = throughWater(col);
   m.emissiveNode = causticLight(1.2).mul(col).mul(smoothstep(0.2, 0.9, normalWorld.y).mul(0.75).add(0.25));
   if (src.normalMap) m.normalNode = normalMap(texture(src.normalMap, uv()), vec2(1, 1));

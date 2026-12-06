@@ -94,8 +94,8 @@ export interface ReefPiece {
 
 /** Odds of each kind on a living reef and on city rubble (weights, by CoralKind). */
 const REEF_MIX: readonly number[] = [10, 9, 9, 8, 0, 6, 18, 20, 12, 8];
-/** A spur-and-groove crest: elkhorn stands and big brain and star heads, few fans and sponges (the surge). */
-const CREST_MIX: readonly number[] = [14, 13, 6, 28, 0, 2, 6, 7, 12, 2];
+/** A spur-and-groove crest: elkhorn stands and big brain and star heads, with sea fans and rods, a few sponges. */
+const CREST_MIX: readonly number[] = [14, 12, 7, 18, 0, 4, 8, 11, 8, 4];
 
 /** What grows down in a spur-and-groove reef's grooves: a few sponges, rods and small heads on the rubble. */
 const GROOVE_MIX: readonly number[] = [3, 2, 2, 0, 0, 4, 2, 8, 0, 6];

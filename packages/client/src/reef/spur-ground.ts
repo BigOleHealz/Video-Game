@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, float, mix, mx_noise_float, normalMap, normalView, normalWorld, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalGeometry, normalize, positionWorld, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { CAY_BANK_BOUNDS, cayBankY, isleFieldAt, seabedY, TURTLE_REEF, TURTLE_SPUR_BOUNDS, turtleSpurRelief, WATER_LEVEL, type IsleField, type Land } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { reefRockMaterial } from './reef-wall';
@@ -155,15 +155,20 @@ interface RockMaps {
 function spurMaterial(sand: THREE.MeshStandardNodeMaterial, maps: RockMaps): THREE.MeshStandardNodeMaterial {
   const p = positionWorld;
   const reef = attribute<'vec3'>('reef', 'vec3');
-  const wts = abs(normalWorld).pow(vec3(4, 4, 4));
+  // Triplanar weights from the mesh's own normals (it stands untransformed in the world).
+  const wts = abs(normalGeometry).pow(vec3(4, 4, 4));
   const wsum = wts.x.add(wts.y).add(wts.z);
   const [cy, cz, cx] = maps.color.map((t) => t.rgb);
   const color = cy!.mul(wts.y).add(cz!.mul(wts.z)).add(cx!.mul(wts.x)).div(wsum);
   const [ay, az, ax] = maps.ao.map((t) => t.r);
   const ao = ay!.mul(wts.y).add(az!.mul(wts.z)).add(ax!.mul(wts.x)).div(wsum);
-  // The tops' detail from the normal map (projected down), fading to the plain surface on the flanks.
-  const normal = mix(normalView, normalMap(maps.normal, vec2(1.2, 1.2)), wts.y.div(wsum));
   const band = mx_noise_float(vec2(p.x.mul(0.05), p.z.mul(0.05))).mul(2);
+  // The tops' detail from the rock set's normal map (projected down), fading out down the flanks and onto the sand. Bent
+  // by hand in the world's frame (the map's x along +x, its y along +z): the mesh has no UVs for a tangent frame.
+  const bend = maps.normal.xyz.mul(2).sub(1);
+  const amount = reef.x.mul(wts.y.div(wsum)).mul(1.1);
+  const bent = normalize(normalGeometry.add(vec3(bend.x, 0, bend.y).mul(amount)));
+  const normal = normalize(cameraViewMatrix.mul(vec4(bent, 0)).xyz);
   const m = reefRockMaterial({ color, ao, normal, crevice: reef.y, band });
   m.name = 'turtle-reef-spurs';
   const v3 = (n: THREE.Node | null | undefined) => n as THREE.Node<'vec3'>;
@@ -190,7 +195,6 @@ function spurMaterial(sand: THREE.MeshStandardNodeMaterial, maps: RockMaps): THR
   const rockEm = v3(m.emissiveNode).mul(tint);
   m.colorNode = mix(groove.mul(hollow), rockCol, reef.x);
   m.emissiveNode = mix(sandEm.mul(hollow), rockEm, reef.x);
-  m.normalNode = mix(normalView, v3(m.normalNode), reef.x);
   return m;
 }
 
@@ -203,6 +207,8 @@ export class SpurGround {
   private readonly held: THREE.Texture[] = [];
   private readonly tile = uniform(3);
   private disposed = false;
+  /** Maps the set has (the rebuild waits for them all). */
+  private expected = 3;
 
   constructor(
     lands: readonly Land[],
@@ -219,12 +225,12 @@ export class SpurGround {
       t.needsUpdate = true;
       return t;
     };
-    this.placeholders = [flat(121, 121, 121, true), flat(128, 128, 255, false), flat(255, 200, 0, false)];
+    this.placeholders = [flat(121, 121, 121, true), flat(255, 200, 0, false), flat(128, 128, 255, false)];
     const uvs = [vec2(positionWorld.x, positionWorld.z), vec2(positionWorld.x, positionWorld.y), vec2(positionWorld.z, positionWorld.y)].map((u) => u.div(this.tile));
     this.maps = {
       color: uvs.map((u) => texture(this.placeholders[0]!, u)),
-      normal: texture(this.placeholders[1]!, uvs[0]),
-      ao: uvs.map((u) => texture(this.placeholders[2]!, u)),
+      normal: texture(this.placeholders[2]!, uvs[0]),
+      ao: uvs.map((u) => texture(this.placeholders[1]!, u)),
     };
     this.material = spurMaterial(sand, this.maps);
     this.mesh = new THREE.Mesh(spurGroundGeometry(lands, fields, bankStep, SPUR_GROUND_DIVS[tier]), this.material);
@@ -247,11 +253,15 @@ export class SpurGround {
         if (this.disposed) return void assets.releaseTexture(t);
         this.held.push(t);
         for (const n of nodes) n.value = t;
+        // Rebuilt once every map is in: the shader the placeholders were compiled with doesn't sample the set's
+        // compressed textures right (the sand round the spurs drew darker than the bank's beside it).
+        if (this.held.length === this.expected) this.material.needsUpdate = true;
       });
     };
     swap(files.color, true, this.maps.color);
-    swap(files.normal, false, [this.maps.normal]);
     swap(files.orm, false, this.maps.ao);
+    swap(files.normal, false, [this.maps.normal]);
+    this.expected = files.normal ? 3 : 2;
   }
 
   /** Triangles in the patch (tests and the perf report). */
