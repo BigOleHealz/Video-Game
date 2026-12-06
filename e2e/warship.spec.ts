@@ -5,7 +5,7 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own that starts both players in the water beside the destroyer at her anchorage (3300, 270; bow west),
 // with no traffic, pedestrians or sea life to wait on.
-const PORT = 8797;
+const PORT = 8877;
 const SERVER = `http://127.0.0.1:${PORT}`;
 const SHIP = 96;
 let server: ChildProcess | undefined;
