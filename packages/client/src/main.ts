@@ -12,7 +12,7 @@ import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, isThrown, ejectsOccupants, BELT_STILL_SPEED, BELT_TICKS, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { MessageType, TICK_HZ, type ToppleMessage, type WallStateMessage } from '@game/shared';
 import { CAST_CHARGE_SECONDS, fishable, FishingPhase, groundAt, lureWater } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -270,7 +270,7 @@ import { archGrowth } from './reef/arches-view';
 import { debrisGrowth } from './reef/debris-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
-import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { Ragdolls, type Launch, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
 
@@ -1589,6 +1589,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     return seat.launch;
   };
+  /** A player thrown out through a windscreen (shared fall.ts isThrown): the server's launch, which the ragdoll flies with. */
+  const throwLaunch = (p: Pick<PlayerState, 'mode' | 'side' | 'vy' | 'vx' | 'vz'> & { down?: boolean }): Launch | null =>
+    p.down && isThrown(p) ? { vx: p.vx, vz: p.vz, vy: p.vy ?? 0, eject: true } : null;
+  /** Who we've seen thrown through a windscreen and not yet landed (for the glass sound, once each). */
+  const thrownOut = new Set<number>();
+  /** Seconds our car has sat nearly still since we got in, and whether our belt has clicked on (eject.ts). */
+  let beltStill = 0;
+  let buckled = false;
   pedView.ragdolls = ragdolls;
   dogView.ragdolls = ragdolls;
   dogView.people = (id) => pedView.drawnAs(id)?.root ?? null;
@@ -5359,14 +5367,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const seat = self?.vehicle ? sim.vehicles.get(self.vehicle) : undefined;
     if (seat) lastSeat.set(playerId, { launch: isBoat(seat) ? null : bailVelocity(seat), at: now });
+    // Our seatbelt (eject.ts): the server keeps the real one; ours runs the same rule over the predicted car, for the click.
+    if (seat && ejectsOccupants(seat)) {
+      beltStill = Math.hypot(seat.speed, seat.lateral) < BELT_STILL_SPEED ? beltStill + frameDt : 0;
+      if (!buckled && beltStill >= BELT_TICKS * TICK_DT) {
+        buckled = true;
+        audio.buckle();
+      }
+    } else {
+      beltStill = 0;
+      buckled = false;
+    }
+    // Anyone thrown out through a windscreen just now: the glass tearing where they went through.
+    for (const p of predictor?.state ? [...remotes, { ...predictor.state, id: playerId, down: selfSnap?.down ?? false }] : remotes) {
+      const out = !!throwLaunch(p);
+      if (out && !thrownOut.has(p.id)) audio.windscreenThrow({ x: p.x, y: p.y + 0.4, z: p.z });
+      if (out) thrownOut.add(p.id);
+      else thrownOut.delete(p.id);
+    }
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick, launch: bailLaunch(p.id, now) }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
+      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick, launch: throwLaunch(p) ?? bailLaunch(p.id, now) }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
     if (mine?.visible && self && selfSnap && !self.vehicle) {
       // A bail is predicted (the slide starts at once), so go down with the prediction rather than a round trip later.
-      const launch = bailLaunch(playerId, now);
+      const launch = (predictor?.state && throwLaunch(predictor.state)) || bailLaunch(playerId, now);
       const down = selfSnap.down || (!!launch && !!predictor?.state?.down);
       modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down, tick: buffer.latestTick, launch }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     }
