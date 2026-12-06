@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Buttons, initPhysics, jackEject, jackPull, JACK_APPROACH_TICKS, JACK_EJECT_TICKS, JACK_TICKS, MAX_HEALTH, PUNCH_WINDUP, signalLight, TICK_DT, VEHICLE_HEALTH, type Lane } from '@game/shared';
 import { Room } from './room';
-import { EJECT_DOWN_TICKS, PUNCH_DAMAGE } from './pedestrians';
+import { EJECT_DOWN_TICKS, PED_LOOKS, PUNCH_DAMAGE } from './pedestrians';
 
 beforeAll(() => initPhysics());
 
@@ -55,7 +55,7 @@ describe('carjacking', () => {
     expect(traffic.length).toBe(6);
     for (const v of traffic) {
       expect(v.occupant).toBeGreaterThan(0);
-      expect(v.occupant).toBeLessThanOrEqual(15);
+      expect(v.occupant).toBeLessThanOrEqual(PED_LOOKS);
     }
     // The layout's parked car is empty.
     expect(room.snapshotVehicles().find((v) => v.id === 1)!.occupant).toBe(0);

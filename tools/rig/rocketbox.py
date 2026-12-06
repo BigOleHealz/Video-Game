@@ -196,8 +196,10 @@ def retarget(clip, avatar, name, bone_map=None, pelvis='pelvis', frames=None, in
     pelvis_ue = clip.data.bones[pelvis]
     pelvis_bip = avatar.data.bones['Bip01 Pelvis']
     scene = bpy.context.scene
-    # A BVH's rest pelvis sits at its origin, so scale by where the pelvis stands on the take's first frame.
-    scene.frame_set(start)
+    # A BVH's rest pelvis sits at its origin, so scale by where the pelvis stands on the take's first frame: the whole
+    # take's (frame 1, where CMU subjects stand), not the span's, or a span that starts crouched or kneeling would be
+    # taken for standing height and hover a body's height off the floor.
+    scene.frame_set(1 if frames else start)
     stand = clip.matrix_world @ (clip.pose.bones[pelvis].head if frames else pelvis_ue.head_local)
     scale = (avatar.matrix_world @ pelvis_bip.head_local).z / stand.z
     face = take_facing(clip) if frames else Quaternion()
