@@ -2912,6 +2912,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         }
       }
       burstIndex.clear();
+      let whaleHit: THREE.Vector3 | null;
       for (const shot of snapshot.shots) {
         shotsSeen++;
         if (shot.target) {
@@ -2941,6 +2942,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // Which way the round was flying in the car's frame: the driver goes down that way.
           const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
           if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
+        } else if (gore && !shot.target && (whaleHit = whales.trace(shot.from, shot.to))) {
+          // Into a whale or the giant squid: a puff of blood where it went in, nothing more (they can't be killed).
+          fx.blood(whaleHit.x, whaleHit.y, whaleHit.z, 0.8);
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {

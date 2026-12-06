@@ -1450,7 +1450,10 @@ export class Effects {
         life: 2.4 + this.r() * 1.6, s0: 0.5, s1: (1.6 + this.r() * 1.2) * Math.sqrt(height / 5), alpha: 0.8, lift: -5.5, drag: 0.9, spin: (this.r() - 0.5) * 0.4,
         floor: WATER_LEVEL, e0: 0, e1: 0.35,
       });
-      this.tintSpray(s, 1, 2.2);
+      // Breath condensing in the air: white mist, a little greyer as it thins (not the sea's tinted spray).
+      const lit = 1.6 * (1 - 0.8 * this.night);
+      s.c0.setRGB(lit, lit, lit * 1.02);
+      s.c1.setRGB(lit * 0.9, lit * 0.92, lit * 0.95);
     }
     this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.5, 3, 1.6, 0.25, true, this.r() * Math.PI * 2, true);
   }
