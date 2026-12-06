@@ -1342,6 +1342,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     profile.tier === 'low' ? 35 : profile.tier === 'medium' ? 70 : 110,
   );
   world.scene.add(marine.group);
+  // The water's cut-out under a hull waits until the hull has really drawn (its shaders build in the background).
+  marine.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   marine.drawDistance = profile.drawDistance;
   marine.bigLodFloor = profile.tier === 'low' ? 1 : 0;
   /** The destroyer's helm readout (the HUD's line where a car's fuel is): seabed probes under her length, a few a frame while at her helm. */
@@ -6156,7 +6158,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map((v) => marine.waterline(v)).filter((h) => h !== null), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).flatMap((v) => marine.waterlines(v)), camera.position);
     causeway?.setNight(world.night);
     highway?.setNight(world.night);
     baseView?.setNight(world.night);
