@@ -6,6 +6,8 @@ const s = (o: Partial<LayoutState>): LayoutState => ({ ...base, ...o });
 
 /** Every state a player can be in, with its extras on, for the overlap checks. */
 const STATES: [string, LayoutState][] = [
+  ['destroyer gun station', { ...base, driving: true, driveBy: true, aboard: true, station: true }],
+  ['destroyer missile station', { ...base, driving: true, driveBy: true, aboard: true, station: true, missile: true }],
   ['foot', s({ usable: true, charges: true })],
   ['foot, falling with the jet wing to light', s({ usable: true, charges: true, jetWing: 1 })],
   ['foot, a dog in reach to stomp', s({ usable: true, charges: true, stomp: true })],
@@ -37,6 +39,14 @@ const VIEWPORTS = [
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe('touch layout', () => {
+  it('a destroyer station has SHOOT, SEAT and EXIT but no throttle, brake or horn; the missile station adds RELOAD', () => {
+    const gun = visibleButtons({ ...base, driving: true, driveBy: true, aboard: true, station: true });
+    expect(gun).toEqual(expect.arrayContaining(['fire', 'swap', 'use']));
+    for (const id of ['gas', 'brake', 'drift', 'reload'] as const) expect(gun).not.toContain(id);
+    expect(visibleButtons({ ...base, driving: true, driveBy: true, aboard: true, station: true, missile: true })).toContain('reload');
+    expect(visibleButtons({ ...base, driving: true, aboard: true })).toEqual(expect.arrayContaining(['gas', 'brake', 'drift']));
+  });
+
   it('picks a layout per state', () => {
     expect(layoutKey(base)).toBe('foot');
     expect(layoutKey(s({ swimming: true }))).toBe('swim');

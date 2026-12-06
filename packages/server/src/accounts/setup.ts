@@ -11,13 +11,15 @@ import { MemoryStore, type Store } from './store';
  * - `DATABASE_URL`: Postgres (Render's internal connection string). Without it accounts live in memory and every
  *   restart forgets them (a warning says so).
  * - `OWNER_EMAIL`: the Google account that is the owner (its verified email, checked as it signs in).
- * - `AUTH_DEV_SECRET`: dev and e2e sign-in with no Google. Refused alongside GOOGLE_CLIENT_ID.
+ * - `AUTH_DEV_SECRET`: dev and e2e sign-in with no Google. Refused alongside GOOGLE_CLIENT_ID and in production (NODE_ENV).
  * Neither GOOGLE_CLIENT_ID nor AUTH_DEV_SECRET: accounts are off and everyone plays as a guest.
  */
 export async function accountsFromEnv(env: NodeJS.ProcessEnv, log: (message: string) => void = console.log): Promise<AccountService | undefined> {
   const clientId = env.GOOGLE_CLIENT_ID?.trim();
   const dev = env.AUTH_DEV_SECRET?.trim();
   if (clientId && dev) throw new Error('AUTH_DEV_SECRET is for dev and tests only: unset it where GOOGLE_CLIENT_ID is set');
+  // Dev sign-in hands out any account, the owner included, to whoever asks: never in the production image.
+  if (dev && env.NODE_ENV === 'production') throw new Error('AUTH_DEV_SECRET is for dev and tests only: unset it in production');
   if (!clientId && !dev) {
     log('Accounts off (no GOOGLE_CLIENT_ID): everyone plays as a guest');
     return undefined;

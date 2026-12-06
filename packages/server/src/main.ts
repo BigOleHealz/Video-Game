@@ -9,6 +9,8 @@ import { WARM_UP_TICKS } from './warmup';
 
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// Empty allows sockets and API calls from any site. Tokens aren't cookies, so that isn't a hole on its own, but say so.
+if (allowedOrigins.length === 0 && process.env.NODE_ENV === 'production') console.warn('ALLOWED_ORIGINS is not set: any site may open sockets and call the API. Set it to the game URL(s).');
 
 const traffic = Number(process.env.TRAFFIC ?? TRAFFIC_COUNT);
 const peds = Number(process.env.PEDS ?? PED_COUNT);

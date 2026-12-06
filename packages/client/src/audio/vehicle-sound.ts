@@ -88,7 +88,7 @@ export function squealOn(surface: 'hard' | 'sand' | 'grass' | undefined, lateral
 }
 
 /** Which engine recording a boat runs on: the cruiser's inboard diesel, a two-stroke jet ski, or an outboard. */
-export type BoatEngine = 'inboard' | 'jetski' | 'outboard';
+export type BoatEngine = 'inboard' | 'jetski' | 'outboard' | 'ship' | 'airboat';
 
 /**
  * A boat's engine from its speed over its top speed (0..1, either way) and whether anyone is at the helm: a single
@@ -100,6 +100,10 @@ export function boatEngine(kind: BoatEngine, pace: number, occupied: boolean): {
   if (p < 0.02 && !occupied) return { rate: 1, level: 0 };
   if (kind === 'inboard') return { rate: 0.8 + 0.35 * p, level: 0.4 + 0.4 * p };
   if (kind === 'jetski') return { rate: 1.1 + 1.0 * p, level: 0.35 + 0.55 * p };
+  // A warship's turbines spool slowly: a deep steady drone that only climbs a little with speed.
+  if (kind === 'ship') return { rate: 0.85 + 0.3 * p, level: 0.5 + 0.4 * p };
+  // The airboat's propeller is always loud, and the revs climb with the throttle.
+  if (kind === 'airboat') return { rate: 0.8 + 0.6 * p, level: 0.55 + 0.45 * p };
   return { rate: 0.85 + 0.75 * p, level: 0.35 + 0.5 * p };
 }
 
