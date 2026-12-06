@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
 
 describe('venue props', () => {
   const d = new Destruction(CITY);
@@ -52,5 +52,19 @@ describe('venue props', () => {
   });
   it('leaves lobbies and flats alone', () => {
     expect(at('tower-c1').size).toBe(0);
+  });
+  it('hangs real guns on the gun store wall and lays them in its cases, inside the shop, only where asked', () => {
+    const b = d.buildings.find((x) => x.id === 'deco-w1')!;
+    const guns = venueModelPlacements(b, { chairs: true, tills: true, pool: true, guns: true });
+    const all = GUN_MODELS.flatMap((id) => guns.get(id) ?? []);
+    expect(all.length).toBeGreaterThan(12);
+    for (const p of all) {
+      expect(Math.abs(p.x - b.footprint.x)).toBeLessThan(b.footprint.w / 2);
+      expect(Math.abs(p.z - b.footprint.z)).toBeLessThan(b.footprint.d / 2);
+      expect(p.y).toBeGreaterThan(0.7);
+    }
+    expect(all.some((p) => p.roll)).toBe(true);
+    const plain = venueModelPlacements(b, { chairs: true, tills: true, pool: true });
+    expect(GUN_MODELS.some((id) => plain.has(id))).toBe(false);
   });
 });

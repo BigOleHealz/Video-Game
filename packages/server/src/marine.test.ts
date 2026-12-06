@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CAY_ISLES, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, CAY_ISLES, CAY_LANDS, GLADE_DOCK, GLADES_LANDS, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -299,6 +299,20 @@ describe('sea life', () => {
     // Apart from one another: no two groups share a shore.
     const centres = groups.map(centre);
     for (let i = 0; i < centres.length; i++) for (let j = i + 1; j < centres.length; j++) expect(Math.hypot(centres[i]!.x - centres[j]!.x, centres[i]!.z - centres[j]!.z)).toBeGreaterThan(60);
+  });
+
+  it("keeps manatee groups off the keys' and Sawgrass Island's shores (bay sea grass, and cheap square seawalls to test)", () => {
+    // Regression: Sawgrass Island's dock shifted the random shore picks onto the islands' traced coasts, and every
+    // openWater/seabedY test against them made the bay's sea life cost ~4x a tick.
+    const islands = [...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK];
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const room = new Room(CITY, { marine: true, seed });
+      for (const m of room.marine.animals.filter((a) => isManatee(a.species))) {
+        const near = islands.find((l) => m.x > l.west - 60 && m.x < l.east + 60 && m.z > l.north - 60 && m.z < l.south + 60);
+        expect(near?.name, `seed ${seed} manatee at ${m.x.toFixed(0)}, ${m.z.toFixed(0)}`).toBeUndefined();
+      }
+      room.sim.dispose();
+    }
   });
 
   it('keeps a manatee by the spawn, so a player who just joined is sent some sea life', () => {

@@ -273,6 +273,8 @@ export function waterlineFootprint(v: { x: number; z: number; yaw: number; model
 
 /** How far beyond the draw distance a hull's model starts loading (m), so it's in before it shows. */
 const LOAD_MARGIN = 120;
+/** How far beyond `farRange` a hull's near model starts loading (m), so it's in before a boat closes to where it's drawn. */
+const NEAR_LEAD = 120;
 /** A big hull's LODs load within this of the viewer (m); past it, only its silhouette is drawn. */
 const BIG_LOAD = 2500;
 /** How much further than WAKE_RANGE past its ends a big hull's wake is still built (m). */
@@ -773,11 +775,37 @@ export class Marine {
     }
   }
 
-  /** Starts fetching a hull's model the first time a boat of that kind turns up. */
-  private load(model: number): void {
-    if (this.models.has(model)) return;
-    this.models.set(model, null);
+  /** Whether a hull kind has a far model on this tier (the LOD after the tier's, drawn past `farRange`). */
+  private hasFar(model: number): boolean {
     const hull = hullOf(model);
+    return Number.isFinite(this.farRange) && !!this.assets?.has(hull.asset) && this.assets.lods(hull.asset) > this.lod + 1;
+  }
+
+  /**
+   * Starts fetching a hull's models as boats of that kind turn up: its near model once one is within reach of `farRange`
+   * (or wrecked: its breakup splits from it), its far model once one is out past `farRange`. Each is ~0.35-0.9 MB for the
+   * cruiser: the two moored by the spawn never need the far one, and one across the bay never needs the near one.
+   * A hull with no far model on this tier always loads its near one.
+   */
+  private load(model: number, near: boolean, far: boolean): void {
+    const hull = hullOf(model);
+    const hasFar = this.hasFar(model);
+    if (far && hasFar && !this.farModels.has(model)) {
+      this.farModels.set(model, null);
+      void this.assets!
+        .instantiate(hull.asset, this.lod + 1)
+        .then((m) => {
+          if (this.disposed) return disposeObject(m);
+          this.place(model, m);
+          if (this.shadows) this.mergeHullShadows(m);
+          this.farModels.set(model, m);
+          // Boats waiting on their near model show the far one meanwhile.
+          if (!this.models.get(model)) for (const b of this.boats.values()) if (b.model === model && !b.wreck) this.dress(b, true);
+        })
+        .catch((e: unknown) => console.warn('boat far LOD failed to load', hull.asset, e));
+    }
+    if (this.models.has(model) || (hasFar && !near)) return;
+    this.models.set(model, null);
     if (!this.assets?.has(hull.asset)) return;
     void this.assets
       .instantiate(hull.asset, this.lod)
@@ -792,25 +820,13 @@ export class Marine {
         this.models.set(model, m);
         this.split(model, m);
         if (this.shadows) this.mergeHullShadows(m);
-        for (const b of this.boats.values()) if (b.model === model) this.dress(b);
+        for (const b of this.boats.values()) if (b.model === model) this.dress(b, b.far);
       })
       .catch((e: unknown) => {
         console.warn('boat failed to load', hull.asset, e);
         this.failed.add(model);
         for (const b of this.boats.values()) if (b.model === model) this.dress(b);
       });
-    if (Number.isFinite(this.farRange) && this.assets.lods(hull.asset) > this.lod + 1) {
-      this.farModels.set(model, null);
-      void this.assets
-        .instantiate(hull.asset, this.lod + 1)
-        .then((m) => {
-          if (this.disposed) return disposeObject(m);
-          this.place(model, m);
-          if (this.shadows) this.mergeHullShadows(m);
-          this.farModels.set(model, m);
-        })
-        .catch((e: unknown) => console.warn('boat far LOD failed to load', hull.asset, e));
-    }
   }
 
   /** Scales, turns and sits a hull's model as its boat is drawn. */
@@ -1061,8 +1077,8 @@ export class Marine {
       // Whole and far off: the far model (with a margin each way, so one at the edge doesn't swap back and forth).
       const big = BIG_HULLS[b.model];
       if (big) this.bigLod(b, big.lods, far);
-      else if (this.models.get(b.model)) {
-        const wantFar = !v.wrecked && !b.wreck && !!this.farModels.get(b.model) && far > this.farRange * (b.far ? 0.9 : 1.1);
+      else if (this.models.get(b.model) || this.farModels.get(b.model)) {
+        const wantFar = (!this.models.get(b.model) || (!v.wrecked && !b.wreck && far > this.farRange * (b.far ? 0.9 : 1.1))) && !!this.farModels.get(b.model);
         if (wantFar !== b.far) this.dress(b, wantFar);
       }
       if (v.wrecked && !ship) this.wrecked(b, v, spec, age, dt);
@@ -1096,7 +1112,8 @@ export class Marine {
       }
       if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
-      if (!big && far < this.drawDistance + LOAD_MARGIN) this.load(b.model);
+      // The near model once one comes within reach of farRange (NEAR_LEAD on) or is wrecked, the far one once one is past it.
+      if (!big && far < this.drawDistance + LOAD_MARGIN) this.load(b.model, v.wrecked || far < this.farRange * 1.1 + NEAR_LEAD, far > this.farRange * 0.9);
       // A big hull's wake and bow wave are seen from further off (her wake is a few hundred metres of white water).
       const near = far - (big ? spec.halfLength + BIG_WAKE_RANGE : 0) < WAKE_RANGE;
       if (near && !under) {

@@ -1,6 +1,13 @@
 import { Chain, type Bus } from './chain';
 import type { CarSound } from './engines';
 import { placement, type Listener, type Profile } from './spatial';
+import type { SoundBank } from './sound-bank';
+import { VehicleModel } from '@game/shared';
+
+/** The warship's horn: one real ship's horn (ship-horn): the onset, then the steady note looped (seconds into the file) while the key is held. */
+export const SHIP_HORN_LOOP = { start: 1.2, end: 4.2 } as const;
+/** A ship's horn is a deep blast that carries across the bay. */
+export const SHIP_HORN_PROFILE: Profile = { ref: 90, echo: 0.8, delay: true };
 
 /** A car horn carries down a block or two. */
 export const HORN_PROFILE: Profile = { ref: 14, echo: 0.6, delay: false };
@@ -23,11 +30,29 @@ class HornVoice {
   private tone: BiquadFilterNode;
   private gain: GainNode;
 
-  constructor(private bus: Bus, readonly id: number) {
+  private ship: AudioBufferSourceNode | null = null;
+  private readonly profile: Profile;
+
+  constructor(private bus: Bus, readonly id: number, shipHorn: AudioBuffer | null = null) {
     const ctx = bus.ctx;
-    this.chain = new Chain(bus, HORN_PROFILE.echo);
+    this.profile = shipHorn ? SHIP_HORN_PROFILE : HORN_PROFILE;
+    this.chain = new Chain(bus, this.profile.echo);
     this.gain = ctx.createGain();
     this.gain.gain.value = 0;
+    if (shipHorn) {
+      // A recording, not a diaphragm: starts from its onset when the voice is made (a voice exists only while the horn sounds).
+      const src = ctx.createBufferSource();
+      src.buffer = shipHorn;
+      src.loop = true;
+      src.loopStart = SHIP_HORN_LOOP.start;
+      src.loopEnd = Math.min(SHIP_HORN_LOOP.end, shipHorn.duration);
+      src.connect(this.gain).connect(this.chain.input);
+      src.start();
+      this.ship = src;
+      this.oscs = [];
+      this.tone = ctx.createBiquadFilter();
+      return;
+    }
     // Each horn is a buzzing diaphragm: a sawtooth through a resonant band-pass.
     this.oscs = hornNotes(id).map((f) => {
       const o = ctx.createOscillator();
@@ -46,12 +71,16 @@ class HornVoice {
 
   update(car: CarSound, listener: Listener): void {
     const ctx = this.bus.ctx;
-    this.chain.place(placement(listener, { x: car.x, y: 0.8, z: car.z }, HORN_PROFILE), 1, 0.03);
+    this.chain.place(placement(listener, { x: car.x, y: 0.8, z: car.z }, this.profile), 1, 0.03);
     // A sharp onset and a short release, like a horn relay.
-    this.gain.gain.setTargetAtTime(car.horn ? 0.22 : 0, ctx.currentTime, car.horn ? 0.008 : 0.03);
+    this.gain.gain.setTargetAtTime(car.horn ? (this.ship ? 1.1 : 0.22) : 0, ctx.currentTime, car.horn ? 0.008 : this.ship ? 0.25 : 0.03);
   }
 
   dispose(): void {
+    if (this.ship) {
+      try { this.ship.stop(); } catch { /* already stopped */ }
+      this.ship.disconnect();
+    }
     for (const o of this.oscs) {
       try { o.stop(); } catch { /* already stopped */ }
       o.disconnect();
@@ -66,7 +95,7 @@ class HornVoice {
 export class HornSounds {
   private voices = new Map<number, { voice: HornVoice; quietSince: number }>();
 
-  constructor(private bus: Bus) {}
+  constructor(private bus: Bus, private bank?: SoundBank) {}
 
   get active(): number {
     return this.voices.size;
@@ -94,7 +123,10 @@ export class HornSounds {
       let v = this.voices.get(c.id);
       if (!v) {
         if (this.voices.size >= MAX_HORNS) continue;
-        v = { voice: new HornVoice(this.bus, c.id), quietSince: now };
+        // The destroyer blows a real ship's horn once its recording has landed; until then (and for every other vehicle) the synthesised pair.
+        const ship = c.model === VehicleModel.Destroyer ? this.bank?.loop('ship-horn') ?? null : null;
+        if (c.model === VehicleModel.Destroyer && !ship) void this.bank?.load(['ship-horn']);
+        v = { voice: new HornVoice(this.bus, c.id, ship), quietSince: now };
         this.voices.set(c.id, v);
       }
       v.voice.update(c, listener);
