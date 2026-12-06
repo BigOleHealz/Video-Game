@@ -1973,6 +1973,24 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
+## cays/coastal-battery
+
+"Fort Flagler Battery Downes" by Peter54
+https://sketchfab.com/3d-models/cf45e4de4de94c04a291c8668cbe087e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Turtle Rocks' coastal battery (packages/client/src/cays-battery.ts). Decimated from 499k to 60k triangles with Blender (tools/rig/decimate.py), normals rebuilt and its green earth cover graded to dry scrub in the shader (tools/assets/src/make-coastal-battery.ts); its walkable surfaces and walls are measured off it.
+
+## cays/coastal-gun
+
+"Three Inch Mounting And Gun" by artfletch
+https://sketchfab.com/3d-models/bae46d711bf7455089b5f273d1903212
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The battery's two guns. Decimated from 540k to 30k triangles with Blender, scaled to 5.6 m, turned muzzle to -z and its barrel and cradle cut out to elevate on the trunnions (tools/assets/src/make-coastal-battery.ts).
+
 ## cays/rock-jagged
 
 "Beach rock" by stuff scanner (boypuff)

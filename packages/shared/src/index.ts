@@ -48,6 +48,7 @@ export * from './world/glades-data';
 export * from './world/glades';
 export * from './world/glades-station';
 export * from './world/turtle-rocks';
+export * from './world/turtle-battery';
 export * from './world/mangrove-key';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
