@@ -21,6 +21,8 @@ export class CellStreamer {
   readonly group = new THREE.Group();
   private cells = new Map<string, { cx: number; cz: number; content: CellContent | null }>();
   private at: { x: number; z: number } | null = null;
+  /** Goes up whenever a cell loads, unloads or is rebuilt, for whatever mirrors the loaded set (kit/far-city.ts). */
+  version = 0;
 
   constructor(
     private build: CellBuilder,
@@ -52,6 +54,7 @@ export class CellStreamer {
         loads++;
       }
       this.cells.set(key, { cx, cz, content });
+      this.version++;
       changed++;
     }
     for (const cell of this.cells.values()) cell.content?.update?.(cellDistance(cell.cx, cell.cz, x, z));
@@ -78,6 +81,7 @@ export class CellStreamer {
       cell.content.dispose();
     }
     cell.content = content;
+    this.version++;
     if (content) {
       this.group.add(content.group);
       if (this.at) content.update?.(cellDistance(cx, cz, this.at.x, this.at.z));
@@ -102,6 +106,7 @@ export class CellStreamer {
       cell.content.dispose();
     }
     this.cells.delete(key);
+    this.version++;
   }
 
   dispose(): void {
