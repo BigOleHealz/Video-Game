@@ -61,6 +61,25 @@ const HOME_SIZE: Record<string, { x: number; y: number; z: number; turn?: number
   'props/home/bed-velvet': { x: 1.67, y: 1.66, z: 2.15 },
 };
 export const HOME_MODEL_IDS = Object.keys(HOME_SIZE);
+/** How near a building's walls (metres, flat) the camera comes before its home furniture models load: inside or at the door. */
+export const HOME_RANGE = 3;
+
+/**
+ * Whether a camera at (x, y, z) wants building `b`'s home models, whose lowest piece stands at `floor`: a house's from
+ * its door (level with them), a tower's (lobby and flats) only inside its walls, since the spawn stands at a tower's
+ * door. `held`: they are loaded (a little slack so they don't flicker at the edge).
+ */
+export function homeNear(b: Pick<DestructibleBuilding, 'footprint'> & { plan: Pick<DestructibleBuilding['plan'], 'tower' | 'inner'> }, floor: number, x: number, y: number, z: number, held: boolean): boolean {
+  if (b.plan.tower) {
+    const r = b.plan.inner;
+    const out = Math.hypot(Math.max(0, r.x0 - x, x - r.x1), Math.max(0, r.z0 - z, z - r.z1));
+    return out <= (held ? 2 : 0);
+  }
+  const f = b.footprint;
+  const flat = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
+  if (flat >= HOME_RANGE + (held ? 3 : 0)) return false;
+  return flat <= 0 || y > floor - 1.5;
+}
 const FITS: Record<string, { length?: number; turn?: number; centre?: 'middle' }> = {
   ...Object.fromEntries(WALL_GUNS.map((g) => [g.id, { length: g.length, turn: g.turn, centre: 'middle' as const }])),
   ...Object.fromEntries(Object.entries(HOME_SIZE).filter(([, n]) => n.turn).map(([id, n]) => [id, { turn: n.turn ?? 0 }])),
@@ -166,14 +185,21 @@ export class VenueProps {
   private readonly sites: {
     b: DestructibleBuilding;
     places: Map<string, Placed[]>;
-    /** The shop's own props (hidden whole when its street floor is damaged) and the home furniture (each piece goes with its chunk). */
-    shown: { shop: THREE.Group; homes: THREE.Group } | null;
+    /** The shop's own props (hidden whole when its street floor is damaged). */
+    shown: THREE.Group | null;
     loading: boolean;
+    /** The home furniture (each piece goes with its chunk): loaded only round a camera inside or at the door. */
+    homes: THREE.Group | null;
+    homesLoading: boolean;
+    /** The lowest home piece's floor (Infinity: none). */
+    homeFloor: number;
     /** The placements left out because their chunk is down, as a key, to notice when that changes. */
     down: string;
   }[] = [];
   private readonly hidden = new Set<string>();
   private disposed = false;
+  /** The buildings (layout ids) whose home models are in place: the room skins hide those pieces' boxes (ChunkSkin.setHomeModels). */
+  readonly homesShown = new Set<string>();
 
   /**
    * `chunks` and `standing` (the room's Destruction) let home furniture go with the floor it stands on; without them it
@@ -184,7 +210,7 @@ export class VenueProps {
     for (const b of buildings) {
       const owners = models.homes && chunks.length ? furnitureOwners(b.plan, chunks.slice(b.first, b.first + b.count)) : undefined;
       const places = venueModelPlacements(b, models, owners);
-      if (places.size) this.sites.push({ b, places, shown: null, loading: false, down: '' });
+      if (places.size) this.sites.push({ b, places, shown: null, loading: false, homes: null, homesLoading: false, homeFloor: Math.min(...HOME_MODEL_IDS.flatMap((id) => (places.get(id) ?? []).map((p) => p.y ?? 0))), down: '' });
     }
   }
 
@@ -209,22 +235,34 @@ export class VenueProps {
     return { chairs: tier !== 'low', tills: true, pool: true, guns: tier !== 'low' && VenueProps.gunsAvailable(assets), homes: tier !== 'low' && HOME_MODEL_IDS.every((id) => assets.has(id)) };
   }
 
-  /** Loads the props of the buildings near the camera and drops the ones it has left. */
-  view(x: number, z: number): void {
+  /**
+   * Loads the props of the buildings near the camera and drops the ones it has left. Home furniture loads only with the
+   * camera inside the building or at its door (HOME_RANGE): from further out the rooms keep their box versions, so the
+   * models cost no download until someone walks in (the spawn stands beside a block of flats).
+   */
+  view(x: number, y: number, z: number): void {
     for (const site of this.sites) {
       const f = site.b.footprint;
       const flat = Math.hypot(Math.max(0, Math.abs(x - f.x) - f.w / 2), Math.max(0, Math.abs(z - f.z) - f.d / 2));
       const near = flat < this.range + (site.shown ? 4 : 0);
-      if (near && !site.shown && !site.loading) void this.load(site);
+      if (near && !site.shown && !site.loading && this.has(site, false)) void this.load(site);
       else if (!near && site.shown) this.drop(site);
+      const home = site.homeFloor < Infinity && homeNear(site.b, site.homeFloor, x, y, z, !!site.homes);
+      if (home && !site.homes && !site.homesLoading) void this.loadHomes(site);
+      else if (!home && site.homes) this.dropHomes(site);
     }
+  }
+
+  private has(site: VenueProps['sites'][number], homes: boolean): boolean {
+    for (const id of site.places.keys()) if (HOME_MODEL_IDS.includes(id) === homes) return true;
+    return false;
   }
 
   /** A damaged building's street floor is rubble or open sky: its props go with it, back with the rebuild. */
   setHidden(id: string, hidden: boolean): void {
     if (hidden) this.hidden.add(id);
     else this.hidden.delete(id);
-    for (const s of this.sites) if (s.b.id === id && s.shown) s.shown.shop.visible = !hidden;
+    for (const s of this.sites) if (s.b.id === id && s.shown) s.shown.visible = !hidden;
   }
 
   /** After chunks fall or are rebuilt: home furniture whose floor has gone is left out (its building's props reload). */
@@ -233,9 +271,9 @@ export class VenueProps {
       const down = this.downKey(site);
       if (down === site.down) continue;
       site.down = down;
-      if (site.shown) {
-        this.drop(site);
-        void this.load(site);
+      if (site.homes) {
+        this.dropHomes(site);
+        void this.loadHomes(site);
       }
     }
   }
@@ -248,51 +286,67 @@ export class VenueProps {
 
   private drop(site: VenueProps['sites'][number]): void {
     if (!site.shown) return;
-    disposeInstances(site.shown.shop);
-    disposeInstances(site.shown.homes);
+    disposeInstances(site.shown);
     site.shown = null;
+  }
+
+  private dropHomes(site: VenueProps['sites'][number]): void {
+    if (!site.homes) return;
+    disposeInstances(site.homes);
+    site.homes = null;
+    this.homesShown.delete(site.b.id);
+  }
+
+  private async build(site: VenueProps['sites'][number], homes: boolean): Promise<THREE.Group> {
+    const out = new THREE.Group();
+    out.name = `${homes ? 'home' : 'venue'}-props:${site.b.id}`;
+    for (const [id, all] of site.places) {
+      if (HOME_MODEL_IDS.includes(id) !== homes) continue;
+      const places = homes ? all.filter((p) => p.owner === undefined || p.owner < 0 || this.standing(p.owner)) : all;
+      const g = await instanceModel(this.assets, id, places, FITS[id] ?? {}, this.lod).catch(() => null);
+      if (!g) continue;
+      g.traverse((o) => {
+        // Rooms' furniture only catches sun through a window: it casts no shadow (the shadow pass would draw it again).
+        o.castShadow = this.lod === 0 && !homes;
+        o.receiveShadow = true;
+      });
+      out.add(g);
+    }
+    return out;
   }
 
   private async load(site: VenueProps['sites'][number]): Promise<void> {
     site.loading = true;
-    site.down = this.downKey(site);
-    const shop = new THREE.Group();
-    shop.name = `venue-props:${site.b.id}`;
-    const homes = new THREE.Group();
-    homes.name = `home-props:${site.b.id}`;
-    for (const [id, all] of site.places) {
-      const home = HOME_MODEL_IDS.includes(id);
-      const places = home ? all.filter((p) => p.owner === undefined || p.owner < 0 || this.standing(p.owner)) : all;
-      const g = await instanceModel(this.assets, id, places, FITS[id] ?? {}, this.lod).catch(() => null);
-      if (g) {
-        g.traverse((o) => {
-          // Rooms' furniture only catches sun through a window: it casts no shadow (the shadow pass would draw it again).
-          o.castShadow = this.lod === 0 && !home;
-          o.receiveShadow = true;
-        });
-        (home ? homes : shop).add(g);
-      }
-    }
+    const shop = await this.build(site, false);
     site.loading = false;
-    if (this.disposed) {
-      disposeInstances(shop);
-      disposeInstances(homes);
-      return;
-    }
+    if (this.disposed) return disposeInstances(shop);
+    site.shown = shop;
+    shop.visible = !this.hidden.has(site.b.id);
+    this.group.add(shop);
+  }
+
+  private async loadHomes(site: VenueProps['sites'][number]): Promise<void> {
+    site.homesLoading = true;
+    site.down = this.downKey(site);
+    const homes = await this.build(site, true);
+    site.homesLoading = false;
+    if (this.disposed) return disposeInstances(homes);
     // Something fell while it loaded: load again with the new set.
     if (this.downKey(site) !== site.down) {
-      disposeInstances(shop);
       disposeInstances(homes);
-      return this.load(site);
+      return this.loadHomes(site);
     }
-    site.shown = { shop, homes };
-    shop.visible = !this.hidden.has(site.b.id);
-    this.group.add(shop, homes);
+    site.homes = homes;
+    this.group.add(homes);
+    this.homesShown.add(site.b.id);
   }
 
   dispose(): void {
     this.disposed = true;
-    for (const s of this.sites) this.drop(s);
+    for (const s of this.sites) {
+      this.drop(s);
+      this.dropHomes(s);
+    }
     this.group.removeFromParent();
   }
 }

@@ -3857,6 +3857,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
+    get homeModels() { return venueProps ? [...venueProps.homesShown] : null; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
@@ -5435,7 +5436,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
-    venueProps?.view(camera.position.x, camera.position.z);
+    venueProps?.view(camera.position.x, camera.position.y, camera.position.z);
+    // Home furniture models in place hide their box versions in the room skins.
+    if (venueProps) for (const s of skins) s.setHomeModels(venueProps.homesShown);
     {
       nearWalkIns.clear();
       for (const s of skins) s.nearIds(nearWalkIns);

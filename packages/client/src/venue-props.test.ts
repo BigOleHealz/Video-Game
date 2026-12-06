@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY, Destruction } from '@game/shared';
-import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
+import { BARBER_CHAIR, CASH_REGISTER, GUN_MODELS, HOME_MODELS, HOME_MODEL_IDS, homeNear, POOL_MODEL_SIZE, POOL_TABLE, venueModelPlacements } from './venue-props';
 import { furnitureOwners } from '@game/shared';
 import { homeModelled } from './kit/interior';
 
@@ -95,5 +95,35 @@ describe('venue props', () => {
     expect(homeModelled({ kind: 'bed', w: 1.4, h: 0.42 })).toBe(false);
     expect(homeModelled({ kind: 'bed', w: 1.6, h: 0.6 })).toBe(true);
   });
-});
+  it('keeps every home model out of the first download at the spawn (they load at the door: homeNear)', () => {
+    // The mainland spawn (6.5, 36), the chase camera up to 6 m from the player at 1-4 m up, any direction outside walls.
+    const homes = { chairs: true, tills: true, pool: true, homes: true };
+    let checked = 0;
+    for (const b of d.buildings) {
+      const placed = venueModelPlacements(b, homes);
+      const ys = HOME_MODEL_IDS.flatMap((id) => (placed.get(id) ?? []).map((p) => p.y ?? 0));
+      if (!ys.length) continue;
+      const floor = Math.min(...ys);
+      for (let a = 0; a < 16; a++) {
+        for (const r of [0, 3, 6]) for (const y of [1, 2.5, 4]) {
+          const x = 6.5 + Math.cos((a / 16) * Math.PI * 2) * r;
+          const z = 36 + Math.sin((a / 16) * Math.PI * 2) * r;
+          // The camera doesn't go through walls (tower-c2's west wall is 1.8 m from the spawn).
+          if (d.buildings.some((o) => x > o.plan.inner.x0 && x < o.plan.inner.x1 && z > o.plan.inner.z0 && z < o.plan.inner.z1)) continue;
+          expect(homeNear(b, floor, x, y, z, false), `${b.id} from ${x.toFixed(1)},${y},${z.toFixed(1)}`).toBe(false);
+        }
+      }
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
 
+  it('loads a house\'s models at its door and a flat\'s up with it', () => {
+    const house = d.buildings.find((b) => b.id === 'house-2')!;
+    const f = house.footprint;
+    expect(homeNear(house, 0.1, f.x, 1.7, f.z + f.d / 2 + 1, false)).toBe(true);
+    expect(homeNear(house, 0.1, f.x, 1.7, f.z + f.d / 2 + 20, false)).toBe(false);
+    const tower = d.buildings.find((b) => b.id === 'tower-c2')!;
+    expect(homeNear(tower, 4.5, tower.footprint.x, 6, tower.footprint.z, false)).toBe(true);
+  });
+});

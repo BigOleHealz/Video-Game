@@ -23,10 +23,19 @@ export const fixedOf = (key: number): { building: number; storey: number } => ({
 type Material = 'plaster' | 'tile' | 'metal' | 'paint' | 'concrete';
 
 /** Soup per material and key, appended to as boxes are added. */
-class Soup {
-  readonly parts = new Map<Material, Map<number, number[]>>();
+/**
+ * Interior parts whose name starts with this hold the home furniture that has a model (homeModelled): the box versions,
+ * drawn until VenueProps has the models in place (the skin hides them per building, ChunkSkin.setHomeModels).
+ */
+export const HOME_PART = 'home:';
 
-  private list(m: Material, key: number): number[] {
+class Soup {
+  readonly parts = new Map<string, Map<number, number[]>>();
+  /** Put in front of every material name while drawing (HOME_PART for modelled home furniture). */
+  prefix = '';
+
+  private list(material: Material, key: number): number[] {
+    const m = this.prefix + material;
     let byKey = this.parts.get(m);
     if (!byKey) this.parts.set(m, (byKey = new Map()));
     let list = byKey.get(key);
@@ -89,8 +98,8 @@ class Soup {
   }
 
   /** Per material, the soup sorted by key with each key's triangle range: what ChunkSkin draws. */
-  build(): Map<Material, ChunkedPart> {
-    const out = new Map<Material, ChunkedPart>();
+  build(): Map<string, ChunkedPart> {
+    const out = new Map<string, ChunkedPart>();
     for (const [m, byKey] of this.parts) {
       const keys = [...byKey.keys()].sort((a, b) => a - b);
       const total = keys.reduce((n, k) => n + byKey.get(k)!.length, 0);
@@ -189,7 +198,7 @@ export function homeModelled(f: Pick<Furniture, 'kind' | 'w' | 'h'>): boolean {
   }
 }
 
-export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
+export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<string, ChunkedPart> {
   const soup = new Soup();
   const lean = modelled.lean === true;
   for (const { plan, index } of buildings) {
@@ -268,13 +277,15 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
-      if (modelled.homes && homeModelled(f)) return;
+      // With the home models, those pieces' boxes go in their own parts: drawn from afar, hidden once the models load.
+      soup.prefix = modelled.homes && homeModelled(f) ? HOME_PART : '';
       // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
       // takes off only the part whose wall or ceiling fell (docs/DESTRUCTION.md).
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
       furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0);
+      soup.prefix = '';
     });
   }
   return soup.build();
