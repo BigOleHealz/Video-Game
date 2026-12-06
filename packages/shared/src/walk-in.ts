@@ -1080,6 +1080,40 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
         free.shift();
       }
     }
+    // A kitchen too narrow for the rows' wide aisles (most flats' are 5 to 6 m) still gets its table: wherever it fits
+    // nearest the middle, 0.6 m of floor round the chairs and clear of the counters, doors and stairs.
+    const table = free[0];
+    if (table && table.items[0]!.kind === 'dining') {
+      // Failing that, a small square table for two.
+      const it = table.items[0]!;
+      const chair = table.items[1]!;
+      const pair: Group = { w: 0.9, d: 1.75, free: true, items: [
+        { ...it, w: 0.8, d: 0.8 },
+        { ...chair, ox: 0, oz: -0.6 },
+        { ...chair, ox: 0, oz: 0.6, turn: 2 },
+      ] };
+      const mx = (r.x0 + r.x1) / 2;
+      const mz = (r.z0 + r.z1) / 2;
+      for (const g of [table, pair]) {
+        let best: [number, number, number, number] | null = null;
+        for (const yaw of [0, Math.PI / 2]) {
+          const f0 = footprint(0, 0, g.w, g.d, yaw);
+          for (let cx = r.x0 + 0.6 - f0.x0; cx <= r.x1 - 0.6 - f0.x1 + 1e-6; cx += 0.1) {
+            for (let cz = r.z0 + 0.6 - f0.z0; cz <= r.z1 - 0.6 - f0.z1 + 1e-6; cz += 0.1) {
+              const f = footprint(cx, cz, g.w, g.d, yaw);
+              if (taken.some((t) => overlaps(t, f, 0.6))) continue;
+              const dist = (cx - mx) ** 2 + (cz - mz) ** 2;
+              if (!best || dist < best[3] - 1e-9) best = [cx, cz, yaw, dist];
+            }
+          }
+        }
+        if (!best) continue;
+        taken.push(footprint(best[0], best[1], g.w, g.d, best[2]));
+        emit(g, best[0], best[1], best[2]);
+        free.shift();
+        break;
+      }
+    }
   }
   if (ART_ROOMS.has(room.use)) hangArt(room, floor, r, partitions, edges, out, first);
 }
