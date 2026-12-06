@@ -3295,7 +3295,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); },
     get glades() { return glades ? glades.drawn() : null; },
     /** The destroyers in view: their pose, and whether her model (marine.ts) or her far silhouette (warship-proxy.ts) draws her. */
-    get warships() { return [...sim.vehicles.values()].filter(isDestroyer).map((v) => ({ id: v.id, x: v.x, z: v.z, yaw: v.yaw, speed: v.speed, model: marine.bigShown(v.id), far: warshipProxy.shown().includes(v.id) })); },
+    get warships() { return [...sim.vehicles.values()].filter(isDestroyer).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, health: v.health, wrecked: !!v.wrecked, pitch: v.pitch, roll: v.roll, dents: v.dents, model: marine.bigShown(v.id), far: warshipProxy.shown().includes(v.id) })); },
     /** The Sunbreak labyrinth's plan (nodes, edges, ways in, the cache), for pilots walking it. */
     sunbreakMaze() { return sunbreakLayout(); },
     /** The debris field: whether the sunken plane is drawn. */

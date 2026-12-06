@@ -176,6 +176,8 @@ import {
   isHimarsRocket,
   isDestroyer,
   isDestroyerGunner,
+  destroyerHullDistance,
+  floodAfterHit,
   isNavalShell,
   mk45Fire,
   mk45Muzzle,
@@ -402,6 +404,7 @@ import { FallingRubble, type RubbleTarget } from './rubble';
 import { Topples, type ToppleSpot } from './topples';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
+import { WarshipWrecks } from './warship-wrecks';
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -529,6 +532,8 @@ export class Combat {
   readonly burningPeople = new Map<number, Burn>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Destroyers going down and their wrecks on the seabed (warship-wrecks.ts). */
+  readonly shipWrecks: WarshipWrecks;
   /** Aircraft blown up in the air and still falling, with who brought them down: they go off again where they hit. */
   private falling = new Map<number, number>();
   /** Cars lying on their side or roof, and the tick they came to rest there. */
@@ -632,6 +637,7 @@ export class Combat {
         }
       },
     });
+    this.shipWrecks = new WarshipWrecks(this.sim);
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
@@ -2381,11 +2387,28 @@ export class Combat {
   }
 
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
-  damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet'): void {
+  damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet', at?: { x: number; z: number }): void {
     const v = this.sim.vehicles.get(id);
     if (!v || v.wrecked) return;
     // Armour (armor.ts): the Humvee shrugs off most of it, the tank all but explosions.
     amount *= armorFactor(v, kind);
+    if (isDestroyer(v)) {
+      // A warship floods where she's hit and goes down when her health is gone, rather than burning (warship-damage.ts).
+      if (amount <= 0) return;
+      if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
+      const lost = Math.min(v.health ?? VEHICLE_HEALTH, amount);
+      v.dents = floodAfterHit(v, lost, VEHICLE_HEALTH, at);
+      // Fifteen fifteenths of her health leave a rounding hair: under a thousandth is gone.
+      const left = (v.health ?? VEHICLE_HEALTH) - amount;
+      v.health = left < 1e-3 ? 0 : left;
+      if (v.health === 0) {
+        const killer = this.vehicleAttacker.get(id) ?? 0;
+        this.vehicleAttacker.delete(id);
+        if (killer && this.sim.players.has(killer)) this.onCrime?.(killer, 'wreck', tick);
+        this.shipWrecks.sink(v, tick);
+      }
+      return;
+    }
     if (this.truck) {
       amount *= this.truck.armor(id, kind);
       this.truck.hit(id, attacker, tick);
@@ -2448,7 +2471,8 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
       // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
-      const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
+      // A warship measures to her steel, not her middle: she's 152 m long (warship-damage.ts).
+      const d = isDestroyer(v) ? destroyerHullDistance(v, x, y, z) : Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
       if (d >= radius) continue;
       // The cash truck's doors take a blast at them (truck.blast opened them above); the truck itself is spared.
       if (this.truck?.shields(v.id, x, y, z)) continue;
@@ -2457,7 +2481,7 @@ export class Combat {
         this.shove(v, x, y, z, d, radius);
         continue;
       }
-      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / radius), tick, attacker, 'blast');
+      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / radius), tick, attacker, 'blast', { x, z });
       if (hasGlass(v) && d < radius * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
       if (!isBoat(v) && !isAircraft(v)) {
         const dent = DENT_BLAST * (1 - d / radius);
@@ -2871,6 +2895,7 @@ export class Combat {
     this.crashWrecks(tick);
     this.clearSunk(tick);
     this.respawnWrecks(tick);
+    this.shipWrecks.step(tick);
     for (const [id, arms] of this.arms) {
       const p = this.sim.players.get(id);
       if (!p) continue;

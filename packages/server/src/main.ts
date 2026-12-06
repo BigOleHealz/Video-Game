@@ -50,6 +50,9 @@ const fireAt = process.env.FIRE_AT && [fx, fy, fz, fs].every(Number.isFinite) ? 
 const smuggling = process.env.SMUGGLING !== '0';
 // Warships per Free Roam room (the destroyer at her anchorage, warship.ts). One by default; WARSHIPS=0 leaves her out.
 const warships = Math.max(0, Number(process.env.WARSHIPS ?? 1) || 0);
+// SHIP_HITS=count@seconds: that many rockets on the destroyer's side that far in (local testing of damage and sinking).
+const [hitCount, hitSeconds] = (process.env.SHIP_HITS ?? '').split('@').map(Number);
+const shipHits = process.env.SHIP_HITS && Number.isFinite(hitCount) && Number.isFinite(hitSeconds) ? { count: hitCount!, tick: Math.round(hitSeconds! * TICK_HZ) } : undefined;
 const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
 const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
@@ -98,7 +101,7 @@ caveMesh(CAVE_COLLISION_CELL);
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, smuggling, smuggleAt, warships, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, smuggling, smuggleAt, warships, shipHits, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,
