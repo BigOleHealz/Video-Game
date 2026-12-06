@@ -107,8 +107,8 @@ export const ISLA_ROADS: readonly Road[] = [
  */
 export const ISLA_BUILDINGS: readonly Footprint[] = [
   // Downtown north of the boulevard (x 4688..4767, z -67..-24): shops and a café on the boulevard, flats behind.
-  { id: 'isla-apartments-n1', kind: 'apartments', x: 4698, z: -33, w: 14, d: 18, h: 18, destructible: true },
-  { id: 'isla-shops-n1', kind: 'storefront', x: 4717, z: -28.5, w: 20, d: 8, h: 9, destructible: true },
+  { id: 'isla-apartments-n1', kind: 'apartments', x: 4698, z: -33.5, w: 14, d: 18, h: 18, destructible: true },
+  { id: 'isla-shops-n1', kind: 'storefront', x: 4717, z: -29, w: 20, d: 9, h: 9, destructible: true },
   { id: 'isla-cafe', kind: 'cafe', name: 'Café Arena', x: 4738, z: -30.5, w: 14, d: 12, h: 6, destructible: true },
   { id: 'isla-shops-n2', kind: 'storefront', x: 4758, z: -30.5, w: 14, d: 12, h: 8, destructible: true },
   { id: 'isla-apartments-n2', kind: 'apartments', x: 4706, z: -59.5, w: 22, d: 14, h: 12, destructible: true },
