@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, normalView, positionLocal, positionViewDirection, uniform, vec3 } from 'three/tsl';
-import { inSunbreakFlood, sunbreakFloodBore, sunbreakFloodDark, sunbreakFloodPocketAt, CAVE_COLLISION_CELL, CAVE_NODES, CAVE_POCKETS, CAVE_SITE, caveDark, caveMeshSteps, cavePocketAt, caveStone, type CaveMesh, type CaveNodeName } from '@game/shared';
+import { inSunbreakFlood, sunbreakFloodBore, sunbreakFloodDark, sunbreakFloodPocketAt, CAVE_COLLISION_CELL, CAVE_NODES, CAVE_POCKETS, CAVE_SITE, caveDark, caveMeshSteps, cavePocketAt, caveStone, nearCaves, WATER_LEVEL, type CaveMesh, type CaveNodeName } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { archesQuality, enclosure, TriplanarRock, type ArchesQuality } from './arches-view';
 
@@ -16,7 +16,26 @@ import { archesQuality, enclosure, TriplanarRock, type ArchesQuality } from './a
 
 /** The build starts once the camera is this far (m) from the site. */
 export const CAVE_BUILD_RANGE = 260;
-const BUDGET_MS = 3;
+/** ...and no higher than this (m) over the water: a swimmer or boat on the way builds it, an aircraft passing over doesn't. */
+export const CAVE_BUILD_CEILING = 20;
+/** Main-thread milliseconds a frame spends on the build, and how much more once the camera is close. */
+export const CAVE_BUDGET_MS = 3;
+export const CAVE_NEAR_BUDGET_MS = 12;
+/** Close (m, round the caves' bounds): the build hurries, as the diver may be at a mouth within seconds. */
+export const CAVE_NEAR = 60;
+
+/**
+ * Milliseconds the caves' build may take this frame with the camera at (x, y, z): 0 to wait, Infinity to finish now.
+ * Physics builds the walls' collision at once (shared caveMesh), so a camera already in the tunnels with nothing drawn
+ * would swim blind into invisible rock (#985): one hitch to finish beats that. Before, the build only started once the
+ * camera was under, at 3 ms a frame over some 1,700 steps on Medium, so a diver straight down to a mouth got there first.
+ */
+export function caveBuildBudget(x: number, y: number, z: number): number {
+  if (Math.hypot(x - CAVE_SITE.x, z - CAVE_SITE.z) > CAVE_BUILD_RANGE) return 0;
+  if (y - WATER_LEVEL > CAVE_BUILD_CEILING) return 0;
+  if (!nearCaves(x, z, CAVE_NEAR)) return CAVE_BUDGET_MS;
+  return caveDark(x, y, z) > 0 ? Infinity : CAVE_NEAR_BUDGET_MS;
+}
 
 /** The main passage, mouth to stash: where the guideline runs. */
 const LINE_ROUTE: readonly CaveNodeName[] = ['mouthA', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'stash'];
@@ -109,12 +128,15 @@ export class CavesView {
     this.group.add(this.pockets, this.line);
   }
 
-  update(x: number, z: number): void {
+  /** Builds a little more, if the camera at (x, y, z) is near enough (caveBuildBudget). Call every frame, under or not. */
+  update(x: number, y: number, z: number): void {
     if (this.mesh || this.disposed) return;
-    if (Math.hypot(x - CAVE_SITE.x, z - CAVE_SITE.z) > CAVE_BUILD_RANGE) return;
+    const budget = caveBuildBudget(x, y, z);
+    if (budget === 0) return;
+    if (budget === Infinity) return this.finish();
     this.rock.load();
     this.build ??= this.steps();
-    const end = performance.now() + BUDGET_MS;
+    const end = performance.now() + budget;
     while (performance.now() < end) {
       const step = this.build.next();
       if (!step.done) continue;
