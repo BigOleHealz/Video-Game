@@ -59,7 +59,8 @@ export function dockPrompt(x: number, z: number, driving: number, cash: number, 
   return `${pressHint('use', touch)} to hire this ${t.what}: $${t.price}, $${t.deposit} back when you bring it here`;
 }
 
-const CSS = `.dk-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 172px);transform:translateX(-50%);background:rgba(8,14,16,.7);color:#f2f4f0;border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font:600 14px system-ui,sans-serif;pointer-events:none;z-index:5}`;
+const CSS = `.dk-prompt{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 172px);transform:translateX(-50%);background:rgba(8,14,16,.7);color:#f2f4f0;border-radius:999px;padding:6px 14px;display:none;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;font:600 14px system-ui,sans-serif;pointer-events:none;z-index:5}
+@media (pointer:coarse){.dk-prompt{left:calc(env(safe-area-inset-left) + 12px);transform:none;white-space:normal;max-width:calc(100vw - 250px);border-radius:14px;text-overflow:clip}}`;
 
 /** The rental dock's prompt: plain DOM, one line. */
 export class DockUi {
