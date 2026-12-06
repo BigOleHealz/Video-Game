@@ -430,6 +430,15 @@ fr_settings                                    -- owner toggles that work withou
 - **FR11 must merge before `FR_AUTO_BUILD=1` in production.**
 - Tests: `auto.test.ts`, the store contract, `e2e/feature-auto-build.spec.ts`.
 
+## Built: FR8 (inbox and owner alerts)
+
+- Code: `service.ts` (`notify()` after every successful lifecycle move, `inbox()`, `markInboxRead()`, `budgetAlert()`), `alerts.ts` (`WebhookAlerts`: https only, Discord/Slack-shaped `{content, text}` JSON, 3 tries with backoff, request number + public title + admin link only), migration `FEATURE_INBOX_MIGRATION` (`fr_inbox`). Client: the account box's "Inbox (n)" link (signed-in players) and `feature-inbox-panel.ts` (loads on open; opening marks all read; a message opens the player's own request, or the board for one they backed).
+- Who hears what: the requester gets "on the board" and "voting closed"; the requester plus every live voter and paying sponsor get threshold reached, vetoed (with the owner's reason), building, ready to try, live, failed and rejected. Messages are written by the server from the request's state and public title, never from player text.
+- Owner alerts (`FR_OWNER_WEBHOOK_URL`, optional; `FR_ADMIN_URL`, optional, adds a link to the owner page): entered veto window, held for review (failed gate or sponsor held), build ready, community budget used up (once a month).
+- API: `GET /api/fr/inbox` (newest 50 + unread count), `POST /api/fr/inbox/read {upTo?}`.
+- Not done: pledge charge/decline messages (FR10), "held for suspicious votes" (FR11), email.
+- Tests: `inbox.test.ts`, the store contract, `http.test.ts`, the inbox steps in `e2e/feature-board.spec.ts`.
+
 ## Phases (Part 2)
 
 Each is its own PR on `CI passed`; the ones touching the build workflow or e2e also wait for the full suite. Phases are ordered so each one is useful alone.

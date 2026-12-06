@@ -86,6 +86,21 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     url.searchParams.delete('board');
     history.replaceState(history.state, '', url);
   }
+  /** The feature-request inbox (FR8): unread count on the link; its panel's code loads only when it opens. */
+  let unread = 0;
+  let closeInbox: (() => void) | null = null;
+  const openInbox = (): void => {
+    if (!client || closeInbox) return;
+    const c = client;
+    void import('./feature-inbox-panel').then(({ openFeatureInbox }) => {
+      if (stopped || closeInbox) return;
+      closeInbox = openFeatureInbox(c, (item) => (item.mine || !c.featureRequests?.board ? openRequests(item.requestId) : openBoard(item.requestId)), (n) => {
+        unread = n;
+        const a = box.querySelector('.acct-inbox');
+        if (a) a.textContent = inboxLabel(unread);
+      }, () => { closeInbox = null; });
+    });
+  };
   const boardLinks = (): HTMLButtonElement[] => (client?.featureRequests?.board ? [link('Feature board', () => openBoard(), 'acct-board')] : []);
   box.className = 'acct';
   box.hidden = true;
@@ -198,6 +213,7 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         const links = el('div', { className: 'acct-links' },
           ...(client?.featureRequests ? [link('Request a feature', () => openRequests(), 'acct-fr')] : []),
           ...boardLinks(),
+          ...(client?.featureRequests ? [link(inboxLabel(unread), () => openInbox(), 'acct-inbox')] : []),
           ...(client?.featureRequests && (a.role === 'owner' || a.role === 'admin') ? [link('Review requests', () => window.open(adminUrl(), '_blank', 'noopener'), 'acct-fr-admin')] : []),
           link('Change name', () => { view = 'rename'; say(a.renameAt ? `You can change it again on ${new Date(a.renameAt).toLocaleDateString()}.` : ''); render(); }),
           link('Sign out', () => void signOut()),
@@ -268,6 +284,9 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
         view = !me ? 'guest' : me.username ? 'signed' : 'name';
         if (returnedFrom && view === 'signed' && client.featureRequests) openRequests(returnedFrom);
         if (boardReturn && client.featureRequests?.board) openBoard(boardReturn);
+        if (me?.username && client.featureRequests) {
+          unread = await client.api<{ unread: number }>('GET', '/api/fr/inbox').then((r) => r.unread, () => 0);
+        }
       }
     } catch (error) {
       if (error instanceof AccountRequestError) say(error.message, 'bad');
@@ -283,5 +302,11 @@ export function mountAccountPanel(box: HTMLElement, onReady: (canPlay: boolean, 
     clearTimeout(checkTimer);
     closeRequests?.();
     closeBoard?.();
+    closeInbox?.();
   };
+}
+
+/** The account box's inbox link: "Inbox" or "Inbox (3)". */
+export function inboxLabel(unread: number): string {
+  return unread > 0 ? `Inbox (${unread > 99 ? '99+' : unread})` : 'Inbox';
 }
