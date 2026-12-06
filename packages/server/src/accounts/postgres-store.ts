@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { isRole, type Role } from '@game/shared';
-import { FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
+import { FEATURE_BOARD_MIGRATION, FEATURE_REQUESTS_MIGRATION, PostgresFeatureRequestStore } from '../feature-requests/postgres';
 import type { FeatureRequestStore } from '../feature-requests/store';
 import { EMPTY_PROGRESS, type Account, type BefriendResult, type BlockedAccount, type FriendLink, type Progress, type Store } from './store';
 
@@ -66,6 +66,8 @@ export const MIGRATIONS: readonly string[] = [
   `alter table progress add column look text`,
   // Sign out everywhere: session tokens issued before this are refused.
   `alter table accounts add column sessions_valid_after timestamptz`,
+  // O5 Part 2: the public board, votes and reports (docs/FEATURE-REQUESTS.md, FR6).
+  FEATURE_BOARD_MIGRATION,
 ];
 
 interface AccountRow {
@@ -212,7 +214,12 @@ export class PostgresStore implements Store {
 
   async deleteAccount(id: string): Promise<void> {
     if (!UUID.test(id)) return;
-    await this.sql`delete from accounts where id = ${id}`;
+    await this.sql.begin(async (tx) => {
+      // Its votes go with it (cascade); the cached counts on what it voted for are recounted.
+      const voted = (await tx<{ request_id: string }[]>`select request_id from feature_votes where account_id = ${id}`).map((r) => r.request_id);
+      await tx`delete from accounts where id = ${id}`;
+      if (voted.length) await tx`update feature_requests f set vote_count = (select count(*) from feature_votes v where v.request_id = f.id and v.voided_at is null) where f.id = any(${voted}::uuid[])`;
+    });
   }
 
   async friendLinks(id: string): Promise<FriendLink[]> {
