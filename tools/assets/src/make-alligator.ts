@@ -173,7 +173,13 @@ for (const node of root.listNodes()) {
   node.getParentNode()?.removeChild(node);
   root.listScenes()[0]!.addChild(node);
 }
-for (const m of root.listMaterials()) m.getNormalTextureInfo()?.setTexCoord(0);
+// The source scan packs 0.68 metalness into its MR map: hide is not metal, and the swamp's sky lit it blue. Its grey
+// hide is warmed and darkened towards a wild American alligator's olive black.
+for (const m of root.listMaterials()) {
+  m.getNormalTextureInfo()?.setTexCoord(0);
+  m.setMetallicFactor(0);
+  m.setBaseColorFactor([0.72, 0.74, 0.56, 1]);
+}
 // Everything else (the bank, grass, water, the animation) goes.
 for (const node of root.listNodes()) if (node.getMesh() && !node.getMesh()!.listPrimitives().some((p) => keep.has(p))) node.setMesh(null).setSkin(null);
 for (const a of root.listAnimations()) a.dispose();
