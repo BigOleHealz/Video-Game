@@ -1,5 +1,6 @@
 import type { Ray } from './combat';
 import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, type VehicleState } from './vehicle';
+import { DESTROYER_HELM } from './warship';
 
 /**
  * Car glass, and the people behind it. Every car shares the Cheetah's collision box for driving, but a bullet meets the
@@ -16,6 +17,8 @@ export const Pane = { Windscreen: 0, Rear: 1, FrontLeft: 2, RearLeft: 3, FrontRi
 export type Pane = (typeof Pane)[keyof typeof Pane];
 export const PANES = 6;
 /** A pane's level: 0 whole, 1 holed, 2 spider-webbed, 3 gone. */
+/** Spider-webbed: still in the frame (a laminated windscreen after a hard crash). */
+export const WEBBED = 2;
 export const SHATTERED = 3;
 /** Every pane gone (a blown-up car). */
 export const ALL_SHATTERED = 0xfff;
@@ -67,13 +70,14 @@ const cabin = (belt: number, roof: number, front: [number, number], rear: [numbe
  */
 export const CABINS: readonly CarCabin[] = [
   cabin(0.8, 1.06, [-0.9, -0.3], [0.65, 0.62], 0.8, CHEETAH.halfWidth, [-0.37, 0.29, -0.22], 0.23),
-  cabin(0.8, 1.24, [-0.78, -0.32], [1.28, 0.98], 0.72, 0.86, [-0.33, 0.51, -0.07], 0.65, 0.65),
+  cabin(0.94, 1.29, [-1.16, -0.41], [1.62, 1.06], 0.76, 0.93, [-0.35, 0.43, -0.14], 0.19, 0.85),
   cabin(0.82, 1.2, [-0.84, -0.41], [1.89, 1.64], 0.68, 0.85, [-0.31, 0.51, -0.07], 0.65, 0.65),
   cabin(0.91, 1.39, [-0.98, -0.4], [1.69, 1.13], 0.74, 0.93, [-0.35, 0.55, -0.13], 0.6, 0.7),
   cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.34, 0.71, -0.29], 0.03),
-  cabin(0.99, 1.39, [-1.0, -0.79], [1.44, 1.21], 0.7, 0.92, [-0.31, 0.67, -0.35], 0.43, 0.9),
+  // The taxi is the police cruiser's car without the push bar: its measurements, scaled 1.017 and 0.037 m forward.
+  cabin(0.83, 1.22, [-0.85, -0.25], [1.49, 1.08], 0.7, 0.85, [-0.366, 0.53, -0.144], 0.19, 0.81),
 ];
-export const POLICE_CABIN: CarCabin = cabin(0.8, 1.19, [-0.85, -0.42], [1.32, 1.21], 0.68, 0.84, [-0.33, 0.51, -0.09], 0.65, 0.68);
+export const POLICE_CABIN: CarCabin = cabin(0.82, 1.2, [-0.8, -0.21], [1.5, 1.1], 0.69, 0.84, [-0.36, 0.52, -0.105], 0.22, 0.8);
 
 /**
  * The cash truck: armoured all over, its glass bulletproof. The body is its whole box (sill to the box roof, its own
@@ -386,6 +390,20 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
 }
 
 /**
+ * The pane a round fired from seat `seat` of a car at `pose` leaves the glasshouse by, along the world direction `dir`
+ * (from the occupant's head). Null when it leaves through the roof or the belt, or the seat is outside the glasshouse.
+ */
+export function exitPane(c: CarCabin, pose: { x: number; y: number; z: number; yaw: number }, seat: number, dir: readonly [number, number, number]): Pane | null {
+  const o = cabinHead(c, seat);
+  const cs = Math.cos(pose.yaw);
+  const sn = Math.sin(pose.yaw);
+  const d = [dir[0] * cs - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * cs];
+  const g = clip(planesOf(c, false), o, d, 12);
+  if (!g || g.leave < 0) return null;
+  return paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1);
+}
+
+/**
  * Where a boat's helmsman is, in the hull's frame (the waterline amidships, bow along -Z, as marine.ts draws it): a
  * seated hip (`seat`), a straddling hip leaning over the bars (`straddle`), or the feet of someone standing at a
  * console (`stand`). The same points client vehicle-seat.ts seats them at.
@@ -401,6 +419,8 @@ export const BOAT_RIDERS: Readonly<Record<number, BoatRider>> = {
   2: { kind: 'straddle', at: [0, 0.62, 0.3] },
   3: { kind: 'seat', at: [0.5, 0.55, 0.6] },
   4: { kind: 'stand', at: [0, -0.1, 1.45] },
+  // The destroyer's helmsman, inside the bridge (warship.ts).
+  12: { kind: 'stand', at: DESTROYER_HELM },
 };
 /** A patrol boat is drawn as the police RHIB: its helmsman stands to port of the console. */
 export const POLICE_BOAT_RIDER: BoatRider = { kind: 'stand', at: [-0.29, 0.18, 1.85] };

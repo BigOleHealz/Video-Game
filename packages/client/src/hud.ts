@@ -1,7 +1,9 @@
-import { FUEL_FULL, LOW_FUEL, MAX_HEALTH, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
+import { SpeedGauge, type SpeedUnit } from './speedometer';
+import { control } from './input-hints';
+import { FUEL_FULL, knots, LOW_FUEL, MAX_HEALTH, TELEGRAPH_NAMES, MAX_STARS, STARTING_WEAPONS, weaponBit, WEAPONS, type WantedView } from '@game/shared';
 
 const CSS = `
-.hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud{position:fixed;inset:0;pointer-events:none;z-index:5;font:600 14px system-ui,sans-serif;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px}
 .hud-cross i{position:absolute;background:rgba(255,255,255,.9);box-shadow:0 0 2px rgba(0,0,0,.8)}
 .hud-cross i:nth-child(1){left:10px;top:0;width:2px;height:7px}.hud-cross i:nth-child(2){left:10px;bottom:0;width:2px;height:7px}
@@ -22,7 +24,7 @@ const CSS = `
 .hud-scuba{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);width:180px;display:none;font:600 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:#d8f6ff;text-shadow:0 1px 2px #000}
 .hud-scuba span{display:block;margin-bottom:3px}.hud-scuba b{display:block;height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scuba i{display:block;height:100%;background:#f2d25a}
 .hud-scuba.low i{background:#ff5a3a;animation:hud-blink .5s steps(2) infinite}.hud-scuba.low span{color:#ffb4a0}.hud-air.low b{background:#ff8a2a;animation:hud-blink .5s steps(2) infinite}
-.hud-scooter{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 74px);width:180px;font:700 10px system-ui,sans-serif;letter-spacing:.08em;color:#ffd84a;text-shadow:0 1px 2px rgba(0,0,0,.7);display:none}
+.hud-scooter{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 94px);width:180px;font:700 10px system-ui,sans-serif;letter-spacing:.08em;color:#ffd84a;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35);display:none}
 .hud-scooter i{display:block;height:5px;margin-top:2px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.hud-scooter b{display:block;height:100%;background:#ffd84a}.hud-scooter.low b{background:#ff8a2a}
 .hud-deep{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(20,90,95,0),rgba(3,28,34,.55));opacity:0;transition:opacity .25s}
 .hud-fuel{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 48px);font-size:12px;letter-spacing:.06em;display:none}
@@ -33,16 +35,16 @@ const CSS = `
 .hud-hurt.on{opacity:1;transition:none}
 .hud-dead{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(40,0,0,.35);font-size:28px;letter-spacing:.08em}
 .hud-dead.on{display:flex}
-.hud-cash{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 14px);font-size:22px;letter-spacing:.03em;color:#9fe0a0;font-variant-numeric:tabular-nums}
+.hud-cash{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 14px);font-size:22px;letter-spacing:.03em;color:#8fe592;font-variant-numeric:tabular-nums}
 .hud-cash i{position:absolute;right:0;top:26px;font-style:normal;font-size:15px;opacity:0;transition:opacity .9s,transform .9s}
 .hud-cash i.on{opacity:1;transform:translateY(-4px);transition:none}.hud-cash i.minus{color:#ff8a7a}
-.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 48px);text-align:right;font-size:12px;letter-spacing:.06em}
+.hud-wanted{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 48px);text-align:right;font-size:12px;font-weight:700;letter-spacing:.06em}
 .hud-wanted .stars{font-size:26px;letter-spacing:2px;color:rgba(255,255,255,.28)}.hud-wanted .stars b{color:#fff;font-weight:inherit}
 .hud-wanted.pursuit .stars b{color:#ffd23a;animation:hud-blink .5s steps(2) infinite}
 @keyframes hud-blink{50%{color:#4aa3ff}}
-.hud-wanted.off{opacity:.55}
+.hud-wanted.off{color:rgba(255,255,255,.82)}
 .hud-slots{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;font-size:10px;letter-spacing:.05em}
-.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.35);color:rgba(255,255,255,.6)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0}
+.hud-slots span{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.45);color:rgba(255,255,255,.8)}.hud-slots span.on{background:rgba(255,255,255,.85);color:#111;text-shadow:none}.hud-slots span.hint{background:none;padding-left:0;color:rgba(255,255,255,.85)}
 .hud-toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:15px;letter-spacing:.1em;opacity:0;transition:opacity .6s}.hud-toast.on{opacity:1;transition:none}
 .hud-scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 33vmin,rgba(0,0,0,.6) 33.4vmin,#000 34.5vmin)}
 .hud-scope.on{display:block}
@@ -70,14 +72,14 @@ const CSS = `
 .hud-tank{position:absolute;left:calc(env(safe-area-inset-left) + 20px);bottom:calc(env(safe-area-inset-bottom) + 70px);font-size:13px;letter-spacing:.06em;display:none}
 .hud-tank b{display:block;width:120px;height:4px;margin-top:4px;background:rgba(255,255,255,.2)}.hud-tank b i{display:block;height:100%;background:#fff}
 .hud-tank small{display:block;opacity:.7;font-size:11px;margin-top:3px}
-.hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
-.hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-mortar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
+.hud-c4{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:12px;letter-spacing:.08em;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-mortar small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 .hud-mortar.warn span{color:#ff4a3a;font-weight:600}
-.hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.hud-himars{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);font-size:13px;letter-spacing:.06em;text-align:center;display:none;text-shadow:0 0 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9),0 1px 3px rgba(0,0,0,.8),0 0 12px rgba(0,0,0,.35)}
 .hud-himars b{display:block;width:160px;height:4px;margin:5px auto 0;background:rgba(255,255,255,.2)}.hud-himars b i{display:block;height:100%;background:#fff}
 .hud-himars small{display:block;opacity:.7;font-size:11px;margin-top:4px}
-@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-scuba{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-scooter{bottom:calc(env(safe-area-inset-bottom) + 186px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 20px);font-size:11px}.hud-ammo span{font-size:18px}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 6px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
+@media (pointer:coarse){.hud-slots{display:none}.hud-stick{display:none!important}.hud-flight{bottom:calc(env(safe-area-inset-bottom) + 200px)}.hud-flight i{display:none}.hud-air{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-scuba{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-scooter{bottom:calc(env(safe-area-inset-bottom) + 186px)}.hud-car{bottom:calc(env(safe-area-inset-bottom) + 148px)}.hud-fuel{bottom:calc(env(safe-area-inset-bottom) + 160px)}.hud-ammo{left:44%;transform:translateX(-50%);text-align:center;white-space:nowrap;bottom:calc(env(safe-area-inset-bottom) + 20px);font-size:11px}.hud-ammo span{font-size:18px}.hud-health{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px)}.hud-armor{left:44%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 6px)}.hud-tank{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 52px);bottom:auto;text-align:center}.hud-tank b{margin:4px auto 0}.hud-tank small{display:none}}
 `;
 
 export interface HudState {
@@ -90,6 +92,8 @@ export interface HudState {
   armor?: number | undefined;
   reloading: boolean;
   driving: boolean;
+  /** At the wheel of a car, boat or other non-aircraft vehicle: its forward speed and top speed (m/s), and the unit to show. */
+  speedo?: { speed: number; top: number; unit: SpeedUnit } | undefined;
   /** Health of the car being driven, 0..1. */
   car?: number | undefined;
   wanted?: WantedView | undefined;
@@ -119,6 +123,12 @@ export interface HudState {
   touchScope?: boolean | undefined;
   /** In a tank: how loaded the main gun is (0 just fired, 1 ready). */
   tank?: number | undefined;
+  /** At the destroyer's 5-inch (warship-guns.ts): rounds in the drum, how loaded the next is (0..1), seconds of drum refill left. Shown in the tank's box. */
+  naval?: NavalGunView | undefined;
+  /** At the destroyer's Phalanx or a 25 mm mount (warship-mounts.ts): its name, and the Phalanx's barrel heat. Shown in the tank's box. */
+  mount?: MountView | undefined;
+  /** At the destroyer's missile station. */
+  missiles?: MissileView | undefined;
   /** In a tank: smoke salvos left in the dischargers. */
   smoke?: number | undefined;
   /** Where the tank's gun points on screen (px), or null off screen. */
@@ -133,6 +143,8 @@ export interface HudState {
   pump?: string | undefined;
   /** At a submarine's controls: how deep its keel is (m), shown where a car's fuel is. */
   depth?: number | undefined;
+  /** At the destroyer's helm: the telegraph, her speed, the rudder and the water under her keel, where a car's fuel is. */
+  helm?: HelmView | undefined;
   /** Flying: the readout over the bottom of the screen. */
   flight?: FlightView | undefined;
   /** With the mortar out: the range its aim is set to (m) and the shell's time of flight (s). */
@@ -236,6 +248,92 @@ export function flightLines(f: FlightView): { top: string; mode: string } {
   return { top, mode };
 }
 
+/** The destroyer's helm readout: the telegraph notch, speed through the water, the rudder and the water under her keel (m). */
+export interface HelmView {
+  notch: number;
+  speed: number;
+  rudder: number;
+  keel: number;
+}
+
+/** The rudder's full throw (degrees), for the readout. */
+const RUDDER_DEGREES = 35;
+
+/**
+ * The helm's line: "AHEAD FULL · 23 KN · RUDDER 12° STBD · 14 M UNDER KEEL", with how worried to be about the depth:
+ * amber under 3 m of water under the keel, red under 1 m (she's about to touch). Pure, for tests.
+ */
+export function helmLabel(h: HelmView): { text: string; level: 'ok' | 'low' | 'empty' } {
+  const order = (TELEGRAPH_NAMES[h.notch] ?? 'Stop').toUpperCase();
+  const kn = Math.round(Math.abs(knots(h.speed)));
+  const deg = Math.round(Math.abs(h.rudder) * RUDDER_DEGREES);
+  const rudder = deg === 0 ? 'RUDDER AMIDSHIPS' : `RUDDER ${deg}° ${h.rudder > 0 ? 'STBD' : 'PORT'}`;
+  const keel = Math.max(0, h.keel);
+  const depth = keel > 99 ? 'DEEP WATER' : `${keel < 10 ? keel.toFixed(1) : Math.round(keel)} M UNDER KEEL`;
+  return { text: `${order} · ${kn}${h.speed < -0.05 ? ' KN ASTERN' : ' KN'} · ${rudder} · ${depth}`, level: keel < 1 ? 'empty' : keel < 3 ? 'low' : 'ok' };
+}
+
+/** The 5-inch gun's readout: the drum and the next round's load, or the drum's refill. */
+export interface NavalGunView {
+  rounds: number;
+  load: number;
+  refill: number;
+}
+
+/** A close-in mount's readout: which gun, and for the Phalanx how hot its barrels are (0..1) and whether they've locked out. */
+export interface MountView {
+  name: string;
+  heat?: number;
+  locked?: boolean;
+}
+
+/** "PHALANX · HEAT 40%", "PHALANX OVERHEATED", or "25 MM PORT". Pure, for tests. */
+export function mountLine(m: MountView): string {
+  const name = m.name.toUpperCase();
+  if (m.heat === undefined) return name;
+  return m.locked ? `${name} OVERHEATED` : `${name} · HEAT ${Math.round(m.heat * 100)}%`;
+}
+
+/** The missile station's readout (warship-missiles.ts): the mode up, its rounds, and what it needs before it can go. */
+export interface MissileView {
+  mode: number;
+  rounds: number;
+  /** Re-arming at her anchorage, 0..1 (0 when not). */
+  rearm: number;
+  /** Land attack: the distance to the aim point (m), or undefined out of reach. */
+  range?: number | undefined;
+  /** Anti-air: the seeker's progress to a lock, 0..1 (1 is locked). */
+  lock?: number | undefined;
+  touch?: boolean;
+}
+
+const MISSILE_NAMES = ['LAND ATTACK', 'ANTI-AIR', 'TORPEDO'];
+
+/** "LAND ATTACK 4 · 1.8 KM", "ANTI-AIR 8 · LOCKING 40%", "TORPEDO 6 · RE-ARMING 20%" and its hint. Pure, for tests. */
+export function missileReadout(m: MissileView): { line: string; hint: string } {
+  const name = MISSILE_NAMES[m.mode] ?? 'MISSILES';
+  const parts = [`${name} ${m.rounds}`];
+  if (m.rounds <= 0) parts.push('EMPTY: RE-ARM AT THE BUOY');
+  else if (m.mode === 0) parts.push(m.range === undefined ? 'OUT OF RANGE' : `${(m.range / 1000).toFixed(1)} KM`);
+  else if (m.mode === 1) parts.push((m.lock ?? 0) >= 1 ? 'LOCKED' : (m.lock ?? 0) > 0 ? `LOCKING ${Math.round((m.lock ?? 0) * 100)}%` : 'NO LOCK');
+  if (m.rearm > 0) parts.push(`RE-ARMING ${Math.round(m.rearm * 100)}%`);
+  const touch = !!m.touch;
+  const what = m.mode === 0 ? 'LAUNCH AT THE CROSSHAIR' : m.mode === 1 ? 'LAUNCH ONCE LOCKED' : 'TORPEDO';
+  return { line: parts.join(' · '), hint: `${control('fire', touch).toUpperCase()}: ${what} · ${control('reload', touch).toUpperCase()}: MODE` };
+}
+
+const MOUNT_HINT = 'FIRE: GUN · ROCKETS CROSSING THE STREAM CAN BURST';
+const CHAIN_HINT = 'FIRE: 25 MM · BURSTS ON BOATS AND AIRCRAFT';
+
+const TANK_HINT = 'FIRE: CANNON · AIM: MACHINE GUN · X: SMOKE';
+const NAVAL_HINT = 'FIRE: 5-INCH · THE MARKER IS WHERE IT LANDS';
+
+/** "5-INCH READY · 17/20", "5-INCH LOADING · 16/20" or "DRUM REFILL 12 S". Pure, for tests. */
+export function navalLine(n: NavalGunView): string {
+  if (n.rounds <= 0) return `DRUM REFILL ${Math.max(1, Math.ceil(n.refill))} S`;
+  return `5-INCH ${n.load >= 1 ? 'READY' : 'LOADING'} · ${n.rounds}/20`;
+}
+
 /** The fuel line over the car's health bar: the tank, or the fill while stopped at a pump. */
 /** The submarine's depth gauge: whole metres under the surface, or SURFACED. Pure, for tests. */
 export function depthLabel(depth: number): string {
@@ -249,8 +347,8 @@ export function fuelLabel(fuel: number, pump?: string): string {
 }
 
 /** Whether the crosshair shows: on foot, or under water with the speargun up; never driving, dead or looking down the sights. In a tank it shows where the turret is turning to. */
-export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank'> & { driving?: boolean }): boolean {
-  if (s.tank !== undefined) return s.health > 0;
+export function crosshairShown(s: Pick<HudState, 'health' | 'swimming' | 'spear' | 'sights' | 'tank' | 'naval' | 'mount' | 'missiles'> & { driving?: boolean }): boolean {
+  if (s.tank !== undefined || s.naval !== undefined || s.mount !== undefined || s.missiles !== undefined) return s.health > 0;
   return s.health > 0 && !s.driving && !s.sights && (!s.swimming || !!s.spear);
 }
 
@@ -312,6 +410,7 @@ export class Hud {
   private tank: HTMLElement;
   private tankBar: HTMLElement;
   private tankText: HTMLElement;
+  private tankHint: HTMLElement;
   private himars: HTMLElement;
   private himarsText: HTMLElement;
   private himarsBar: HTMLElement;
@@ -323,6 +422,7 @@ export class Hud {
   private lastOwned = -1;
   private lastHealth = MAX_HEALTH;
   private timers: number[] = [];
+  private speedo = new SpeedGauge();
 
   constructor() {
     this.style.textContent = CSS;
@@ -366,6 +466,7 @@ export class Hud {
     this.tank = q('.hud-tank');
     this.tankBar = q('.hud-tank b i');
     this.tankText = q('.hud-tank span');
+    this.tankHint = q('.hud-tank small');
     this.himars = q('.hud-himars');
     this.himarsText = q('.hud-himars span');
     this.himarsBar = q('.hud-himars b i');
@@ -373,6 +474,8 @@ export class Hud {
     this.mortar = q('.hud-mortar');
     this.mortarText = q('.hud-mortar span');
     this.mortarHint = q('.hud-mortar small');
+    this.root.appendChild(this.speedo.root);
+    document.head.appendChild(this.speedo.style);
     document.body.appendChild(this.root);
   }
 
@@ -395,7 +498,7 @@ export class Hud {
       // Pulled, the knob rises; pushed, it drops.
       if (!Number.isNaN(stick)) this.stickKnob.style.transform = `translateY(${(-stick * 20).toFixed(1)}px)`;
     }
-    this.ammo.style.display = dead || s.driving || s.swimming || s.sport ? 'none' : '';
+    this.ammo.style.display = dead || s.driving || s.swimming || s.sport || s.naval !== undefined || s.mount !== undefined || s.missiles !== undefined ? 'none' : '';
     const air = !dead && s.air !== undefined && s.air < 0.999;
     this.air.style.display = air ? 'block' : 'none';
     if (air) {
@@ -429,9 +532,15 @@ export class Hud {
       this.carBar.style.width = `${(s.car! * 100).toFixed(1)}%`;
       this.car.classList.toggle('low', s.car! < 0.45);
     }
-    const fuel = car && (s.fuel !== undefined || s.depth !== undefined) && !s.flight;
+    this.speedo.update(car && s.speedo && !s.flight ? s.speedo : null);
+    const fuel = car && (s.fuel !== undefined || s.depth !== undefined || s.helm !== undefined) && !s.flight;
     this.fuel.style.display = fuel ? 'block' : 'none';
-    if (fuel && s.depth !== undefined) {
+    if (fuel && s.helm) {
+      const h = helmLabel(s.helm);
+      if (h.text !== this.fuelText) this.fuel.textContent = this.fuelText = h.text;
+      this.fuel.classList.toggle('low', h.level === 'low');
+      this.fuel.classList.toggle('empty', h.level === 'empty');
+    } else if (fuel && s.depth !== undefined) {
       const text = depthLabel(s.depth);
       if (text !== this.fuelText) this.fuel.textContent = this.fuelText = text;
       this.fuel.classList.remove('low', 'empty');
@@ -463,7 +572,7 @@ export class Hud {
     } else if (this.scopeText) {
       this.scopeLabel.textContent = this.scopeText = '';
     }
-    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport);
+    this.showSlots(s.owned ?? STARTING_WEAPONS, s.weapon, dead || s.driving || !!s.sport || s.naval !== undefined || s.mount !== undefined || s.missiles !== undefined);
     this.showWanted(s.wanted);
     this.showCash(s.cash ?? 0);
     if (s.health < this.lastHealth - 0.5 && !dead) this.flash(this.hurt, 'on', 120);
@@ -484,19 +593,43 @@ export class Hud {
       if (this.himarsText.textContent !== text) this.himarsText.textContent = text;
       this.himarsBar.style.width = `${(Math.max(0, Math.min(1, s.himars!.load)) * 100).toFixed(0)}%`;
     }
-    const tank = s.tank !== undefined && !dead;
+    const naval = s.naval !== undefined && !dead;
+    const mount = s.mount !== undefined && !dead;
+    const missiles = s.missiles !== undefined && !dead;
+    const tank = (s.tank !== undefined || naval || mount || missiles) && !dead;
     this.tank.style.display = tank ? 'block' : 'none';
-    if (tank) {
+    if (missiles) {
+      const r = missileReadout(s.missiles!);
+      if (this.tankText.textContent !== r.line) this.tankText.textContent = r.line;
+      if (this.tankHint.textContent !== r.hint) this.tankHint.textContent = r.hint;
+      // The bar: the lock's progress, else re-arming, else the rounds left of a full load.
+      const full = [4, 8, 6][s.missiles!.mode] ?? 1;
+      const bar = s.missiles!.rearm > 0 ? s.missiles!.rearm : s.missiles!.mode === 1 ? s.missiles!.lock ?? 0 : s.missiles!.rounds / full;
+      this.tankBar.style.width = `${(Math.max(0, Math.min(1, bar)) * 100).toFixed(0)}%`;
+    } else if (mount) {
+      const text = mountLine(s.mount!);
+      if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      const hint = s.mount!.heat === undefined ? CHAIN_HINT : MOUNT_HINT;
+      if (this.tankHint.textContent !== hint) this.tankHint.textContent = hint;
+      // The Phalanx's bar is its heat; a 25 mm has no limit to show.
+      this.tankBar.style.width = `${((s.mount!.heat ?? 0) * 100).toFixed(0)}%`;
+    } else if (naval) {
+      const text = navalLine(s.naval!);
+      if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      if (this.tankHint.textContent !== NAVAL_HINT) this.tankHint.textContent = NAVAL_HINT;
+      this.tankBar.style.width = `${(Math.min(1, s.naval!.load) * 100).toFixed(0)}%`;
+    } else if (tank) {
       const ready = s.tank! >= 1;
       const text = `${ready ? 'CANNON READY' : 'LOADING'}${s.smoke !== undefined ? ` · SMOKE ${s.smoke}` : ''}`;
       if (this.tankText.textContent !== text) this.tankText.textContent = text;
+      if (this.tankHint.textContent !== TANK_HINT) this.tankHint.textContent = TANK_HINT;
       this.tankBar.style.width = `${(Math.min(1, s.tank!) * 100).toFixed(0)}%`;
     }
     const gun = (tank || (!dead && !!s.doorGun)) && s.gunAt;
     this.gun.style.display = gun ? 'block' : 'none';
     if (gun) {
       this.gun.style.transform = `translate(${s.gunAt!.x.toFixed(0)}px,${s.gunAt!.y.toFixed(0)}px)`;
-      this.gun.classList.toggle('loading', tank && s.tank! < 1);
+      this.gun.classList.toggle('loading', tank && (mount ? !!s.mount!.locked : naval ? s.naval!.load < 1 : s.tank! < 1));
     }
   }
 
@@ -514,8 +647,8 @@ export class Hud {
     const key = hidden ? '' : `${owned}:${weapon}`;
     if (key === this.slotsKey) return;
     this.slotsKey = key;
-    // The holster selector (Tab) shows everything carried; here just the key for it. The number keys still work.
-    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">HOLSTERS</span>';
+    // The weapon selector (Tab) shows everything carried; here just the key for it. The number keys pick its columns.
+    this.slots.innerHTML = hidden ? '' : '<span>TAB</span><span class="hint">WEAPONS · 1-7</span>';
   }
 
   /** Stars top right while wanted: flashing in a pursuit, steady with a countdown while the police search. */
@@ -570,5 +703,6 @@ export class Hud {
     for (const t of this.timers) clearTimeout(t);
     this.root.remove();
     this.style.remove();
+    this.speedo.style.remove();
   }
 }

@@ -118,5 +118,43 @@ describe('polygonDistance on a long coast', () => {
       // Right on the coast's own points too.
       for (const [x, z] of poly.slice(0, 50)) expect(polygonDistance(poly, x, z)).toBe(brute(poly, x, z));
     }
+    // A big island (a ragged 700 m disc): deep inside, the rings give up and use each cell's list of edges that can be
+    // nearest. Many points per cell, as a heightfield asks, including the cells' corners and edges.
+    const big: [number, number][] = [];
+    for (let i = 0; i < 2400; i++) {
+      const a = (i / 2400) * Math.PI * 2;
+      const r = 700 + 60 * Math.sin(a * 7) + 25 * Math.sin(a * 31) + 8 * Math.sin(a * 97);
+      big.push([1000 + r * Math.cos(a), -300 + r * Math.sin(a)]);
+    }
+    for (let k = 0; k < 6000; k++) {
+      const [x, z] = [1000 + (rand() - 0.5) * 1800, -300 + (rand() - 0.5) * 1800];
+      expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
+    }
+    for (let x = 900; x <= 1100; x += 4) for (let z = -400; z <= -200; z += 4) expect(polygonDistance(big, x, z)).toBe(brute(big, x, z));
+    // polygonInside is the sign of the distance (the boundary itself counts as outside), on short and long coasts.
+    const { polygonInside } = await import('./block');
+    const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    for (const poly of [big, square, cayOutline(CAYS[0]!)])
+      for (let k = 0; k < 3000; k++) {
+        const xs = poly.map((p) => p[0]);
+        const zs = poly.map((p) => p[1]);
+        const [x, z] = [Math.min(...xs) - 50 + rand() * (Math.max(...xs) - Math.min(...xs) + 100), Math.min(...zs) - 50 + rand() * (Math.max(...zs) - Math.min(...zs) + 100)];
+        expect(polygonInside(poly, x, z)).toBe(polygonDistance(poly, x, z) < 0);
+      }
+  });
+});
+
+describe('polygonDistanceWithin', () => {
+  it('is polygonDistance under the cap and ±cap past it, on a long coast and a short one', async () => {
+    const { polygonDistance, polygonDistanceWithin } = await import('./block');
+    const ring = (n: number, r: number) => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * 2 * Math.PI) * r * (1 + 0.2 * Math.sin(i * 0.7)), Math.sin((i / n) * 2 * Math.PI) * r] as const);
+    for (const poly of [ring(600, 300), ring(20, 50)]) {
+      for (let x = -420; x <= 420; x += 7.3)
+        for (let z = -420; z <= 420; z += 7.3) {
+          const d = polygonDistance(poly, x, z);
+          const want = Math.max(-25, Math.min(25, d));
+          expect(polygonDistanceWithin(poly, x, z, 25), `${x} ${z}`).toBe(want);
+        }
+    }
   });
 });

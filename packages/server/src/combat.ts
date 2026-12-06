@@ -13,6 +13,7 @@ import {
   sightsAtEye,
   driveByRay,
   driveByClear,
+  driveByGlass,
   driveByThrowFrom,
   driveByWeapon,
   type WeaponDef,
@@ -113,6 +114,8 @@ import {
   toCarFrame,
   fromCarFrame,
   Pane,
+  WEBBED,
+  isThrown,
   SHATTERED,
   ALL_SHATTERED,
   PED_HEALTH,
@@ -171,6 +174,28 @@ import {
   isBallistic,
   isHimars,
   isHimarsRocket,
+  isDestroyer,
+  isDestroyerGunner,
+  shipMount,
+  mountAim,
+  mountRay,
+  newPhalanxHeat,
+  phalanxTick,
+  PHALANX,
+  rayMiss,
+  INTERCEPT_RADIUS,
+  INTERCEPT_CHANCE,
+  type PhalanxHeat,
+  type ShipMount,
+  destroyerHullDistance,
+  floodAfterHit,
+  isNavalShell,
+  mk45Fire,
+  mk45Muzzle,
+  mk45Ready,
+  newMk45Loader,
+  NAVAL_SHELL_POWER_SCALE,
+  type Mk45Loader,
   himarsElevation,
   himarsSpot,
   podLaid,
@@ -283,14 +308,22 @@ import {
   isWing,
   reserveFull,
   reserveStart,
+  finiteAmmo,
+  spareCap,
+  BOUGHT_SPARE_MAGS,
   type KillHow, DeathCause, type DeathCauseId, } from '@game/shared';
 
 export interface Arms {
   weapon: number;
   /** Rounds in each weapon's magazine. */
   ammo: number[];
-  /** Spare rounds per weapon under the zombies armory (finite reloads); undefined elsewhere, where reloads are free. */
+  /**
+   * Spare rounds per weapon, for the weapons whose reloads are finite in this room (finiteAmmo: every gun in a zombie
+   * room; the gun store's stock in Free Roam unless the armory starts everyone with it). Free reloads ignore it.
+   */
   reserve?: number[];
+  /** Weapons bought at the gun store (a bit per WEAPONS index): kept through death, respawned with one magazine each. */
+  bought: number;
   /** Tick a reload finishes, 0 when not reloading. */
   reloadUntil: number;
   /** The room tick the trigger is next ready on (or `nextShotClock` on `clock`, whichever comes first: see `ready`). */
@@ -333,6 +366,8 @@ export interface Arms {
   nextFlare?: number;
   /** Flying the F-35, or aiming down a Stinger: what the seeker is on, and since when (homing.ts). */
   lock?: Lock | null;
+  /** At the destroyer's missile station: land attack, anti-air or torpedo (warship-missiles.ts MissileMode). */
+  missileMode?: number;
   /** The ticks that seeker takes to lock (the jet's or the shoulder launcher's). */
   lockTicks?: number;
   /** In a tank: the tick the smoke dischargers may fire again. */
@@ -375,6 +410,40 @@ export const SHELL_POWER = 1.5;
 /** A mortar shell's blast, against a rocket's: a 60 mm bomb, a little heavier than an RPG's warhead. */
 export const MORTAR_POWER = 1.25;
 
+import {
+  AIR_MISSILE_LOCK_RANGE,
+  AIR_MISSILE_TURN,
+  aimPoint,
+  cruiseDirection,
+  isAirMissile,
+  isLandMissile,
+  isMissileStation,
+  isShipMunition,
+  isTorpedo,
+  LAND_MISSILE_RANGE,
+  magazineFire,
+  magazineReady,
+  MAGAZINE,
+  missileLaunch,
+  MissileMode,
+  MISSILE_MODES,
+  newMagazine,
+  REARM_TICKS,
+  shipPoint,
+  STATION_EYE,
+  stepRearm,
+  torpedoDirection,
+  torpedoSeek,
+  TORPEDO_SHIP_HITS,
+  underHull,
+  WARSHIP_ANCHORAGES,
+  WARSHIP_ID_BASE as SHIP_ID_BASE,
+  DESTROYER_BEAM,
+  DESTROYER_LENGTH,
+  type Magazine,
+  type MissileVec,
+  type TorpedoTarget,
+} from '@game/shared';
 import type { Pedestrians } from './pedestrians';
 import type { Police } from './police';
 import type { Zombies } from './zombies';
@@ -390,6 +459,11 @@ import { FallingRubble, type RubbleTarget } from './rubble';
 import { Topples, type ToppleSpot } from './topples';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
+import { WarshipWrecks } from './warship-wrecks';
+
+/** A 25 mm round's burst on a boat or aircraft: a fraction of a rocket's power, and of its reach. */
+const CHAIN_GUN_BLAST_POWER = 0.12;
+const CHAIN_GUN_BLAST_REACH = 0.3;
 import { BLAST_GLASS_RADIUS, CAR_GLASS_HEIGHT, CAR_GLASS_REACH, CAR_GLASS_SPEED, pastWindows, type Glass } from './glass';
 
 /** How long a sunk car with nobody aboard stays on the seabed before it's cleared (30 Hz ticks): 20 s. */
@@ -517,6 +591,8 @@ export class Combat {
   readonly burningPeople = new Map<number, Burn>();
   /** Wrecks: the tick each one blew up. */
   readonly wrecks = new Map<number, number>();
+  /** Destroyers going down and their wrecks on the seabed (warship-wrecks.ts). */
+  readonly shipWrecks: WarshipWrecks;
   /** Aircraft blown up in the air and still falling, with who brought them down: they go off again where they hit. */
   private falling = new Map<number, number>();
   /** Cars lying on their side or roof, and the tick they came to rest there. */
@@ -548,6 +624,13 @@ export class Combat {
   private swings: SwingEvent[] = [];
   /** Someone died holding a weapon they had picked up: it falls where they stood. */
   onDrop?: (weapon: number, x: number, y: number, z: number, tick: number) => void;
+  /** Body armor (the gun store's, gun-store.ts): takes a round's damage to a player and returns what gets through. */
+  soak?: (id: number, amount: number, tick: number) => number;
+
+  /** A round's damage to `id` after their body armor (players only; anyone else takes it all). */
+  armored(id: number, amount: number, tick: number): number {
+    return this.soak && this.sim.players.has(id) ? this.soak(id, amount, tick) : amount;
+  }
   /** Sea life: shootable, and caught in blasts. */
   marine?: Marine;
   /** Dogs on leashes: shot, blown up, run over and beaten like people, traced by their own shape. */
@@ -626,6 +709,7 @@ export class Combat {
         }
       },
     });
+    this.shipWrecks = new WarshipWrecks(this.sim);
     this.charges = new Charges({
       sim,
       blast: (x, y, z, tick, attacker) => this.blast(x, y, z, tick, 0, attacker),
@@ -639,13 +723,19 @@ export class Combat {
     });
     sim.onCrash = (v, incoming, nx, nz) => {
       if (isAircraft(v)) return this.crashAircraft(v, incoming);
+      // A hard head-on hit throws the unbelted out through the windscreen (ejections.ts; done after the step).
+      this.onOccupantCrash?.(v, incoming, nx, nz);
       // The hit came from against the contact normal.
       if (incoming > DENT_SPEED && !isBoat(v)) dentVehicle(v, -nx, -nz, (incoming - DENT_SPEED) * DENT_PER_MS);
       if (incoming > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, crashDamage(incoming), this.clock(), 0, 'crash');
       // Driven (or thrown) into a shopfront: the glass the car body reaches goes, at the height it hit.
       if (incoming > CAR_GLASS_SPEED) this.glass?.breakNear(v.x, v.y + CAR_GLASS_HEIGHT, v.z, CAR_GLASS_REACH);
       // A hard hit takes out the car's own window on that side.
-      if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) v.glass = withPane(v.glass, crashPane(v.yaw, -nx, -nz), SHATTERED);
+      // A windscreen is laminated: it spider-webs in the frame, and only tears open when someone goes through it (ejections.ts).
+      if (incoming > CRASH_GLASS_SPEED && hasGlass(v)) {
+        const pane = crashPane(v.yaw, -nx, -nz);
+        v.glass = withPane(v.glass, pane, pane === Pane.Windscreen ? Math.max(WEBBED, paneLevel(v.glass, pane)) : SHATTERED);
+      }
     };
     this.throwables = new Throwables(sim, {
       blast: (x, y, z, tick, source, attacker, power) => this.blast(x, y, z, tick, source, attacker, power),
@@ -671,9 +761,18 @@ export class Combat {
     this.topples = new Topples(sim, (spots, by, tick) => this.crushLanding(spots, by, tick));
   }
 
+  /** Told of every land or water vehicle's crash, for what it does to the people inside (the room's Ejections). */
+  onOccupantCrash?: (v: VehicleState, incoming: number, nx: number, nz: number) => void;
+
+  /** Keeps someone the sim has down held there for at least `ticks` from `tick` (a body thrown through a windscreen). */
+  holdFor(id: number, ticks: number, tick: number): void {
+    const arms = this.arms.get(id);
+    if (arms) arms.downUntil = Math.max(arms.downUntil, tick + ticks);
+  }
+
   add(id: number): void {
     const start = LOADOUTS[this.armory];
-    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), ...this.startReserve(start.owned), reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
+    this.arms.set(id, { weapon: start.weapon, ammo: WEAPONS.map((w) => w.magazine), ...this.startReserve(start.owned), bought: 0, reloadUntil: 0, nextShot: 0, nextShotClock: 0, clock: 0, lastHit: -Infinity, diedAt: 0, downUntil: 0, owned: start.owned, aim: 0, pitch: 0, swing: null });
     const p = this.sim.players.get(id);
     if (p) p.health = MAX_HEALTH;
   }
@@ -728,6 +827,33 @@ export class Combat {
       arms.sights = false;
       arms.lock = null;
       if (!p.down) this.doorGunFire(id, flying, gun, input, tick, arms);
+      return;
+    }
+    // Aboard the destroyer the number keys move between her stations (sim.ts), so they don't switch weapons. At the
+    // 5-inch gun's station the trigger is the Mk 45 (warship-guns.ts).
+    if (flying && isDestroyer(flying) && (input.select !== undefined || input.buttons & Buttons.Switch)) return;
+    if (flying && isDestroyerGunner(flying, p.seat)) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && !flying.wrecked && input.buttons & Buttons.Fire) this.navalGun(id, flying, tick);
+      return;
+    }
+    // At the Phalanx or a 25 mm mount the trigger is that gun (warship-mounts.ts).
+    const mount = flying ? shipMount(flying, p.seat) : null;
+    if (flying && mount) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && !flying.wrecked) this.mountFire(id, flying, mount, input, tick, arms);
+      return;
+    }
+    // At the missile station: its missiles and torpedoes (warship-missiles.ts).
+    if (flying && isMissileStation(flying, p.seat)) {
+      arms.driveBy = false;
+      arms.sights = false;
+      if (!p.down && !flying.wrecked) this.missileStation(id, flying, input, tick, arms);
+      else arms.lock = null;
       return;
     }
     // Flying a wingsuit: both arms are holding the wings out, so no weapon comes out or fires.
@@ -839,8 +965,6 @@ export class Combat {
       return;
     }
     const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
-    // Straight ahead out of a car is its own windscreen: the trigger does nothing there.
-    if (!ray) return;
     if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
@@ -848,6 +972,9 @@ export class Combat {
     }
     arms.ammo[slot]!--;
     cool(arms, weapon.interval, tick);
+    // Out through our own windscreen or rear glass: it goes (the side windows are down). Everyone sees it shattered.
+    const outPane = seat ? driveByGlass(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0) : null;
+    if (seat && outPane !== null) seat.glass = hitPane(seat.glass, outPane, HEAVY_ROUND);
     this.fire(id, input, tick, weapon, ray, seat?.id);
   }
 
@@ -943,9 +1070,20 @@ export class Combat {
    * Under the zombies armory, reloads draw on spare rounds: the starting guns carry just one spare magazine (ammo is
    * scarce; kills drop more, see scavenge). Elsewhere, nothing (free reloads).
    */
-  private startReserve(owned: number): { reserve?: number[] } {
-    if (this.armory !== 'zombies') return {};
+  private startReserve(owned: number): { reserve: number[] } {
+    // Free Roam: nothing spare to start with. The starting kit reloads free; a bought gun comes back with one magazine.
+    if (this.armory !== 'zombies') return { reserve: WEAPONS.map(() => 0) };
     return { reserve: WEAPONS.map((_, w) => (owned & weaponBit(w) ? reserveStart(w) : 0)) };
+  }
+
+  /** Whether a weapon's reloads draw on spare rounds in this room. */
+  finite(weapon: number): boolean {
+    return finiteAmmo(this.armory, weapon);
+  }
+
+  /** Spare rounds a weapon carries when full, in this room. */
+  private cap(weapon: number): number {
+    return this.armory === 'zombies' ? reserveFull(weapon) : spareCap(weapon);
   }
 
   /**
@@ -954,7 +1092,7 @@ export class Combat {
    */
   scavenge(id: number): boolean {
     const arms = this.arms.get(id);
-    if (!arms?.reserve) return false;
+    if (!arms?.reserve || this.armory !== 'zombies') return false;
     const room = (w: number): number => (arms.owned & weaponBit(w) ? reserveFull(w) - (arms.reserve![w] ?? 0) : 0);
     let pick = room(arms.weapon) > 0 ? arms.weapon : -1;
     if (pick < 0) {
@@ -967,8 +1105,8 @@ export class Combat {
   }
 
   private reload(arms: Arms, slot: number, tick: number): void {
-    // Out of spare rounds (zombie rooms): no reload, the trigger just clicks.
-    if (arms.reserve && reserveFull(slot) > 0 && (arms.reserve[slot] ?? 0) <= 0) return;
+    // Out of spare rounds (finite ammo): no reload, the trigger just clicks.
+    if (arms.reserve && this.finite(slot) && (arms.reserve[slot] ?? 0) <= 0) return;
     arms.reloadUntil = tick + WEAPONS[slot]!.reloadTicks;
     arms.reloadSlot = slot;
   }
@@ -993,9 +1131,42 @@ export class Combat {
     if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
     arms.owned |= weaponBit(weapon);
     arms.ammo[weapon] = WEAPONS[weapon]!.magazine;
-    if (arms.reserve) arms.reserve[weapon] = reserveFull(weapon);
+    if (arms.reserve) arms.reserve[weapon] = this.cap(weapon);
     if (arms.weapon === Weapon.Fists) this.equip(arms, weapon, tick);
     return true;
+  }
+
+  /**
+   * A weapon bought at the gun store: carried from now on and through death. A gun comes loaded with a spare magazine
+   * (BOUGHT_SPARE_MAGS), a throwable as the one in hand. It goes into their hands, as a purchase should. False if they
+   * already carry it or can't take it (dead, in a vehicle).
+   */
+  buy(id: number, weapon: number, tick: number): boolean {
+    const arms = this.arms.get(id);
+    const p = this.sim.players.get(id);
+    if (!arms || !p || isDead(p) || p.vehicle || !WEAPONS[weapon] || arms.owned & weaponBit(weapon)) return false;
+    const def = WEAPONS[weapon]!;
+    arms.owned |= weaponBit(weapon);
+    arms.bought |= weaponBit(weapon);
+    arms.ammo[weapon] = def.magazine;
+    if (arms.reserve) arms.reserve[weapon] = def.kind === 'throw' ? 0 : Math.min(this.cap(weapon), def.magazine * BOUGHT_SPARE_MAGS);
+    this.equip(arms, weapon, tick);
+    return true;
+  }
+
+  /** Adds spare rounds to a carried, finite weapon, up to its cap. Returns the rounds added. */
+  addSpare(id: number, weapon: number, rounds: number): number {
+    const arms = this.arms.get(id);
+    if (!arms?.reserve || !(arms.owned & weaponBit(weapon)) || !this.finite(weapon) || rounds <= 0) return 0;
+    const before = arms.reserve[weapon] ?? 0;
+    arms.reserve[weapon] = Math.min(this.cap(weapon), before + rounds);
+    const added = arms.reserve[weapon]! - before;
+    // A throwable with none in hand (the last one thrown, out of spares): the new one comes straight into the hand.
+    if (WEAPONS[weapon]!.kind === 'throw' && arms.ammo[weapon]! <= 0 && arms.reserve[weapon]! > 0) {
+      arms.reserve[weapon]!--;
+      arms.ammo[weapon] = 1;
+    }
+    return added;
   }
 
   /** Puts a weapon straight into someone's hands (a gun bought in a zombie room). */
@@ -1016,9 +1187,9 @@ export class Combat {
   }
 
   /** What someone carries, the weapon in hand, and their spare rounds (null where reloads are free). */
-  kit(id: number): { owned: number; weapon: number; reserve: readonly number[] | null } | null {
+  kit(id: number): { owned: number; bought: number; weapon: number; reserve: readonly number[] | null } | null {
     const arms = this.arms.get(id);
-    return arms ? { owned: arms.owned, weapon: arms.weapon, reserve: arms.reserve ?? null } : null;
+    return arms ? { owned: arms.owned, bought: arms.bought, weapon: arms.weapon, reserve: arms.reserve ?? null } : null;
   }
 
   /** The tick a shooter's client was drawing others at, clamped to how far the server rewinds. */
@@ -1235,7 +1406,7 @@ export class Combat {
       return { shot, t, killed: false };
     } else if (hit) {
       this.jetHit(hit.id, ray, zone, tick, id);
-      const killed = this.hurt(hit.id, damage * (hit.head ? weapon.headshot : 1), tick, id, hit.head ? 'head' : 'body');
+      const killed = this.hurt(hit.id, this.armored(hit.id, damage * (hit.head ? weapon.headshot : 1), tick), tick, id, hit.head ? 'head' : 'body');
       if (killed && severs(zone)) shot.sever = true;
       return { shot, t, killed };
     } else if (wall?.vehicle !== undefined) {
@@ -1399,7 +1570,7 @@ export class Combat {
     const victim = seat ? rider : v.driver;
     if (victim) {
       shot.target = victim;
-      const killed = this.hurt(victim, amount, tick, attacker);
+      const killed = this.hurt(victim, this.armored(victim, amount, tick), tick, attacker);
       if (killed && head) shot.sever = true;
       return { shot, t, killed };
     }
@@ -1412,6 +1583,15 @@ export class Combat {
     if (head) shot.sever = true;
     this.killDriver(v, attacker, tick);
     return { shot, t, killed: true };
+  }
+
+  /** Hurts the traffic driver (or officer) at car `v`'s wheel by `amount` where they sit (a hard crash in their belt): killed, they slump. */
+  hurtDriver(v: VehicleState, amount: number, tick: number, attacker = 0): void {
+    if (!v.occupant || v.slumped || amount <= 0) return;
+    let h = this.driverHealth.get(v.id);
+    if (!h || h.occupant !== v.occupant) this.driverHealth.set(v.id, (h = { occupant: v.occupant, health: PED_HEALTH }));
+    h.health -= amount;
+    if (h.health <= 0) this.killDriver(v, attacker, tick);
   }
 
   /** A traffic driver (or an officer at a cruiser's wheel) is dead: slumped over the wheel and the horn, the car left to roll. */
@@ -1764,6 +1944,8 @@ export class Combat {
   }
 
   private shoulderCache: { tick: number; targets: LockTarget[] } | null = null;
+  /** Each destroyer's 5-inch loader drum, by ship id (warship-guns.ts). */
+  private readonly mk45 = new Map<number, Mk45Loader>();
 
   /** Whether a seeker at `from` sees `to`: no wall, building or ground in the way (vehicles don't hide it), and no smoke. */
   clearView(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, tick: number): boolean {
@@ -1820,6 +2002,185 @@ export class Combat {
       const m = coaxMuzzle(tank);
       this.round(id, input, tick, COAX, { ox: m.x, oy: m.y, oz: m.z, dx: m.dx, dy: m.dy, dz: m.dz }, tank.id, true);
     }
+  }
+
+  /** The destroyer's Mk 45 at the gunner's trigger: a round every 3 s from her 20-round drum, then its 20 s refill. */
+  private navalGun(id: number, ship: VehicleState, tick: number): void {
+    let loader = this.mk45.get(ship.id);
+    if (!loader) this.mk45.set(ship.id, (loader = newMk45Loader()));
+    if (!mk45Ready(loader, tick)) return;
+    mk45Fire(loader, tick);
+    const m = mk45Muzzle(ship);
+    this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell }, tick);
+    this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 3, tick);
+    if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, ship.x, ship.z, tick);
+    this.birds?.alarm(m.x, m.z, tick);
+  }
+
+  /** Each destroyer's Phalanx barrels' heat, by ship id (warship-mounts.ts). */
+  private readonly phalanxHeat = new Map<number, PhalanxHeat>();
+
+  /**
+   * A destroyer's close-in gun on its gunner's trigger: the Phalanx's stream (one round a tick until its barrels
+   * overheat, along the mount's own aim, and it can burst a rocket crossing it) or a 25 mm's slower, heavier rounds
+   * (where the gunner looks, inside the mount's arc, with a small burst on a boat or aircraft they hit).
+   */
+  private mountFire(id: number, ship: VehicleState, m: ShipMount, input: InputCommand, tick: number, arms: Arms): void {
+    const firing = (input.buttons & Buttons.Fire) !== 0;
+    let ray: Ray;
+    if (m === PHALANX) {
+      let heat = this.phalanxHeat.get(ship.id);
+      if (!heat) this.phalanxHeat.set(ship.id, (heat = newPhalanxHeat()));
+      if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) {
+        phalanxTick(heat, false);
+        return;
+      }
+      if (!phalanxTick(heat, true)) return;
+      cool(arms, m.weapon.interval, tick);
+      const [traverse, elevation] = ship.mounts ?? [PHALANX.centre, 0];
+      // A Gatling's spread: a seeded scatter, the same for a given ship and tick.
+      const a = Math.sin(tick * 12.9898 + ship.id * 78.233) * 43758.5453;
+      const b = Math.sin(tick * 39.346 + ship.id * 11.135) * 24634.6345;
+      ray = mountRay(ship, m, traverse! + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation! + ((b - Math.floor(b)) * 2 - 1) * 0.004);
+    } else {
+      if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
+      cool(arms, m.weapon.interval, tick);
+      const aim = mountAim(m, ship.yaw, input.yaw, input.pitch ?? 0);
+      ray = mountRay(ship, m, aim.traverse, aim.elevation);
+    }
+    const round = this.round(id, input, tick, m.weapon, ray, ship.id, true);
+    if (m === PHALANX) this.intercept(ray, Math.min(round.t + 2, m.weapon.range), ship, tick);
+    else this.chainGunBurst(round.shot.to, ship, tick, id);
+  }
+
+  /** Rockets and missiles crossing the Phalanx's stream (not her own shells): each has a chance per round of bursting early. */
+  private intercept(ray: Ray, length: number, ship: VehicleState, tick: number): void {
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i]!;
+      if (r.vehicle === ship.id || this.sim.players.get(r.shooter)?.vehicle === ship.id || isTorpedo(r.kind)) continue;
+      const at = rocketAt(r, tick);
+      if (rayMiss(ray, length, at.x, at.y, at.z).miss > INTERCEPT_RADIUS) continue;
+      const roll = Math.sin(r.id * 91.17 + tick * 3.731) * 15731.743;
+      if (roll - Math.floor(roll) >= INTERCEPT_CHANCE) continue;
+      this.rockets.splice(i, 1);
+      this.burst(r, tick, at);
+    }
+  }
+
+  /** A 25 mm round that struck a boat or an aircraft goes off on it: a small burst (bullets otherwise, no building damage). */
+  private chainGunBurst(to: readonly [number, number, number], ship: VehicleState, tick: number, attacker: number): void {
+    for (const v of this.sim.vehicles.values()) {
+      if (v.id === ship.id || v.wrecked || !(isBoat(v) || isAircraft(v))) continue;
+      const reach = (isAircraft(v) ? aircraftSpec(v).halfLength : boatSpec(v).halfLength) + 1.5;
+      if (Math.hypot(v.x - to[0], v.y - to[1], v.z - to[2]) > reach) continue;
+      this.blast(to[0], to[1], to[2], tick, ship.id, attacker, CHAIN_GUN_BLAST_POWER, CHAIN_GUN_BLAST_REACH);
+      return;
+    }
+  }
+
+  /** Each destroyer's missile magazine, by ship id, once she has fired (warship-missiles.ts). */
+  private readonly magazines = new Map<number, Magazine>();
+
+  /**
+   * The missile station on its operator's input: the reload control cycles land attack, anti-air and torpedo; the anti-air
+   * seeker holds a lock while the aim stays on an aircraft; each fresh press of the trigger looses one round of the mode
+   * up, if the magazine has one and its gap since the last has passed (a land attack missile needs a point in range, an
+   * anti-air missile a lock).
+   */
+  private missileStation(id: number, ship: VehicleState, input: InputCommand, tick: number, arms: Arms): void {
+    if (input.buttons & Buttons.Reload) {
+      arms.missileMode = ((arms.missileMode ?? 0) + 1) % MISSILE_MODES;
+      arms.lock = null;
+    }
+    const mode = arms.missileMode ?? MissileMode.Land;
+    const dir = rocketDirection(input.yaw, input.pitch ?? 0);
+    const eye = shipPoint(ship, STATION_EYE);
+    if (mode === MissileMode.Air) {
+      arms.lock = updateLock(arms.lock ?? null, eye, { x: dir.dx, y: dir.dy, z: dir.dz }, { x: dir.dx, y: dir.dy, z: dir.dz }, this.airTargets(tick), ship.id, tick, { range: AIR_MISSILE_LOCK_RANGE, clear: (t) => this.clearView(eye, t, tick) });
+      arms.lockTicks = SHOULDER_LOCK_TICKS;
+    } else arms.lock = null;
+    if (!(input.buttons & Buttons.Fire)) {
+      arms.fireHeld = false;
+      return;
+    }
+    if (arms.fireHeld) return;
+    arms.fireHeld = true;
+    let mag = this.magazines.get(ship.id);
+    if (!mag) this.magazines.set(ship.id, (mag = newMagazine()));
+    if (!magazineReady(mag, mode, tick)) return;
+    let goal: MissileVec | null = null;
+    if (mode === MissileMode.Land) {
+      goal = this.missileAim(ship, input.yaw, input.pitch ?? 0);
+      if (!goal) return;
+    }
+    if (mode === MissileMode.Air && !isLocked(arms.lock ?? null, tick, SHOULDER_LOCK_TICKS)) return;
+    magazineFire(mag, mode, tick);
+    const { at, dir: d } = missileLaunch(ship, mode, input.yaw);
+    const kind = mode === MissileMode.Land ? RocketKind.LandMissile : mode === MissileMode.Air ? RocketKind.AirMissile : RocketKind.Torpedo;
+    this.putRocket({ id: 0, shooter: id, x: at.x, y: at.y, z: at.z, dx: d.x, dy: d.y, dz: d.z, tick, kind, ...(goal ? { goal } : {}), ...(mode === MissileMode.Air ? { target: arms.lock!.target } : {}) }, ship.x, ship.z, tick);
+  }
+
+  /** What the anti-air seeker can lock: aircraft, police helicopters and lit jet wings, never a car or a boat. */
+  private airTargets(tick: number): LockTarget[] {
+    return this.lockables(tick).filter((t) => t.id >= HELI_TARGET || isAircraft(this.sim.vehicles.get(t.id) ?? {}));
+  }
+
+  /** Where the missile station's view (from its eye high over the bridge) meets the ground or sea within the land attack missile's reach of her, or null. */
+  missileAim(ship: VehicleState, yaw: number, pitch: number): MissileVec | null {
+    const eye = shipPoint(ship, STATION_EYE);
+    const d = rocketDirection(yaw, pitch);
+    const dir = { x: d.dx, y: d.dy, z: d.dz };
+    const at = aimPoint(eye, dir, (x, z) => this.sim.physics.carGround(x, z).y, LAND_MISSILE_RANGE + 200, (o, v, max) => this.sim.physics.raycast(o.x, o.y, o.z, v.x, v.y, v.z, max, ship.id)?.t ?? null);
+    return at && Math.hypot(at.x - ship.x, at.z - ship.z) <= LAND_MISSILE_RANGE ? at : null;
+  }
+
+  /** Each tick: a magazine whose ship is gone or sunk is dropped (a fresh ship comes back full), and one stopped at her buoy re-arms. */
+  private stepMagazines(): void {
+    for (const [id, mag] of this.magazines) {
+      const v = this.sim.vehicles.get(id);
+      if (!v || v.wrecked) {
+        this.magazines.delete(id);
+        continue;
+      }
+      const anchorage = WARSHIP_ANCHORAGES[id - SHIP_ID_BASE];
+      if (anchorage) stepRearm(mag, v, anchorage);
+    }
+  }
+
+  /** A destroyer's magazine for the snapshot: rounds left by mode and how far along re-arming is (full if she hasn't fired). */
+  magazineWire(ship: number): number[] {
+    const mag = this.magazines.get(ship);
+    return mag ? [...mag.rounds, mag.rearm / REARM_TICKS] : [...MAGAZINE.map((m) => m.rounds), 0];
+  }
+
+  /** The hulls a torpedo can go for: every boat and the submarine afloat, and the other destroyers, never the ship that fired it. */
+  private torpedoHulls(r: Rocket): TorpedoTarget[] {
+    const own = this.sim.players.get(r.shooter)?.vehicle;
+    const out: TorpedoTarget[] = [];
+    for (const v of this.sim.vehicles.values()) {
+      if (v.id === own || v.wrecked || !isBoat(v)) continue;
+      const ship = isDestroyer(v);
+      const spec = ship ? null : boatSpec(v);
+      out.push({ id: v.id, x: v.x, y: v.y ?? WATER_LEVEL, z: v.z, yaw: v.yaw, halfWidth: ship ? DESTROYER_BEAM / 2 : spec!.halfWidth, halfLength: ship ? DESTROYER_LENGTH / 2 : spec!.halfLength });
+    }
+    return out;
+  }
+
+  /** A torpedo going off under a hull: it breaks a boat's or the submarine's back at once, and counts as TORPEDO_SHIP_HITS rockets on a destroyer. */
+  private torpedoHit(id: number, at: { x: number; z: number }, tick: number, attacker: number): void {
+    const v = this.sim.vehicles.get(id);
+    if (!v || v.wrecked) return;
+    if (isDestroyer(v)) {
+      for (let k = 0; k < TORPEDO_SHIP_HITS; k++) this.damageVehicle(id, BLAST_VEHICLE_DAMAGE, tick, attacker, 'blast', at);
+    } else this.destroyVehicle(id, tick, attacker);
+  }
+
+  /** Rounds left in a destroyer's 5-inch drum, and whether it's refilling (the gunner's HUD; null for a ship that hasn't fired). */
+  mk45State(ship: number, tick: number): { rounds: number; refill: number } | null {
+    const l = this.mk45.get(ship);
+    if (!l) return null;
+    mk45Ready(l, tick);
+    return { rounds: l.rounds, refill: l.rounds === 0 ? Math.max(0, l.refilled - tick) : 0 };
   }
 
   /**
@@ -1907,6 +2268,26 @@ export class Combat {
       let step = rocketSpeed(r) * TICK_DT;
       // Launched this tick: it starts at the tube.
       const from = tick - 1 < r.tick ? { x: r.x, y: r.y, z: r.z } : rocketAt(r, tick - 1);
+      // The destroyer's land attack missile flies its own profile (up, over, low, down) and a torpedo its own run; both
+      // move their launch up to here each tick, as a homing missile does, so the wire still places them.
+      let hulls: TorpedoTarget[] | null = null;
+      if ((isLandMissile(r.kind) && r.goal) || isTorpedo(r.kind)) {
+        r.born ??= r.tick;
+        const dir = { x: r.dx, y: r.dy, z: r.dz };
+        let d: MissileVec;
+        if (isTorpedo(r.kind)) {
+          hulls = this.torpedoHulls(r);
+          // Not until it's in the water: the drop from the tube is a plain fall.
+          d = from.y < WATER_LEVEL ? torpedoDirection(dir, from, torpedoSeek(from, dir, hulls)) : dir;
+        } else d = cruiseDirection(dir, from, r.goal!, tick - r.born, (x, z) => this.sim.physics.carGround(x, z).y);
+        r.x = from.x;
+        r.y = from.y;
+        r.z = from.z;
+        r.dx = d.x;
+        r.dy = d.y;
+        r.dz = d.z;
+        r.tick = tick - 1;
+      }
       // A homing missile's seeker can be pulled off its target by a flare it sees (flares.ts decoy).
       if (r.target !== undefined && this.salvos.length) {
         r.seen ??= new Set();
@@ -1922,7 +2303,7 @@ export class Combat {
       }
       const target = r.target === undefined ? undefined : (r.target >= JET_TARGET ? this.lockables(tick) : r.target >= SMOKE_TARGET ? smokeSources(this.smoke, tick) : r.target >= FLARE_TARGET ? this.heat(tick) : this.lockables(tick)).find((t) => t.id === r.target);
       if (target) {
-        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : undefined);
+        const d = homeDirection({ x: r.dx, y: r.dy, z: r.dz }, from, target, rocketSpeed(r), TICK_DT, r.kind === RocketKind.Stinger ? STINGER_TURN : isAirMissile(r.kind) ? AIR_MISSILE_TURN : undefined);
         r.born ??= r.tick;
         r.x = from.x;
         r.y = from.y;
@@ -1939,14 +2320,15 @@ export class Combat {
       let reach = step;
       // An aircraft's own rockets leave from inside its box, and a shell its own tank's hull (the barrel can reach back
       // over the deck): they pass through. Aircraft rockets also fly over the bay's invisible edge walls.
-      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
+      const own = r.vehicle ?? (r.kind === RocketKind.Shell || isHimarsRocket(r.kind) || isShipMunition(r.kind) ? this.sim.players.get(r.shooter)?.vehicle || undefined : undefined);
       // Through a window that's gone, into the room behind it (or out of one): a whole one stops it (and its blast breaks it).
       const wall = pastWindows(this.glass, (ox, oy, oz, max) => this.sim.physics.raycast(ox, oy, oz, seg.dx, seg.dy, seg.dz, max, own, r.vehicle !== undefined), from.x, from.y, from.z, seg.dx, seg.dy, seg.dz, reach, (pane) => this.glass!.isBroken(pane));
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
       const wet = this.wetLength(from.y, seg.dy, reach);
-      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL) {
+      // (A torpedo is made for it: it runs on under water to the end of its life.)
+      if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL && !isTorpedo(r.kind)) {
         const left = PLUNGE_RUN - (r.wet ?? 0);
         if (wet > left) reach = Math.max(0, reach - (wet - left));
       }
@@ -1969,7 +2351,13 @@ export class Combat {
         reach = near!.t;
         if (target!.id >= HELI_TARGET && target!.id < FLYER_TARGET) air = { id: target!.id - HELI_TARGET, t: reach };
       }
-      const hit = air || person || animal || wall || fused || reach < step - 1e-6;
+      // A torpedo goes off once it's under a hull (never the ship that fired it).
+      let hull: TorpedoTarget | null = null;
+      if (hulls) {
+        const end = { x: from.x + seg.dx * reach, y: from.y + seg.dy * reach, z: from.z + seg.dz * reach };
+        if (end.y < WATER_LEVEL) hull = hulls.find((h) => underHull(end, h)) ?? null;
+      }
+      const hit = air || person || animal || wall || fused || hull || reach < step - 1e-6;
       if (!hit && tick - (r.born ?? r.tick) < rocketLife(r)) {
         r.wet = (r.wet ?? 0) + wet;
         continue;
@@ -1979,14 +2367,17 @@ export class Combat {
       this.rockets.splice(i--, 1);
       if (air) this.aircraft!.damage(air.id, BLAST_VEHICLE_DAMAGE, tick, r.shooter);
       // A shell slams into what it hits before it bursts.
-      if (r.kind === RocketKind.Shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
+      const shell = r.kind === RocketKind.Shell || isNavalShell(r.kind);
+      if (shell && !air && !person && wall?.vehicle !== undefined) this.damageVehicle(wall.vehicle, SHELL_HIT_DAMAGE * (isNavalShell(r.kind) ? NAVAL_SHELL_POWER_SCALE : 1), tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'shell');
       // A rocket straight into an ordinary car: it takes the full blast whatever part it struck, so it goes up with the
       // rocket. (Armour keeps its own count of rockets: armor.ts.)
-      else if (r.kind !== RocketKind.Shell && !air && wall?.vehicle !== undefined && reach >= wall.t - 1e-6) {
+      else if (!shell && !air && wall?.vehicle !== undefined && reach >= wall.t - 1e-6) {
         const v = this.sim.vehicles.get(wall.vehicle);
         if (v && armorFactor(v, 'blast') === 1) this.damageVehicle(v.id, BLAST_VEHICLE_DAMAGE, tick, this.sim.players.has(r.shooter) ? r.shooter : 0, 'blast');
       }
-      this.burst(r, tick, { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back });
+      const burstAt = { x: from.x + seg.dx * back, y: from.y + seg.dy * back, z: from.z + seg.dz * back };
+      if (hull || (isTorpedo(r.kind) && wall?.vehicle !== undefined)) this.torpedoHit(hull?.id ?? wall!.vehicle!, burstAt, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+      this.burst(r, tick, burstAt);
     }
   }
 
@@ -2010,8 +2401,12 @@ export class Combat {
   }
 
   private burst(r: Rocket, tick: number, at: { x: number; y: number; z: number }): void {
-    if (isHimarsRocket(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
-    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isMortar(r.kind) ? MORTAR_POWER : 1);
+    // A warship's shell landing ashore brings the police at four stars (heat.ts); one into the open sea doesn't.
+    if ((isNavalShell(r.kind) || isLandMissile(r.kind)) && this.sim.players.has(r.shooter) && this.sim.physics.carGround(at.x, at.z).y > WATER_LEVEL + 0.2) this.onCrime?.(r.shooter, 'navalStrike', tick);
+    // Her land attack missile hits like a HIMARS rocket (docs/PLAN.md: a big hole, never a whole building).
+    if (isHimarsRocket(r.kind) || isLandMissile(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
+    else if (isTorpedo(r.kind)) this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, SHELL_POWER);
+    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) ? MORTAR_POWER : 1);
   }
 
   /**
@@ -2205,11 +2600,11 @@ export class Combat {
    * A wingsuit flight that ended against the ground or a wall (wingsuit.ts): the sim already has them down. Hurt by the
    * impact speed; fast enough, the body comes apart as under rubble (the squashed list's gore).
    */
-  wingCrash(id: number, speed: number, tick: number): void {
+  wingCrash(id: number, speed: number, tick: number, gore = true): void {
     const p = this.sim.players.get(id);
     const alive = !!p && !isDead(p);
     this.holdDown(id, wingCrashDamage(speed), tick);
-    if (alive && p && isDead(p) && speed >= WING_GORE_SPEED && this.squashed.length < 255) this.squashed.push(id);
+    if (gore && alive && p && isDead(p) && speed >= WING_GORE_SPEED && this.squashed.length < 255) this.squashed.push(id);
   }
 
   /** Someone the sim already put down: held down for a knockdown, and hurt by `damage`. */
@@ -2281,10 +2676,11 @@ export class Combat {
     arms.diedAt = tick;
     arms.reloadUntil = 0;
     arms.swing = null;
-    // Picked-up weapons are lost on death; the one in hand falls where they stood.
+    // Picked-up weapons are lost on death; the one in hand falls where they stood. Bought ones are kept.
     const start = LOADOUTS[this.armory];
-    if (!(start.owned & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
-    arms.owned = start.owned;
+    const kept = start.owned | arms.bought;
+    if (!(kept & weaponBit(arms.weapon))) this.onDrop?.(arms.weapon, p.x, p.y, p.z, tick);
+    arms.owned = kept;
     if (!(arms.owned & weaponBit(arms.weapon))) arms.weapon = start.weapon;
     arms.downUntil = 0;
     p.down = false;
@@ -2316,11 +2712,28 @@ export class Combat {
   }
 
   /** Vehicle damage from any source. At zero the car catches fire, then explodes BURN_TICKS later. */
-  damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet'): void {
+  damageVehicle(id: number, amount: number, tick: number, attacker = 0, kind: DamageKind = 'bullet', at?: { x: number; z: number }): void {
     const v = this.sim.vehicles.get(id);
     if (!v || v.wrecked) return;
     // Armour (armor.ts): the Humvee shrugs off most of it, the tank all but explosions.
     amount *= armorFactor(v, kind);
+    if (isDestroyer(v)) {
+      // A warship floods where she's hit and goes down when her health is gone, rather than burning (warship-damage.ts).
+      if (amount <= 0) return;
+      if (attacker && attacker !== v.driver) this.vehicleAttacker.set(id, attacker);
+      const lost = Math.min(v.health ?? VEHICLE_HEALTH, amount);
+      v.dents = floodAfterHit(v, lost, VEHICLE_HEALTH, at);
+      // Fifteen fifteenths of her health leave a rounding hair: under a thousandth is gone.
+      const left = (v.health ?? VEHICLE_HEALTH) - amount;
+      v.health = left < 1e-3 ? 0 : left;
+      if (v.health === 0) {
+        const killer = this.vehicleAttacker.get(id) ?? 0;
+        this.vehicleAttacker.delete(id);
+        if (killer && this.sim.players.has(killer)) this.onCrime?.(killer, 'wreck', tick);
+        this.shipWrecks.sink(v, tick);
+      }
+      return;
+    }
     if (this.truck) {
       amount *= this.truck.armor(id, kind);
       this.truck.hit(id, attacker, tick);
@@ -2383,7 +2796,8 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) {
       if (v.id === source) continue;
       // From the middle of the body: a car's fuel tank, an aircraft's fuselage wherever it is in the sky.
-      const d = Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
+      // A warship measures to her steel, not her middle: she's 152 m long (warship-damage.ts).
+      const d = isDestroyer(v) ? destroyerHullDistance(v, x, y, z) : Math.hypot(v.x - x, v.y + (isAircraft(v) ? aircraftSpec(v).centre : BLAST_HEIGHT) - y, v.z - z);
       if (d >= radius) continue;
       // The cash truck's doors take a blast at them (truck.blast opened them above); the truck itself is spared.
       if (this.truck?.shields(v.id, x, y, z)) continue;
@@ -2392,7 +2806,7 @@ export class Combat {
         this.shove(v, x, y, z, d, radius);
         continue;
       }
-      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / radius), tick, attacker, 'blast');
+      this.damageVehicle(v.id, power * BLAST_VEHICLE_DAMAGE * (1 - d / radius), tick, attacker, 'blast', { x, z });
       if (hasGlass(v) && d < radius * BLAST_CAR_GLASS) v.glass = ALL_SHATTERED;
       if (!isBoat(v) && !isAircraft(v)) {
         const dent = DENT_BLAST * (1 - d / radius);
@@ -2575,7 +2989,8 @@ export class Combat {
       // A swimmer deep enough to pass under a hull is missed.
       for (const id of this.sim.players.keys()) {
         const p = this.sim.players.get(id)!;
-        if (p.vehicle || isDead(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
+        // A body thrown out through a windscreen is over the bonnets and roofs, not under the wheels, until it lands.
+        if (p.vehicle || isDead(p) || isThrown(p) || (isBoat(v) && p.y + SWIM_HEIGHT < boatSpec(v).keel)) continue;
         const dx = p.x - v.x;
         const dz = p.z - v.z;
         if (Math.abs(dx * fx + dz * fz) > reachAlong || Math.abs(dx * -fz + dz * fx) > reachSide) continue;
@@ -2611,6 +3026,8 @@ export class Combat {
   /** Car `v` (facing fx, fz) running down person `id` under it: false while they're still in the cooldown from a hit. */
   private runOverHit(v: VehicleState, id: number, pace: number, fx: number, fz: number, tick: number): boolean {
     if (tick - (this.runover.get(id) ?? -Infinity) < RUNOVER_COOLDOWN_TICKS) return false;
+    // Thrown out through a windscreen and still in the air: over the cars, not under them.
+    if (this.peds?.flying(id)) return false;
     this.runover.set(id, tick);
     this.hurtKnock(id, pace * RUNOVER_DAMAGE_PER_MS, tick, v.driver, fx * v.speed * KNOCKBACK_CAR_FRACTION, fz * v.speed * KNOCKBACK_CAR_FRACTION);
     // The hit takes some of the car's speed and dents it a little. (Boats shoulder swimmers aside.)
@@ -2631,7 +3048,7 @@ export class Combat {
   private bumpOverBodies(): void {
     const lying = this.lyingNow;
     lying.length = 0;
-    for (const [id, p] of this.sim.players) if (!p.vehicle && (isDead(p) || p.down)) lying.push({ id, x: p.x, y: p.y, z: p.z });
+    for (const [id, p] of this.sim.players) if (!p.vehicle && (isDead(p) || p.down) && !isThrown(p)) lying.push({ id, x: p.x, y: p.y, z: p.z });
     this.peds?.lying(lying);
     this.police?.lying(lying);
     this.zombies?.lying(lying);
@@ -2812,6 +3229,8 @@ export class Combat {
     this.crashWrecks(tick);
     this.clearSunk(tick);
     this.respawnWrecks(tick);
+    this.shipWrecks.step(tick);
+    this.stepMagazines();
     for (const [id, arms] of this.arms) {
       const p = this.sim.players.get(id);
       if (!p) continue;
@@ -2823,7 +3242,8 @@ export class Combat {
           const at = this.respawn(id);
           this.sim.setPlayer(id, { x: at.x, y: 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0, health: MAX_HEALTH, down: false });
           arms.ammo = WEAPONS.map((w) => w.magazine);
-          if (arms.reserve) arms.reserve = this.startReserve(arms.owned).reserve ?? arms.reserve;
+          // A bought gun comes back loaded with nothing spare: dying costs the ammo, not the gun.
+          arms.reserve = this.startReserve(arms.owned).reserve;
           arms.lastHit = -Infinity;
         }
         continue;
@@ -2837,7 +3257,7 @@ export class Combat {
       if (p.down && tick >= arms.downUntil) p.down = false;
       if (arms.reloadUntil && tick >= arms.reloadUntil) {
         const slot = arms.reloadSlot ?? arms.weapon;
-        if (arms.reserve && reserveFull(slot) > 0) {
+        if (arms.reserve && this.finite(slot)) {
           // Finite spare rounds: what the magazine lacks comes out of the reserve, as far as it goes.
           const take = Math.min(WEAPONS[slot]!.magazine - arms.ammo[slot]!, arms.reserve[slot]!);
           arms.ammo[slot]! += take;

@@ -52,6 +52,12 @@ interface Puff {
  * sky reads as grey smoke. Brighter, it reads as spray.
  */
 const WHITE_WATER = 2.3;
+/**
+ * A hull going into the sea from a height throws up mostly foam, brighter still than a shot's splash: at WHITE_WATER its
+ * crown and column, seen side on against the sky, still read as a grey smoke cloud.
+ */
+const DITCH_FOAM = 1.7;
+const DITCH_WHITE = WHITE_WATER * 1.45;
 
 /**
  * How white the spray's crests are: a splash's fresh puffs are mostly foam and take on more of the water's colour as
@@ -310,6 +316,8 @@ export interface DeckFireFx {
   x: number; y: number; z: number;
   heat: number;
   width: number;
+  /** A ship's fire (the destroyer's): its smoke climbs higher and lives longer, a column leaning off on the wind. */
+  plume?: boolean;
 }
 
 /** The burning slick round a boat wreck (Effects.slickFire). */
@@ -980,13 +988,13 @@ export class Effects {
       f.c1.set(0x6a1e05);
     }
     this.airFlames.set(key, lick);
-    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * this.detail * dt;
+    let acc = (this.emit.get(key) ?? 0) + (4 + 8 * p.heat) * (p.plume ? 1.3 : 1) * this.detail * dt;
     while (acc >= 1) {
       acc -= 1;
       const sm = this.smoke.spawn();
       Object.assign(sm, {
-        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7, vy: 2 + this.r() * 1.6, vz: (this.r() - 0.5) * 0.7,
-        life: 5 + this.r() * 3, s0: 1 + p.width * 0.5, s1: 4.5 + p.width * 2 + this.r() * 2, alpha: 0.85, lift: 0.6, drag: 0.5, spin: (this.r() - 0.5) * 0.5,
+        x: p.x + (this.r() - 0.5) * p.width, y: p.y + 1.2, z: p.z + (this.r() - 0.5) * p.width, vx: (this.r() - 0.5) * 0.7 + (p.plume ? 1.6 : 0), vy: (2 + this.r() * 1.6) * (p.plume ? 1.8 : 1), vz: (this.r() - 0.5) * 0.7 + (p.plume ? 0.8 : 0),
+        life: (5 + this.r() * 3) * (p.plume ? 2.2 : 1), s0: 1 + p.width * 0.5, s1: (4.5 + p.width * 2 + this.r() * 2) * (p.plume ? 1.4 : 1), alpha: 0.85, lift: 0.6, drag: p.plume ? 0.15 : 0.5, spin: (this.r() - 0.5) * 0.5,
         floor: WATER_LEVEL + 0.3, e0: 0, e1: 0.5,
       });
       sm.rot = (this.r() - 0.5) * 0.8;
@@ -1335,7 +1343,7 @@ export class Effects {
             life: 0.9 + this.r() * 0.7, s0: 0.35 * size, s1: (1.2 + this.r()) * size, alpha: 0.95, lift: -9.8, drag: 0.6, spin: (this.r() - 0.5) * 2,
             floor: WATER_LEVEL - 0.3, e0: 0.1, e1: 0.75,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         // Going in hard: a plume straight up from the middle.
         for (let i = 0, n = e.speed > 20 ? this.count(6 + size * 4) : 0; i < n; i++) {
@@ -1346,7 +1354,7 @@ export class Effects {
             life: 1.3 + this.r() * 0.6, s0: 0.8 * size, s1: (1.8 + this.r()) * size, alpha: 0.9, lift: -9.8, drag: 0.4, spin: (this.r() - 0.5),
             floor: WATER_LEVEL - 0.3, e0: 0.05, e1: 0.7,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         // White water rolling out across the surface from it, slow to clear.
         for (let i = 0, n = this.count(16 + half * 1.5); i < n; i++) {
@@ -1358,7 +1366,7 @@ export class Effects {
             vx: Math.cos(a) * speed, vy: 0.6 + this.r() * 0.6, vz: Math.sin(a) * speed,
             life: 2.2 + this.r() * 1.2, s0: 0.8 * size, s1: (2.6 + this.r() * 1.4) * size, alpha: 0.7, lift: -3, drag: 1.2, spin: 0, floor: WATER_LEVEL, e0: 0, e1: 0.6,
           });
-          this.tintSpray(p);
+          this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
         }
         this.shock.spawn(x, WATER_LEVEL + 0.05, z, 1, 6 + half * 1.6 * Math.sqrt(size), 0.8, 0.5, true, 0, true);
         // A sheet of white water thrown on ahead the way it was going, the faster the further.
@@ -1376,7 +1384,7 @@ export class Effects {
               life: 1.2 + this.r() * 0.9, s0: 0.7 * size, s1: (2 + this.r() * 1.5) * size, alpha: 0.85, lift: -9.8, drag: 0.7, spin: (this.r() - 0.5) * 1.5,
               floor: WATER_LEVEL - 0.2, e0: 0, e1: 0.55,
             });
-            this.tintSpray(p);
+            this.tintSpray(p, DITCH_FOAM, DITCH_WHITE);
           }
         }
       } else if (e.kind === 'churn') {
@@ -1426,6 +1434,27 @@ export class Effects {
    * A surfacing animal's breath (a manatee's nostrils clearing the water): a soft puff of fine spray off the nose and a
    * small ring spreading on the surface. `size` is about the puff's width (m).
    */
+  /**
+   * A whale's blow at (x, z): a column of mist shot `height` metres up from the blowhole that blooms and drifts as it
+   * slows, leaning along (leanX, leanZ) (a sperm whale's is thrown forward and to the left), with a ring on the water.
+   */
+  spout(x: number, z: number, height: number, leanX: number, leanZ: number): void {
+    const v0 = Math.sqrt(2 * 9.8 * height * 0.55);
+    for (let i = 0, n = this.count(36); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const k = 0.45 + this.r() * 0.7;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.15, y: WATER_LEVEL + 0.4, z: z + Math.sin(a) * 0.15,
+        vx: leanX * v0 * k + Math.cos(a) * 0.6, vy: v0 * k, vz: leanZ * v0 * k + Math.sin(a) * 0.6,
+        life: 2.4 + this.r() * 1.6, s0: 0.5, s1: (1.6 + this.r() * 1.2) * Math.sqrt(height / 5), alpha: 0.8, lift: -5.5, drag: 0.9, spin: (this.r() - 0.5) * 0.4,
+        floor: WATER_LEVEL, e0: 0, e1: 0.35,
+      });
+      this.tintSpray(s, 1, 2.2);
+    }
+    this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.5, 3, 1.6, 0.25, true, this.r() * Math.PI * 2, true);
+  }
+
   breath(x: number, z: number, size: number): void {
     for (let i = 0, n = this.count(7); i < n; i++) {
       const a = this.r() * Math.PI * 2;
@@ -1657,6 +1686,36 @@ export class Effects {
   }
 
   /**
+   * The destroyer's 5-inch blast on the sea (the flash and smoke are `cannon`'s): the muzzle's pressure wave flattens
+   * the water under it into a ring of mist and spray thrown out from the point below the muzzle, mostly ahead.
+   */
+  navalMuzzle(x: number, y: number, z: number, dx: number, dz: number, camera?: THREE.Camera): void {
+    const h = Math.hypot(dx, dz) || 1;
+    const [fx, fz] = [dx / h, dz / h];
+    // The ring is centred a little ahead of the muzzle, on the water.
+    const cx = x + fx * 6;
+    const cz = z + fz * 6;
+    for (let i = 0, n = this.count(22); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.3;
+      const ox = Math.cos(a);
+      const oz = Math.sin(a);
+      // Thrown hardest the way the gun points.
+      const push = 1 + Math.max(0, ox * fx + oz * fz) * 2;
+      const speed = (6 + this.r() * 6) * push;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: cx + ox * 2, y: WATER_LEVEL + 0.3, z: cz + oz * 2, vx: ox * speed, vy: 0.4 + this.r() * 0.8, vz: oz * speed, life: 1.2 + this.r() * 1, s0: 1, s1: 4 + this.r() * 2, alpha: 0.4, lift: 0.05, drag: 3, spin: (this.r() - 0.5) * 0.5 });
+      s.c0.set(0xe6ecef);
+      s.c1.set(0xf4f6f7);
+      s.floor = WATER_LEVEL;
+    }
+    // A heavier shake than the tank's for anyone near: a 5-inch round is felt across the deck.
+    if (camera) {
+      const d = camera.position.distanceTo(new THREE.Vector3(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 12 / (d * d * 0.05 + d + 4)));
+    }
+  }
+
+  /**
    * A mortar firing from its tube's mouth (x, y, z) along (dx, dy, dz), steeply up: a short flash out of the mouth, a
    * column of propellant smoke after the bomb, and dust kicked off the ground round the baseplate `base` metres below.
    */
@@ -1697,6 +1756,46 @@ export class Effects {
    * flame slamming back out of the pod, and a billow of grey-white exhaust that rolls down over the truck and spreads
    * along the ground `base` metres below the mouth. Six of these in a ripple bury the truck in its own smoke.
    */
+  /**
+   * A missile out of a warship's vertical launch cell at (x, y, z) (the hatch, on deck): a bright flash, the motor's
+   * flame, the white exhaust venting up out of the cell's uptake beside it and rolling out low over the deck. White, not
+   * the HIMARS's ground dust: nothing here is dirt.
+   */
+  cellLaunch(x: number, y: number, z: number, camera?: THREE.Camera): void {
+    const core = this.fire.spawn();
+    Object.assign(core, { x, y: y + 1, z, vx: 0, vy: 14, vz: 0, life: 0.18, s0: 2, s1: 4, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
+    core.c0.set(0xfff6d8);
+    core.c1.set(0xffb050);
+    for (let i = 0, n = this.count(6); i < n; i++) {
+      const f = this.fire.spawn();
+      Object.assign(f, { x: x + (this.r() - 0.5), y, z: z + (this.r() - 0.5), vx: (this.r() - 0.5) * 4, vy: 6 + this.r() * 8, vz: (this.r() - 0.5) * 4, life: 0.2 + this.r() * 0.15, s0: 0.9, s1: 2.2, alpha: 1, lift: 0, drag: 3, spin: (this.r() - 0.5) * 4, floor: y - 0.2 });
+      f.c0.set(0xffe2a0);
+      f.c1.set(0xff7a24);
+    }
+    // The column venting up out of the uptake.
+    for (let i = 0, n = this.count(14); i < n; i++) {
+      const s = this.smoke.spawn();
+      Object.assign(s, { x: x + (this.r() - 0.5) * 1.5, y: y + this.r() * 2, z: z + (this.r() - 0.5) * 1.5, vx: (this.r() - 0.5) * 2.5, vy: 4 + this.r() * 9, vz: (this.r() - 0.5) * 2.5, life: 3 + this.r() * 3, s0: 1.4, s1: 6 + this.r() * 4, alpha: 0.6, lift: 0.5, drag: 1.4, spin: (this.r() - 0.5) * 0.4, floor: y - 0.3 });
+      s.c0.set(i % 2 ? 0xf2f2ee : 0xe2e2dc);
+      s.c1.set(0xf4f4f0);
+    }
+    // And a ring of it rolling out over the deck round the hatch.
+    for (let i = 0, n = this.count(10); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + this.r() * 0.5;
+      const speed = 3 + this.r() * 4;
+      const s = this.smoke.spawn();
+      Object.assign(s, { x, y: y + 0.4, z, vx: Math.cos(a) * speed, vy: 0.3 + this.r() * 0.5, vz: Math.sin(a) * speed, life: 2.5 + this.r() * 2, s0: 0.9, s1: 3.6 + this.r() * 1.5, alpha: 0.5, lift: 0.15, drag: 2.2, spin: (this.r() - 0.5) * 0.5, floor: y - 0.2 });
+      s.c0.set(0xe8e8e2);
+      s.c1.set(0xf2f2ee);
+    }
+    this.flash = Math.max(this.flash, 0.7);
+    if (camera) {
+      const d = camera.position.distanceTo(this.v.set(x, y, z));
+      this.shake = Math.min(1, Math.max(this.shake, 5 / (d * d * 0.06 + d + 4)));
+    }
+    if (this.light) this.light.position.set(x, y, z);
+  }
+
   himarsLaunch(x: number, y: number, z: number, dx: number, dy: number, dz: number, base: number, camera?: THREE.Camera): void {
     const core = this.fire.spawn();
     Object.assign(core, { x, y, z, vx: dx * 10, vy: dy * 10, vz: dz * 10, life: 0.12, s0: 1.6, s1: 3.2, alpha: 1, lift: 0, drag: 0, spin: 0 });
@@ -1781,11 +1880,13 @@ export class Effects {
   }
 
   /** A gun's muzzle flash at (x, y, z) along (dx, dy, dz): a short bright flare and a puff of gas. */
-  muzzleFlash(x: number, y: number, z: number, dx: number, dy: number, dz: number): void {
+  muzzleFlash(x: number, y: number, z: number, dx: number, dy: number, dz: number, smoke = true): void {
     const f = this.fire.spawn();
     Object.assign(f, { x: x + dx * 0.8, y: y + dy * 0.8, z: z + dz * 0.8, vx: dx * 12, vy: dy * 12, vz: dz * 12, life: 0.06, s0: 0.9, s1: 2.2, alpha: 1, lift: 0, drag: 0, spin: 0, floor: -30 });
     f.c0.set(0xfff2c8);
     f.c1.set(0xff9a30);
+    // A gun firing every tick (the Phalanx) puffs on only some rounds: a puff on each stacks into a solid ball at the muzzle.
+    if (!smoke) return;
     const s = this.smoke.spawn();
     Object.assign(s, { x, y, z, vx: dx * 6, vy: dy * 6 + 0.4, vz: dz * 6, life: 0.7, s0: 0.5, s1: 1.8, alpha: 0.35, lift: 0.2, drag: 2, spin: 0, floor: -30, e1: 0.4 });
     s.c0.set(0xb0aaa0);
@@ -1794,17 +1895,18 @@ export class Effects {
 
   /**
    * A gun round landing at (x, y, z), flying along (dx, dy, dz): `ground` is the terrain height there. Water throws
-   * up a white geyser and a ring; bare ground a spurt of dirt and a dust puff; a wall or roof dust, chips and a few
-   * sparks; a vehicle's metal a spray of sparks. Cheap: a handful of pooled puffs and sparks per round.
+   * up a white geyser and a ring; bare ground a spurt of dirt and a dust puff; a wall or roof dust and chips, no sparks;
+   * a vehicle's metal a few thin pale flecks. Cheap: a handful of pooled puffs and sparks per round.
    */
   gunImpact(x: number, y: number, z: number, dx: number, dy: number, dz: number, ground: number, metal: boolean): void {
     if (metal) {
-      for (let i = 0, n = this.count(8); i < n; i++) {
+      // A few thin pale flecks of steel, gone in a blink: never an ember burst (#782).
+      for (let i = 0, n = this.count(4); i < n; i++) {
         const a = this.r() * Math.PI * 2;
         const up = this.r() * 0.9 - 0.1;
         const flat = Math.sqrt(1 - up * up);
-        const speed = 6 + this.r() * 10;
-        this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 3, up * speed, Math.sin(a) * flat * speed - dz * 3, 0.25 + this.r() * 0.4, ground);
+        const speed = 3 + this.r() * 5;
+        this.sparks.spawn(x, y, z, Math.cos(a) * flat * speed - dx * 2, up * speed, Math.sin(a) * flat * speed - dz * 2, 0.1 + this.r() * 0.12, ground, true);
       }
       return;
     }
@@ -1838,18 +1940,11 @@ export class Effects {
       this.debrisSeed += 1.618;
       this.debris.spawn(x, y + 0.1, z, Math.cos(a) * flat * speed, up * speed, Math.sin(a) * flat * speed, 0.06 + this.r() * 0.1, 6 + this.r() * 4, ground, this.debrisSeed);
     }
-    if (!onGround) {
-      for (let i = 0, n = this.count(3); i < n; i++) {
-        const a = this.r() * Math.PI * 2;
-        const speed = 4 + this.r() * 6;
-        this.sparks.spawn(x, y, z, Math.cos(a) * speed, this.r() * 4, Math.sin(a) * speed, 0.2 + this.r() * 0.3, ground);
-      }
-    }
   }
 
   /**
    * A small-arms round striking a wall at (x, y, z) whose outward normal is (nx, ny, nz): a puff of render dust blown
-   * back out of the hole, a few chips flicked off, and now and then a spark. Small: a hand gun's, not a cannon's.
+   * back out of the hole and a few chips flicked off. No sparks: concrete and render throw dust. Small: a hand gun's, not a cannon's.
    */
   wallChip(x: number, y: number, z: number, nx: number, ny: number, nz: number, ground: number): void {
     for (let i = 0, n = this.count(2); i < n; i++) {
@@ -1869,7 +1964,6 @@ export class Effects {
       this.debrisSeed += 1.618;
       this.debris.spawn(x + nx * 0.03, y, z + nz * 0.03, (nx + (this.r() - 0.5) * 1.2) * speed, (ny + this.r() * 0.8) * speed, (nz + (this.r() - 0.5) * 1.2) * speed, 0.02 + this.r() * 0.025, 6 + this.r() * 4, ground, this.debrisSeed);
     }
-    if (this.r() < 0.35) this.sparks.spawn(x, y, z, nx * 4 + (this.r() - 0.5) * 3, 1 + this.r() * 2, nz * 4 + (this.r() - 0.5) * 3, 0.12 + this.r() * 0.1, ground);
   }
 
   /** A tank shell's tracer between where it was drawn last frame and now: a short white-hot streak, no smoke. */

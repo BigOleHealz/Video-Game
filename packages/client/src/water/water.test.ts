@@ -4,6 +4,8 @@ import { bakeShoreField, rectDistance, shoreDistance } from './shore';
 import { heightAt, maxSwellHeight, SWELLS } from './waves';
 import { bayLands } from './lands';
 import { PROFILES } from '../quality';
+import { mangroveTint } from './water';
+import { MANGROVE_KEY, mangroveStands } from '@game/shared';
 
 const OPTIONS: SpectrumOptions = { size: 32, frames: 16, loop: 8, patch: 24, wind: 6.5, windAngle: 2.3, rmsSlope: 0.11, seed: 7 };
 
@@ -107,5 +109,34 @@ describe('water quality', () => {
     expect(PROFILES.medium.water.reflection).toBeGreaterThan(0);
     expect(PROFILES.high.water.reflection).toBeGreaterThan(PROFILES.medium.water.reflection);
     expect(PROFILES.medium.water.refraction && PROFILES.high.water.refraction).toBe(true);
+  });
+});
+
+describe('far reflections', () => {
+  it('streak taps keep the reflection energy (weights sum to 1)', async () => {
+    const { STREAK_WEIGHTS } = await import('./water');
+    const sum = STREAK_WEIGHTS.reduce((s, w, i) => s + (i === 0 ? w : 2 * w), 0);
+    expect(sum).toBeCloseTo(1, 6);
+    // Each pair further out weighs less: a streak fades towards its ends instead of ghosting a copy.
+    for (let i = 1; i < STREAK_WEIGHTS.length; i++) expect(STREAK_WEIGHTS[i]!).toBeLessThan(STREAK_WEIGHTS[i - 1]!);
+  });
+});
+
+describe('mangrove creek tint', () => {
+  it('stains and calms the water among Mangrove Key\'s trees and leaves open water alone', () => {
+    const trees = mangroveStands(MANGROVE_KEY);
+    const t = mangroveTint(trees)!;
+    const at = (x: number, z: number) => {
+      const o = (Math.floor((z - t.north) / t.texel) * t.width + Math.floor((x - t.west) / t.texel)) * 4;
+      return { tea: t.data[o + 1]!, calm: t.data[o + 2]! };
+    };
+    // The east creek, between the trees: tea-dark and still. The map's edge: open bay.
+    const creek = at(1790, -352);
+    expect(creek.tea).toBeGreaterThan(200);
+    expect(creek.calm).toBeGreaterThan(200);
+    expect(at(t.west + 1, t.north + 1)).toEqual({ tea: 0, calm: 0 });
+    // The key's open south beach water, well off the trees, stays the bay's.
+    expect(at(1700, -170).tea).toBeLessThan(40);
+    expect(mangroveTint([])).toBeNull();
   });
 });

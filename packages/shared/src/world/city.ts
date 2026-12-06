@@ -1,10 +1,10 @@
 import { clearOfLuceroDoor, LUCERO_CARS } from './club-lucero';
 import { CAFE } from './lantern-cafe';
-import { boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
+import { AIRBOAT, boatSpec, JET_SKI, SUB, VehicleModel } from '../boat';
 import { CROSSING_LANDS, CROSSING_ROADS } from './isla-larga';
 import { CAY_LANDINGS, CAY_LANDS } from './cays';
-import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS } from './airport-interchange';
-import { HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './isla-highway';
+import { GLADE_DOCK, GLADES_LANDS } from './glades';
+import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -68,7 +68,7 @@ export const CASA_DOCK: Land[] = [
   { name: 'Casa Luma dock head', kind: 'land', piled: true, west: -88, east: -84, north: -411, south: -393 },
 ];
 /** Every timber deck on piles (dock-view.ts draws them; no paving, lawn or seawall on them). */
-export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, ...CAY_LANDINGS];
+export const DOCK_LANDS: Land[] = [...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, ...CAY_LANDINGS, GLADE_DOCK];
 
 /** Water left between a moored hull and the stone it lies against (m). */
 const BERTH_GAP = 0.72;
@@ -109,6 +109,12 @@ export const RENTAL_BERTHS: Mooring[] = [
  * steps off onto the head beside the rental shack. Hired on the same terms as the jet skis, at SUB_FEE and SUB_DEPOSIT.
  */
 export const SUB_BERTHS: Mooring[] = [{ x: 97.5 + BERTH_GAP + SUB.halfWidth, z: -425.5, yaw: 0, model: VehicleModel.Sub }];
+/**
+ * Sawgrass Island's airboats (boat.ts AIRBOAT), free to take: one either side of the ranger station dock (GLADE_DOCK),
+ * bow south toward the entry channel, so each has clear water ahead (two down one face put the inner boat's bow on the
+ * outer's stern). Left adrift they come back here like any mooring (marina.ts).
+ */
+export const AIRBOAT_BERTHS: Mooring[] = [GLADE_DOCK.west - BERTH_GAP - AIRBOAT.halfWidth, GLADE_DOCK.east + BERTH_GAP + AIRBOAT.halfWidth].map((x) => ({ x, z: -1031, yaw: Math.PI, model: VehicleModel.Airboat }));
 /** Casa Luma's boat at its dock head (CASA_DOCK). */
 export const CASA_BERTH: Mooring = { x: -88 - BERTH_GAP - boatSpec({ model: VehicleModel.Paloma }).halfWidth, z: -402, yaw: Math.PI, model: VehicleModel.Paloma };
 /**
@@ -208,7 +214,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
@@ -238,8 +244,10 @@ export const CITY: BlockLayout = {
     CASA_BERTH,
     // Palazzo Mare's boats at its private dock (MARE_BERTHS): ids BOAT_ID_BASE + 11 on.
     ...MARE_BERTHS,
-    // The submarine at the jetty head (SUB_BERTHS), last so no other boat's id moves.
+    // The submarine at the jetty head (SUB_BERTHS), after the others so no boat's id moves.
     ...SUB_BERTHS,
+    // Sawgrass Island's airboats at the ranger station dock (AIRBOAT_BERTHS), last.
+    ...AIRBOAT_BERTHS,
   ],
   // The crossing's islands light their own streets, after the city's (whose lamps, and the street furniture rolled
   // beside them, keep their places).

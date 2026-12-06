@@ -51,7 +51,7 @@ const CAR_NUDGE = 0.15;
  */
 export const PED_COUNT = 22;
 /** How many bodies the client's cast has; `look` indexes it. */
-export const PED_LOOKS = 15;
+export const PED_LOOKS = 25;
 /** The share of a police-enabled room's walkers who are officers on the beat (about two of 22). */
 export const BEAT_SHARE = 0.1;
 /** Places people go to and linger at: shopfronts, cafés and the like. */
@@ -168,6 +168,10 @@ interface Ped {
   /** Knockback velocity while down. */
   kvx: number;
   kvz: number;
+  /** Ticks still in the air after a throw through a windscreen (knockback.ts): sliding without friction, over the cars. */
+  fly?: number | undefined;
+  /** The injury a thrown person takes when they come down (fly reaches 0), through onLand. */
+  landHurt?: number | undefined;
   /** Where a slide left them off their path; place() adds it and it fades once they're up. */
   ox: number;
   oz: number;
@@ -229,7 +233,7 @@ export interface DogOwner {
   fleeZ: number;
 }
 
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -262,6 +266,12 @@ export class Pedestrians {
   private vendor = { id: 0, returnAt: 0 };
   /** Its own stream, so a room with officers on the beat walks everyone else exactly as one without. */
   private readonly beatRng: Rng;
+  /**
+   * Sidewalk edges a collapse mound or toppled tower's debris field lies across (from * nodes + to, both ways), worked
+   * out again only when the mounds change (physics.moundsVersion): walkers take another way round.
+   */
+  private readonly buried = new Set<number>();
+  private moundsSeen = 0;
 
   constructor(
     private sim: Simulation,
@@ -291,10 +301,12 @@ export class Pedestrians {
   spawn(at: number, force: boolean): number {
     const node = this.nodes[at];
     if (!node || !node.edges.length) return 0;
+    if (this.buried.size && node.edges.every((e) => this.blocked(at, e.to))) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
     const id = this.nextId++;
     if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
-    const to = node.edges[this.rng.int(0, node.edges.length)]!.to;
+    const open = this.buried.size ? node.edges.filter((e) => !this.blocked(at, e.to)) : node.edges;
+    const to = open[this.rng.int(0, open.length)]!.to;
     const ped: Ped = {
       id, x: node.x, y: 0, z: node.z, yaw: 0, from: at, to, s: force ? 0 : this.rng.next() * this.edgeLength(at, to) * 0.8,
       speed: PED_WALK_SPEED * (0.85 + this.rng.next() * 0.3), health: PED_HEALTH, look: this.rng.int(0, PED_LOOKS),
@@ -418,6 +430,31 @@ export class Pedestrians {
     return id;
   }
 
+  /**
+   * A traffic driver thrown out through the windscreen (ejections.ts): a person at the start of the throw, down at once
+   * and carried at (vx, vz) without friction for `airTicks` (the arc the clients' ragdolls fly), then sliding to a stop.
+   * They lie a while longer than a carjack's throw, then run. Returns the new person's id.
+   */
+  throwOut(x: number, z: number, yaw: number, look: number, tick: number, vx: number, vz: number, airTicks: number, damage: number): number {
+    const id = this.eject(x, z, yaw, look, tick, { x: vx, z: vz });
+    const p = this.peds.get(id)!;
+    p.knockAt = 0;
+    p.fight = 0;
+    p.begs = undefined;
+    this.knockDown(id, tick, vx, vz, airTicks + EJECT_DOWN_TICKS * 2);
+    p.fly = airTicks;
+    p.landHurt = damage;
+    return id;
+  }
+
+  /** A thrown person coming down: the room hurts them (so a death counts like any other). */
+  onLand?: (id: number, damage: number, tick: number) => void;
+
+  /** Whether person `id` is in the air after a throw through a windscreen: over the cars, not under their wheels. */
+  flying(id: number): boolean {
+    return !!this.peds.get(id)?.fly;
+  }
+
   /** The person fighting, or 0. For tests and the snapshot. */
   fighting(id: number): number {
     return this.peds.get(id)?.fight ?? 0;
@@ -432,6 +469,8 @@ export class Pedestrians {
     for (let a = 0; a < this.nodes.length; a++) {
       const na = this.nodes[a]!;
       for (const e of na.edges) {
+        // Not back onto a sidewalk rubble lies across.
+        if (this.blocked(a, e.to)) continue;
         const nb = this.nodes[e.to]!;
         const ex = nb.x - na.x;
         const ez = nb.z - na.z;
@@ -569,7 +608,7 @@ export class Pedestrians {
   /** Living people as hit targets (live objects, not copies: read them, don't keep them). Someone killed this tick stays listed until the next step; damage ignores the dead. */
   /** Everyone lying on the ground (dead, or knocked down), for cars rolling over them. */
   lying(out: Target[]): void {
-    for (const p of this.peds.values()) if (p.health <= 0 || p.downUntil) out.push(p);
+    for (const p of this.peds.values()) if ((p.health <= 0 || p.downUntil) && !p.fly) out.push(p);
   }
 
   targets(): readonly Target[] {
@@ -743,7 +782,49 @@ export class Pedestrians {
     }
   }
 
+  /** Rubble lies across the sidewalk from `a` to `b`. */
+  private blocked(a: number, b: number): boolean {
+    return this.buried.size > 0 && this.buried.has(a * this.nodes.length + b);
+  }
+
+  /**
+   * Re-reads where rubble lies across the sidewalks when the mounds change. Walkers heading into it on their edge turn
+   * back; the rest simply never choose a buried edge (choose) while there's another way.
+   */
+  private rubbleChanged(): void {
+    if (this.sim.physics.moundsVersion === this.moundsSeen) return;
+    this.moundsSeen = this.sim.physics.moundsVersion;
+    this.buried.clear();
+    const boxes: { x: number; z: number; ex: number; ez: number }[] = [];
+    for (const { mound: m } of this.sim.physics.moundList()) if (m.y < RUBBLE_LEVEL) boxes.push({ x: m.x, z: m.z, ex: m.hx + m.spread + PERSON_RADIUS, ez: m.hz + m.spread + PERSON_RADIUS });
+    if (!boxes.length) return;
+    const n = this.nodes.length;
+    for (const a of this.nodes) {
+      for (const e of a.edges) {
+        const b = this.nodes[e.to]!;
+        for (const box of boxes) {
+          if (segmentInBox(a.x, a.z, b.x, b.z, box)) {
+            this.buried.add(a.id * n + e.to);
+            this.buried.add(e.to * n + a.id);
+            break;
+          }
+        }
+      }
+    }
+    // Walking into it: turn round where they stand (never anyone mid-fight, down or at a post: they aren't walking).
+    for (const p of this.peds.values()) {
+      if (p.health <= 0 || p.posted || p.party || p.fight || !this.blocked(p.from, p.to)) continue;
+      const len = this.edgeLength(p.from, p.to);
+      const from = p.from;
+      p.from = p.to;
+      p.to = from;
+      p.s = Math.max(0, len - p.s);
+      p.errand = p.route = p.dwellUntil = undefined;
+    }
+  }
+
   step(tick: number): void {
+    this.rubbleChanged();
     if (this.vendor.id && (this.peds.get(this.vendor.id)?.health ?? 0) <= 0) {
       this.vendor.id = 0;
       this.vendor.returnAt = tick + VENDOR_RETURN_TICKS;
@@ -773,6 +854,12 @@ export class Pedestrians {
             slide(this.sim, p);
             p.ox += p.x - ax;
             p.oz += p.z - az;
+          }
+          // Thrown through a windscreen: hurt as they come down (and maybe killed there, where the body then lies).
+          if (p.landHurt !== undefined && !p.fly) {
+            const hurt = p.landHurt;
+            p.landHurt = undefined;
+            this.onLand?.(p.id, hurt, tick);
           }
           continue;
         }
@@ -920,6 +1007,7 @@ export class Pedestrians {
       let best = edges[0]!.to;
       let far = -Infinity;
       for (const e of edges) {
+        if (this.blocked(p.from, e.to)) continue;
         const n = this.nodes[e.to]!;
         const d = Math.hypot(n.x - p.fleeX, n.z - p.fleeZ);
         if (d > far) {
@@ -931,7 +1019,7 @@ export class Pedestrians {
     }
     if (p.route?.length) {
       const next = p.route.shift()!;
-      if (edges.some((e) => e.to === next)) return next;
+      if (edges.some((e) => e.to === next) && !this.blocked(p.from, next)) return next;
       p.errand = p.route = undefined;
     } else if (p.errand !== undefined) {
       // Walked past the spot without stopping (spawned beyond it on its edge): give it up.
@@ -939,8 +1027,10 @@ export class Pedestrians {
     } else if (this.rng.next() < ERRAND_CHANCE && this.plan(p, p.from)) {
       return p.route!.shift()!;
     }
-    const options = edges.filter((e) => e.to !== prev);
-    const pick = options.length ? options : edges;
+    const options = edges.filter((e) => e.to !== prev && !this.blocked(p.from, e.to));
+    // Nowhere else to go but back, rubble or not: back the way they came if that's clear.
+    const back = edges.filter((e) => !this.blocked(p.from, e.to));
+    const pick = options.length ? options : back.length ? back : edges;
     return pick[this.rng.int(0, pick.length)]!.to;
   }
 
@@ -950,7 +1040,8 @@ export class Pedestrians {
    */
   private plan(p: Ped, start = p.to): boolean {
     if (!this.spots.length) return false;
-    const dist = shortestWalks(this.nodes, start);
+    // Never the way through rubble lying across a sidewalk.
+    const dist = shortestWalks(this.nodes, start, this.buried.size ? (a, b) => this.blocked(a, b) : undefined);
     const near: number[] = [];
     this.spots.forEach((spot, i) => { if ((dist.d[spot.from] ?? Infinity) < ERRAND_RANGE && !(p.from === spot.from && p.to === spot.to)) near.push(i); });
     if (!near.length) return false;
@@ -1042,8 +1133,33 @@ export function errandSpots(layout: BlockLayout, nodes: readonly WalkNode[]): Er
   return spots;
 }
 
+/** Rubble with its base lower than this (m) lies on the street; higher up it is on a tower's floor. */
+const RUBBLE_LEVEL = 1.5;
+
+/** Whether the segment from (ax, az) to (bx, bz) passes through the box (slab test). */
+function segmentInBox(ax: number, az: number, bx: number, bz: number, box: { x: number; z: number; ex: number; ez: number }): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const d = [bx - ax, bz - az];
+  const o = [ax - box.x, az - box.z];
+  const e = [box.ex, box.ez];
+  for (let i = 0; i < 2; i++) {
+    if (Math.abs(d[i]!) < 1e-9) {
+      if (Math.abs(o[i]!) > e[i]!) return false;
+      continue;
+    }
+    let ta = (-e[i]! - o[i]!) / d[i]!;
+    let tb = (e[i]! - o[i]!) / d[i]!;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
 /** Shortest walking distances from `start` over the sidewalk graph, with each node's predecessor on the way. */
-export function shortestWalks(nodes: readonly WalkNode[], start: number): { d: Float64Array; prev: Int32Array } {
+export function shortestWalks(nodes: readonly WalkNode[], start: number, blocked?: (a: number, b: number) => boolean): { d: Float64Array; prev: Int32Array } {
   const d = new Float64Array(nodes.length).fill(Infinity);
   const prev = new Int32Array(nodes.length).fill(-1);
   const done = new Uint8Array(nodes.length);
@@ -1055,6 +1171,7 @@ export function shortestWalks(nodes: readonly WalkNode[], start: number): { d: F
     done[u] = 1;
     const a = nodes[u]!;
     for (const e of a.edges) {
+      if (blocked?.(u, e.to)) continue;
       const n = nodes[e.to]!;
       const w = d[u]! + Math.hypot(n.x - a.x, n.z - a.z);
       if (w < d[e.to]!) {

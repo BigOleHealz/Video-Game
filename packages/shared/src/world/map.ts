@@ -1,3 +1,4 @@
+import { DESTROYER_ANCHORAGE } from '../warship';
 import { OVERLOOK, PARK_CENTRE } from './lantern-park';
 import { COURT } from '../leisure/basketball';
 import { CLUB_DECK } from '../leisure/beach-club';
@@ -19,8 +20,13 @@ import { routesIn } from './races';
 import { DEEP_WRECK_SITE } from '../water';
 import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
+import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
-import { CAYS, landingLand } from './cays';
+import { CAYS, landingLand, TURTLE_ROCKS } from './cays';
+import { TURTLE_BATTERY } from './turtle-battery';
+import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
+import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
+import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
 
 /** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
@@ -65,6 +71,8 @@ export const PoiKind = {
   Stunt: 'stunt',
   Airport: 'airport',
   Town: 'town',
+  Ship: 'ship',
+  Guns: 'guns',
 } as const;
 export type PoiKind = (typeof PoiKind)[keyof typeof PoiKind];
 
@@ -94,6 +102,9 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
 
   building('bank', PoiKind.Bank, 'Bank', BANK_DOOR);
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);
+  // The gun store (gun-store.ts), at its shop's front door on the street side.
+  const guns = buildings.find((q) => q.id === GUN_STORE_BUILDING);
+  if (guns) out.push({ id: 'gun-store', kind: PoiKind.Guns, name: GUN_STORE_NAME, note: 'guns, ammo and body armor', x: guns.x, z: guns.z - guns.d / 2 });
   building('estate-palazzo-mare', PoiKind.Estate, 'Palazzo Mare');
   building('estate-casa-luma', PoiKind.Estate, 'Casa Luma');
   // Lantern Park and its Sunset Overlook, where the layout has the overlook's terrace.
@@ -158,14 +169,34 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'caves', kind: PoiKind.Reef, name: CAVE_NAME, note: 'cave mouth 19 m down: bring air, stash at the back', x: CAVE_SITE.x, z: CAVE_SITE.z, sea: true });
   if (lands.length) out.push({ id: 'shipwreck', kind: PoiKind.Reef, name: 'Shipwreck', note: '43 m down: scuba, treasure inside', x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z, sea: true });
   // The crossing: the airport over its drawbridge, and Isla Larga across the high bridge.
+  // The destroyer's anchorage (warship.ts): Free Roam rooms keep her there, and she comes back there when left.
+  if (lands.length) out.push({ id: 'destroyer', kind: PoiKind.Ship, name: 'Destroyer', note: 'Free Roam: swim out and climb aboard; her helipad takes a helicopter', x: DESTROYER_ANCHORAGE.x, z: DESTROYER_ANCHORAGE.z, sea: true });
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   // The tropical keys north of the highway (cays.ts): each one, its boat landing and what's there.
   for (const c of CAYS) {
     if (!land(c.name)) continue;
     for (const s of c.sights) out.push({ id: s.id, kind: s.sea ? PoiKind.Reef : PoiKind.Park, name: s.name, note: s.note, x: s.x, z: s.z, ...(s.sea ? { sea: true } : {}) });
+    // Turtle Rocks' coastal battery (turtle-battery.ts): a place to visit (the Base pin is the military island's), drawn
+    // with the base's badge (client map-math.ts BY_ID).
+    if (c === TURTLE_ROCKS) out.push({ id: 'turtle-battery', kind: PoiKind.Park, name: 'Turtle Rocks Battery', note: 'old coastal gun battery over the channel', x: TURTLE_BATTERY.x, z: TURTLE_BATTERY.z });
     const j = landingLand(c);
     out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
+  }
+  // Sawgrass Island north of the keys (glades.ts): the swamp, the way in by boat, the creeks and the big hammock.
+  if (lands.includes(GLADE_MOUND_LAND)) {
+    out.push({ id: 'sawgrass-island', kind: PoiKind.Park, name: 'Sawgrass Island', note: 'Everglades swamp: sawgrass, mangrove creeks, cypress domes', x: 1560, z: -1820, sea: true });
+    out.push({ id: 'sawgrass-entry', kind: PoiKind.Jetty, name: 'Entry channel', note: 'follow it by boat to the station basin', x: GLADE_ENTRY.points[0]!, z: GLADE_ENTRY.points[1]!, sea: true });
+    for (const c of GLADE_CREEKS) {
+      const name = c.id === 'mangrove-tunnel' ? 'Mangrove tunnel' : `${c.id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')} mouth`;
+      out.push({ id: `sawgrass-${c.id}`, kind: PoiKind.Reef, name, note: c.id === 'mangrove-tunnel' ? 'jet skis and swimmers only' : 'a way through the mangroves', x: c.points[0]!, z: c.points[1]!, sea: true });
+    }
+    out.push({ id: 'sawgrass-station', kind: PoiKind.Park, name: 'Ranger Station', note: 'on the shell mound, its dock at the channel\'s head', x: STATION.x, z: STATION.z });
+    if (lands.includes(GLADE_DOCK)) out.push({ id: 'sawgrass-dock', kind: PoiKind.Jetty, name: 'Ranger Station dock', note: 'moor a boat here', x: (GLADE_DOCK.west + GLADE_DOCK.east) / 2, z: GLADE_DOCK.south - 2 });
+    const [bx, bz] = boardwalkPoints()[1]!;
+    out.push({ id: 'sawgrass-boardwalk', kind: PoiKind.Park, name: 'Sawgrass Boardwalk', note: `a ${Math.round(BOARDWALK.width * 10) / 10} m timber walk out over the prairie`, x: bx, z: bz, sea: true });
+    out.push({ id: 'sawgrass-tower', kind: PoiKind.Park, name: 'Observation tower', note: 'climb it for the view over the swamp', x: TOWER.x, z: TOWER.z, sea: true });
+    out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
   }
   return out;
 }

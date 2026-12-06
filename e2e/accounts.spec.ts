@@ -83,7 +83,7 @@ test('signs in, picks a username, plays under it, stays signed in, and deletes t
   expect(health.accounts).toBe(1);
 
   // Back to the menu: the starting cash the new account got is saved now. Then a reload: still signed in.
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   await page.locator('.sm-leave').click();
   await expect(panel).toHaveAttribute('data-state', 'signed');
   await expect(page.locator('.acct-cash')).toHaveText('$750');
@@ -108,4 +108,34 @@ test('signs in, picks a username, plays under it, stays signed in, and deletes t
   const privacy = await page.request.get('http://127.0.0.1:5173/privacy.html');
   expect(await privacy.text()).toContain('Delete account');
   expect(errors).toEqual([]);
+});
+
+test('sign out everywhere ends the session on another device too', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const home = `http://127.0.0.1:5173/?quality=low&server=${encodeURIComponent(url)}`;
+  await page.goto(home);
+  const panel = page.locator('.acct');
+  await page.locator('.acct-dev').click();
+  await page.locator('.acct-name').fill('Two_Devices');
+  await expect(page.locator('.acct-msg')).toHaveText('Two_Devices is free');
+  await page.locator('.acct-form button').click();
+  await expect(panel).toHaveAttribute('data-state', 'signed');
+
+  // The same account signed in on a second device: copy its saved session.
+  const storage = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage))));
+  const other = await browser.newContext();
+  await other.addInitScript((saved) => { for (const [k, v] of Object.entries(JSON.parse(saved) as Record<string, string>)) localStorage.setItem(k, v); }, storage);
+  const second = await other.newPage();
+  await second.goto(home);
+  await expect(second.locator('.acct-username')).toHaveText('Two_Devices');
+
+  await page.locator('.acct-everywhere').click();
+  await expect(panel).toHaveAttribute('data-state', 'guest');
+  await expect(page.locator('.acct-msg')).toContainText('every device');
+  await shot(page, '7-signed-out-everywhere');
+
+  // The other device's session no longer works.
+  await second.reload();
+  await expect(second.locator('.acct')).toHaveAttribute('data-state', 'guest');
+  await other.close();
 });

@@ -26,6 +26,13 @@ export interface DeferredBuilds {
    * the player watches (their own, other players') would otherwise vanish for seconds behind whatever else came into view.
    */
   urgent(root: THREE.Object3D): void;
+  /**
+   * Whether `mesh`'s geometry has really been drawn with each of its materials (by it or a clone sharing them): its shader
+   * built and its GPU pipeline ready (async-pipelines.ts), not skipped. Something that stands in for a mesh being on
+   * screen (the water's cut-out under a boat) waits for this, or it shows with nothing over it. True for everything when
+   * the deferral is off (renderer internals changed), as drawing is then synchronous.
+   */
+  drawn(mesh: { geometry: object; material: object | readonly object[] }): boolean;
   /** Puts the renderer's synchronous builds back. */
   dispose(): void;
 }
@@ -48,6 +55,8 @@ interface RenderObjectLike {
   _nodeBuilderState?: unknown;
   /** Set once the render object's vertex attributes are worked out (its first draw). */
   attributes?: unknown;
+  /** The scene's lights node; its lights are only set while a render of that scene runs. */
+  lightsNode?: { getLights(): unknown[]; setLights(lights: unknown[]): unknown } | null;
 }
 
 interface NodeManagerLike {
@@ -74,6 +83,12 @@ interface PassState {
   mip: number;
   mrt: unknown;
   context: unknown;
+  /**
+   * The scene's lights in that pass. three sets them on the scene's lights node only during a render (Lighting
+   * beginRender/finishRender put back the empty list after it), so a build between frames would otherwise see no
+   * lights at all: everything built in the background drew without direct light (the sun, the head torch's pool).
+   */
+  lights: unknown[] | null;
 }
 
 /** RenderObjectRefreshType in three r187. */
@@ -143,7 +158,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const state = { pending: 0, redraws: 0, scene: null as unknown };
   const original = r._renderObjectDirect;
   const { _objects: objects, _nodes: nodes, _bindings: bindings, _geometries: geometries } = r;
-  const none: DeferredBuilds = { get pending() { return 0; }, redraws: 0, log, enable: () => {}, hurry: (draw) => draw(), urgent: () => {}, dispose: () => {} };
+  const none: DeferredBuilds = { get pending() { return 0; }, redraws: 0, log, enable: () => {}, hurry: (draw) => draw(), urgent: () => {}, drawn: () => true, dispose: () => {} };
   if (
     THREE_REVISION !== '187' || typeof original !== 'function' || !objects || typeof objects.get !== 'function' || !nodes || typeof nodes.getForRender !== 'function' || !(nodes.nodeBuilderCache instanceof Map) || !bindings || typeof bindings.deleteForRender !== 'function' ||
     !geometries || typeof geometries.deleteNodeAttributes !== 'function'
@@ -216,6 +231,8 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     if (log.length > 200) log.shift();
     return true;
   };
+  /** The materials each geometry has really been drawn with ({@link DeferredBuilds.drawn}). */
+  const drew = new WeakMap<object, WeakSet<object>>();
   const queue: { ro: RenderObjectLike; side: number }[] = [];
   /** Roots whose meshes build at once ({@link DeferredBuilds.urgent}). */
   const urgentRoots = new WeakSet<object>();
@@ -267,6 +284,9 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
       rr._mrt = pass.mrt;
       rr._currentRenderContext = pass.context;
       ro.material.side = side;
+      const lightsNode = pass.lights ? ro.lightsNode ?? null : null;
+      const savedLights = lightsNode ? lightsNode.getLights() : null;
+      if (lightsNode) lightsNode.setLights(pass.lights!);
       const start = performance.now();
       try {
         nodes.getForRender(ro);
@@ -279,6 +299,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         rr._mrt = saved.mrt;
         rr._currentRenderContext = saved.context;
         ro.material.side = realSide;
+        if (lightsNode) lightsNode.setLights(savedLights!);
       }
       const spent = performance.now() - start;
       passes.delete(ro);
@@ -299,7 +320,8 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
       if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object) && !redrawNow(object, material, renderObject)) {
         if (!passes.has(renderObject)) {
-          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext });
+          const lights = renderObject.lightsNode?.getLights();
+          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext, lights: Array.isArray(lights) ? lights.slice() : null });
           queue.push({ ro: renderObject, side: material.side });
           state.pending++;
           void pump();
@@ -334,6 +356,12 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     rr._pipelines.updateForRender(renderObject);
     if (rr._pipelines.isReady(renderObject)) {
       rr.backend.draw(renderObject, rr.info);
+      const geometry = (object as unknown as THREE.Mesh).geometry as object | undefined;
+      if (geometry) {
+        let materials = drew.get(geometry);
+        if (!materials) drew.set(geometry, (materials = new WeakSet()));
+        materials.add(material);
+      }
       if (refreshType !== REFRESH_NONE) rr._nodes.updateAfter(renderObject);
     } else if (rr._currentRenderBundle !== null) {
       (rr.backend.get(rr._currentRenderBundle) as { version: number }).version = -1;
@@ -358,6 +386,12 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
       }
     },
     urgent: (root) => { urgentRoots.add(root); },
+    drawn: (mesh) => {
+      const materials = drew.get(mesh.geometry);
+      if (!materials) return false;
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      return list.every((m: object) => materials.has(m));
+    },
     dispose: () => {
       r._renderObjectDirect = original;
       bindings.deleteForRender = deleteForRender;

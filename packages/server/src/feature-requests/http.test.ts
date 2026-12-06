@@ -7,16 +7,16 @@ import { AccountService } from '../accounts/service';
 import { MemoryStore } from '../accounts/store';
 import { FakePayments } from './payments';
 import { createFeatureRequestRoutes } from './http';
-import { FeatureRequestService } from './service';
+import { FeatureRequestService, type FrConfig } from './service';
 import { FakeTriage } from './triage';
 
 let server: Server | undefined;
 afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
 
-async function setup() {
+async function setup(config: Partial<FrConfig> = {}) {
   const store = new MemoryStore();
   const accounts = new AccountService({ store, sessions: new SessionTokens('session-key'), joinSecret: 'join', config: { auth: 'dev' } });
-  const fr = new FeatureRequestService({ store: store.featureRequests(), accounts: { account: (id) => store.account(id) }, triage: new FakeTriage(), payments: new FakePayments(), builds: null, log: () => {} });
+  const fr = new FeatureRequestService({ store: store.featureRequests(), accounts: { account: (id) => store.account(id) }, triage: new FakeTriage(), payments: new FakePayments(), builds: null, log: () => {}, config });
   const routes = createFeatureRequestRoutes(fr, accounts, () => ({}), ['http://client.test']);
   server = createServer((req, res) => {
     const path = req.url?.split('?')[0] ?? '/';
@@ -89,6 +89,20 @@ describe('feature request API', () => {
     expect(res.headers.get('location')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?fr=/);
   });
 
+  it('ignores an Origin header the caller wrote when an allow-list is set', async () => {
+    const { call, signIn, fr } = await setup();
+    const player = await signIn();
+    const owner = await signIn('owner');
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    await call(`/api/fr/admin/${id}/approve`, owner, { spec: 'A fishing pier on Harbor Key.', tier: 'small' });
+    // A script can send any Origin: it mustn't turn our checkout into a link back to a site of its choosing.
+    const checkout = await call(`/api/fr/${id}/checkout`, player, { acceptTerms: true, returnTo: 'https://evil.example' }, { origin: 'https://evil.example' });
+    const session = new URL(checkout.json.url as string).searchParams.get('session')!;
+    const res = await fetch(`${new URL(checkout.json.url as string).origin}/api/fr/dev/checkout`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ session, pay: '0' }) });
+    expect(res.headers.get('location')).not.toContain('evil.example');
+  });
+
   it('rejects unknown admin actions and oversized bodies, and refuses webhooks with no payment provider signature', async () => {
     const { call, signIn } = await setup();
     const owner = await signIn('owner');
@@ -96,5 +110,51 @@ describe('feature request API', () => {
     expect((await call('/api/fr', owner, { title: 'x', body: 'y'.repeat(40_000) })).status).toBe(413);
     expect((await call('/api/stripe/webhook', null, { type: 'checkout.session.completed' })).status).toBe(400);
     expect((await call('/api/fr/build-callback', null, {})).status).toBe(404);
+  });
+
+  it('serves the board to guests and votes, unvotes and reports for signed-in players', async () => {
+    const { call, signIn, fr, base } = await setup({ board: true, voteMinAccountDays: 0, voteMinPlaySeconds: 0 });
+    const player = await signIn();
+    const voter = await signIn();
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    const guest = await call('/api/fr/board?sort=new', null);
+    expect(guest.status).toBe(200);
+    expect(guest.json).toMatchObject({ sort: 'new', canVote: false, whyNot: 'Sign in to vote', signedIn: false });
+    expect(guest.json.items[0]).toMatchObject({ id, title: 'Fishing pier', votes: 0 });
+    // A stale token still sees the board, as a guest.
+    expect((await call('/api/fr/board', 'stale')).json.signedIn).toBe(false);
+    expect((await call(`/api/fr/${id}/vote`, null, {})).status).toBe(401);
+    expect((await call(`/api/fr/${id}/vote`, voter, { installId: 'install-123456' })).json).toEqual({ votes: 1, voted: true, votesLeft: 9 });
+    expect((await call('/api/fr/board', voter)).json.items[0]).toMatchObject({ voted: true, votes: 1 });
+    const preflight = await fetch(`${base}/api/fr/${id}/vote`, { method: 'OPTIONS' });
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('DELETE');
+    const unvote = await fetch(`${base}/api/fr/${id}/vote`, { method: 'DELETE', headers: { authorization: `Bearer ${voter}` } });
+    expect(await unvote.json()).toEqual({ votes: 0, voted: false, votesLeft: 10 });
+    expect((await call(`/api/fr/${id}/report`, voter, { reason: 'spam' })).json).toEqual({ reported: true });
+    const owner = await signIn('owner');
+    expect((await call(`/api/fr/admin/votes/${id}`, voter)).status).toBe(403);
+    expect((await call(`/api/fr/admin/votes/${id}`, owner)).json.voters).toEqual([]);
+    expect((await call(`/api/fr/admin/${id}/hide`, owner, { reason: 'look' })).json.status).toBe('review');
+    expect((await call(`/api/fr/admin/${id}/open-voting`, owner, { publicTitle: 'A fishing pier', publicSummary: 'A wooden pier on Harbor Key for fishing.' })).json).toMatchObject({ status: 'voting', publicTitle: 'A fishing pier' });
+  });
+
+  it('serves the inbox and marks it read', async () => {
+    const { call, signIn, fr } = await setup({ board: true, voteMinAccountDays: 0, voteMinPlaySeconds: 0 });
+    const player = await signIn();
+    expect((await call('/api/fr/inbox', null)).status).toBe(401);
+    const id = (await call('/api/fr', player, { title: 'Fishing pier', body: 'A pier on Harbor Key where you can fish.' })).json.id as string;
+    await fr.idle();
+    const inbox = (await call('/api/fr/inbox', player)).json;
+    expect(inbox.unread).toBe(1);
+    expect(inbox.items[0]).toMatchObject({ requestId: id, kind: 'on_board', read: false, mine: true });
+    expect((await call('/api/fr/inbox/read', player, { upTo: 'x' })).status).toBe(400);
+    expect((await call('/api/fr/inbox/read', player, { upTo: inbox.items[0].id })).json).toEqual({ unread: 0 });
+    expect((await call('/api/fr/inbox', player)).json.items[0].read).toBe(true);
+  });
+
+  it('has no board unless it is switched on', async () => {
+    const { call } = await setup();
+    expect((await call('/api/fr/board', null)).status).toBe(404);
   });
 });

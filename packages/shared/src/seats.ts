@@ -5,6 +5,7 @@ import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
 import { SUB_PILOT_HIP } from './sub';
+import { DESTROYER_HELM } from './warship';
 import { WATER_LEVEL } from './water';
 import { CAR_CLASSES, carClassIndex, landShape, type VehicleState } from './vehicle';
 
@@ -53,6 +54,25 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'seat', at: [-0.75, -1.3, -0.9] },
     { kind: 'seat', at: [0.75, -1.3, -0.9] },
   ],
+  // The destroyer (warship.ts): the helmsman on the bridge, the 5-inch gun's station beside them under armour
+  // (warship-guns.ts), and two riders out on the bridge wings at the rail.
+  [VehicleModel.Destroyer]: [
+    { kind: 'stand', at: DESTROYER_HELM },
+    { kind: 'stand', at: [1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
+    // The Phalanx is worked from inside the hangar under armour; the 25 mm gunners stand at their mounts in the open.
+    { kind: 'stand', at: [0, 8, 24] },
+    { kind: 'stand', at: [-5.6, 8.1, 5.4] },
+    { kind: 'stand', at: [5.6, 8.1, 5.4] },
+    { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
+    { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
+    // The missile station (warship-missiles.ts): the combat information centre under the bridge, under armour.
+    { kind: 'stand', at: [-1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
+  ],
+  // The airboat (boat.ts AIRBOAT): the driver up on the seat before the fan cage, a rider on the bench forward.
+  [VehicleModel.Airboat]: [
+    { kind: 'seat', at: [0, 0.62, 0.55] },
+    { kind: 'seat', at: [0, 0.42, -0.6] },
+  ],
   [VehicleModel.Rib]: [
     { kind: 'stand', at: [0, -0.1, 1.45] },
     { kind: 'stand', at: [-0.42, -0.1, 2.35] },
@@ -97,11 +117,15 @@ if (BLACK_HAWK_SEAT_NAMES.length !== BLACK_HAWK_SEATS.length) throw new Error('a
  * rest (seat = key - 1). Only aircraft with more than one seat (the Black Hawk): there the number keys switch seats,
  * not weapons.
  */
-export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => isAircraft(v) && seatCount(v) > 1;
+export const seatKeys = (v: Pick<VehicleState, 'id' | 'model' | 'police'>): boolean => (isAircraft(v) || v.model === VehicleModel.Destroyer) && seatCount(v) > 1;
+
+/** The destroyer's stations, by seat (warship-guns.ts DESTROYER_GUN_SEAT, warship-mounts.ts). */
+const DESTROYER_SEAT_NAMES = ['Helm', '5-inch gun', 'Phalanx', '25 mm port', '25 mm starboard', 'Port wing', 'Starboard wing', 'Missiles'];
 
 /** A seat's name on the seat panel ('Pilot', 'Left gunner', 'Cabin'...). */
 export function seatName(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat: number): string {
   if (isAircraft(v) && v.model === VehicleModel.BlackHawk) return BLACK_HAWK_SEAT_NAMES[seat] ?? 'Cabin';
+  if (v.model === VehicleModel.Destroyer) return DESTROYER_SEAT_NAMES[seat] ?? 'Rider';
   if (seat === 0) return isAircraft(v) ? 'Pilot' : isBoat(v) ? 'Helm' : 'Driver';
   return 'Passenger';
 }
@@ -141,6 +165,16 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
 }
 
 /** Where on the ground a seat is: a passenger's position follows it (the driver's is the vehicle's own). */
+/** The destroyer's stations out in the open (the 25 mm mounts and the bridge wings): a gun from a boat alongside reaches them. */
+export const DESTROYER_EXPOSED_SEATS: readonly number[] = [3, 4, 5, 6];
+
+/** Where a crew member at destroyer station `seat` stands, chest high (world). */
+export function destroyerCrewPoint(v: VehicleState, seat: number): { x: number; y: number; z: number } {
+  const [lx, ly, lz] = seatPoint(v, seat).at;
+  const [x, , z] = fromCarFrame(v, lx, 0, lz);
+  return { x, y: (v.y ?? 0) + ly + 1.3, z };
+}
+
 export function seatWorld(v: VehicleState, seat: number): { x: number; z: number } {
   const [lx, , lz] = seatPoint(v, seat).at;
   const [x, , z] = fromCarFrame(v, lx, 0, lz);

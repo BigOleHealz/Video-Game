@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { gladeField, gladeZoneAt, GladeZone, WATER_LEVEL } from '@game/shared';
+import { GladesFlora, GLADE_REACH, shellReach } from './glades-flora';
+import { bedTile, canopyTile } from './glades-view';
+
+describe('Sawgrass Island plants', () => {
+  it('plants every kind round the island, the same each time', () => {
+    const a = new GladesFlora(null, 'low');
+    a.plantNow(1600, -1800);
+    const counts = a.planted();
+    // The prairie round Gumbo Limbo: sawgrass by the thousand, cypress domes and hammock trees within reach.
+    expect(counts.sawgrass).toBeGreaterThan(20000);
+    for (const k of ['cypress', 'oak', 'palm']) expect(counts[k], k).toBeGreaterThan(10);
+    const b = new GladesFlora(null, 'low');
+    b.plantNow(1600, -1800);
+    expect(b.planted()).toEqual(counts);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('plants nothing out at sea or in the city', () => {
+    const f = new GladesFlora(null, 'low');
+    f.plantNow(0, 0);
+    expect(Object.values(f.planted()).every((n) => n === 0)).toBe(true);
+    f.dispose();
+  });
+
+  it('hands the canopy shell over a little inside each kind\'s last ring', () => {
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      const r = shellReach(tier);
+      expect(r.grass).toBeLessThan(GLADE_REACH[tier].grass[1]);
+      expect(r.mangrove).toBeLessThan(GLADE_REACH[tier].mangrove[2]);
+      expect(r.cypress).toBeLessThan(GLADE_REACH[tier].cypress[1]);
+    }
+  });
+
+  it('raises the shell over the sawgrass and leaves the open water bare', () => {
+    // The tile holding the prairie by Gumbo Limbo, on the 2 m field.
+    const i0 = Math.floor((1600 - 480) / 2 / 128) * 128;
+    const j0 = Math.floor((-1800 + 3340) / 2 / 128) * 128;
+    const g = canopyTile(i0, j0, 128, 4, shellReach('low'), [])!;
+    expect(g).not.toBeNull();
+    const pos = g.getAttribute('position');
+    const reach = g.getAttribute('reach');
+    let grass = 0;
+    for (let v = 0; v < pos.count; v++) {
+      if (gladeZoneAt(pos.getX(v), pos.getZ(v)) !== GladeZone.Sawgrass || pos.getY(v) < WATER_LEVEL) continue;
+      grass++;
+      expect(pos.getY(v)).toBeGreaterThan(WATER_LEVEL + 0.8);
+      expect(reach.getX(v)).toBeCloseTo(shellReach('low').grass, 3);
+    }
+    expect(grass).toBeGreaterThan(100);
+    // Within WebGPU's eight vertex buffers.
+    expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
+  });
+
+  it('gives every corner of the shell a fade distance, so no slope shows close up', () => {
+    // Regression: a cell with one growing corner kept a reach of 0 at the opposite (bare) corner, and the slope down to
+    // it drew at any distance: dark fins standing out of the water along the mangrove belt.
+    const f = gladeField();
+    const reach = shellReach('medium');
+    const least = Math.min(reach.grass, reach.mangrove, reach.cypress, reach.hammock);
+    let tiles = 0;
+    for (let j0 = 0; j0 < f.nz - 1; j0 += 128) {
+      for (let i0 = 0; i0 < f.nx - 1; i0 += 128) {
+        const g = canopyTile(i0, j0, 128, 2, reach, []);
+        if (!g) continue;
+        tiles++;
+        const r = g.getAttribute('reach');
+        for (let v = 0; v < r.count; v++) expect(r.getX(v)).toBeGreaterThanOrEqual(least);
+        g.dispose();
+      }
+    }
+    expect(tiles).toBeGreaterThan(10);
+  });
+
+  it('shades the bed the same on both sides of a tile seam', () => {
+    // Regression: the skirt shared the edge vertices, its sideways faces bent their normals, and every seam drew as a
+    // dark dashed line across the water (x 1504 north of the keys).
+    const i0 = (1504 - 480) / 2;
+    const j0 = Math.floor((-1100 + 3340) / 2 / 128) * 128;
+    const west = bedTile(i0 - 128, j0, 128, 1)!;
+    const east = bedTile(i0, j0, 128, 1)!;
+    const edge = (g: typeof west) => {
+      const pos = g.getAttribute('position');
+      const nrm = g.getAttribute('normal');
+      const out = new Map<string, [number, number, number]>();
+      for (let v = 0; v < pos.count; v++) {
+        if (Math.abs(pos.getX(v) - 1504) > 0.01) continue;
+        const key = `${pos.getZ(v)}`;
+        if (out.has(key)) continue;
+        out.set(key, [nrm.getX(v), nrm.getY(v), nrm.getZ(v)]);
+      }
+      return out;
+    };
+    const a = edge(west);
+    const b = edge(east);
+    expect(a.size).toBe(129);
+    for (const [z, n] of a) {
+      const m = b.get(z)!;
+      expect(n[1]).toBeGreaterThan(0.5);
+      for (let k = 0; k < 3; k++) expect(m[k]).toBeCloseTo(n[k]!, 4);
+    }
+  });
+});

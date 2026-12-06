@@ -1,7 +1,9 @@
 import { WindowHoles } from './window-holes';
 import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
-import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isSub, stepBoat } from './boat';
+import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
+import { isDestroyerGunner, stepMk45 } from './warship-guns';
+import { PHALANX_SEAT, stepPhalanx } from './warship-mounts';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
@@ -9,9 +11,11 @@ import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
 import { chargeScooter } from './scooter';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
-import { checkFall, HARD_LANDING, isFalling, stepFall } from './fall';
+import { checkFall, endThrow, HARD_LANDING, isFalling, startThrow, stepFall } from './fall';
+import type { Ejection } from './eject';
 import { foldWing, isWing, spreadWing, wantsWing, WING, WING_MIN_CLEARANCE } from './wingsuit';
 import { lightJetWing, wantsJetWing } from './jet-wing';
+import { sawgrassDrag } from './world/glades-bank';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
 import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
 import { poolSurfaceAt } from './pools';
@@ -22,7 +26,7 @@ import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
 import { Destruction, type Mound } from './destruction';
 
-import { PhysicsWorld, PLAYER_RADIUS } from './physics';
+import { PhysicsWorld, PLAYER_RADIUS, quatRotate } from './physics';
 import { shaped, unset, type Fields } from './shape';
 import { initialBridgeStates, leafAngle, type BridgeState } from './bridge';
 import { TICK_DT } from './constants';
@@ -41,7 +45,8 @@ import { bailVelocity } from './bail';
 import { JACK_EJECT_TICKS, JACK_SPOTS, JACK_TICKS, jackSpot } from './carjack';
 import { WallField, wallBreak, type WallBreak } from './breakable-walls';
 import { houseWalls, housesIn } from './estates/houses';
-import { preferredSeat, seatCount, seatExit, seatKeys, seatWorld } from './seats';
+import { preferredSeat, seatCount, seatExit, seatKeys, seatPoint, seatWorld } from './seats';
+import { DECK_BOX_TOP, deckExit, destroyerDeckField, destroyerStopped, fromHull, onDeck, STATION_REACH, toHull } from './warship-deck';
 import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
@@ -54,6 +59,11 @@ const fieldKey = (building: string): string => `${building}|field`;
 export const BOAT_ID_BASE = 50;
 /** Aircraft (the military base's) take ids from here. */
 export const AIRCRAFT_ID_BASE = 80;
+/**
+ * Warships' ids (warship.ts): one per anchorage a room has, after the aircraft's and under the traffic's (100 up, which
+ * the traffic clears away once abandoned).
+ */
+export const WARSHIP_ID_BASE = 96;
 /** The pilot's keys: Space climbs, C descends, Q swings the jet's nozzle, R works its gear. */
 const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Switch, gear: Buttons.Reload } as const;
 
@@ -590,6 +600,18 @@ export class Simulation {
     }
   }
 
+  /**
+   * The room's warships (warship.ts), one at each anchorage given: free to take, back at their anchorage when abandoned
+   * (the marina's return) and a fresh one there after a sinking (the wreck respawn). Ids WARSHIP_ID_BASE on.
+   */
+  spawnWarships(anchorages: readonly Pose[]): void {
+    anchorages.forEach((pose, i) => {
+      const id = WARSHIP_ID_BASE + i;
+      this.spawns.set(id, { ...pose, model: VehicleModel.Destroyer });
+      this.setVehicle(createBoat(id, pose.x, pose.z, pose.yaw, VehicleModel.Destroyer));
+    });
+  }
+
   /** One more car parked at `pose`, after the layout's (it respawns there like theirs). Returns its id. */
   parkVehicle(pose: Pose & { model?: number }): number {
     let id = 1;
@@ -597,7 +619,8 @@ export class Simulation {
     if (id >= BOAT_ID_BASE) throw new Error('no car ids left');
     this.spawns.set(id, pose);
     // A hull afloat where a model says boat (an e2e server's CAR_AT=x,z,yaw,2 parks a jet ski), else on its wheels.
-    this.setVehicle(pose.model && isBoat(pose) ? createBoat(id, pose.x, pose.z, pose.yaw, pose.model) : createLand(id, pose));
+    // An aircraft model (CAR_AT=x,z,yaw,7 an Apache) is a parked aircraft.
+    this.setVehicle(pose.model && isBoat(pose) ? createBoat(id, pose.x, pose.z, pose.yaw, pose.model) : pose.model && isAircraft(pose) ? createAircraft(id, pose.x, pose.z, pose.yaw, pose.model) : createLand(id, pose));
     return id;
   }
 
@@ -622,6 +645,12 @@ export class Simulation {
       if (isAircraft(v)) {
         const spec = aircraftSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre, spec.hull);
+      } else if (isDestroyer(v)) {
+        // The destroyer: her box is the hull under the water, and her walkable deck (warship-deck.ts) is all above it.
+        const spec = boatSpec(v);
+        const halfHeight = (DECK_BOX_TOP - (spec.keel - WATER_LEVEL)) / 2;
+        this.physics.addBox(v.id, { ...spec, halfHeight }, v.x, v.z, v.yaw, spec.keel + halfHeight);
+        this.physics.addDeck(v.id, destroyerDeckField());
       } else if (isBoat(v)) {
         const spec = boatSpec(v);
         this.physics.addBox(v.id, spec, v.x, v.z, v.yaw, spec.centre);
@@ -634,9 +663,12 @@ export class Simulation {
       }
     }
     if (isAircraft(v)) this.physics.placeBoxAt(v.id, v.x, v.y + aircraftSpec(v).centre, v.z, attitudeQuat(v.yaw, v.pitch, v.roll));
+    else if (isDestroyer(v) && v.wrecked) this.poseWreck(this.vehicles.get(v.id)!);
     else this.physics.placeBox(v.id, v.x, v.z, v.yaw);
-    // A wrecked boat is sinking: nothing bumps into it.
-    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+    // A wrecked boat is sinking: nothing bumps into it. The destroyer's hull is too big to pass through: solid as she
+    // goes down and on the bottom.
+    if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
+    if (isDestroyer(v)) this.physics.setSolidWreck(v.id, !!v.wrecked);
     this.syncFlat(this.vehicles.get(v.id)!);
   }
 
@@ -722,7 +754,10 @@ export class Simulation {
   removePlayer(id: number): void {
     const p = this.players.get(id);
     const v = p?.vehicle ? this.vehicles.get(p.vehicle) : undefined;
-    if (v && v.driver === id) v.driver = 0;
+    if (v && v.driver === id) {
+      v.driver = 0;
+      if (isDestroyer(v)) v.horn = false;
+    }
     if (p && isRiding(p)) dismountRide(p, this.rides);
     this.players.delete(id);
     this.physics.removeCharacter(id);
@@ -747,6 +782,8 @@ export class Simulation {
     if (isDead(p)) {
       p.vx = 0;
       p.vz = 0;
+      // Killed in the air (a throw through a windscreen into a wall): the body drops to the ground rather than hang there.
+      if (isFalling(p) && !isChute(p) && !isWing(p) && !isJetting(p)) this.fall(id, p, dt);
       return;
     }
     // Knocked down: no control, just the knockback slide (same on the server and in prediction).
@@ -823,11 +860,27 @@ export class Simulation {
     if (v && input.select !== undefined && seatKeys(v)) this.switchSeat(id, p, v, input.select);
     // Riding along: carried in the seat (Use, above, gets them out). In an aircraft, Q moves along to the next free
     // seat; a door gunner faces where they aim.
+    // Aboard the destroyer Q (SEAT on a phone) moves along to her next free station, the helm included.
+    if (v && isDestroyer(v) && input.buttons & Buttons.Switch && (p.seat || v.driver === id)) {
+      const from = p.seat ?? 0;
+      const count = seatCount(v);
+      for (let k = 1; k < count; k++) {
+        const seat = (from + k) % count;
+        if (seat === 0 ? v.driver === 0 : !this.seatTaken(v, seat)) {
+          this.switchSeat(id, p, v, seat);
+          break;
+        }
+      }
+    }
     if (p.seat) {
       if (v && isAircraft(v) && input.buttons & Buttons.Switch) {
         const next = this.nextSeat(v, p.seat);
         if (next) p.seat = next;
       }
+      // At the destroyer's 5-inch: the mount slews after the gunner's view (warship-guns.ts).
+      if (v && isDestroyerGunner(v, p.seat) && !v.wrecked) stepMk45(v, input.yaw, input.pitch ?? 0, dt);
+      // At the Phalanx: it slews after the gunner's view (warship-mounts.ts).
+      if (v && !v.wrecked && p.seat === PHALANX_SEAT && isDestroyer(v)) stepPhalanx(v, input.yaw, input.pitch ?? 0, dt);
       if (v) this.seatPassenger(p, v, doorGun(v, p.seat) ? input.yaw : undefined);
       else this.unseat(p);
       return;
@@ -850,7 +903,10 @@ export class Simulation {
       // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
       const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
       stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
-      if (!isSub(v)) stepFuel(v, throttle, dt, true);
+      // At the destroyer's helm the handbrake (Space, the HORN button) sounds her horn while held; a wreck's is silent.
+      if (isDestroyer(v)) v.horn = !v.wrecked && (input.buttons & Buttons.Handbrake) !== 0;
+      // The sub runs on batteries and the destroyer on her own bunkers: neither on the tank.
+      if (!isSub(v) && !isDestroyer(v)) stepFuel(v, throttle, dt, true);
       p.x = v.x;
       p.y = v.y;
       p.z = v.z;
@@ -925,7 +981,8 @@ export class Simulation {
     refillJet(p);
     chargeScooter(p, true);
     // Wading on a beach or in the Beach Club's pool: slower the deeper the water.
-    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL), low.speed);
+    // Sawgrass Island's prairie holds a walker back on top of the water's drag.
+    const next = stepPlayer(p, walk, dt, wadeSpeed(p.y, poolSurfaceAt(p.x, p.z) ?? WATER_LEVEL) * sawgrassDrag(p.x, p.z, p.y), low.speed);
     // Standing on a casino turntable: carried round with it (the walk is on top of the turn).
     const table = Math.abs(p.y - TURNTABLE.height) < 0.05 ? turntableAt(p.x, p.z) : undefined;
     const carried = table ? turnOnTable(table, p.x, p.z, dt) : undefined;
@@ -974,7 +1031,7 @@ export class Simulation {
   /** Coasts empty vehicles (a car abandoned at speed rolls to a stop). */
   stepUnoccupied(dt: number): void {
     for (const v of this.vehicles.values()) {
-      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked);
+      if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
       this.syncFlat(v);
       if (isAircraft(v)) {
         if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
@@ -986,6 +1043,11 @@ export class Simulation {
       // A wreck lies where it fell, but one a blast threw (or that hopped as it blew up) flies and lands first.
       if (v.wrecked && (isBoat(v) || !vehicleActive(v))) continue;
       if (isBoat(v)) {
+        // Nobody at the destroyer's helm (left, dropped or killed there): Stop, rudder amidships, and she coasts down.
+        if (isDestroyer(v) && (v.pitchRate !== 0 || v.steer !== 0)) {
+          v.pitchRate = 0;
+          v.steer = 0;
+        }
         if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
       } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z, v.y).y !== v.y)) {
         if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
@@ -1015,6 +1077,8 @@ export class Simulation {
    * server, which hurts them by the drop; coming down in the bay is soft.
    */
   private fall(id: number, p: SimPlayer, dt: number, input?: InputCommand): void {
+    // Back in control partway through a throw (eject.ts): a plain fall from here, which a canopy or a wingsuit can take.
+    if (input) endThrow(p);
     // Jump in a fall opens the parachute (chute.ts); Sprint with room below spreads the wingsuit (wingsuit.ts).
     if (input && canDeploy(p, input)) deployChute(p);
     else if (input && wantsWing(p, input) && this.roomToFly(id, p)) spreadWing(p);
@@ -1081,9 +1145,11 @@ export class Simulation {
       const d = isBoat(v) ? hullDistance(v, p.x, p.z) : air ? aircraftDistance(v, p.x, p.z) : Math.hypot(v.x - p.x, v.z - p.z) - landShape(v).halfLength;
       const reach = isBoat(v) ? boatSpec(v).boardRange : air ? aircraftSpec(v).boardRange : landShape(v).boardRange;
       if (d > reach || (!isBoat(v) && inWater(p))) continue;
-      if (d < bestDistance) {
+      // Standing on the destroyer's deck, anything else in reach there comes first (a helicopter on her flight deck).
+      const score = isDestroyer(v) && d === 0 && onDeck(v, p.x, p.y, p.z) ? reach : d;
+      if (score < bestDistance) {
         best = v;
-        bestDistance = d;
+        bestDistance = score;
       }
     }
     return best;
@@ -1121,6 +1187,10 @@ export class Simulation {
     }
     const best = this.boardableVehicle(p);
     if (!best) return;
+    // On the destroyer's deck: the station they stand by, if it's free (warship-deck.ts).
+    const station = isDestroyer(best) ? this.deckStation(best, p) : -1;
+    if (station === 0) return this.board(id, p, best);
+    if (station > 0) return this.boardSeat(p, best, station);
     if (best.driver !== 0) return this.boardSeat(p, best, this.freeSeat(best, p.x, p.z));
     // Someone at the wheel (traffic or police): get the door open and drag them out first.
     if (best.occupant && !isBoat(best)) {
@@ -1214,10 +1284,35 @@ export class Simulation {
       return true;
     }
     if (p.seat === seat || this.seatTaken(v, seat)) return false;
-    if (pilot) v.driver = 0;
+    if (pilot) {
+      v.driver = 0;
+      // Off the destroyer's helm: her horn stops with no one at the cord.
+      if (isDestroyer(v)) v.horn = false;
+    }
     p.seat = seat;
     this.seatPassenger(p, v);
     return true;
+  }
+
+  /**
+   * Server only: throws a seated player out through the windscreen (eject.ts): out of the seat, at the start point just
+   * outside the glass, knocked down and flying with the launch. The fall step carries them from here, on both sides.
+   */
+  throwOut(id: number, e: Ejection): void {
+    const p = this.players.get(id);
+    if (!p?.vehicle) return;
+    const v = this.vehicles.get(p.vehicle);
+    const seat = p.seat ?? 0;
+    this.unseat(p);
+    if (v && v.driver === id && !seat) v.driver = 0;
+    p.x = Math.fround(e.x);
+    p.y = Math.fround(e.y);
+    p.z = Math.fround(e.z);
+    p.vx = Math.round(e.vx * 100) / 100;
+    p.vz = Math.round(e.vz * 100) / 100;
+    startThrow(p, e.vy);
+    p.down = true;
+    this.physics.placeCharacter(id, p.x, p.y, p.z);
   }
 
   /** Out of whatever seat they had (the car's own state is the caller's). */
@@ -1320,12 +1415,107 @@ export class Simulation {
       checkFall(id, p, this.physics);
       return;
     }
-    p.y = Math.fround(this.physics.carGround(out.x, out.z, v.y).y);
+    // Out onto what it stands on: the ground, or a deck or roof it landed on (the destroyer's flight deck).
+    const ground = this.physics.carGround(out.x, out.z, v.y).y;
+    const hit = this.physics.raycast(out.x, v.y + 1.5, out.z, 0, -1, 0, 3, v.id, true);
+    const floor = hit ? v.y + 1.5 - hit.t : -Infinity;
+    p.y = Math.fround(floor > ground + 0.05 ? floor : ground);
+    if (p.y < SWIM_REST_Y) startSwimming(p, out.x, out.z);
+  }
+
+  /**
+   * The destroyer's station someone standing on her deck is by (where its crew steps out within STATION_REACH, flat), and free:
+   * 0 the helm, a seat, or -1 for none (Use then boards as from the water).
+   */
+  private deckStation(v: VehicleState, p: SimPlayer): number {
+    if (!onDeck(v, p.x, p.y, p.z)) return -1;
+    const l = toHull(v, p.x, p.z);
+    let best = -1;
+    let bestD = STATION_REACH;
+    for (let seat = 0; seat < seatCount(v); seat++) {
+      if (seat === 0 ? v.driver !== 0 : this.seatTaken(v, seat)) continue;
+      // Measured to where its crew steps out onto the deck (several stations are inside the bridge).
+      const [sx, , sz] = seatPoint(v, seat).at;
+      const out = deckExit(sx, sz) ?? { x: sx, z: sz };
+      const d = Math.hypot(out.x - l.x, out.z - l.z);
+      if (d < bestD) {
+        best = seat;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The destroyer's hull and deck where her wreck lies (warship-wrecks.ts sets her y, pitch and roll as she goes down):
+   * pitched and rolled like the model (marine.ts), so the sub, divers and shots meet her where she's drawn.
+   */
+  poseWreck(v: VehicleState): void {
+    const q = attitudeQuat(v.yaw, v.pitch, v.roll);
+    // The box's centre over her waterline afloat, turned with her.
+    const o = quatRotate(q, 0, this.physics.boxRestHeight(v.id) - WATER_LEVEL, 0);
+    this.physics.placeBoxAt(v.id, v.x + o.x, (v.y ?? WATER_LEVEL) + o.y, v.z + o.z, q);
+    this.physics.setSolidWreck(v.id, true);
+  }
+
+  /**
+   * Server only, once a tick after every vehicle has moved: what's on a destroyer's deck when she moves (warship-deck.ts).
+   * A helicopter resting there is carried with her; anyone walking it goes to a free rider's place, or into the water
+   * when there's none. `poses` is the room's record of where each ship was last tick (kept by the caller).
+   */
+  carryOnDecks(poses: Map<number, { x: number; z: number; yaw: number }>): void {
+    for (const ship of this.vehicles.values()) {
+      if (!isDestroyer(ship)) continue;
+      const was = poses.get(ship.id);
+      poses.set(ship.id, { x: ship.x, z: ship.z, yaw: ship.yaw });
+      if (!was || (was.x === ship.x && was.z === ship.z && was.yaw === ship.yaw)) continue;
+      for (const a of this.vehicles.values()) {
+        if (!isAircraft(a) || airborne(a) || a.wrecked || !onDeck(was, a.x, a.y, a.z)) continue;
+        const l = toHull(was, a.x, a.z);
+        const at = fromHull(ship, l.x, l.z);
+        a.x = Math.fround(at.x);
+        a.z = Math.fround(at.z);
+        const yaw = a.yaw + ship.yaw - was.yaw;
+        a.yaw = Math.fround(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+        a.speed = 0;
+        a.lateral = 0;
+        this.physics.placeBoxAt(a.id, a.x, a.y + aircraftSpec(a).centre, a.z, attitudeQuat(a.yaw, a.pitch, a.roll));
+      }
+      for (const [id, p] of this.players) {
+        if (p.vehicle || isDead(p) || isSwimming(p) || !onDeck(was, p.x, p.y, p.z)) continue;
+        const seat = this.freeSeat(ship, p.x, p.z);
+        if (seat) {
+          this.boardSeat(p, ship, seat);
+          continue;
+        }
+        const out = boatExitPoint(ship);
+        startSwimming(p, out.x, out.z);
+        this.physics.placeCharacter(id, p.x, p.y, p.z);
+      }
+    }
   }
 
   /** Off a boat: onto the promenade when she's alongside it, otherwise into the water. A passenger goes over their own side. */
   private leaveBoat(p: SimPlayer, v: VehicleState, seat = 0): void {
     const out = seat ? seatExit(v, seat) : boatExitPoint(v);
+    // Leaving the destroyer's helm rings Stop and puts the rudder amidships: she coasts to a stop on her own.
+    if (!seat && isDestroyer(v)) {
+      v.pitchRate = 0;
+      v.steer = 0;
+      v.horn = false;
+    }
+    // Off a station of the destroyer lying stopped: out onto the open deck beside it (warship-deck.ts).
+    if (isDestroyer(v) && destroyerStopped(v)) {
+      const [lx, , lz] = seatPoint(v, seat).at;
+      const deck = deckExit(lx, lz);
+      if (deck) {
+        const at = fromHull(v, deck.x, deck.z);
+        p.x = Math.fround(at.x);
+        p.z = Math.fround(at.z);
+        p.y = Math.fround(WATER_LEVEL + deck.y);
+        return;
+      }
+    }
     // Out of a sub under the water: locked out beside the hull at its depth, swimming, with a full breath.
     if (isSub(v) && subSubmerged(v)) {
       startSwimming(p, out.x, out.z);

@@ -1,0 +1,738 @@
+import * as THREE from 'three/webgpu';
+import { attribute, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
+import {
+  moundPathDistance, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
+  type IsleField, type Land,
+} from '@game/shared';
+import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { squeezePastFar } from './far-layers';
+
+/**
+ * Sawgrass Island drawn (shared world/glades.ts and glades-bank.ts): the swamp's bed under its few centimetres of water,
+ * from the very field the physics wades people on, in tiles that build as the camera nears them and coarsen with
+ * distance; the hammocks' and the shell mound's ground from their isle heightfields; and far off, a light proxy of the
+ * island's canopy squeezed past the far plane (one draw from the city), as the keys' are.
+ *
+ * Vegetation (sawgrass, mangroves, cypress, hammock trees) is phase 2 (docs/PLAN.md): the canopy proxy already stands for
+ * it, at the heights it will have.
+ */
+
+type Part = THREE.BufferGeometry;
+type Tier = 'low' | 'medium' | 'high';
+
+/** A bed tile's side (m) and the grid steps (field points) a tile draws at by distance (m) from its box, per tier. */
+const TILE = 256;
+const LODS: Record<Tier, readonly (readonly [number, number])[]> = {
+  low: [[60, 2], [250, 4], [600, 8], [Infinity, 16]],
+  medium: [[80, 1], [300, 2], [700, 4], [Infinity, 8]],
+  high: [[120, 1], [400, 2], [900, 4], [Infinity, 8]],
+};
+/** The share of the camera's far plane out to which the bed tiles draw: past it the far proxy (squeezed from there on) stands in. */
+const NEAR_SHARE = 0.8;
+/** Tiles whose whole bed lies deeper than this are left to the open sea's bed. */
+const DEEP = WATER_LEVEL - 14;
+/** The skirt hung under each tile's edge, so tiles of different steps never show a crack between them. */
+const SKIRT = 0.8;
+/** Tile builds per frame. */
+const BUILDS_PER_FRAME = 1;
+/** The far proxy's grid (m). */
+const PROXY_STEP = 40;
+/** The island's box (coast, islets and the edge of its flats), for the proxy and the map. */
+export const GLADE_ISLAND = { west: 760, east: 2240, north: -3070, south: -960 } as const;
+
+const smooth = (a: number, b: number, t: number): number => {
+  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
+
+/** Cheap seeded noise in the plane, -1..1. */
+function noise2(x: number, z: number): number {
+  const n = (ix: number, iz: number) => {
+    const v = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
+    return (v - Math.floor(v)) * 2 - 1;
+  };
+  const [ix, iz] = [Math.floor(x), Math.floor(z)];
+  const [fx, fz] = [x - ix, z - iz];
+  const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
+  const a = n(ix, iz);
+  const b = n(ix + 1, iz);
+  const c = n(ix, iz + 1);
+  const d = n(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+/**
+ * The bed's colour at a field point (linear RGB), by what covers it: pale marl and seagrass on the flats, peat and leaf
+ * litter under the mangroves and cypress, golden periphyton and drowned sawgrass litter in the prairie, dark mud in the
+ * creeks and holes. The water over it does the rest (depth and tint).
+ */
+export function bedColour(zone: number, depth: number, x: number, z: number, out: [number, number, number]): void {
+  const n1 = noise2(x / 9, z / 9);
+  const n2 = noise2(x / 2.7, z / 2.7);
+  let r: number;
+  let g: number;
+  let b: number;
+  if (zone === GladeZone.Flat) {
+    // Marl, paler in the shallows, with dark patches of turtle grass.
+    const grass = smooth(0.15, 0.55, noise2(x / 23 + 5, z / 23)) * smooth(0.4, 1.2, depth);
+    const pale = 1 - 0.25 * smooth(0.5, 3, depth);
+    [r, g, b] = [0.46 * pale, 0.43 * pale, 0.33 * pale];
+    r += (0.07 - r) * grass;
+    g += (0.1 - g) * grass;
+    b += (0.045 - b) * grass;
+  } else if (zone === GladeZone.Mangrove) {
+    [r, g, b] = [0.055, 0.042, 0.026];
+    const litter = smooth(0.1, 0.6, n2);
+    r += 0.035 * litter;
+    g += 0.025 * litter;
+    b += 0.008 * litter;
+  } else if (zone === GladeZone.Sawgrass) {
+    // Golden-tan periphyton over pale marl, darker drifts of drowned litter.
+    const mat = smooth(-0.3, 0.5, n1);
+    [r, g, b] = [0.2 + 0.1 * mat, 0.17 + 0.08 * mat, 0.085 + 0.03 * mat];
+    const litter = smooth(0.2, 0.7, n2) * 0.5;
+    r *= 1 - litter * 0.45;
+    g *= 1 - litter * 0.4;
+    b *= 1 - litter * 0.35;
+  } else if (zone === GladeZone.Cypress) {
+    [r, g, b] = [0.05, 0.043, 0.03];
+    const needles = smooth(0, 0.7, n2);
+    r += 0.04 * needles;
+    g += 0.022 * needles;
+    b += 0.01 * needles;
+  } else if (zone === GladeZone.Bank) {
+    [r, g, b] = [0.085, 0.068, 0.045];
+  } else {
+    // Open water inside the coast: soft dark mud, the lagoon's middle a paler marl.
+    const marl = smooth(1.3, 1.9, depth) * 0.6;
+    [r, g, b] = [0.07 + 0.12 * marl, 0.058 + 0.11 * marl, 0.038 + 0.08 * marl];
+  }
+  const m = 1 + 0.12 * n1 + 0.06 * n2;
+  out[0] = r * m;
+  out[1] = g * m;
+  out[2] = b * m;
+}
+
+/** A tile of the bed at grid step `step` (field points), with a skirt hung under its edges. */
+export function bedTile(i0: number, j0: number, cells: number, step: number): Part | null {
+  const f = gladeField();
+  const n = Math.floor(cells / step) + 1;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const index: number[] = [];
+  const rgb: [number, number, number] = [0, 0, 0];
+  let shallow = false;
+  const at = (gi: number, gj: number): number => {
+    const i = Math.min(f.nx - 1, gi);
+    const j = Math.min(f.nz - 1, gj);
+    return j * f.nx + i;
+  };
+  // The bed's height at a field point, kept under the open sea's bed where that stands higher (out past the flats'
+  // fall), since it's drawn instead there.
+  const bedY = (gi: number, gj: number): number => {
+    const x = GLADE_BOX.west + Math.max(0, Math.min(f.nx - 1, gi)) * GLADE_STEP;
+    const z = GLADE_BOX.north + Math.max(0, Math.min(f.nz - 1, gj)) * GLADE_STEP;
+    const y = f.heights[at(Math.max(0, gi), Math.max(0, gj))]! / 100;
+    const open = openSeabedY(x, z);
+    return y < open ? open - 0.3 : y;
+  };
+  for (let b = 0; b < n; b++) {
+    for (let a = 0; a < n; a++) {
+      const k = at(i0 + a * step, j0 + b * step);
+      const x = GLADE_BOX.west + (i0 + a * step) * GLADE_STEP;
+      const z = GLADE_BOX.north + (j0 + b * step) * GLADE_STEP;
+      // Where the open sea's bed stands higher (out past the flats' fall), it's drawn instead: keep under it.
+      const y = bedY(i0 + a * step, j0 + b * step);
+      if (f.heights[k]! / 100 > DEEP) shallow = true;
+      pos.push(x, y, z);
+      bedColour(f.zones[k]!, WATER_LEVEL - y, x, z, rgb);
+      col.push(rgb[0], rgb[1], rgb[2]);
+    }
+  }
+  if (!shallow) return null;
+  for (let b = 0; b + 1 < n; b++) {
+    for (let a = 0; a + 1 < n; a++) {
+      const p = b * n + a;
+      // Wound to face up (+y) in x right, z down.
+      index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+    }
+  }
+  // The skirt: a copy of each edge vertex a little lower, joined to a copy of it. Its own vertices, shaded like the
+  // edge above them: shared, the skirt's sideways faces bent the edge's normals and drew every tile seam as a dark
+  // dashed line across the water.
+  const edge = (a: number, b: number) => b * n + a;
+  const rim: number[] = [];
+  for (let a = 0; a < n; a++) rim.push(edge(a, 0));
+  for (let b = 1; b < n; b++) rim.push(edge(n - 1, b));
+  for (let a = n - 2; a >= 0; a--) rim.push(edge(a, n - 1));
+  for (let b = n - 2; b > 0; b--) rim.push(edge(0, b));
+  const top = pos.length / 3;
+  const low = top + rim.length;
+  for (const drop of [0, SKIRT]) {
+    for (const v of rim) {
+      pos.push(pos[v * 3]!, pos[v * 3 + 1]! - drop, pos[v * 3 + 2]!);
+      col.push(col[v * 3]!, col[v * 3 + 1]!, col[v * 3 + 2]!);
+    }
+  }
+  const skirt: number[] = [];
+  for (let r = 0; r < rim.length; r++) {
+    const a = top + r;
+    const b = top + ((r + 1) % rim.length);
+    const a2 = low + r;
+    const b2 = low + ((r + 1) % rim.length);
+    skirt.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Normals from the field itself, by central differences: the same on both sides of a seam, which normals worked out
+  // from each tile's own faces aren't. The skirt's take the edge's.
+  const nrm = new Float32Array(pos.length);
+  const span = 2 * step * GLADE_STEP;
+  for (let b = 0; b < n; b++) {
+    for (let a = 0; a < n; a++) {
+      const gi = i0 + a * step;
+      const gj = j0 + b * step;
+      const dx = (bedY(gi + step, gj) - bedY(gi - step, gj)) / span;
+      const dz = (bedY(gi, gj + step) - bedY(gi, gj - step)) / span;
+      const l = Math.hypot(dx, 1, dz);
+      nrm.set([-dx / l, 1 / l, -dz / l], (b * n + a) * 3);
+    }
+  }
+  rim.forEach((v, r) => {
+    for (const at of [top + r, low + r]) nrm.set(nrm.subarray(v * 3, v * 3 + 3), at * 3);
+  });
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(index.concat(skirt));
+  return g;
+}
+
+/** Where each kind's instanced plants stop (m from the camera): the canopy shell takes over from there. */
+export interface ShellReach {
+  grass: number;
+  mangrove: number;
+  cypress: number;
+  hammock: number;
+}
+
+/** How deep into a cypress dome a point lies (0 rim, 1 middle), or -1 outside them all. */
+function domeAt(x: number, z: number): number {
+  let best = -1;
+  for (const [dx, dz, r] of GLADE_DOMES) {
+    const d = Math.hypot(x - dx, z - dz);
+    if (d < r * 1.15) best = Math.max(best, 1 - Math.min(1, d / (r * 1.15)));
+  }
+  return best;
+}
+
+/**
+ * The canopy shell over a tile, at grid step `step` (field points): what grows there as one surface at its height
+ * (sawgrass a metre and a half over the water, the mangroves' crowns, the cypress domes rising to their middles, the
+ * hammocks' trees), coloured by kind. Each vertex carries the distance its plants are drawn to (`reach`): the shell
+ * shows only past it, so near the camera the real plants stand alone.
+ */
+export function canopyTile(i0: number, j0: number, cells: number, step: number, reach: ShellReach, hammocks: readonly Land[]): Part | null {
+  const f = gladeField();
+  const n = Math.floor(cells / step) + 1;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const far: number[] = [];
+  const grows: boolean[] = [];
+  for (let b = 0; b < n; b++) {
+    for (let a = 0; a < n; a++) {
+      const gi = Math.min(f.nx - 1, i0 + a * step);
+      const gj = Math.min(f.nz - 1, j0 + b * step);
+      const k = gj * f.nx + gi;
+      const x = GLADE_BOX.west + gi * GLADE_STEP;
+      const z = GLADE_BOX.north + gj * GLADE_STEP;
+      const zone = f.zones[k]!;
+      const bed = f.heights[k]! / 100;
+      const n1 = noise2(x / 23, z / 23);
+      const n2 = noise2(x / 7, z / 7);
+      let h = WATER_LEVEL - 0.4;
+      let c: [number, number, number] = [0, 0, 0];
+      let r = 0;
+      let grow = true;
+      const hammock = hammocks.find((l) => x >= l.west && x <= l.east && z >= l.north && z <= l.south && (isleFieldAt(isleField(l), x, z) ?? -9) > WATER_LEVEL + 0.25);
+      if (hammock) {
+        h = (isleFieldAt(isleField(hammock), x, z) ?? WATER_LEVEL) + 8.5 + 2.5 * n1 + 0.8 * n2;
+        c = [0.05 + 0.012 * n2, 0.07 + 0.014 * n2, 0.034];
+        r = reach.hammock;
+      } else if (zone === GladeZone.Sawgrass && WATER_LEVEL - bed < 0.6) {
+        h = WATER_LEVEL + 1.25 + 0.35 * n1 + 0.15 * n2;
+        const dry = smooth(-0.2, 0.6, n2) * 0.6;
+        c = [0.2 + 0.09 * dry, 0.18 + 0.06 * dry, 0.075 + 0.035 * dry];
+        r = reach.grass;
+      } else if (zone === GladeZone.Mangrove && bed > WATER_LEVEL - 1.35) {
+        h = WATER_LEVEL + 4.6 + 1.4 * n1 + 0.6 * n2;
+        c = [0.04 + 0.008 * n2, 0.06 + 0.01 * n2, 0.028];
+        r = reach.mangrove;
+      } else if (zone === GladeZone.Cypress && bed > WATER_LEVEL - 1.0) {
+        const dome = domeAt(x, z);
+        h = WATER_LEVEL + (dome >= 0 ? 8 + 14 * dome : 8.5 + 2.5 * n1) + 0.8 * n2;
+        c = [0.06 + 0.015 * n2, 0.078 + 0.015 * n2, 0.04];
+        r = reach.cypress;
+      } else grow = false;
+      pos.push(x, h, z);
+      col.push(c[0], c[1], c[2]);
+      far.push(r);
+      grows.push(grow);
+    }
+  }
+  const index: number[] = [];
+  for (let b = 0; b + 1 < n; b++) {
+    for (let a = 0; a + 1 < n; a++) {
+      const p = b * n + a;
+      if (!(grows[p] || grows[p + 1] || grows[p + n] || grows[p + n + 1])) continue;
+      index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+    }
+  }
+  if (!index.length) return null;
+  // A bare corner takes its neighbours' reach, so the shell's edge fades with the plants beside it. Diagonal
+  // neighbours count too: a cell with one growing corner otherwise kept a reach of 0 at the opposite corner, and the
+  // slope down to it showed at any distance as a dark fin standing out of the water.
+  for (let p = 0; p < far.length; p++) {
+    if (grows[p]) continue;
+    const a = p % n;
+    const b = (p - a) / n;
+    let best = 0;
+    for (let db = -1; db <= 1; db++) {
+      for (let da = -1; da <= 1; da++) {
+        if ((!da && !db) || a + da < 0 || a + da >= n || b + db < 0 || b + db >= n) continue;
+        const q = p + db * n + da;
+        if (!grows[q] || far[q]! <= best) continue;
+        col.splice(p * 3, 3, col[q * 3]!, col[q * 3 + 1]!, col[q * 3 + 2]!);
+        best = far[q]!;
+      }
+    }
+    far[p] = best;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('reach', new THREE.Float32BufferAttribute(far, 1));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return compact(g);
+}
+
+/** The colour of a hammock's or the mound's ground at a point (linear RGB). */
+function landColour(mound: boolean, x: number, z: number, h: number, out: [number, number, number]): void {
+  const n1 = noise2(x / 6, z / 6);
+  const n2 = noise2(x / 1.9, z / 1.9);
+  if (mound) {
+    // Mown grass over the shell, rough and weedy down the slopes, the shell showing through where it's worn: along the
+    // footpaths (dock to porch, round to the boardwalk, out to the helipad) and in patches on the steep sides.
+    const rough = smooth(3.2, 1.2, h);
+    const path = smooth(1.4, 0.7, moundPathDistance(x, z));
+    const scuff = smooth(0.35, 0.75, n1) * smooth(0.4, 1.4, h) * smooth(3.3, 2.6, h);
+    const shell = Math.min(1, path + scuff * 0.8);
+    const gr = 0.125 + 0.04 * rough + 0.025 * n2;
+    const gg = 0.12 + 0.02 * rough + 0.025 * n2;
+    const gb = 0.03 + 0.01 * rough + 0.008 * n2;
+    out[0] = gr + (0.38 + 0.04 * n2 - gr) * shell;
+    out[1] = gg + (0.33 + 0.04 * n2 - gg) * shell;
+    out[2] = gb + (0.24 + 0.03 * n2 - gb) * shell;
+    return;
+  }
+  // Leaf litter and black humus over limestone, ferns and saw palmetto green in patches, wet near the water.
+  const fern = smooth(0.05, 0.55, n1);
+  const wet = smooth(0.5, 0.05, h);
+  const r = 0.11 + 0.05 * n2;
+  const g = 0.085 + 0.035 * n2;
+  const b = 0.045 + 0.02 * n2;
+  out[0] = (r + (0.06 - r) * fern) * (1 - 0.4 * wet);
+  out[1] = (g + (0.085 - g) * fern) * (1 - 0.4 * wet);
+  out[2] = (b + (0.03 - b) * fern) * (1 - 0.4 * wet);
+}
+
+/** A hammock's or the mound's ground: its isle field's triangles that stand above the water, coloured per vertex. */
+export function landGround(l: Land, f: IsleField, stride: number): Part {
+  const mound = l === GLADE_MOUND_LAND;
+  const [x0, z0] = [f.cx - f.sizeX / 2, f.cz - f.sizeZ / 2];
+  const ni = Math.floor((f.rows - 1) / stride) + 1;
+  const nj = Math.floor((f.cols - 1) / stride) + 1;
+  const step = ISLE_FIELD_STEP * stride;
+  const pos = new Float32Array(ni * nj * 3);
+  const col = new Float32Array(ni * nj * 3);
+  const rgb: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < ni; i++) {
+    for (let j = 0; j < nj; j++) {
+      const k = i * nj + j;
+      const x = x0 + i * step;
+      const z = z0 + j * step;
+      const y = f.heights[i * stride * f.cols + j * stride]!;
+      pos.set([x, y, z], k * 3);
+      landColour(mound, x, z, y, rgb);
+      col.set(rgb, k * 3);
+    }
+  }
+  const index: number[] = [];
+  for (let i = 0; i + 1 < ni; i++) {
+    for (let j = 0; j + 1 < nj; j++) {
+      const a = i * nj + j;
+      const b = (i + 1) * nj + j;
+      const c = (i + 1) * nj + j + 1;
+      const d = i * nj + j + 1;
+      for (const [p, q, r] of [[a, d, c], [a, c, b]] as const) {
+        if (Math.max(pos[p * 3 + 1]!, pos[q * 3 + 1]!, pos[r * 3 + 1]!) > WATER_LEVEL + 0.02) index.push(p, q, r);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** How tall what grows at a field point stands (m over the water), for the canopy proxy. */
+function canopyHeight(zone: number, x: number, z: number): number {
+  switch (zone) {
+    case GladeZone.Mangrove:
+      return 6 + 1.5 * noise2(x / 40, z / 40);
+    case GladeZone.Sawgrass:
+      return 1.4;
+    case GladeZone.Cypress:
+      return 15 + 4 * noise2(x / 50, z / 50);
+    case GladeZone.Water:
+    case GladeZone.Bank:
+      return 0.04;
+    default:
+      return -0.4;
+  }
+}
+
+/** Canopy colours by zone (linear RGB, as seen from far off in the afternoon sun). */
+const CANOPY: Record<number, [number, number, number]> = {
+  [GladeZone.Mangrove]: [0.035, 0.06, 0.025],
+  [GladeZone.Sawgrass]: [0.2, 0.18, 0.08],
+  [GladeZone.Cypress]: [0.05, 0.07, 0.035],
+  [GladeZone.Water]: [0.022, 0.02, 0.014],
+  [GladeZone.Bank]: [0.03, 0.035, 0.02],
+};
+
+/**
+ * The canopy proxy over part of the island (a box in world metres): on a PROXY_STEP grid, each point the average height
+ * and colour of what grows in the cell round it, the hammocks' trees over their lands; only cells with something above
+ * the water make triangles.
+ */
+export function canopyProxy(box: { west: number; east: number; north: number; south: number }, hammocks: readonly Land[]): Part | null {
+  const f = gladeField();
+  const ni = Math.round((box.east - box.west) / PROXY_STEP) + 1;
+  const nj = Math.round((box.south - box.north) / PROXY_STEP) + 1;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const tall: boolean[] = [];
+  for (let j = 0; j < nj; j++) {
+    for (let i = 0; i < ni; i++) {
+      const x = box.west + i * PROXY_STEP;
+      const z = box.north + j * PROXY_STEP;
+      let h = 0;
+      let c: [number, number, number] = [0, 0, 0];
+      let w = 0;
+      let covered = 0;
+      for (let b = -2; b <= 2; b++) {
+        for (let a = -2; a <= 2; a++) {
+          const sx = x + a * (PROXY_STEP / 5);
+          const sz = z + b * (PROXY_STEP / 5);
+          const gi = Math.round((sx - GLADE_BOX.west) / GLADE_STEP);
+          const gj = Math.round((sz - GLADE_BOX.north) / GLADE_STEP);
+          if (gi < 0 || gj < 0 || gi >= f.nx || gj >= f.nz) continue;
+          let zone: number = f.zones[gj * f.nx + gi]!;
+          let hh = canopyHeight(zone, sx, sz);
+          // The hammocks' hardwoods and palms.
+          if (hammocks.some((l) => sx >= l.west && sx <= l.east && sz >= l.north && sz <= l.south && isleFieldAt(isleField(l), sx, sz)! > 0.1)) {
+            zone = GladeZone.Cypress;
+            hh = 13;
+          }
+          if (zone !== GladeZone.Flat) covered++;
+          h += hh;
+          const cc = CANOPY[zone] ?? [0.06, 0.08, 0.07];
+          c = [c[0] + cc[0], c[1] + cc[1], c[2] + cc[2]];
+          w++;
+        }
+      }
+      h = w ? h / w : -1;
+      pos.push(x, WATER_LEVEL + h, z);
+      col.push(c[0] / (w || 1), c[1] / (w || 1), c[2] / (w || 1));
+      tall.push(covered * 2 > w && w > 0);
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j + 1 < nj; j++) {
+    for (let i = 0; i + 1 < ni; i++) {
+      const p = j * ni + i;
+      if (!(tall[p] || tall[p + 1] || tall[p + ni] || tall[p + ni + 1])) continue;
+      index.push(p, p + ni, p + 1, p + 1, p + ni, p + ni + 1);
+    }
+  }
+  if (!index.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return compact(g);
+}
+
+/** Drops the vertices no triangle uses. */
+function compact(g: Part): Part {
+  const index = g.index!.array;
+  const map = new Int32Array(g.getAttribute('position').count).fill(-1);
+  let n = 0;
+  for (let k = 0; k < index.length; k++) if (map[index[k]!]! < 0) map[index[k]!] = n++;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) {
+    const src = g.getAttribute(name) as THREE.BufferAttribute;
+    const size = src.itemSize;
+    const arr = new Float32Array(n * size);
+    for (let v = 0; v < map.length; v++) if (map[v]! >= 0) for (let s = 0; s < size; s++) arr[map[v]! * size + s] = src.array[v * size + s]!;
+    out.setAttribute(name, new THREE.Float32BufferAttribute(arr, size));
+  }
+  out.setIndex(Array.from(index, (v) => map[v]!));
+  g.dispose();
+  return out;
+}
+
+const boxDistance = (b: { west: number; east: number; north: number; south: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
+
+interface BedTile {
+  i0: number;
+  j0: number;
+  box: { west: number; east: number; north: number; south: number };
+  /** Built meshes by step; null once a step is known to be empty (all deep). */
+  meshes: Map<number, THREE.Mesh | null>;
+  shown: THREE.Mesh | null;
+  empty: boolean;
+  /** The canopy shell over the tile: undefined until built, null when nothing grows there. */
+  canopy?: THREE.Mesh | null;
+}
+
+
+export interface GladeMaterials {
+  sand: THREE.Material;
+  grass: THREE.Material;
+}
+
+export class GladesView {
+  readonly group = new THREE.Group();
+  /** The island's far proxies, squeezed past the far plane: register with FarLayers, which hides them under water. */
+  readonly farGroup = new THREE.Group();
+  private readonly tiles: BedTile[] = [];
+  private readonly lands: { land: Land; field: IsleField; mesh: THREE.Mesh | null }[] = [];
+  private whole: THREE.Mesh | null = null;
+  private readonly bed: THREE.MeshStandardNodeMaterial;
+  private readonly ground: THREE.MeshStandardNodeMaterial;
+  private readonly far: THREE.MeshStandardNodeMaterial;
+  private readonly shell: THREE.MeshLambertNodeMaterial;
+  private readonly haze = uniform(HAZE_DAY_COLOR.clone());
+  private readonly geometries: Part[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
+
+  constructor(
+    layoutLands: readonly Land[],
+    materials: GladeMaterials,
+    private readonly tier: Tier,
+    private readonly reach: ShellReach,
+  ) {
+    this.group.name = 'glades';
+    this.farGroup.name = 'glades-far';
+    this.group.add(this.farGroup);
+    const flat = (r: number, g: number, b: number) => {
+      const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      this.textures.push(t);
+      return t;
+    };
+    const sandMap = (materials.sand as THREE.MeshStandardNodeMaterial).map ?? flat(200, 188, 160);
+    const grassMap = (materials.grass as THREE.MeshStandardNodeMaterial).map ?? flat(96, 108, 64);
+    const p = positionWorld.xz;
+    const vcol = attribute<'vec3'>('color', 'vec3');
+    // The bed: per-vertex cover, its detail from the sand set's light and shade and two scales of noise.
+    this.bed = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+    const sandLum = texture(sandMap, p.div(2.4)).rgb.dot(vec3(0.3, 0.55, 0.15));
+    const mottle = mx_noise_float(vec2(p.x.mul(0.35), p.y.mul(0.35))).mul(0.1).add(mx_noise_float(vec2(p.x.mul(1.6), p.y.mul(1.6))).mul(0.06)).add(1);
+    this.bed.colorNode = vcol.mul(sandLum.mul(0.7).add(0.55)).mul(mottle);
+    // Wet where the bed breaks the surface (pond lips, mud banks): dark and glossy.
+    const wet = smoothstep(WATER_LEVEL + 0.25, WATER_LEVEL - 0.02, positionWorld.y);
+    this.bed.roughnessNode = mix(float(0.95), float(0.55), wet);
+    this.bed.name = 'glade-bed';
+    // The hammocks' and mound's ground: per-vertex cover over the grass set's detail.
+    this.ground = new THREE.MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
+    const grassTex = texture(grassMap, p.div(1.8)).rgb;
+    const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
+    this.ground.colorNode = vcol.mul(grassLum.mul(0.9).add(0.55)).mul(mottle);
+    this.ground.name = 'glade-ground';
+    // The canopy proxy: its colours hazed into the distance as the keys' and the far shore are.
+    this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+    squeezePastFar(this.far);
+    const trueDist = positionGeometry.sub(cameraPosition).length();
+    const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
+    this.far.colorNode = mix(vcol.mul(color(0xffffff)), this.haze, amount);
+    this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
+    // Only past the bed tiles' reach, where the squeeze begins: nearer, the tiles (and soon the plants) are the island.
+    this.far.maskNode = trueDist.greaterThan(cameraFar.mul(NEAR_SHARE));
+    this.far.name = 'glade-far';
+    // The canopy shell: past where each kind's plants are drawn, its colour mottled at two scales.
+    // Lambert: a sheet of grass or leaves has no glossy sheen, and seen edge-on a PBR one turns sky-white.
+    this.shell = new THREE.MeshLambertNodeMaterial();
+    const lumps = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21))).mul(0.22).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.12)).add(1);
+    this.shell.colorNode = vcol.mul(lumps);
+    const seen = positionWorld.sub(cameraPosition).length();
+    const dither = mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(5);
+    this.shell.maskNode = seen.greaterThan(attribute<'float'>('reach', 'float').add(dither));
+    this.shell.name = 'glade-shell';
+    this.materials.push(this.bed, this.ground, this.far, this.shell);
+
+    // Bed tiles over the box.
+    const cells = TILE / GLADE_STEP;
+    const f = gladeField();
+    for (let j0 = 0; j0 < f.nz - 1; j0 += cells) {
+      for (let i0 = 0; i0 < f.nx - 1; i0 += cells) {
+        const west = GLADE_BOX.west + i0 * GLADE_STEP;
+        const north = GLADE_BOX.north + j0 * GLADE_STEP;
+        this.tiles.push({ i0, j0, box: { west, north, east: west + TILE, south: north + TILE }, meshes: new Map(), shown: null, empty: false });
+      }
+    }
+    for (const land of GLADES_LANDS) if (layoutLands.includes(land)) this.lands.push({ land, field: isleField(land), mesh: null });
+    // The far proxy: one mesh over the whole island, drawn only past the tiles' reach.
+    const g = canopyProxy(GLADE_ISLAND, this.lands.map((l) => l.land));
+    if (g) {
+      this.geometries.push(g);
+      this.whole = new THREE.Mesh(g, this.far);
+      this.whole.name = 'glade-far';
+      this.whole.frustumCulled = false;
+      this.farGroup.add(this.whole);
+    }
+  }
+
+  /** The step a tile draws at, `d` metres from the camera. */
+  private stepFor(d: number): number {
+    for (const [reach, step] of LODS[this.tier]) if (d < reach) return step;
+    return LODS[this.tier][LODS[this.tier].length - 1]![1];
+  }
+
+  private build(t: BedTile, step: number): THREE.Mesh | null {
+    const g = bedTile(t.i0, t.j0, TILE / GLADE_STEP, step);
+    if (!g) {
+      t.empty = true;
+      t.meshes.set(step, null);
+      return null;
+    }
+    this.geometries.push(g);
+    const mesh = new THREE.Mesh(g, this.bed);
+    mesh.name = `glade-bed-${step}`;
+    mesh.receiveShadow = true;
+    mesh.visible = false;
+    this.group.add(mesh);
+    t.meshes.set(step, mesh);
+    if (t.canopy === undefined) {
+      const c = canopyTile(t.i0, t.j0, TILE / GLADE_STEP, this.tier === 'low' ? 4 : 2, this.reach, GLADE_HAMMOCK_LANDS);
+      if (c) {
+        this.geometries.push(c);
+        t.canopy = new THREE.Mesh(c, this.shell);
+        t.canopy.name = 'glade-shell';
+        t.canopy.visible = false;
+        this.group.add(t.canopy);
+      } else t.canopy = null;
+    }
+    return mesh;
+  }
+
+  /** Builds everything near the camera now (tests and screenshots). */
+  buildAll(cameraX: number, cameraZ: number, cameraFar: number): void {
+    for (const t of this.tiles) {
+      const d = boxDistance(t.box, cameraX, cameraZ);
+      if (t.empty || d > cameraFar * NEAR_SHARE) continue;
+      const step = this.stepFor(d);
+      if (!t.meshes.has(step)) this.build(t, step);
+    }
+    for (const l of this.lands) if (!l.mesh) this.buildLand(l);
+    this.update(cameraX, cameraZ, cameraFar);
+  }
+
+  private buildLand(l: { land: Land; field: IsleField; mesh: THREE.Mesh | null }): void {
+    const g = landGround(l.land, l.field, this.tier === 'low' ? 2 : 1);
+    this.geometries.push(g);
+    l.mesh = new THREE.Mesh(g, this.ground);
+    l.mesh.name = `glade-ground-${l.land.name}`;
+    l.mesh.receiveShadow = true;
+    l.mesh.castShadow = l.land === GLADE_MOUND_LAND;
+    this.group.add(l.mesh);
+  }
+
+  /** Once a frame: each tile at the step its distance wants (built a tile a frame), the proxy past the near range. */
+  update(cameraX: number, cameraZ: number, cameraFar: number): void {
+    const near = cameraFar * NEAR_SHARE;
+    let builds = BUILDS_PER_FRAME;
+    for (const t of this.tiles) {
+      if (t.empty) continue;
+      const d = boxDistance(t.box, cameraX, cameraZ);
+      let want: THREE.Mesh | null = null;
+      if (d < near) {
+        const step = this.stepFor(d);
+        if (t.meshes.has(step)) want = t.meshes.get(step)!;
+        else if (builds > 0) {
+          builds--;
+          want = this.build(t, step);
+        } else {
+          // Keep what's shown until the right step is built (or any built step, coarse or fine).
+          want = t.shown ?? [...t.meshes.values()].find((m) => m) ?? null;
+        }
+      }
+      if (want !== t.shown) {
+        if (t.shown) t.shown.visible = false;
+        if (want) want.visible = true;
+        t.shown = want;
+      }
+      if (t.canopy) t.canopy.visible = !!want;
+      // Free steps no longer near their range (keep the coarsest for flying back over).
+      for (const [step, mesh] of t.meshes) {
+        if (!mesh || mesh === want || step === LODS[this.tier][LODS[this.tier].length - 1]![1]) continue;
+        if (d > near * 1.3 || this.stepFor(d) > step * 2) {
+          mesh.geometry.dispose();
+          this.geometries.splice(this.geometries.indexOf(mesh.geometry), 1);
+          mesh.removeFromParent();
+          t.meshes.delete(step);
+        }
+      }
+    }
+    for (const l of this.lands) {
+      const d = boxDistance(l.land, cameraX, cameraZ);
+      if (!l.mesh && d < near && builds > 0) {
+        builds--;
+        this.buildLand(l);
+      }
+      if (l.mesh) l.mesh.visible = d < near;
+    }
+  }
+
+  setNight(night: number): void {
+    this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);
+  }
+
+  /** Tiles drawn now and the steps they draw at (tests and the perf report). */
+  drawn(): { tiles: number; triangles: number } {
+    let tiles = 0;
+    let triangles = 0;
+    for (const t of this.tiles) {
+      if (!t.shown) continue;
+      tiles++;
+      triangles += (t.shown.geometry.index?.count ?? 0) / 3;
+    }
+    return { tiles, triangles };
+  }
+
+  dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    for (const m of this.materials) m.dispose();
+    for (const t of this.textures) t.dispose();
+    this.group.removeFromParent();
+  }
+}

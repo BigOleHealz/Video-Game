@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
+import type { Node } from 'three/webgpu';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { color, float, fract, mix, positionWorld, sin, smoothstep, uniform, floor as tslFloor } from 'three/tsl';
 import { buildEstateSafe } from './estate-safe';
-import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_DOCK, MARE_LOT, MARE_MAIN, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
+import { ceilingOwner, dressOwner, dressPieces, houseAt, houseFurnitureOwners, MARE_CABANA_XS, MARE_CABANA_Z, MARE_DAYBED, MARE_DOCK, MARE_LEVELS, MARE_LOGGIA, MARE_LOT, MARE_MAIN, MARE_PORTICO, MARE_PAINTINGS, MARE_PIECES, type Box, type Chunk, type Destruction, type Estate, type HouseDoor, type MareMat, type MarePainting, type MarePiece, type SafeView } from '@game/shared';
 import type { AssetLibrary } from './assets';
 import { disposeInstances, instanceModel, InteriorMaterials, MergeBuilder, metreBox, metreCylinder, worldUvBox, type Placement } from './interior-kit';
 import { concatRuns, drawnShare, hideFallenInstances, KeyedIndex, type KeyedRuns } from './keyed-mesh';
@@ -163,6 +165,10 @@ class Palette {
     const tile = lib.surface('tile', 0x3f9fa8, { color: 0x6fc4c4, roughness: 0.25 });
     tile.emissiveNode = color(0x1fa8d8).mul(this.night.mul(0.55));
     m.set('poolTile', tile);
+    // Under the loggia and the portico the stone only sees a sliver of sky: damp the sky fill there (sunlight keeps
+    // its own shadows), or the shade reads a pale washed blue.
+    const shade = coveredShade();
+    for (const k of ['stucco', 'travertine', 'coral', 'pavers', 'court', 'plaster'] as const) (m.get(k) as THREE.MeshStandardNodeMaterial).aoNode = shade;
     // The kitchen: painted cabinetry in a deeper shade of the shutters' green, cream paint and enamel, unlacquered
     // brass, copper, glazed cream zellige.
     const glow = lib.plain(0xffe2b0, { roughness: 0.6, emissive: 0xffb860, emissiveIntensity: 1.3 });
@@ -225,14 +231,38 @@ function archPane(r: number, rect: number): THREE.BufferGeometry {
 }
 
 /** A half annulus (an arch's architrave), inner radius r, outer R, extruded `depth`. */
-function archBand(r: number, R: number, depth: number): THREE.BufferGeometry {
+/** metreBox's faces, in BoxGeometry order: +x, -x, +y, -y, +z, -z. */
+const BOX_FACE = { east: 0, west: 1, up: 2, down: 3, south: 4, north: 5 } as const;
+
+/** The face of a box against a wall behind it: a piece facing `side` (+1 toward +z or +x) has its back the other way. */
+const backFace = (alongX: boolean, side: number): number => (alongX ? (side > 0 ? BOX_FACE.north : BOX_FACE.south) : side > 0 ? BOX_FACE.west : BOX_FACE.east);
+
+/**
+ * merge.box without the faces in `drop` (BOX_FACE), for small repeated pieces whose hidden faces would cost triangles
+ * nobody sees (books, shutter slats). Where the builder cuts boxes along chunk lines, it falls back to the whole box.
+ */
+function openBox(merge: MergeBuilder, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, drop: readonly number[]): void {
+  if (!drop.length || (merge.cut && merge.key === -1)) {
+    merge.box(mat, w, h, d, x, y, z);
+    return;
+  }
+  const g = metreBox(w, h, d);
+  const index = g.index!;
+  const keep: number[] = [];
+  for (let f = 0; f < 6; f++) if (!drop.includes(f)) for (let i = f * 6; i < f * 6 + 6; i++) keep.push(index.getX(i));
+  g.setIndex(keep);
+  g.clearGroups();
+  merge.add(mat, g, x, y, z);
+}
+
+function archBand(r: number, R: number, depth: number, curveSegments = 16): THREE.BufferGeometry {
   const s = new THREE.Shape();
   s.moveTo(R, 0);
   s.absarc(0, 0, R, 0, Math.PI, false);
   s.lineTo(-r, 0);
   s.absarc(0, 0, r, Math.PI, 0, true);
   s.lineTo(R, 0);
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 16 });
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments });
   g.translate(0, 0, -depth / 2);
   return g;
 }
@@ -374,6 +404,26 @@ function finish(pos: number[], uv: number[]): THREE.BufferGeometry {
   return g;
 }
 
+/** A roof's planes seen from below: the same triangles wound the other way and dropped by the tiles' thickness. */
+export function roofUnderside(planes: THREE.BufferGeometry, drop = ROOF_SOFFIT_DROP): THREE.BufferGeometry {
+  const g = planes.clone();
+  g.deleteAttribute('normal');
+  for (const name of ['position', 'uv']) {
+    const a = g.getAttribute(name) as THREE.BufferAttribute;
+    for (let t = 0; t < a.count; t += 3) {
+      for (let k = 0; k < a.itemSize; k++) {
+        const v = a.array[(t + 1) * a.itemSize + k]!;
+        (a.array as Float32Array)[(t + 1) * a.itemSize + k] = a.array[(t + 2) * a.itemSize + k]!;
+        (a.array as Float32Array)[(t + 2) * a.itemSize + k] = v;
+      }
+    }
+  }
+  g.translate(0, -drop, 0);
+  g.computeVertexNormals();
+  return g;
+}
+const ROOF_SOFFIT_DROP = 0.05;
+
 /** A rounded tile cap (half round) along a hip or ridge from a to b. */
 function capGeometry(a: THREE.Vector3, b: THREE.Vector3, r: number): THREE.BufferGeometry {
   const len = a.distanceTo(b);
@@ -454,6 +504,8 @@ export class PalazzoMareView {
         this.addPiece(merge, p, balusters);
       }
     }
+    merge.key = -1;
+    this.cabanaDaybeds(merge);
     merge.key = -1;
     addCourtyardStone(merge, this.palette.of('travertine'), opts.lean);
     const built = merge.build(this.shell);
@@ -541,6 +593,30 @@ export class PalazzoMareView {
   }
 
   /** Adds one piece's geometry to the merge (or its balusters to the instance lists). */
+  /**
+   * The pool cabanas' daybeds: a teak plinth on a recessed kick, a thick linen mattress with rounded edges and a piped
+   * seam, and pillows against the head (two square, one terracotta bolster). They used to be two plain white boxes.
+   */
+  private cabanaDaybeds(merge: MergeBuilder): void {
+    const { hw, hd, top } = MARE_DAYBED;
+    const [teak, linen, canvas, accent] = [this.palette.of('teak'), this.palette.of('linen'), this.palette.of('canvas'), this.palette.of('terracotta')];
+    const soft = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, r);
+    const base = 0.4;
+    for (const cx of MARE_CABANA_XS) {
+      const cz = MARE_CABANA_Z;
+      merge.add(teak, metreBox(hw * 2 - 0.16, 0.08, hd * 2 - 0.16), cx, 0.04, cz);
+      merge.add(teak, metreBox(hw * 2, base - 0.08, hd * 2), cx, 0.08 + (base - 0.08) / 2, cz);
+      const mattress = top - base;
+      merge.add(linen, soft(hw * 2 - 0.08, mattress, hd * 2 - 0.08, 0.06), cx, base + mattress / 2, cz);
+      merge.add(canvas, soft(hw * 2 - 0.07, 0.014, hd * 2 - 0.07, 0.007), cx, base + mattress / 2, cz);
+      // Pillows along the north (head) edge, leaning back a little, and a bolster in front of them.
+      for (const sx of [-0.5, 0.5]) {
+        merge.add(linen, soft(0.62, 0.42, 0.16, 0.07).rotateX(-0.25), cx + sx * hw, top + 0.19, cz - hd + 0.2);
+      }
+      merge.add(accent, new THREE.CylinderGeometry(0.1, 0.1, 0.9, 16).rotateZ(Math.PI / 2), cx, top + 0.1, cz - hd + 0.45);
+    }
+  }
+
   private addPiece(merge: MergeBuilder, p: CutPiece, balusters: Map<MareMat, THREE.Matrix4[]>): void {
     if (p.mat === 'none') return;
     const mat = this.palette.of(p.mat);
@@ -585,7 +661,7 @@ export class PalazzoMareView {
       case 'archBand': {
         const r = p.r ?? 0.5;
         const R = length / 2;
-        merge.add(mat, archBand(r, R, thick), p.x, p.bottom, p.z, yaw);
+        merge.add(mat, archBand(r, R, thick, this.opts.lean ? 10 : 16), p.x, p.bottom, p.z, yaw);
         return;
       }
       case 'column': {
@@ -593,10 +669,12 @@ export class PalazzoMareView {
         const base = Math.min(0.32, h * 0.07);
         const cap = Math.min(0.36, h * 0.08);
         merge.box(mat, r * 2.5, base * 0.55, r * 2.5, p.x, p.bottom + base * 0.275, p.z);
-        merge.cyl(mat, r * 1.18, r * 1.22, base * 0.45, p.x, p.bottom + base * 0.55, p.z, 20);
+        // Lean (Low): 12 sides round instead of 20, which still reads round at street distance.
+        const sides = this.opts.lean ? 12 : 20;
+        merge.cyl(mat, r * 1.18, r * 1.22, base * 0.45, p.x, p.bottom + base * 0.55, p.z, sides);
         // The shaft tapers a sixth toward the top (entasis, simplified).
-        merge.cyl(mat, r * 0.84, r, h - base - cap, p.x, p.bottom + base, p.z, 20);
-        merge.cyl(mat, r * 1.2, r * 0.86, cap * 0.5, p.x, p.top - cap, p.z, 20);
+        merge.cyl(mat, r * 0.84, r, h - base - cap, p.x, p.bottom + base, p.z, sides);
+        merge.cyl(mat, r * 1.2, r * 0.86, cap * 0.5, p.x, p.top - cap, p.z, sides);
         merge.box(mat, r * 2.5, cap * 0.5, r * 2.5, p.x, p.top - cap * 0.25, p.z);
         return;
       }
@@ -626,6 +704,10 @@ export class PalazzoMareView {
       case 'pyramid':
       case 'gable': {
         const { planes, pediment, caps } = roofGeometry(p);
+        // The underside too: the planes are one-sided, so from under the eaves (the street below the house's overhang,
+        // eye level beside a low cabana) the roof vanished and its tile caps and gutters hung in the air. Stucco
+        // soffits on the house, timber boarding under the garden roofs.
+        merge.add(this.palette.of(p.top < 4.5 ? 'teak' : 'stucco'), roofUnderside(planes));
         merge.add(mat, planes);
         const terracotta = this.palette.of('terracotta');
         for (const [a, b] of caps) merge.add(terracotta, capGeometry(a, b, 0.12));
@@ -712,15 +794,17 @@ export class PalazzoMareView {
     const len = alongX ? p.w : p.d;
     const h = p.top - p.bottom;
     const out = (p.side ?? 1) * 0.035;
-    const at = (u: number, w: number, y: number, hh: number, depth: number) => {
+    const at = (u: number, w: number, y: number, hh: number, depth: number, drop: number[] = []) => {
       const [x, z] = alongX ? [p.x + u, p.z + out] : [p.x + out, p.z + u];
-      merge.box(mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z);
+      openBox(merge, mat, alongX ? w : depth, hh, alongX ? depth : w, x, p.bottom + y, z, drop);
     };
     for (const u of [-len / 2 + 0.03, len / 2 - 0.03]) at(u, 0.06, h / 2, h, 0.04);
     at(0, len, 0.04, 0.08, 0.04);
     at(0, len, h - 0.04, 0.08, 0.04);
     at(0, len, h / 2, 0.07, 0.04);
-    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03);
+    // A slat's ends are inside the stiles and its back faces the shutter: only its face, top and underside show.
+    const slatHidden = [...(alongX ? [BOX_FACE.east, BOX_FACE.west] : [BOX_FACE.south, BOX_FACE.north]), backFace(alongX, p.side ?? 1)];
+    for (let y = 0.14; y < h - 0.1; y += 0.09) if (Math.abs(y - h / 2) > 0.06) at(0, len - 0.1, y, 0.025, 0.03, slatHidden);
   }
 
   /** An upper window's bronze casement: a frame, the meeting stiles of its two leaves, and two glazing bars across. */
@@ -799,7 +883,8 @@ export class PalazzoMareView {
         const inset = 0.03 + rnd() * 0.02;
         const c = face - side * (inset + 0.11);
         const [x, z] = alongX ? [u + w / 2, c] : [c, u + w / 2];
-        merge.box(mat, alongX ? w : 0.22, hh, alongX ? 0.22 : w, x, y0 + hh / 2, z);
+        // Never seen: the underside on the shelf and the back against the case (a third of each book's triangles).
+        openBox(merge, mat, alongX ? w : 0.22, hh, alongX ? 0.22 : w, x, y0 + hh / 2, z, [BOX_FACE.down, backFace(alongX, side)]);
         u += w + gap;
       }
     }
@@ -1129,6 +1214,44 @@ function glowChandelier(m: THREE.MeshStandardMaterial): void {
  * A floor inside: it reflects the room, not the open sky the environment map holds, so its sky reflection is turned
  * well down (a dark stone at a grazing angle otherwise reads navy).
  */
+/** A covered space: its footprint, the height of its ceiling, the z of its open side, and the sky fill at the open side and at the back wall. */
+export interface Cover { x0: number; x1: number; z0: number; z1: number; ceiling: number; open: number; front: number; back: number }
+
+/** The Palazzo's covered spaces: the arcaded loggia on the bay (open north) and the two-storey portico (open south). */
+export function mareCovers(): Cover[] {
+  const M = MARE_MAIN, L = MARE_LOGGIA, P = MARE_PORTICO, G = MARE_LEVELS;
+  return [
+    { x0: M.west - 0.45, x1: M.east + 0.45, z0: L.north, z1: M.north, ceiling: G.groundCeiling, open: L.north, front: 0.72, back: 0.38 },
+    { x0: P.west, x1: P.east, z0: M.south, z1: P.south, ceiling: G.upperCeiling - 0.35, open: P.south, front: 0.85, back: 0.55 },
+  ];
+}
+
+/** How much sky a point under a cover sees, as a factor on the sky fill (1 in the open), deeper toward the back wall. */
+export function coverSky(c: Cover, x: number, y: number, z: number): number {
+  const ss = (a: number, b: number, t: number) => {
+    const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+  const inside = ss(c.x0 - 0.5, c.x0 + 0.5, x) * (1 - ss(c.x1 - 0.5, c.x1 + 0.5, x)) * ss(c.z0 - 0.3, c.z0 + 0.3, z) * (1 - ss(c.z1 - 0.3, c.z1 + 0.3, z)) * (1 - ss(c.ceiling + 0.02, c.ceiling + 0.2, y));
+  const depth = ss(0, 1, Math.abs(z - c.open) / Math.abs(c.z1 - c.z0));
+  const under = c.front + (c.back - c.front) * depth;
+  return 1 + (under - 1) * inside;
+}
+
+/** coverSky() as a TSL node over the world position, for every Palazzo cover. */
+function coveredShade(): Node {
+  const p = positionWorld;
+  let ao = float(1).mul(1);
+  for (const c of mareCovers()) {
+    const inside = smoothstep(c.x0 - 0.5, c.x0 + 0.5, p.x).mul(float(1).sub(smoothstep(c.x1 - 0.5, c.x1 + 0.5, p.x)))
+      .mul(smoothstep(c.z0 - 0.3, c.z0 + 0.3, p.z)).mul(float(1).sub(smoothstep(c.z1 - 0.3, c.z1 + 0.3, p.z)))
+      .mul(float(1).sub(smoothstep(c.ceiling + 0.02, c.ceiling + 0.2, p.y)));
+    const depth = smoothstep(0, 1, p.z.sub(c.open).abs().div(Math.abs(c.z1 - c.z0)));
+    ao = ao.mul(mix(float(1), mix(float(c.front), float(c.back), depth), inside));
+  }
+  return ao;
+}
+
 function indoors(m: THREE.MeshStandardNodeMaterial): THREE.MeshStandardNodeMaterial {
   m.envMapIntensity = 0.2;
   return m;

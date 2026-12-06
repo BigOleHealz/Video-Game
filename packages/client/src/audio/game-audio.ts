@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent } from '@game/shared';
+import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent, VehicleModel } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { robotSlot } from './robot-cadence';
 import { ClubMusic } from './club-music';
@@ -86,6 +86,58 @@ export function nextStation(station: number, count: number = RADIO_STATIONS.leng
 export function radioLabel(station: number, touch: boolean): string {
   const name = station === RADIO_OFF ? 'RADIO OFF' : `RADIO: ${RADIO_STATIONS[station] ?? RADIO_STATIONS[0]}`;
   return touch ? name : `${name} · O`;
+}
+
+/**
+ * Whether a vehicle starts with the radio playing, by VehicleModel: only where a music radio is realistic. Cars (every
+ * Cheetah-model car, police cars, the taxi, pickup and cash van included), the Paloma cruiser and the speedboat do; the
+ * open jet ski and RIB, the military vehicles, the aircraft, the sub and the destroyer don't. O (or RADIO) still turns it on anywhere.
+ * Jetpack, jet wing and diver scooter aren't vehicles: the radio never starts there.
+ */
+export const RADIO_BY_DEFAULT: Record<keyof typeof VehicleModel, boolean> = {
+  Cheetah: true,
+  Paloma: true,
+  JetSki: false,
+  Speedboat: true,
+  Rib: false,
+  Humvee: false,
+  Tank: false,
+  Apache: false,
+  BlackHawk: false,
+  F35B: false,
+  Himars: false,
+  Sub: false,
+  Destroyer: false,
+  // Out in the open under an aircraft engine: no radio to hear.
+  Airboat: false,
+};
+
+/** Whether a vehicle model starts with the radio on (an unknown or missing model is a car). */
+export function radioOnByDefault(model: number | undefined): boolean {
+  const name = (Object.keys(VehicleModel) as (keyof typeof VehicleModel)[]).find((k) => VehicleModel[k] === model);
+  return name ? RADIO_BY_DEFAULT[name] : true;
+}
+
+/**
+ * The station a ride starts on: the player's saved one ("music or not") in a vehicle that has a radio by default,
+ * otherwise off.
+ */
+export function rideStartStation(saved: number, model: number | undefined): number {
+  return radioOnByDefault(model) ? saved : RADIO_OFF;
+}
+
+/**
+ * A press of O (or RADIO) during a ride: the ride's next station, and the station to remember for the browser session.
+ * In a vehicle with a radio by default that's the same (turning it off there keeps it off in the next car); in one
+ * without, the choice lasts until the player gets out, and turning it on there starts the saved station if it has one.
+ */
+export function pressRadio(ride: number, saved: number, model: number | undefined): { ride: number; saved: number } {
+  if (radioOnByDefault(model)) {
+    const next = nextStation(ride);
+    return { ride: next, saved: next };
+  }
+  if (ride === RADIO_OFF) return { ride: saved !== RADIO_OFF ? saved : nextStation(RADIO_OFF), saved };
+  return { ride: nextStation(ride), saved };
 }
 
 /** Where the station is kept: for the browser session, so a rejoin or a new car keeps it, and a new visit starts with music. */
@@ -193,7 +245,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush'];
+export const LATE_SOUNDS = ['naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -267,7 +319,13 @@ export class GameAudio {
   private button = document.createElement('button');
   /** Shown while driving: the station, and a tap changes it (touch has no O key). */
   private radioButton = document.createElement('button');
+  /** The player's station for the browser session ("music or not"). */
   private station = readStation();
+  /** The station of the ride we're on (rideStartStation, then O presses), and that vehicle's model. */
+  private rideStation = RADIO_OFF;
+  private rideModel: number | undefined;
+  private rideId = 0;
+  private rideKnown = false;
   private driving = false;
   private buttonStyle = document.createElement('style');
   private debugBox: HTMLDivElement | null = null;
@@ -367,7 +425,7 @@ export class GameAudio {
     // The club streams the same songs as the car radio, scheduled from the world clock; no durations means the house loop.
     const playlist = manifest.music.every((m) => m.duration && m.duration > 0) ? manifest.music.map((m) => ({ url: AUDIO_BASE + m.file, duration: m.duration! })) : [];
     this.club = new ClubMusic(this.bus, CLUB_TEMPO, CLUB_DJ, 0.9, playlist);
-    this.horns = new HornSounds(this.bus);
+    this.horns = new HornSounds(this.bus, this.bank);
     this.radio = new Radio(this.ctx, this.master!, manifest.music.map((m) => ({ id: m.id, url: AUDIO_BASE + m.file })));
     await this.bank.load(SOUND_NAMES);
     if (this.running) this.startAmbience();
@@ -461,16 +519,20 @@ export class GameAudio {
 
   /** The next station, or off after the last one. Remembered for the browser session. */
   cycleRadio(): void {
-    this.station = nextStation(this.station);
-    try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    const next = pressRadio(this.rideStation, this.station, this.rideModel);
+    this.rideStation = next.ride;
+    if (next.saved !== this.station) {
+      this.station = next.saved;
+      try { sessionStorage.setItem(RADIO_KEY, String(this.station)); } catch { /* private mode */ }
+    }
     this.refreshRadio();
   }
 
   private refreshRadio(): void {
     this.radioButton.hidden = !this.driving;
-    const text = radioLabel(this.station, !!this.options.touch);
+    const text = radioLabel(this.rideStation, !!this.options.touch);
     if (this.radioButton.textContent !== text) this.radioButton.textContent = text;
-    this.radioButton.classList.toggle('off', this.station === RADIO_OFF);
+    this.radioButton.classList.toggle('off', this.rideStation === RADIO_OFF);
   }
 
   setMuted(muted: boolean): void {
@@ -718,6 +780,36 @@ export class GameAudio {
     this.flares(at);
   }
 
+  /**
+   * The destroyer's 5-inch Mk 45: a real howitzer's report with a heavier body under it, and a long distant take
+   * past a few hundred metres. Its own gunner hears it at the shoulder.
+   */
+  navalGun(at: { x: number; y: number; z: number }, own = false): void {
+    const l = this.listener;
+    if (!l) return;
+    const d = own ? 0 : Math.hypot(at.x - l.x, at.y - l.y, at.z - l.z);
+    const far = distantBlend(d, 250, 900);
+    if (far < 1) this.play('naval-gun', at, PROFILES.blast, { own, level: 1.3 * (1 - far) });
+    if (far > 0) this.play('naval-gun-far', at, PROFILES.blast, { level: 1.4 * far });
+  }
+
+  /** A missile climbing out of the destroyer's vertical launch cell: a booster's ignition and roar that carries across the bay. */
+  vlsLaunch(at: { x: number; y: number; z: number }, own = false): void {
+    if (this.listener) this.play('vls-launch', at, PROFILES.blast, { own, level: own ? 1.1 : 1.3 });
+  }
+
+  /** A torpedo leaving its tube: the compressed-air thump and the slap on the water, low and short. */
+  torpedoLaunch(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('naval-gun', at, PROFILES.blast, { level: 0.5, rate: 0.6 });
+    this.splash(at, 0.8);
+  }
+
+  /** An alligator's bellow or hiss (Sawgrass): a growl for a lunge or a roar, a hiss when it is warning something off. */
+  gatorCall(at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss' = 'growl'): void {
+    if (this.listener) this.play(kind === 'hiss' ? 'gator-hiss' : 'gator-growl', at, PROFILES.impact, { level: kind === 'hiss' ? 1.2 : 1.4 });
+  }
+
   /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */
   cannon(at: { x: number; y: number; z: number }, own = false): void {
     if (this.listener) this.play('explosion', at, PROFILES.blast, { own, level: 1.2, rate: 0.8 });
@@ -734,9 +826,9 @@ export class GameAudio {
     const d = own ? 0 : Math.hypot(from.x - listener.x, from.y - listener.y, from.z - listener.z);
     const closing = own || d < 0.5 ? 0 : (gunner.vx * (listener.x - from.x) + gunner.vy * (listener.y - from.y) + gunner.vz * (listener.z - from.z)) / d;
     this.gunRounds++;
-    if (gunner.gun === 'chain') {
-      this.gunBursts?.round(own ? -1 : gunner.id ?? 0, from, { x: gunner.vx, y: gunner.vy, z: gunner.vz }, own, listener);
-      this.played.chain = (this.played.chain ?? 0) + 1;
+    if (gunner.gun === 'chain' || gunner.gun === 'phalanx') {
+      this.gunBursts?.round(own ? -1 : gunner.id ?? 0, from, { x: gunner.vx, y: gunner.vy, z: gunner.vz }, own, listener, gunner.gun);
+      this.played[gunner.gun] = (this.played[gunner.gun] ?? 0) + 1;
       return;
     }
     for (const v of gunVoices(gunner.gun, d, closing, this.gunRounds)) this.play(v.name, from, PROFILES.gun, { own, level: v.level * (0.9 + 0.2 * unit(this.gunRounds * 5 + 1)), rate: v.rate });
@@ -1013,7 +1105,21 @@ export class GameAudio {
   wantCrush(): void {
     if (this.crushLoading || !this.bank) return;
     this.crushLoading = true;
-    void this.bank.load(['body-crush']);
+    void this.bank.load(['body-crush', 'topple-creak']);
+  }
+
+  /**
+   * A tower giving way at the start of its topple (docs/DESTRUCTION.md): the steel frame groaning and the structure
+   * cracking apart through the slow first lean, the ground rumbling under it, before the block picks up speed and comes
+   * down (the landing has its own rumble). Heard across the city: a building going is the loudest thing in it.
+   */
+  toppleCreak(at: { x: number; y?: number; z: number }): void {
+    this.wantCrush();
+    if (!this.listener) return;
+    // Carried like a blast: a building giving way is heard blocks off, not just across the street.
+    this.play('topple-creak', at, PROFILES.blast, { level: 0.8 });
+    this.play('topple-creak', at, PROFILES.blast, { level: 0.35, rate: 0.7, after: 0.15 });
+    this.play('concrete-break', at, PROFILES.impact, { level: 1.1, rate: 0.6 });
   }
 
   /**
@@ -1119,6 +1225,24 @@ export class GameAudio {
     if (shattered) this.play('plate-glass', at, PROFILES.impact, { level: 0.7, rate: 1.35 });
   }
 
+  /**
+   * Someone going out through a windscreen: the laminated glass tearing (a dull crunch, lower than a side window's
+   * tempered burst) and the thud of the body against it.
+   */
+  windscreenThrow(at: { x: number; y: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('plate-glass', at, PROFILES.impact, { level: 1.1, rate: 0.72 });
+    this.play('bullet-glass', at, PROFILES.impact, { level: 0.9, rate: 0.6 });
+    this.play('bullet-body', at, PROFILES.impact, { level: 1.2, rate: 0.7 });
+  }
+
+  /** The seatbelt buckling itself once we've sat still in a car for a moment (eject.ts BELT_TICKS): a quiet latch click. */
+  buckle(): void {
+    const l = this.listener;
+    if (!l) return;
+    this.play('metal-hit', { x: l.x, y: l.y + 0.9, z: l.z }, PROFILES.melee, { own: true, level: 0.22, rate: 3.1 });
+  }
+
   /** Other players' shots and every explosion in a snapshot. */
   snapshot(snap: SnapshotAudio, selfId: number): void {
     this.selfId = selfId;
@@ -1196,8 +1320,19 @@ export class GameAudio {
     this.listener = frame.listener;
     this.indoors = !!frame.indoors;
     const driving = frame.driving !== 0;
-    if (driving !== this.driving) {
+    // A new ride (getting in, or straight from one vehicle into another) starts on that vehicle's default, once its
+    // predicted state (and so its model) is here: until then it stays quiet rather than blip on in an aircraft.
+    if (frame.driving !== this.rideId) {
+      this.rideId = frame.driving;
+      this.rideKnown = false;
+      this.rideStation = RADIO_OFF;
       this.driving = driving;
+      this.refreshRadio();
+    }
+    if (driving && !this.rideKnown && frame.own) {
+      this.rideKnown = true;
+      this.rideModel = frame.own.model;
+      this.rideStation = rideStartStation(this.station, this.rideModel);
       this.refreshRadio();
     }
     if (!this.running || !this.bank) return;
@@ -1225,7 +1360,7 @@ export class GameAudio {
     this.screams?.update(frame.screamers ?? [], frame.listener);
     this.sirens?.update(frame.cars, frame.listener);
     this.horns?.update(frame.cars, frame.listener, this.ctx?.currentTime ?? 0);
-    this.radio?.setOn(driving && this.station !== RADIO_OFF);
+    this.radio?.setOn(driving && this.rideStation !== RADIO_OFF);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
   }

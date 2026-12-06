@@ -1,6 +1,6 @@
 import type postgres from 'postgres';
-import { isFrStatus, isFrTier, type FrEvent, type FrStatus, type FrTriage } from '@game/shared';
-import type { FeatureRequestStore, FrEventInput, FrFilter, FrPatch, FrPayment, FrRecord, PaymentPatch, PaymentStatus } from './store';
+import { FR_CLOSED, FR_NOT_OPEN, isFrStatus, isFrTier, type FrEvent, type FrFunding, type FrInboxKind, type FrReportReason, type FrSpecCheck, type FrStatus, type FrTriage } from '@game/shared';
+import type { FeatureRequestStore, FrEventInput, FrInboxRecord, FrFilter, FrPatch, FrPayment, FrRecord, FrVote, FrVoteInput, PaymentPatch, PaymentStatus } from './store';
 
 /** Migration 3 (appended to MIGRATIONS in accounts/postgres-store.ts): feature requests, their log, payments, webhook ids. */
 export const FEATURE_REQUESTS_MIGRATION = `
@@ -67,6 +67,63 @@ export const FEATURE_REQUESTS_MIGRATION = `
   alter table feature_payments enable row level security;
   alter table payment_webhook_events enable row level security;`;
 
+/** Part 2, FR6: the board's columns on requests, votes and reports. Appended to MIGRATIONS after migration 4. */
+export const FEATURE_BOARD_MIGRATION = `
+  alter table feature_requests
+    add column public_title text,
+    add column public_summary text,
+    add column voting_opened_at timestamptz,
+    add column voting_closes_at timestamptz,
+    add column vote_count integer not null default 0;
+  create table feature_votes (
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    account_id uuid not null references accounts (id) on delete cascade,
+    created_at timestamptz not null,
+    ip_hash text,
+    install_id text,
+    voided_at timestamptz,
+    voided_by text,
+    primary key (request_id, account_id)
+  );
+  create index feature_votes_account on feature_votes (account_id);
+  create table feature_reports (
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    account_id uuid not null references accounts (id) on delete cascade,
+    reason text not null,
+    created_at timestamptz not null,
+    primary key (request_id, account_id)
+  );
+  create index feature_reports_account on feature_reports (account_id);
+  alter table feature_votes enable row level security;
+  alter table feature_reports enable row level security;`;
+
+/** Part 2, FR7: funding, the veto window, automatic builds and the owner's toggles. Appended after the board's migration. */
+export const FEATURE_AUTO_MIGRATION = `
+  alter table feature_requests
+    add column funding text,
+    add column threshold_met_at timestamptz,
+    add column veto_until timestamptz,
+    add column auto boolean not null default false,
+    add column spec_check jsonb;
+  create table fr_settings (
+    key text primary key,
+    value jsonb not null
+  );
+  alter table fr_settings enable row level security;`;
+
+/** Part 2, FR8: the in-game inbox. Appended after the automatic queue's migration. */
+export const FEATURE_INBOX_MIGRATION = `
+  create table feature_inbox (
+    id bigserial primary key,
+    account_id uuid not null references accounts (id) on delete cascade,
+    request_id uuid not null references feature_requests (id) on delete cascade,
+    kind text not null,
+    at timestamptz not null,
+    read_at timestamptz
+  );
+  create index feature_inbox_account on feature_inbox (account_id, id desc);
+  alter table feature_inbox enable row level security;`;
+
 interface RequestRow {
   id: string;
   number: number;
@@ -90,6 +147,16 @@ interface RequestRow {
   build_cost_cents: number | null;
   pr_number: number | null;
   shipped_at: Date | null;
+  public_title: string | null;
+  public_summary: string | null;
+  voting_opened_at: Date | null;
+  voting_closes_at: Date | null;
+  vote_count: number;
+  funding: string | null;
+  threshold_met_at: Date | null;
+  veto_until: Date | null;
+  auto: boolean;
+  spec_check: FrSpecCheck | null;
 }
 
 interface PaymentRow {
@@ -119,6 +186,8 @@ const toRecord = (r: RequestRow): FrRecord => ({
   triage: r.triage, spec: r.spec, tier: isFrTier(r.tier) ? r.tier : null, priceCents: r.price_cents, free: r.free,
   rejectReason: r.reject_reason, approvedBy: r.approved_by, approvedAt: ms(r.approved_at), buildRun: r.build_run,
   buildStartedAt: ms(r.build_started_at), buildCostCents: r.build_cost_cents, prNumber: r.pr_number, shippedAt: ms(r.shipped_at),
+  publicTitle: r.public_title, publicSummary: r.public_summary, votingOpenedAt: ms(r.voting_opened_at), votingClosesAt: ms(r.voting_closes_at), voteCount: r.vote_count,
+  funding: (r.funding as FrFunding | null) ?? null, thresholdMetAt: ms(r.threshold_met_at), vetoUntil: ms(r.veto_until), auto: r.auto, specCheck: r.spec_check,
 });
 
 const toPayment = (p: PaymentRow): FrPayment => ({
@@ -144,6 +213,15 @@ function requestColumns(patch: FrPatch): Record<string, unknown> {
     buildCostCents: ['build_cost_cents', (v) => v],
     prNumber: ['pr_number', (v) => v],
     shippedAt: ['shipped_at', (v: number | null) => date(v)],
+    publicTitle: ['public_title', (v) => v],
+    publicSummary: ['public_summary', (v) => v],
+    votingOpenedAt: ['voting_opened_at', (v: number | null) => date(v)],
+    votingClosesAt: ['voting_closes_at', (v: number | null) => date(v)],
+    funding: ['funding', (v) => v],
+    thresholdMetAt: ['threshold_met_at', (v: number | null) => date(v)],
+    vetoUntil: ['veto_until', (v: number | null) => date(v)],
+    auto: ['auto', (v) => v],
+    specCheck: ['spec_check', (v) => v],
   };
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
@@ -230,7 +308,7 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
 
   async countOpen(accountId: string): Promise<number> {
     const [row] = await this.sql<{ n: number }[]>`
-      select count(*)::int as n from feature_requests where account_id = ${accountId} and status not in ('rejected', 'cancelled', 'expired', 'shipped', 'failed')`;
+      select count(*)::int as n from feature_requests where account_id = ${accountId} and status <> all(${[...FR_NOT_OPEN]}::text[])`;
     return row?.n ?? 0;
   }
 
@@ -264,6 +342,11 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
     return row ? toPayment(row) : null;
   }
 
+  async paymentByIntent(paymentIntent: string): Promise<FrPayment | null> {
+    const [row] = await this.sql<PaymentRow[]>`select * from feature_payments where payment_intent = ${paymentIntent} order by created_at desc limit 1`;
+    return row ? toPayment(row) : null;
+  }
+
   async paymentsFor(requestId: string): Promise<FrPayment[]> {
     if (!UUID.test(requestId)) return [];
     const rows = await this.sql<PaymentRow[]>`select * from feature_payments where request_id = ${requestId} order by created_at desc`;
@@ -289,5 +372,109 @@ export class PostgresFeatureRequestStore implements FeatureRequestStore {
   async claimWebhookEvent(eventId: string, now: number): Promise<boolean> {
     const rows = await this.sql`insert into payment_webhook_events (event_id, received_at) values (${eventId}, ${new Date(now)}) on conflict do nothing returning event_id`;
     return rows.length === 1;
+  }
+
+  async castVote(input: FrVoteInput): Promise<boolean> {
+    if (!UUID.test(input.requestId) || !UUID.test(input.accountId)) return false;
+    return this.sql.begin(async (tx) => {
+      const rows = await tx`
+        insert into feature_votes (request_id, account_id, created_at, ip_hash, install_id)
+        select ${input.requestId}, ${input.accountId}, ${new Date(input.now)}, ${input.ipHash}, ${input.installId}
+        where exists (select 1 from feature_requests where id = ${input.requestId})
+        on conflict do nothing returning request_id`;
+      if (rows.length !== 1) return false;
+      await this.recount(tx, input.requestId);
+      return true;
+    }) as Promise<boolean>;
+  }
+
+  async removeVote(requestId: string, accountId: string): Promise<boolean> {
+    if (!UUID.test(requestId) || !UUID.test(accountId)) return false;
+    return this.sql.begin(async (tx) => {
+      const rows = await tx`delete from feature_votes where request_id = ${requestId} and account_id = ${accountId} and voided_at is null returning request_id`;
+      if (rows.length !== 1) return false;
+      await this.recount(tx, requestId);
+      return true;
+    }) as Promise<boolean>;
+  }
+
+  private async recount(tx: postgres.TransactionSql, requestId: string): Promise<void> {
+    await tx`update feature_requests set vote_count = (select count(*) from feature_votes where request_id = ${requestId} and voided_at is null) where id = ${requestId}`;
+  }
+
+  async votesFor(requestId: string): Promise<FrVote[]> {
+    if (!UUID.test(requestId)) return [];
+    const rows = await this.sql<{ account_id: string; created_at: Date; ip_hash: string | null; install_id: string | null; voided_at: Date | null; voided_by: string | null }[]>`
+      select account_id, created_at, ip_hash, install_id, voided_at, voided_by from feature_votes where request_id = ${requestId} order by created_at`;
+    return rows.map((r) => ({ requestId, accountId: r.account_id, createdAt: r.created_at.getTime(), ipHash: r.ip_hash, installId: r.install_id, voidedAt: ms(r.voided_at), voidedBy: r.voided_by }));
+  }
+
+  async votedBy(accountId: string): Promise<string[]> {
+    if (!UUID.test(accountId)) return [];
+    return (await this.sql<{ request_id: string }[]>`select request_id from feature_votes where account_id = ${accountId} and voided_at is null`).map((r) => r.request_id);
+  }
+
+  async openVotes(accountId: string): Promise<number> {
+    if (!UUID.test(accountId)) return 0;
+    const [row] = await this.sql<{ n: number }[]>`
+      select count(*)::int as n from feature_votes v join feature_requests f on f.id = v.request_id
+      where v.account_id = ${accountId} and v.voided_at is null and f.status <> all(${[...FR_CLOSED]}::text[])`;
+    return row?.n ?? 0;
+  }
+
+  async report(requestId: string, accountId: string, reason: FrReportReason, now: number): Promise<boolean> {
+    if (!UUID.test(requestId) || !UUID.test(accountId)) return false;
+    const rows = await this.sql`
+      insert into feature_reports (request_id, account_id, reason, created_at)
+      select ${requestId}, ${accountId}, ${reason}, ${new Date(now)} where exists (select 1 from feature_requests where id = ${requestId})
+      on conflict do nothing returning request_id`;
+    return rows.length === 1;
+  }
+
+  async reportCount(requestId: string): Promise<number> {
+    if (!UUID.test(requestId)) return 0;
+    const [row] = await this.sql<{ n: number }[]>`select count(*)::int as n from feature_reports where request_id = ${requestId}`;
+    return row?.n ?? 0;
+  }
+
+  async reportedBy(accountId: string): Promise<string[]> {
+    if (!UUID.test(accountId)) return [];
+    return (await this.sql<{ request_id: string }[]>`select request_id from feature_reports where account_id = ${accountId}`).map((r) => r.request_id);
+  }
+
+  async setting(key: string): Promise<unknown> {
+    const [row] = await this.sql<{ value: unknown }[]>`select value from fr_settings where key = ${key}`;
+    return row ? row.value : null;
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    await this.sql`insert into fr_settings (key, value) values (${key}, ${this.sql.json(value as postgres.JSONValue)}) on conflict (key) do update set value = excluded.value`;
+  }
+
+  async addInbox(entries: Omit<FrInboxRecord, 'id' | 'readAt'>[]): Promise<void> {
+    const rows = entries.filter((e) => UUID.test(e.accountId) && UUID.test(e.requestId)).map((e) => ({ account_id: e.accountId, request_id: e.requestId, kind: e.kind, at: new Date(e.at) }));
+    if (rows.length) await this.sql`insert into feature_inbox ${this.sql(rows, 'account_id', 'request_id', 'kind', 'at')}`;
+  }
+
+  async inbox(accountId: string, limit: number): Promise<FrInboxRecord[]> {
+    if (!UUID.test(accountId)) return [];
+    const rows = await this.sql<{ id: string; request_id: string; kind: string; at: Date; read_at: Date | null }[]>`
+      select id, request_id, kind, at, read_at from feature_inbox where account_id = ${accountId} order by id desc limit ${limit}`;
+    return rows.map((r) => ({ id: Number(r.id), accountId, requestId: r.request_id, kind: r.kind as FrInboxKind, at: r.at.getTime(), readAt: ms(r.read_at) }));
+  }
+
+  async unreadInbox(accountId: string): Promise<number> {
+    if (!UUID.test(accountId)) return 0;
+    const [row] = await this.sql<{ n: number }[]>`select count(*)::int as n from feature_inbox where account_id = ${accountId} and read_at is null`;
+    return row?.n ?? 0;
+  }
+
+  async markInboxRead(accountId: string, upTo: number | null, now: number): Promise<void> {
+    if (!UUID.test(accountId)) return;
+    await this.sql`update feature_inbox set read_at = ${new Date(now)} where account_id = ${accountId} and read_at is null and (${upTo}::bigint is null or id <= ${upTo}::bigint)`;
+  }
+
+  async releaseWebhookEvent(eventId: string): Promise<void> {
+    await this.sql`delete from payment_webhook_events where event_id = ${eventId}`;
   }
 }

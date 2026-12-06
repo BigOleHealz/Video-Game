@@ -27,16 +27,25 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { cayNaturalHeight, PALM_CAY } from './world/cays';
-import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakMesh, sunbreakStand } from './world/sunbreak';
+import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { batteryStand, batteryWalls } from './world/turtle-battery';
+import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
+import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
+import { turtleStoneBoxes } from './world/turtle-rocks';
+import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
+import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
+import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
+import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
+import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
-import { HIGHWAY_EB, highwayStructureColliders } from './world/isla-highway';
+import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
+import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { BAY_BOUNDS, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { seaWalls, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -55,6 +64,8 @@ const CAPSULE_LIFT = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET;
 
 /** A walker whose slope falls away more than this in one step (a cave's open cut) is over a drop: they fall instead. */
 export const SLOPE_DROP = 0.6;
+/** How far below a jetty's deck someone can be and still step up onto it from a beach's slope (slopeAt). */
+const PIER_STEP = 0.4;
 
 /** Palm Cay's ground before the Sunbreak Caves carve it: the roof's top, and the rim round the caves' openings. */
 const naturalPalm = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
@@ -72,6 +83,13 @@ const WALKER_QUERY_GROUPS = 0xffff_fffd;
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
 const FEELER_RADIUS = PLAYER_RADIUS - 0.04;
+/** How far round someone (m) the Sunbreak Caves' rock is built, and the most of its tiles kept up at once. */
+const SUNBREAK_REACH = 12;
+const SUNBREAK_TILE_CAP = 40;
+/** Tiles nearer than this (m) to someone are built at once; farther ones one a call. */
+const SUNBREAK_NOW = 3;
+/** How far the flooded level's floor and roof probes look (m): its caverns are tall. */
+const FLOOD_RAY = 30;
 /** How near the Arches (m) a swimmer or the camera comes before their rock is built. */
 const ARCH_REACH = 60;
 /** How far (m) a floor or roof probe looks. */
@@ -187,6 +205,15 @@ export class PhysicsWorld {
   private boxes = new Map<number, Box>();
   private boxByHandle = new Map<number, number>();
   /**
+   * Ships' walkable decks (addDeck), by vehicle id: a height field carried with the box, its centre `cx, cz` in the
+   * hull frame and its base at `y`. Its handle is in boxByHandle (a shot or a sweep meets the ship) and in deckOwner
+   * (the ship's own sweeps pass it).
+   */
+  private decks = new Map<number, { collider: RAPIER.Collider; cx: number; cz: number; y: number; dy: number }>();
+  /** Sunk ships lying on the bottom (warship-wrecks.ts): their hull and deck stop swimmers too, which pass ships afloat. */
+  private solidWrecks = new Set<number>();
+  private deckOwner = new Map<number, number>();
+  /**
    * Aircraft bodies: a compound of convex hulls fitted to the model (aircraft-hulls.ts), by vehicle id, with the half
    * extents of the box around them. People, cars, shots and the aircraft's own flight all meet this one shape: under the
    * wings and between the gear legs is open. `boxes` keeps a bounding cuboid for each (disabled: never in a query).
@@ -215,7 +242,9 @@ export class PhysicsWorld {
   /** Each building's rubble heaps, so its rebuild can clear them. */
   private heapsByBuilding = new Map<string, { key: string; collider: RAPIER.Collider }[]>();
   /** Each collapsed building's mound (destruction.ts moundOf): solid to cars, unlike the rubble slabs. */
-  private mounds = new Map<string, { key: string; collider: RAPIER.Collider; buried: { fixture: ChunkFixture; collider: RAPIER.Collider | null }[] }>();
+  private mounds = new Map<string, { key: string; mound: Mound; collider: RAPIER.Collider; buried: { fixture: ChunkFixture; collider: RAPIER.Collider | null }[] }>();
+  /** Goes up whenever a collapse mound or debris field appears, changes or goes: the traffic re-reads the roads' rubble then (road-rubble.ts). */
+  moundsVersion = 0;
   /** Walk-in buildings' furniture, by the chunk each stands on (-1: the ground). */
   private fixturesByOwner = new Map<number, { fixture: ChunkFixture; collider: RAPIER.Collider | null }[]>();
   /** Ground slabs, by handle: vehicles ride on them, so their sweeps ignore them. */
@@ -257,7 +286,16 @@ export class PhysicsWorld {
   private caves: RAPIER.Collider | null = null;
   /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
   private readonly sunbreakLand: Land | undefined;
-  private sunbreak: { walls: RAPIER.Collider; floor: RAPIER.Collider } | null = null;
+  /** Its rock's tiles built so far (by tile key), and when each was last wanted (a count of ensureSunbreak calls). */
+  private readonly sunbreakTiles = new Map<number, { walls: RAPIER.Collider | null; floor: RAPIER.Collider | null; props: RAPIER.Collider[]; used: number }>();
+  private sunbreakKnown: Set<number> | null = null;
+  private sunbreakUse = 0;
+  /** Every collider of the Sunbreak Caves' tiles (walls and floors), for the flooded level's floor and roof probes. */
+  private readonly sunbreakRock = new Set<number>();
+  /** Whether the layout has Turtle Rocks, whose coastal battery is stood on through slopeAt (world/turtle-battery.ts). */
+  private battery = false;
+  /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
+  private readonly mangroveLand: Land | undefined;
   private swimController: RAPIER.KinematicCharacterController;
   /** The skate park's rails, by handle: walkers meet them, riders grind them (ride.ts) and pass by them. */
   private skateRails = new Set<number>();
@@ -266,6 +304,12 @@ export class PhysicsWorld {
    * these out: the military runway's ends are only 9 m from the north and south walls.
    */
   readonly bayWalls = new Set<number>();
+  /** Sawgrass Island's mangrove thicket walls, by handle: they stop movement, never shots or aircraft. */
+  private readonly thickets = new Set<number>();
+  /** Whether the layout has Sawgrass Island's visitor works (boardwalk, tower, station), stood on through slopeAt. */
+  private gladeWorks = false;
+  /** The decks on piles: stood on over a beach's slope (slopeAt). */
+  private piers: readonly Land[] = [];
   private dirty = true;
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
@@ -337,6 +381,13 @@ export class PhysicsWorld {
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
       for (const c of highwayStructureColliders()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      // The ramps' barrier noses and the crash cushions in front of the exits'.
+      for (const c of noseColliders()) {
+        const q = { x: 0, y: Math.sin(c.yaw / 2), z: 0, w: Math.cos(c.yaw / 2) };
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(q));
+      }
+      // The median's crash cushions and the parapets' sloped ends: cars meet the shapes that are drawn.
+      for (const hull of highwayTerminalHulls()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
     }
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
     const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
@@ -365,8 +416,35 @@ export class PhysicsWorld {
       this.rails.add(this.world.createCollider(rail).handle);
     }
     this.lands = layout.lands;
+    this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
+    // Mangrove Key's red mangroves (a cylinder round each trunk and its roots' heart: walkers, swimmers and boats go
+    // round them), and its overlook's deck, stair and rails (world/mangrove-key.ts), where the layout has the key.
+    this.mangroveLand = this.reliefs.find((l) => l.name === MANGROVE_KEY.name);
+    if (this.mangroveLand) {
+      for (const t of mangroveCores()) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.halfHeight, t.radius).setTranslation(t.x, t.y, t.z));
+      for (const b of overlookStatics()) {
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+        if (b.ground) this.ground.add(collider.handle);
+      }
+    }
+    // Sawgrass Island's mangrove thicket, where the layout has the island: walls along the inside of its coast and round
+    // its islets that walkers, swimmers and boats can't push through (bullets, rockets and aircraft pass: the foliage).
+    if (layout.lands.includes(GLADE_MOUND_LAND)) {
+      for (const t of gladeThickets()) {
+        const q = { x: 0, y: Math.sin(t.yaw / 2), z: 0, w: Math.cos(t.yaw / 2) };
+        this.thickets.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(t.hx, t.hy, t.hz).setTranslation(t.x, t.y, t.z).setRotation(q)).handle);
+      }
+      // Its visitor works (world/glades-station.ts): the boardwalk, the observation tower and the ranger station. Their
+      // decks, treads and porch are stood on through slopeAt (gladeWorksStand); the rest stops walkers, boats and shots.
+      this.gladeWorks = true;
+      for (const b of gladeWorksStatics()) {
+        const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
+        const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
+        if (b.ground) this.ground.add(collider.handle);
+      }
+    }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
     // to well over a boat. And the fence round the pocket rooms south of the mainland (the client marks it with buoys).
     {
@@ -378,7 +456,12 @@ export class PhysicsWorld {
           this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(wx, hy, wz).setTranslation(x, y, z)).handle);
         }
       };
-      ring(BAY_BOUNDS, 1);
+      // Round the sea's outline (the bay and Sawgrass Island's annex), a metre out past it.
+      for (const w of seaWalls()) {
+        const [cx, cz] = [(w.x0 + w.x1) / 2 + w.nx, (w.z0 + w.z1) / 2 + w.nz];
+        const [hx, hz] = w.nx === 0 ? [Math.abs(w.x1 - w.x0) / 2 + 2, 1] : [1, Math.abs(w.z1 - w.z0) / 2 + 2];
+        this.bayWalls.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(cx, y, cz)).handle);
+      }
       ring(POCKET_ZONE, -1);
     }
     for (const b of layout.buildings) {
@@ -423,6 +506,27 @@ export class PhysicsWorld {
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // Hand-placed palms' trunks on the keys (CayDef `palms`; the fronds and the lean overhead are drawn only).
+    for (const c of CAYS) {
+      const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
+      if (!isle) continue;
+      for (const p of c.palms!) {
+        const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+      }
+    }
+    // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
+    const palmIsle = this.reliefs.find((l) => l.name === PALM_CAY.name);
+    if (palmIsle) {
+      for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
+    }
+    // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
+    if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {
+      for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
+      for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      this.battery = true;
+    }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
     // basketball hoop and the volleyball net are knockable props: addProp.)
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
@@ -580,7 +684,7 @@ export class PhysicsWorld {
       // On a beach's slope or a bridge's deck: slide along whatever stands there at this height (not the ground
       // slabs or the deck's, which the controller would climb or snap to in steps), and stand on the slope's
       // profile where the move ends.
-      if (this.sunbreakLand && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
+      this.ensureSunbreak(t.x, t.z);
       const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
       let x = t.x + move.x;
       let z = t.z + move.z;
@@ -606,8 +710,9 @@ export class PhysicsWorld {
     let nz = t.z + move.z;
     if (this.hulls.size) [nx, nz] = this.clearOfHulls(t.x, t.z, nx, nz, t.y - CAPSULE_LIFT, height);
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
-    const beach = this.slopeAt(nx, nz);
-    const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz), t.y + move.y - CAPSULE_LIFT);
+    // (Not down in the Sunbreak Caves' flooded level, where the key's ground is far overhead.)
+    const beach = feet0 < WATER_LEVEL - 2 && this.slopeAt(nx, nz, feet0) === undefined ? undefined : this.slopeAt(nx, nz);
+    const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz, t.y - CAPSULE_LIFT), t.y + move.y - CAPSULE_LIFT);
     const next = centre(nx, feet, nz);
     this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
@@ -617,7 +722,9 @@ export class PhysicsWorld {
    * The lowest anyone can stand at (x, z): the top of the land's ground slab, 0, or a pit's floor. Feet never go
    * below it, and a walker this close to it has nowhere to fall (fall.ts).
    */
-  floorAt(x: number, z: number): number {
+  /** `ref`: the feet's height now (down in the Sunbreak Caves' flooded level there's rock under the key's floor). */
+  floorAt(x: number, z: number, ref?: number): number {
+    if (ref !== undefined && ref < WATER_LEVEL - 2 && this.sunbreakLand && inSunbreakFlood(x, ref + 1, z, 0.5)) return FLOOD_FLOOR - 2;
     // In the Sunbreak Caves the floor lies a little below the key's coast.
     if (this.sunbreakLand && nearSunbreak(x, z)) {
       const c = sunbreakColumn(x, z, naturalPalm(x, z));
@@ -635,11 +742,11 @@ export class PhysicsWorld {
   groundBelow(id: number, reach: number): number | null {
     this.flush();
     const t = this.character(id);
-    if (this.sunbreakLand && !this.sunbreak && nearSunbreak(t.x, t.z, 4)) this.ensureSunbreak();
+    this.ensureSunbreak(t.x, t.z);
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -652,7 +759,7 @@ export class PhysicsWorld {
     this.flush();
     const t = this.character(id);
     const at = { x: t.x, y: t.y + (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
-    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle));
+    const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
   }
@@ -664,7 +771,7 @@ export class PhysicsWorld {
   moveAirborne(id: number, dx: number, dz: number, y: number): { x: number; z: number } {
     const t0 = this.character(id);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.vehicleNotDeck(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -679,8 +786,9 @@ export class PhysicsWorld {
     const t0 = this.character(id);
     if (nearArches(t0.x, t0.z, ARCH_REACH)) this.ensureArches();
     if (nearCaves(t0.x, t0.z, ARCH_REACH)) this.ensureCaves();
+    if (y < WATER_LEVEL && nearSunbreakFlood(t0.x, t0.z, SUNBREAK_REACH)) this.ensureSunbreak(t0.x, t0.z);
     const at = Math.abs(t0.y - (y + CAPSULE_LIFT)) > 1e-4 ? centre(t0.x, y, t0.z) : t0;
-    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.boxByHandle.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
+    const move = this.sweep(this.swimController, at, dx, dz, (other) => !this.swimmerPasses(other.handle) && !this.vehicleWalls.has(other.handle) && !this.poolFloors.has(other.handle));
     const next = centre(at.x + move.x, y, at.z + move.z);
     this.characters.set(id, next);
     return { x: next.x, z: next.z };
@@ -703,19 +811,45 @@ export class PhysicsWorld {
   /** The height of a beach's slope or a bridge's deck under (x, z), or undefined over flat ground (and the water). */
   /** `ref`: the feet's height now, where the ground has two storeys (a cave under a key's ground): which one they're on. */
   slopeAt(x: number, z: number, ref?: number): number | undefined {
+    const y = this.slopeUnder(x, z, ref);
+    // A jetty on piles over a beach (a key's landing, the ranger station's dock): its deck, not the sand below it, for
+    // anyone up at its level (the deck's slab is ground, which the slope's sweep leaves out).
+    if (y !== undefined && y < 0 && (ref === undefined || ref > -PIER_STEP)) {
+      for (const l of this.piers) if (x >= l.west && x <= l.east && z >= l.north && z <= l.south) return 0;
+    }
+    return y;
+  }
+
+  private slopeUnder(x: number, z: number, ref?: number): number | undefined {
     const deck = deckHeight(this.bridges, x, z, this.bridgeAngles);
     // The gap between raised leaves has no ground of its own: what stands there is the leaf's tip (barred() keeps people off).
     if (deck !== undefined) return deck ?? undefined;
+    // Sawgrass Island's boardwalk, observation tower and station porch (by storey in the tower: `ref` picks it).
+    if (this.gladeWorks) {
+      const works = gladeWorksStand(x, z, ref);
+      if (works !== undefined) return works;
+    }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
     // stand exactly where the collider (and the drawn ground) is.
     for (const l of this.reliefs) {
       if (x < l.west - BEACH_REACH || x > l.east + BEACH_REACH || z < l.north - BEACH_REACH || z > l.south + BEACH_REACH) continue;
       if (polygonDistance(l.outline!, x, z) > BEACH_REACH) continue;
       if (l === this.sunbreakLand) {
+        // Down in the caves' flooded level the floor is its rock's (the tiles' floor colliders), not the key's top.
+        if (ref !== undefined && ref < WATER_LEVEL - 2 && inSunbreakFlood(x, ref + 1, z, 0.5)) return undefined;
         const cave = sunbreakStand(x, z, ref, naturalPalm);
         if (cave !== undefined) return cave;
       }
+      if (l === this.mangroveLand) {
+        const deck = overlookStand(x, z, ref);
+        if (deck !== undefined) return deck;
+      }
       const y = isleFieldAt(isleField(l), x, z);
+      // Turtle Rocks' battery: its berm, gun platforms, stairs and roof, never under the levelled pad round it.
+      if (this.battery && y !== undefined) {
+        const on = batteryStand(x, z);
+        if (on !== undefined) return Math.max(on, y);
+      }
       if (y !== undefined) return y;
     }
     return beachGround(this.lands, x, z);
@@ -868,13 +1002,19 @@ export class PhysicsWorld {
       for (const f of had.buried) this.raiseFixture(f);
     }
     this.mounds.delete(building);
+    this.moundsVersion++;
     if (m) {
       // Street-floor furniture under it is buried: a shelf poking out of the heap would be an invisible wall.
       const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread && Math.abs(e.fixture.y - e.fixture.hy - m.y) < 0.5);
       for (const f of buried) this.dropFixture(f);
-      this.mounds.set(building, { key, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
+      this.mounds.set(building, { key, mound: { ...m }, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
     }
     this.dirty = true;
+  }
+
+  /** Every collapse mound and debris field standing now. */
+  moundList(): IterableIterator<{ mound: Mound }> {
+    return this.mounds.values();
   }
 
   /** Clears a building's rubble heaps (its rebuild); its chunks come back through addChunk. */
@@ -1060,6 +1200,74 @@ export class PhysicsWorld {
       collider.setTranslation({ x, y, z });
       collider.setRotation(q);
     }
+    this.placeDeck(id, x, y, z, q);
+  }
+
+  /** A vehicle's collider other than a ship's deck: walkers in the air pass vehicles but land on a deck. */
+  private vehicleNotDeck(handle: number): boolean {
+    return this.boxByHandle.has(handle) && !this.deckOwner.has(handle);
+  }
+
+  /**
+   * A ship's deck where its box stands at (x, y, z) turned by `q`. Afloat that's a yaw (the deck at its own height); a
+   * wreck on the bottom (pitched and rolled, placeBoxAt) carries it down and over with her.
+   */
+  private placeDeck(id: number, x: number, y: number, z: number, q: Quat): void {
+    const deck = this.decks.get(id);
+    if (!deck) return;
+    if (q.x !== 0 || q.z !== 0) {
+      const o = quatRotate(q, deck.cx, deck.dy, deck.cz);
+      deck.collider.setTranslation({ x: x + o.x, y: y + o.y, z: z + o.z });
+      deck.collider.setRotation(q);
+      return;
+    }
+    // The deck's centre, turned by the yaw in q: cos and sin of the yaw from the half-angle's w and y.
+    const c = q.w * q.w - q.y * q.y;
+    const s = 2 * q.w * q.y;
+    deck.collider.setTranslation({ x: x + deck.cx * c + deck.cz * s, y: deck.y, z: z - deck.cx * s + deck.cz * c });
+    deck.collider.setRotation(q);
+  }
+
+  /**
+   * Gives ship `id` a walkable deck (destroyer-deck.ts): a height field of `columns` (x, to starboard) by `rows` (z, aft)
+   * samples `cell` metres apart, `heights[row * columns + column]` over `y`, centred at (cx, cz) in the hull frame. It
+   * rides with the box, turns with it, and goes in and out of collision with it. Walkers stand on it, aircraft land on
+   * it, and shots and other hulls meet it as the ship; the ship's own sweeps pass it.
+   */
+  addDeck(id: number, deck: { columns: number; rows: number; cell: number; heights: Float32Array; cx: number; cz: number; y: number }): void {
+    const { columns, rows } = deck;
+    // Rapier's height field is column-major, rows along z and columns along x, centred on its origin.
+    const field = new Float32Array(columns * rows);
+    for (let c = 0; c < columns; c++) for (let r = 0; r < rows; r++) field[c * rows + r] = deck.heights[r * columns + c]!;
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(rows - 1, columns - 1, field, { x: (columns - 1) * deck.cell, y: 1, z: (rows - 1) * deck.cell }));
+    // The deck's height over the box's centre as she floats, for a wreck's pose (placeDeck).
+    const rest = this.boxes.get(id);
+    this.decks.set(id, { collider, cx: deck.cx, cz: deck.cz, y: deck.y, dy: deck.y - (rest ? rest.centre : deck.y) });
+    this.deckOwner.set(collider.handle, id);
+    this.boxByHandle.set(collider.handle, id);
+    const box = this.boxes.get(id);
+    if (box) {
+      collider.setEnabled(box.collider.isEnabled() || box.held);
+      this.placeDeck(id, box.x, box.y, box.z, box.q);
+    }
+    this.dirty = true;
+  }
+
+  /** The height of box `id`'s centre as it rests (a boat's afloat), or 0 if there's no such box. */
+  boxRestHeight(id: number): number {
+    return this.boxes.get(id)?.centre ?? 0;
+  }
+
+  /** Ship `id` is a wreck lying on the bottom (true) or afloat (false): a wreck's hull and deck stop swimmers. */
+  setSolidWreck(id: number, solid: boolean): void {
+    if (solid) this.solidWrecks.add(id);
+    else this.solidWrecks.delete(id);
+  }
+
+  /** A collider swimmers pass: any vehicle's but a sunk ship's on the bottom. */
+  private swimmerPasses(handle: number): boolean {
+    const owner = this.boxByHandle.get(handle);
+    return owner !== undefined && !this.solidWrecks.has(owner);
   }
 
   /**
@@ -1087,6 +1295,7 @@ export class PhysicsWorld {
       box.collider.setTranslation({ x: box.x, y: box.y, z: box.z });
       box.collider.setRotation(box.q);
     }
+    this.placeDeck(id, box.x, box.y, box.z, box.q);
     this.dirty = true;
   }
 
@@ -1155,6 +1364,14 @@ export class PhysicsWorld {
       this.world.removeCollider(hull.collider, false);
       this.hulls.delete(id);
     }
+    const deck = this.decks.get(id);
+    if (deck) {
+      this.boxByHandle.delete(deck.collider.handle);
+      this.deckOwner.delete(deck.collider.handle);
+      this.world.removeCollider(deck.collider, false);
+      this.decks.delete(id);
+    }
+    this.solidWrecks.delete(id);
     this.flat.delete(box.collider.handle);
     this.rollers.delete(id);
     this.world.removeCollider(box.collider, false);
@@ -1184,6 +1401,7 @@ export class PhysicsWorld {
     // Back in collision where it stands now (moves while it was out were held back: pose).
     if (enabled) this.unhold(id);
     collider.setEnabled(enabled);
+    this.decks.get(id)?.collider.setEnabled(enabled);
     this.dirty = true;
   }
 
@@ -1238,6 +1456,9 @@ export class PhysicsWorld {
     const n = hit.normal;
     const length = Math.hypot(n.x, n.y, n.z) || 1;
     const out: { fraction: number; nx: number; ny: number; nz: number; vehicle?: number; chunk?: number } = { fraction: Math.max(0, hit.time_of_impact), nx: n.x / length, ny: n.y / length, nz: n.z / length };
+    // Coming down onto a ship's deck (addDeck): the floor check takes it as it takes the ground, so it lands. A sweep
+    // that stopped it on the deck's face left it a hair over the deck, bounced up a little every tick, never landed.
+    if (out.ny > 0.7 && dy <= 0 && this.deckOwner.has(hit.collider.handle)) return null;
     const vehicle = this.boxByHandle.get(hit.collider.handle);
     if (vehicle !== undefined) out.vehicle = vehicle;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
@@ -1297,7 +1518,7 @@ export class PhysicsWorld {
   }
 
   private airSolid(other: RAPIER.Collider, own: RAPIER.Collider | undefined): boolean {
-    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle);
+    return other.handle !== own?.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && !this.vehicleWalls.has(other.handle) && !this.bayWalls.has(other.handle) && !this.rails.has(other.handle) && !this.poolFloors.has(other.handle) && !this.thickets.has(other.handle);
   }
 
   /**
@@ -1331,7 +1552,7 @@ export class PhysicsWorld {
         undefined,
         own,
         undefined,
-        (other) => other.handle !== own.handle && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+        (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && other.handle !== skip && other.handle !== skip2 && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
       );
       if (!hit) return null;
       // World.castShape gives normal1 on the hit collider, in world space: it faces back at us.
@@ -1379,7 +1600,7 @@ export class PhysicsWorld {
       const lz = b * e.z;
       const px = x + lx * c + lz * s;
       const pz = z - lx * s + lz * c;
-      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)));
+      const hit = this.world.projectPoint({ x: px, y: this.boxY(box, x, z) + 0.05, z: pz }, false, undefined, undefined, own, undefined, (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)));
       if (!hit || !hit.isInside) continue;
       const dx = hit.point.x - px;
       const dz = hit.point.z - pz;
@@ -1413,7 +1634,7 @@ export class PhysicsWorld {
       undefined,
       own,
       undefined,
-      (other) => other.handle !== own.handle && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
+      (other) => other.handle !== own.handle && this.deckOwner.get(other.handle) !== id && !this.ground.has(other.handle) && !this.isCharacter(other) && !this.rubble.has(other.handle) && (box.road || !this.rails.has(other.handle)) && !(box.road && ((this.vehicleWalls.has(other.handle) && !this.carBlocks.has(other.handle)) || this.carSkips.has(other.handle))) && !(this.flat.has(other.handle) && this.rollers.has(id)),
     );
     return found !== null;
   }
@@ -1433,7 +1654,7 @@ export class PhysicsWorld {
       const box = this.boxByHandle.get(c.handle);
       return box !== undefined && (typeof skip === 'number' ? box === skip : skip(box));
     };
-    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
+    const hit = this.world.castRay(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.thickets.has(c.handle) && !(air && this.bayWalls.has(c.handle)) && !skips(c));
     if (!hit) return null;
     const chunk = this.chunkByHandle.get(hit.collider.handle);
     if (chunk !== undefined) return { t: hit.timeOfImpact, chunk };
@@ -1453,14 +1674,15 @@ export class PhysicsWorld {
    * camera pumping in every time a lamp post passes behind is worse than one that slips past it). The third-person camera rides on it, so it stops
    * short of a wall instead of seeing through it. A ball that starts in something can still move out of it.
    */
-  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number): number {
+  /** `decks`: ships' decks stop it too (a walker's camera on the destroyer; her stations' cameras pass through her). */
+  sphereCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, radius: number, decks = false): number {
     this.flush();
     if (nearArches(ox, oz, ARCH_REACH)) this.ensureArches();
     if (nearCaves(ox, oz, ARCH_REACH)) this.ensureCaves();
-    if (this.sunbreakLand && nearSunbreak(ox, oz, 8)) this.ensureSunbreak();
+    this.ensureSunbreak(ox, oz);
     let ball = this.balls.get(radius);
     if (!ball) this.balls.set(radius, (ball = new RAPIER.Ball(radius)));
-    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !thin(c));
+    const hit = this.world.castShape({ x: ox, y: oy, z: oz }, IDENTITY, { x: dx, y: dy, z: dz }, ball, 0, max, false, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !(decks ? this.vehicleNotDeck(c.handle) : this.boxByHandle.has(c.handle)) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle) && !this.thickets.has(c.handle) && !thin(c));
     return hit ? Math.max(0, Math.min(max, hit.time_of_impact)) : max;
   }
 
@@ -1474,7 +1696,7 @@ export class PhysicsWorld {
    */
   surfaceRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; nx: number; ny: number; nz: number } | null {
     this.flush();
-    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle));
+    const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }), max, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.boxByHandle.has(c.handle) && !this.rails.has(c.handle) && !this.vehicleWalls.has(c.handle) && !this.thickets.has(c.handle));
     if (!hit) return null;
     if (hit.timeOfImpact < 1e-4) return { t: 0, nx: 0, ny: 0, nz: 0 };
     return { t: hit.timeOfImpact, nx: hit.normal.x, ny: hit.normal.y, nz: hit.normal.z };
@@ -1556,17 +1778,73 @@ export class PhysicsWorld {
   }
 
   /**
-   * The Sunbreak Caves' rock (world/sunbreak.ts) as two trimeshes, built the first time anyone comes near: the walls
-   * and roof, which walkers slide along, and the floor, a ground (the walk stands people on it through slopeAt; falls,
-   * bodies and things dropped land on it).
+   * The Sunbreak Caves' rock (world/sunbreak.ts) round (x, z), a tile at a time, each the first time anyone comes near
+   * it: two trimeshes per tile, the walls and roof, which walkers slide along, and the floor, a ground (the walk stands
+   * people on it through slopeAt; falls, bodies and things dropped land on it). The labyrinth is big, so tiles nobody
+   * has wanted for a while go again once more than SUNBREAK_TILE_CAP are up (only ever ones away from everyone: a tile
+   * is wanted every move of everyone in or by it).
    */
-  private ensureSunbreak(): void {
-    if (this.sunbreak) return;
-    const m = sunbreakMesh(SUNBREAK_COLLISION_CELL, naturalPalm);
-    const walls = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices));
-    const floor = this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices));
-    this.ground.add(floor.handle);
-    this.sunbreak = { walls, floor };
+  private ensureSunbreak(x: number, z: number, reach = SUNBREAK_REACH): void {
+    if (!this.sunbreakLand || !nearSunbreak(x, z, reach)) return;
+    const cell = SUNBREAK_COLLISION_CELL;
+    const known = (this.sunbreakKnown ??= new Set(sunbreakTiles(cell).map((t) => t.tk * 4096 + t.ti)));
+    const a = sunbreakTileAt(cell, x - reach, z - reach);
+    const b = sunbreakTileAt(cell, x + reach, z + reach);
+    const use = ++this.sunbreakUse;
+    let added = false;
+    const missing: { ti: number; tk: number; d: number }[] = [];
+    for (let tk = a.tk; tk <= b.tk; tk++) {
+      for (let ti = a.ti; ti <= b.ti; ti++) {
+        const key = tk * 4096 + ti;
+        if (!known.has(key)) continue;
+        const have = this.sunbreakTiles.get(key);
+        if (have) {
+          have.used = use;
+          continue;
+        }
+        const t = sunbreakTileBox(cell, ti, tk);
+        missing.push({ ti, tk, d: Math.hypot(Math.max(0, t.x0 - x, x - t.x1), Math.max(0, t.z0 - z, z - t.z1)) });
+      }
+    }
+    // Nearest first: the tiles within a few metres now, and one more of the rest a call (a tile with the flooded level
+    // in it takes tens of milliseconds, so they're spread over the ticks it takes to swim up to them).
+    missing.sort((p, q) => p.d - q.d);
+    for (let i = 0; i < missing.length; i++) {
+      const { ti, tk, d } = missing[i]!;
+      if (i > 0 && d > SUNBREAK_NOW) break;
+      // (No rim round the openings: that's drawing only.)
+      const m = sunbreakTileMesh(cell, ti, tk, naturalPalm, 0, false);
+      const walls = m.walls.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices)) : null;
+      const floor = m.floor.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices)) : null;
+      if (floor) this.ground.add(floor.handle);
+      if (walls) this.sunbreakRock.add(walls.handle);
+      if (floor) this.sunbreakRock.add(floor.handle);
+      // The fallen blocks, flowstone and stalagmites standing in the tile (world/sunbreak-props.ts): walkers go round.
+      const props: RAPIER.Collider[] = [];
+      for (const box of sunbreakPropBoxes(naturalPalm, sunbreakTileBox(cell, ti, tk))) {
+        const desc = RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz).setTranslation(box.x, box.y, box.z).setRotation({ x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) });
+        props.push(this.world.createCollider(desc));
+      }
+      this.sunbreakTiles.set(tk * 4096 + ti, { walls, floor, props, used: use });
+      added = true;
+    }
+    if (!added) return;
+    if (this.sunbreakTiles.size > SUNBREAK_TILE_CAP) {
+      const old = [...this.sunbreakTiles].filter(([, t]) => t.used !== use).sort((p, q) => p[1].used - q[1].used);
+      for (const [key, t] of old.slice(0, this.sunbreakTiles.size - SUNBREAK_TILE_CAP)) {
+        if (t.walls) {
+          this.sunbreakRock.delete(t.walls.handle);
+          this.world.removeCollider(t.walls, false);
+        }
+        if (t.floor) {
+          this.sunbreakRock.delete(t.floor.handle);
+          this.ground.delete(t.floor.handle);
+          this.world.removeCollider(t.floor, false);
+        }
+        for (const c of t.props) this.world.removeCollider(c, false);
+        this.sunbreakTiles.delete(key);
+      }
+    }
     this.refresh();
   }
 
@@ -1591,6 +1869,7 @@ export class PhysicsWorld {
 
   /** The highest of the caves' stone at or under `from` for a body of radius `r` at (x, z). -Infinity away from them. */
   caveFloorY(x: number, z: number, from: number, r: number): number {
+    if (nearSunbreakFlood(x, z, r) && from < WATER_LEVEL + 1) return this.floodRays(x, z, from, r, false);
     if (!nearCaves(x, z, r)) return -Infinity;
     let best = -Infinity;
     for (const [ox, oz] of ARCH_PROBES) {
@@ -1600,8 +1879,25 @@ export class PhysicsWorld {
     return best;
   }
 
+  /**
+   * The Sunbreak Caves' flooded level's rock (its tiles) over or under (x, from, z) for a body of radius r: the highest
+   * floor under, or the lowest roof over (-Infinity / Infinity where none).
+   */
+  private floodRays(x: number, z: number, from: number, r: number, up: boolean): number {
+    this.ensureSunbreak(x, z);
+    let best = up ? Infinity : -Infinity;
+    for (const [ox, oz] of ARCH_PROBES) {
+      const hit = this.world.castRayAndGetNormal(new RAPIER.Ray({ x: x + ox * r, y: from, z: z + oz * r }, { x: 0, y: up ? 1 : -1, z: 0 }), FLOOD_RAY, true, undefined, undefined, undefined, undefined, (c) => this.sunbreakRock.has(c.handle));
+      if (!hit || (up ? hit.normal.y > 0 : hit.normal.y < 0)) continue;
+      const y = from + (up ? hit.timeOfImpact : -hit.timeOfImpact);
+      best = up ? Math.min(best, y) : Math.max(best, y);
+    }
+    return best;
+  }
+
   /** The lowest of the caves' stone at or over `from` for a body of radius `r` at (x, z). Infinity away from them. */
   caveCeilingY(x: number, z: number, from: number, r: number): number {
+    if (nearSunbreakFlood(x, z, r) && from < WATER_LEVEL + 1) return this.floodRays(x, z, from, r, true);
     if (!nearCaves(x, z, r)) return Infinity;
     let best = Infinity;
     for (const [ox, oz] of ARCH_PROBES) {
@@ -1647,6 +1943,15 @@ export class PhysicsWorld {
     this.world.free();
     this.poser.world.free();
   }
+}
+
+/** Vector (x, y, z) turned by unit quaternion `q`. */
+export function quatRotate(q: Quat, x: number, y: number, z: number): { x: number; y: number; z: number } {
+  // v' = v + 2w (u x v) + 2 u x (u x v), u the vector part.
+  const tx = 2 * (q.y * z - q.z * y);
+  const ty = 2 * (q.z * x - q.x * z);
+  const tz = 2 * (q.x * y - q.y * x);
+  return { x: x + q.w * tx + (q.y * tz - q.z * ty), y: y + q.w * ty + (q.z * tx - q.x * tz), z: z + q.w * tz + (q.x * ty - q.y * tx) };
 }
 
 function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {

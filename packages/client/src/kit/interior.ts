@@ -23,10 +23,19 @@ export const fixedOf = (key: number): { building: number; storey: number } => ({
 type Material = 'plaster' | 'tile' | 'metal' | 'paint' | 'concrete';
 
 /** Soup per material and key, appended to as boxes are added. */
-class Soup {
-  readonly parts = new Map<Material, Map<number, number[]>>();
+/**
+ * Interior parts whose name starts with this hold the home furniture that has a model (homeModelled): the box versions,
+ * drawn until VenueProps has the models in place (the skin hides them per building, ChunkSkin.setHomeModels).
+ */
+export const HOME_PART = 'home:';
 
-  private list(m: Material, key: number): number[] {
+class Soup {
+  readonly parts = new Map<string, Map<number, number[]>>();
+  /** Put in front of every material name while drawing (HOME_PART for modelled home furniture). */
+  prefix = '';
+
+  private list(material: Material, key: number): number[] {
+    const m = this.prefix + material;
     let byKey = this.parts.get(m);
     if (!byKey) this.parts.set(m, (byKey = new Map()));
     let list = byKey.get(key);
@@ -89,8 +98,8 @@ class Soup {
   }
 
   /** Per material, the soup sorted by key with each key's triangle range: what ChunkSkin draws. */
-  build(): Map<Material, ChunkedPart> {
-    const out = new Map<Material, ChunkedPart>();
+  build(): Map<string, ChunkedPart> {
+    const out = new Map<string, ChunkedPart>();
     for (const [m, byKey] of this.parts) {
       const keys = [...byKey.keys()].sort((a, b) => a - b);
       const total = keys.reduce((n, k) => n + byKey.get(k)!.length, 0);
@@ -132,7 +141,8 @@ const WHITE = [1, 1, 1] as const;
 const lin = (hex: number): readonly number[] => hexToLinear(hex);
 
 /** Room wall paints (warm whites, sand, sage, blush, lilac), one per building storey: bare white read as an unfinished model. */
-const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xd5ddd0, 0xebd3c3, 0xd9d2e3, 0xe8dcbf].map(lin);
+// Warm whites, sand, a soft sage and blush: the colours of Miami flats. (A lavender grey read cold and dead indoors.)
+const WALL_PAINTS = [0xf0e4cf, 0xe3d0b2, 0xdfe0cf, 0xebd3c3, 0xf3ede2, 0xe8dcbf].map(lin);
 /** Floors: a stone tile on shop floors, warm wood tones (on the tile's grain) in homes and offices. */
 const SHOP_FLOOR = lin(0xcfc8bb);
 const WOOD_FLOORS = [0xa77c56, 0x8f6a4b, 0xb98f63].map(lin);
@@ -140,6 +150,10 @@ const CEILING = lin(0xe6e1d8);
 /** The roof bulkhead over the stairs. */
 const BULKHEAD_PAINT = lin(0xe3ddd0);
 const SHOP_USES = new Set(['shop', 'workshop', 'stock']);
+/** Rooms with a stone or carpet-tile floor rather than planks. */
+const TILED_USES = new Set(['office', 'open-office', 'boardroom', 'lobby', 'kitchen']);
+/** Tile colours by room in a storey of mixed rooms: grey carpet tiles in offices, pale stone in kitchens. */
+const TILE_TINTS: Partial<Record<string, readonly number[]>> = { office: lin(0xa39a8e), 'open-office': lin(0xa39a8e), boardroom: lin(0x857a6e), kitchen: lin(0xe0d6c4) };
 
 function idHash(id: string): number {
   let h = 0;
@@ -156,13 +170,39 @@ export interface Modelled {
   chairs: boolean;
   tills: boolean;
   pool: boolean;
+  /** The gun store's long guns on its wall and the guns in its display cases (real weapon models, not tiers that keep boxes). */
+  guns?: boolean;
+  /** The garage's cars (the traffic sedan model on the lift and in the bay; the lift itself stays in the soup). */
+  cars?: boolean;
   /** Low tier: lean foliage (the lobby plant wall in two-triangle leaves, about a fifth of the triangles). */
   lean?: boolean;
+  /** Homes', flats' and lobbies' sofas, armchairs, coffee tables, floor plants and double beds as real models (venue-props.ts). */
+  homes?: boolean;
 }
 export const NO_MODELS: Modelled = { chairs: false, tills: false, pool: false };
 
-export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<Material, ChunkedPart> {
+/**
+ * Whether a piece is drawn as a real model where `Modelled.homes` is on (venue-props.ts HOME_MODELS), so the room soup
+ * leaves its box out: sofas, armchairs, coffee tables, floor plants and double beds (twin beds and floor mattresses
+ * stay boxes: a double bed squeezed to a single reads wrong).
+ */
+export function homeModelled(f: Pick<Furniture, 'kind' | 'w' | 'h'>): boolean {
+  switch (f.kind) {
+    case 'sofa':
+    case 'armchair':
+    case 'coffee-table':
+    case 'plant':
+      return true;
+    case 'bed':
+      return f.w >= 1.3 && f.h >= 0.5;
+    default:
+      return false;
+  }
+}
+
+export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'plan' | 'index'>[], chunks: readonly Chunk[], modelled: Modelled = NO_MODELS): Map<string, ChunkedPart> {
   const soup = new Soup();
+  const lean = modelled.lean === true;
   for (const { plan, index } of buildings) {
     const fixed = (storey: number) => fixedKey(index, storey);
     const id = plan.building.id;
@@ -173,15 +213,28 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const home = householdOf(id);
     const flats = tenantOf(plan.building) === 'residential' && plan.building.kind !== 'house';
     const floor = (storey: number) => (storey === 0 && (venue || home) ? lin((venue ?? home)!.floor) : storey > 0 && flats && plan.rooms.some((r) => r.storey === storey && r.use !== 'office') ? lin(flatStyleOf(id, storey).floor) : plan.rooms.some((r) => r.storey === storey && SHOP_USES.has(r.use)) ? SHOP_FLOOR : WOOD_FLOORS[(h + storey) % WOOD_FLOORS.length]!);
+    // Homes, flats and the other wood floors are laid in planks (Medium and up); shops, offices and venues keep the stone
+    // tile (venues lay their own floors over it: walk-in-venues.ts).
+    // A slab tile takes the floor of the room over its middle (a flat's office keeps its tile beside the planked living
+    // room); the street floor's single quad is planked only if no room on it is a shop, office or lobby.
+    const tiled = (r: { use: string }) => SHOP_USES.has(r.use) || TILED_USES.has(r.use);
+    const roomAt = (storey: number, x: number, z: number) => plan.rooms.find((r) => r.storey === storey && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
+    const floorQuad = (key: number, storey: number, ax0: number, ax1: number, az0: number, az1: number, y: number) => {
+      const whole = key === fixed(storey);
+      const at = whole ? undefined : roomAt(storey, (ax0 + ax1) / 2, (az0 + az1) / 2);
+      const plank = !lean && !(storey === 0 && venue) && ((storey === 0 && home) || (at ? !tiled(at) : !plan.rooms.some((r) => r.storey === storey && tiled(r))));
+      if (plank) planks(soup, key, ax0, ax1, az0, az1, y, floor(storey));
+      else soup.quad('tile', key, [[ax0, y, az1], [ax1, y, az1], [ax1, y, az0], [ax0, y, az0]], [0, 1, 0], (at && TILE_TINTS[at.use]) || floor(storey));
+    };
     // The street floor, just above the ground.
     const { x0, x1, z0, z1 } = plan.inner;
-    if (plan.building.kind !== 'cafe') soup.quad('tile', fixed(0), [[x0, 0.015, z1], [x1, 0.015, z1], [x1, 0.015, z0], [x0, 0.015, z0]], [0, 1, 0], floor(0));
+    if (plan.building.kind !== 'cafe') floorQuad(fixed(0), 0, x0, x1, z0, z1, 0.015);
     for (const c of mine) {
       const [cx0, cx1, cy0, cy1, cz0, cz1] = [c.x - c.hx, c.x + c.hx, c.y - c.hy, c.y + c.hy, c.z - c.hz, c.z + c.hz];
       if (c.kind === 'slab' || c.kind === 'roof') {
         if (c.kind === 'slab') {
           // Tiled floor on top, plaster ceiling under.
-          soup.quad('tile', c.id, [[cx0, cy1, cz1], [cx1, cy1, cz1], [cx1, cy1, cz0], [cx0, cy1, cz0]], [0, 1, 0], floor(c.storey));
+          floorQuad(c.id, c.storey, cx0, cx1, cz0, cz1, cy1);
         }
         soup.quad('plaster', c.id, [[cx0, cy0, cz0], [cx1, cy0, cz0], [cx1, cy0, cz1], [cx0, cy0, cz1]], [0, -1, 0], CEILING);
         // Its edge round the stairwell's opening.
@@ -222,22 +275,69 @@ export function buildInteriors(buildings: readonly Pick<DestructibleBuilding, 'p
     const chairs = modelled.chairs && !!venue;
     const tills = modelled.tills && !!venue;
     const pool = modelled.pool && !!venue;
+    const guns = modelled.guns === true && !!venue;
+    const cars = modelled.cars === true && !!venue;
     plan.furniture.forEach((f, i) => {
       if (chairs && f.storey === 0 && f.kind === 'barber-chair') return;
       if (pool && f.storey === 0 && f.kind === 'pool-table') return;
+      if (cars && f.storey === 0 && f.kind === 'car-shell') return;
+      // With the home models, those pieces' boxes go in their own parts: drawn from afar, hidden once the models load.
+      soup.prefix = modelled.homes && homeModelled(f) ? HOME_PART : '';
       // Wall paint is cut along the panels behind it, and string lights along the ceiling tiles over them, so a blast
       // takes off only the part whose wall or ceiling fell (docs/DESTRUCTION.md).
       const split: Split = {};
       if (f.kind === 'lining') split.patches = wallPatches(f, mine);
       if (f.kind === 'string-lights') split.ceiling = (x, z) => ceilingOver(mine, f.storey, x, z);
-      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true);
+      furniture(soup, f, owners[i]! < 0 ? fixed(f.storey) : owners[i]!, rng, tills && f.storey === 0, split, modelled.lean === true, guns && f.storey === 0, !(cars && f.storey === 0));
+      soup.prefix = '';
     });
   }
   return soup.build();
 }
 
+/** A plank floor's boards: width across the grain, and the shortest and longest board. */
+const PLANK = 0.18;
+const PLANK_LEN: readonly [number, number] = [1.4, 3.0];
+
+/** A repeatable 0..1 hash of two integers (plank rows and boards laid in world coordinates). */
+function hash2(a: number, b: number): number {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * A wood floor over x0..x1, z0..z1 at height y: boards PLANK wide running along x in staggered lengths, each a little
+ * lighter or darker, over a dark underlay that shows in the gaps between rows. Rows and joints are laid on a world grid,
+ * so a floor cut into slab chunks (each its own key, to fall with its slab) joins up seamlessly across the cuts.
+ */
+function planks(soup: Soup, key: number, x0: number, x1: number, z0: number, z1: number, y: number, tint: readonly number[]): void {
+  const up = [0, 1, 0];
+  soup.quad('paint', key, [[x0, y - 0.002, z1], [x1, y - 0.002, z1], [x1, y - 0.002, z0], [x0, y - 0.002, z0]], up, tint.map((c) => c * 0.25));
+  for (let row = Math.floor(z0 / PLANK); row * PLANK < z1 - 1e-6; row++) {
+    const za = Math.max(z0, row * PLANK + 0.004);
+    const zb = Math.min(z1, (row + 1) * PLANK - 0.004);
+    if (zb - za < 0.004) continue;
+    // Board joints: each placed by its own row and number (so any span of the floor gives the same joints), the rows'
+    // joints staggered by the row's own offset.
+    const mean = (PLANK_LEN[0] + PLANK_LEN[1]) / 2;
+    const shift = hash2(row, 104729) * mean;
+    const joint = (n: number) => n * mean + shift + (hash2(row, n) - 0.5) * (PLANK_LEN[1] - PLANK_LEN[0]) * 0.6;
+    for (let n = Math.floor((x0 - shift) / mean) - 1; joint(n) < x1; n++) {
+      const bx0 = Math.max(x0, joint(n) + 0.004);
+      const bx1 = Math.min(x1, joint(n + 1) - 0.004);
+      if (bx1 <= bx0) continue;
+      const k = 0.84 + hash2(row * 31 + 5, n) * 0.28;
+      soup.quad('paint', key, [[bx0, y, zb], [bx1, y, zb], [bx1, y, za], [bx0, y, za]], up, tint.map((c) => c * k));
+    }
+  }
+}
+
 /** Interior walls run this far into the slab above and the floor below, so no daylight shows at the joint. */
 const SEAM = 0.06;
+
+/** Accent colours for the wall prints. */
+const ART_ACCENTS = [0xe8b04a, 0xe0735a, 0xf2ede2, 0x2f7f8a, 0x1f2f45, 0xc9d6cf];
 
 const BOTTLES = [0x3e7a3a, 0x7a4a1e, 0xd9c79a, 0x2e4e7a, 0xb8c9c4, 0x8a2a2a, 0xc98a3a];
 const PRODUCTS = [0xd94f3d, 0xf2c14e, 0x3d7dd9, 0x5aa65a, 0xf0efe9, 0xe58a3a, 0x8b4fb0, 0x2f2f2f];
@@ -430,7 +530,7 @@ interface Split {
   ceiling?: (x: number, z: number) => number;
 }
 
-function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false): void {
+function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number }, till = false, split: Split = {}, lean = false, guns = false, car = true): void {
   const fr = new Frame(f.x, f.y, f.z, f.yaw);
   const [w, d, h] = [f.w / 2, f.d / 2, f.h];
   const tint = lin(f.tint);
@@ -590,13 +690,61 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -0.006, 0.05, d, 0.006, h - 0.05, d + 0.005, lin(0x3a2c20), 'ny');
       for (const sx of [-1, 1]) box('paint', sx * 0.06 - 0.01, h * 0.45, d, sx * 0.06 + 0.01, h * 0.6, d + 0.03, steel, 'ny');
       break;
-    case 'desk':
+    case 'desk': {
       box('paint', -w, h - 0.04, -d, w, h, d, tint);
       for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.04 : -w, 0, -d + 0.02, sx > 0 ? w : -w + 0.04, h - 0.04, d - 0.02, tint, 'ny');
+      // A modesty panel, a drawer pedestal, the monitor on its stand with a lit screen, a keyboard, a mouse.
+      box('paint', -w + 0.04, 0.3, -d + 0.03, w - 0.04, h - 0.04, -d + 0.05, tint, 'ny');
+      box('paint', w - 0.46, 0, -d + 0.08, w - 0.06, h - 0.05, d - 0.08, tint, 'ny');
+      for (const y of [0.2, 0.42, 0.62]) box('metal', w - 0.32, y, d - 0.08, w - 0.2, y + 0.015, d - 0.07, steel, 'ny');
       box('paint', -0.3, h + 0.08, -d + 0.1, 0.3, h + 0.45, -d + 0.13, dark, 'ny');
+      box('paint', -0.28, h + 0.1, -d + 0.13, 0.28, h + 0.43, -d + 0.131, lin(0x2c4a66), 'pzny');
       box('paint', -0.04, h, -d + 0.12, 0.04, h + 0.1, -d + 0.2, dark, 'ny');
+      box('paint', -0.12, h, -d + 0.1, 0.12, h + 0.012, -d + 0.26, dark, 'ny');
       box('paint', -0.22, h, -0.02, 0.22, h + 0.02, 0.12, dark, 'ny');
+      box('paint', 0.3, h, 0.0, 0.36, h + 0.02, 0.09, dark, 'ny');
+      // Papers or a mug, by the building's seed.
+      if (rng.next() < 0.6) box('paint', -w + 0.12, h, -0.1, -w + 0.42, h + 0.025, 0.12, WHITE, 'ny');
+      if (rng.next() < 0.5) soup.prism('paint', key, fr, -w + 0.55, 0.15, 0.04, h, h + 0.1, lin([0xe9e4d6, 0xc9402e, 0x2f5d8a][Math.floor(rng.next() * 3)]!), 6);
       break;
+    }
+    case 'office-chair': {
+      // A swivel chair: a five-point base on a gas column, a padded seat, a mesh back on a spine, armrests.
+      const c = 0.025;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const ex = Math.cos(a) * 0.27;
+        const ez = Math.sin(a) * 0.27;
+        const nx = -Math.sin(a) * c;
+        const nz = Math.cos(a) * c;
+        soup.quad('metal', key, [fr.point(nx, 0.07, nz), fr.point(ex + nx, 0.05, ez + nz), fr.point(ex - nx, 0.05, ez - nz), fr.point(-nx, 0.07, -nz)], fr.normal(0, 1, 0), dark);
+        box('paint', ex - 0.025, 0, ez - 0.025, ex + 0.025, 0.05, ez + 0.025, dark, 'ny');
+      }
+      soup.prism('metal', key, fr, 0, 0, 0.025, 0.06, 0.42, steel, 5, false);
+      box('paint', -0.24, 0.42, -0.22, 0.24, 0.5, 0.24, tint);
+      box('paint', -0.035, 0.42, -0.26, 0.035, 0.6, -0.22, dark, 'ny');
+      box('paint', -0.22, 0.58, -0.28, 0.22, h, -0.24, tint);
+      for (const sx of [-1, 1]) {
+        box('paint', sx * 0.24 - 0.015, 0.5, -0.05, sx * 0.24 + 0.015, 0.66, -0.01, dark, 'ny');
+        box('paint', sx * 0.24 - 0.03, 0.66, -0.16, sx * 0.24 + 0.03, 0.69, 0.12, dark);
+      }
+      break;
+    }
+    case 'whiteboard': {
+      // A whiteboard on the wall: an aluminium frame, the white face with a few marker lines, a pen tray along the bottom.
+      box('metal', -w, 0, -d, w, h, d - 0.01, steel, 'ny');
+      box('paint', -w + 0.03, 0.03, d - 0.01, w - 0.03, h - 0.03, d, lin(0xf6f7f4), 'ny');
+      const ink = [0x2f5d8a, 0xc9402e, 0x2a2b2d];
+      let y = h - 0.15;
+      while (y > 0.2) {
+        const x0 = -w + 0.12 + rng.next() * 0.2;
+        const len = (w * 2 - 0.4) * (0.25 + rng.next() * 0.55);
+        box('paint', x0, y, d, x0 + len, y + 0.012, d + 0.002, lin(ink[Math.floor(rng.next() * ink.length)]!), 'ny');
+        y -= 0.09 + rng.next() * 0.1;
+      }
+      box('metal', -w * 0.7, -0.04, d - 0.02, w * 0.7, -0.01, d + 0.06, steel);
+      break;
+    }
     case 'filing':
       box('paint', -w, 0, -d, w, h, d, tint, 'ny');
       for (let y = h / 4; y < h - 0.05; y += h / 4) box('paint', -w + 0.03, y - 0.008, d, w - 0.03, y + 0.008, d + 0.005, dark, 'ny');
@@ -706,7 +854,13 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         while (x < w - 0.12) {
           const bw = 0.06 + rng.next() * 0.04;
           const bh = 0.22 + rng.next() * 0.12;
-          box('paint', x, y, -d + 0.12, x + bw, y + bh, -d + 0.12 + bw, lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!), 'nzny');
+          // A round bottle (six sides) with a shoulder and a neck, so a shelf reads as liquor, not books.
+          const rgb = lin(BOTTLES[Math.floor(rng.next() * BOTTLES.length)]!);
+          const r = bw / 2;
+          const cx = x + r;
+          const cz = -d + 0.12 + r;
+          soup.prism('paint', key, fr, cx, cz, r, y, y + bh * 0.68, rgb, 6);
+          soup.prism('paint', key, fr, cx, cz, r * 0.38, y + bh * 0.68, y + bh, rgb, 5);
           x += bw + 0.03 + rng.next() * 0.04;
         }
       }
@@ -979,7 +1133,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       box('paint', -w, h - 0.3, d - 0.32, w, h, d - 0.2, lin(0x9a2a22), 'ny');
       const gun = lin(0x1d1e20);
       const stock = lin(0x5a3a22);
-      for (const y of [1.25, 1.8]) {
+      // With the weapon models (venue-props.ts) the long guns on the wall are real ones; the pistol boxes stay.
+      for (const y of guns ? [] : [1.25, 1.8]) {
         for (let x = -w + 0.25; x < w - 0.2; x += 0.32) {
           const wood = rng.next() < 0.4;
           box('paint', x - 0.03, y - 0.42, d - 0.3, x + 0.03, y - 0.1, d - 0.25, wood ? stock : gun, 'nzny');
@@ -996,7 +1151,7 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const frame = lin(0x2f3336);
       for (const sz of [-1, 1]) box('paint', -w, h - 0.03, sz > 0 ? d - 0.025 : -d, w, h, sz > 0 ? d : -d + 0.025, frame);
       for (const sx of [-1, 1]) box('paint', sx > 0 ? w - 0.025 : -w, 0.7, -d, sx > 0 ? w : -w + 0.025, h, d, frame, 'ny');
-      for (let x = -w + 0.25; x < w - 0.2; x += 0.35) box('paint', x - 0.09, 0.72, -0.1, x + 0.09, 0.75, 0.04, lin(0x1d1e20), 'ny');
+      if (!guns) for (let x = -w + 0.25; x < w - 0.2; x += 0.35) box('paint', x - 0.09, 0.72, -0.1, x + 0.09, 0.75, 0.04, lin(0x1d1e20), 'ny');
       break;
     }
     case 'range-booth': {
@@ -1128,8 +1283,25 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       const FISH = [0xb8c4cc, 0xd9826a, 0xc9b8a0, 0x8a9aa6, 0xe8a088];
       for (let x = -w + 0.18; x < w - 0.2; x += 0.24) {
         for (const z of [-d * 0.5, d * 0.3]) {
+          // A whole fish on its side in the ice, laid on the slant like a fishmonger's display: a ridged lozenge with a
+          // darker back, a forked tail fin and an eye.
           const c = lin(FISH[Math.floor(rng.next() * FISH.length)]!);
-          box('paint', x - 0.06, h + 0.08, z - 0.16, x + 0.06, h + 0.13, z + 0.16, c, 'ny');
+          const back = c.map((v) => v * 0.55);
+          const y = h + 0.08;
+          const turn = (z > 0 ? 0.55 : -0.55) + (rng.next() - 0.5) * 0.2;
+          const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
+          const at = (u: number, v: number, dy = 0) => fr.point(x + u * ca + v * sa, y + dy, z - u * sa + v * ca);
+          const nose = at(0, 0.17);
+          const tail = at(0, -0.13);
+          const l = at(-0.06, 0.02);
+          const r = at(0.06, 0.02);
+          const top = at(0, 0.03, 0.055);
+          soup.quad('paint', key, [nose, top, l, l], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [nose, r, top, top], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, l, top, top], fr.normal(-0.6 * ca, 0.6, 0.6 * sa), c);
+          soup.quad('paint', key, [tail, top, r, r], fr.normal(0.6 * ca, 0.6, -0.6 * sa), back);
+          soup.quad('paint', key, [tail, at(0.055, -0.22, 0.004), at(0, -0.18, 0.004), at(-0.055, -0.22, 0.004)], fr.normal(0, 1, 0), back);
+          soup.quad('paint', key, [at(-0.03, 0.115, 0.026), at(-0.03, 0.135, 0.026), at(-0.01, 0.135, 0.03), at(-0.01, 0.115, 0.03)], fr.normal(-0.5, 0.8, 0), lin(0x111214));
         }
         if (rng.next() < 0.35) box('paint', x - 0.04, h + 0.08, d - 0.1, x + 0.04, h + 0.18, d - 0.09, WHITE, 'ny');
       }
@@ -1166,6 +1338,32 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
           soup.quad('paint', key, [fr.point(0, cy, d + 0.008), p(a0, r * 0.75), p(a1, r * 0.75), fr.point(0, cy, d + 0.008)], fr.normal(0, 0, 1), lin(0x30383c));
         }
         box('paint', -w + 0.04, (u + 1) * uh - 0.12, d, w - 0.04, (u + 1) * uh - 0.03, d + 0.01, lin(0x30383c), 'ny');
+      }
+      break;
+    }
+    case 'laundry-cart': {
+      // A wire laundry cart: a chrome basket on four posts and casters, a hanging rail over it, a few clothes inside.
+      const base = 0.18;
+      const top = h * 0.62;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('metal', sx * w - (sx > 0 ? 0.03 : 0), 0.06, sz * d - (sz > 0 ? 0.03 : 0), sx * w + (sx < 0 ? 0.03 : 0), h, sz * d + (sz < 0 ? 0.03 : 0), steel, 'ny');
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('paint', sx * (w - 0.03) - 0.025, 0, sz * (d - 0.03) - 0.025, sx * (w - 0.03) + 0.025, 0.06, sz * (d - 0.03) + 0.025, dark);
+      // The basket: a floor and four sides of wire, drawn as see-through grey bands.
+      box('metal', -w, base, -d, w, base + 0.02, d, steel, 'ny');
+      for (let y = base + 0.1; y < top; y += 0.11) {
+        box('metal', -w, y, -d, w, y + 0.012, -d + 0.012, steel, 'ny');
+        box('metal', -w, y, d - 0.012, w, y + 0.012, d, steel, 'ny');
+        box('metal', -w, y, -d, -w + 0.012, y + 0.012, d, steel, 'ny');
+        box('metal', w - 0.012, y, -d, w, y + 0.012, d, steel, 'ny');
+      }
+      // The rail across the top, along the cart's length.
+      box('metal', -0.012, h - 0.03, -d, 0.012, h, d, steel, 'ny');
+      // A heap of laundry in the basket.
+      const cloth = [0xe9e4d6, 0x5a7fa8, 0xc9564a, 0x7a8a5a];
+      for (let i = 0; i < 3; i++) {
+        const c = lin(cloth[Math.floor(rng.next() * cloth.length)]!);
+        const x0 = -w + 0.05 + rng.next() * (w - 0.1);
+        const z0 = -d + 0.05 + rng.next() * (d - 0.1);
+        box('paint', x0, base + 0.02, z0, x0 + w * 0.9, base + 0.12 + rng.next() * 0.18, z0 + d * 0.9, c, 'ny');
       }
       break;
     }
@@ -1213,6 +1411,8 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
         // Oil drained into a pan under it.
         box('paint', -0.35, 0, -0.35, 0.35, 0.12, 0.35, lin(0x30383c), 'ny');
       }
+      // With the car models (venue-props.ts), the car on the lift is a model: only the lift is drawn here.
+      if (!car) break;
       const glass = lin(0x1d2326);
       box('paint', -cw, y0 + 0.28, -cd, cw, y0 + 0.85, cd, paint, lift ? '' : 'ny');
       box('paint', -cw + 0.12, y0 + 0.85, -cd * 0.45, cw - 0.12, y0 + 1.38, cd * 0.3, paint, 'ny');
@@ -1460,6 +1660,56 @@ function furniture(soup: Soup, f: Furniture, key: number, rng: { next(): number 
       }
       break;
     }
+    case 'wall-art': {
+      // A framed print: a thin frame (black, white or oak), a white mat, and an abstract coastal composition on the
+      // canvas: a wash of the picture's colour with a horizon band and a few blocks of its neighbours in the palette.
+      const frames = [0x1d1d1f, 0xf2efe8, 0x9a7350];
+      const frame = lin(frames[Math.floor(rng.next() * frames.length)]!);
+      const fw = 0.035;
+      box('paint', -w, 0, -d, w, h, d, frame);
+      const mat = 0.06 + rng.next() * 0.05;
+      box('paint', -w + fw, fw, d, w - fw, h - fw, d + 0.003, lin(0xf4f1ea), 'nz');
+      const [x0, x1, y0, y1] = [-w + fw + mat, w - fw - mat, fw + mat, h - fw - mat];
+      const z = d + 0.006;
+      const base = tint;
+      const quad = (ax: number, ay: number, bx: number, by: number, rgb: readonly number[], dz = 0) =>
+        soup.quad('paint', key, [fr.point(ax, ay, z + dz), fr.point(bx, ay, z + dz), fr.point(bx, by, z + dz), fr.point(ax, by, z + dz)], fr.normal(0, 0, 1), rgb);
+      quad(x0, y0, x1, y1, base.map((c) => c * 0.9 + 0.08));
+      const style = Math.floor(rng.next() * 3);
+      const accent = lin(ART_ACCENTS[Math.floor(rng.next() * ART_ACCENTS.length)]!);
+      const deep = base.map((c) => c * 0.45);
+      if (style === 0) {
+        // Sea and sky: a horizon a third up, a darker sea under it, a sun disc as a small square.
+        const hy = y0 + (y1 - y0) * (0.3 + rng.next() * 0.15);
+        quad(x0, y0, x1, hy, deep, 0.001);
+        const s = (x1 - x0) * 0.12;
+        const sx = x0 + (x1 - x0) * (0.2 + rng.next() * 0.6);
+        quad(sx - s / 2, hy + s * 0.8, sx + s / 2, hy + s * 1.8, accent, 0.001);
+      } else if (style === 1) {
+        // Colour field: two or three stacked blocks.
+        const n = 2 + Math.floor(rng.next() * 2);
+        for (let i = 0; i < n; i++) {
+          const ya = y0 + ((y1 - y0) * i) / n + 0.02;
+          const yb = y0 + ((y1 - y0) * (i + 1)) / n - 0.02;
+          quad(x0 + 0.03, ya, x1 - 0.03, yb, i % 2 ? accent : deep, 0.001);
+        }
+      } else {
+        // Abstract shapes: a big block and two small ones off-centre.
+        const bw = (x1 - x0) * (0.4 + rng.next() * 0.2);
+        const bx = x0 + (x1 - x0 - bw) * rng.next();
+        quad(bx, y0 + (y1 - y0) * 0.15, bx + bw, y0 + (y1 - y0) * 0.75, deep, 0.001);
+        const sw = (x1 - x0) * 0.18;
+        const sx = x0 + (x1 - x0 - sw) * rng.next();
+        quad(sx, y0 + (y1 - y0) * 0.55, sx + sw, y0 + (y1 - y0) * 0.9, accent, 0.002);
+      }
+      break;
+    }
+    case 'flush-light':
+      // A round flush ceiling light: a white metal rim against the ceiling and a frosted dome under it.
+      soup.prism('paint', key, fr, 0, 0, w, h * 0.65, h, lin(0xe9e6df), 12, false);
+      soup.prism('paint', key, fr, 0, 0, w * 0.86, 0, h * 0.65, lin(0xfffaf0), 12, false);
+      soup.quad('paint', key, [fr.point(-w * 0.6, 0, w * 0.6), fr.point(-w * 0.6, 0, -w * 0.6), fr.point(w * 0.6, 0, -w * 0.6), fr.point(w * 0.6, 0, w * 0.6)], fr.normal(0, -1, 0), lin(0xffffff));
+      break;
     case 'ceiling-light':
       // A fluorescent strip: a white diffuser on a metal housing.
       box('metal', -w, h * 0.5, -d, w, h, d, steel, 'py');

@@ -384,8 +384,35 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 For Goy Theft Auto (assets/models/whale-shark.glb, built by tools/assets/src/make-whale-shark.ts) the model is
-turned nose forward and scaled, reduced from 40,128 to 9,000 triangles, and its textures are removed. The skin is
-shaded procedurally in game.
+turned nose forward and scaled, its front half widened and its head flattened, reduced from 40,128 to 9,000 triangles,
+and its textures are removed. The skin is shaded procedurally in game.
+
+## humpback
+
+"High-Poly Humbpack Whale" by K9239
+https://sketchfab.com/3d-models/high-poly-humbpack-whale-5a6a09f1c27e4d0f890f2a30c10d7a81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its barnacle clusters, eyes' materials and textures are removed, its body (sculpted mid-stroke) is straightened along the spine, it is turned nose forward, scaled and reduced to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## sperm-whale
+
+"Sperm Whale" by Bluh (amongusgamer)
+https://sketchfab.com/3d-models/sperm-whale-bcbd2c06fd5149e0b767dcc7f070919f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/sperm-whale.glb, built by tools/assets/src/make-whale.ts) it is turned nose forward, scaled and reduced from 257,792 to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+
+## giant-squid
+
+"Sculptjanuary 2019, day 1: Giant Squid" by mvick13497
+https://sketchfab.com/3d-models/sculptjanuary-2019-day-1-giant-squid-1f97e07935bf42e3a9cf1aa02f925d7e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+For Goy Theft Auto (assets/models/giant-squid.glb, built by tools/assets/src/make-whale.ts) it is turned mantle forward, its arms drawn out behind it, scaled and reduced from 176,412 to 10,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
 
 ## ss-minnow
 
@@ -396,6 +423,17 @@ https://creativecommons.org/licenses/by/4.0/
 
 The model is displayed as Paloma at Lantern Point Marina. Its scale, placement,
 and collision and helm integration were adapted for Goy Theft Auto Brickell.
+
+## destroyer
+
+"USS Jack H. Lucas DDG-125" by hrd4588
+https://sketchfab.com/3d-models/uss-jack-h-lucas-ddg-125-1c9229b49915454c8ff22605f8cc7b66
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The destroyer at her anchorage east of the cruise channel (154 m, bow to -Z). Converted by tools/assets/src/import-model.ts:
+the helicopter parked on its flight deck dropped, turned bow to -Z, scaled to 154 m and sat on its keel, textures
+re-encoded as 1024 px WebP.
 
 ## submarine
 
@@ -490,6 +528,10 @@ civilian-32.glb  male-adult-10       (player body)
 civilian-33.glb  male-adult-15       (player body: Hasidic, rebuilt by tools/rig/hasidic.py with a new coat, beard, peyos and tzitzit)
 civilian-34.glb  security-male-01    (cash truck guards: repainted in the fictional Bayvault uniform, navy BV shoulder patches, chest tab and back print)
 civilian-35.glb  security-female-01  (cash truck guards: vest recoloured grey, navy cap, Bayvault prints in place of SECURITY)
+civilian-36.glb  female-adult-10     (street cast)
+civilian-37.glb  male-adult-18       (street cast)
+civilian-38.glb  male-adult-17       (street cast)
+civilian-39.glb  business-male-02    (street cast)
 
 Pinewatch fitted these assets to its pedestrian animation rig for real-time rendering.
 
@@ -530,6 +572,7 @@ The sound effects listed below use edited mono recordings. Their source recordin
 | Breaking trees | [35 wooden cracks/hits/destructions by Independent.nu](https://opengameart.org/content/35-wooden-crackshitsdestructions) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) | `crack09.mp3.flac` from the pack, renamed `tree-crack-09.flac`; no samples edited. Attribution is not required. |
 | Fatal shark bite | [Screaming “Help” by Fabrizio84](https://freesound.org/people/Fabrizio84/sounds/457961/) (CC0 1.0). | Mixed the call and intake of breath with the [Male_Scream_6.wav by tonsil5](https://freesound.org/people/tonsil5/sounds/416540/), then filtered the cry into submerged bubbles. |
 | F-35B engine (`vehicles/jet-f35`) | [F-35B Jet Vertical Landing by qubodup](https://freesound.org/people/qubodup/sounds/162439/) (CC0 1.0), fetched through the LAION Freesound mirror | Took the steady full-power hover roar (2 to 14 s), high-passed at 25 Hz, levelled to -16 dB RMS and crossfaded the last 0.6 s into the start to make an 11.4-second loop. The game layers it with the existing `jet-whine` and `jet-roar` loops and changes pitch and tone with the throttle. |
+| A tower giving way (`impacts/topple-creak-*`) | [Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, [RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) and [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, and [Cracking Earthquake (cracking soil, cracking stone)](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu (all CC0 1.0), fetched through the LAION Freesound mirror | Two 5.4-second takes: the metal groan pitched down to 0.68x and low-passed, the rock cracks pitched down to about 0.7x with a deeper snap at the start, and the earthquake's rumble low-passed under them, soft-clipped and normalized, encoded as Opus and AAC. Built by `reference/tools/sfx-build/build_topple.py`. Attribution is not required. |
 | Crushed under rubble (`impacts/body-crush-*`) | [bone flesh crush/ punch by satanicupsman](https://freesound.org/people/satanicupsman/sounds/144015/), [bonebreaker by morgothFLOW](https://freesound.org/people/morgothFLOW/sounds/124971/), [Bones Breaking 2](https://freesound.org/people/Gammelsmurfen778/sounds/474002/) and [Bones Breaking 3 by Gammelsmurfen778](https://freesound.org/people/Gammelsmurfen778/sounds/474003/), [Bones crunch human bone by Bonniefan2004](https://freesound.org/people/Bonniefan2004/sounds/573051/) and [goreSplat by ThefitzyG](https://freesound.org/people/ThefitzyG/sounds/414296/) (all CC0 1.0), fetched through the LAION Freesound mirror | Three 1.3-second takes, each a flesh thud (the punch, slowed to 0.8x and low-passed) under a different wet bone crunch and a splat, high-passed at 60 Hz, soft-clipped and normalized, encoded as Opus and AAC. Built by `reference/tools/sfx-build/build_body_crush.py`. Attribution is not required. |
 | Jet ski engine (`vehicles/jetski-idle`, `jetski-run`, `jetski-hard`) | [jetski by sagetyrtle](https://freesound.org/people/sagetyrtle/sounds/36169/) (CC0 1.0), fetched through the LAION Freesound mirror | A real two-stroke personal watercraft on a lake. The steady stretch (13.5 to 29 s) high-passed at 30 Hz, levelled and crossfaded into a 14.5-second loop (`jetski-run`); the brighter, harder-revved stretch (77.4 to 89.6 s) as an 11.2-second loop (`jetski-hard`); and the run loop slowed to half speed and rolled off above 1.4 kHz as the idle (`jetski-idle`). The game crossfades the three by the throttle and pitches them with the revs. Built by `reference/tools/sfx-build/build_jetski.py`. Attribution is not required. |
 | Military helicopter rotor (`vehicles/military-rotor`) | [MH-60S Sea Hawk Test Flight Rotor Loop by qubodup](https://freesound.org/people/qubodup/sounds/162437/) (CC0 1.0), fetched through the LAION Freesound mirror | Took 8 s of steady flight (62 to 70 s), high-passed at 25 Hz, levelled to -17.5 dB RMS and crossfaded 0.5 s into the start to make a 7.5-second loop for the Apache and the Black Hawk. |
@@ -803,32 +846,38 @@ Asset: Freesound's high-quality MP3 preview of the same recording, re-encoded to
 
 ## traffic-sedan
 
-"Negotiator '80 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c
+"Generic Sedan Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/58c33766470d46e7b2aed542650494e5
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from Sketchfab's download API (the original model; an earlier copy from the Objaverse mirror,
-uid 892b2684fb37442299bfad9222cf331c, had been decimated into a torn hood).
+Downloaded from Sketchfab's download API.
 
-A 1980s American four-door sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern four-door sedan of the author's own generic design (no maker's badges), drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-sedan.json: its parts named for the car layout, the engine,
+suspension, brakes, door cards and wipers dropped, its 25 materials folded into 8 flat-factor ones (paint, glass, black
+trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusion map baked into its colour map. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-police
 
-"Fairheaven LT '80 Cop Cruiser - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/61766c1e6e1e4b2b803c174f33433a74
+"2001 Crown Victoria Police Interceptor Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/9f30d360cee343efb5a441978ddb57bd
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 61766c1e6e1e4b2b803c174f33433a74)
+Downloaded from Sketchfab's download API.
 
-A 1980s American patrol sedan in its black-and-white livery, drawn as the police cruiser. Converted by tools/assets/src/import-model.ts --car: turned to
-face -Z, mirrored to left-hand drive (its text and decals read the right way round), and fitted to the car collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges, the antenna) dropped, the model's own roof bar dropped (the game draws its own flashing bar), reduced to about 9,000 triangles, and colour
-maps only (512 px WebP) with plain material factors.
+A full-size 2000s American patrol sedan with a modelled interior, drawn as the police cruiser. The wheels were cut out
+of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by tools/assets/src/prep-car.ts with
+tools/assets/cars/cvpi-police.json: the model's roof light bar dropped (the game draws its own flashing bar), the
+maker's oval badges on the boot and grille painted out, the lamp lenses split off the window glass, its materials folded
+into body, glass, lenses, interior, cabin, plate and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-wagon
 
@@ -846,17 +895,21 @@ plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only 
 
 ## traffic-taxi
 
-"Canyon '75 Taxi - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4
+"2001 Crown Victoria Taxi Game Prop" by 8sianDude (haoliu95)
+https://sketchfab.com/3d-models/2429a825ff1646568e8e6e1453f9c501
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 9e8f92a215784f3d8aaaaeab1bef54c4)
+Downloaded from Sketchfab's download API.
 
-An old checker-style taxicab (keeps its yellow), drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size 2000s yellow cab with a modelled interior and roof sign, drawn as civilian traffic (it keeps its yellow).
+The wheels were cut out of the shared wheel mesh by tools/assets/src/split-wheels.ts, then prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/cvpi-taxi.json: the real cab company's door logos replaced with a
+"Bay Cab" label of our own and its rear sticker covered, the maker's oval badges painted out, its materials folded into
+body, glass, lenses, interior, cabin, plate, sign and wheels, and ambient occlusion baked into the colour maps. Then
+converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.39 --ground --tris 24000 --error 0.006):
+oriented nose to -Z, the wheels moved under hub pivots, reduced to about 24,000 triangles with the paint's normals
+worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-compact
 
@@ -1669,7 +1722,12 @@ Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://git
 ## animations/rocketbox/female-hostage and male-hostage (CMU Graphics Lab Motion Capture Database)
 
 The bank hold-up's clips, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: hands up, from subject 13, take 13_10 ("jump up to grab, reach for, tiptoe"); cowering with the hands over the head, from subject 77, take 77_09 ("duck to avoid flying object"); and the manager handing the vault keycard over, from subject 80, take 80_06 ("paying for something"). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
-Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`).
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/013/13_10.bvh`, `data/077/77_09.bvh`, `data/080/80_06.bvh`, `data/023/23_03.bvh`). The kneel is from subject 23, take 23_03 ("A sits, holds face in hands; B kneels, comforts A", subject B).
+
+## animations/rocketbox/female-idles and male-idles (CMU Graphics Lab Motion Capture Database)
+
+The street crowd's idles, from the CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu: subject 40, take 40_11 ("wait for bus", 22.6 to 32.6 s), subject 140, take 140_07 ("Idle", 1.9 to 5.9 s), subject 139, take 139_02 ("Shifting Weight", 2.9 to 6.9 s) and subject 113, take 113_21 ("Standing Still", 0.5 to 10.5 s). The database was created with funding from NSF EIA-0196217. CMU's terms: the data is free for all uses, including commercial products, but may not be resold directly; crediting the database is requested.
+Used through Bruce Hahne's BVH conversion (cgspeed.com), mirrored at https://github.com/una-dinosauria/cmu-mocap (`data/040/40_11.bvh`, `data/140/140_07.bvh`, `data/139/139_02.bvh`, `data/113/113_21.bvh`). Retargeted onto the Rocketbox Bip01 rigs, in place, by `tools/rig/rocketbox.py clips` (see tools/rig/README.md).
 
 ## props/estate/chandelier-grand, props/estate/chandelier-crystal
 
@@ -1700,6 +1758,60 @@ https://creativecommons.org/publicdomain/zero/1.0/
 The two lanterns over the Palazzo Mare kitchen's island (packages/client/src/palazzo-mare-view.ts). 1k glTF converted by
 tools/assets/src/import-model.ts (5,000 triangles, 512 px textures, its foot at y = 0).
 
+## props/home/armchair
+
+"Modern Arm Chair 01" from Poly Haven
+https://polyhaven.com/a/modern_arm_chair_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The armchair in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/armchair-modern converted again with 128 px textures, so the flats by the spawn cost little to download. 1k glTF, floor at y = 0, front facing +Z. Converted by tools/assets/src/import-model.ts.
+
+## props/home/coffee-table
+
+"Modern Coffee Table 01" from Poly Haven
+https://polyhaven.com/a/modern_coffee_table_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The coffee table in walk-in homes, flats and lobbies (packages/client/src/venue-props.ts): the mansions' props/estate/coffee-table-modern converted again with 128 px textures. 1k glTF, floor at y = 0. Converted by tools/assets/src/import-model.ts.
+
+## props/home/sofa-grey
+
+"Sofá - IKEA NOCKEBY" by Filipe.Soares
+https://sketchfab.com/3d-models/sofa-ikea-nockeby-db5d6bbf7f34482ca1be89456fcc4070
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A grey-blue fabric sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated to 3,500 triangles and sized to 2.1 m long with tools/assets/src/import-model.ts (128 px textures). Nothing was remodelled or repainted.
+
+## props/home/sofa-corner
+
+"Scandinavian Corner Sofa" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/scandinavian-corner-sofa-e106818c22574e16aebbd7d2ce4d2599
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+A cream three-seat sofa for the walk-in homes, flats and lobbies (packages/client/src/venue-props.ts). Decimated from 29,902 to 3,800 triangles and sized to 2.3 m long with tools/assets/src/import-model.ts (128 px textures).
+
+## props/home/plant-monstera
+
+"Monstera Deliciosa Potted Mid-Century plant" by Giora (ChubbyPanda)
+https://sketchfab.com/3d-models/monstera-deliciosa-potted-mid-century-plant-1ab9bf841df04c07b1819be596327629
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The floor plant in walk-in homes, offices, shops and lobbies (packages/client/src/venue-props.ts). Decimated from 9,310 to 2,600 triangles with tools/assets/src/import-model.ts (192 px textures). Nothing was remodelled or repainted.
+
+## props/home/bed-velvet
+
+"Double Bed 160x200 cm Midnight Blue Velvet" by Stuffin3D.com (noobozkurt)
+https://sketchfab.com/3d-models/double-bed-160x200-cm-midnight-blue-velvet-d11b7ff1ea984b808c0a31003eeb9b5d
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The double bed in walk-in homes and flats (packages/client/src/venue-props.ts). Decimated from 29,910 to 9,000 triangles and sized to 2.15 m long with tools/assets/src/import-model.ts (128 px textures).
+
 ## props/shop/barber-chair
 
 "Barber Shop Chair 01" from Poly Haven
@@ -1708,7 +1820,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The chairs in Sal's Cuts (packages/client/src/venue-props.ts). 1k glTF, floor at y = 0, front facing +Z, 4,280 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (256 px textures).
 
 ## props/shop/cash-register
 
@@ -1718,7 +1830,7 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tills on the walk-in shops' counters (packages/client/src/venue-props.ts). 1k glTF, base at y = 0, decimated from 9,927 to 2,504 triangles.
-Converted by tools/assets/src/import-model.ts (512 px textures).
+Converted by tools/assets/src/import-model.ts (128 px textures: it is a small thing on a counter).
 
 ## props/bar/pool-table
 
@@ -1861,9 +1973,9 @@ https://creativecommons.org/licenses/by/4.0/
 
 A starfish (sea star), reduced from 204k to 1.2k triangles; coloured and patterned in game.
 
-## weapon-icons (holster selector)
+## weapon-icons (weapon selector)
 
-The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a phone) are from
+The weapon and gear icons in the weapon selector (Tab, or the WEAPONS chip on a phone) are from
 [game-icons.net](https://game-icons.net), licensed under
 [Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/):
 
@@ -1874,6 +1986,42 @@ The weapon and gear icons in the holster selector (Tab, or the WEAPONS chip on a
 Taken from the @iconify-json/game-icons 1.2.4 package. The long guns and blades are rotated to lie level and the
 paths are inlined in packages/client/src/weapon-icons.ts; otherwise unchanged.
 
+## glades/sawgrass
+
+"Grass Medium 02" from Poly Haven
+https://polyhaven.com/a/grass_medium_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The sawgrass on Sawgrass Island (packages/client/src/glades-flora.ts). The scan's single blades, green and dry sets side by side in one atlas, bent into clumps of blade strips: a full clump for near and a light one for the middle distance (tools/assets/src/make-sawgrass.ts).
+
+## glades/bald-cypress
+
+"Bald Cypress" by BaptisteBerard
+https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The bald cypresses in Sawgrass Island's domes and swamps, Spanish moss and all (packages/client/src/glades-flora.ts). Stood on the ground and scaled to 21 m by tools/assets/src/import-model.ts. Its far cards (glades/bald-cypress-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
+## glades/hammock-oak
+
+"Lowpoly Scan Trees Pack 1: Live Oak w/ Graffiti" by sixonetwo (evan4129)
+https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19d8e9a7c32f4c3b87ae787884d03e09
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts) and Palm Cay's hammock (packages/client/src/cays-flora.ts, placed by shared/src/world/palm-cay-hammock.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
+## glades/airboat
+
+"Rascal Mini Airboat" by boatusfoundation
+https://sketchfab.com/3d-models/rascal-mini-airboat-9059a19d244a424c8bf60a9314743c8e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The airboats at Sawgrass Island's ranger station dock (shared/src/boat.ts AIRBOAT). Turned bow to -Z, scaled to 4.4 m, reduced to about 14,000 triangles and its blended materials cut out instead by tools/assets/src/make-airboat.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -1882,3 +2030,207 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 The tropical keys' shrub thickets (packages/client/src/cays-flora.ts). Dozens of the shrub's leafy stems are stood together into four dome-shaped thickets, drawn in software from the front, the side and above into one atlas, on two upright crossed cards and a flat top card per thicket, about 12 triangles each (tools/assets/src/make-cay-scrub.ts, from the 1k glTF and its alpha map).
+
+## cays/limestone-boulder
+
+"Bored Limestone" by NaRoCreations
+https://sketchfab.com/3d-models/bored-limestone-1c814e0c9143450eb3e1ce97053653ba
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Fallen limestone blocks on the Sunbreak Caves' floor (packages/client/src/sunbreak-props.ts). Decimated to about 2k triangles and stripped to its shape: the cave's own rock material is projected over it.
+
+## cays/calcite-flowstone
+
+"Calcite stalactite" by Museo [UV] Historia Natural (MUVHN)
+https://sketchfab.com/3d-models/calcite-stalactite-20c337f0dcbe4fce8fe607308ba09649
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Flowstone and calcite curtains at the foot of the Sunbreak Caves' walls (packages/client/src/sunbreak-props.ts). Simplified to about 3k triangles and stripped to its shape under the cave's rock material.
+
+## cays/stalactite
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The stalactites hanging from the Sunbreak Caves' roof (packages/client/src/sunbreak-props.ts). Decimated to 500 triangles and stripped to its shape under the cave's rock material.
+
+## cays/stalagmite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The stalagmites and columns of the Sunbreak Caves, dry and drowned (packages/client/src/sunbreak-props-view.ts). Decimated to 900 triangles and stripped to its shape under the caves' formation material.
+
+## cays/straw
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The soda straws (thin calcite stalactites) hanging in bunches in the Sunbreak Caves: the stalactite above decimated to 60 triangles.
+
+## cays/rubble
+
+"Bored Limestone" by NaRoCreations
+https://sketchfab.com/3d-models/bored-limestone-1c814e0c9143450eb3e1ce97053653ba
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Rubble and grit on the Sunbreak Caves' floors: the fallen-block scan decimated to 135 triangles.
+
+## cays/stalactite-lite
+
+"Stalactite with a touch of moss" by MaJarGraphics
+https://sketchfab.com/3d-models/stalactite-with-a-touch-of-moss-9fdcc98d94294d1fa91c98b9e44b44dd
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalactites past a few metres: the stalactite decimated to 150 triangles.
+
+## cays/stalagmite-lite
+
+"Stalagmite" by korsakovnikita
+https://sketchfab.com/3d-models/stalagmite-d2be479c72384a4fa2abab61bc9a71ce
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The Sunbreak Caves' stalagmites past a few metres: the stalagmite decimated to 220 triangles.
+
+## cays/calcite-druse-lite
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The calcite pockets past a few metres: the druse decimated to 450 triangles.
+
+## cays/calcite-druse
+
+"Calcite (“druse”)" by Virtual Museums of Małopolska
+https://sketchfab.com/3d-models/calcite-druse-c8484fd6e4ba483b844e843be31971fd
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Calcite crystal pockets in the Sunbreak Caves' dark dead ends and chambers. Decimated to 2,500 triangles and stripped to its shape under a calcite material.
+
+## cays/roots
+
+"Crazy Tree Roots Scan" by sixonetwo
+https://sketchfab.com/3d-models/crazy-tree-roots-scan-be10284b4c6e426a914bf10ba6641a08
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Tree roots hanging through the thin rock round the Sunbreak Caves' skylights and ramps (turned upside down). Decimated to 2,200 triangles and stripped to its shape under a root material.
+
+## cays/driftwood
+
+"Driftwood Scan" by HeartOfLines
+https://sketchfab.com/3d-models/driftwood-scan-07422ed79cdd46c88aa5999486403804
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Driftwood the sea has washed into the Sunbreak Caves' wading galleries. Scaled to 2.2 m and decimated to 1,500 triangles.
+
+## cays/bat
+
+"Bat | Kelelawar" by denys4624
+https://sketchfab.com/3d-models/bat-kelelawar-01a0487f34fd4c6598159d2c55259dca
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The bats flitting under the Sunbreak Caves' skylights and roosting in their chambers. Scaled to a 0.34 m wingspan and decimated to about 1,500 triangles; the wings beat in the vertex shader.
+
+## Palm Cay and Sunbreak Caves materials (Poly Haven, CC0)
+
+Licensed under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (attribution not required; listed for provenance).
+
+| Material | Poly Haven asset | Source page |
+| --- | --- | --- |
+| cave-rock (the caves' walls and roof) | rock_face_03 | https://polyhaven.com/a/rock_face_03 |
+| coral-grit (the caves' floor) | coral_mud_01 | https://polyhaven.com/a/coral_mud_01 |
+| leaf-litter (the ground under Palm Cay's scrub) | dry_decay_leaves | https://polyhaven.com/a/dry_decay_leaves |
+
+## materials/ironshore
+
+"Coral Ground 02" by Rob Tuytel, from Poly Haven
+https://polyhaven.com/a/coral_ground_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
+
+## cays/coastal-battery
+
+"Fort Flagler Battery Downes" by Peter54
+https://sketchfab.com/3d-models/cf45e4de4de94c04a291c8668cbe087e
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Turtle Rocks' coastal battery (packages/client/src/cays-battery.ts). Decimated from 499k to 60k triangles with Blender (tools/rig/decimate.py), normals rebuilt and its green earth cover graded to dry scrub in the shader (tools/assets/src/make-coastal-battery.ts); its walkable surfaces and walls are measured off it.
+
+## cays/coastal-gun
+
+"Three Inch Mounting And Gun" by artfletch
+https://sketchfab.com/3d-models/bae46d711bf7455089b5f273d1903212
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The battery's two guns. Decimated from 540k to 30k triangles with Blender, scaled to 5.6 m, turned muzzle to -z and its barrel and cradle cut out to elevate on the trunnions (tools/assets/src/make-coastal-battery.ts).
+
+## cays/rock-jagged
+
+"Beach rock" by stuff scanner (boypuff)
+https://sketchfab.com/3d-models/c50a85dbe71a43c89313ca92650b2c02
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Turtle Rocks' shore outcrops (packages/client/src/cays-stones.ts). The photoscan's sand disc is cut away, the rest decimated to about 1,200 triangles, welded and given normals by tools/assets/src/import-model.ts; the colour is graded to grey limestone in the shader.
+
+## cays/rock-blocks
+
+"Namaqualand Boulder 02" by Greg Zaal and Rico Cilliers, from Poly Haven
+https://polyhaven.com/a/namaqualand_boulder_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Blocky shore rocks on Turtle Rocks and the spurs of its snorkel reef (packages/client/src/cays-stones.ts). 1k glTF decimated to about 1,000 triangles by tools/assets/src/import-model.ts.
+
+## cays/rock-boulder
+
+"Namaqualand Boulder 06" by Greg Zaal and Jenelle van Heerden, from Poly Haven
+https://polyhaven.com/a/namaqualand_boulder_06
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Loose boulders on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF decimated to about 700 triangles by tools/assets/src/import-model.ts.
+
+## cays/rock-pitted
+
+"Stone 01" by Dario Barresi and Rico Cilliers, from Poly Haven
+https://polyhaven.com/a/stone_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## cays/red-mangrove
+
+"red-mangrove-tree" by Minambiente_Col
+https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f7a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The red mangroves on Mangrove Key and Sawgrass Island (packages/client/src/mangrove-key-view.ts, glades-flora.ts): the tree's trunk and branches above its root skirt, scaled to 7.5 m and simplified to about 3,300 triangles, with its bark texture and normal map cut from the source atlas (tools/assets/src/make-red-mangrove.ts). The scan's own roots are hair-thin, so below the crown the trunk, prop roots and drop roots are built in code (tools/assets/src/mangrove-roots.ts) and wear this bark:
+
+"Sakura Bark" by Charlotte Baglioni, from Poly Haven
+https://polyhaven.com/a/sakura_bark
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Its 1k colour and normal maps, at 512 px.
+
+## cays/red-mangrove-crown
+
+"red-mangrove-tree" by Minambiente_Col
+https://sketchfab.com/3d-models/red-mangrove-tree-e806105d83bc440499495e62bb010f7a
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The same tree's leaves and hanging propagules, drawn from outside the crown onto 96 leaf-cluster cards (a billboard cloud, laid twice so the crown is full), and the whole tree with its built roots drawn from three sides and above for distant trees, in one atlas (tools/assets/src/make-red-mangrove.ts, tools/assets/src/red-mangrove-bake.html).

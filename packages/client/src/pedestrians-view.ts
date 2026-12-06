@@ -4,13 +4,16 @@ import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infect
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
 import type { AssetLibrary } from './assets';
-import type { Ragdolls } from './ragdoll/ragdolls';
+import type { Launch, Ragdolls } from './ragdoll/ragdolls';
 import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-casters';
 import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
 import { lightCopies } from './venue-light';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
 import { drawRank } from './people-rank';
+import { dyeModel } from './outfit-dye';
+import { dressModel } from './accessories';
+import { pedStyle, type PedRole, type PedSetting } from './ped-style';
 
 type ClipSet = NonNullable<Awaited<ReturnType<AssetLibrary['clipSet']>>>;
 type GaitInfo = Record<(typeof GAITS)[number], { duration: number; groundSpeed: number }>;
@@ -36,7 +39,35 @@ export const PED_CAST: readonly { model: string; clips: 'rocketbox/female' | 'ro
   { model: 'characters/civilian-16', clips: 'rocketbox/female' },
   { model: 'characters/civilian-17', clips: 'rocketbox/male' },
   { model: 'characters/civilian-18', clips: 'rocketbox/male' },
+  // Added 2026-12-06 for a crowd that looks like Miami's: more men, and more than one darker skin tone.
+  { model: 'characters/civilian-36', clips: 'rocketbox/female' }, // 15
+  { model: 'characters/civilian-37', clips: 'rocketbox/male' }, // 16
+  { model: 'characters/civilian-38', clips: 'rocketbox/male' }, // 17
+  { model: 'characters/civilian-39', clips: 'rocketbox/male' }, // 18
+  { model: 'characters/civilian-31', clips: 'rocketbox/male' }, // 19
+  { model: 'characters/civilian-30', clips: 'rocketbox/male' }, // 20
+  { model: 'characters/civilian-27', clips: 'rocketbox/female' }, // 21
+  { model: 'characters/civilian-28', clips: 'rocketbox/female' }, // 22
+  { model: 'characters/civilian-29', clips: 'rocketbox/female' }, // 23
+  { model: 'characters/civilian-32', clips: 'rocketbox/male' }, // 24
 ];
+
+/**
+ * The order tiers take bodies from PED_CAST: a tier holding `n` bodies holds the first `n` of these, so Low (5) and
+ * Medium (10) each get an even mix of women and men and of skin tones, and leave out civilian-1 (every new player's
+ * default body, so a passer-by is never taken for a player). Append-only like PED_CAST.
+ */
+export const CAST_ORDER: readonly number[] = [15, 16, 4, 17, 2, 1, 6, 18, 8, 5, 0, 3, 7, 9, 10, 11, 12, 13, 14, 19, 20, 21, 22, 23, 24];
+
+/** The street body a tier holding `size` bodies draws for `look`: that look's own body if the tier holds it, else one it does. */
+export function streetCast(look: number, size: number): (typeof PED_CAST)[number] {
+  const n = Math.max(1, Math.min(CAST_ORDER.length, size));
+  const at = CAST_ORDER.indexOf(look % PED_CAST.length);
+  return PED_CAST[at >= 0 && at < n ? CAST_ORDER[at]! : CAST_ORDER[look % n]!]!;
+}
+
+/** The bodies a tier holding `size` bodies loads. */
+export const tierCast = (size: number): (typeof PED_CAST)[number][] => CAST_ORDER.slice(0, Math.max(1, size)).map((i) => PED_CAST[i]!);
 
 /** Officers: the patrol and security scans. The server's officer `look` (from POLICE_LOOK up) indexes this; keep its length in step with POLICE_LOOKS on the server. */
 export const POLICE_CAST: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[] = [
@@ -108,13 +139,16 @@ interface View {
  * nearest `limit` within `range` are drawn (a quality setting); the rest are dropped, freeing their
  * mixers. The dead and knocked down go limp as ragdolls (when `ragdolls` is set).
  *
- * Lower tiers use the first `castSize` bodies of the cast at a lower LOD, so a phone holds fewer
+ * Lower tiers use the first `castSize` bodies of CAST_ORDER at a lower LOD, so a phone holds fewer
  * scans (a person may wear a different body there than on a desktop: cosmetic only). `warm()` loads
  * and compiles that whole cast up front, so a new person walking into view never stalls a frame on a
  * download or a shader, and GPU memory stays flat while people come and go.
  */
+/** The idles in the idle sets (`rocketbox/female-idles`, `rocketbox/male-idles`); a person may also keep their set's own. */
+export const IDLE_CLIPS = ['idleBus', 'idleRest', 'idleShift', 'idleStill'] as const;
+
 /** What a person in a bank hold-up is doing (see `PedestrianView.update`). */
-export type PedAct = 'handsUp' | 'cower' | 'handOver';
+export type PedAct = 'handsUp' | 'cower' | 'kneel' | 'handOver';
 
 export class PedestrianView {
   readonly group = new THREE.Group();
@@ -143,8 +177,8 @@ export class PedestrianView {
   volley?: (id: number) => VolleyPose | null | undefined;
   private volleySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   ragdolls?: Ragdolls;
-  /** The shove of a driver just thrown out of a car near (x, z), if any: they go down tumbling out with it. */
-  launch?: (x: number, z: number) => { vx: number; vz: number; thrown?: boolean } | null;
+  /** The shove of a driver just thrown out of a car (person `id`, or anyone near (x, z)), if any: they go down tumbling out with it. */
+  launch?: (id: number, x: number, z: number) => Launch | null;
   /** Whether someone is on fire (the snapshot): they flail as they run. */
   burning?: (id: number) => boolean;
   /** Full gore: a crawling zombie has really lost its legs below the knee (stumps and all). */
@@ -185,7 +219,7 @@ export class PedestrianView {
   async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw(), only?: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[]): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
-    const cast = (only ?? [...PED_CAST.slice(0, this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
+    const cast = (only ?? [...tierCast(this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
     const holder = new THREE.Group();
     const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
     await Promise.all([...new Set(cast.map((c) => c.clips))].map((id) => this.clips(id)));
@@ -209,6 +243,32 @@ export class PedestrianView {
     }
     releaseClone(holder);
     holder.clear();
+    if (!only) void this.warmStyles(renderer, scene, camera, cast);
+  }
+
+  /**
+   * Compiles the dyed and dressed shaders of every street-cast body (a hat over dyed hair, and dyed hair alone: every
+   * shader a styled person can need; outfit-dye.ts keeps colours and tones in uniforms, so any dye reuses them). Run
+   * after the warm-up and not waited for: a person drawn before theirs is ready is only skipped by the background
+   * shader builds for a moment, never a stalled frame, and the join doesn't wait on a few dozen more compiles.
+   */
+  private async warmStyles(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, cast: readonly { model: string; clips: string }[]): Promise<void> {
+    const assets = this.assets;
+    if (!assets || !this.setting) return;
+    const street = new Set<string>(PED_CAST.map((c) => c.model));
+    const variants = this.accessories ? [0, 1] : [1];
+    const holder = new THREE.Group();
+    const models = await Promise.all(cast.filter((c) => street.has(c.model)).flatMap((c) => variants.map(async (variant) => {
+      const model = await assets.instantiate(c.model, this.lod).catch(() => null);
+      if (!model) return null;
+      dyeModel(model, c.model, { first: '#1f2a44', second: '#e9e6df', hair: '#3a281b', hat: variant === 0 ? 'hat' : null });
+      if (variant === 0) dressModel(model, c.model, { hat: 1, eyes: 1, extras: 3 });
+      return model;
+    })));
+    for (const model of models) if (model) holder.add(model);
+    if (!this.disposed) await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian style warm-up failed', e));
+    releaseClone(holder);
+    holder.clear();
   }
 
   private clips(id: string): Promise<{ clips: ClipSet; info: GaitInfo } | null> {
@@ -224,6 +284,25 @@ export class PedestrianView {
 
   /** Whether infected bodies cast sun shadows (off on Low). */
   infectedShadows = true;
+  /**
+   * Where someone first drawn at (x, z) is (ped-style.ts): street-cast people get their own colours and, unless
+   * `accessories` is off (Low), sunglasses, hats and watches to suit it. Unset: people are drawn as scanned.
+   */
+  setting?: (x: number, z: number) => PedSetting;
+  /** Whether street-cast people wear accessories (off on Low: each is a draw call and triangles per person). */
+  accessories = true;
+  /** A body for someone the street cast can't dress for their job (the bank's guard: the security firm's uniform). */
+  uniform?: (id: number) => (typeof GUARD_CAST)[number] | null;
+  /** Who is at work (bank staff, shop clerks): they dress for the job instead (ped-style.ts PedRole). */
+  role?: (id: number, x: number, z: number) => PedRole | null;
+
+  /** Gives a street-cast body its own colours and accessories (before any clip plays: accessories ride the bind pose). */
+  private style(id: number, model: THREE.Object3D, modelId: string, female: boolean, x: number, z: number): void {
+    if (!this.setting) return;
+    const st = pedStyle(id, modelId, female, this.setting(x, z), this.role?.(id, x, z) ?? null);
+    dyeModel(model, modelId, this.accessories ? st.dye : { ...st.dye, hat: null });
+    if (this.accessories) dressModel(model, modelId, st);
+  }
   private zombieSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
 
   /** The crawl clips for a body's skeleton (loaded the first time an infected body is drawn, so a normal game never fetches them). */
@@ -236,13 +315,13 @@ export class PedestrianView {
     return p;
   }
 
-  private create(id: number, look: number): View {
+  private create(id: number, look: number, x = 0, z = 0): View {
     const root = new THREE.Group();
     // The infected wear the body the server names (the bitten person's own: a street body, or an officer's), sickly and tinted.
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
-      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : PED_CAST[body % this.castSize]!
-      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : PED_CAST[look % this.castSize]!;
+      ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : streetCast(body, this.castSize)
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
     this.views.set(id, view);
     this.group.add(root);
@@ -250,6 +329,7 @@ export class PedestrianView {
       void Promise.all([this.assets.instantiate(cast.model, this.lod), this.clips(cast.clips)])
         .then(([model, set]) => {
           if (this.views.get(id) !== view) return;
+          if (!isInfected(look) && !isOfficer(look) && !isClubLook(look) && !this.uniform?.(id)) this.style(id, model, cast.model, cast.clips === 'rocketbox/female', x, z);
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
@@ -262,7 +342,12 @@ export class PedestrianView {
           }
           model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) view.casters.push(o); });
           root.add(model);
-          if (set) view.loco = new Locomotion(model, set.clips.clips, set.info);
+          if (set) {
+            view.loco = new Locomotion(model, set.clips.clips, set.info);
+            // Out of step with everyone else, and (once the idle set is in) standing about in an idle of their own.
+            view.loco.offsetIdle(personal(id, 3) * 10);
+            if (!isInfected(look)) this.addIdles(id, view);
+          }
         })
         .catch((e: unknown) => console.warn('pedestrian failed to load', e))
         .finally(() => { view.loading = false; });
@@ -302,7 +387,7 @@ export class PedestrianView {
   private turn(id: number, view: View, look: number): View {
     if (!view.model) {
       this.remove(id);
-      return this.create(id, look);
+      return this.create(id, look, view.root.position.x, view.root.position.z);
     }
     if (isOfficer(view.look)) this.armed?.remove(id);
     view.look = look;
@@ -359,6 +444,27 @@ export class PedestrianView {
     }
     void Promise.all([p, c ?? Promise.resolve(null)]).then(([clips, extra]) => {
       if (clips && view.loco && !this.disposed) view.loco.addPartyClips(extra ? new Map([...clips, ...extra]) : clips);
+    });
+  }
+
+  private idleSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+
+  /**
+   * Fetches the idle set for this body's skeleton (CMU mocap: waiting for a bus, resting, shifting weight, standing
+   * still; once per set) and gives the person one of those, or their own clip set's idle, picked from their id.
+   */
+  private addIdles(id: number, view: View): void {
+    const set = `${view.clips}-idles`;
+    let p = this.idleSets.get(set);
+    if (!p) {
+      p = (this.assets?.clipSet(set) ?? Promise.resolve(null)).then((s) => s?.clips ?? null).catch(() => null);
+      this.idleSets.set(set, p);
+    }
+    void p.then((clips) => {
+      if (!clips || !view.loco || this.disposed || this.views.get(id) !== view) return;
+      const pick = IDLE_CLIPS[Math.floor(personal(id, 5) * (IDLE_CLIPS.length + 1))];
+      const clip = pick ? clips.get(pick) : undefined;
+      if (clip) view.loco.useIdle(clip, personal(id, 3) * clip.duration);
     });
   }
 
@@ -453,7 +559,7 @@ export class PedestrianView {
     const keep = new Set(near.map((e) => e.p.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     for (const { p } of near) {
-      let view = this.views.get(p.id) ?? this.create(p.id, p.look);
+      let view = this.views.get(p.id) ?? this.create(p.id, p.look, p.x, p.z);
       if (isInfected(p.look) && !isInfected(view.look)) view = this.turn(p.id, view, p.look);
       // A partier swimming (or running out of the deep end) floats with the waterline at the root, like a player.
       const partier = this.partiers.has(p.id);
@@ -464,7 +570,7 @@ export class PedestrianView {
       else if (!this.offscreenShadows) setCasting(view.casters, this.shadowTest.inView(view.root.position, SHADOW_MARGIN));
       const key = `n${p.id}`;
       const mode = this.ragdolls
-        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick, launch: p.down ? (this.launch?.(p.x, p.z) ?? null) : null }, dt, () => view.loco?.getUp() ?? null)
+        ? this.ragdolls.track(key, view.root, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick, launch: p.down ? (this.launch?.(p.id, p.x, p.z) ?? null) : null }, dt, () => view.loco?.getUp() ?? null)
         : p.health <= 0 ? 'limp' : 'anim';
       if (this.legless && p.crawl) {
         this.ragdolls?.sever(key, 'Lcalf', true);
@@ -486,7 +592,7 @@ export class PedestrianView {
         const held = act?.(p.id) ?? null;
         if (held && !view.loco.hasHostage) this.addHostage(view);
         const posed = !!held && view.loco.hasHostage;
-        view.loco.surrender = held === 'handsUp' || held === 'cower' ? held : held === 'handOver' ? 'handsUp' : null;
+        view.loco.surrender = held === 'handsUp' || held === 'cower' || held === 'kneel' ? held : held === 'handOver' ? 'handsUp' : null;
         if (held === 'handOver' && view.heldAct !== 'handOver') view.loco.startHandOver();
         view.heldAct = held;
         view.loco.crouch = !posed && ((crouched?.(p.id) ?? false) || !!p.cower);

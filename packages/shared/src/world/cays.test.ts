@@ -6,7 +6,10 @@ import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
 import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
-import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, type CayDef } from './cays';
+import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayGround, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
+import { MANGROVE_OVERLOOK, mangroveCores } from './mangrove-key';
+import { turtleStoneBoxes } from './turtle-rocks';
+import { SUNBREAK_FLOOR_LOW } from './sunbreak';
 
 beforeAll(() => initPhysics());
 
@@ -89,14 +92,20 @@ describe('the tropical keys', () => {
       for (let x = land.west; x <= land.east; x += 7) {
         for (let z = land.north; z <= land.south; z += 7) {
           const h = cayHeight(c, x, z);
-          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, a little above the sea.)
-          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : WATER_LEVEL - 0.6);
+          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, at most a wade deep.)
+          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : SUNBREAK_FLOOR_LOW - 0.15);
           expect(h).toBeLessThanOrEqual(CAY_MAX_HEIGHT);
           top = Math.max(top, h);
           if (!insideLand(land, x, z)) continue;
           // The seabed (boats run aground on it) is the ground inside the coast too.
           expect(seabedY(lands, x, z)).toBeCloseTo(h, 6);
           if ((x + z) % 3 !== 0) continue;
+          // (Not on one of Turtle Rocks' boulders, which stand over the ground: turtle-rocks.test.ts.)
+          if (c === TURTLE_ROCKS && turtleStoneBoxes().some((b) => Math.hypot(x - b.x, z - b.z) < Math.hypot(b.hx, b.hz) + 0.5)) continue;
+          // (Not on a red mangrove's trunk collider or Mangrove Key's overlook: mangrove-key.test.ts.)
+          if (mangroveCores(c).some((t) => Math.hypot(t.x - x, t.z - z) < t.radius + 0.6)) continue;
+          const o = MANGROVE_OVERLOOK;
+          if (c.fringe === 'mangrove' && x > o.west - 1 && x < o.east + 1 && z > o.north - 1 && z < o.south + 4) continue;
           physics.addCharacter(id, x, 8, z);
           const drop = physics.groundBelow(id, 20)!;
           expect(Math.abs(8 - drop - h), `${c.id} ${x} ${z}`).toBeLessThan(0.3);
@@ -150,8 +159,8 @@ describe('the tropical keys', () => {
           for (let s = 0; s < len; s += 1) {
             const [x, z] = [ax + ((bx - ax) * s) / len, az + ((bz - az) * s) / len];
             const [x2, z2] = [ax + ((bx - ax) * (s + 1)) / len, az + ((bz - az) * (s + 1)) / len];
-            if (wade && i === t.points.length - 1) {
-              // The wade's last leg goes into the inlet: never deeper than the knees.
+            if (wade && cayInland(c, x, z) <= 0) {
+              // The wade crosses the inlet's head: never deeper than the knees.
               expect(depth(x, z), `${x} ${z}`).toBeLessThan(0.7);
               continue;
             }
@@ -196,6 +205,43 @@ describe('the tropical keys', () => {
         const [x, z] = e.axis === 'x' ? [mid, e.at + e.out * 0.3] : [e.at + e.out * 0.3, mid];
         expect(polygonDistance(isle.outline!, x, z) > 0, `${e.axis} ${e.at} ${e.from}..${e.to}`).toBe(true);
       }
+    }
+  });
+});
+
+describe('the keys’ ground with its inland distance capped', () => {
+  it('is exactly the ground worked out from the full distance, everywhere on and round every key', () => {
+    for (const c of CAYS) {
+      const o = cayOutline(c);
+      const [w, e] = [Math.min(...o.map((p) => p[0])) - 20, Math.max(...o.map((p) => p[0])) + 20];
+      const [n, s] = [Math.min(...o.map((p) => p[1])) - 20, Math.max(...o.map((p) => p[1])) + 20];
+      let inland = 0;
+      for (let x = w; x <= e; x += 3.7)
+        for (let z = n; z <= s; z += 3.7) {
+          const full = cayInland(c, x, z);
+          if (full > 40) inland++;
+          expect(cayHeight(c, x, z), `${c.name} ${x} ${z}`).toBe(cayGround(c, x, z, full));
+        }
+      // The test reaches deep inland, where the cap cuts the search short.
+      expect(inland, c.name).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('isle ground with the beach distance capped', () => {
+  it('is exactly the beach profile of the full distance, round every far island and key', async () => {
+    const { beachProfile, distanceOut, isleGroundY } = await import('../water');
+    const { gladesBedY } = await import('./glades-bank');
+    const { CITY_WITH_BASE } = await import('./military');
+    const lands = CITY_WITH_BASE.lands.filter((q) => q.outline);
+    expect(lands.length).toBeGreaterThan(3);
+    for (const l of lands) {
+      for (let x = l.west - 60; x <= l.east + 60; x += 9.1)
+        for (let z = l.north - 60; z <= l.south + 60; z += 9.1) {
+          const o = distanceOut(l, x, z);
+          const want = o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z)) : l.relief(x, z);
+          expect(isleGroundY(l, x, z), `${l.name} ${x} ${z}`).toBe(want);
+        }
     }
   });
 });

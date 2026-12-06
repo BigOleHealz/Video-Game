@@ -27,6 +27,7 @@ on:
       timeout_minutes: { description: Job time cap, required: true, type: string }
       spec_b64: { description: The owner-approved spec, base64, required: true, type: string }
       requester: { description: Username to credit, required: false, type: string, default: '' }
+      auto: { description: 1 when built from a community vote without the owner approving the spec, required: false, type: string, default: '0' }
 
 # One build at a time; a second waits rather than cancelling the first.
 concurrency:
@@ -45,6 +46,7 @@ env:
   TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
   SPEC_B64: ${{ inputs.spec_b64 }}
   REQUESTER: ${{ inputs.requester }}
+  AUTO: ${{ inputs.auto }}
 
 jobs:
   build:
@@ -65,6 +67,7 @@ jobs:
           [[ "$BUDGET_USD" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || { echo "::error::bad budget"; exit 1; }
           [[ "$MAX_TURNS" =~ ^[0-9]{1,4}$ ]] || { echo "::error::bad max_turns"; exit 1; }
           [[ "$TIMEOUT_MINUTES" =~ ^[0-9]{1,3}$ ]] || { echo "::error::bad timeout"; exit 1; }
+          [[ "$AUTO" =~ ^[01]$ ]] || { echo "::error::bad auto"; exit 1; }
           echo "$SPEC_B64" | base64 -d > "$RUNNER_TEMP/spec.md"
           [ -s "$RUNNER_TEMP/spec.md" ] && [ "$(wc -c < "$RUNNER_TEMP/spec.md")" -le 24000 ] || { echo "::error::bad spec"; exit 1; }
 
@@ -72,10 +75,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+      # No pnpm cache here: the store would be saved after the agent's code (and the tests) ran, into main's cache scope,
+      # where ci.yml and the full suite restore it.
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
 
       - name: Build with Claude Code
@@ -83,7 +87,12 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.FR_ANTHROPIC_API_KEY }}
         run: |
-          cat .github/feature-request/prompt.md "$RUNNER_TEMP/spec.md" > "$RUNNER_TEMP/prompt.md"
+          # An automatic build's spec came from a model's summary of an untrusted request, not from the owner: say so first.
+          if [ "$AUTO" = "1" ]; then
+            cat .github/feature-request/prompt-auto.md .github/feature-request/prompt.md "$RUNNER_TEMP/spec.md" > "$RUNNER_TEMP/prompt.md"
+          else
+            cat .github/feature-request/prompt.md "$RUNNER_TEMP/spec.md" > "$RUNNER_TEMP/prompt.md"
+          fi
           # Leave time after the agent for the checks and the hand-over.
           agent_minutes=$(( TIMEOUT_MINUTES > 20 ? TIMEOUT_MINUTES - 12 : TIMEOUT_MINUTES / 2 ))
           set +e
@@ -120,6 +129,12 @@ jobs:
           git add -A
           git diff --cached --binary HEAD > "$RUNNER_TEMP/handover/change.patch"
           jq -r '.result // empty' "$RUNNER_TEMP/agent.json" | head -c 20000 > "$RUNNER_TEMP/handover/summary.md" || true
+          # The agent had the API key in its environment: refuse a hand-over that carries it (or anything shaped like a key)
+          # into a public PR.
+          if grep -qE 'sk-ant-[A-Za-z0-9_-]{8,}' "$RUNNER_TEMP/handover/change.patch" "$RUNNER_TEMP/handover/summary.md"; then
+            echo "::error::the change contains something shaped like an Anthropic API key"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: feature-request-change
@@ -182,7 +197,11 @@ jobs:
           credit=""
           [ -n "$REQUESTER" ] && credit="Requested by **$REQUESTER**. "
           {
-            echo "Player feature request, built by Claude Code from the owner-approved spec. ${credit}**Only the owner merges this PR.**"
+            if [ "$AUTO" = "1" ]; then
+              echo "**Automatic build from community vote.** The spec below was written by triage from a player's request and passed the automatic checks; the owner has not approved it. Review it with that in mind. ${credit}**Only the owner merges this PR.**"
+            else
+              echo "Player feature request, built by Claude Code from the owner-approved spec. ${credit}**Only the owner merges this PR.**"
+            fi
             echo
             echo "Tier: $TIER · compute cap \$$BUDGET_USD · cost \$$COST_USD · [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
             echo
@@ -196,7 +215,17 @@ jobs:
           } > "$RUNNER_TEMP/body.md"
           number=$(jq -n --arg t "Feature request: $title" --arg h "$branch" --rawfile b "$RUNNER_TEMP/body.md" '{title: $t, head: $h, base: "main", body: $b}' \
             | gh api "repos/$GITHUB_REPOSITORY/pulls" --input - --jq .number)
-          gh api "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=feature-request" > /dev/null || true
+          # The label is what keeps anyone but the owner from merging: a PR without it must not be left open.
+          labelled=0
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=feature-request" > /dev/null; then labelled=1; break; fi
+            sleep $((attempt * 5))
+          done
+          if [ "$labelled" -ne 1 ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f state=closed > /dev/null || true
+            echo "::error::could not label PR #$number feature-request, so it was closed"
+            exit 1
+          fi
           # Pushes made with the workflow token don't start other workflows; a dispatch does.
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref="$branch" || true
           echo "number=$number" >> "$GITHUB_OUTPUT"

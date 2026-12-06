@@ -52,6 +52,12 @@ export interface LayoutState {
   stomp?: boolean;
   /** At the submarine's controls (sub.ts): GAS and BRAKE, and RISE and DIVE for its ballast. Optional, false when left out. */
   sub?: boolean;
+  /** Aboard the destroyer (any station): SEAT (the swap button) moves to her next free station. Optional, false when left out. */
+  aboard?: boolean;
+  /** Aboard the destroyer at a station other than the helm (guns, bridge wings, missiles): no throttle, brake or horn, only SHOOT, SEAT and EXIT. Optional, false when left out. */
+  station?: boolean;
+  /** At the missile station: RELOAD switches the mode (land attack, anti-air, torpedoes). Optional, false when left out. */
+  missile?: boolean;
 }
 
 export const layoutKey = (s: LayoutState): LayoutKey => {
@@ -101,6 +107,10 @@ export const SPOTS: Record<LayoutKey, Partial<Record<ButtonId, Spot>>> = {
     use: DRIVE_USE,
     fire: { r: 24, b: 100, s: 68 },
     boom: { r: 196, b: 84, s: 50 },
+    // Aboard the destroyer: SEAT moves to her next free station.
+    swap: { r: 100, b: 160, s: 50 },
+    // The missile station's mode switch: the brake's place, free at a station.
+    reload: { r: 116, b: 4, s: 64 },
   },
   tank: {
     gas: { r: 16, b: 4, s: 88 },
@@ -162,8 +172,11 @@ export function visibleButtons(s: LayoutState): ButtonId[] {
       if (s.board) add('dive', 'fire');
       break;
     case 'car':
-      add('gas', 'brake', 'drift', 'use');
+      if (s.station) add('use');
+      else add('gas', 'brake', 'drift', 'use');
       if (s.driveBy) add('fire');
+      if (s.aboard) add('swap');
+      if (s.station && s.missile) add('reload');
       break;
     case 'tank':
       add('gas', 'brake', 'drift', 'use', 'fire', 'scope');

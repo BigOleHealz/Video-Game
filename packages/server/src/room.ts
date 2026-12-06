@@ -21,7 +21,11 @@ import {
   MAX_INPUTS_PER_TICK,
   MAX_QUEUED_INPUTS,
   CITY_WITH_BASE,
+  WARSHIP_ANCHORAGES,
   MAX_HEALTH,
+  ejectAirTicks,
+  PED_HEALTH,
+  type EjectEvent,
   LOADOUTS,
   driveByWeapon,
   type Armory,
@@ -61,6 +65,8 @@ import {
   isAircraft,
   onLedge,
   isTank,
+  isDestroyer,
+  WARSHIP_ID_BASE,
   isHimars,
   isClubKind,
   TANK_CRUSH_SPEED,
@@ -71,6 +77,7 @@ import {
   hasGear,
   fishValue,
   isJetting,
+  isThrown,
   K9_STARS,
   starsFor,
   openWater,
@@ -106,11 +113,13 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
 import { Gear } from './gear';
+import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
 import { FishMarket } from './fish-market';
 import { Combat } from './combat';
+import { Ejections } from './ejections';
 import { FALL_GLASS_MARGIN, Glass } from './glass';
 import { WeaponPickups } from './pickups';
 import { PATROL_COUNT, Traffic } from './traffic';
@@ -152,7 +161,17 @@ export interface RoomPlayer {
   magsSent: number[];
   /** Ticks in a row with no input to apply (QUIET_STEP_TICKS). */
   quiet?: number;
+  /** Inputs this player may still apply (INPUT_CREDIT_CAP). Undefined: a full allowance. */
+  credit?: number;
 }
+
+/**
+ * Input allowance, against speed hacks: each tick earns a player one input, banked up to this many (3 s, the same as
+ * MAX_QUEUED_INPUTS), and each input applied spends one. An honest client sends one input per tick, so its bank stays
+ * full and a stall's backlog still catches up at MAX_INPUTS_PER_TICK exactly as before. A client that sends faster than
+ * the tick rate to keep a backlog (and so move up to 4x speed) empties the bank and is held to one input a tick.
+ */
+export const INPUT_CREDIT_CAP = MAX_QUEUED_INPUTS;
 
 /**
  * After this many ticks with no input from a player (about a second), the server steps them on its own with a stand-in
@@ -183,8 +202,12 @@ export class Room {
   readonly players = new Map<number, RoomPlayer>();
   /** Cars whose driver a carjack has already thrown out, until the thief gets in (or the car is gone). */
   private jackedOut = new Set<number>();
+  /** Traffic drivers thrown through a windscreen since the last snapshot (takeEjected). */
+  private ejected: EjectEvent[] = [];
   readonly sim: Simulation;
   readonly combat: Combat;
+  /** Seatbelts, and the unbelted thrown out through the windscreen in hard head-on crashes. */
+  readonly ejections: Ejections;
   readonly pickups: WeaponPickups;
   readonly traffic: Traffic;
   readonly pursuit: Pursuit;
@@ -262,6 +285,8 @@ export class Room {
   readonly clerks: ShopClerks;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
+  /** Ocean Deco Arms, the Free Roam gun store, and body armor (gun-store.ts). */
+  readonly gunStore: GunStore;
   /** Kills and deaths per player this session (tallyOf). */
   private readonly tallies = new Map<number, { kills: number; deaths: number }>();
   /** The bars: drinks served, drunkenness, passing out. */
@@ -290,10 +315,16 @@ export class Room {
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
   /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** An e2e or screenshot server's one scheduled topple (TOPPLE_AT): half a tower's street floor knocked out, at a tick. */
+  private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
+  /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
+  private shipHits: { count: number; tick: number } | null;
+  /** Where each warship was last tick (Simulation.carryOnDecks). */
+  private readonly deckPoses = new Map<number, { x: number; z: number; yaw: number }>();
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
@@ -310,17 +341,26 @@ export class Room {
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter);
     this.sim.spawnVehicles();
+    // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
+    if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
       if (options.carAt.driver) v.occupant = options.carAt.driver;
       if (options.carAt.police) v.police = true;
+      // An aircraft stands on whatever is under it: a roof, or the destroyer's flight deck (local testing).
+      if (isAircraft(v)) {
+        const hit = this.sim.physics.raycast(v.x, 80, v.z, 0, -1, 0, 120, v.id, true);
+        if (hit && 80 - hit.t > WATER_LEVEL) this.sim.setVehicle({ ...v, y: Math.fround(80 - hit.t) });
+      }
     }
     this.peds = new Pedestrians(this.sim, (options.seed ?? 1) + 6, options.peds ?? 0, options.police ? BEAT_SHARE : 0);
     this.peds.populate();
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
     this.blastAt = options.blastAt ?? null;
+    this.toppleAt = options.toppleAt ?? null;
+    this.shipHits = options.shipHits ?? null;
     this.fireAt = options.fireAt ?? null;
     // Dogs on leashes (tests default to none). A bite hurts like a punch and goes out as a swing, for the sound.
     this.dogs = new Dogs(this.sim, {
@@ -360,6 +400,24 @@ export class Room {
     // Zombie Survival starts everyone at the plaza its waves were laid out around.
     this.spawn = options.spawn ?? (this.mode === 'zombies' ? { x: ZOMBIE_ZONE.x, z: ZOMBIE_ZONE.z, yaw: 0 } : undefined);
     this.combat = new Combat(this.sim, (id) => this.spawnPoint(id), () => this.tick, this.peds);
+    this.ejections = new Ejections(this.sim, {
+      hurt: (id, amount, tick) => void this.combat.hurt(id, amount, tick, 0, 'other', DeathCause.Fall),
+      hold: (id, ticks, tick) => this.combat.holdFor(id, ticks, tick),
+      // A traffic driver through the glass: a person on the road from the windscreen, carried over the cars for the arc.
+      throwDriver: (v, launch, damage, tick) => {
+        const look = (v.occupant ?? 0) - 1;
+        v.occupant = 0;
+        v.ai = false;
+        v.horn = false;
+        if (look < 0) return;
+        const air = ejectAirTicks(launch.vy);
+        const id = this.peds.throwOut(launch.x, launch.z, v.yaw, look, tick, launch.vx, launch.vz, air, (damage * PED_HEALTH) / MAX_HEALTH);
+        this.ejected.push({ id, vx: launch.vx, vy: launch.vy, vz: launch.vz });
+      },
+      hurtDriver: (v, amount, tick) => this.combat.hurtDriver(v, (amount * PED_HEALTH) / MAX_HEALTH, tick),
+    });
+    this.combat.onOccupantCrash = (v, incoming, nx, nz) => this.ejections.crash(v, incoming, nx, nz);
+    this.peds.onLand = (id, damage, tick) => void this.combat.hurt(id, damage, tick, 0, 'other', DeathCause.Fall);
     // A Zombie Survival room earns its guns: the sidearm and a bat to start, whatever the server's armory.
     this.combat.armory = this.mode === 'zombies' ? 'zombies' : options.armory ?? 'testing';
     this.combat.dogs = this.dogs;
@@ -391,6 +449,7 @@ export class Room {
     this.pursuit.people = this.peds;
     this.pursuit.enabled = options.cruisers ?? true;
     this.pursuit.patrols = this.traffic;
+    this.pursuit.rubble = this.traffic.rubble;
     this.patrol = new PatrolBoats(this.sim, this.police, (options.seed ?? 1) + 23);
     this.patrol.enabled = options.cruisers ?? true;
     // A patrol boat's gunner is one of the officers the stars call for.
@@ -420,6 +479,7 @@ export class Room {
       const player = this.sim.players.get(id);
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
+        this.gunStore.died(id);
         this.bank.playerDied(id);
         this.truck?.playerDied(id);
         this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
@@ -430,12 +490,14 @@ export class Room {
     };
     // A car rammed by another takes damage too (credited to the rammer), and traffic knocked hard
     // stops being driven: it slides and spins off under the physics, then coasts to a stop.
-    this.sim.onBump = (v, other, closing, nx, nz) => {
+    this.sim.onBump = (v, other, closing, nx, nz, contact) => {
       // How hard it lands on the struck car: harder from a heavier car (equal cars take the closing speed).
       const hard = carHitSeverity(closing, carSpec(other).mass, carSpec(v).mass);
       // The car that was hit dents where it was struck (the hitter dents through its own crash hook).
       if (hard > DENT_SPEED && !isBoat(other) && !isAircraft(other)) dentVehicle(other, nx, nz, (hard - DENT_SPEED) * DENT_PER_MS);
       if (hard > CRASH_DAMAGE_SPEED) this.combat.damageVehicle(other.id, crashDamage(hard), this.tick, v.driver, 'crash');
+      // Hit nose to nose, the struck car's people go forward too: through its windscreen if unbelted (ejections.ts).
+      if (!isBoat(other) && !isAircraft(other)) this.ejections.crash(other, hard, -nx, -nz, contact.impulse / carSpec(other).mass);
       // A tank driving into a car rolls up onto it and squashes it flat, killing whoever is inside (a wreck is only
       // flattened). From then on the tank rolls over it (physics setBoxFlat).
       if (isTank(v) && !other.crushed && closing > TANK_CRUSH_SPEED) this.crushCar(other, v);
@@ -457,9 +519,11 @@ export class Room {
     };
     this.police.shoot = (_officer, target, shot, damage, tick) => {
       const p = this.sim.players.get(target);
-      // In a car, the car takes the bullets. A killing round to a limb or the head takes it off.
-      if (p?.vehicle) this.combat.damageVehicle(p.vehicle, damage, tick);
-      else if (p && this.combat.hurt(target, damage, tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
+      // In a car, the car takes the bullets. A killing round to a limb or the head takes it off. Crew out in the open on
+      // the destroyer's deck (a patrol boat aims at them: patrol-boats.ts) take it themselves; her hull shrugs it off.
+      const ship = p?.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+      if (p?.vehicle && !(ship && isDestroyer(ship) && shot.target === target)) this.combat.damageVehicle(p.vehicle, damage, tick);
+      else if (p && this.combat.hurt(target, this.combat.armored(target, damage, tick), tick, 0, 'other', DeathCause.Police) && shot.zone !== undefined && severs(shot.zone)) shot.sever = true;
       this.combat.addShot(shot);
     };
     // A driver who went for the carjacker lands punches; in a car, the punch reaches through the door.
@@ -618,6 +682,16 @@ export class Room {
     );
     this.drinks = new Drinks(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason), passOut: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.gear = new Gear(this.sim, { pay: (id, amount, reason) => this.economy.pay(id, amount, reason) }, undefined, { freeJetpack: this.combat.armory === 'testing', jetpack: this.mode !== 'zombies', ...(options.startingGear ? { starting: options.startingGear } : {}) });
+    this.gunStore = new GunStore(this.sim, {
+      cash: (id) => this.economy.cash(id),
+      pay: (id, amount, reason) => this.economy.pay(id, amount, reason),
+      refund: (id, amount, reason) => this.economy.give(id, amount, reason),
+      kit: (id) => this.combat.kit(id),
+      buy: (id, weapon, tick) => this.combat.buy(id, weapon, tick),
+      addSpare: (id, weapon, rounds) => this.combat.addSpare(id, weapon, rounds),
+      staffed: () => this.clerks.staffed(GUN_STORE_BUILDING),
+    }, { armory: this.combat.armory, enabled: this.mode !== 'zombies', counter: this.mode !== 'zombies' ? gunStoreCounter(layout) : null });
+    this.combat.soak = (id, amount) => this.gunStore.soak(id, amount);
     this.fishing = new Fishing(
       this.sim,
       {
@@ -669,7 +743,8 @@ export class Room {
     this.sim.onRide = (id, event) => this.skatePark?.onRide(id, event, this.tick);
     this.sim.onHardLanding = (id, drop) => this.combat.hardLanding(id, drop, this.tick);
     this.sim.onBail = (id, speed) => this.combat.bail(id, speed, this.tick);
-    this.sim.onWingCrash = (id, speed) => this.combat.wingCrash(id, speed, this.tick);
+    // A body thrown through a windscreen into a wall is hurt the same way, but doesn't burst (no gore from a throw alone).
+    this.sim.onWingCrash = (id, speed) => this.combat.wingCrash(id, speed, this.tick, !this.ejections.thrown(id));
     // Halfway through a carjack the driver is out of the seat and thrown: they're a person on the street from here.
     this.sim.onJackEject = (id, v) => {
       this.jackedOut.add(v.id);
@@ -715,6 +790,7 @@ export class Room {
     this.buildingFire.join(id);
     this.smuggling.join(id);
     this.gear.join(id);
+    this.gunStore.join(id);
     this.drinks.join(id);
     this.fishMarket.join(id);
     this.looks.join(id);
@@ -789,6 +865,7 @@ export class Room {
     this.buildingFire.remove(id);
     this.smuggling.remove(id);
     this.gear.remove(id);
+    this.gunStore.remove(id);
     this.caveLoot.remove(id);
     this.drinks.remove(id);
     this.fishMarket.remove(id);
@@ -796,6 +873,7 @@ export class Room {
     this.bounties.left(id, this.tick);
     this.marina.remove(id);
     this.combat.remove(id);
+    this.ejections.remove(id);
     this.glass.forget(id);
     this.police.leave(id);
     this.economy.remove(id);
@@ -830,6 +908,7 @@ export class Room {
     this.buildingFire.dispose();
     this.smuggling.dispose();
     this.fishing.dispose();
+    this.ejections.dispose();
     this.sim.dispose();
   }
 
@@ -842,6 +921,15 @@ export class Room {
     const p = this.sim.players.get(player.id);
     if (!p) return;
     this.sim.applyInput(player.id, { seq: player.ack, moveX: 0, moveZ: 0, yaw: p.yaw, buttons: 0 }, TICK_DT);
+  }
+
+  /**
+   * Ticks the server skipped (FixedLoop forgave its debt after a long stall): clients kept sending an input for each,
+   * so each player earns them back, or their backlog would wait in the queue for good.
+   */
+  creditSkippedTicks(ticks: number): void {
+    // Over the cap on purpose: the bank was likely full, and these inputs are owed on top of it.
+    for (const player of this.players.values()) player.credit = Math.min(INPUT_CREDIT_CAP + MAX_QUEUED_INPUTS, (player.credit ?? INPUT_CREDIT_CAP) + ticks);
   }
 
   /** Queues inputs newer than anything already applied or queued. Duplicates from redundant sends are ignored. */
@@ -863,6 +951,17 @@ export class Room {
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
+    if (this.toppleAt && this.tick === this.toppleAt.tick) this.knockOutHalfBase(this.toppleAt.building, this.toppleAt.dir);
+    if (this.shipHits && this.tick === this.shipHits.tick) {
+      // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
+      const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
+      for (let i = 0; ship && i < this.shipHits.count; i++) {
+        const along = ((i % 3) - 1) * 50;
+        const c = Math.cos(ship.yaw);
+        const s = Math.sin(ship.yaw);
+        this.combat.blast(ship.x + 10.4 * c + along * s, 3, ship.z - 10.4 * s + along * c, this.tick);
+      }
+    }
     if (this.fireAt && this.tick === this.fireAt.tick) this.buildingFire.light(this.buildingFire.cells.nearest(this.fireAt.x, this.fireAt.y, this.fireAt.z, 4), this.tick);
     // The bridges' leaves: up on their schedule, or early for a tall boat at the opening; everything moves on them.
     if (this.drawbridges) this.sim.physics.bridges.forEach((b, i) => stepBridge(this.sim.bridgeStates[i]!, this.tick, this.tallBoatAt(b)));
@@ -874,14 +973,23 @@ export class Room {
       // replays precisely what the client predicted.
       const backlog = player.queue.length;
       player.quiet = backlog === 0 ? (player.quiet ?? 0) + 1 : 0;
-      if (player.quiet >= QUIET_STEP_TICKS) this.quietStep(player);
-      const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog);
+      if (player.quiet >= QUIET_STEP_TICKS) {
+        this.quietStep(player);
+        this.ejections.flush(this.tick);
+      }
+      // Earned up to the cap; a bank above it (skipped ticks, creditSkippedTicks) is kept until spent.
+      const banked = player.credit ?? INPUT_CREDIT_CAP;
+      const credit = banked < INPUT_CREDIT_CAP ? Math.min(INPUT_CREDIT_CAP, banked + 1) : banked;
+      const count = backlog === 0 ? 0 : Math.min(backlog > 2 ? MAX_INPUTS_PER_TICK : 1, backlog, Math.floor(credit));
+      player.credit = credit - count;
       for (let i = 0; i < count; i++) {
         const queued = player.queue.shift()!;
         // Mid-stomp they're held where they stand: nothing moves, nothing is pressed (the client holds itself the same way).
         const input: InputCommand = this.combat.stomping(player.id) ? { seq: queued.seq, moveX: 0, moveZ: 0, yaw: queued.yaw, buttons: 0 } : queued;
         const was = this.sim.players.get(player.id)?.vehicle ?? 0;
         this.sim.applyInput(player.id, input, TICK_DT);
+        // A hard head-on crash in that step throws the unbelted out now, before the next input drives on.
+        this.ejections.flush(this.tick);
         // Flying a drone: the input is the drone's (the body stood still in applyInput), and nothing else.
         if (this.combat.drones.pilotOf(player.id)) {
           this.combat.droneInput(player.id, input, this.tick);
@@ -922,8 +1030,11 @@ export class Room {
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
           this.bank.holdUp(player.id, this.tick);
-          // ...and a shop's till, in Free Roam.
-          if (this.mode !== 'zombies') this.clerks.holdUp(player.id, this.tick);
+          // ...and a shop's till, in Free Roam. Drawn in the gun store, it also shuts the counter to them for a while.
+          if (this.mode !== 'zombies') {
+            this.clerks.holdUp(player.id, this.tick);
+            this.gunStore.threat(player.id, this.tick);
+          }
         }
         // Carrying smuggled packages holds the police on until the load is sold or lost.
         if (input.buttons & Buttons.Police && !this.smuggling.holdsPolice(player.id)) this.police.toggle(player.id);
@@ -944,8 +1055,12 @@ export class Room {
     // A carjack called off after the driver was thrown (the thief shot, the car taken first) leaves nothing to skip.
     for (const id of this.jackedOut) if (![...this.sim.players.values()].some((p) => p.jack === id)) this.jackedOut.delete(id);
     this.sim.stepUnoccupied(TICK_DT);
+    this.ejections.flush(this.tick);
     // Everyone riding along goes where their vehicle went.
     this.sim.carryPassengers();
+    // A helicopter on a destroyer's deck rides with her; anyone walking it is put in a rider's place (warship-deck.ts).
+    this.sim.carryOnDecks(this.deckPoses);
+    this.ejections.step(this.tick);
     this.traffic.step(this.tick);
     this.bailOut();
     this.peds.step(this.tick);
@@ -1134,6 +1249,25 @@ export class Room {
 
   /** Traffic drivers abandon a burning car and run. */
   /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  /**
+   * Knocks out the street-floor walls on the `dir` side of a tower's middle (a little past it), so it topples that way
+   * (TOPPLE_AT; the same cut tower-floors.test.ts uses). Returns how many chunks fell.
+   */
+  knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3): number {
+    const d = this.sim.destruction;
+    const b = d.buildings.find((x) => x.id === building);
+    if (!b) return 0;
+    const f = b.footprint;
+    const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
+    const reach = (ax ? f.w : f.d) / 2;
+    const ids: number[] = [];
+    for (let i = b.first; i < b.first + b.count; i++) {
+      const c = d.chunks[i]!;
+      if (c.kind === 'wall' && c.storey === 0 && (c.x - f.x) * ax! + (c.z - f.z) * az! > -0.15 * reach) ids.push(c.id);
+    }
+    return this.sim.breakChunks(ids).length;
+  }
+
   private shoves(): void {
     for (const p of this.sim.players.values()) {
       if (p.vehicle || p.down || isDead(p) || p.mode || isRiding(p)) continue;
@@ -1194,6 +1328,14 @@ export class Room {
   }
 
   /** Window changes (packed pane and level) this player hasn't been sent yet. */
+  /** Traffic drivers thrown out through a windscreen since the last snapshot: the person and their launch, for the clients' ragdolls. */
+  takeEjected(): EjectEvent[] {
+    if (!this.ejected.length) return this.ejected;
+    const out = this.ejected;
+    this.ejected = [];
+    return out;
+  }
+
   takeGlass(id: number): number[] {
     return this.players.has(id) ? this.glass.take(id) : [];
   }
@@ -1223,6 +1365,8 @@ export class Room {
       if (s.jetCut) snap.jetCut = s.jetCut;
       if (s.jetThrust) snap.jetThrust = s.jetThrust;
       if (s.vy && isJetting(s)) snap.vy = s.vy;
+      // Thrown through a windscreen (eject.ts): prediction needs the arc's vertical speed or it drops the body at once.
+      if (isThrown(s) && s.vy !== undefined) snap.vy = s.vy;
       const drink = this.drinks.view(id, this.tick);
       if (drink.drunk) snap.drunk = drink.drunk;
       if (drink.drinking) snap.drinking = true;
@@ -1305,7 +1449,8 @@ export class Room {
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
-      ...(isTank(v) || isHimars(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(isTank(v) || isHimars(v) || isDestroyer(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(isDestroyer(v) ? { mounts: v.mounts ?? [Math.PI, 0], magazine: this.combat.magazineWire(v.id) } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));

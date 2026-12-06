@@ -6,6 +6,7 @@
  * (packages/client/src/sea-life/whale-shark.ts). This script:
  *
  * - turns it nose to -Z, 1 m long, centred on its bounds;
+ * - widens the front half and flattens the top of the head (the sculpt's is a little domed and narrow);
  * - reduces it to a triangle budget, drops the texture coordinates and the material, and smooths the normals;
  * - bakes four numbers per vertex into COLOR_0 for the shader: ambient occlusion (R: the mouth, the gill slits and
  *   the eye sockets go dark), the angle round the body from the top (G, 0 on the back to 1 on the belly), how much of a
@@ -24,6 +25,13 @@ import { importModel } from './import-model';
 const source = process.argv[2];
 if (!source) throw new Error('usage: make-whale-shark.ts <source.glb> [tris]');
 const tris = Number(process.argv[3] ?? 9000);
+/** How much wider the front half is made, and how much of the head's height above the lips is taken off. */
+const WIDEN = 0.12;
+const FLATTEN = 0.16;
+function smoothstep(e0: number, e1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
 const out = resolve(import.meta.dirname, '../../../assets/models/whale-shark.glb');
 
 await MeshoptSimplifier.ready;
@@ -60,6 +68,21 @@ console.log(`${before} → ${nt} triangles, ${nv} vertices`);
   const k = 1 / (max[2]! - min[2]!);
   for (let i = 0; i < nv; i++) for (let a = 0; a < 3; a++) pos[i * 3 + a] = (pos[i * 3 + a]! - (min[a]! + max[a]!) / 2) * k;
   console.log(`size ${((max[0]! - min[0]!) * k).toFixed(3)} x ${((max[1]! - min[1]!) * k).toFixed(3)} x 1`);
+}
+
+// The sculpt's head is a little domed and narrow, and its trunk slim, for a whale shark: the real head is broad and
+// flat-topped, wider than it's deep, with the mouth straight across its front. Widen the front half (fading out down
+// the tail) and flatten the head above the lips (below them it's already flat). The game's eye and lip constants
+// (packages/client/src/sea-life/whale-shark.ts MODEL_EYE, MOUTH_Y) are measured after this.
+{
+  const LIPS = -0.022;
+  for (let i = 0; i < nv; i++) {
+    const z = pos[i * 3 + 2]!;
+    const y = pos[i * 3 + 1]!;
+    const head = 1 - smoothstep(-0.36, -0.2, z);
+    pos[i * 3] = pos[i * 3]! * (1 + WIDEN * (1 - smoothstep(-0.1, 0.25, z)));
+    if (y > LIPS) pos[i * 3 + 1] = LIPS + (y - LIPS) * (1 - FLATTEN * head);
+  }
 }
 
 // Smooth normals, area weighted.

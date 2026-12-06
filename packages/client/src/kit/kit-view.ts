@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, step, uniform, uv, vertexColor } from 'three/tsl';
+import { abs, attribute, color, float, floor, fract, hash, mix, normalWorld, smoothstep, step, uniform, uv, vertexColor } from 'three/tsl';
 import type { BlockLayout, DestructibleBuilding, Destruction, Stairwell } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import type { QualityProfile } from '../quality';
@@ -8,7 +8,7 @@ import { compactIndex, cutOut, VERTEX_STRIDE, type Caps, type ChunkedPart, type 
 import { planBuilding, storeys, towerWalkIn } from './plan';
 import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 import { lodLevel, shellGeometry } from './shell';
-import { buildInteriors, fixedOf, NO_MODELS, type Modelled } from './interior';
+import { buildInteriors, fixedOf, HOME_PART, NO_MODELS, type Modelled } from './interior';
 import { buildingShell, chunkedPlacements, mergeByMaterial, mergeCaps } from './skin-data';
 import type { SkinSource } from './skin-store';
 
@@ -118,9 +118,21 @@ export class Kit {
     );
     // Opaque glass reflects the sky; at night some windows glow (vertex colour red = how bright).
     // The brightness also picks the bulb: mostly warm tungsten, some cool LED or TV light.
-    const lit = vertexColor().r;
+    const pane = vertexColor();
+    const lit = pane.r;
     const bulb = mix(color(0xffb566), color(0xcfe0ff), fract(lit.mul(13.7)).pow(3));
-    const glow = bulb.mul(lit.mul(lit)).mul(this.night).mul(1.1);
+    // A lit room isn't a flat tile: brightest under its ceiling and toward the middle of the pane, and most rooms have a
+    // curtain or blind drawn part way from one side (the drawn part glows dimly through the cloth). Green and blue are
+    // the vertex's place up and across its pane; the room's lit value seeds how far its curtain is drawn and from where.
+    const up = pane.g.clamp(0, 1);
+    const across = pane.b.clamp(0, 1);
+    const ceiling = mix(float(0.5), float(1.15), smoothstep(0.05, 0.95, up));
+    const middle = float(1).sub(across.sub(0.5).abs().mul(0.6));
+    const drawn = fract(lit.mul(29.3)).mul(0.85);
+    const fromLeft = fract(lit.mul(7.1)).greaterThan(0.5);
+    const curtained = fromLeft.select(across.lessThan(drawn), across.greaterThan(float(1).sub(drawn)));
+    const room = ceiling.mul(middle).mul(curtained.select(float(0.3), float(1)));
+    const glow = bulb.mul(lit.mul(lit)).mul(room).mul(this.night).mul(1.1);
     const glass = new THREE.MeshStandardNodeMaterial({ color: 0x55707c, roughness: 0.06, metalness: 0.35 });
     glass.emissiveNode = glow;
     glass.name = 'glass';
@@ -204,6 +216,9 @@ export class Kit {
     if (!m) {
       m = (this.material(name) as THREE.MeshStandardNodeMaterial).clone();
       m.vertexColors = true;
+      // The tile set is near mirror-glossy (bulkheads outdoors); indoors that mirrors the sky through the windows and
+      // turns a whole office floor blue. Honed tile instead.
+      if (name === 'tile') (m as THREE.MeshStandardNodeMaterial).roughness = 7;
       m.name = key;
       this.materials.set(key, m);
     }
@@ -380,6 +395,9 @@ export class ChunkSkin {
   readonly group = new THREE.Group();
   private parts: SkinPart[] = [];
   private interior: SkinPart[] = [];
+  /** The interior parts holding home furniture's box versions, and the buildings (indices) whose models stand in now. */
+  private homeParts = new Set<SkinPart>();
+  private homeModels = new Set<number>();
   private caps: Caps;
   private capPart: SkinPart;
   private geometries: THREE.BufferGeometry[] = [];
@@ -419,7 +437,13 @@ export class ChunkSkin {
     meshes(this.group, kit, inside, this.geometries);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
     // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
-    for (const [name, part] of mergeByMaterial(buildings.map((b) => source.interiors(b)))) this.interior.push(this.add(name === 'plaster' || name === 'tile' ? kit.roomMaterial(name) : kit.material(name), part, `room-${name}`, furnitureShadows || name === 'plaster'));
+    for (const [name, part] of mergeByMaterial(buildings.map((b) => source.interiors(b)))) {
+      const home = name.startsWith(HOME_PART);
+      const base = home ? name.slice(HOME_PART.length) : name;
+      const p = this.add(base === 'plaster' || base === 'tile' ? kit.roomMaterial(base) : kit.material(base), part, `room-${name}`, furnitureShadows || base === 'plaster');
+      this.interior.push(p);
+      if (home) this.homeParts.add(p);
+    }
     this.caps = mergeCaps(shells.map((s) => s.caps));
     // Only faces that are real cuts (something touches across them) need a core cap.
     const keep = this.caps.part.keys.map((k) => (this.caps.across.get(k)?.length ?? 0) > 0);
@@ -608,6 +632,19 @@ export class ChunkSkin {
     this.writeInterior();
   }
 
+  /**
+   * The buildings (layout ids) whose home furniture models are in place (VenueProps.homesShown): their box versions hide.
+   * Cheap when nothing changed.
+   */
+  setHomeModels(ids: ReadonlySet<string>): void {
+    if (!this.homeParts.size) return;
+    const next = new Set<number>();
+    for (const b of this.buildings) if (ids.has(b.id)) next.add(b.index);
+    if (next.size === this.homeModels.size && [...next].every((i) => this.homeModels.has(i))) return;
+    this.homeModels = next;
+    this.writeInterior();
+  }
+
   /** The buildings (layout ids) whose street-floor rooms are drawn now: their storefronts' painted rooms hide. */
   nearIds(out: Set<string>): void {
     for (const b of this.buildings) if (!b.plan.tower ? this.inside.has(b.index) : this.inside.has(b.index) || this.storeyShows(b.index, 0)) out.add(b.id);
@@ -676,7 +713,8 @@ export class ChunkSkin {
       // is the floor of its storey and the ceiling of the one below.
       return this.storeyShows(index, c.storey) || (c.kind === 'slab' && this.storeyShows(index, c.storey - 1));
     };
-    for (const p of this.interior) this.write(p, visible);
+    const boxed = (key: number) => visible(key) && !this.homeModels.has(key < 0 ? fixedOf(key).building : d.buildingOf(key).index);
+    for (const p of this.interior) this.write(p, this.homeParts.has(p) ? boxed : visible);
     this.writeShadow();
   }
 

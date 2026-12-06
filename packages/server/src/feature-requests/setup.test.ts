@@ -17,7 +17,10 @@ describe('feature request switches', () => {
     const a = accounts();
     const bare = featureRequestsFromEnv({ FEATURE_REQUESTS: '1' }, a, quiet)!;
     expect([bare.triage, bare.payments, bare.builds]).toEqual([null, null, null]);
-    expect(a.config.featureRequests).toEqual({ paid: false });
+    expect(a.config.featureRequests).toEqual({ paid: false, board: false });
+    const b = accounts();
+    featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_BOARD: '1' }, b, quiet);
+    expect(b.config.featureRequests).toEqual({ paid: false, board: true });
     const dev = featureRequestsFromEnv({ FEATURE_REQUESTS: '1', FR_TRIAGE: 'fake', FR_FAKE_PAYMENTS: '1', FR_FAKE_BUILDS: '1' }, accounts(), quiet)!;
     expect([dev.triage?.name, dev.payments?.name, dev.builds?.name]).toEqual(['fake', 'fake', 'fake']);
     expect(featureRequestsFromEnv({ FEATURE_REQUESTS: '1', ANTHROPIC_API_KEY: 'sk-test' }, accounts(), quiet)!.triage?.name).toContain('claude-opus-5-5');
@@ -27,6 +30,11 @@ describe('feature request switches', () => {
   it('refuses the fake payments and builds where real Google sign-in is on', () => {
     expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', GOOGLE_CLIENT_ID: 'x', FR_FAKE_PAYMENTS: '1' }, accounts(), quiet)).toThrow();
     expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', GOOGLE_CLIENT_ID: 'x', FR_FAKE_BUILDS: '1' }, accounts(), quiet)).toThrow();
+  });
+
+  it('refuses the fake payments and builds in the production image even without Google sign-in', () => {
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', NODE_ENV: 'production', FR_FAKE_PAYMENTS: '1' }, accounts(), quiet)).toThrow('production');
+    expect(() => featureRequestsFromEnv({ FEATURE_REQUESTS: '1', NODE_ENV: 'production', FR_FAKE_BUILDS: '1' }, accounts(), quiet)).toThrow('production');
   });
 
   it('takes Stripe only with both keys, and not alongside the fake', () => {

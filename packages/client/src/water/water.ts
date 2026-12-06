@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import {
   cameraPosition,
+  cameraProjectionMatrix,
+  log2,
+  screenSize,
   clamp,
   cos,
   dot,
@@ -15,6 +18,7 @@ import {
   positionView,
   positionWorld,
   pow,
+  reflect,
   reflector,
   screenUV,
   select,
@@ -30,9 +34,10 @@ import {
   viewportSharedTexture,
 } from 'three/tsl';
 import { isScreenOnly } from '../screen-only';
+import { SHADOW_ONLY_LAYER } from '../shadow-casters';
 import { sceneViewZ } from '../scene-depth';
 import type { WaterQuality } from '../quality';
-import { BEACH_WATERLINE, SHELF_BOUNDS } from '@game/shared';
+import { BEACH_WATERLINE, GLADE_BOX, GLADE_STEP, gladeField, GladeZone, SHELF_BOUNDS } from '@game/shared';
 import { clarity } from '../reef/water-light';
 import { deepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
@@ -68,6 +73,8 @@ const BASE_ROUGHNESS = 0.035;
 /** Water body colour (diffuse albedo of the light scattered back up out of the water), near shore and out in the bay. */
 const BODY_SHORE = new THREE.Color().setRGB(0.032, 0.07, 0.058);
 const BODY_DEEP = new THREE.Color().setRGB(0.008, 0.036, 0.046);
+/** What a creek walled in by mangroves mirrors low over its horizon, as a share of the sky there: sunlit and shaded leaves. */
+const SHELTER_SKY = new THREE.Color().setRGB(0.07, 0.085, 0.05);
 /** Absorption per metre: Biscayne-like murk, a metre or two of visibility; red goes first, then blue. */
 const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
 /** Over the clear northern reefs (shared waterClarity 1): the reds still go, but the bottom shows through 8 m of water. */
@@ -92,6 +99,121 @@ export interface BayWaterOptions {
    */
   coasts?: readonly (readonly (readonly [number, number])[])[] | undefined;
   quality: WaterQuality;
+  /** Sawgrass Island is in the world: tint the water over its marsh, creeks and flats (gladeTint). */
+  glade?: boolean;
+  /** Mangroves standing in the water elsewhere (Mangrove Key): tea-stain and calm the creeks between them (mangroveTint). */
+  mangroves?: readonly { x: number; z: number }[];
+}
+
+/** Texels per side of the glade's tint map (m per texel). */
+const GLADE_TEXEL = 8;
+
+/**
+ * Sawgrass Island's water tint, a small map over its box: R how much of the bed shows (the marsh a hand's breadth deep,
+ * the flats a metre or two), G how tea-stained the water is (the creeks, the mangroves and cypress), B inside the coast
+ * (calm, no surf). Its edge texels are open sea (all zero), so clamping to the edge needs no bounds test.
+ */
+export interface WaterTint {
+  data: Uint8Array;
+  width: number;
+  height: number;
+  /** The map's north-west corner (m) and its texel size (m). */
+  west: number;
+  north: number;
+  texel: number;
+}
+
+export function gladeTint(): WaterTint {
+  const f = gladeField();
+  const width = Math.floor((GLADE_BOX.east - GLADE_BOX.west) / GLADE_TEXEL);
+  const height = Math.floor((GLADE_BOX.south - GLADE_BOX.north) / GLADE_TEXEL);
+  const data = new Uint8Array(width * height * 4);
+  const per = GLADE_TEXEL / GLADE_STEP;
+  for (let ty = 0; ty < height; ty++) {
+    for (let tx = 0; tx < width; tx++) {
+      let shallow = 0;
+      let tea = 0;
+      let inside = 0;
+      let n = 0;
+      for (let b = 0; b < per; b++) {
+        for (let a = 0; a < per; a++) {
+          const k = (ty * per + b) * f.nx + tx * per + a;
+          const depth = -0.9 - f.heights[k]! / 100;
+          const z = f.zones[k]!;
+          shallow += 1 - Math.min(1, Math.max(0, (depth - 0.1) / 2.6));
+          tea += z === GladeZone.Mangrove || z === GladeZone.Cypress || z === GladeZone.Bank ? 1 : z === GladeZone.Water ? 0.8 : z === GladeZone.Sawgrass ? 0.25 : 0;
+          inside += z === GladeZone.Flat ? 0 : 1;
+          n++;
+        }
+      }
+      const edge = tx === 0 || ty === 0 || tx === width - 1 || ty === height - 1;
+      const o = (ty * width + tx) * 4;
+      data[o] = edge ? 0 : Math.round((shallow / n) * 255);
+      data[o + 1] = edge ? 0 : Math.round((tea / n) * 255);
+      data[o + 2] = edge ? 0 : Math.round((inside / n) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  return { data, width, height, west: GLADE_BOX.west, north: GLADE_BOX.north, texel: GLADE_TEXEL };
+}
+
+/** Texels per side of a mangrove tint map (m per texel): the keys' creeks are 10 to 20 m wide. */
+const MANGROVE_TEXEL = 4;
+/** How far past the last trees a mangrove tint map reaches (m). */
+const MANGROVE_MARGIN = 28;
+
+/**
+ * The same kind of map as gladeTint over a stand of mangroves out in the bay (Mangrove Key): tea-stained (G) and calm
+ * (B) among and close by the trees, open water further out. Nothing for the bed (R): the cay bank is sand, seen through
+ * the bay's own water. Its edge texels are zero, so it clamps to open sea.
+ */
+export function mangroveTint(trees: readonly { x: number; z: number }[]): WaterTint | null {
+  if (!trees.length) return null;
+  let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const t of trees) {
+    west = Math.min(west, t.x);
+    east = Math.max(east, t.x);
+    north = Math.min(north, t.z);
+    south = Math.max(south, t.z);
+  }
+  west = Math.floor((west - MANGROVE_MARGIN) / MANGROVE_TEXEL) * MANGROVE_TEXEL;
+  north = Math.floor((north - MANGROVE_MARGIN) / MANGROVE_TEXEL) * MANGROVE_TEXEL;
+  const width = Math.ceil((east + MANGROVE_MARGIN - west) / MANGROVE_TEXEL);
+  const height = Math.ceil((south + MANGROVE_MARGIN - north) / MANGROVE_TEXEL);
+  // Nearest tree by a coarse grid.
+  const cell = 8;
+  const grid = new Map<number, { x: number; z: number }[]>();
+  const key = (i: number, j: number) => i * 65536 + j;
+  for (const t of trees) {
+    const k = key(Math.floor((t.x - west) / cell), Math.floor((t.z - north) / cell));
+    const list = grid.get(k);
+    if (list) list.push(t);
+    else grid.set(k, [t]);
+  }
+  const reach = Math.ceil(24 / cell);
+  const data = new Uint8Array(width * height * 4);
+  const smooth = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let ty = 1; ty < height - 1; ty++) {
+    for (let tx = 1; tx < width - 1; tx++) {
+      const x = west + (tx + 0.5) * MANGROVE_TEXEL;
+      const z = north + (ty + 0.5) * MANGROVE_TEXEL;
+      const [ci, cj] = [Math.floor((x - west) / cell), Math.floor((z - north) / cell)];
+      let near = Infinity;
+      for (let dj = -reach; dj <= reach; dj++) {
+        for (let di = -reach; di <= reach; di++) {
+          for (const t of grid.get(key(ci + di, cj + dj)) ?? []) near = Math.min(near, Math.hypot(t.x - x, t.z - z));
+        }
+      }
+      const o = (ty * width + tx) * 4;
+      data[o + 1] = Math.round((1 - smooth(5, 20, near)) * 255);
+      data[o + 2] = Math.round((1 - smooth(8, 24, near)) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  return { data, width, height, west, north, texel: MANGROVE_TEXEL };
 }
 
 /**
@@ -100,26 +222,45 @@ export interface BayWaterOptions {
  * way as everything else, and the reflection goes through the same Fresnel and energy terms.
  */
 class PlanarEnvironmentNode extends THREE.EnvironmentNode {
-  constructor(envNode: THREE.Node, private readonly planar: Vec3Node) {
+  constructor(envNode: THREE.Node, private readonly planar: Vec3Node | null, private readonly trust: FloatNode, private readonly skyShade: Vec3Node | null) {
     super(envNode);
   }
 
   override setup(builder: THREE.NodeBuilder): THREE.Node | null | undefined {
     super.setup(builder);
-    (builder.context as { radiance: { assign(v: Vec3Node): void } }).radiance.assign(this.planar);
+    // The sky's image lighting is in radiance now: shaded where something stands between the water and the sky, then
+    // the planar reflection takes over from it as far as it is trusted.
+    const radiance = (builder.context as { radiance: Vec3Node & { assign(v: Vec3Node): void } }).radiance;
+    if (this.skyShade) radiance.assign(radiance.mul(this.skyShade));
+    if (this.planar) radiance.assign(mix(radiance, this.planar, this.trust));
     return undefined;
   }
 }
 
 class WaterMaterial extends THREE.MeshPhysicalNodeMaterial {
   planarRadiance: Vec3Node | null = null;
+  /** How far the planar reflection replaces the sky's image lighting (1 = all of it). */
+  planarTrust: FloatNode = float(1);
+  /** What reaches the water of the sky's image lighting, per channel (null = all of it). */
+  skyShade: Vec3Node | null = null;
 
   override setupEnvironment(builder: THREE.NodeBuilder): THREE.EnvironmentNode | null {
     const env = super.setupEnvironment(builder);
-    if (!env || !this.planarRadiance) return env;
-    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance);
+    if (!env || (!this.planarRadiance && !this.skyShade)) return env;
+    return new PlanarEnvironmentNode(env.envNode!, this.planarRadiance, this.planarTrust, this.skyShade);
   }
 }
+
+/** Weights of the reflection's streak taps: the centre, then each pair further up and down the screen (sum 1). */
+export const STREAK_WEIGHTS: readonly number[] = [0.28, 0.22, 0.14];
+/** Longest streak, as a fraction of the screen's height either side. */
+const STREAK_MAX = 0.12;
+/** Share of the facets' true reflected-ray turn applied (the rest is lost to the reflection's low resolution anyway). */
+const REFLECTION_WOBBLE = 0.6;
+/** Distance from the camera (m) over which the water goes from mirroring nearby things to mirroring far ones. */
+const FAR_REFLECTION = [60, 250] as const;
+/** How much of the planar reflection gives way to the sky's image lighting where the chop is roughest. */
+const PLANAR_ROUGH_FADE = 0.6;
 
 /**
  * A grid centred on the origin that is dense near the middle and coarse further out, with its
@@ -224,6 +365,13 @@ export class BayWater {
   private readonly grid: boolean;
   /** The buoy line round the pocket rooms' fenced-off water. */
   private readonly buoys = new PocketBuoys();
+  /**
+   * While true the reflection isn't drawn (the water shows none). The game holds it through the warm-up frame drawn
+   * before joining and the first frame after, under the loading screen where the water can't be seen: on a software GPU
+   * (CI's) the reflection's own pipelines cost seconds there, which only delayed the join. It is drawn from the next frame,
+   * still under the loading screen, which waits for its pipelines like any other's.
+   */
+  holdReflection = false;
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
@@ -297,6 +445,23 @@ export class BayWater {
       lost = lost.add(float(1).sub(shown).mul(layer.weight * CHOP_RMS).pow(2));
       if (i < 2) crest = crest.add(sample.z.mul(i === 0 ? 0.6 : 0.4));
     });
+    // Sawgrass Island: the bed showing through its shallows, tea-stained creeks and swamps, no surf behind the mangroves.
+    // Mangrove Key's creeks too: the same tint, from a map round its trees. The maps don't overlap and clamp to zero.
+    let glade: THREE.Node<'vec4'> | null = null;
+    const tints = [options.glade ? gladeTint() : null, options.mangroves?.length ? mangroveTint(options.mangroves) : null];
+    for (const tint of tints) {
+      if (!tint) continue;
+      const tintTex = new THREE.DataTexture(tint.data, tint.width, tint.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tintTex.minFilter = tintTex.magFilter = THREE.LinearFilter;
+      tintTex.wrapS = tintTex.wrapT = THREE.ClampToEdgeWrapping;
+      tintTex.needsUpdate = true;
+      this.disposables.push(tintTex);
+      const size = vec2(tint.width * tint.texel, tint.height * tint.texel);
+      const sample = texture(tintTex, p.xz.sub(vec2(tint.west, tint.north)).div(size));
+      glade = glade ? glade.add(sample) : sample;
+    }
+    // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
+    if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
     const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     material.normalNode = transformNormalToView(normal);
 
@@ -314,13 +479,28 @@ export class BayWater {
       const coastUv = p.xz.sub(vec2(coast.x0, coast.z0)).div(coast.size);
       toShore = min(toShore, texture(coastTex, coastUv).r.mul(SHORE_RANGE));
     }
+    if (glade) toShore = max(toShore, glade.z.mul(SHORE_RANGE));
     const breakup = smoothstep(0.38, 0.72, crest);
     const edge = smoothstep(0.9, 0.1, toShore);
     const wash = pow(sin(toShore.mul(1.7).sub(time.mul(1.25))).mul(0.5).add(0.5), 6).mul(smoothstep(5, 0.6, toShore));
     const foam: FloatNode = clamp(edge.mul(breakup.mul(0.5).add(0.5)).add(wash.mul(breakup).mul(0.65)), 0, 1);
-    const body = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    let body: Vec3Node = mix(vec3(BODY_SHORE.r, BODY_SHORE.g, BODY_SHORE.b), vec3(BODY_DEEP.r, BODY_DEEP.g, BODY_DEEP.b), smoothstep(0, 28, toShore));
+    if (glade) {
+      // Little water to scatter light back in the shallows; what there is, milky green over the flats and tea-brown in
+      // the creeks and under the trees.
+      body = mix(body, vec3(0.05, 0.075, 0.055), glade.x.mul(0.6));
+      body = mix(body, vec3(0.018, 0.013, 0.006), glade.y);
+    }
 
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
+    if (glade) {
+      // A creek between mangroves (or a swamp under cypress) mirrors the trees walling it in, not the sky: a ray off the
+      // water low over the horizon meets leaves. Only the open sky overhead reaches it. Without this, calm creek water
+      // at a low angle turned the sky's near-white.
+      const up = reflect(view.negate(), normal).y;
+      const walled = float(1).sub(smoothstep(0.05, 0.5, up)).mul(glade.y.min(1));
+      material.skyShade = mix(vec3(1), vec3(SHELTER_SKY.r, SHELTER_SKY.g, SHELTER_SKY.b), walled);
+    }
     if (quality.refraction) {
       // Look through the surface: offset the screen lookup by the normal (less with distance), but
       // never onto something in front of the water. Then absorb along the path through the water.
@@ -332,7 +512,9 @@ export class BayWater {
       const thickness = max(waterZ.sub(zAt(uv)), 0).mul(distance.div(max(waterZ.negate(), 0.01)));
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
-      const absorb = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
+      let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
+      // The marsh's water is clear but tannin-stained: blue goes first, then green, so the bed shows golden-brown.
+      if (glade) absorb = mix(mix(absorb, vec3(0.35, 0.5, 0.9), glade.x), vec3(0.9, 1.5, 2.6), glade.y);
       const transmit = exp(absorb.mul(thickness.add(thickness.mul(view.y))).negate());
       const seen = viewportSharedTexture(uv).rgb;
       material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(float(1).sub(foam));
@@ -340,13 +522,18 @@ export class BayWater {
       material.transparent = true;
       material.depthWrite = true;
     } else {
-      material.colorNode = mix(body, vec3(0.75, 0.76, 0.74), foam);
+      // Without refraction the bed can't be seen through the surface: on Sawgrass Island's shallows the water takes its
+      // colour (the golden marl and periphyton of the prairie, the flats' pale marl, peat under the trees) instead.
+      const seen = glade ? mix(body, mix(vec3(0.2, 0.18, 0.1), vec3(0.03, 0.022, 0.012), glade.y), glade.x.mul(0.85)) : body;
+      material.colorNode = mix(seen, vec3(0.75, 0.76, 0.74), foam);
     }
     // Sub-pixel waves far off widen the sun's glitter path; foam is matte.
     // Beckmann-style: alpha grows with the square root of the unresolved slope variance (half of it,
     // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
     const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
-    material.roughnessNode = mix(alpha.sqrt(), float(0.75), foam);
+    // Over the marsh's shallows, periphyton, floating litter and stems break the surface up: a duller, blurred sheen.
+    const rough = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    material.roughnessNode = mix(rough, float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
     // No water inside a hull (see hull-mask.ts): the same test as hullCovers, for each slot.
@@ -382,14 +569,47 @@ export class BayWater {
     if (quality.reflection > 0) {
       const mirror = reflector({ resolutionScale: quality.reflection, bounces: false, generateMipmaps: true });
       // Blur the reflection where the chop is too fine to draw, matching the rougher glitter.
-      mirror.levelNode = lost.sqrt().mul(14).clamp(0, 3);
+      // The marsh's and creeks' still water would mirror the low-resolution reflection texel for texel, as blocks: a
+      // touch of blur there.
+      const blur = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)).add(glade.z.min(1).mul(2.4)) : lost.sqrt().mul(14)).clamp(0, 3);
       // The mirror plane faces up at the water level.
       mirror.target.rotation.x = -Math.PI / 2;
       mirror.target.position.y = level;
       this.group.add(mirror.target);
-      mirror.uvNode = mirror.uvNode!.add(normal.xz.mul(float(1.6).div(max(distance, 2))));
-      material.planarRadiance = mirror.rgb;
-      trimReflection(mirror.reflector, quality.reflectionInterval);
+      // A tilted facet turns the reflected ray by twice its slope, so what it shows moves by that angle times how far
+      // the reflected thing stands beyond the surface: barely for a hull or pier standing in the water, by the full angle
+      // for the far skyline, a good fraction of the screen. That is what breaks a real bay's reflection of a distant
+      // city into wavering streaks instead of a clean mirror copy. Water near the camera mostly mirrors what stands in
+      // or by it (keep the gentle near-field offset); water far off mostly mirrors what stands far beyond it.
+      // (The reflection's depth can't tell them apart: the skyline is squeezed in front of the far plane.)
+      const mirrorUv = mirror.uvNode!;
+      const farness = smoothstep(FAR_REFLECTION[0], FAR_REFLECTION[1], distance);
+      const turn = farness.mul(2 * REFLECTION_WOBBLE);
+      // Angle to screen fraction: half the projection's focal scale per radian (screen height spans 2/f in tangent).
+      const projection = cameraProjectionMatrix as unknown as { element(i: number): { element(i: number): FloatNode } };
+      const toScreen = projection.element(1).element(1).mul(0.5);
+      mirror.uvNode = mirrorUv.add(normal.xz.mul(turn.mul(toScreen).add(float(1.6).div(max(distance, 2)))));
+      // The chop too fine to draw turns rays the same way, by its unresolved slope, so far things smear into vertical
+      // streaks: taps up and down the screen over that spread, with the mip blur just wide enough to join them. A round
+      // mip blur alone left the far skyline as a soft dark copy of itself across the bay from the air.
+      const spread = lost.sqrt().mul(farness).mul(toScreen).mul(2 * REFLECTION_WOBBLE).min(STREAK_MAX);
+      const baseUv = mirror.uvNode!;
+      const tapPixels = spread.mul(screenSize.y.mul(quality.reflection / (STREAK_WEIGHTS.length - 1)));
+      mirror.levelNode = max(blur.mul(0.5), log2(max(tapPixels, 1))).min(5);
+      let streak: Vec3Node = mirror.rgb.mul(STREAK_WEIGHTS[0]!);
+      for (let i = 1; i < STREAK_WEIGHTS.length; i++) {
+        for (const side of [-1, 1]) {
+          const tap = mirror.clone();
+          tap.uvNode = baseUv.add(vec2(0, spread.mul(side * i / (STREAK_WEIGHTS.length - 1))));
+          tap.levelNode = mirror.levelNode;
+          streak = streak.add(tap.rgb.mul(STREAK_WEIGHTS[i]!));
+        }
+      }
+      // Smeared that far, most facets catch the sky rather than the low skyline: lean on the sky's own image lighting,
+      // so far towers show as faint streaks instead of a dark copy of themselves.
+      material.planarRadiance = streak;
+      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE));
+      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection);
       this.disposables.push(mirror.reflector);
     }
 
@@ -461,8 +681,38 @@ export class BayWater {
 }
 
 interface ReflectorInternals {
-  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera }): unknown;
+  updateBefore(frame: { scene: THREE.Scene; camera: THREE.Camera; renderer: THREE.WebGPURenderer }): unknown;
   getVirtualCamera(camera: THREE.Camera): THREE.Camera;
+  getRenderTarget(camera: THREE.Camera): THREE.RenderTarget;
+}
+
+/** The parts of three's MRT node this reads: one node per named output (three r187). */
+type MrtInternals = THREE.Node & { outputNodes?: Record<string, unknown> };
+
+/**
+ * Gives the reflection's target the same named outputs as the scene pass's MRT ("output", plus the normal for GTAO), so
+ * the reflection can draw with that MRT instead of none. A material's shader is built from the target's outputs, so with
+ * no MRT every reflected material compiled a second program of its own: about 50 of them at Medium, several seconds of
+ * the first frame on a software GPU (CI's) and a second pipeline each everywhere. With the same outputs, the reflection
+ * reuses the main pass's programs. The extra outputs are written but never read; they are 8-bit to keep them cheap.
+ * Returns false (and changes nothing) when the target can't match, in which case the reflection draws without an MRT.
+ */
+export function matchMrtOutputs(target: THREE.RenderTarget, mrt: MrtInternals | null): boolean {
+  const names = mrt?.outputNodes ? Object.keys(mrt.outputNodes) : [];
+  if (!names.includes('output')) return false;
+  const textures = target.textures;
+  if (textures[0]!.name !== 'output' && textures[0]!.name !== '') return false;
+  textures[0]!.name = 'output';
+  for (const name of names) {
+    if (textures.some((t) => t.name === name)) continue;
+    const extra = textures[0]!.clone();
+    extra.name = name;
+    extra.type = THREE.UnsignedByteType;
+    extra.generateMipmaps = false;
+    extra.minFilter = THREE.LinearFilter;
+    textures.push(extra);
+  }
+  return true;
 }
 
 /** The layer the reflection camera draws: lights and everything tall enough to show in the water. */
@@ -478,6 +728,9 @@ export function reflects(object: THREE.Object3D): boolean {
   if ((object as THREE.Light).isLight) return object.layers.isEnabled(0);
   // A mesh that reads the frame (heat shimmer) mustn't draw in the reflection pass: see screen-only.ts.
   if (isScreenOnly(object)) return false;
+  // A shadow-only proxy (shadow-casters.ts: a position-only merged copy for the sun's shadow pass, plain white) is never
+  // seen by the view camera; drawn in the reflection it put a white sheet of the destroyer's hull on the night water.
+  if (object.layers.isEnabled(SHADOW_ONLY_LAYER) && !object.layers.isEnabled(0)) return false;
   const mesh = object as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
   if (!mesh.isMesh || mesh.isSkinnedMesh) return false;
   if (mesh.isInstancedMesh) {
@@ -497,12 +750,13 @@ export function reflects(object: THREE.Object3D): boolean {
  * the main view draws instead of drawing them again for its own camera (three.js keys shadow
  * updates per camera), and on tiers that ask for it redraws every other frame.
  */
-function trimReflection(node: unknown, interval: number): void {
+function trimReflection(node: unknown, interval: number, held: () => boolean): void {
   const reflector = node as ReflectorInternals;
   const draw = reflector.updateBefore.bind(reflector);
   let shadows: THREE.LightShadow[] = [];
   let frame = 0;
   reflector.updateBefore = (state) => {
+    if (held()) return undefined;
     // Re-sort every half second or so: cells stream in and out, and lights come and go.
     if (frame % 30 === 0) {
       shadows = [];
@@ -514,12 +768,20 @@ function trimReflection(node: unknown, interval: number): void {
       });
     }
     if (frame++ % interval !== 0) return undefined;
-    reflector.getVirtualCamera(state.camera).layers.set(REFLECTED_LAYER);
+    const virtualCamera = reflector.getVirtualCamera(state.camera);
+    virtualCamera.layers.set(REFLECTED_LAYER);
     const auto = shadows.map((s) => s.autoUpdate);
     for (const s of shadows) s.autoUpdate = false;
+    // Draw with the scene pass's MRT (three's reflector clears it) so the reflected materials share its programs.
+    const renderer = state.renderer;
+    const setMRT = renderer.setMRT;
+    if (matchMrtOutputs(reflector.getRenderTarget(virtualCamera), renderer.getMRT() as MrtInternals | null)) {
+      renderer.setMRT = function (this: THREE.WebGPURenderer, mrt) { return mrt === null ? this : setMRT.call(this, mrt); };
+    }
     try {
       return draw(state);
     } finally {
+      renderer.setMRT = setMRT;
       shadows.forEach((s, i) => { s.autoUpdate = auto[i]!; });
     }
   };

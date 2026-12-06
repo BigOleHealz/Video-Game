@@ -1,4 +1,4 @@
-import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, SUNBREAK_CACHE, SUNBREAK_CACHE_REACH, sunbreakPlan, CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
+import { cayNaturalHeight, inSunbreak, inSunbreakFlood, nearSunbreak, PALM_CAY, sunbreakCache, sunbreakFinds, SUNBREAK_CACHE_REACH, sunbreakPlan, CAVE_OPENINGS, inCave, CAVE_CASE_WEAPONS, CAVE_FIND_SPOTS, CAVE_LOOT_REACH, CAVE_LOOT_REFRESH_TICKS, CAVE_NODES, caveFloorAt, isDead, isSwimming, nearCaves, STASH_SPOT, SWIM_DRAFT, TREASURE_VALUES, TreasureKind, type Rng, type Simulation, type Treasure } from '@game/shared';
 
 export interface CaveLootHooks {
   give(id: number, amount: number, reason: string): void;
@@ -8,8 +8,9 @@ export interface CaveLootHooks {
 
 /** Wire ids for the cave's loot, above the range the reef's caches cycle through (treasure.ts). */
 export const CAVE_LOOT_IDS = 0xff01;
-/** The Sunbreak Caves' scavenger cache. */
+/** The Sunbreak Caves' scavenger cache, and their finds (shared sunbreakFinds) from SUNBREAK_FIND_IDS on. */
 export const SUNBREAK_CACHE_ID = 0xff08;
+export const SUNBREAK_FIND_IDS = 0xff10;
 
 interface Item {
   id: number;
@@ -17,8 +18,10 @@ interface Item {
   x: number;
   y: number;
   z: number;
-  /** Found on foot (the Sunbreak Caves' cache), not by a diver. */
+  /** Found on foot (the Sunbreak Caves' cache and dry finds), not by a diver. */
   walk?: boolean;
+  /** In the Sunbreak Caves (the dry labyrinth or its flooded level), not Blackwater. */
+  sunbreak?: boolean;
 }
 
 const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
@@ -50,8 +53,12 @@ export class CaveLoot {
     });
     // The Sunbreak Caves' scavenger cache, where the room has Palm Cay.
     if (sim.layout.lands.some((l) => l.name === PALM_CAY.name)) {
-      const c = SUNBREAK_CACHE;
-      this.items.push({ id: SUNBREAK_CACHE_ID, kind: TreasureKind.ScavengerCache, x: c.x, y: sunbreakPlan(c.x, c.z).floor, z: c.z, walk: true });
+      const c = sunbreakCache();
+      this.items.push({ id: SUNBREAK_CACHE_ID, kind: TreasureKind.ScavengerCache, x: c.x, y: sunbreakPlan(c.x, c.z).floor, z: c.z, walk: true, sunbreak: true });
+      // And the finds off the beaten track: a lost dry-bag at the back of a far dead end, or down a flooded side passage.
+      sunbreakFinds().forEach((f, i) => {
+        this.items.push({ id: SUNBREAK_FIND_IDS + i, kind: TreasureKind.CaveFind, x: f.x, y: f.y + (f.drowned ? 0.05 : 0), z: f.z, walk: !f.drowned, sunbreak: true });
+      });
     }
   }
 
@@ -64,10 +71,11 @@ export class CaveLoot {
     for (const [pid, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
       const swimming = isSwimming(p);
-      if (swimming ? !nearCaves(p.x, p.z) : !nearSunbreak(p.x, p.z)) continue;
+      const sunbreak = nearSunbreak(p.x, p.z);
+      if (!sunbreak && !(swimming && nearCaves(p.x, p.z))) continue;
       const by = swimming ? p.y + SWIM_DRAFT : p.y + 0.5;
       for (const item of this.items) {
-        if (!item.walk !== swimming) continue;
+        if (!item.walk !== swimming || !!item.sunbreak !== sunbreak) continue;
         const reach = item.walk ? SUNBREAK_CACHE_REACH : CAVE_LOOT_REACH;
         if (Math.hypot(p.x - item.x, by - item.y, p.z - item.z) > reach || !this.available(pid, item, tick)) continue;
         let mine = this.taken.get(pid);
@@ -87,11 +95,20 @@ export class CaveLoot {
   near(pid: number, x: number, y: number, z: number, tick: number): Treasure[] {
     // The Sunbreak cache: once they're in those caves (or close by them).
     if (nearSunbreak(x, z, 10)) {
-      const cache = this.items.filter((i) => i.walk && this.available(pid, i, tick) && (inSunbreak(x, y, z, palmGround) || Math.hypot(x - i.x, z - i.z) < 40));
-      return cache.map(({ id, kind, x: ix, y: iy, z: iz }) => ({ id, kind, x: ix, y: iy, z: iz }));
+      // The dry ones once they're in the labyrinth (or close by); a drowned find once they're down in the flooded level.
+      const inside = inSunbreak(x, y, z, palmGround);
+      const down = inSunbreakFlood(x, y, z, 1);
+      const here = this.items.filter((i) => {
+        if (!i.sunbreak || !this.available(pid, i, tick)) return false;
+        const d = Math.hypot(x - i.x, z - i.z);
+        // The cache from anywhere in the labyrinth; a find from its part of it (nobody sees further in there anyway).
+        if (i.kind === TreasureKind.ScavengerCache) return inside || d < 40;
+        return i.walk ? d < 45 : (down || y < i.y + 12) && d < 40;
+      });
+      return here.map(({ id, kind, x: ix, y: iy, z: iz }) => ({ id, kind, x: ix, y: iy, z: iz }));
     }
     if (!inCave(x, y, z, 3) && !CAVE_OPENINGS.some((o) => Math.hypot(x - o.x, y - o.y, z - o.z) < 30)) return [];
-    return this.items.filter((i) => !i.walk && this.available(pid, i, tick)).map(({ id, kind, x: ix, y, z: iz }) => ({ id, kind, x: ix, y, z: iz }));
+    return this.items.filter((i) => !i.walk && !i.sunbreak && this.available(pid, i, tick)).map(({ id, kind, x: ix, y, z: iz }) => ({ id, kind, x: ix, y, z: iz }));
   }
 
   /** A player left: their claims go with them. */

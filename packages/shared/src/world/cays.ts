@@ -1,6 +1,8 @@
-import { polygonDistance, type Land } from './block';
+import { polygonDistance, polygonDistanceWithin, type Land } from './block';
 import { bankNoise } from './cay-bank';
+import { PALM_CAY_PALMS } from './palm-cay-palms';
 import { sunbreakCarve } from './sunbreak';
+import { batteryCarve } from './turtle-battery';
 import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
 
 /**
@@ -73,6 +75,22 @@ export interface CayTrail {
   points: readonly (readonly [number, number])[];
 }
 
+/**
+ * A palm placed by hand (CayDef `palms`): leaning `lean` radians toward (sin leanYaw, cos leanYaw) in x, z (-π/2 is due
+ * west), `yaw` about its trunk first, `scale` on the street palm. The physics stands a trunk post (PALM_TRUNK) at each.
+ */
+export interface CayPalm {
+  x: number;
+  z: number;
+  lean: number;
+  leanYaw: number;
+  scale: number;
+  yaw: number;
+}
+
+/** A hand-placed palm's trunk collider: a post this wide (m radius) and high from the ground. */
+export const PALM_TRUNK = { r: 0.2, h: 2.4 };
+
 /** A place on the key worth marking on the map. */
 export interface CaySight {
   id: string;
@@ -92,6 +110,11 @@ export interface CayDef {
   seed: number;
   /** The shore that isn't beach: limestone ironshore, or a mangrove fringe. */
   fringe: 'rock' | 'mangrove';
+  /**
+   * A rocky shore as a low ironshore bench (optional): the ground rises over `rise` metres inland instead of the default
+   * gentle slope, and `jag` metres of pitted, jagged relief roughen the last few metres to the water.
+   */
+  ironshore?: { rise: number; jag: number };
   /** The interior's height before ridges (m), and how much the ground wanders by. */
   base: number;
   bumps: number;
@@ -99,6 +122,13 @@ export interface CayDef {
   ridges: readonly CayRidge[];
   dips: readonly CayDip[];
   pools: readonly CayPool[];
+  /**
+   * How much of the interior is bare limestone pavement rather than scrub (0 to 1, none if left out): a wind-scoured
+   * rock key like Turtle Rocks is mostly bare rock, the scrub in its hollows.
+   */
+  barren?: number;
+  /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
+  palms?: readonly CayPalm[];
   landing: CayLanding;
   /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
   carve?: (x: number, z: number, ground: number) => number;
@@ -133,6 +163,7 @@ export const PALM_CAY: CayDef = {
   rough: 0.07,
   seed: 0x9a1c,
   fringe: 'rock',
+  ironshore: { rise: 3, jag: 0.35 },
   base: 1.25,
   bumps: 0.4,
   beaches: [
@@ -151,8 +182,17 @@ export const PALM_CAY: CayDef = {
     { a: [1262, -392], b: [1320, -300], h: 2.1, w: 30 },
     { a: [1320, -300], b: [1268, -205], h: 1.2, w: 26 },
   ],
-  dips: [],
-  pools: [],
+  // A cleft down through the ironshore bench to the Sunbreak Caves' sea notch, so the notch lies open to the sky.
+  dips: [{ x: 1265, z: -418, r: 4, to: 1.6, edge: 3 }],
+  // Tide pools in the ironshore bench along the north horn's outer shore, a few metres back from the surf, reached by
+  // the tide-pool spur from the loop.
+  pools: [
+    { x: 1020, z: -454, r: 2.8, floor: 0.38, surface: 0.7 },
+    { x: 1046, z: -458, r: 2.2, floor: 0.42, surface: 0.72 },
+    { x: 1062, z: -458, r: 3.2, floor: 0.34, surface: 0.68 },
+    { x: 1089, z: -457, r: 2.4, floor: 0.4, surface: 0.72 },
+  ],
+  palms: PALM_CAY_PALMS,
   landing: { name: 'Palm Cay landing', x: 1107, z: -300, dir: 'w', length: 36, width: 3.2 },
   carve: sunbreakCarve,
   trails: [
@@ -165,16 +205,25 @@ export const PALM_CAY: CayDef = {
         [1268, -222], [1222, -210], [1178, -222], [1146, -250], [1124, -278], [1110, -300],
       ],
     },
+    {
+      id: 'palm-pools',
+      name: 'Tide pool spur',
+      kind: 'spur',
+      // Off the loop just past the landing, north over the horn's neck through the hammock to the pools on its outer shore.
+      points: [[1138, -302], [1133, -330], [1131, -360], [1124, -388], [1108, -408], [1090, -428], [1076, -440], [1066, -449]],
+    },
   ],
   sights: [
     { id: 'palm-cay', name: 'Palm Cay', note: 'boat landing in the west cove, 0.5 km island loop', x: 1220, z: -300 },
-    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'sea entrance on the north shore, two ways in by the loop', x: 1262, z: -376 },
+    { id: 'palm-tide-pools', name: 'Palm Cay tide pools', note: 'rock pools in the north shore ironshore, up the spur from the loop', x: 1054, z: -452 },
+    { id: 'sunbreak-caves', name: 'Sunbreak Caves', note: 'a limestone labyrinth: sea entrance on the north shore, ramps down from the key, sumps down to flooded caverns (scuba)', x: 1262, z: -376 },
   ],
 };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Mangrove Key: a long teardrop, broad end south, its tail running north into mangroves; two flooded inlets, one each
-// side, and a dry ridge down its east side.
+// side (the east one a creek a boat can nose into, the west one shoaling to a knee-deep head the wade crosses), and a
+// dry ridge down its east side. Its fringe, overlook and wade markers are mangrove-key.ts.
 
 export const MANGROVE_KEY: CayDef = {
   id: 'mangrove-key',
@@ -182,13 +231,16 @@ export const MANGROVE_KEY: CayDef = {
   drawn: [
     // The south-west landing beach, east round the broad south end, then up the east shore.
     [1601, -242], [1640, -212], [1700, -200], [1760, -212], [1810, -245], [1840, -290], [1846, -334],
-    // The east inlet: a creek reaching in west, mangroves round it (its corners smooth so the splits can't close it).
-    [1842, -362, 0.02], [1822, -362, 0.02], [1806, -370, 0.02], [1800, -380, 0.02], [1810, -390, 0.02], [1840, -398],
+    // The east creek: a winding tidal creek reaching in west, wide enough at its mouth for a boat to nose in between the
+    // mangroves and shoaling to mud at its head (its corners smooth so the splits can't close it).
+    [1844, -338, 0.02], [1824, -344, 0.02], [1804, -348, 0.02], [1788, -355, 0.02], [1777, -365, 0.02], [1784, -376, 0.02],
+    [1802, -384, 0.02], [1822, -394, 0.02], [1840, -404],
     [1834, -440], [1822, -474], [1806, -506], [1790, -532], [1772, -524], [1752, -494], [1730, -458], [1712, -420],
-    [1702, -384],
-    // The west inlet, reaching in east from the west shore.
-    [1704, -374, 0.02], [1726, -370, 0.02], [1742, -362, 0.02], [1744, -352, 0.02], [1730, -348, 0.02], [1702, -346],
-    [1676, -322], [1650, -304], [1622, -288], [1598, -268],
+    [1706, -406],
+    // The west inlet, reaching in east from the west shore to a knee-deep head by the overlook (the wade crosses it).
+    [1700, -392, 0.02], [1714, -383, 0.02], [1731, -378, 0.02], [1746, -373, 0.02], [1755, -362, 0.02], [1746, -351, 0.02],
+    [1728, -346, 0.02], [1708, -340, 0.02], [1688, -330],
+    [1666, -316], [1650, -304], [1622, -288], [1598, -268],
   ],
   rough: 0.06,
   seed: 0x3a9e,
@@ -210,7 +262,7 @@ export const MANGROVE_KEY: CayDef = {
   ],
   dips: [],
   pools: [],
-  landing: { name: 'Mangrove Key landing', x: 1601, z: -258, dir: 'w', length: 36, width: 3.2 },
+  landing: { name: 'Mangrove Key landing', x: 1601, z: -258, dir: 'w', length: 40, width: 3.2 },
   trails: [
     {
       id: 'mangrove-loop',
@@ -222,15 +274,30 @@ export const MANGROVE_KEY: CayDef = {
       ],
     },
     {
+      // From the overlook down to the west inlet's head and across it, knee-deep, between marker posts.
       id: 'mangrove-wade',
       name: 'Inlet wade',
       kind: 'spur',
-      points: [[1708, -310], [1716, -326], [1722, -340]],
+      points: [[1756, -330], [1746, -340], [1740, -349], [1740, -377]],
+    },
+    {
+      // The dry way back from the far bank: round the inlet's head and over the neck between the creeks.
+      id: 'mangrove-wade-return',
+      name: 'Inlet wade (dry return)',
+      kind: 'spur',
+      points: [[1740, -377], [1754, -379], [1766, -366], [1774, -357], [1773, -346], [1768, -343]],
+    },
+    {
+      // Up from the loop's turn to the foot of the overlook's stair (mangrove-key.ts MANGROVE_OVERLOOK).
+      id: 'mangrove-overlook',
+      name: 'Overlook path',
+      kind: 'spur',
+      points: [[1756, -330], [1762, -336], [1768, -343]],
     },
   ],
   sights: [
     { id: 'mangrove-key', name: 'Mangrove Key', note: 'boat landing on the south-west beach, nature loop', x: 1700, z: -250 },
-    { id: 'mangrove-overlook', name: 'Mangrove overlook', note: 'looks north over the inlets', x: 1756, z: -330 },
+    { id: 'mangrove-overlook', name: 'Mangrove overlook', note: 'timber deck looking north over the creeks, the inlet wade below it', x: 1768, z: -350 },
   ],
 };
 
@@ -262,11 +329,25 @@ export const TURTLE_ROCKS: CayDef = {
   dips: [],
   pools: [
     // In the rock flats on the big lobe's east side, a few metres back from the surf.
-    { x: 2182, z: -262, r: 3.6, floor: 0.32, surface: 0.62 },
-    { x: 2176, z: -284, r: 2.8, floor: 0.4, surface: 0.66 },
+    // (Out past the battery's parapet: turtle-battery.ts.)
+    { x: 2186, z: -257, r: 3.0, floor: 0.32, surface: 0.62 },
+    { x: 2186, z: -281, r: 2.6, floor: 0.4, surface: 0.66 },
     { x: 2168, z: -230, r: 3, floor: 0.36, surface: 0.6 },
   ],
+  barren: 0.62,
+  // A ragged stand of coconuts at the back of the lee beach, where blown nuts wash up and root, and one bent survivor
+  // in the saddle's shelter, all bowed hard away from the trade wind (west and west-south-west).
+  palms: [
+    { x: 2097, z: -229, lean: 0.42, leanYaw: -1.75, scale: 1.05, yaw: 0.4 },
+    { x: 2104, z: -226, lean: 0.3, leanYaw: -1.45, scale: 0.85, yaw: 2.1 },
+    { x: 2092, z: -276, lean: 0.48, leanYaw: -1.35, scale: 1.0, yaw: 4.0 },
+    { x: 2101, z: -281, lean: 0.36, leanYaw: -1.6, scale: 1.15, yaw: 1.2 },
+    { x: 2121, z: -250, lean: 0.22, leanYaw: -1.9, scale: 0.9, yaw: 5.3 },
+    { x: 2141, z: -300, lean: 0.55, leanYaw: -1.5, scale: 0.8, yaw: 3.1 },
+  ],
   landing: { name: 'Turtle Rocks landing', x: 2080, z: -254, dir: 'w', length: 38, width: 3.2 },
+  // The battery's pad (turtle-battery.ts): the ground levelled under it and blended back round it.
+  carve: batteryCarve,
   trails: [
     {
       id: 'turtle-circuit',
@@ -279,6 +360,13 @@ export const TURTLE_ROCKS: CayDef = {
       name: 'Saddle to the north lobe',
       kind: 'spur',
       points: [[2136, -259], [2148, -282], [2151, -304], [2150, -324], [2160, -346], [2176, -360]],
+    },
+    {
+      // Off the circuit's east corner to the battery's apron, in front of its magazine doors (turtle-battery.ts).
+      id: 'turtle-battery',
+      name: 'Battery road',
+      kind: 'spur',
+      points: [[2144, -240], [2152, -248], [2160, -256]],
     },
   ],
   sights: [
@@ -340,14 +428,18 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
 function naturalGround(c: CayDef, x: number, z: number, inland: number): number {
   if (inland <= 0) return 0;
   const sand = cayBeachWeight(c, x, z);
-  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : ROCK_RISE;
+  const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : (c.ironshore?.rise ?? ROCK_RISE);
   const rise = smooth(0, shore + (SAND_RISE - shore) * sand, inland);
+  // Ironshore: jagged, pitted rock along the water (not on the beaches).
+  const jag = c.ironshore ? c.ironshore.jag * (1 - sand) * (1 - smooth(1, 5, inland)) * (bankNoise(x / 6, z / 6, c.seed + 2) * 0.6 + bankNoise(x / 3, z / 3, c.seed + 3) * 0.4 + 0.3) : 0;
   let h = c.base + c.bumps * (bankNoise(x / 19, z / 19, c.seed) * 0.7 + bankNoise(x / 6, z / 6, c.seed + 1) * 0.3);
   for (const r of c.ridges) {
     const d = segmentDistance(x, z, r.a, r.b);
     if (d < r.w * 2.5) h += r.h * Math.exp(-((d / r.w) ** 2));
   }
-  h *= rise;
+  // Bare karst: the pavement weathered into low knobs and runnels a few metres apart.
+  if (c.barren) h += c.barren * 0.45 * (0.5 - Math.abs(bankNoise(x / 4.5, z / 4.5, c.seed + 3)));
+  h = h * rise + jag * smooth(0, 0.6, inland);
   for (const d of c.dips) {
     const w = 1 - smooth(d.r, d.r + d.edge, Math.hypot(x - d.x, z - d.z));
     if (w > 0) h += (d.to - h) * w;
@@ -369,14 +461,25 @@ export function cayInland(c: CayDef, x: number, z: number): number {
   return -polygonDistance(cayOutline(c), x, z);
 }
 
+/**
+ * How far inland the ground's shape looks: every use of `inland` in naturalGround levels off by SAND_RISE (the widest
+ * shore rise, past every ironshore's and mangrove's), so past this the exact distance changes nothing and isn't worked out.
+ */
+const INLAND_CAP = 32;
+
+/** cayInland, exact up to INLAND_CAP (±INLAND_CAP past it): all the ground's height needs, and far quicker deep inland. */
+function groundInland(c: CayDef, x: number, z: number): number {
+  return -polygonDistanceWithin(cayOutline(c), x, z, INLAND_CAP);
+}
+
 /** The key's ground at (x, z) before a cave carves it (a cave's roof stands at this height over the void). */
 export function cayNaturalHeight(c: CayDef, x: number, z: number): number {
-  return naturalGround(c, x, z, cayInland(c, x, z));
+  return naturalGround(c, x, z, groundInland(c, x, z));
 }
 
 /** The key's ground at (x, z): its height inland, 0 out over the water (the beach is water.ts's). */
 export function cayHeight(c: CayDef, x: number, z: number): number {
-  return cayGround(c, x, z, cayInland(c, x, z));
+  return cayGround(c, x, z, groundInland(c, x, z));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

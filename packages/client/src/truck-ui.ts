@@ -10,6 +10,7 @@ import {
   type TruckPrompt,
   type TruckStateMessage,
 } from '@game/shared';
+import { ALERT_RADIUS, alertAt, alertVisible } from './alerts';
 import { keyTag } from './input-hints';
 
 const CSS = `
@@ -20,7 +21,7 @@ const CSS = `
 .tk.touch .tk-prompt{bottom:calc(env(safe-area-inset-bottom) + 110px)}
 .tk-bar{width:180px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;display:none}
 .tk-bar i{display:block;height:100%;background:#f2b84b;width:0}
-.tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 20px);top:calc(env(safe-area-inset-top) + 112px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
+.tk-chip{position:absolute;right:calc(env(safe-area-inset-right) + 190px);top:calc(env(safe-area-inset-top) + 98px);background:rgba(16,13,8,.72);border-radius:10px;padding:6px 10px;display:none;font-size:12px;text-align:right;max-width:calc(100vw - 200px)}
 .tk-chip b{color:#f2b84b;font-weight:700}
 /* A phone: a slim pill top centre, clear of the minimap and room pill on the left and the cash and sound on the right. */
 @media (pointer:coarse){.tk-chip{right:auto;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);font-size:11px;padding:3px 9px;white-space:nowrap;max-width:calc(100vw - 340px);overflow:hidden;text-overflow:ellipsis}}
@@ -57,6 +58,9 @@ export class TruckUi {
   private current: TruckPrompt | null = null;
   private shownKey = '';
   private shownChip = '';
+  /** Where we and the truck were last frame, for deciding who a word about it is for. */
+  private lastAt: { x: number; z: number } | null = null;
+  private truckAt: { x: number; z: number } | null = null;
 
   constructor(
     private readonly send: (action: number) => void,
@@ -83,8 +87,14 @@ export class TruckUi {
     const was = this.state;
     this.state = message;
     if (!was) return;
-    if (was.phase === TruckPhase.Idle && message.phase === TruckPhase.Driving) this.say(`Cash truck leaving ${TRUCK_STOPS[0]!.name}`);
-    else if (was.phase !== TruckPhase.Open && message.phase === TruckPhase.Open) this.say('Cash truck doors blown');
+    // Words about the truck are local (#787): only a player near it hears them. The bag we grabbed is ours.
+    const near = (at: { x: number; z: number } | null): boolean => !!at && alertVisible(alertAt(at.x, at.z, ALERT_RADIUS.truck), this.lastAt);
+    if (was.phase === TruckPhase.Idle && message.phase === TruckPhase.Driving) {
+      const bank = TRUCK_STOPS[0]!;
+      if (near({ x: bank.x, z: bank.z })) this.say(`Cash truck leaving ${bank.name}`);
+    } else if (was.phase !== TruckPhase.Open && message.phase === TruckPhase.Open) {
+      if (near(this.truckAt)) this.say('Cash truck doors blown');
+    }
     // Our grab finished and a bag left the truck: it's paid.
     else if (was.you.grabbing && !message.you.grabbing && message.bags < was.bags) this.say(`+$${TRUCK_BAG_VALUE} cash bag`);
   }
@@ -101,6 +111,8 @@ export class TruckUi {
   /** Each frame, with the truck's drawn pose (when it's out), the local player (feet, or their car) and the estimated server tick. */
   frame(truck: { x: number; z: number; yaw: number } | undefined, x: number, z: number, onFoot: boolean, tick: number): void {
     const s = this.state;
+    this.lastAt = { x, z };
+    this.truckAt = truck ? { x: truck.x, z: truck.z } : null;
     this.current = s && onFoot ? truckPrompt(s, s.you, truck, x, z, tick) : null;
     const p = this.current;
     const text = p?.detail ?? '';
@@ -115,7 +127,8 @@ export class TruckUi {
     const grabbing = s?.you.grabbing ?? 0;
     this.bar.style.display = grabbing && p ? 'block' : 'none';
     if (grabbing && p) this.fill.style.width = `${Math.round(100 * Math.max(0, Math.min(1, 1 - (grabbing - tick) / (TRUCK_GRAB_SECONDS * SECOND_TICKS))))}%`;
-    const chip = s ? truckChip(s, truck, x, z, tick) : '';
+    // The chip is an ongoing state: it shows whenever we're within range (also walking into it later); the map pin stays map-wide.
+    const chip = s && truck && alertVisible(alertAt(truck.x, truck.z, ALERT_RADIUS.truck), { x, z }, !onFoot) ? truckChip(s, truck, x, z, tick) : '';
     if (chip !== this.shownChip) {
       this.shownChip = chip;
       this.chip.style.display = chip ? 'block' : 'none';

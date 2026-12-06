@@ -90,6 +90,20 @@ export function panePoint(c: CarCabin, pane: number, u: number, v: number): { p:
   return { p: [left ? -c.halfWidth : c.halfWidth, y, z0 + (z1 - z0) * (0.12 + u * 0.76)], n: [left ? -1 : 1, 0, 0] };
 }
 
+/**
+ * How a splat on a pane facing `n` is smeared by a round flying along `d` (both unit, in the car's frame): the longer
+ * the slant, the longer the smear, in the direction the round was travelling over the glass (`spin` is the angle the
+ * mark's long axis is turned by, as the mark's own frame has it: its x axis is `setFromUnitVectors(z, n)` of x).
+ */
+export function splatShape(n: readonly [number, number, number], d: readonly [number, number, number]): { stretch: number; spin: number } {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[1], n[2]));
+  const ex = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const ey = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+  const t = new THREE.Vector3(d[0] - dn * n[0], d[1] - dn * n[1], d[2] - dn * n[2]);
+  return { stretch: Math.min(2.8, 1 / Math.max(Math.abs(dn), 0.36)), spin: t.lengthSq() < 1e-8 ? 0 : Math.atan2(t.dot(ey), t.dot(ex)) };
+}
+
 /** How each pane's level moved between two glass words: the panes that went up, and by how much. */
 export function glassChanges(before: number, after: number): { pane: number; from: number; to: number }[] {
   const out: { pane: number; from: number; to: number }[] = [];
@@ -110,6 +124,10 @@ interface Mark {
   n: [number, number, number];
   size: number;
   spin: number;
+  /** Stretched along its spin by this much (a round coming in at a slant smears its spatter). */
+  stretch?: number;
+  /** The whole windscreen torn round a hole (tornTexture), not a crack or a splat. */
+  torn?: boolean;
 }
 
 interface Pebble {
@@ -222,6 +240,134 @@ export function crackTexture(seed: number, web: boolean, weight = 1): THREE.Text
   return tex;
 }
 
+/** Where the hole sits in the torn windscreen's texture: a third of the way across, halfway up. */
+export const TORN_HOLE_U = 0.3;
+/** How wide a windscreen's top is against its foot (panePoint narrows it from 0.82 to 0.6 of the car's width). */
+const TORN_TOP = 0.74;
+
+/**
+ * A laminated windscreen a body went through (or shot out): the sheet stays in the frame, crazed edge to edge from a
+ * ragged hole, the plastic interlayer showing white where it stretched and tore round it. 2:1, the hole TORN_HOLE_U
+ * across; drawn mirrored for a hole on the other side. The hole is see-through: the pane itself stops drawing.
+ */
+export function tornTexture(seed: number): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+  if (!g) return null;
+  const rng = createRng(seed);
+  const r = () => rng.next();
+  const cx = w * TORN_HOLE_U;
+  const cy = h / 2;
+  // The crazed sheet: a faint milky haze.
+  g.fillStyle = 'rgba(222,230,234,0.1)';
+  g.fillRect(0, 0, w, h);
+  g.lineCap = 'round';
+  // Long cracks running out from the hole to the frame, wandering.
+  const spokes: number[] = [];
+  const rays = 34;
+  for (let i = 0; i < rays; i++) {
+    const a = (i / rays) * Math.PI * 2 + (r() - 0.5) * 0.15;
+    spokes.push(a);
+    let ang = a;
+    let x = cx;
+    let y = cy;
+    g.strokeStyle = `rgba(238,244,248,${0.65 + r() * 0.3})`;
+    g.lineWidth = 1 + r() * 1.2;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let d = 0; d < w; d += 8 + r() * 10) {
+      ang += (r() - 0.5) * 0.2;
+      x += Math.cos(ang) * (8 + r() * 10);
+      y += Math.sin(ang) * (8 + r() * 10);
+      g.lineTo(x, y);
+      if (x < -4 || x > w + 4 || y < -4 || y > h + 4) break;
+    }
+    g.stroke();
+  }
+  // Rings of short cross-cracks between the spokes, close together near the hole and opening out.
+  for (let ring = 0; ring < 14; ring++) {
+    const rr = 40 + Math.pow(ring, 1.35) * 13;
+    g.lineWidth = 0.8;
+    g.strokeStyle = `rgba(232,240,246,${0.75 - ring * 0.035})`;
+    for (let i = 0; i < spokes.length; i++) {
+      if (r() < 0.25) continue;
+      const a0 = spokes[i]!;
+      const a1 = spokes[(i + 1) % spokes.length]! + (i + 1 === spokes.length ? Math.PI * 2 : 0);
+      const k = rr * (0.9 + r() * 0.2);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a0) * k, cy + Math.sin(a0) * k * 0.9);
+      g.lineTo(cx + Math.cos(a1) * k, cy + Math.sin(a1) * k * 0.9);
+      g.stroke();
+    }
+  }
+  // The hole's ragged outline.
+  const edge: [number, number][] = [];
+  const n = 40;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const rad = 46 + r() * 22 + (i % 3 === 0 ? r() * 14 : 0);
+    edge.push([cx + Math.cos(a) * rad * 1.15, cy + Math.sin(a) * rad * 0.95]);
+  }
+  const trace = () => {
+    g.beginPath();
+    edge.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+  };
+  // Crushed glass and stretched interlayer round it: a band of dense white, ragged on its outer side.
+  const crush = g.createRadialGradient(cx, cy, 30, cx, cy, 110);
+  crush.addColorStop(0, 'rgba(246,249,252,0.95)');
+  crush.addColorStop(0.55, 'rgba(236,242,247,0.55)');
+  crush.addColorStop(1, 'rgba(236,242,247,0)');
+  g.fillStyle = crush;
+  g.beginPath();
+  g.ellipse(cx, cy, 120, 100, 0, 0, Math.PI * 2);
+  g.fill();
+  // Flaps of torn sheet folded back at the rim: darker creases.
+  g.strokeStyle = 'rgba(70,80,86,0.55)';
+  g.lineWidth = 2;
+  for (let i = 0; i < n; i += 3) {
+    const [x, y] = edge[i]!;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (x - cx) * 0.35 + (r() - 0.5) * 8, y + (y - cy) * 0.35 + (r() - 0.5) * 8);
+    g.stroke();
+  }
+  // Cut the hole out, and everything outside the glass's outline: a windscreen narrows to the top (TORN_TOP of its foot)
+  // and rounds its corners.
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = 'rgba(0,0,0,1)';
+  trace();
+  g.fill();
+  const inset = (w * (1 - TORN_TOP)) / 2;
+  g.beginPath();
+  g.rect(0, 0, w, h);
+  g.moveTo(inset + 18, 2);
+  g.lineTo(w - inset - 18, 2);
+  g.quadraticCurveTo(w - inset, 2, w - inset + 3, 20);
+  g.lineTo(w - 4, h - 22);
+  g.quadraticCurveTo(w - 2, h - 2, w - 24, h - 2);
+  g.lineTo(24, h - 2);
+  g.quadraticCurveTo(2, h - 2, 4, h - 22);
+  g.lineTo(inset - 3, 20);
+  g.quadraticCurveTo(inset, 2, inset + 18, 2);
+  g.closePath();
+  g.fill('evenodd');
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = 'rgba(250,252,255,0.9)';
+  g.lineWidth = 3;
+  trace();
+  g.stroke();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function bloodTexture(seed: number): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
   const size = 128;
@@ -267,6 +413,7 @@ export class CarGlassView {
   private holes: THREE.InstancedMesh;
   private webs: THREE.InstancedMesh;
   private bloodMesh: THREE.InstancedMesh;
+  private tornMesh: THREE.InstancedMesh;
   private pebbleMesh: THREE.InstancedMesh;
   private pebbles: Pebble[] = [];
   private nextPebble = 0;
@@ -312,6 +459,7 @@ export class CarGlassView {
     this.holes = decal(crackTexture(11, false), 'car-glass:holes', true);
     this.webs = decal(crackTexture(23, true), 'car-glass:webs', true);
     this.bloodMesh = decal(bloodTexture(5), 'car-glass:blood', false);
+    this.tornMesh = decal(tornTexture(41), 'car-glass:torn', true);
     // Tempered glass breaks into small, flat, irregular nuggets. Nothing on them is self-lit: the glints come from the
     // sun and the street lights on a smooth, glassy surface, so at night they're dark specks with the odd sparkle.
     const pebble = pebbleGeometry();
@@ -361,6 +509,33 @@ export class CarGlassView {
   }
 
   /**
+   * The windscreen torn round a hole: on the driver's side (a body went through it from the seat), or where the last
+   * round went in. `blood` smears the rim, where someone went out through it.
+   */
+  private tear(car: GlassCar, blood: boolean, at?: [number, number, number]): void {
+    const c = this.cabinOf(car);
+    const centre = panePoint(c, Pane.Windscreen, 0.5, 0.5);
+    // Which side of the car the hole is on (+x or -x): the driver's seat, or the round's point.
+    const side = Math.sign(at ? at[0] : c.seat[0]) || -1;
+    // The glass from the beltline to the roof, as wide as its foot (the texture narrows itself to the top).
+    const width = 2 * c.halfWidth * 0.82;
+    const height = Math.hypot(c.roof - c.belt, c.frontHigh - c.frontLow);
+    const lift = (p: readonly number[], n: readonly number[], out: number): [number, number, number] => [p[0]! + n[0]! * out, p[1]! + n[1]! * out, p[2]! + n[2]! * out];
+    // Turned a half turn on the sloped glass, the texture stands upright (its top at the roof) with its hole, TORN_HOLE_U
+    // in from its left edge, on the car's +x; mirrored (a negative stretch) for a hole on the -x side.
+    this.addMark({ car: car.id, pane: Pane.Windscreen, blood: false, torn: true, p: lift(centre.p, centre.n, LIFT), n: centre.n, size: height * 0.96, stretch: (side > 0 ? 1 : -1) * (width / height), spin: Math.PI });
+    if (!blood) return;
+    const rng = createRng(car.id * 613 + 5);
+    const holeU = side > 0 ? 1 - TORN_HOLE_U : TORN_HOLE_U;
+    // On the torn rim (the texture's hole reaches about 0.13 across and 0.21 up), not over the hole itself.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + rng.next() * 1.2;
+      const spot = panePoint(c, Pane.Windscreen, holeU + Math.cos(a) * 0.17, 0.5 + Math.sin(a) * 0.27);
+      this.addMark({ car: car.id, pane: Pane.Windscreen, blood: true, p: lift(spot.p, spot.n, -LIFT), n: spot.n, size: BLOOD_SIZE * (0.4 + rng.next() * 0.25), spin: rng.next() * Math.PI * 2 });
+    }
+  }
+
+  /**
    * A snapshot: the rounds that went through glass, and every car's glass word. `fresh` is false for the snapshots a
    * joiner catches up on (no shards or sound for those). Returns where glass broke this snapshot, for the sound.
    */
@@ -387,12 +562,34 @@ export class CarGlassView {
         const out = `${car.id}:${hit.outPane}`;
         traced.set(out, [...(traced.get(out) ?? []), at(hit.out)]);
       }
-      // Blood over the glass behind someone shot at the wheel.
+      // Blood over the glass behind someone shot at the wheel: the big smear on the pane the round leaves by, smeared
+      // the way it was flying, a few drops beside it, and a fine back-spray on the glass it came in through.
       if (shot.seated && hit.out !== undefined && hit.outPane !== undefined && paneLevel(car.glass, hit.outPane) !== SHATTERED) {
         const spot = panePoint(c, hit.outPane, 0.5, 0.5);
         const p = at(hit.out);
+        const a0 = at(0);
+        const a1 = at(1);
+        const dc: [number, number, number] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+        const shape = splatShape(spot.n, dc);
         const rng = createRng(shot.shooter * 7 + Math.floor(shot.to[0] * 100));
-        this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: [p[0] - spot.n[0] * LIFT, p[1] - spot.n[1] * LIFT, p[2] - spot.n[2] * LIFT], n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        const lift = (q: [number, number, number]): [number, number, number] => [q[0] - spot.n[0] * LIFT, q[1] - spot.n[1] * LIFT, q[2] - spot.n[2] * LIFT];
+        this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift(p), n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: shape.spin, stretch: shape.stretch });
+        // Drops thrown on past the main splash, along the smear.
+        const tx = Math.cos(shape.spin);
+        const ty = Math.sin(shape.spin);
+        const q0 = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(spot.n[0], spot.n[1], spot.n[2]));
+        const ex = new THREE.Vector3(1, 0, 0).applyQuaternion(q0);
+        const ey = new THREE.Vector3(0, 1, 0).applyQuaternion(q0);
+        for (const [along, across, size] of [[0.3, 0.06, 0.16], [-0.22, -0.1, 0.12]] as const) {
+          const off = ex.clone().multiplyScalar(tx * along - ty * across).addScaledVector(ey, ty * along + tx * across);
+          this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift([p[0] + off.x, p[1] + off.y, p[2] + off.z]), n: spot.n, size: size * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        }
+        // The back-spray on the glass it came in through, if that is intact: fine, and small.
+        if (hit.pane !== undefined && hit.pane !== hit.outPane && paneLevel(car.glass, hit.pane) !== SHATTERED) {
+          const inSpot = panePoint(c, hit.pane, 0.5, 0.5);
+          const e = at(hit.t);
+          this.addMark({ car: car.id, pane: hit.pane, blood: true, p: [e[0] - inSpot.n[0] * LIFT, e[1] - inSpot.n[1] * LIFT, e[2] - inSpot.n[2] * LIFT], n: inSpot.n, size: 0.2 * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+        }
       }
     }
     for (const car of cars) {
@@ -404,6 +601,7 @@ export class CarGlassView {
         for (let pane = 0; pane < PANES; pane++) {
           const level = paneLevel(now, pane);
           if (level !== SHATTERED) for (let l = 1; l <= level; l++) this.crack(car, pane, l);
+          else if (pane === Pane.Windscreen) this.tear(car, false);
         }
         continue;
       }
@@ -419,8 +617,16 @@ export class CarGlassView {
         const [wx, wy, wz] = this.toWorld(car, spot.p);
         if (to === SHATTERED) {
           this.dropMarks(car.id, pane);
+          // A laminated windscreen stays in its frame, torn round a hole. With no round traced into it and the rest of the
+          // glass still there (not a blast), it was a body going through it: blood on the rim.
+          if (pane === Pane.Windscreen) {
+            const shot = traced.has(`${car.id}:${pane}`);
+            const blast = glassChanges(before, now).filter((ch) => ch.to === SHATTERED).length > 2;
+            this.tear(car, fresh && !shot && !blast, traced.get(`${car.id}:${pane}`)?.at(-1));
+          }
           if (fresh) {
-            this.spill(car, c, pane);
+            // A windscreen is laminated: it goes as a sheet (pushed out, or torn by a body), not a shower of tempered pebbles.
+            if (pane !== Pane.Windscreen) this.spill(car, c, pane);
             sounds.push({ x: wx, y: wy, z: wz, shattered: true });
           }
           continue;
@@ -489,19 +695,20 @@ export class CarGlassView {
     let holes = 0;
     let webs = 0;
     let blood = 0;
+    let torn = 0;
     for (const mark of this.marks) {
       const car = byId.get(mark.car);
       if (!car || car.wrecked) continue;
-      const mesh = mark.blood ? this.bloodMesh : mark.size > (HOLE_SIZE + WEB_SIZE) / 2 ? this.webs : this.holes;
+      const mesh = mark.torn ? this.tornMesh : mark.blood ? this.bloodMesh : mark.size > (HOLE_SIZE + WEB_SIZE) / 2 ? this.webs : this.holes;
       this.bodyMatrix(car, this.m);
       this.n.set(mark.n[0], mark.n[1], mark.n[2]);
       this.q.setFromUnitVectors(this.z, this.n).multiply(this.q2.setFromAxisAngle(this.z, mark.spin));
-      this.local.compose(this.v.set(mark.p[0], mark.p[1], mark.p[2]), this.q, this.s.setScalar(mark.size));
+      this.local.compose(this.v.set(mark.p[0], mark.p[1], mark.p[2]), this.q, this.s.set(mark.size * (mark.stretch ?? 1), mark.size, mark.size));
       this.m.multiply(this.local);
-      const i = mesh === this.bloodMesh ? blood++ : mesh === this.webs ? webs++ : holes++;
+      const i = mesh === this.tornMesh ? torn++ : mesh === this.bloodMesh ? blood++ : mesh === this.webs ? webs++ : holes++;
       mesh.setMatrixAt(i, this.m);
     }
-    for (const [mesh, count] of [[this.holes, holes], [this.webs, webs], [this.bloodMesh, blood]] as const) {
+    for (const [mesh, count] of [[this.holes, holes], [this.webs, webs], [this.bloodMesh, blood], [this.tornMesh, torn]] as const) {
       mesh.count = count;
       mesh.instanceMatrix.needsUpdate = true;
     }
@@ -562,7 +769,7 @@ export class CarGlassView {
   }
 
   dispose(): void {
-    for (const mesh of [this.holes, this.webs, this.bloodMesh, this.pebbleMesh]) mesh.dispose();
+    for (const mesh of [this.holes, this.webs, this.bloodMesh, this.tornMesh, this.pebbleMesh]) mesh.dispose();
     for (const o of this.owned) o.dispose();
     this.marks.length = 0;
     this.pebbles.length = 0;

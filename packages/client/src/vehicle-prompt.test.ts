@@ -44,3 +44,16 @@ describe('vehicle prompts', () => {
     expect(aboardPrompt(boat(VehicleModel.BlackHawk, 7), false, true, true)).toBe('Tap EXIT to get out');
   });
 });
+
+describe('boardPrompt on the destroyer\'s deck', () => {
+  it('offers the nearest station, not her helm', () => {
+    const ship = { id: 96, model: VehicleModel.Destroyer, driver: 0 };
+    expect(boardPrompt(ship, 0, false, true)).toBe('Press E to take a station');
+    expect(boardPrompt(ship, 0, false)).toContain('helm');
+  });
+
+  it('gives the destroyer\'s helmsman no drive-by hint (#895)', () => {
+    const ship = boat(VehicleModel.Destroyer, 1);
+    expect(aboardPrompt(ship, true, true, false)).toBeNull();
+  });
+});

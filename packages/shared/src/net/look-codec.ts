@@ -79,9 +79,11 @@ export function readLookMessage(type: number, view: DataView, o: number, need: (
   }
   if (type === OWNER_UNLOCK_TYPE) {
     need(1);
-    const n = view.getUint8(o++);
+    const n = view.getUint8(o);
     if (n > MAX_OWNER_CODE_BYTES) throw new LookCodecError('owner code too long');
-    need(n);
+    // `need` counts from the message cursor, which doesn't move with `o`: the length byte is part of it.
+    need(1 + n);
+    o++;
     let code = '';
     for (let i = 0; i < n; i++) code += String.fromCharCode(view.getUint8(o + i));
     return { type, code };

@@ -25,10 +25,13 @@ const BY_KIND: Record<string, PoiStyle> = {
   stunt: { glyph: '🏍️', colour: '#e0602f' },
   airport: { glyph: '✈️', colour: '#3f6fb0' },
   town: { glyph: '🏝️', colour: '#3f8f8a' },
+  ship: { glyph: '🚢', colour: '#4a5a6a' },
+  guns: { glyph: '🔫', colour: '#8a5a2b' },
 };
 const BY_ID: Record<string, PoiStyle> = {
   'fish-market': { glyph: '🐠', colour: '#e0a73a' },
   volleyball: { glyph: '🏐', colour: '#d1702f' },
+  'turtle-battery': { glyph: '🎖️', colour: '#5b6b3a' },
 };
 const FALLBACK: PoiStyle = { glyph: '•', colour: '#999' };
 
@@ -97,4 +100,14 @@ export function hitPoi<T extends Pt>(pois: readonly T[], v: MapView, w: number, 
     if (d <= bestD) { best = p; bestD = d; }
   }
   return best;
+}
+
+/**
+ * Whether the minimap shows at (x, z): everywhere out in the world (land, sea, the air over open water far past the
+ * layout's edge) except the pocket rooms' zone, where the casino and the towers' floors stand off the map (#901: it
+ * used to hide past the layout's bounds, so the whole western sea and the Arches counted as indoors).
+ */
+export function minimapShown(x: number, z: number, pocket: { west: number; east: number; north: number; south: number }): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  return x < pocket.west || x > pocket.east || z < pocket.north || z > pocket.south;
 }

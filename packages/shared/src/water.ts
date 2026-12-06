@@ -1,5 +1,6 @@
-import { edgeOf, insideLand, polygonDistance, shoreEdges, type Bounds, type Land } from './world/block';
+import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
+import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -37,6 +38,50 @@ export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south:
 export const BAY_BOUNDS: Bounds = { west: -536, east: 5165, north: -810, south: 520 };
 
 /**
+ * Sawgrass Island's annex to the sea (docs/PLAN.md, "Sawgrass Island"): the swamp island and its flats north of the keys,
+ * and the cruise channel beside it, out to 320 m past the island's north tip. It runs on south to the bay's south wall
+ * so the union erodes evenly (inBay's pad) across the seam at the bay's north wall.
+ */
+export const GLADE_ANNEX: Bounds = { west: 560, east: 2720, north: -3300, south: 520 };
+
+/** The swimmable, sailable sea: the bay and the glade's annex (an L-shaped union). */
+export const SEA_BOUNDS: readonly Bounds[] = [BAY_BOUNDS, GLADE_ANNEX];
+
+/** A stretch of the sea's invisible wall: from (x0, z0) to (x1, z1), facing out along (nx, nz). */
+export interface SeaWall {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  nx: number;
+  nz: number;
+}
+
+/** The walls round SEA_BOUNDS' outline (each rectangle's sides, less the stretches inside the other). */
+export function seaWalls(): SeaWall[] {
+  const b = BAY_BOUNDS;
+  const a = GLADE_ANNEX;
+  return [
+    { x0: b.west, z0: b.south, x1: b.east, z1: b.south, nx: 0, nz: 1 },
+    { x0: b.east, z0: b.north, x1: b.east, z1: b.south, nx: 1, nz: 0 },
+    { x0: b.west, z0: b.north, x1: b.west, z1: b.south, nx: -1, nz: 0 },
+    { x0: b.west, z0: b.north, x1: a.west, z1: b.north, nx: 0, nz: -1 },
+    { x0: a.east, z0: b.north, x1: b.east, z1: b.north, nx: 0, nz: -1 },
+    { x0: a.west, z0: a.north, x1: a.west, z1: b.north, nx: -1, nz: 0 },
+    { x0: a.east, z0: a.north, x1: a.east, z1: b.north, nx: 1, nz: 0 },
+    { x0: a.west, z0: a.north, x1: a.east, z1: a.north, nx: 0, nz: -1 },
+  ];
+}
+
+/** The box round the whole sea. */
+export const SEA_EXTENT: Bounds = {
+  west: Math.min(BAY_BOUNDS.west, GLADE_ANNEX.west),
+  east: Math.max(BAY_BOUNDS.east, GLADE_ANNEX.east),
+  north: Math.min(BAY_BOUNDS.north, GLADE_ANNEX.north),
+  south: Math.max(BAY_BOUNDS.south, GLADE_ANNEX.south),
+};
+
+/**
  * The bay the far land (regions.ts) is drawn round: the sea's walls before it ran east to Isla Larga. The core of the
  * bay's sea life, rocks, grass and smuggling drops stays inside it too: the long crossing beyond is open deep water.
  */
@@ -51,8 +96,7 @@ export const POCKET_ZONE: Bounds = { west: -112, east: 112, north: 125, south: 2
 
 /** True when (x, z) is in the sea's bounds by at least `pad`, and clear of the pocket-room zone by `pad`. */
 export function inBay(x: number, z: number, pad = 0): boolean {
-  const b = BAY_BOUNDS;
-  if (x < b.west + pad || x > b.east - pad || z < b.north + pad || z > b.south - pad) return false;
+  if (!SEA_BOUNDS.some((b) => x >= b.west + pad && x <= b.east - pad && z >= b.north + pad && z <= b.south - pad)) return false;
   const k = POCKET_ZONE;
   return x < k.west - pad || x > k.east + pad || z < k.north - pad || z > k.south + pad;
 }
@@ -88,6 +132,15 @@ export function outsideShelf(x: number, z: number): number {
 
 /** The open seabed at (x, z), ignoring shores: the flat bay floor on the plateau, the reef wall and the deep past it. */
 export function deepSeabedY(x: number, z: number): number {
+  // North of the keys, Sawgrass Island's flats and marsh (world/glades-bank.ts).
+  return Math.max(openSeabedY(x, z), gladesBedY(x, z));
+}
+
+/**
+ * deepSeabedY without Sawgrass Island's bed: the open sea's floor, which the client draws coarsely over the whole sea
+ * (the island draws its own bed, in tiles, where it stands higher).
+ */
+export function openSeabedY(x: number, z: number): number {
   const y = WATER_LEVEL - FLOOR_DEPTH - wallDrop(x, z, outsideShelf(x, z));
   // Under the Arches' spur (sea-arches.ts) the floor is let down to the wall's foot, inside the spur's stone.
   const drop = archFloorDrop(x, z);
@@ -318,6 +371,11 @@ const CELL = 16;
 const COLS = Math.ceil((SHELF_BOUNDS.east - SHELF_BOUNDS.west) / CELL);
 const ROWS = Math.ceil((SHELF_BOUNDS.south - SHELF_BOUNDS.north) / CELL);
 const grids = new WeakMap<readonly Land[], (readonly Land[])[]>();
+/** Off the plateau, a coarser grid over the whole sea does the same (the crossing's islands, the keys, Sawgrass Island). */
+const FAR_CELL = 128;
+const FAR_COLS = Math.ceil((SEA_EXTENT.east - SEA_EXTENT.west) / FAR_CELL);
+const FAR_ROWS = Math.ceil((SEA_EXTENT.south - SEA_EXTENT.north) / FAR_CELL);
+const farGrids = new WeakMap<readonly Land[], (readonly Land[])[]>();
 
 /**
  * The lands within LAND_REACH of (x, z), from a grid over the plateau built once per lands array: every land
@@ -327,7 +385,7 @@ const grids = new WeakMap<readonly Land[], (readonly Land[])[]>();
 export function nearLands(lands: readonly Land[], x: number, z: number): readonly Land[] {
   const col = Math.floor((x - SHELF_BOUNDS.west) / CELL);
   const row = Math.floor((z - SHELF_BOUNDS.north) / CELL);
-  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return lands;
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return farLands(lands, x, z);
   let grid = grids.get(lands);
   if (!grid) {
     grid = [];
@@ -342,6 +400,55 @@ export function nearLands(lands: readonly Land[], x: number, z: number): readonl
     grids.set(lands, grid);
   }
   return grid[row * COLS + col]!;
+}
+
+/** nearLands off the plateau: the lands within LAND_REACH of the point's far-grid cell (every land past the sea's box). */
+function farLands(lands: readonly Land[], x: number, z: number): readonly Land[] {
+  const col = Math.floor((x - SEA_EXTENT.west) / FAR_CELL);
+  const row = Math.floor((z - SEA_EXTENT.north) / FAR_CELL);
+  if (col < 0 || col >= FAR_COLS || row < 0 || row >= FAR_ROWS) return lands;
+  let grid = farGrids.get(lands);
+  if (!grid) {
+    grid = [];
+    for (let r = 0; r < FAR_ROWS; r++) {
+      for (let c = 0; c < FAR_COLS; c++) {
+        const west = SEA_EXTENT.west + c * FAR_CELL;
+        const north = SEA_EXTENT.north + r * FAR_CELL;
+        grid.push(lands.filter((l) => Math.max(l.west - (west + FAR_CELL), west - l.east, l.north - (north + FAR_CELL), north - l.south, 0) <= LAND_REACH));
+      }
+    }
+    farGrids.set(lands, grid);
+  }
+  return grid[row * FAR_COLS + col]!;
+}
+
+const solids = new WeakMap<readonly Land[], (Land | null)[]>();
+
+/**
+ * The land that every point of (x, z)'s nearLands cell is inside, when nothing else there could answer first: the
+ * first land of the cell's list to touch the cell at all is a flat, plain rectangle (no outline, no relief) that holds the whole cell,
+ * with a hair to spare. Null otherwise. Street corners, beaches and the water are left to the full test.
+ */
+function solidLand(lands: readonly Land[], x: number, z: number): Land | null {
+  const col = Math.floor((x - SHELF_BOUNDS.west) / CELL);
+  const row = Math.floor((z - SHELF_BOUNDS.north) / CELL);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+  let solid = solids.get(lands);
+  if (!solid) {
+    solid = [];
+    const HAIR = 1e-6;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const west = SHELF_BOUNDS.west + c * CELL;
+        const north = SHELF_BOUNDS.north + r * CELL;
+        const first = nearLands(lands, west + CELL / 2, north + CELL / 2).find((l) => l.west <= west + CELL + HAIR && l.east >= west - HAIR && l.north <= north + CELL + HAIR && l.south >= north - HAIR);
+        const holds = !!first && !first.outline && !first.relief && first.west <= west - HAIR && first.east >= west + CELL + HAIR && first.north <= north - HAIR && first.south >= north + CELL + HAIR;
+        solid.push(holds ? first : null);
+      }
+    }
+    solids.set(lands, solid);
+  }
+  return solid[row * COLS + col]!;
 }
 
 /**
@@ -371,6 +478,19 @@ export function beachProfile(o: number): number {
   return Math.max(beach, shelfAt(o - SEAWALL_THICKNESS));
 }
 
+/**
+ * distanceOut where only distances up to `cap` matter (a beach's profile is the open shelf's floor past LAND_REACH): exact under `cap`,
+ * at least `cap` past it, and quicker there on a long coast (polygonDistanceWithin).
+ */
+function distanceOutWithin(l: Land, x: number, z: number, cap: number): number {
+  if (!l.outline) return distanceOut(l, x, z);
+  const bx = Math.max(l.west - x, 0, x - l.east);
+  const bz = Math.max(l.north - z, 0, z - l.south);
+  if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+  if (polygonInside(l.outline, x, z)) return 0;
+  return Math.max(0, polygonDistanceWithin(l.outline, x, z, cap));
+}
+
 /** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
 export function distanceOut(l: Land, x: number, z: number): number {
   if (l.outline) {
@@ -378,6 +498,8 @@ export function distanceOut(l: Land, x: number, z: number): number {
     const bx = Math.max(l.west - x, 0, x - l.east);
     const bz = Math.max(l.north - z, 0, z - l.south);
     if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+    // Inside, the answer is 0 whatever the distance: the inside test alone is far cheaper than finding the nearest edge.
+    if (polygonInside(l.outline, x, z)) return 0;
     return Math.max(0, polygonDistance(l.outline, x, z));
   }
   const dx = Math.max(l.west - x, 0, x - l.east);
@@ -399,6 +521,11 @@ export function beachGround(lands: readonly Land[], x: number, z: number): numbe
     if (o > BEACH_REACH) continue;
     const y = beachProfile(o);
     if (best === undefined || y > best) best = y;
+  }
+  // On Sawgrass Island's shallow bed (the marsh, the flats, the mangrove mud) walkers wade, as off a beach.
+  if (x >= GLADE_BOX.west && x <= GLADE_BOX.east && z >= GLADE_BOX.north && z <= GLADE_BOX.south) {
+    const wade = gladeWadeY(x, z);
+    if (wade !== undefined && (best === undefined || wade > best)) best = wade;
   }
   return best;
 }
@@ -429,7 +556,9 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   // Only the bank can stand above a shelf, so only inside its box is the (costly) open seabed asked for there.
   if (y <= WATER_LEVEL - FLOOR_DEPTH + 1e-9) return deepSeabedY(x, z);
   const b = CAY_BANK_BOUNDS;
-  return x >= b.west && x <= b.east && z >= b.north && z <= b.south ? Math.max(y, deepSeabedY(x, z)) : y;
+  const g = GLADE_BOX;
+  const raised = (x >= b.west && x <= b.east && z >= b.north && z <= b.south) || (x >= g.west && x <= g.east && z >= g.north && z <= g.south);
+  return raised ? Math.max(y, deepSeabedY(x, z)) : y;
 }
 
 /**
@@ -437,14 +566,15 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
  * without one), outside the beach's profile down into the water.
  */
 export function isleGroundY(l: Land, x: number, z: number): number {
-  const o = distanceOut(l, x, z);
-  if (o > 0 || !l.relief) return beachProfile(o);
+  const o = distanceOutWithin(l, x, z, LAND_REACH);
+  // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it.
+  if (o > 0 || !l.relief) return Math.max(beachProfile(o), gladesBedY(x, z));
   return l.relief(x, z);
 }
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {
-  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonDistance(l.outline, x, z) <= pad));
+  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= pad));
 }
 
 /** The nearest shore edge to a point, as the land it bounds, which side, and how far the point is from the edge (+ out to sea). */
@@ -548,6 +678,10 @@ export interface CarGround {
 
 /** The ground under a car: a beach's slope (below the sand, into the water), a beach's flat sand, the street at 0, or the seabed out in the bay. */
 export function carGround(lands: readonly Land[], x: number, z: number): CarGround {
+  // Well inside a block's land (most of the street): the answer the loops below would give, without them. Traffic and
+  // pedestrians ask this for every one of them every tick.
+  const solid = solidLand(lands, x, z);
+  if (solid) return { y: 0, sand: solid.kind === 'sand' };
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {

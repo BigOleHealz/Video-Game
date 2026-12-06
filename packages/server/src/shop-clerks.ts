@@ -132,6 +132,12 @@ export class ShopClerks {
     return false;
   }
 
+  /** Whether a shop's clerk is at work: posted, alive and not being robbed. */
+  staffed(building: string): boolean {
+    const s = this.slots.find((q) => q.spot.building === building);
+    return !!s && !!s.id && !s.robbery && this.hooks.isAlive(s.id);
+  }
+
   /** Their pedestrian ids by slot (0 while one is being replaced), for tests. */
   ids(): readonly number[] {
     return this.slots.map((s) => s.id);

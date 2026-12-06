@@ -1,4 +1,4 @@
-import { VehicleModel } from './boat';
+import { isDestroyer, VehicleModel } from './boat';
 import type { CarSpec } from './vehicle';
 import { isHimars } from './himars';
 
@@ -52,8 +52,14 @@ export type DamageKind = 'bullet' | 'melee' | 'crash' | 'blast' | 'shell' | 'cru
  * the tank ignores small arms, melee and crashes, and only explosions hurt it (about four rockets, or two shells,
  * wreck it; see SHELL_POWER). Everything else takes it all.
  */
+/** A rocket bursting on her steel (BLAST_VEHICLE_DAMAGE, 330) costs her a fifteenth of her health (VEHICLE_HEALTH, 250). */
+export const DESTROYER_BLAST_SHARE = 250 / (15 * 330);
+
 export function armorFactor(v: { model?: number }, kind: DamageKind): number {
   // A building coming down on it ('crush', CRUSH_DAMAGE) wrecks any car but only dents the tank and leaves a Humvee burning-close.
+  // The destroyer (warship.ts): small arms, melee and buildings do nothing to her steel; about fifteen rockets or five
+  // HIMARS rockets sink her, and running aground or into a pier hard costs a little.
+  if (isDestroyer(v)) return kind === 'blast' || kind === 'shell' ? DESTROYER_BLAST_SHARE : kind === 'crash' ? 0.15 : 0;
   if (isTank(v)) return kind === 'blast' || kind === 'shell' || kind === 'crush' ? 0.3 : 0;
   // The HIMARS's armoured cab takes rifle fire like the Humvee's kit; it's a big soft truck to a blast.
   if (isHumvee(v) || isHimars(v)) return kind === 'bullet' ? 0.35 : kind === 'melee' ? 0.3 : kind === 'crash' ? 0.5 : kind === 'blast' || kind === 'crush' ? 0.6 : 1;
@@ -62,7 +68,7 @@ export function armorFactor(v: { model?: number }, kind: DamageKind): number {
 
 /** How much of a blast's shove (rockets.ts) a vehicle feels: a tank barely rocks, a Humvee takes half, a 16 t HIMARS a fifth. */
 export function shoveFactor(v: { model?: number }): number {
-  return isTank(v) ? 0 : isHumvee(v) ? 0.5 : isHimars(v) ? 0.2 : 1;
+  return isTank(v) || isDestroyer(v) ? 0 : isHumvee(v) ? 0.5 : isHimars(v) ? 0.2 : 1;
 }
 
 /**

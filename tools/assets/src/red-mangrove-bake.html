@@ -1,0 +1,253 @@
+<!doctype html>
+<html><body style="margin:0;background:#000">
+<!--
+  The browser half of make-red-mangrove.ts: loads the source tree (/src.glb), stands it upright HEIGHT metres tall,
+  splits its foliage (leaves, propagules, twigs) into clusters and draws each cluster, as seen from outside the crown,
+  into one cell of an atlas (a billboard cloud), then draws the whole tree from three sides and above for its far
+  cards. Returns the atlas and every card's placement to the script (window.bake()).
+-->
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+window.bake = async (opts) => {
+  const { height, clusters: K, cell, grid, seed } = opts;
+  const size = cell * grid;
+  const gltf = await new GLTFLoader().loadAsync('/src.glb');
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const bark = [];
+  const foliage = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (/Bark/.test(o.material.name)) bark.push(o);
+    else if (/Leaf|Pod/.test(o.material.name)) foliage.push(o);
+  });
+  // World-space positions of a mesh.
+  const worldPositions = (m) => {
+    const p = m.geometry.getAttribute('position');
+    const out = new Float32Array(p.count * 3);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+      out.set([v.x, v.y, v.z], i * 3);
+    }
+    return out;
+  };
+  let minY = Infinity, maxY = -Infinity;
+  const barkPos = bark.map(worldPositions);
+  const folPos = foliage.map(worldPositions);
+  for (const a of [...barkPos, ...folPos]) for (let i = 1; i < a.length; i += 3) { minY = Math.min(minY, a[i]); maxY = Math.max(maxY, a[i]); }
+  const H = maxY - minY;
+  // The trunk's middle, a little above the roots' arch: the tree's axis.
+  let cx = 0, cz = 0, n = 0;
+  for (const a of barkPos) for (let i = 0; i < a.length; i += 3) {
+    const y = a[i + 1];
+    if (y > minY + 0.3 * H && y < minY + 0.42 * H) { cx += a[i]; cz += a[i + 2]; n++; }
+  }
+  cx /= n; cz /= n;
+  const s = height / H;
+  const T = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-cx, -minY, -cz));
+
+  // Every foliage triangle, in tree space, with its UVs and normals.
+  const tri = [];
+  const v = new THREE.Vector3();
+  for (const m of foliage) {
+    const g = m.geometry;
+    const p = g.getAttribute('position'), uv = g.getAttribute('uv'), nr = g.getAttribute('normal');
+    const idx = g.index;
+    const M = new THREE.Matrix4().multiplyMatrices(T, m.matrixWorld);
+    const N = new THREE.Matrix3().getNormalMatrix(M);
+    const count = idx ? idx.count : p.count;
+    for (let t = 0; t < count; t += 3) {
+      const r = { p: [], uv: [], n: [] };
+      for (let k = 0; k < 3; k++) {
+        const i = idx ? idx.getX(t + k) : t + k;
+        v.fromBufferAttribute(p, i).applyMatrix4(M); r.p.push(v.x, v.y, v.z);
+        r.uv.push(uv.getX(i), uv.getY(i));
+        v.fromBufferAttribute(nr, i).applyMatrix3(N).normalize(); r.n.push(v.x, v.y, v.z);
+      }
+      r.c = [(r.p[0] + r.p[3] + r.p[6]) / 3, (r.p[1] + r.p[4] + r.p[7]) / 3, (r.p[2] + r.p[5] + r.p[8]) / 3];
+      tri.push(r);
+    }
+  }
+  // The crown's middle and reach.
+  const C = [0, 0, 0];
+  for (const r of tri) for (let k = 0; k < 3; k++) C[k] += r.c[k] / tri.length;
+  let reach = 0, low = Infinity, top = -Infinity;
+  for (const r of tri) { reach = Math.max(reach, Math.hypot(r.c[0] - C[0], r.c[2] - C[2])); low = Math.min(low, r.c[1]); top = Math.max(top, r.c[1]); }
+
+  // k-means on the triangles' centres (seeded).
+  let st = seed >>> 0;
+  const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
+  // Seeds spread by picking the farthest of a few random tries (a cheap k-means++).
+  const centres = [tri[Math.floor(rnd() * tri.length)].c.slice()];
+  while (centres.length < K) {
+    let best = null, bestD = -1;
+    for (let tries = 0; tries < 40; tries++) {
+      const c = tri[Math.floor(rnd() * tri.length)].c;
+      let d = Infinity;
+      for (const q of centres) d = Math.min(d, (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2);
+      if (d > bestD) { bestD = d; best = c; }
+    }
+    centres.push(best.slice());
+  }
+  const assign = new Int32Array(tri.length);
+  for (let it = 0; it < 14; it++) {
+    const sum = centres.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < tri.length; i++) {
+      const c = tri[i].c;
+      let b = 0, bd = Infinity;
+      for (let j = 0; j < K; j++) {
+        const q = centres[j];
+        const d = (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2;
+        if (d < bd) { bd = d; b = j; }
+      }
+      assign[i] = b;
+      const sm = sum[b]; sm[0] += c[0]; sm[1] += c[1]; sm[2] += c[2]; sm[3]++;
+    }
+    for (let j = 0; j < K; j++) if (sum[j][3]) centres[j] = [sum[j][0] / sum[j][3], sum[j][1] / sum[j][3], sum[j][2] / sum[j][3]];
+  }
+
+  // The bake: soft, mostly ambient light (the game lights the cards again), the crown's inside and underside darker.
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(size, size);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.setClearColor(0x000000, 0);
+  renderer.autoClear = false;
+  renderer.clear();
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 2.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+  sun.position.set(0.3, 1, 0.35);
+  scene.add(sun);
+  const map = foliage[0].material.map;
+  const shadeAt = (x, y, z) => {
+    const out = Math.min(1, Math.hypot(x - C[0], (y - C[1]) * 1.4, z - C[2]) / reach);
+    const up = (y - low) / Math.max(0.01, top - low);
+    return 0.42 + 0.48 * Math.pow(out, 0.8) + 0.18 * up;
+  };
+  const foliageMat = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
+  const meshOf = (list) => {
+    const g = new THREE.BufferGeometry();
+    const p = new Float32Array(list.length * 9), uv = new Float32Array(list.length * 6), nr = new Float32Array(list.length * 9), col = new Float32Array(list.length * 9);
+    list.forEach((r, i) => {
+      p.set(r.p, i * 9); uv.set(r.uv, i * 6); nr.set(r.n, i * 9);
+      for (let k = 0; k < 3; k++) { const sh = Math.min(1, shadeAt(r.p[k * 3], r.p[k * 3 + 1], r.p[k * 3 + 2])); col.set([sh, sh, sh], i * 9 + k * 3); }
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.BufferAttribute(nr, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return new THREE.Mesh(g, foliageMat);
+  };
+  const drawInto = (mesh, cam, x0, y0, w, h) => {
+    scene.add(mesh);
+    renderer.setViewport(x0, size - y0 - h, w, h);
+    renderer.setScissor(x0, size - y0 - h, w, h);
+    renderer.setScissorTest(true);
+    renderer.render(scene, cam);
+    scene.remove(mesh);
+  };
+  const UP = new THREE.Vector3(0, 1, 0);
+  const cards = [];
+  for (let j = 0; j < K; j++) {
+    const list = tri.filter((_, i) => assign[i] === j);
+    if (!list.length) continue;
+    const c = new THREE.Vector3(...centres[j]);
+    // Facing out of the crown, tipped up a little (trees are mostly seen from beside and above).
+    const d = c.clone().sub(new THREE.Vector3(...C));
+    d.y *= 0.8;
+    if (d.lengthSq() < 1e-6) d.set(0, 1, 0);
+    d.normalize().addScaledVector(UP, 0.35).normalize();
+    let u = new THREE.Vector3().crossVectors(UP, d);
+    if (u.lengthSq() < 1e-6) u.set(1, 0, 0);
+    u.normalize();
+    const w2 = new THREE.Vector3().crossVectors(d, u).normalize();
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const r of list) for (let k = 0; k < 3; k++) {
+      v.set(r.p[k * 3] - c.x, r.p[k * 3 + 1] - c.y, r.p[k * 3 + 2] - c.z);
+      const a = v.dot(u), b = v.dot(w2);
+      a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+    }
+    const w = a1 - a0, h = b1 - b0;
+    const centre = c.clone().addScaledVector(u, (a0 + a1) / 2).addScaledVector(w2, (b0 + b1) / 2);
+    const col = cards.length % grid, row = Math.floor(cards.length / grid);
+    const k = (cell - 4) / Math.max(w, h);
+    const pw = Math.max(2, Math.round(w * k)), ph = Math.max(2, Math.round(h * k));
+    const x0 = col * cell + Math.round((cell - pw) / 2), y0 = row * cell + Math.round((cell - ph) / 2);
+    const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.01, 200);
+    cam.position.copy(centre).addScaledVector(d, 60);
+    cam.up.copy(w2);
+    cam.lookAt(centre);
+    drawInto(meshOf(list), cam, x0, y0, pw, ph);
+    cards.push({ centre: centre.toArray(), u: u.toArray(), v: w2.toArray(), w, h, rect: [x0 / size, y0 / size, (x0 + pw) / size, (y0 + ph) / size], tris: list.length });
+  }
+
+  // The far cards: the whole tree (bark lit the same way) from three sides 60 degrees apart, and from above.
+  const whole = new THREE.Group();
+  whole.add(meshOf(tri));
+  // The crown's fill: the same clusters again, turned round the trunk, spread and hung lower (make-red-mangrove.ts).
+  if (opts.fill) {
+    const f = opts.fill;
+    const copy = meshOf(tri);
+    copy.matrixAutoUpdate = false;
+    copy.matrix = new THREE.Matrix4().makeTranslation(0, low + f.dy, 0)
+      .multiply(new THREE.Matrix4().makeScale(f.sx, f.sy, f.sx))
+      .multiply(new THREE.Matrix4().makeTranslation(0, -low, 0))
+      .multiply(new THREE.Matrix4().makeRotationY(f.turn));
+    whole.add(copy);
+  }
+  if (opts.barkUrl) {
+    // The bark as the game draws it (the kept trunk and branches, and the roots built in code), already in tree space.
+    const built = await new GLTFLoader().loadAsync(opts.barkUrl);
+    built.scene.updateMatrixWorld(true);
+    built.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      whole.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: o.material.map, color: /roots/.test(o.material.name) ? 0xb0a498 : 0x9a9088 })));
+    });
+  } else {
+    const barkMat = new THREE.MeshLambertMaterial({ map: bark[0].material.map, color: 0x9a9088 });
+    for (const m of bark) {
+      const g = m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(T, m.matrixWorld));
+      whole.add(new THREE.Mesh(g, barkMat));
+    }
+  }
+  const box = new THREE.Box3().setFromObject(whole);
+  const R = Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z);
+  const far = [];
+  const big = cell * 2;
+  const farRow = Math.ceil(K / grid) * cell;
+  for (let view = 0; view < 4; view++) {
+    const x0 = view * big, y0 = farRow;
+    let cam, w, h;
+    if (view < 3) {
+      const ang = (view * Math.PI) / 3;
+      w = 2 * R; h = box.max.y;
+      const k = (big - 4) / Math.max(w, h);
+      const pw = Math.round(w * k), ph = Math.round(h * k);
+      cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.01, 400);
+      cam.position.set(Math.sin(ang) * 100, h / 2, Math.cos(ang) * 100);
+      cam.lookAt(0, h / 2, 0);
+      const xa = x0 + Math.round((big - pw) / 2), ya = y0 + (big - ph) - 2;
+      drawInto(whole, cam, xa, ya, pw, ph);
+      far.push({ kind: 'upright', angle: ang, w, h, rect: [xa / size, ya / size, (xa + pw) / size, (ya + ph) / size] });
+    } else {
+      w = h = 2 * R;
+      cam = new THREE.OrthographicCamera(-R, R, R, -R, 0.01, 400);
+      cam.position.set(0, 100, 0);
+      cam.up.set(0, 0, -1);
+      cam.lookAt(0, 0, 0);
+      drawInto(whole, cam, x0 + 2, y0 + 2, big - 4, big - 4);
+      far.push({ kind: 'top', y: (low + top) / 2 + 0.2 * (top - low), w, h, rect: [(x0 + 2) / size, (y0 + 2) / size, (x0 + big - 2) / size, (y0 + big - 2) / size] });
+    }
+  }
+  return { atlas: renderer.domElement.toDataURL('image/png'), cards, far, transform: { s, cx, cz, minY }, crown: { centre: C, reach, low, top }, triangles: tri.length };
+};
+window.ready = true;
+</script></body></html>

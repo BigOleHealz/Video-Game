@@ -1,18 +1,22 @@
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
+import { serializeCompileAsync } from './compile-queue';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
+import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
-import { CAY_LANDINGS, CAYS, DOCK_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, subSubmerged, subDepth, ViaductIndex } from '@game/shared';
+import { shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_DEALER, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountAim, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
-import { DEFAULT_LOOK, lookToHex, normalizeLook, type Look } from '@game/shared';
+import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
+import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
-import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX } from '@game/shared';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
+import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX, gunStoreCounter, GUN_STORE } from '@game/shared';
+import { GunStoreUi, spareOf } from './gun-store-ui';
+import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, isThrown, ejectsOccupants, BELT_STILL_SPEED, BELT_TICKS, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { MessageType, TICK_HZ, type ToppleMessage, type WallStateMessage } from '@game/shared';
 import { CAST_CHARGE_SECONDS, fishable, FishingPhase, groundAt, lureWater } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -33,8 +37,8 @@ import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WA
 import { GearUi } from './gear-ui';
 import { FishingUi } from './fishing-ui';
 import { FishingView } from './fishing-view';
-import { HolsterUi } from './holster-ui';
-import type { CardAmmo, HolsterId } from './holsters';
+import { WeaponSelectUi, type SelectFrame } from './weapon-select-ui';
+import { cycleIn, type CardAmmo } from './weapon-select';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { FishMarketUi, haulInput } from './fish-market-ui';
@@ -54,13 +58,19 @@ import { chutePrompt, underCanopy, flared } from './chute-prompt';
 import { buildDocks } from './dock-view';
 import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
-import { buildBlockGreybox, buildStreets, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
+import { GladesView } from './glades-view';
+import { GladesFlora, shellReach } from './glades-flora';
+import { GladesWorksView } from './glades-works-view';
+import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
+import { MarineGrowth } from './water/marine-growth';
+import { PILE_FOOT } from './dock-plan';
 import { bayLands } from './water/lands';
 import { bridgeOn as bridgeSpec, Causeway, causewayFootprints } from './water/causeway';
 import { heightAt } from './water/waves';
 import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
+import { FarCity } from './kit/far-city';
 import { SkinStore } from './kit/skin-store';
 import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { GlassView, paneWallChunks } from './glass-view';
@@ -69,6 +79,7 @@ import { SmallFeatureCull } from './small-cull';
 import { StreetProps } from './props';
 import { Skyline } from './skyline';
 import { FarLayers } from './far-layers';
+import { WarshipProxy } from './warship-proxy';
 import { Signs, signPoses } from './signs';
 import { ResortLights } from './resort-lights';
 import { ResortTower } from './resort-tower';
@@ -83,11 +94,12 @@ import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
 import { TreasureView } from './treasure-view';
 import { beamReach, DiveLights, diveLightOn, type Diver } from './reef/caves-view';
-import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, sunbreakDark } from '@game/shared';
+import { cayNaturalHeight, inSunbreak, nearSunbreak, PALM_CAY, sunbreakColumn, sunbreakDark, sunbreakLayout } from '@game/shared';
 
 /** Palm Cay's ground over the Sunbreak Caves (their roof's top), for the caves' camera, darkness and head torches. */
 const palmGround = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 import { SmuggleView } from './smuggle-view';
+import { alertVisible } from './alerts';
 import { POLICE_HELD_NOTE, REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
 import { DockUi, rentalBerths } from './dock-ui';
 import { CHUTE_LOOK } from './chute-prompt';
@@ -101,7 +113,7 @@ import { CasinoGardenView } from './casino-garden';
 import { CasinoTerraceView } from './casino-terrace';
 import { EstateGroundsView } from './estate-grounds';
 import { LanternParkView } from './lantern-park';
-import { Hud, slotKey, type FlightView } from './hud';
+import { Hud, slotKey, type FlightView, type HelmView, type MissileView } from './hud';
 import { crewOf, gunnerViewYaw, SeatHud, seatFree, seatRows, type SeatRow } from './seat-hud';
 import { CasinoUi } from './casino-ui';
 import { ROULETTE_FELT_Y, rouletteCamera, spotAt, spotPoint } from './casino-roulette';
@@ -159,12 +171,12 @@ import { MaulDirector } from './dog-maul';
 import { drawBurst, drawTear, SeaGore, type SeaGoreLevel, type SeaGoreSinks } from './sea-life/sea-gore';
 import { CAR_CULL_RADIUS, CarFleet, nearestCars, type CarPose } from './car-fleet';
 import { castCharacterShadows, ViewShadowTest } from './shadow-casters';
-import { insideBoxFraction, MIN_DISTANCE, orbitPosition } from './orbit-camera';
+import { DESTROYER_SUPERSTRUCTURE, enterBoxFraction, insideBoxFraction, MIN_DISTANCE, NAVAL_EYE, orbitPosition, SHIP_ORBIT_LIFT } from './orbit-camera';
 import { CameraCollision, HIDE_BODY_WITHIN, seabedClearance, withCaveStone, type SphereCast } from './camera-collision';
 import { CameraZoom, ZOOM_RANGES, type ZoomMode } from './camera-zoom';
 import { cabinFor, driverFit, policeFleetIndex, styleFor, stylesFor, styleIndexFor } from './car-styles';
 import { carToWorld, doorReach, EntryBlend, JackClock, JackThrows, pullDoorShut, thiefPose } from './carjack-view';
-import { GUARD_CAST, PED_CAST, POLICE_CAST, PedestrianView, type PedAct } from './pedestrians-view';
+import { GUARD_CAST, POLICE_CAST, PedestrianView, tierCast, type PedAct } from './pedestrians-view';
 import { boatCrew, boatCrewSeat, DriversView } from './drivers-view';
 import { HeliView } from './heli-view';
 import { AircraftPanel, type AircraftKind } from './aircraft-controls';
@@ -198,7 +210,7 @@ import { AssetLibrary, disposeObject } from './assets';
 import { ScreenFade } from './screen-fade';
 import { InteriorLight } from './interior-light';
 import { Connection, serverUrl, type ConnectionEvents } from './connection';
-import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed } from '@game/shared';
+import { rocketDirection, isMortar, mortarAim, mortarAimAt, mortarClear, mortarImpact, mortarFallTime, mortarSpeed, MORTAR_WHISTLE_LEAD, MORTAR_WHISTLE_RANGE, Stance, isArmor, isTank, RocketKind, CANNON_RELOAD_TICKS, COAX_INTERVAL, coaxMuzzle, tankMuzzle, CloseCode, PropKind, isClubKind, isSeatKind, STREET_MODEL, streetLamps, isGameMode, modeOfRoomId, type GameMode, hourAt, FROZEN_DAY_HOUR, type DayClock, isHimars, podUp, isHimarsRocket, himarsSpot, salvoRocket, salvoClear, podLaid, himarsElevation, HIMARS_RELOAD_TICKS, SALVO_ROCKETS, SALVO_RIPPLE_TICKS, rocketSpeed, boatSpec, carSpec, TANK_AHEAD } from '@game/shared';
 import { StreetFurnitureView } from './street-furniture';
 import { SeatsView } from './seats-view';
 import { showHome } from './home';
@@ -209,7 +221,7 @@ import type { HomeNotice } from './lobby';
 import { RoomBadge } from './room-badge';
 import { SettingsMenu } from './settings-menu';
 import { ControlsScreen, requestControls } from './controls-screen';
-import { loadControlsHintSeen, saveControlsHintSeen } from './settings';
+import { loadControlsHintSeen, saveControlsHintSeen, loadSpeedUnit, saveSpeedUnit } from './settings';
 import { showControlsHint } from './controls-hint';
 import { PhotoMode } from './photo-mode';
 import { grabFrame } from './photo-capture';
@@ -245,7 +257,7 @@ import { GameAudio } from './audio/game-audio';
 import type { AircraftGunner } from './audio/aircraft-guns';
 import type { RocketSound } from './audio/rockets';
 import { rotorLoad } from './audio/rotors';
-import { Marine, waterlineFootprint } from './marine';
+import { Marine } from './marine';
 import { Underwater, underwaterQuality } from './underwater';
 import { ReefView, reefQuality } from './reef/reef-view';
 import { grassQuality, Seagrass } from './reef/seagrass';
@@ -259,15 +271,22 @@ import { GoliathView, goliathQuality } from './reef/goliath';
 import { rayQuality, SeaRays } from './sea-life/rays';
 import { jellyQuality, SeaJellies } from './sea-life/jellyfish';
 import { WhaleSharkView, whaleSharkRange } from './sea-life/whale-shark';
+import { WhalesView, whaleQuality } from './sea-life/whales';
+import { FIGHT_FOR, fightSite, HUMPBACK_COUNT, nextFight } from '@game/shared';
 import { ShipwreckView, wreckQuality, wreckSchools } from './reef/shipwreck-view';
 import { wallGrowth } from './reef/reef-wall';
 import { archGrowth } from './reef/arches-view';
 import { debrisGrowth } from './reef/debris-view';
 import { Wetness } from './wetness';
 import { SeaLife } from './sea-life/sea-life';
-import { Ragdolls, type Mode } from './ragdoll/ragdolls';
+import { Ragdolls, type Launch, type Mode } from './ragdoll/ragdolls';
 import { BreakableWallsView, type WallLook } from './breakable-walls-view';
 import { downloadWorld, setupOfflineCache } from './offline/register';
+
+/** How far over the sea (m) a car's floor is watched for a splash: a fast fall covers this in a few frames. */
+const CAR_SPLASH_WATCH = 6;
+/** A topple that started longer ago than this (ticks, a second) is old news: a joiner catching up hears no groan. */
+const TOPPLE_CREAK_LATE = 30;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -368,14 +387,19 @@ const HAND_OVER_HOLD = 2.5;
 /**
  * Who does what while a hold-up's hostages are down. The bank's people are server pedestrians (ids from BANK_PED_ID_BASE,
  * see shared/bank/geometry.ts), so they can be shot like anyone; the staff stand with their hands up (the tellers behind
- * the counter, the guard, the manager, who hands the keycard over when it is taken), and the customers cower with their
- * hands over their heads. Everyone else stands normally.
+ * the counter and the manager, who hands the keycard over when it is taken), the guard kneels with their hands up, and the
+ * customers kneel or cower with their hands over their heads. Everyone else stands normally.
  */
 function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
   const i = bankPersonIndex(id);
   if (i < 0 || !down) return null;
   if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
-  return BANK_PEOPLE[i]!.role === 'customer' ? 'cower' : 'handsUp';
+  const role = BANK_PEOPLE[i]!.role;
+  // The guard and every other customer go down on their knees with their hands up; the tellers stay standing behind
+  // the counter (on their knees they'd vanish behind it), and the manager stays up to hand the keycard over.
+  if (role === 'guard') return 'kneel';
+  if (role === 'customer') return i % 2 === 0 ? 'kneel' : 'cower';
+  return 'handsUp';
 }
 
 /** Club Lucero's room as the camera sees it (as the bank's). */
@@ -411,8 +435,7 @@ function deviceHints(): DeviceHints {
 }
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
-/** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
-/** Each weapon's rounds for the holster cards: the snapshot's own count for the one in hand, the mags for the rest. */
+/** Each weapon's rounds for the selector's tiles: the snapshot's own count for the one in hand, the mags for the rest. */
 function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve: ((weapon: number) => number | undefined) | null): CardAmmo[] {
   const out: CardAmmo[] = [];
   for (let w = 0; w < WEAPONS.length; w++) {
@@ -424,41 +447,6 @@ function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve:
   return out;
 }
 
-const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
-  back: ['Bip01_Spine2'],
-  pack: ['Bip01_Neck'],
-  shoulder: ['Bip01_R_UpperArm'],
-  hip: ['Bip01_R_Thigh', 'Bip01_Pelvis'],
-  hands: ['Bip01_R_Hand'],
-  wrist: ['Bip01_L_Forearm'],
-  chest: ['Bip01_Spine1', 'Bip01_L_UpperArm'],
-};
-const boneAt = new THREE.Vector3();
-const boneSum = new THREE.Vector3();
-
-/** Our holsters on screen (px), from the avatar's bones; null without a body. Each holster left out if it's behind the camera. */
-function holsterAnchors(avatar: THREE.Object3D | undefined, camera: THREE.Camera): Partial<Record<HolsterId, { x: number; y: number }>> | null {
-  if (!avatar || !avatar.visible) return null;
-  avatar.updateMatrixWorld(true);
-  camera.updateMatrixWorld();
-  const out: Partial<Record<HolsterId, { x: number; y: number }>> = {};
-  for (const [id, names] of Object.entries(HOLSTER_BONES) as [HolsterId, readonly string[]][]) {
-    boneSum.set(0, 0, 0);
-    let n = 0;
-    for (const name of names) {
-      const bone = avatar.getObjectByName(name) ?? avatar.getObjectByName(name.replace(/_/g, ' '));
-      if (!bone) continue;
-      bone.getWorldPosition(boneAt);
-      boneSum.add(boneAt);
-      n++;
-    }
-    if (!n) continue;
-    boneSum.divideScalar(n).project(camera);
-    if (boneSum.z >= 1 || boneSum.z <= -1) continue;
-    out[id] = { x: ((boneSum.x + 1) / 2) * innerWidth, y: ((1 - boneSum.y) / 2) * innerHeight };
-  }
-  return out;
-}
 
 /** Our own airspeed for the wind's roar (audio/wind-rush.ts): falling, flying a wingsuit or under canopy. Null on the ground. */
 function windOf(p: PlayerState | undefined): WindSound | null {
@@ -522,6 +510,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
+  // Warm-ups call compileAsync side by side; three keeps one precompile state, so they take turns (compile-queue.ts, #918).
+  const compileQueue = serializeCompileAsync(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
   const shaderBuilds = deferShaderBuilds(renderer);
   /** Which textures the memory count is made of, for budget reports (texture-ledger.ts). */
@@ -573,6 +563,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const b = sim.destruction.buildings[t.building];
       if (!b) continue;
       sim.destruction.setTopple(t);
+      // Starting now (not a joiner catching up on one long down): the tower groans and cracks as it begins to lean.
+      if (serverTick() - t.start < TOPPLE_CREAK_LATE) {
+        const f = b.footprint;
+        audio.toppleCreak({ x: f.x, y: Math.min(f.h, 12), z: f.z });
+      }
       toppleLands.set(t.building, t.start + toppleLandTicks(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir).height, t.stop));
     }
     landTopples();
@@ -625,7 +620,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const kit = await kitReady;
   loading.step('build');
   const disposers: (() => void)[] = [];
-  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
+  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose(), () => compileQueue.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);
@@ -650,6 +645,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   farLayers.add(skyline.mesh);
   disposers.push(() => skyline.dispose(), () => smallCull.dispose(), () => farLayers.dispose());
   let streamer: CellStreamer | null = null;
+  /** The kit buildings in cells the streamer hasn't loaded, as shell boxes (kit/far-city.ts), and when it last matched. */
+  let farCity: { city: FarCity; hidden: (id: string) => boolean } | null = null;
+  let farSeen = -1;
   /** Rebuilds the cells whose towers were damaged or rebuilt since the last call (set up with the kit). */
   let reloadCells = (): void => {};
   let skinStore: SkinStore | null = null;
@@ -662,7 +660,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let bay: BayWater | null = null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
+  /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */
+  let marineGrowth: MarineGrowth | null = null;
   let cays: CaysView | null = null;
+  let glades: GladesView | null = null;
+  let gladesFlora: GladesFlora | null = null;
+  let gladesWorks: GladesWorksView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   let baseView: BaseView | null = null;
   /** The marina's timber textures download once the camera comes within drawing range of it (see Kit.wake). */
@@ -784,11 +787,29 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     streamer.update(layout.spawn.x, layout.spawn.z);
     streamer.settle();
     world.scene.add(streamer.group);
-    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass') });
+    // What the cells draw (the kit city's buildings and the walk-ins' shells), past the draw distance: a tower there is
+    // still on the skyline, under its sign (#905). A damaged one isn't drawn whole there.
+    const far = new FarCity(layout, layout.buildings.filter((b) => {
+      const d = destructibleById.get(b.id);
+      return !b.open && !b.bespoke && !(d && ownDrawn(d));
+    }), kit.shellMaterial());
+    farCity = { city: far, hidden: (id) => {
+      const d = destructibleById.get(id);
+      return !!d && sim.destruction.downIn(d) > 0;
+    } };
+    world.scene.add(far.mesh);
+    destructionView.addSkin({ refresh: () => { farSeen = -1; } });
+    disposers.push(() => far.dispose());
+    const growth = new MarineGrowth(haveAssets ? assets : null, profile.tier === 'low' ? 512 : 1024);
+    marineGrowth = growth;
+    disposers.push(() => growth.dispose());
+    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass'), seawall: growth.material(kit.material('concrete'), 'concrete', SEAWALL_FOOT) });
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
     const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
-    const docks = buildDocks(layout, dockMaterials, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l)));
+    // The piles stand in the sea: the timber takes the growth on the kit's own material (only the docks use it).
+    growth.apply(kit.material('piling') as THREE.MeshStandardNodeMaterial, 'timber', PILE_FOOT);
+    const docks = buildDocks(layout, dockMaterials, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l) && l !== GLADE_DOCK));
     const jetties: ReturnType<typeof buildDocks>[] = [];
     world.scene.add(streets.group, docks.group);
     // Cleats and ladders are instanced over every dock: a few pixels each from across the water.
@@ -806,11 +827,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
     const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
     // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
-    const coasts = layout.lands.filter((l) => l.relief && l.outline).map((l) => l.outline!);
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water });
+    // (Not Sawgrass Island's hammocks: they stand in a calm marsh behind the mangroves, with no surf.)
+    const coasts = layout.lands.filter((l) => l.relief && l.outline && !GLADES_LANDS.includes(l)).map((l) => l.outline!);
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, glade: layout.lands.includes(GLADE_MOUND_LAND), mangroves: layout.lands.some((l) => cayOf(l)?.fringe === 'mangrove') ? CAYS.flatMap((c) => mangroveStands(c)) : [] });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
-    causeway = new Causeway({ concrete: kit.material('concrete'), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
+    causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
     disposers.push(() => causeway?.dispose());
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
@@ -823,6 +845,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         (layout.ramps ?? []).map((r) => r.viaduct),
         (x, z, h) => roadsAt.surfacesAt(x, z).some((r) => r.h < h - 2),
         profile.tier !== 'low',
+        growth,
       );
       // Every cell is left showing for the load's pipeline warm-up and the first frames (HighwayView.warm), so all of it
       // is on the GPU from the start; the frame loop then shows only the near ones.
@@ -832,7 +855,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     // The tropical keys north of the highway (cays.ts): each key's ground built as the camera nears it, a proxy far off.
     if (layout.lands.some((l) => l.relief)) {
-      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, haveAssets ? assets : null);
+      cays = new CaysView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass'), deck: kit.material('deck'), timber: kit.material('piling'), concrete: kit.material('concrete') }, profile.tier, haveAssets ? assets : null);
       world.scene.add(cays.group);
       farLayers.add(cays.farGroup);
       // Each key's jetty, in the group drawn only near the key.
@@ -845,6 +868,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         jetties.push(jetty);
       }
       disposers.push(() => cays?.dispose(), () => jetties.forEach((j) => j.dispose()));
+    }
+    // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
+    // proxy far off.
+    if (layout.lands.includes(GLADE_MOUND_LAND)) {
+      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier));
+      world.scene.add(glades.group);
+      farLayers.add(glades.farGroup);
+      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier);
+      world.scene.add(gladesFlora.group);
+      // Its visitor works (the boardwalk, tower, ranger station, dayboards) and the station's dock, built when near.
+      const works = new GladesWorksView({ deck: kit.material('deck'), timber: kit.material('piling') }, profile.tier, profile.tier !== 'low', () => {
+        void kit.wake('deck');
+        void kit.wake('piling');
+      });
+      gladesWorks = works;
+      world.scene.add(works.group);
+      if (layout.lands.includes(GLADE_DOCK)) {
+        const dock = buildDocks(layout, dockMaterials, [GLADE_DOCK]);
+        works.group.add(dock.group);
+        jetties.push(dock);
+      }
+      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => gladesWorks?.dispose());
     }
     props = new StreetProps(kit, layout, profile);
     world.scene.add(props.group);
@@ -863,11 +908,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     // The shops' real props (barber chairs, tills), near the camera only.
     if (VenueProps.available(assets)) {
-      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier));
+      venueProps = new VenueProps(assets, sim.destruction.buildings, INTERIOR_RANGE[profile.tier], profile.tier === 'low' ? 1 : 0, VenueProps.models(assets, profile.tier), sim.destruction.chunks, (id) => sim.destruction.isAlive(id));
       world.scene.add(venueProps.group);
     }
     const shopProps = venueProps;
-    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } } });
+    destructionView.addSkin({ refresh: () => { for (const b of sim.destruction.buildings) { signed.setHidden(b.id, !signHeld(b)); shopProps?.setHidden(b.id, !b.plan.tower && sim.destruction.downIn(b) > 0); } shopProps?.refresh(); } });
     resortLights = new ResortLights();
     world.scene.add(resortLights.group);
     resortTower = new ResortTower();
@@ -1172,7 +1217,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Where a player's tracer starts: their gun's muzzle once it is posed, else the old shoulder point. */
   const tracerFrom = (id: number, fallback: [number, number, number]): [number, number, number] => (weapons.muzzle(id, muzzle) ? [muzzle.x, muzzle.y, muzzle.z] : fallback);
   /** Players' looks as the server last sent them (character customization); ours is `myLook` until it echoes back. */
-  const looks = new Map<number, Look>();
+  const looks = new RemoteLooks();
   /** The look each avatar was built (or is being built) in, as hex, so only a changed look rebuilds a body. */
   const builtBody = new Map<number, string>();
   /** The kill cam draws our own body as a stand-in under this id (the real one is dead where it fell): it wears our look. */
@@ -1272,7 +1317,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     world.scene.remove(avatar);
     avatars.delete(id);
     builtBody.delete(id);
-    looks.delete(id);
+    // Not their look (remote-looks.ts): it goes when they leave the room.
     locomotion.get(id)?.dispose();
     locomotion.delete(id);
     weapons.remove(id);
@@ -1297,7 +1342,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low'));
   for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */
@@ -1327,7 +1372,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     profile.tier === 'low' ? 35 : profile.tier === 'medium' ? 70 : 110,
   );
   world.scene.add(marine.group);
+  // The water's cut-out under a hull waits until the hull has really drawn (its shaders build in the background).
+  marine.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   marine.drawDistance = profile.drawDistance;
+  marine.bigLodFloor = profile.tier === 'low' ? 1 : 0;
+  /** The destroyer's helm readout (the HUD's line where a car's fuel is): seabed probes under her length, a few a frame while at her helm. */
+  const helmView = (v: VehicleState): HelmView => ({ notch: telegraphNotch(v), speed: v.speed, rudder: v.steer, keel: WATER_LEVEL - DESTROYER_KEEL - destroyerFloor(layout.lands, v.x, v.z, v.yaw, DESTROYER_BEAM / 2, DESTROYER_LENGTH / 2) });
+  /** The destroyer on the horizon: her silhouette past the far plane, wherever her model isn't drawn. */
+  const warshipProxy = new WarshipProxy();
+  world.scene.add(warshipProxy.group);
+  farLayers.add(warshipProxy.group);
+  disposers.push(() => {
+    farLayers.remove(warshipProxy.group);
+    warshipProxy.dispose();
+  });
   // Wrecks come to rest on the same seabed the shelf and the diver's floor use.
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
@@ -1379,6 +1437,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The whale shark on its long circuit through the deep (drawn only when a diver is near it; the sculpted body downloads then).
   const whaleShark = new WhaleSharkView(whaleSharkRange(profile.tier), assets);
   world.scene.add(whaleShark.group);
+  // Humpbacks, the sperm whale and the giant squid he fights about once an hour (shared/whales.ts, on the room's clock).
+  const whales = new WhalesView(whaleQuality(profile.tier), assets);
+  world.scene.add(whales.group);
   const wetness = new Wetness();
   const boatPoses: VehicleSnapshot[] = [];
   /** The boats as drawn: the snapshot's, with any screenshot override (debug.boatPose) on top. */
@@ -1443,12 +1504,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const pedRange = profile.tier === 'low' ? 50 : profile.tier === 'high' ? 90 : 70;
   /** People's LOD: Low draws the one with half-size textures (the same mesh as Medium's). */
   const personLod = profile.tier === 'high' ? 0 : profile.tier === 'low' ? 2 : 1;
-  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 15 : 10;
+  const pedCast = profile.tier === 'low' ? 5 : profile.tier === 'high' ? 25 : 10;
   // The Beach Club's party is drawn on top of the street's people: a phone draws the nearest few, without shadows.
   const partyLimit = profile.tier === 'low' ? 18 : profile.tier === 'high' ? 34 : 24;
   const pedView = new PedestrianView(haveAssets ? assets : null, placeholderMaterial, pedLimit, pedRange, pedCast, personLod, profile.offscreenCharacterShadows, partyLimit, profile.tier !== 'low', profile.cardShadows);
   pedView.venueLight = async () => ({ env: await interiorLight.load('music-hall'), intensity: profile.tier === 'low' ? CLUB_ENV_LOW : CLUB_ENV });
   pedView.infectedShadows = profile.tier !== 'low';
+  // Passers-by dress for where they first appear: no sunglasses or hats under a roof, holiday colours by the sand.
+  pedView.accessories = profile.tier !== 'low';
+  pedView.setting = (x, z) => {
+    if (layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2)) return 'indoors';
+    const sandy = atBeachClub(x, 0, z) || [[0, 0], [25, 0], [-25, 0], [0, 25], [0, -25]].some(([dx, dz]) => beachGround(layout.lands, x + dx!, z + dz!) !== undefined);
+    return sandy ? 'beach' : 'street';
+  };
+  // People at work dress for it: the bank's tellers and manager and every shop's clerk (posted at shopClerks' spots,
+  // which the client works out from the same layout). The bank's guard wears the security firm's uniform (the cash
+  // truck crew's scan; to the server he stays a civilian).
+  const clerkSpots = shopClerks(layout);
+  pedView.role = (id, x, z) => {
+    const bank = bankPersonIndex(id);
+    if (bank >= 0) {
+      const role = BANK_PEOPLE[bank]!.role;
+      return role === 'teller' || role === 'manager' ? 'staff' : null;
+    }
+    return clerkSpots.some((c) => Math.abs(c.x - x) < 0.6 && Math.abs(c.z - z) < 0.6) ? 'staff' : null;
+  };
+  pedView.uniform = (id) => (bankPersonIndex(id) >= 0 && BANK_PEOPLE[bankPersonIndex(id)]!.role === 'guard' ? GUARD_CAST[0]! : null);
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
   const dogView = new DogsView(haveAssets ? assets : null, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6, profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', renderer, world.scene, camera);
@@ -1496,6 +1577,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
   const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
   aircraftView.near = nearCamera;
+  // A stand-in model swapped for the full one is already on screen: its shaders build at once, or it would blink out
+  // while they waited in the background queue (deferred-builds.ts, #930).
+  aircraftView.onRebuilt = (root) => shaderBuilds.urgent(root);
   /** The broken-off pieces of wrecks, gathered each frame for their fire. */
   const wreckPieces: WreckPiece[] = [];
   /** An aircraft going up: an aircraft-sized fireball all along the airframe (the jet's bigger), on top of the server's blast. */
@@ -1550,13 +1634,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     return seat.launch;
   };
+  /** A player thrown out through a windscreen (shared fall.ts isThrown): the server's launch, which the ragdoll flies with. */
+  const throwLaunch = (p: Pick<PlayerState, 'mode' | 'side' | 'vy' | 'vx' | 'vz'> & { down?: boolean }): Launch | null =>
+    p.down && isThrown(p) ? { vx: p.vx, vz: p.vz, vy: p.vy ?? 0, eject: true } : null;
+  /** Who we've seen thrown through a windscreen and not yet landed (for the glass sound, once each). */
+  const thrownOut = new Set<number>();
+  /** Traffic drivers the server just threw through a windscreen (snapshot `ejected`): their launch, by person, for a few seconds. */
+  const pedThrows = new Map<number, { launch: Launch; at: number }>();
+  /** How long a traffic driver's windscreen throw is kept for their ragdoll to pick up (s). */
+  const PED_THROW_SECONDS = 3;
+  /** Seconds our car has sat nearly still since we got in, and whether our belt has clicked on (eject.ts). */
+  let beltStill = 0;
+  let buckled = false;
   pedView.ragdolls = ragdolls;
   dogView.ragdolls = ragdolls;
   dogView.people = (id) => pedView.drawnAs(id)?.root ?? null;
   dogView.players = (id) => avatars.get(id) ?? null;
   // A dog thrown into the bay: a splash about its size.
   dogView.onSplash = (x, z) => fx.splash(x, z, 0.6);
-  pedView.launch = (x, z) => (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
+  pedView.launch = (id, x, z) => pedThrows.get(id)?.launch ?? (jackThrows.size ? jackThrows.near(x, z, performance.now() / 1000) : null);
   drivers.thrownOut = (id) => jackThrows.taken(id);
   // A car knocking someone down: a thud from the spot, and a jolt through the camera if it's the car we're driving.
   ragdolls.onCarHit = (car, x, z, speed) => {
@@ -1588,6 +1684,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const nearZone = (x: number, z: number): string => {
     let best: { name: string; d: number } | null = null;
     for (const p of mapUi.pois) {
+      // A race start is no landmark to someone who never saw the race (#964).
+      if (p.kind === PoiKind.Race) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (!best || d < best.d) best = { name: p.name, d };
     }
@@ -1610,6 +1708,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const has = message.carriers.find((c) => c.id === playerId)?.count ?? 0;
     const buyer = smuggleView.buyer;
     for (const note of smuggleNotes(prev, message, playerId, nearZone(message.zone.x, message.zone.z), buyer?.name ?? null)) {
+      // The drop warning is local to the zone: a player across the map isn't told (#787).
+      if (note.alert && !alertVisible(note.alert, predictor?.state ?? null, !!predictor?.state?.vehicle)) continue;
       hud.say(note.text, note.ms);
       smuggleSaidAt = performance.now();
     }
@@ -1646,7 +1746,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const aircraftPanel = new AircraftPanel(document.body, touchUi);
   const lockHud = new LockHud();
-  const bountyView = new BountyView(() => playerId);
+  const bountyView = new BountyView(() => playerId, () => predictor?.state ?? null);
   const seatHud = new SeatHud();
   /** Who sits where in the multi-seat aircraft we're in (seat → player id), as last drawn: number keys take only free seats. */
   let crew = new Map<number, number>();
@@ -1687,6 +1787,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const zombieUi = new ZombieUi((spot) => connection.sendZombieBuy(spot), touchUi);
   /** Whether this room plays Zombie Survival (from Hello): only then does the overlay show. */
   let zombieRoom = false;
+  /** Ocean Deco Arms, the Free Roam gun store: its counter prompt, buy menu and replies (gun-store-ui.ts). */
+  const storeUi = new GunStoreUi((action, item, seq) => connection.sendGunStore(action, item, seq), touchUi, gunStoreCounter(layout), true);
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
   /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
@@ -1722,10 +1824,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search), hasBase(layout));
-  // Tab (or the phone's weapon chip): every holster on the body, a flick to pick, let go to draw (holster-ui.ts).
-  const holsterUi = new HolsterUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
-  input.onHolster = (down) => holsterUi.key(down);
-  const holsterLook = (dx: number, dy: number): void => holsterUi.look(dx, dy);
+  // Tab (or the phone's weapon chip): the weapon grid, numbers or flicks to pick, let go to draw (weapon-select-ui.ts).
+  const selectUi = new WeaponSelectUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
+  input.onWeaponMenu = (down) => selectUi.key(down);
+  const selectLook = (dx: number, dy: number): void => selectUi.look(dx, dy);
+  /** What the selector saw last frame, for the number keys with the menu closed. */
+  let selectNow: SelectFrame | null = null;
+  /** The last weapon a number key asked for, and when. */
+  let numberPick: { weapon: number; at: number } | null = null;
+  // A number key: the open menu's column or weapon; in a crewed aircraft a seat (1 is the first); otherwise a weapon
+  // column, again to cycle through it (weapon-select.ts).
+  input.onNumber = (n) => {
+    if (selectUi.number(n)) return undefined;
+    const craft = predictor?.vehicle;
+    if (craft && seatKeys(craft)) return n - 1;
+    if (!selectNow) return undefined;
+    // A press before the server has drawn the last pick cycles on from that pick, not from what's still in hand.
+    const pending = numberPick && performance.now() - numberPick.at < 1500 && numberPick.weapon !== selectNow.inHand ? numberPick.weapon : selectNow.inHand;
+    const weapon = cycleIn(n, selectNow.owned, pending, selectNow.mode);
+    if (weapon === null) return undefined;
+    numberPick = { weapon, at: performance.now() };
+    return weapon;
+  };
   const scubaView = new ScubaView();
   /** The diver scooter (shared scooter.ts) in the hands of whoever has one out, posed over the swim clip, and its motor's bubbles. */
   const scooterView = new ScooterView(haveAssets && assets.has(SCOOTER_MODEL) ? () => assets.instantiate(SCOOTER_MODEL) : null);
@@ -1910,6 +2030,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fx.gunImpact(x, y, z, dx, dy, dz, sim.physics.carGround(x, z).y, hit?.vehicle !== undefined);
   };
   const burstIndex = new Map<number, number>();
+  const blastsSeen: { x: number; y: number; z: number; tick: number }[] = [];
   /** Where a pilot's gun muzzle is on the aircraft as drawn now (null if they aren't flying a gunship). */
   const gunshipOf = (shooter: number, snapshot: { players: readonly { id: number; vehicle?: number; seat?: number }[]; drones?: readonly Drone[] }): { muzzle: [number, number, number]; interval: number; robot?: true } | null => {
     // Walking a robot dog: from the muzzle of its machine gun as it's drawn. Its rounds are rifle-calibre: an ordinary
@@ -1918,6 +2039,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (robot && robotsView.muzzle(robot.id, robotMuzzle)) return { muzzle: [robotMuzzle.x, robotMuzzle.y, robotMuzzle.z], interval: ROBOT_GUN.interval, robot: true };
     const who = snapshot.players.find((p) => p.id === shooter);
     const vid = who?.vehicle;
+    // A gunner at one of the destroyer's close-in mounts: from the mount, along where its rounds went.
+    const ship = vid && who?.seat ? boatPoses.find((b) => b.id === vid && isDestroyer(b)) : undefined;
+    const shipGunMount = ship ? shipMount(ship, who!.seat) : null;
+    if (ship && shipGunMount) {
+      const r = mountRay(ship, shipGunMount, shipGunMount === PHALANX ? (ship.mounts?.[0] ?? PHALANX.centre) : shipGunMount.centre, shipGunMount === PHALANX ? (ship.mounts?.[1] ?? 0) : 0);
+      return { muzzle: [r.ox, r.oy, r.oz], interval: shipGunMount.weapon.interval };
+    }
     const pose = vid ? aircraftPoses.find((a) => a.id === vid) : undefined;
     if (!pose || !who) return null;
     // A Black Hawk's door gunner: from the muzzle of their minigun as it's drawn.
@@ -1943,8 +2071,77 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const bags = new CashBags();
   world.scene.add(bags.mesh);
   const audio = new GameAudio({ reverb: profile.tier !== 'low', maxVoices: profile.tier === 'low' ? 16 : 28, debug: params.has('audio'), touch: touchUi, footsteps: params.has('footsteps') });
+  // The gun store's sounds: a plate cracking when body armor gives out, and the new gun racked as it's handed over.
+  storeUi.onArmorBroken = () => {
+    const me = predictor?.state;
+    if (me) audio.impact('metal', { x: me.x, y: me.y + 1.3, z: me.z }, 1.6);
+  };
+  storeUi.onBought = (item) => {
+    const me = predictor?.state;
+    const weapon = GUN_STORE[item]?.weapon ?? -1;
+    if (me && weapon >= 0) audio.reload(weapon, { x: me.x, y: me.y + 1.2, z: me.z }, true);
+  };
   const fx = new Effects(profile.tier === 'low' ? 0.5 : profile.tier === 'high' ? 1.25 : 1, profile.tier !== 'low', profile.water.refraction);
   octos.onInk = (x, y, z, dx, dy, dz) => fx.ink(x, y, z, dx, dy, dz);
+  whales.effects = {
+    spout: (x, z, height, lx, lz) => fx.spout(x, z, height, lx, lz),
+    splash: (x, z, size) => fx.splash(x, z, size),
+    ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
+    bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
+  };
+  /**
+   * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 24 m off, kept
+   * underwater, until the player presses a key or taps (ignoring the first 2 s, so the click that joined doesn't count).
+   */
+  const whaleWatch = (() => {
+    const focus = new THREE.Vector3();
+    const aim = new THREE.Vector3();
+    const squidAt = new THREE.Vector3();
+    let since = -1;
+    let banner: HTMLDivElement | null = null;
+    const stop = (force?: unknown): void => {
+      if (!w.on || (force !== true && performance.now() / 1000 - since < 2)) return;
+      w.on = false;
+      debug.view = null;
+      banner?.remove();
+      banner = null;
+      removeEventListener('keydown', stop);
+      removeEventListener('pointerdown', stop);
+    };
+    const w = {
+      on: params.has('whalefight'),
+      frame(now: number): void {
+        const bull = whales.where[HUMPBACK_COUNT];
+        if (!bull) return;
+        if (since < 0) {
+          since = now;
+          focus.set(bull.x, bull.y, bull.z);
+          addEventListener('keydown', stop);
+          addEventListener('pointerdown', stop);
+          banner = document.createElement('div');
+          banner.textContent = 'Watching the whale fight. It starts in a few seconds. Tap or press any key to play.';
+          banner.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,0.55);color:#fff;font:600 14px system-ui,sans-serif;z-index:20;pointer-events:none;text-align:center;max-width:90vw';
+          document.body.appendChild(banner);
+        }
+        if (banner && whales.where[HUMPBACK_COUNT + 1]?.fight) banner.textContent = 'Watching the whale fight. Tap or press any key to play.';
+        // Between the bull and the squid while they fight, on the bull otherwise; eased so the camera never jumps.
+        const squid = whales.where[HUMPBACK_COUNT + 1];
+        aim.set(bull.x, bull.y, bull.z);
+        if (squid?.present && squid.fight > 0) aim.lerp(squidAt.set(squid.x, squid.y, squid.z), 0.3);
+        focus.lerp(aim, 0.05);
+        const a = (now - since) * 0.06 + 0.8;
+        const y = Math.min(WATER_LEVEL - 2, focus.y + 4);
+        debug.view = [focus.x + Math.cos(a) * 24, y, focus.z + Math.sin(a) * 24, focus.x, focus.y, focus.z];
+      },
+      dispose(): void {
+        stop(true);
+      },
+    };
+    return w;
+  })();
+  /** ?whalefight: whether to bring the next whale fight on, and when the one brought on ends (room seconds as drawn). */
+  let whaleFightDue = true;
+  const whaleFightEnds = (): number => nextFight(whales.seconds - FIGHT_FOR - 25) + FIGHT_FOR + 25;
   // White: the heap's vertex colours carry its concrete and the building's paint (collapse-view.ts moundGeometry).
   const moundMaterial = kit ? kit.debrisMaterial(0xffffff) : new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1 });
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
@@ -2004,6 +2201,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       audio.cannon({ x: r.x, y: r.y, z: r.z });
       return;
     }
+    if (isNavalShell(r.kind)) {
+      // Someone else's 5-inch round (ours was heard and seen as we fired): the report, the flash and the ring on the water.
+      audio.navalGun({ x: r.x, y: r.y, z: r.z });
+      fx.navalMuzzle(r.x, r.y, r.z, r.dx, r.dz, camera);
+      return;
+    }
+    if (isLandMissile(r.kind) || isAirMissile(r.kind)) {
+      // One of the destroyer's missiles out of its vertical launch cell (never predicted): the flash and the white
+      // exhaust rolling over the deck around the hatch, and the roar.
+      fx.cellLaunch(r.x, r.y, r.z, camera);
+      audio.vlsLaunch({ x: r.x, y: r.y, z: r.z }, r.shooter === playerId);
+      return;
+    }
+    if (isTorpedo(r.kind)) {
+      audio.torpedoLaunch({ x: r.x, y: r.y, z: r.z });
+      return;
+    }
     if (isHimarsRocket(r.kind)) {
       // A HIMARS rocket out of its pod tube (ours too: they aren't predicted): the flash, the exhaust over the truck, the roar.
       fx.himarsLaunch(r.x, r.y, r.z, r.dx, r.dy, r.dz, r.y - sim.physics.carGround(r.x, r.z).y, camera);
@@ -2041,7 +2255,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Players the server says are winding up a throw, last snapshot: one that stops has thrown (their arm whips through). */
   let windingNow = new Set<number>();
-  // Our own magazine counts by weapon (the server sends what changed), for the holster cards.
+  // Our own magazine counts by weapon (the server sends what changed), for the selector's tiles.
   const ownMags: number[] = [];
   /** Our own throw held ready: the local tick Fire went down (a grenade's fuse is running from then), and which weapon. */
   let localCook: { at: number; weapon: number } | null = null;
@@ -2497,6 +2711,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** In a tank: the local tick the main gun is loaded again (the server's clock, mirrored) and the coax's next round. */
   let cannonLoaded = 0;
+  /** The destroyer's 5-inch drum as we fire it (warship-guns.ts), for the readout and our predicted rounds. */
+  const mk45Loader = newMk45Loader();
+  /** The Phalanx's barrel heat as the server keeps it (warship-mounts.ts), for its gunner's readout and sound. */
+  const phalanxHeatLocal = newPhalanxHeat();
+  /** The missile station's mode as the server keeps it (warship-missiles.ts): our reload presses there cycle it the same way. */
+  let missileModeLocal: number = MissileMode.Land;
   let nextCoax = 0;
   /** The local tick the speargun is loaded again: a shot is drawn at once and the server's shot then says where it stopped. */
   let nextLocalSpear = 0;
@@ -2568,6 +2788,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       input.pressPolice();
     },
   });
+  // The speedometer's unit (speedometer.ts): mph unless switched to km/h, saved in this browser.
+  let speedUnit = loadSpeedUnit();
+  const unitSwitch = settings.addToggle({
+    id: 'speed-unit',
+    title: 'Speed in km/h',
+    detail: 'The speedometer shows km/h instead of mph.',
+    onChange: (on) => {
+      speedUnit = on ? 'kmh' : 'mph';
+      saveSpeedUnit(speedUnit);
+      unitSwitch.set(on);
+    },
+  });
+  unitSwitch.set(speedUnit === 'kmh');
   settings.addAction({
     id: 'credits',
     title: 'Credits',
@@ -2714,6 +2947,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       policeOn = false;
       // Zombie notices belong to zombie rooms; a Free Roam room's (an idle game nobody plays) would sit on screen for good.
       zombieRoom = hello.mode === 'zombies';
+      storeUi.enabled = !zombieRoom;
       if (killCamUnchosen) {
         killCamOn = !zombieRoom;
         killSwitch.set(killCamOn);
@@ -2731,6 +2965,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onSnapshot(snapshot) {
       snapshotCount++;
+      looks.keepOnly(snapshot.players);
       badge.players(snapshot.players.length);
       lastSnapshotAt = performance.now();
       // The smuggling run's buyer stands on his boat's deck, drawn with the pedestrians (he isn't one on the server).
@@ -2806,6 +3041,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // A traffic driver shot through the glass: blood in the cabin, and a head gone with a killing headshot.
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
           if (shot.car !== undefined && shot.sever && shot.head) drivers.behead(shot.car);
+          // Which way the round was flying in the car's frame: the driver goes down that way.
+          const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
+          if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
@@ -2822,13 +3060,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         lastShotAt.set(shot.shooter, performance.now());
         const gunship = gunshipOf(shot.shooter, snapshot);
         if (gunship) {
+          const n = burstIndex.get(shot.shooter) ?? 0;
           if (gunship.robot) tracers.add(gunship.muzzle, shot.to);
           else {
-            const n = burstIndex.get(shot.shooter) ?? 0;
             burstIndex.set(shot.shooter, n + 1);
             gunRounds.add(gunship.muzzle, shot.to, Math.min(n * gunship.interval * TICK_DT, 0.1));
           }
-          fx.muzzleFlash(gunship.muzzle[0], gunship.muzzle[1], gunship.muzzle[2], dir[0], dir[1], dir[2]);
+          fx.muzzleFlash(gunship.muzzle[0], gunship.muzzle[1], gunship.muzzle[2], dir[0], dir[1], dir[2], gunship.interval >= 3 || (n === 0 && snapshot.tick % 8 < 2));
           if (shot.shooter === playerId) {
             lastOwnShot = { tick: snapshot.tick, from: shot.from, to: shot.to, target: shot.target };
             if (shot.target) hud.marker(shot.head);
@@ -2864,16 +3102,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       serverFlaming = new Set(snapshot.flaming ?? []);
       serverBurning = new Set(snapshot.burning ?? []);
       for (const b of snapshot.blasts) {
+        blastsSeen.push({ x: b.x, y: b.y, z: b.z, tick: snapshot.tick });
+        if (blastsSeen.length > 16) blastsSeen.shift();
         fx.blast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
         wallScars.blast(b.x, b.y, b.z);
         // A HIMARS warhead (one of its rockets came down here): the bigger blast on top.
         if (rocketsView.landed.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.heavyBlast(b.x, b.y, b.z, camera, sim.physics.carGround(b.x, b.z).y);
+        // A torpedo going off under a hull or on the bottom: a tall column of white water over it.
+        if (rocketsView.torpedoes.some((l) => Math.hypot(l.x - b.x, l.z - b.z) < 12)) fx.splash(b.x, b.z, 6);
         ragdolls.blast({ tick: snapshot.tick, x: b.x, y: b.y, z: b.z });
       }
       for (const id of snapshot.squashed ?? []) {
         if (gore) ragdolls.crush(id, snapshot.tick);
         const at = whereIs(id, snapshot);
         if (at) audio.bodyCrush(at);
+      }
+      // Traffic drivers out through the glass: their ragdolls fly with the throw, and the windscreen goes with a crash.
+      const nowS = performance.now() / 1000;
+      for (const [id, t] of pedThrows) if (nowS - t.at > PED_THROW_SECONDS) pedThrows.delete(id);
+      for (const e of snapshot.ejected ?? []) {
+        pedThrows.set(e.id, { launch: { vx: e.vx, vz: e.vz, vy: e.vy, eject: true }, at: nowS });
+        const at = whereIs(e.id, snapshot);
+        if (at) audio.windscreenThrow({ x: at.x, y: at.y + 1, z: at.z });
       }
       for (const id of snapshot.splatted ?? []) {
         if (gore) ragdolls.splat(id, snapshot.tick);
@@ -2947,6 +3197,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const who = snapshot.players.find((p) => p.id === shot.shooter);
           const vid = who?.vehicle;
           const craft = vid ? snapshot.vehicles.find((v) => v.id === vid) : undefined;
+          // The destroyer's Phalanx is a real Gatling's burst (phalanx), her 25 mm guns a chain gun.
+          const shipGunMount = craft && isDestroyer(craft) ? shipMount(craft, who?.seat) : null;
+          if (shipGunMount) {
+            (gunners ??= new Map()).set(shot.shooter, { id: shot.shooter, gun: shipGunMount === PHALANX ? 'phalanx' : 'chain', vx: 0, vy: 0, vz: 0 });
+            continue;
+          }
           if (!craft || !isAircraft(craft)) continue;
           const door = !!who?.seat && !!doorGun(craft, who.seat);
           if (!door && (who?.seat || !aircraftGun(craft))) continue;
@@ -3037,6 +3293,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onGear(state) {
       gearUi.update(state);
+    },
+    onGunStore(state) {
+      storeUi.update(state);
     },
     onDrink(state) {
       drunkUi.update(state);
@@ -3197,6 +3456,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   const debug = {
     get playerId() { return playerId; },
+    /**
+     * Tests: while true, this page draws nothing (its socket still takes snapshots). e2e players share one machine, and
+     * on CI's software renderer a page that keeps drawing took the CPU from another page's join: a second player's first
+     * snapshot came 5-11 s later than alone (16-22 s vs 11 s on two cores), past the 30 s wait on a slow runner. Real
+     * players each have a machine of their own, so the e2e fixture holds every other page while one joins.
+     */
+    holdFrames: false,
     /** The Arches dive site: built yet, its triangles; archesNow() finishes the build at once (a slow headless renderer). */
     get arches() { return { ready: underwater.arches.ready, triangles: underwater.arches.triangles() }; },
     archesNow() { underwater.arches.finish(); },
@@ -3204,8 +3470,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get caves() { return { ready: underwater.caves.ready, triangles: underwater.caves.triangles(), dark: underwater.caveDark, lights: diveLights.lit }; },
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
-    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles } : null }; },
+    get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts, detail: cays.sunbreak.detail?.counts, detailTriangles: cays.sunbreak.detail?.triangles } : null }; },
     caysNow() { cays?.buildAll(); },
+    /** Builds Sawgrass Island's ground round the camera now (screenshots). */
+    gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); gladesFlora?.plantNow(camera.position.x, camera.position.z); gladesWorks?.buildNow(); },
+    get glades() { return glades ? { ...glades.drawn(), flora: gladesFlora?.drawn, works: gladesWorks?.triangles } : null; },
+    /** The destroyers in view: their pose, and whether her model (marine.ts) or her far silhouette (warship-proxy.ts) draws her. */
+    get warships() { return [...sim.vehicles.values()].filter(isDestroyer).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, health: v.health, wrecked: !!v.wrecked, pitch: v.pitch, roll: v.roll, dents: v.dents, model: marine.bigShown(v.id), far: warshipProxy.shown().includes(v.id) })); },
+    /** The Sunbreak labyrinth's plan (nodes, edges, ways in, the cache), for pilots walking it. */
+    sunbreakMaze() { return sunbreakLayout(); },
     /** The debris field: whether the sunken plane is drawn. */
     /** The layers squeezed past the far plane and whether each draws (hidden under water). */
     get farLayers() { return farLayers.list().map((o) => ({ name: o.name, visible: o.visible })); },
@@ -3243,7 +3516,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     trafficWorst: () => {
       if (!Number.isFinite(profile.maxCars) || !haveAssets) return Infinity;
       const heaviest = (models: string[], lod: number) => Math.max(0, ...models.map((m) => assets.triangles(m, lod)));
-      const people = [...PED_CAST.slice(0, pedCast), ...POLICE_CAST].map((c) => c.model);
+      const people = [...tierCast(pedCast), ...POLICE_CAST].map((c) => c.model);
       const characterLod = personLod;
       const cars = profile.maxCars * heaviest(stylesFor(profile.carStyles).map((st) => st.model), profile.carLod) * 2;
       return cars + pedLimit * heaviest(people, characterLod) * 2 + driverLimit * heaviest(people, characterLod);
@@ -3266,6 +3539,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The key of the tower room being drawn ("maravela:18"), or null. */
     get towerRoom() { return towerRoom?.room.key ?? null; },
     /** The estate house the local player stands in, the interiors built, the doors' openness, the safes as last sent, and the prompt showing. */
+    /** How far inside a walk-in building the camera is (0..1) and the light levels it gives (World.setRoomShade). */
+    get roomShade() { return { shade: world.roomShadeLevel, ...world.lightLevels }; },
     get estateRoom() { return predictor?.state ? (houseAt(predictor.state.x, predictor.state.z, predictor.state.y)?.house.id ?? null) : null; },
     get estateInteriors() { return estateHouses.builtInteriors; },
     /** The mansions as destructible buildings: chunks down, and the share of each house's own meshes still drawn. */
@@ -3372,9 +3647,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
     zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
-    /** The holster selector: open, and what's picked. `holsterFlick` picks a holster as a mouse flick would (headless has no pointer lock). */
-    get holsters() { return { open: holsterUi.open, ...holsterUi.picked }; },
-    holsterFlick: (id: HolsterId) => holsterUi.flick(id),
+    /** The gun store: its state, whether the counter prompt or the menu is up, the reply on screen, and the menu's cards. */
+    get gunStore() { return { state: storeUi.latest, prompt: storeUi.prompting, open: storeUi.isOpen, notice: storeUi.notice, cards: storeUi.cards }; },
+    gunStoreOpen: () => storeUi.open(),
+    gunStoreClose: () => storeUi.close(),
+    /** Press a card's buy button in the menu (an index into GUN_STORE), as a tap and its confirm would. */
+    gunStoreBuy: (item: number, action?: number) => storeUi.press(item, action),
+    set gunStoreConfirmMs(ms: number) { storeUi.confirmMs = ms; },
+    /** The weapon selector: open, and what's highlighted. `selectStep` moves the highlight as a mouse flick would (headless has no pointer lock). */
+    get weaponSelect() { return { open: selectUi.open, ...selectUi.picked }; },
+    selectStep: (dx: number, dy: number) => selectUi.move(dx, dy),
+    /** Draws a weapon we carry, as a tap on its tile does (tests that just need a weapon in hand). */
+    drawWeapon: (weapon: number) => { input.touch.pick = weapon; },
     /** The jetpack: ours (worn, flying, fuel units, exhaust thrust), the gauge on screen, and how many packs are drawn. */
     get jetpack() {
       const me = predictor?.state;
@@ -3468,6 +3752,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get corrections() { return corrections; },
     get lastOwnShot() { return lastOwnShot; },
     get blasts() { return fx.blasts; },
+    /** The server's last 16 blasts as this client got them (where and at which tick), for two-client e2e checks. */
+    get serverBlasts() { return blastsSeen; },
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
@@ -3627,6 +3913,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get groupers() { return { drawn: groupers.drawn, all: groupers.all, stateOf: (i: number) => groupers.stateOf(i), place: (i: number, x: number, y: number, z: number, yaw: number) => groupers.place(i, x, y, z, yaw), minds: groupers.minds, freeze: (on: boolean) => { groupers.frozen = on; } }; },
     get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
+    get whales() { return { drawn: whales.drawn, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0) }; },
     get whaleShark() { return { drawn: whaleShark.drawn, sculpted: whaleShark.sculpted, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
@@ -3637,6 +3924,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marineTick: 0,
     /** Sea life interpolated at a chosen server tick, so two clients can be compared at the same tick. */
     marineAt: (tick: number) => buffer.sampleMarine(tick, TICK_DT).map((a) => ({ id: a.id, species: a.species, x: a.x, y: a.y, z: a.z })),
+    /** The server ticks this client's snapshot buffer spans now, oldest and newest: `marineAt` interpolates only inside them. */
+    snapshotSpan: () => [buffer.oldestTick, buffer.latestTick] as [number, number],
     get ragdolls() { return { limp: ragdolls.limp, active: ragdolls.active, spawned: ragdolls.spawned, bodies: ragdolls.bodies() }; },
     get pedsWarm() { return pedsWarm; },
     /** Ids of the people drawn now: the nearest few, with the infected first. */
@@ -3693,7 +3982,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The walk-in buildings: where they stand, their doors, rooms and how much of each is down. */
     get walkIns() { return sim.destruction.buildings.map((b) => ({ id: b.id, index: b.index, x: b.footprint.x, z: b.footprint.z, w: b.footprint.w, d: b.footprint.d, h: b.footprint.h, doors: b.plan.doors, rooms: b.plan.rooms.length, furniture: b.plan.furniture.length, chunks: b.count, down: sim.destruction.downIn(b) })); },
     get skins() { return skins.size; },
+    get homeModels() { return venueProps ? [...venueProps.homesShown] : null; },
     /** The towers (destructible upper floors): how much of each is down, and whether its cell draws it chunked. */
+    /** Buildings the far city draws as shell boxes now (their cells not loaded, kit/far-city.ts). */
+    get farBuildings() { return farCity?.city.drawn ?? 0; },
     get towers() { return { list: towerState(), reloads: towerReloads.count, reloadMs: towerReloads.ms, skins: skinStore ? { ...skinStore.counts, ...skinStore.cached } : null }; },
     breakGlass(x: number, y: number, z: number, r = 2, level = PANE_GONE) { const ids = glassMap.panesNear(x, y, z, r); glassView.apply(ids.map((id) => glassEntry(id, level))); refreshDoorGlass(); return ids.length; },
     /** A round landing at a point, on this client only (screenshots): a hole if it's on a standing pane. */
@@ -3869,6 +4161,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** For tests and screenshots: where each fish of species `kind` (a FishKind) is as drawn now. */
     fishOfKind: (kind: number) => fishOfKind(kind, input.viewTick, spearUi.latest),
+    /** Screenshots: a round flying along (x, z) in car `id`'s frame went through its driver (the next slump goes that way); `forgetDriver` seats a fresh one. */
+    pushDriver: (id: number, x: number, z: number) => drivers.push(id, { x, z }),
+    forgetDriver: (id: number) => drivers.forget(id),
+    /** Screenshots: a round from `from` to `to` through the driver of car `id` (the blood and the push), as the server would report it. */
+    seatedShot: (id: number, from: number[], to: number[]) => {
+      const v = sim.vehicles.get(id);
+      if (!v) return;
+      carGlass.sync([v], [{ shooter: 0, from: from as [number, number, number], to: to as [number, number, number], target: 0, head: false, car: id, seated: true }], true);
+    },
+    /** Screenshots: a small-arms hit now, `metal` (a car's body: pale sparks) or a wall's (dust and chips), at a point struck along (dx, dy, dz). */
+    bulletHit(x: number, y: number, z: number, dx: number, dy: number, dz: number, metal: boolean) {
+      if (metal) fx.gunImpact(x, y, z, dx, dy, dz, y - 1, true);
+      else fx.wallChip(x, y, z, -dx, -dy, -dz, y - 1.5);
+    },
     /** Screenshot camera: [x, y, z, targetX, targetY, targetZ], or null to follow the player again. */
     view: null as number[] | null,
     /** Screenshot camera following our own body: [right, up, back] (m) in its heading's frame, or null. */
@@ -3892,7 +4198,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
-    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number }>,
+    carPose: {} as Record<number, { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; wrecked?: boolean; vy?: number; slumped?: boolean }>,
     get roof() { return fleet.roof; },
     /** Each fleet's roof top in its car's frame (road at y = 0), for checking that seated heads clear it. */
     get carRoofs() { return fleets.map((f) => ({ id: f.style.id, y: f.roof.y, loaded: f.loaded, onGpu: f.loaded && !f.warming })); },
@@ -3954,13 +4260,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const cameraCollision = new CameraCollision();
   const camTarget = new THREE.Vector3();
   const camWanted = new THREE.Vector3();
-  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius);
+  // On foot the destroyer's deck and superstructure keep the camera out (walking her deck); aboard, her stations' views pass through her.
+  const sphereCast: SphereCast = (ox, oy, oz, dx, dy, dz, max, radius) => sim.physics.sphereCast(ox, oy, oz, dx, dy, dz, max, radius, !predictor?.state?.vehicle);
   /** In Blackwater Caves the sweeps also stop at the tunnels' stone as its formula has it (camera-collision.ts). */
   const caveSphereCast = withCaveStone(sphereCast);
   /** The camera's distance as drawn while swimming: it glides between the open water's and the tunnels' (cave zoom). */
   let swimBase = 0;
   /** The walk-in buildings' storeys as the camera sees them (as the bank's): closer in, and under the ceiling. */
   const walkInPlans = sim.destruction.buildings.map((b) => b.plan);
+  /** How far inside a walk-in building the camera is, eased (World.setRoomShade). */
+  let roomShade = 0;
   const walkInIndoors = (x: number, z: number, y: number): { room: { ceiling: number } } | null => {
     const room = walkInRoomAt(walkInPlans, x, z, y);
     return room ? { room } : null;
@@ -4014,6 +4323,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
   renderer.setAnimationLoop(() => {
+    if (debug.holdFrames) return;
     frameGuard.run(gameFrame, () => frame.render());
     // A shutter press: copy the canvas now, in the same task as the render (a WebGPU canvas is cleared once presented).
     if (photoShot) {
@@ -4112,8 +4422,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     input.touch.tank = input.touch.driving && !!predictor?.vehicle && isTank(predictor.vehicle);
     input.touch.himars = input.touch.driving && !!predictor?.vehicle && isHimars(predictor.vehicle);
     input.touch.sub = input.touch.driving && !!predictor?.vehicle && isSub(predictor.vehicle) && !predictor.state?.seat;
+    input.touch.ship = input.touch.driving && !!predictor?.vehicle && isDestroyer(predictor.vehicle) && !predictor.state?.seat;
     // A Black Hawk's door gunner fires the minigun with the same SHOOT button.
-    const touchGunner = !!predictor?.vehicle && !!doorGun(predictor.vehicle, predictor.state?.seat);
+    const touchGunner = !!predictor?.vehicle && (!!doorGun(predictor.vehicle, predictor.state?.seat) || isDestroyerGunner(predictor.vehicle, predictor.state?.seat) || !!shipMount(predictor.vehicle, predictor.state?.seat));
+    input.touch.aboard = input.touch.driving && !!predictor?.vehicle && isDestroyer(predictor.vehicle);
+    input.touch.station = input.touch.aboard && !input.touch.ship;
+    input.touch.missile = input.touch.station && isMissileStation(predictor?.vehicle, predictor?.state?.seat);
     input.touch.driveBy = input.touch.driving && !input.touch.tank && !input.touch.himars && !!selfSnap && (touchGunner || driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null);
     input.touch.swimming = !!predictor?.state && inWater(predictor.state);
     input.touch.stance = predictor?.state ? stanceOf(predictor.state) : 0;
@@ -4138,6 +4452,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         raw.moveZ = 0;
         raw.buttons = 0;
         if (stompLock > 0) stompLock--;
+      }
+      // Browsing the gun store's menu: standing at the counter, hands off the trigger.
+      if (storeUi.isOpen) {
+        raw.moveX = 0;
+        raw.moveZ = 0;
+        raw.buttons = 0;
       }
       // On the gaming floor nobody fires; at the table you stay put (the server holds the seat too).
       // Playing roulette at the rail holds the player there too: E steps up to the table and away again.
@@ -4216,6 +4536,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           const left = podRounds || SALVO_ROCKETS;
           podRounds = left - 1;
           salvoLoaded = localTick + (left > 1 ? SALVO_RIPPLE_TICKS : HIMARS_RELOAD_TICKS);
+        }
+      } else if (myTank && isDestroyerGunner(myTank, me?.seat) && !myTank.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down) {
+        // The destroyer's 5-inch: the shell leaves the muzzle at once, on the drum's clock as the server keeps it.
+        if ((cmd.buttons & Buttons.Fire) !== 0 && mk45Ready(mk45Loader, localTick)) {
+          mk45Fire(mk45Loader, localTick);
+          rocketsView.predictNavalShell(playerId, myTank, localTick);
+          const m = mk45Muzzle(myTank);
+          audio.navalGun({ x: m.x, y: m.y, z: m.z }, true);
+          fx.navalMuzzle(m.x, m.y, m.z, m.dx, m.dz, camera);
+        }
+      } else if (myTank && isMissileStation(myTank, me?.seat)) {
+        // The missile station: the reload control cycles its mode, as the server does; launches come with the server's word.
+        if (cmd.buttons & Buttons.Reload) missileModeLocal = (missileModeLocal + 1) % MISSILE_MODES;
+      } else if (myTank && shipMount(myTank, me?.seat) && !myTank.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down) {
+        // A close-in mount: its burst is heard at once (the Phalanx's while its barrels aren't locked out, mirrored
+        // from the server's heat rule); the rounds come with the server's word.
+        const mount = shipMount(myTank, me?.seat)!;
+        const firing = (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot;
+        const phalanx = mount === PHALANX;
+        if (phalanx ? phalanxTick(phalanxHeatLocal, firing) : firing) {
+          nextLocalShot = localTick + mount.weapon.interval;
+          audio.localAircraftShot(phalanx ? 'phalanx' : 'chain');
         }
       } else if (myAircraft && doorGun(myAircraft, me?.seat) && myAircraft.health !== 0 && !myAircraft.wrecked && selfSnap && selfSnap.health > 0 && !selfSnap.down && (cmd.buttons & Buttons.Fire) !== 0 && localTick >= nextLocalShot) {
         // A door gunner's minigun: its burst is heard at once; the rounds come with the server's word.
@@ -4558,6 +4900,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // Every car's body: on the road's tilt, or carrying its take-off angle through the air off a raised leaf.
       airTilt.update(carPoses, frameDt);
+      // Off a deck or a seawall into deep water: a splash as big and hard as it went in, white water, bubbles as it
+      // sinks (the aircraft's ditching effects). Only near the surface (the tracker sees it come down the last few
+      // metres) and only where it's deep, so driving through the shallows off a beach doesn't splash every wave.
+      for (const c of carPoses) {
+        if (c.y < WATER_LEVEL + CAR_SPLASH_WATCH && seabedY(layout.lands, c.x, c.z) < WATER_LEVEL - 1)
+          fx.ditch(c.id, c.x, c.y, c.z, c.yaw, CHEETAH.halfLength, CHEETAH.halfWidth, !onLandOrWall(layout.lands, c.x, c.z), frameDt * debug.fxSpeed);
+      }
       // In the water the camera follows the swimmer's head, not a standing height.
       const drawnY = self.ride || ownAir >= 0 || isFalling(self) ? previousY + (self.y - previousY) * Math.min(1, accumulator / TICK_DT) : self.y;
       if (self.ride || isFalling(self)) avatar.position.y = drawnY;
@@ -4578,6 +4927,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         // Over the right shoulder, as on foot, so the gunner's head isn't in the way.
         target.x += Math.cos(input.yaw) * GUNNER_SHOULDER;
         target.z -= Math.sin(input.yaw) * GUNNER_SHOULDER;
+      }
+      // At the destroyer's 5-inch the camera rides over the gun mount on the foredeck, not the station on the bridge.
+      const shipGun = riding && self.seat === DESTROYER_GUN_SEAT ? boatPoses.find((b) => b.id === riding && isDestroyer(b)) : undefined;
+      if (shipGun) {
+        const c = Math.cos(shipGun.yaw);
+        const s = Math.sin(shipGun.yaw);
+        const [mx, my, mz] = MK45_MOUNT;
+        target.set(shipGun.x + mx * c + mz * s, (shipGun.y ?? WATER_LEVEL) + my + NAVAL_EYE, shipGun.z - mx * s + mz * c);
+      }
+      // At the Phalanx or a 25 mm mount: close over the gun, as a door gunner's camera is (warship-mounts.ts).
+      const mountShip = riding && self.seat ? boatPoses.find((b) => b.id === riding && isDestroyer(b)) : undefined;
+      const mountNow = mountShip ? shipMount(mountShip, self.seat) : null;
+      if (mountShip && mountNow) {
+        const c = Math.cos(mountShip.yaw);
+        const s = Math.sin(mountShip.yaw);
+        const [px, py, pz] = mountNow.pivot;
+        target.set(mountShip.x + px * c + pz * s, (mountShip.y ?? WATER_LEVEL) + py + mountNow.eye, mountShip.z - px * s + pz * c);
+      }
+      // At the missile station: the orbit's point is the station's eye high over the bridge, the start of the server's
+      // aim line for the land attack missile, so the crosshair is where it goes (warship-missiles.ts STATION_EYE).
+      const missileShip = riding && self.seat ? boatPoses.find((b) => b.id === riding && isMissileStation(b, self.seat)) : undefined;
+      if (missileShip) {
+        const eye = shipPoint(missileShip, STATION_EYE);
+        target.set(eye.x, eye.y, eye.z);
       }
       // Down or dead, the camera watches the body wherever it was thrown.
       const body = !inside && ragdolls.mode(`p${playerId}`) === 'limp' ? ragdolls.pelvis(`p${playerId}`, pelvis) : null;
@@ -4684,7 +5057,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     wasSeated = seatedNow;
     input.dragLook = !!stoolNow;
     // The map and a casino seat free the mouse on purpose: a key press after coming back to the window leaves it free.
-    input.freeMouse = mapUi.isOpen || seatedNow;
+    input.freeMouse = mapUi.isOpen || seatedNow || storeUi.isOpen;
     const onBoat = !!inside && !!predictor?.vehicle && isBoat(predictor.vehicle);
     const flying = !!inside && !!predictor?.vehicle && isAircraft(predictor.vehicle);
     // Aiming down the sights (right-click toggles it on foot, the touch AIM button on a phone). The camera moves to the
@@ -4813,13 +5186,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const inTank = inArmor && isTank(predictor!.vehicle!);
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
     // Not with the map open (it zooms itself) or seated at a casino table.
-    const gunning = flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat);
-    // Diving in Blackwater Caves the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
+    // A door gunner, or a gunner at one of the destroyer's close-in mounts: the gunner's close camera.
+    const gunning = (flying && !!doorGun(predictor!.vehicle!, predictor!.state?.seat)) || !!shipMount(predictor?.vehicle, predictor?.state?.seat);
+    // Diving in Blackwater Caves (or at and down a sump in the Sunbreak Caves) the camera comes in close over the shoulder and keeps to the tunnel (its own zoom).
     const swimmer = predictor?.state && inWater(predictor.state) ? predictor.state : null;
-    const caveCam = !inside && !!swimmer && inCave(target.x, target.y, target.z, 1);
-    // Walking in the Sunbreak Caves (under Palm Cay): the indoor zoom, under the cave's roof.
-    const sunbreakRoof = !inside && !swimmer && nearSunbreak(target.x, target.z) && inSunbreak(target.x, feetY + 1, target.z, palmGround) ? sunbreakColumn(target.x, target.z, palmGround(target.x, target.z)).roof : null;
-    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? 'boat' : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
+    const caveCam = !inside && !!swimmer && (inCave(target.x, target.y, target.z, 1) || inSunbreakFlood(target.x, target.y, target.z, 1));
+    // Walking in the Sunbreak Caves (under Palm Cay), or swimming in a pool or a sump's top: the indoor zoom, under the
+    // cave's roof (a swimmer's camera would otherwise rise through it).
+    const sunbreakRoof = !inside && !caveCam && nearSunbreak(target.x, target.z) && inSunbreak(target.x, Math.max(feetY, WATER_LEVEL - 1) + 1, target.z, palmGround) ? sunbreakColumn(target.x, target.z, palmGround(target.x, target.z)).roof : null;
+    const atMissiles = onBoat && isMissileStation(predictor?.vehicle, predictor?.state?.seat);
+    const navalGunner = onBoat && (isDestroyerGunner(predictor?.vehicle, predictor?.state?.seat) || atMissiles);
+    const atHelmOfShip = onBoat && !!predictor?.vehicle && isDestroyer(predictor.vehicle) && !navalGunner;
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (navalGunner ? 'naval' : atHelmOfShip ? 'ship' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
     if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
@@ -4828,8 +5206,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     swimBase = swimmer && swimBase > 0 ? swimBase + (zoomDistance - swimBase) * Math.min(1, frameDt * 4) : zoomDistance;
     const baseDistance = swimmer ? swimBase : zoomDistance;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
-    // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
-    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
+    // The weapon selector open on foot brings the camera in a little.
+    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.15 * selectUi.blend : 1;
     const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn * (zoomMode === 'car' ? 1 + STUNT_PULL * stuntK : 1);
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
@@ -4838,7 +5216,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const subUnder = !!subNow && isSub(subNow) && subSubmerged(subNow);
     // In the caves the seabed is the roof over the diver: the tunnels' walls (the sweeps below) hold the camera instead.
     const subCave = subUnder && inCave(target.x, target.y, target.z, 1);
-    const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? feetY + 0.3 : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    // (Wading the caves' shallow galleries, the camera keeps over the water lying in them.)
+    const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? Math.max(feetY + 0.3, WATER_LEVEL + 0.35) : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     // Under the water in a sub the camera stays under the surface with it (looking up at the waves from below).
     const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
@@ -4852,7 +5231,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     else camTarget.copy(target);
     if (!onFootCam) cameraCollision.reset();
     shoulderCam = false;
-    const orbitLift = gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? (subUnder ? 1 : 3) : 0;
+    const orbitLift = gunning ? 0 : flying ? 2.5 : onBoat && !aimingOut ? (subUnder ? 1 : atHelmOfShip ? SHIP_ORBIT_LIFT : atMissiles ? 0 : navalGunner ? 2 : 3) : 0;
     // A sub just under the surface: the orbit flattens out under the waves rather than pulling in onto the hull, so the
     // whole sub stays in view however steeply the camera was looking down.
     const orbitPitch = subUnder ? Math.max(input.pitch, Math.asin(Math.max(-1, Math.min(0, (camTarget.y + orbitLift - ceiling) / distance)))) : input.pitch;
@@ -4875,6 +5254,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const from = AircraftView.modelDirection(cabin, gunnerFrom.copy(target).sub(AircraftView.modelPoint(cabin, 0, 0, 0, gunnerOrigin)));
       const t = Math.max(MIN_DISTANCE / Math.max(distance, MIN_DISTANCE), insideBoxFraction(from, offset, GUNNER_CABIN.min, GUNNER_CABIN.max));
       camera.position.set(target.x + (orbit.x - target.x) * t, target.y + (orbit.y - target.y) * t, target.z + (orbit.z - target.z) * t);
+    }
+    // At the 5-inch the camera stops short of the superstructure behind the gun (the bridge is 18 m aft of the mount).
+    const gunShip = navalGunner && !atMissiles ? boatPoses.find((b) => b.id === riding && isDestroyer(b)) : undefined;
+    if (gunShip) {
+      const c = Math.cos(gunShip.yaw);
+      const s = Math.sin(gunShip.yaw);
+      const hull = (x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 => out.set(x * c - z * s, y, x * s + z * c);
+      const from = hull(camTarget.x - gunShip.x, camTarget.y - (gunShip.y ?? WATER_LEVEL), camTarget.z - gunShip.z, gunnerFrom);
+      const offset = hull(camera.position.x - camTarget.x, camera.position.y - camTarget.y, camera.position.z - camTarget.z, gunnerOffset);
+      const length = offset.length();
+      const t = enterBoxFraction(from, offset, DESTROYER_SUPERSTRUCTURE.min, DESTROYER_SUPERSTRUCTURE.max);
+      if (t < 1 && length > 0) camera.position.lerpVectors(camTarget, camera.position, Math.max(MIN_DISTANCE / length, t - 0.8 / length));
     }
     if (!onFootCam && (flying || zoomedOut)) {
       // Pull in along the same line to just short of the first wall, glass or piece of furniture behind.
@@ -5075,8 +5466,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const murk = underwater.update(camera, world.sunDir, world.night);
     // Under Palm Cay's rock the daylight fades too, by how far the camera is from the caves' openings.
     const cam = camera.position;
+    // The bank's guard wears the security firm's uniform: warm those bodies on the way there, not at the door.
+    if (!guardsWarm && Math.hypot(cam.x - BANK_DESK.x, cam.z - BANK_DESK.z) < 180) void warmGuards();
     const sunbreakDim = nearSunbreak(cam.x, cam.z) && inSunbreak(cam.x, cam.y, cam.z, palmGround) ? sunbreakDark(cam.x, cam.z, palmGround) : 0;
     world.setCaveDark(Math.max(underwater.caveDark, sunbreakDim));
+    {
+      // In a walk-in building (shop, home, office, the bank, a mansion) the room stands in its own bounced light, not the
+      // open sky's (World.setRoomShade); eased over about a third of a second through the door.
+      const bank = bankRoomAt(cam.x, cam.z);
+      const inRoom = !!walkInRoomAt(walkInPlans, cam.x, cam.z, cam.y) || !!houseAt(cam.x, cam.z, cam.y) || (!!bank && cam.y < bank.ceiling);
+      roomShade += Math.sign((inRoom ? 1 : 0) - roomShade) * Math.min(Math.abs((inRoom ? 1 : 0) - roomShade), frameDt * 3);
+      world.setRoomShade(roomShade);
+    }
     {
       // Dive lights: mine points where the camera looks; others' where they face. On by themselves in the caves and deep.
       const head = (p: { x: number; y: number; z: number }) => ({ x: p.x, y: p.y + SWIM_DRAFT + 0.35, z: p.z });
@@ -5088,17 +5489,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           mine = { ...h, dx: d.x, dy: d.y, dz: d.z, reach: beamReach(h, d.x, d.y, d.z) };
         }
       }
-      // A head torch walking in the Sunbreak Caves, where it's dim (or at night).
+      // A head torch walking in the Sunbreak Caves, where it's dim (or at night), and swimming in their pools and at a
+      // sump's top (deeper down, the dive light).
+      const TORCH_REACH = 2.4;
       const torchOn = (p: { x: number; y: number; z: number }) =>
         nearSunbreak(p.x, p.z) && inSunbreak(p.x, p.y + 1, p.z, palmGround) && (world.night > 0.4 || sunbreakDark(p.x, p.z, palmGround) > 0.15);
-      if (!mine && self && !isSwimming(self) && !predictor?.vehicle && torchOn(self)) {
+      if (!mine && self && !predictor?.vehicle && torchOn(self)) {
         const d = camera.getWorldDirection(diveDir);
-        mine = { x: self.x, y: self.y + 1.6, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: 9 };
+        const y = isSwimming(self) ? head(self).y : self.y + 1.6;
+        // (A short reach hangs the light about a metre out from the head: further out, everything between the camera and
+        // the light shows its unlit back, black against the lit rock beyond.)
+        mine = { x: self.x, y, z: self.z, dx: d.x, dy: d.y, dz: d.z, reach: TORCH_REACH };
       }
       const lit: (Diver & { reach: number })[] = [];
       for (const r of remotes) {
-        if (r.mode !== MoveMode.Swim && !r.vehicle && torchOn(r) && Math.hypot(r.x - camera.position.x, r.z - camera.position.z) < 40) {
-          lit.push({ x: r.x, y: r.y + 1.6, z: r.z, dx: -Math.sin(r.yaw), dy: -0.15, dz: -Math.cos(r.yaw), reach: 9 });
+        const swim = r.mode === MoveMode.Swim;
+        if (!r.vehicle && torchOn(r) && !(swim && diveLightOn(r.x, head(r).y, r.z, WATER_LEVEL)) && Math.hypot(r.x - camera.position.x, r.z - camera.position.z) < 40) {
+          lit.push({ x: r.x, y: swim ? head(r).y : r.y + 1.6, z: r.z, dx: -Math.sin(r.yaw), dy: -0.15, dz: -Math.cos(r.yaw), reach: 9 });
           continue;
         }
         if (r.mode !== MoveMode.Swim) continue;
@@ -5125,6 +5532,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaRays.update(performance.now() / 1000, camera);
     seaJellies.update(performance.now() / 1000, camera);
     whaleShark.update(performance.now() / 1000, camera);
+    // ?whalefight: the next fight comes on 10 s after joining (and again 10 s after each one ends), and the camera
+    // watches it from beside the sperm whale until the player presses a key or taps.
+    if (params.has('whalefight') && buffer.latestTick > 0 && whaleFightDue) {
+      whaleFightDue = false;
+      whales.fightIn(10, serverTick() * TICK_DT);
+    }
+    whales.update(serverTick() * TICK_DT, camera);
+    if (params.has('whalefight') && !whaleFightDue && whales.seconds > whaleFightEnds()) whaleFightDue = true;
+    if (whaleWatch.on && buffer.latestTick > 0) whaleWatch.frame(performance.now() / 1000);
     // Nothing past the murk can be seen: pull the far plane in to it so the city isn't drawn behind the water.
     // In the club nothing outside can be seen past the vestibule, and nothing at all from the main room, where the
     // partition hides the door: the far plane comes in to the room's size so the city round it isn't drawn behind its walls.
@@ -5135,6 +5551,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       camera.updateProjectionMatrix();
     }
     if (underwater.submerged !== wasSubmerged) {
+      if (underwater.submerged) marineGrowth?.wake();
       world.setUnderwater(underwater.submerged ? underwater.color : null);
       frame.setUnderwater(underwater.submerged);
     }
@@ -5160,8 +5577,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Laid, the mortar's spotter looks out to 320 m: the cells stream round the middle of the line of fire.
     else if (mortarAimer.laid) streamer?.update((target.x + mortarAimer.spot.x) / 2, (target.z + mortarAimer.spot.z) / 2);
     else streamer?.update(target.x, target.z);
+    if (farCity && streamer && streamer.version !== farSeen) {
+      farSeen = streamer.version;
+      const loaded = streamer;
+      farCity.city.update((cx, cz) => loaded.has(cx, cz), farCity.hidden);
+    }
     for (const s of skins) s.view(camera.position.x, camera.position.y, camera.position.z);
-    venueProps?.view(camera.position.x, camera.position.z);
+    venueProps?.view(camera.position.x, camera.position.y, camera.position.z);
+    // Home furniture models in place hide their box versions in the room skins.
+    if (venueProps) for (const s of skins) s.setHomeModels(venueProps.homesShown);
     {
       nearWalkIns.clear();
       for (const s of skins) s.nearIds(nearWalkIns);
@@ -5264,14 +5688,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     const seat = self?.vehicle ? sim.vehicles.get(self.vehicle) : undefined;
     if (seat) lastSeat.set(playerId, { launch: isBoat(seat) ? null : bailVelocity(seat), at: now });
+    // Our seatbelt (eject.ts): the server keeps the real one; ours runs the same rule over the predicted car, for the click.
+    if (seat && ejectsOccupants(seat)) {
+      beltStill = Math.hypot(seat.speed, seat.lateral) < BELT_STILL_SPEED ? beltStill + frameDt : 0;
+      if (!buckled && beltStill >= BELT_TICKS * TICK_DT) {
+        buckled = true;
+        audio.buckle();
+      }
+    } else {
+      beltStill = 0;
+      buckled = false;
+    }
+    // Anyone thrown out through a windscreen just now: the glass tearing where they went through.
+    for (const p of predictor?.state ? [...remotes, { ...predictor.state, id: playerId, down: selfSnap?.down ?? false }] : remotes) {
+      const out = !!throwLaunch(p);
+      if (out && !thrownOut.has(p.id)) audio.windscreenThrow({ x: p.x, y: p.y + 0.4, z: p.z });
+      if (out) thrownOut.add(p.id);
+      else thrownOut.delete(p.id);
+    }
     for (const p of remotes) {
       const avatar = avatars.get(p.id);
-      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick, launch: bailLaunch(p.id, now) }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
+      if (avatar?.visible && p.vehicle === 0) modes.set(p.id, ragdolls.track(`p${p.id}`, avatar, { id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.health > 0, down: p.down, tick: viewTick, launch: throwLaunch(p) ?? bailLaunch(p.id, now) }, frameDt, () => locomotion.get(p.id)?.getUp() ?? null));
     }
     const mine = avatars.get(playerId);
     if (mine?.visible && self && selfSnap && !self.vehicle) {
       // A bail is predicted (the slide starts at once), so go down with the prediction rather than a round trip later.
-      const launch = bailLaunch(playerId, now);
+      const launch = (predictor?.state && throwLaunch(predictor.state)) || bailLaunch(playerId, now);
       const down = selfSnap.down || (!!launch && !!predictor?.state?.down);
       modes.set(playerId, ragdolls.track(`p${playerId}`, mine, { id: playerId, x: mine.position.x, y: mine.position.y, z: mine.position.z, yaw: mine.rotation.y, alive: selfSnap.health > 0, down, tick: buffer.latestTick, launch }, frameDt, () => locomotion.get(playerId)?.getUp() ?? null));
     }
@@ -5496,6 +5938,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       jetPose.unpose(id);
       scooterView.unpose(id);
       if (!avatar?.visible || modes.get(id) === 'limp') loco.reset();
+      // A get-up blend writes over the clips each frame: the clips must write every bone again once it's done.
+      else if (modes.get(id) === 'blend') loco.resync();
       else loco.update(frameDt, avatar.position, swimmers.has(id) && !seating, riderFrames.has(id) || !!seating, swimmers.has(id) ? swimPitch.climbSpeed(id) : 0, swimmers.has(id) && !!jumper?.scooter);
       // Flying on the jetpack: the body leans into its flight, before the pack and the guns are placed from the bones.
       if (avatar?.visible && jumper && (modes.get(id) ?? 'anim') === 'anim') jetPose.apply(id, avatar, isJetting(jumper), jumper.vx, jumper.vz, frameDt);
@@ -5704,11 +6148,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // seeker needs a clear view: no wall and no smoke screen between.
     const seekerJet = own && aircraftLauncher(own)?.kind === RocketKind.Missile && (selfSnap?.health ?? 0) > 0 ? own : null;
     const shoulder = !seekerJet && self && !self.vehicle && selfSnap && selfSnap.health > 0 && !selfSnap.reloading && WEAPONS[selfSnap.weapon]?.seeker && input.wantsSights && !inWater(self) ? self : null;
+    const stationShip = self?.vehicle ? sim.vehicles.get(self.vehicle) : undefined;
+    const missileSeeker = !seekerJet && stationShip && isMissileStation(stationShip, self?.seat) && !stationShip.wrecked && (selfSnap?.health ?? 0) > 0 && missileModeLocal === MissileMode.Air ? stationShip : null;
     let seeker: HudSeeker | null = null;
     let seekTargets: LockTarget[] = [];
     if (seekerJet) {
       seeker = { ...seekerFrame(seekerJet, input.yaw, input.pitch), skip: seekerJet.id };
       seekTargets = [...lockTargets(vehicles.filter((v) => v.id !== seekerJet.id), helis), ...flyerTargets(remotes.map((p) => [p.id, p] as const))];
+    } else if (missileSeeker) {
+      // The destroyer's anti-air seeker, from the station's eye along the view (the server runs the same lock).
+      const eye = shipPoint(missileSeeker, STATION_EYE);
+      const d = rocketDirection(input.yaw, input.pitch);
+      const aim = { x: d.dx, y: d.dy, z: d.dz };
+      const clear = (t: LockTarget): boolean => {
+        if (smokeScreens.length && smokeBlocks(smokeScreens, eye, t, estimatedTick)) return false;
+        const dist = Math.hypot(t.x - eye.x, t.y - eye.y, t.z - eye.z);
+        return dist < 1 || !sim.physics.raycast(eye.x, eye.y, eye.z, (t.x - eye.x) / dist, (t.y - eye.y) / dist, (t.z - eye.z) / dist, dist - 2, () => true, true);
+      };
+      seeker = { origin: eye, aim, nose: aim, skip: missileSeeker.id, spec: { range: AIR_MISSILE_LOCK_RANGE, ticks: SHOULDER_LOCK_TICKS, clear } };
+      seekTargets = [...lockTargets(vehicles.filter((v) => isAircraft(v)), helis), ...flyerTargets(remotes.map((p) => [p.id, p] as const))];
     } else if (shoulder) {
       const frame = shoulderFrame(shoulder.x, shoulder.y, shoulder.z, input.yaw, input.pitch, aimHeight(shoulder));
       const clear = (t: LockTarget): boolean => {
@@ -5760,16 +6218,60 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       gunPoint.set(r.ox + r.dx * t, r.oy + r.dy * t, r.oz + r.dz * t).project(camera);
       if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
     }
+    // At the destroyer's 5-inch: the marker is where the round would come down now (it lags the view while the mount slews).
+    const gunnerNow = predictor?.state;
+    const shipNow = gunnerNow?.vehicle ? sim.vehicles.get(gunnerNow.vehicle) : undefined;
+    const navalNow = shipNow && isDestroyerGunner(shipNow, gunnerNow?.seat) && !shipNow.wrecked && (selfSnap?.health ?? 0) > 0 ? shipNow : undefined;
+    if (navalNow) {
+      const fall = mk45Fall(navalNow, (x, z) => Math.max(WATER_LEVEL, sim.physics.carGround(x, z).y), (from, to) => {
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const dz = to.z - from.z;
+        const d = Math.hypot(dx, dy, dz);
+        const hit = d > 1e-6 ? sim.physics.raycast(from.x, from.y, from.z, dx / d, dy / d, dz / d, d, navalNow.id) : null;
+        return hit ? hit.t / d : null;
+      });
+      gunPoint.set(fall.x, fall.y, fall.z).project(camera);
+      if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
+      mk45Ready(mk45Loader, localTick);
+    }
+    // At a close-in mount: the pipper where its rounds would hit, and its readout.
+    const mountGun = shipNow && !navalNow && !shipNow.wrecked && (selfSnap?.health ?? 0) > 0 ? shipMount(shipNow, gunnerNow?.seat) : null;
+    if (shipNow && mountGun) {
+      const aim = mountGun === PHALANX ? { traverse: shipNow.mounts?.[0] ?? PHALANX.centre, elevation: shipNow.mounts?.[1] ?? 0 } : mountAim(mountGun, shipNow.yaw, input.yaw, input.pitch);
+      const r = mountRay(shipNow, mountGun, aim.traverse, aim.elevation);
+      const t = sim.physics.raycast(r.ox, r.oy, r.oz, r.dx, r.dy, r.dz, mountGun.weapon.range, shipNow.id)?.t ?? Math.min(300, mountGun.weapon.range);
+      gunPoint.set(r.ox + r.dx * t, r.oy + r.dy * t, r.oz + r.dz * t).project(camera);
+      if (gunPoint.z < 1) gunAt = { x: ((gunPoint.x + 1) / 2) * window.innerWidth, y: ((1 - gunPoint.y) / 2) * window.innerHeight };
+    }
+    const mountHud = mountGun ? (mountGun === PHALANX ? { name: mountGun.name, heat: phalanxHeatLocal.heat, locked: phalanxHeatLocal.locked } : { name: mountGun.name }) : undefined;
+    // At the missile station: the mode up, its rounds from her magazine on the wire, and the range to the aim point or the lock.
+    const missileShipNow = shipNow && isMissileStation(shipNow, gunnerNow?.seat) && !shipNow.wrecked && (selfSnap?.health ?? 0) > 0 ? shipNow : null;
+    let missilesHud: MissileView | undefined;
+    if (missileShipNow) {
+      const mag = missileShipNow.magazine ?? [4, 8, 6, 0];
+      let range: number | undefined;
+      if (missileModeLocal === MissileMode.Land) {
+        const eye = shipPoint(missileShipNow, STATION_EYE);
+        const d = rocketDirection(input.yaw, input.pitch);
+        const at = aimPoint(eye, { x: d.dx, y: d.dy, z: d.dz }, (x, z) => sim.physics.carGround(x, z).y, LAND_MISSILE_RANGE + 200, (o, v, max) => sim.physics.raycast(o.x, o.y, o.z, v.x, v.y, v.z, max, missileShipNow.id)?.t ?? null);
+        const level = at ? Math.hypot(at.x - missileShipNow.x, at.z - missileShipNow.z) : Infinity;
+        if (level <= LAND_MISSILE_RANGE) range = level;
+      }
+      missilesHud = { mode: missileModeLocal, rounds: mag[missileModeLocal] ?? 0, rearm: mag[3] ?? 0, range, lock: missileModeLocal === MissileMode.Air ? (lockHud.state === 2 ? 1 : lockHud.state === 1 ? 0.5 : 0) : undefined, touch: !!touchUi };
+    }
+    const naval = navalNow ? { rounds: mk45Loader.rounds, load: 1 - Math.max(0, mk45Loader.next - localTick) / MK45_INTERVAL_TICKS, refill: Math.max(0, mk45Loader.refilled - localTick) * TICK_DT } : undefined;
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
-    if (selfSnap) hud.update({ tank: tankLoad, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isSub(own) ? fuelOf(own) : undefined, pump: own && !isSub(own) ? fuelSiteAt(own, isBoat(own))?.name : undefined, depth: own && isSub(own) ? subDepth(own) : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, scooter: predictor?.state?.scooter ? batteryShare(predictor.state) : undefined, scuba: self?.scuba ? { left: tankOf(self) / SCUBA_TANK, seconds: tankOf(self) } : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
-    // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
+    if (selfSnap) hud.update({ tank: tankLoad, naval, mount: mountHud, missiles: missilesHud, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : spareOf(storeUi.latest, selfSnap.weapon) ?? undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : storeUi.armorShare, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isSub(own) && !isDestroyer(own) ? fuelOf(own) : undefined, pump: own && !isSub(own) && !isDestroyer(own) ? fuelSiteAt(own, isBoat(own))?.name : undefined, helm: own && isDestroyer(own) ? helmView(own) : undefined, depth: own && isSub(own) ? subDepth(own) : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, scooter: predictor?.state?.scooter ? batteryShare(predictor.state) : undefined, scuba: self?.scuba ? { left: tankOf(self) / SCUBA_TANK, seconds: tankOf(self) } : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), speedo: own && !isAircraft(own) && !isDestroyer(own) ? { speed: own.speed, top: topSpeedOf(own), unit: speedUnit } : undefined, flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
+    // The weapon selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
     {
       const me = predictor?.state;
       const seat = me?.vehicle ? predictor?.vehicle : undefined;
       const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
       const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
-      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: holsterUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : null) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
-      input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
+      selectNow = { mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: selectUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : (w) => spareOf(storeUi.latest, w) ?? undefined) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack') };
+      selectUi.frame(selectNow, frameDt);
+      input.lookSink = selectUi.open && !touchUi ? selectLook : null;
     }
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
@@ -5809,7 +6311,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         } else if (me && alive && !dive && !dockUi.prompting && !jumpLine.text && !me.ride) {
           const v = sim.boardableVehicle(me);
           const taken = v ? remotes.filter((r) => r.vehicle === v.id && r.seat).length : 0;
-          line = boardPrompt(v, taken, touchUi);
+          line = boardPrompt(v, taken, touchUi, v !== null && v.model === VehicleModel.Destroyer && onDeck(v, me.x, me.y, me.z));
         }
         vehicleLine.show(line);
         debug.vehiclePrompt = line;
@@ -5924,7 +6426,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     tankRide.apply(armorPoses, carPoses, frameDt);
     armorView.update(armorPoses, frameDt);
-    marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target);
+    // Big hulls are drawn just inside the far plane; past it their squeezed silhouette takes over.
+    marine.bigRange = camera.far * 0.78;
+    marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target, camera.position);
+    warshipProxy.update(boatPoses.filter(isDestroyer), (id) => marine.bigShown(id), (id) => marine.sunk(id));
     burnBoats(frameDt * debug.fxSpeed);
     boatLights.update(boatPoses.filter((v) => v.police), camera, now / 1000);
     policeLights.update(shownCars, camera, now / 1000);
@@ -5942,7 +6447,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pedView.group.visible = !hideTraffic;
     dogView.group.visible = !hideTraffic;
     // The aircraft first: their pilots are carried with them. Wrecks' broken-off pieces burn where they fly and lie.
+    aircraftView.eye.copy(camera.position);
     aircraftView.update(aircraftPoses, frameDt * debug.fxSpeed);
+    // The aircraft we're in is in front of the camera: never left undrawn while its shaders wait their turn (#930).
+    const ownAircraft = inside ? aircraftView.root(inside) : null;
+    if (ownAircraft) shaderBuilds.urgent(ownAircraft);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
     for (const [id, st] of seatings) {
@@ -6065,6 +6574,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     fx.update(frameDt * debug.fxSpeed, camera, 0.35 + 0.65 * (1 - world.night), world.night);
     fx.shakeCamera(camera, frameDt);
     lamps.setNight(world.night);
+    setCausticSun(world.night);
     kit?.setNight(world.night);
     glassView.setNight(world.night);
     estateHouses.setNight(world.night);
@@ -6072,12 +6582,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lanternPark?.setNight(world.night);
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
+    warshipProxy.setNight(world.night);
+    aircraftView.setNight(world.night);
+    marine.setNight(world.night);
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
     approachStinger(camera.position.x, camera.position.z);
     bay?.update(camera);
     // Keep the bay out of the hulls afloat (a sinking one fills).
-    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).map(waterlineFootprint), camera.position);
+    bay?.setHulls(withBoatPose(boatPoses).filter((v) => (!v.wrecked || marine.afloatWreck(v.id)) && !(isSub(v) && subSubmerged(v))).flatMap((v) => marine.waterlines(v)), camera.position);
     causeway?.setNight(world.night);
     highway?.setNight(world.night);
     baseView?.setNight(world.night);
@@ -6085,7 +6598,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (debug.openBridges) sim.setBridges(sim.bridgeStates.map(() => ({ phase: LeafPhase.Open, since: 0 })), 1000);
     causeway?.update(sim.bridgeStates, sim.bridgeTick, sim.physics.bridgeAngles);
     highway?.update(camera.position.x, camera.position.z);
-    cays?.update(camera.position.x, camera.position.z, underwater.submerged);
+    cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
+    glades?.update(camera.position.x, camera.position.z, camera.far);
+    gladesFlora?.update(camera);
+    gladesWorks?.update(camera.position.x, camera.position.z, camera.far);
+    gladesWorks?.setNight(world.night);
+    glades?.setNight(world.night);
     cays?.setNight(world.night);
     signs?.setNight(world.night);
     resortLights?.setNight(world.night);
@@ -6157,6 +6675,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       zombieUi.frame(estimatedTick);
       raceUi.frame(estimatedTick);
       zombieUi.shopFrame(predictor.state.x, predictor.state.z, !car && !predictor.state.down, selfSnap?.owned ?? 0, selfSnap?.weapon ?? 0);
+      if (selfSnap) storeUi.frame(predictor.state.x, predictor.state.y, predictor.state.z, !car && !predictor.state.down, selfSnap.health, selfSnap.cash ?? 0, selfSnap.owned ?? 0);
     }
     frame.setNight(world.night);
     lamps.update(target);
@@ -6168,6 +6687,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       smallCull.setRange(palazzoSeats, range);
     }
     smallCull.update(camera);
+    if (bay) bay.holdReflection = !loading.finished && framesSinceSnapshot === 0;
     render();
     if (!connection.started) {
       loading.step('join');
@@ -6236,6 +6756,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     stuntUi.dispose();
     stuntRamps.dispose();
     zombieUi.dispose();
+    storeUi.dispose();
     raceUi.dispose();
     racesView.dispose();
     bankUi.dispose();
@@ -6290,6 +6811,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     seaRays.dispose();
     seaJellies.dispose();
     whaleShark.dispose();
+    whales.dispose();
+    whaleWatch.dispose();
     wetness.dispose();
     burns.dispose();
     policeLights.dispose();
@@ -6322,8 +6845,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     wingsuitView.dispose();
     jetWingView.dispose();
     gearUi.dispose();
-    holsterUi.dispose();
-    input.onHolster = input.lookSink = null;
+    selectUi.dispose();
+    input.onWeaponMenu = input.lookSink = null;
+    input.onNumber = null;
     drunkUi.dispose();
     drinkView.dispose();
     fishUi.dispose();
@@ -6431,6 +6955,13 @@ if (cleaned) {
 boot();
 
 /** The flight readout for the aircraft we fly: height over what's under it, airspeed, and the jet's modes. */
+/** A car's, boat's or other non-aircraft vehicle's top speed ahead (m/s), for the speedometer's dial. */
+function topSpeedOf(v: VehicleState): number {
+  if (isBoat(v)) return boatSpec(v).ahead;
+  if (isTank(v)) return TANK_AHEAD;
+  return carSpec(v).maxSpeed;
+}
+
 function flightView(v: VehicleState, altitude: number): FlightView {
   const speed = Math.hypot(v.speed, v.lateral, v.vy ?? 0);
   const jet = isJet(v);

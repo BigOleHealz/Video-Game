@@ -4,7 +4,7 @@ import type { AssetLibrary } from './assets';
 import type { CarPose } from './car-fleet';
 import { POLICE_STYLE, STYLES, styleFor } from './car-styles';
 import { DriversView } from './drivers-view';
-import { fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody } from './seated-pose';
+import { fitToRoof, headRise, HEADROOM, leanBody, MAX_LEAN, seatBody, slumpAim, slumpFromPush, slumpSpring, slumpTo } from './seated-pose';
 
 /** A bare Rocketbox-shaped skeleton: pelvis, a spine of `torso` metres to the head bone, standing with its feet at y = 0. */
 function skeleton(torso: number): THREE.Group {
@@ -85,3 +85,54 @@ describe('seated heads against each car\'s roof', () => {
 });
 
 const camera = new THREE.PerspectiveCamera();
+
+describe('a driver shot at the wheel goes down the way the round pushed them (#783)', () => {
+  it('rolls toward the side the round was flying, folds forward from behind and stays back from the front', () => {
+    const fromLeft = slumpFromPush({ x: 1, z: 0 });
+    const fromRight = slumpFromPush({ x: -1, z: 0 });
+    expect(fromLeft.side).toBe(-fromRight.side);
+    const behind = slumpFromPush({ x: 0, z: -1 });
+    const front = slumpFromPush({ x: 0, z: 1 });
+    expect(behind.fwd).toBeGreaterThan(0.9);
+    expect(front.fwd).toBeLessThan(0);
+    // A round straight down the car has no side of its own: the car's default.
+    expect(slumpFromPush({ x: 0, z: -1 }, -1).side).toBe(-1);
+    expect(slumpFromPush({ x: 0, z: -1 }, 1).side).toBe(1);
+  });
+
+  it('springs past the slump and settles on it', () => {
+    expect(slumpSpring(0)).toBe(0);
+    expect(Math.max(...[0.1, 0.2, 0.3, 0.4].map(slumpSpring))).toBeGreaterThan(1.02);
+    expect(slumpSpring(1)).toBe(1);
+  });
+
+  it('throws the head toward the car\'s right when the round flew that way (a body\'s +x is its car\'s right), and back from a front shot', () => {
+    const headAfter = (push: { x: number; z: number }): THREE.Vector3 => {
+      const model = skeleton(0.6);
+      seatBody(model);
+      slumpTo(model, slumpFromPush(push), 1);
+      return model.getObjectByName('Bip01_Head')!.getWorldPosition(new THREE.Vector3());
+    };
+    const rest = headAfter({ x: 0, z: 0 });
+    // Flying toward the car's right (+x): the head ends up further right than from a round flying toward its left.
+    expect(headAfter({ x: 1, z: 0 }).x).toBeGreaterThan(headAfter({ x: -1, z: 0 }).x);
+    // From the front (flying toward +z, the car's rear) the head is further back than from behind (flying toward -z, its front).
+    expect(headAfter({ x: 0, z: 1 }).z).toBeGreaterThan(headAfter({ x: 0, z: -1 }).z);
+    expect(rest).toBeDefined();
+  });
+
+  it('in steps ends where one step does', () => {
+    const pose = (steps: number[]): THREE.Vector3 => {
+      const model = skeleton(0.6);
+      seatBody(model);
+      const aim = slumpFromPush({ x: 0.6, z: -0.8 });
+      for (const k of steps) slumpTo(model, aim, k);
+      return model.getObjectByName('Bip01_Head')!.getWorldPosition(new THREE.Vector3());
+    };
+    const whole = pose([1]);
+    const stepped = pose([0.3, 1.15, 0.9, 1]);
+    expect(stepped.distanceTo(whole)).toBeLessThan(0.02);
+    expect(whole.distanceTo(pose([]))).toBeGreaterThan(0.1);
+    expect(slumpAim().fwd).toBe(1);
+  });
+});

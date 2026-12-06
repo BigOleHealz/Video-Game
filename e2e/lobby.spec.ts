@@ -39,7 +39,7 @@ test('the home screen lists rooms, Play joins one, and the menu leaves for home 
 
   // Leave: the world is torn down (no canvas, no debug hook) and the home screen is back, on the same page.
   await page.evaluate(() => { (window as unknown as { marker: number }).marker = 7; });
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   await page.locator('.sm-leave').click();
   await expect(page.locator('.home-play')).toBeVisible();
   expect(await page.locator('canvas').count()).toBe(0);
@@ -129,7 +129,7 @@ test('picking Zombie Survival on the home screen joins a zombie room, where the 
   // Everyone in the room plays: the countdown is on without walking anywhere.
   await expect(page.locator('.zb')).toContainText(/Zombies in \d+|Wave \d+/, { timeout: 15_000 });
   // Back home, the pick is remembered.
-  await page.locator('.rb button').click();
+  await page.locator('.rb button[aria-label="Leave to menu"]').click();
   await page.locator('.sm-leave').click();
   await expect(page.locator('.home-play')).toHaveText('Play Zombie Survival');
   expect(errors).toEqual([]);
@@ -147,7 +147,7 @@ test('on a phone the home screen fits, and a tap on Play joins', async ({ browse
   await play.tap();
   await expect.poll(async () => (await debug(page))?.snapshots ?? 0, { timeout: 30_000 }).toBeGreaterThan(2);
   // The menu button is a comfortable tap target too.
-  const menu = (await page.locator('.rb button').boundingBox())!;
+  const menu = (await page.locator('.rb button[aria-label="Leave to menu"]').boundingBox())!;
   expect(menu.width).toBeGreaterThanOrEqual(40);
   await context.close();
 });

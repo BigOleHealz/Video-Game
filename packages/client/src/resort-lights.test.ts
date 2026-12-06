@@ -47,7 +47,28 @@ describe('resort wings', () => {
     expect(fan.z + fan.d / 2).toBeGreaterThanOrEqual(tower.z - tower.d / 2 - 0.01);
     expect(supper.z - supper.d / 2).toBeLessThanOrEqual(tower.z + tower.d / 2 + 0.01);
     const g = wingsGeometry();
-    expect(g.position.length / 3).toBe(2 * 5 * 4);
-    expect(Math.max(...Array.from({ length: g.info.length / 2 }, (_, i) => g.info[i * 2]!))).toBe(fan.h);
+    // Per wing: four walls and a roof, plus four rooftop HVAC units of five faces; four vertices a face.
+    expect(g.position.length / 3).toBe(2 * (5 + 4 * 5) * 4);
+    const verts = Array.from({ length: g.info.length / 3 }, (_, i) => ({ height: g.info[i * 3]!, stage: g.info[i * 3 + 1]! }));
+    expect(Math.max(...verts.filter((v) => v.stage === 0).map((v) => v.height))).toBe(fan.h);
+    // The plant stands on the roof, no higher than a couple of metres.
+    const plant = verts.filter((v) => v.stage === 11);
+    expect(Math.min(...plant.map((v) => v.height))).toBeGreaterThanOrEqual(supper.h);
+    expect(Math.max(...plant.map((v) => v.height))).toBeLessThanOrEqual(fan.h + 2);
+  });
+});
+
+describe('resort tower shading', () => {
+  it('rounds the interpolated stage before testing for a roof (a bare >= 10 shaded roof pixels as glass)', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./resort-tower.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/const stage = info\.y\.add\(0\.5\)\.floor\(\)/);
+    expect(src).not.toMatch(/info\.y\.greaterThanEqual/);
+  });
+});
+
+describe('resort tower rooms at night', () => {
+  it('shades each lit room with a ceiling glow, curtains and varied brightness, not one flat tone', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./resort-tower.ts', import.meta.url), 'utf8');
+    for (const part of ['const ceiling', 'const curtain', 'const brightness', 'const tv']) expect(src).toContain(part);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { deepSeabedY, outsideShelf, WALL_SHAPED_TO } from '@game/shared';
+import { openSeabedY, outsideShelf, WALL_SHAPED_TO } from '@game/shared';
 import { DEEP_RINGS, deepBedGeometry } from './deep-bed';
 
 describe('deep seabed', () => {
@@ -9,7 +9,7 @@ describe('deep seabed', () => {
     const pos = g.attributes.position as THREE.BufferAttribute;
     const normal = g.attributes.normal as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
-      expect(pos.getY(i)).toBeCloseTo(deepSeabedY(pos.getX(i), pos.getZ(i)), 3);
+      expect(pos.getY(i)).toBeCloseTo(openSeabedY(pos.getX(i), pos.getZ(i)), 3);
       expect(normal.getY(i)).toBeGreaterThan(0);
     }
     // Its inner ring is the reef wall's outer edge; its outer ring is far past the sea's walls.

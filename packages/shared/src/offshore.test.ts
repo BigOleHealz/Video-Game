@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRSPACE_MARGIN } from './aircraft';
 import { CROSSING_LANDS } from './world/isla-larga';
 import { CAY_LANDS } from './world/cays';
+import { GLADE_COAST_POINTS, GLADE_DOCK, GLADES_LANDS } from './world/glades';
 import { CASINO_STATICS } from './casino/geometry';
 import { TOWER_STATICS } from './towers/geometry';
 import { TICK_DT } from './constants';
@@ -16,6 +17,8 @@ import { rockTopY, SOLID_ROCK, wallRocks } from './drop-off-rocks';
 import {
   BAY_BOUNDS,
   DEEP_DEPTH,
+  GLADE_ANNEX,
+  seaWalls,
   DEEP_WRECK_SITE,
   deepSeabedY,
   FLOOR_DEPTH,
@@ -38,8 +41,8 @@ const inside = (b: { west: number; east: number; north: number; south: number },
 describe('the open sea past the islands', () => {
   it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
     // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below. The tropical
-    // keys stand on their own bank, cay-bank.ts.)
-    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k))) {
+    // keys stand on their own bank, cay-bank.ts, and Sawgrass Island's hammocks on its marsh, glades-bank.ts.)
+    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK)) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
     }
@@ -66,7 +69,9 @@ describe('the open sea past the islands', () => {
   });
 
   it('runs out to about the airspace edge on every side', () => {
-    const [w, e, n, s] = [Math.min(...lands.map((l) => l.west)), Math.max(...lands.map((l) => l.east)), Math.min(...lands.map((l) => l.north)), Math.max(...lands.map((l) => l.south))];
+    // (Sawgrass Island has its own annex to the sea: below.)
+    const bay = lands.filter((l) => !GLADES_LANDS.includes(l) && l !== GLADE_DOCK);
+    const [w, e, n, s] = [Math.min(...bay.map((l) => l.west)), Math.max(...bay.map((l) => l.east)), Math.min(...bay.map((l) => l.north)), Math.max(...lands.map((l) => l.south))];
     for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, e], [BAY_BOUNDS.north, n]] as const) {
       expect(Math.abs(Math.abs(edge - land) - AIRSPACE_MARGIN)).toBeLessThan(50);
     }
@@ -76,6 +81,33 @@ describe('the open sea past the islands', () => {
     expect(inBay(-500, -780)).toBe(true);
     expect(inBay(420, 400)).toBe(true);
     expect(inBay(BAY_BOUNDS.east + 1, 0)).toBe(false);
+  });
+
+  it('takes in Sawgrass Island and the cruise channel beside it in an annex, its north wall about the airspace margin past the coast', () => {
+    const coastNorth = Math.min(...GLADE_COAST_POINTS.map((p) => p[1]));
+    expect(Math.abs(coastNorth - GLADE_ANNEX.north - AIRSPACE_MARGIN)).toBeLessThan(50);
+    // Its west wall stays 90 m and more off Northgate (far scenery, x <= 452), and its east wall past the channel.
+    expect(GLADE_ANNEX.west - 452).toBeGreaterThanOrEqual(90);
+    expect(GLADE_ANNEX.east).toBeGreaterThan(2600 + 100);
+    expect(inBay(1500, -2000)).toBe(true);
+    expect(inBay(2500, -3000)).toBe(true);
+    // Across the seam at the bay's old north wall, the sea erodes evenly.
+    expect(inBay(1500, -810, 100)).toBe(true);
+    expect(inBay(400, -1000)).toBe(false);
+    expect(inBay(2800, -1500)).toBe(false);
+    expect(inBay(1500, -3310)).toBe(false);
+    // The walls run round the union's outline: as long as its perimeter, and closed.
+    const walls = seaWalls();
+    const perimeter = walls.reduce((t, w) => t + Math.hypot(w.x1 - w.x0, w.z1 - w.z0), 0);
+    const [bw, bh, aw, ah] = [BAY_BOUNDS.east - BAY_BOUNDS.west, BAY_BOUNDS.south - BAY_BOUNDS.north, GLADE_ANNEX.east - GLADE_ANNEX.west, BAY_BOUNDS.north - GLADE_ANNEX.north];
+    expect(perimeter).toBeCloseTo(2 * bw + 2 * bh + 2 * ah, 6);
+    expect(aw).toBeLessThan(bw);
+    // Every wall faces away from the sea: a step out across it leaves the bounds.
+    for (const w of walls) {
+      const [mx, mz] = [(w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2];
+      expect(inBay(mx - w.nx * 5, mz - w.nz * 5)).toBe(true);
+      expect(inBay(mx + w.nx * 5, mz + w.nz * 5)).toBe(false);
+    }
   });
 
   it('fences off the pocket rooms south of the mainland, over the plateau\'s floor', () => {

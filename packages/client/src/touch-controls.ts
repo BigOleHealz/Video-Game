@@ -69,6 +69,13 @@ export class TouchState {
   pick: number | undefined;
   /** True at the submarine's controls: RISE and DIVE work its ballast. Set by the game each frame. */
   sub = false;
+  /** True at the destroyer's helm: GAS and BRAKE step her engine telegraph, so they read AHEAD and ASTERN. Set by the game each frame. */
+  ship = false;
+  /** True aboard the destroyer at any station: SEAT moves to her next free one. Set by the game each frame. */
+  aboard = false;
+  /** True aboard the destroyer at a station other than the helm; `missile` at the missile station. Set by the game each frame. */
+  station = false;
+  missile = false;
   /** True while the local player is in the water; set by the game each frame. */
   swimming = false;
   /** True while the local player is on a skateboard or bicycle (and which); set by the game each frame. */

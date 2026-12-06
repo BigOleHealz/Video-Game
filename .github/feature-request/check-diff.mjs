@@ -17,6 +17,8 @@ const PROTECTED = [
   'packages/client/src/account.ts',
   'packages/client/src/account-panel.ts',
   'packages/client/src/feature-requests-panel.ts',
+  'packages/client/src/feature-board-panel.ts',
+  'packages/client/src/feature-inbox-panel.ts',
   'packages/client/src/admin.ts',
   'packages/client/admin.html',
   'packages/client/public/privacy.html',
@@ -24,6 +26,16 @@ const PROTECTED = [
   'packages/client/public/terms-of-sale.html',
   'e2e/accounts.spec.ts',
   'e2e/feature-requests.spec.ts',
+  'e2e/feature-board.spec.ts',
+  'e2e/feature-auto-build.spec.ts',
+  'e2e/fixtures.ts',
+  'playwright.config.ts',
+  // The server's entry, HTTP surface and abuse limits (CORS, static files, the invite gate, rate limits).
+  'packages/server/src/main.ts',
+  'packages/server/src/static.ts',
+  'packages/server/src/access-code.ts',
+  'packages/server/src/net-limits.ts',
+  'packages/client/vite.config.ts',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
   '.npmrc',
@@ -44,10 +56,11 @@ for (const file of changed) {
     let before = {};
     try { before = JSON.parse(git('show', `HEAD:${file}`)); } catch { /* new package */ }
     const after = JSON.parse(readFileSync(file, 'utf8'));
-    for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+    // Scripts run in CI and on every developer's machine (`pnpm test`, install hooks): never the agent's to change.
+    for (const key of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'pnpm', 'packageManager']) {
       const a = JSON.stringify(before[key] ?? {});
       const b = JSON.stringify(after[key] ?? {});
-      if (a !== b) problems.push(`dependency change: ${file} ${key}`);
+      if (a !== b) problems.push(`${key === 'scripts' ? 'scripts' : 'dependency'} change: ${file} ${key}`);
     }
   }
 }

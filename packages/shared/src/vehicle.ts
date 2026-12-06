@@ -178,12 +178,16 @@ export interface VehicleState {
    */
   turret?: number;
   gun?: number;
+  /** The destroyer's Phalanx: traverse from the bow (positive to port, as `turret`) and elevation, rad (warship-mounts.ts). Sent for model 12. */
+  mounts?: number[];
+  /** The destroyer's missile magazine (warship-missiles.ts): land attack, anti-air and torpedo rounds left, then re-arming 0..1. Sent for model 12. */
+  magazine?: number[];
   /** An aircraft's countermeasure flares left (flares.ts), filled on the ground. Sent for aircraft. */
   flares?: number;
 }
 
 /** Every VehicleState field, in one order: the simulation's vehicles start from this so they share one shape (shape.ts). */
-export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, flares: undefined };
+export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, mounts: undefined, magazine: undefined, flares: undefined };
 
 export const VEHICLE_HEALTH = 250;
 /** Below this the engine smokes (client only). */
@@ -756,10 +760,14 @@ export function settle(v: VehicleState, physics: PhysicsWorld, dt: number, x0: n
   // Off a stunt ramp's lip: the surface under the car's last position is the ramp, the one under its new position is not.
   const offRamp = climb !== undefined && climb > 0 && physics.ramps.length > 0 && rampSurface(physics.ramps, x0, z0) !== undefined && rampSurface(physics.ramps, v.x, v.z) === undefined;
   const tipped = offRamp || (!!ahead && ahead.grade * alongGrade(ahead.bridge, v.x - x0, v.z - z0) < 0);
-  const hold = air || tipped ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
+  // Off an edge (a viaduct's side or end, a seawall, a ramp's side): the road under it fell away by more than a kerb in
+  // one tick, so it goes over the edge and falls, rather than snapping down to what's under it (or, over the sea,
+  // drifting down at the sinking rate from the deck's height).
+  const edge = !air && climb === undefined && g < v.y - ROAD_STEP;
+  const hold = air || tipped || edge ? 0 : climb !== undefined ? DECK_HOLD : AIR_GAP;
   // Off a raised leaf's end the car keeps only part of the leaf's climb (LAUNCH_LIFT), and in the air it falls with AIR_G.
-  const rise = (ground: number) => (air ? v.vy! : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);
-  const fall = ((climb === undefined && !air ? G : AIR_G) * dt * dt) / 2;
+  const rise = (ground: number) => (air ? v.vy! : edge ? 0 : climb === undefined ? (ground - v.y) / dt : climb > 0 ? launchSpeed(v, climb) : climb);
+  const fall = ((climb === undefined && !air && !edge ? G : AIR_G) * dt * dt) / 2;
   let vy0 = rise(g);
   let next = v.y + vy0 * dt - fall;
   const moved = Math.hypot(v.x - x0, v.z - z0);

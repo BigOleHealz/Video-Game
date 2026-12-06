@@ -52,6 +52,8 @@ export interface Viaduct {
   /**
    * A barrier widened outward past the road's edge by `width` (m) on `side`: a twin carriageway's median, where the two
    * decks' barriers are drawn as one closed median barrier and someone standing on it mustn't drop through the gap.
+   * The road's surface reaches across it too (at the road's height), so a tumbling car's corner over the median finds
+   * the deck, not the sea under the gap.
    */
   backing?: { side: -1 | 1; width: number };
 }
@@ -192,6 +194,11 @@ const CELL = 16;
  */
 export class ViaductIndex {
   private readonly cells = new Map<number, number[]>();
+  /** The cells' extent: a query outside it (the whole city, most of the time) needn't hash its cell at all. */
+  private c0 = Infinity;
+  private c1 = -Infinity;
+  private r0 = Infinity;
+  private r1 = -Infinity;
   /**
    * Each viaduct's segments worked out once (per segment: direction dx dz, plan length, and the start and end cut
    * planes' normals), so the per-tick query is arithmetic only and allocates nothing until it finds a road.
@@ -201,13 +208,17 @@ export class ViaductIndex {
   constructor(readonly viaducts: readonly Viaduct[]) {
     this.geometry = viaducts.map(segmentGeometry);
     viaducts.forEach((v, vi) => {
-      const pad = v.width / 2 + 1;
+      const pad = v.width / 2 + (v.backing?.width ?? 0) + 1;
       for (let i = 0; i + 1 < v.points.length; i++) {
         const [a, b] = [v.points[i]!, v.points[i + 1]!];
         const c0 = Math.floor((Math.min(a.x, b.x) - pad) / CELL);
         const c1 = Math.floor((Math.max(a.x, b.x) + pad) / CELL);
         const r0 = Math.floor((Math.min(a.z, b.z) - pad) / CELL);
         const r1 = Math.floor((Math.max(a.z, b.z) + pad) / CELL);
+        this.c0 = Math.min(this.c0, c0);
+        this.c1 = Math.max(this.c1, c1);
+        this.r0 = Math.min(this.r0, r0);
+        this.r1 = Math.max(this.r1, r1);
         for (let c = c0; c <= c1; c++)
           for (let r = r0; r <= r1; r++) {
             const key = cellKey(c, r);
@@ -219,13 +230,21 @@ export class ViaductIndex {
     });
   }
 
+  /** The segments listed for (x, z)'s cell, if any. */
+  private listAt(x: number, z: number): number[] | undefined {
+    const c = Math.floor(x / CELL);
+    const r = Math.floor(z / CELL);
+    if (c < this.c0 || c > this.c1 || r < this.r0 || r > this.r1) return undefined;
+    return this.cells.get(cellKey(c, r));
+  }
+
   get empty(): boolean {
     return this.viaducts.length === 0;
   }
 
   /** Every road at (x, z), whatever its height. */
   surfacesAt(x: number, z: number): ViaductSurface[] {
-    const list = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    const list = this.listAt(x, z);
     if (!list) return [];
     const out: ViaductSurface[] = [];
     for (const code of list) {
@@ -242,7 +261,7 @@ export class ViaductIndex {
    * Infinity (the default) asks for the topmost road there. Undefined where no viaduct is.
    */
   surfaceAt(x: number, z: number, ref = Infinity): ViaductSurface | undefined {
-    const list = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    const list = this.listAt(x, z);
     if (!list) return undefined;
     let best: ViaductSurface | undefined;
     for (const code of list) {
@@ -308,7 +327,9 @@ function segmentSurface(v: Viaduct, geo: Float64Array, vi: number, seg: number, 
   const dx = geo[o]!;
   const dz = geo[o + 1]!;
   const lateral = ax * -dz + az * dx;
-  if (Math.abs(lateral) > v.width / 2) return undefined;
+  // A backed (median) side reaches across its half of the gap to the twin deck: no hole between them to fall into.
+  const reach = v.backing && Math.sign(lateral) === v.backing.side ? v.width / 2 + v.backing.width : v.width / 2;
+  if (Math.abs(lateral) > reach) return undefined;
   const t = Math.max(0, Math.min(1, (ax * dx + az * dz) / len));
   const grade = (b.h - a.h) / len;
   return { viaduct: vi, seg, t, along: v.s[seg]! + t * len, h: a.h + (b.h - a.h) * t, grade, dx, dz, lateral };

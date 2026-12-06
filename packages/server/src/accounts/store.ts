@@ -20,6 +20,8 @@ export interface Account {
   /** Per-account override of the role's monthly free feature requests (O5); null uses the role's default. */
   freeRequestsPerMonth: number | null;
   createdAt: number;
+  /** Session tokens issued before this (ms) are refused ("sign out everywhere"). Unset or null: none are. */
+  sessionsValidAfter?: number | null;
 }
 
 /** What a session saves. Not saved: position, health, heat, weapons (the room resets them). */
@@ -83,6 +85,8 @@ export interface Store {
    * another save got there first (nothing is written then).
    */
   saveProgress(id: string, progress: Progress, now: number): Promise<number | null>;
+  /** Refuses every session token issued before `at` (ms): signs the account out on every device. */
+  endSessions(id: string, at: number): Promise<void>;
   /** Removes the account, its progress, its username, friends and blocks for good. The audit log keeps only ids. */
   deleteAccount(id: string): Promise<void>;
   /** Every friend and pending request involving `id`, with the other account's username. */
@@ -101,6 +105,11 @@ export interface Store {
   blocked(id: string): Promise<BlockedAccount[]>;
   /** Whether either of the two has blocked the other. */
   blockedEither(a: string, b: string): Promise<boolean>;
+  /**
+   * Accounts that saved progress since `since`, with at least `minSeconds` played and created by `createdBefore`: the
+   * active voters an automatic-build threshold scales with (docs/FEATURE-REQUESTS.md, Part 2 "Voting rules").
+   */
+  activePlayers(since: number, minSeconds: number, createdBefore: number): Promise<number>;
   /** Player feature requests and payments (O5), in the same database. */
   featureRequests(): FeatureRequestStore;
   close(): Promise<void>;
@@ -112,6 +121,8 @@ const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|$
 export class MemoryStore implements Store {
   private readonly accounts = new Map<string, Account>();
   private readonly saves = new Map<string, Progress>();
+  /** When each account last saved (ms since the epoch). */
+  private readonly savedAt = new Map<string, number>();
   /** Friend links keyed by the pair (sorted ids joined): who asked, and when it was accepted. */
   private readonly links = new Map<string, { from: string; to: string; at: number; acceptedAt: number | null }>();
   /** Blocks as "by|target". */
@@ -165,18 +176,34 @@ export class MemoryStore implements Store {
     return { ...p, unlocks: [...p.unlocks] };
   }
 
-  async saveProgress(id: string, progress: Progress): Promise<number | null> {
+  async saveProgress(id: string, progress: Progress, now = Date.now()): Promise<number | null> {
     if (!this.accounts.has(id)) return null;
     const stored = this.saves.get(id)?.version ?? 0;
     if (stored !== progress.version) return null;
     const version = stored + 1;
     this.saves.set(id, { ...progress, unlocks: [...progress.unlocks].sort(), version });
+    this.savedAt.set(id, now);
     return version;
+  }
+
+  async activePlayers(since: number, minSeconds: number, createdBefore: number): Promise<number> {
+    let n = 0;
+    for (const [id, at] of this.savedAt) {
+      const a = this.accounts.get(id);
+      if (a && at >= since && a.createdAt <= createdBefore && (this.saves.get(id)?.secondsPlayed ?? 0) >= minSeconds) n++;
+    }
+    return n;
+  }
+
+  async endSessions(id: string, at: number): Promise<void> {
+    const account = this.accounts.get(id);
+    if (account) account.sessionsValidAfter = at;
   }
 
   async deleteAccount(id: string): Promise<void> {
     this.accounts.delete(id);
     this.saves.delete(id);
+    this.savedAt.delete(id);
     this.requests.forgetAccount(id);
     for (const [key, link] of this.links) if (link.from === id || link.to === id) this.links.delete(key);
     for (const key of this.blocks) if (key.split('|').includes(id)) this.blocks.delete(key);

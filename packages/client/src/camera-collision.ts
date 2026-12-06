@@ -1,4 +1,4 @@
-import { caveStone, inCave, nearCaves, swimFloor, type Land } from '@game/shared';
+import { caveStone, inCave, inSunbreakFlood, nearCaves, swimFloor, type Land } from '@game/shared';
 
 /**
  * The on-foot camera against walls, ceilings and furniture, as modern third-person games do it. Two sweeps of a small
@@ -105,7 +105,8 @@ export function seabedClearance(lands: readonly Land[], from: V3, to: V3): numbe
     const z = from.z + (to.z - from.z) * t;
     const y = from.y + (to.y - from.y) * t;
     // In Blackwater Caves the seabed is the roof: the tunnels' walls are physics colliders, which the sphere cast meets.
-    if (y < swimFloor(lands, x, z) + SEABED_CLEAR && !inCave(x, y, z, -0.2)) return clear;
+    // (So under Palm Cay in the Sunbreak Caves' flooded level, whose tiles the sweeps meet.)
+    if (y < swimFloor(lands, x, z) + SEABED_CLEAR && !inCave(x, y, z, -0.2) && !inSunbreakFlood(x, y, z, -0.2)) return clear;
     clear = t;
   }
   return 1;

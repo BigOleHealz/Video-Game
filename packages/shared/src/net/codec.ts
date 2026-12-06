@@ -35,6 +35,7 @@ import { BUILDING_FIRE_TYPE, FireCodecError, buildingFireSize, readBuildingFire,
 import { BOUNTY_STATE_TYPE, BountyCodecError, bountySize, readBounty, writeBounty, type BountyStateMessage } from './bounty-codec';
 import { SMUGGLE_STATE_TYPE, SmuggleCodecError, smuggleStateSize, readSmuggleState, writeSmuggleState, type SmuggleStateMessage } from './smuggle-codec';
 import { GEAR_ACTION_TYPE, GEAR_STATE_TYPE, GearCodecError, gearSize, readGear, writeGear, type GearActionMessage, type GearStateMessage } from './gear-codec';
+import { GUN_STORE_ACTION_TYPE, GUN_STORE_STATE_TYPE, GunStoreCodecError, gunStoreSize, readGunStore, writeGunStore, type GunStoreActionMessage, type GunStoreStateMessage } from './gun-store-codec';
 import { HELLO_TYPE, helloSize, JOIN_TYPE, joinSize, readHello, readJoin, SessionCodecError, writeHello, writeJoin, type HelloMessage, type JoinMessage } from './session-codec';
 import { MARKET_ACTION_TYPE, MARKET_STATE_TYPE, marketSize, MarketCodecError, readMarket, writeMarket, type MarketActionMessage, type MarketStateMessage } from './market-codec';
 
@@ -64,6 +65,7 @@ export * from './fire-codec';
 export * from './smuggle-codec';
 export * from './throw-codec';
 export * from './gear-codec';
+export * from './gun-store-codec';
 export * from './fishing-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
@@ -116,6 +118,8 @@ export const MessageType = {
   SkateRun: SKATE_RUN_TYPE,
   GearAction: GEAR_ACTION_TYPE,
   GearState: GEAR_STATE_TYPE,
+  GunStoreAction: GUN_STORE_ACTION_TYPE,
+  GunStoreState: GUN_STORE_STATE_TYPE,
   DrinkAction: DRINK_ACTION_TYPE,
   DrinkState: DRINK_STATE_TYPE,
   FishMarketAction: FISH_MARKET_ACTION_TYPE,
@@ -292,6 +296,10 @@ export interface VehicleSnapshot {
   wreckAge?: number;
   /** A tank's turret (rad from the hull's heading) and gun elevation (rad), or a HIMARS's pod traverse and elevation; sent for those only. */
   turret?: number;
+  /** The destroyer's Phalanx: traverse and elevation from her hull (warship-mounts.ts). Model 12 only. */
+  mounts?: number[];
+  /** The destroyer's missile magazine: rounds left by mode, then re-arming 0..1 (warship-missiles.ts). Model 12 only. */
+  magazine?: number[];
   gun?: number;
   /** Countermeasures left: an aircraft's flares (flares.ts) or a tank's smoke salvos (smoke.ts); sent for those only. */
   flares?: number;
@@ -335,6 +343,17 @@ export interface PedSnapshot {
   /** Which body: an index into the client's street cast, or POLICE_LOOK and up for officers. */
   look: number;
 }
+
+/** A traffic driver just thrown out through a windscreen: the person (a pedestrian id) and the throw's velocity, m/s, for their ragdoll. */
+export interface EjectEvent {
+  id: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+/** id, then vx, vy, vz in cm/s. */
+const EJECT_BYTES = 2 + 2 + 2 + 2;
+export const MAX_EJECTED = 255;
 
 /**
  * A melee swing since the last snapshot. 'swing' is sent as it starts (so others see the wind-up);
@@ -400,6 +419,8 @@ export interface SnapshotMessage {
   squashed?: readonly number[];
   /** People a fall killed since the last snapshot (ids, as `squashed`): the body flattens on impact in a burst of blood and a spreading pool. Left out means none. */
   splatted?: readonly number[];
+  /** Traffic drivers thrown out through a windscreen since the last snapshot (ejections.ts): the person and their launch. Left out means none. */
+  ejected?: readonly EjectEvent[];
   /** Flare salvos still burning (flares.ts): each one's launch, from which everyone works out its flares. Left out means none. */
   flares?: readonly FlareSalvo[];
   /** Vehicles someone's seeker is on, has locked, or a homing missile is tracking (homing.ts Threat). Left out means none. */
@@ -420,7 +441,7 @@ export interface SnapshotMessage {
   mags?: readonly Mag[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | RaceActionMessage | FishMarketActionMessage | FishMarketStateMessage | TruckStateMessage | TruckActionMessage | SmuggleStateMessage | FishingActionMessage | FishingStateMessage | FishingLinesMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | GunStoreActionMessage | GunStoreStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | RaceActionMessage | FishMarketActionMessage | FishMarketStateMessage | TruckStateMessage | TruckActionMessage | SmuggleStateMessage | FishingActionMessage | FishingStateMessage | FishingLinesMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -465,6 +486,9 @@ const hasScooter = (p: PlayerSnapshot): boolean => !!p.scooter || p.battery !== 
 const JET_VY_BYTES = 2;
 /** Flying on the pack: MoveMode.Fall (6) with side JET_SIDE. */
 const jetFlying = (p: PlayerSnapshot): boolean => p.mode === 6 && p.side === JET_SIDE && !p.ride;
+/** A plain fall (MoveMode.Fall with no side) carries its vertical speed: set only for a throw through a windscreen (fall.ts isThrown), 0 otherwise. */
+const THROW_VY_BYTES = 2;
+const plainFall = (p: PlayerSnapshot): boolean => p.mode === 6 && !p.side && !p.ride;
 /** Aim pitch on the wire: a signed byte at this many steps per radian (±1.57 rad fits; 1/80 rad is under a degree). */
 const AIM_SCALE = 80;
 const SWING_KINDS: readonly SwingKind[] = ['swing', 'person', 'vehicle', 'stomp'];
@@ -495,6 +519,10 @@ const SHOT_CAR_BIT = 0x40;
 const SHOT_SEATED_BIT = 0x80;
 /** A tank's turret yaw and gun elevation, after its other fields. */
 const TURRET_BYTES = 4;
+/** The destroyer also sends her Phalanx's traverse and elevation after the 5-inch's (warship-mounts.ts). */
+const MOUNT_BYTES = 4;
+/** And her magazine: land attack, anti-air and torpedo rounds left, and how far along re-arming is (0..255). */
+const MAGAZINE_BYTES = 4;
 const FLATS_SHIFT = 12;
 /** Fuel takes 10 bits (0..1000 tenths); bit 11 says the car was crushed flat under a tank. */
 const FUEL_MASK = 0x03ff;
@@ -509,8 +537,8 @@ const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2 + 1;
 const SALVO_BYTES = 2 + 2 + 4 * 3 + 2 * 3 + 2 + 1;
 /** An aircraft's flares left, after its other fields. */
 const FLARE_COUNT_BYTES = 1;
-/** A tank's turret and gun, or a HIMARS's pod traverse and elevation (himars.ts): the turret bytes follow its other fields. */
-const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars;
+/** A tank's turret and gun, a HIMARS's pod traverse and elevation (himars.ts), or the destroyer's 5-inch mount (warship-guns.ts): the turret bytes follow its other fields. */
+const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars || m === VehicleModel.Destroyer;
 const flying = (m: number | undefined): boolean => m === VehicleModel.Apache || m === VehicleModel.BlackHawk || m === VehicleModel.F35B || m === VehicleModel.Tank;
 /** A wrecked boat carries how long ago it went up, in quarter seconds (to WRECK_AGE_MAX), so every client sees its wreck at the same point. */
 const WRECK_AGE_BYTES = 1;
@@ -672,12 +700,13 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.BountyState) size += bountySize(message);
   else if (message.type === MessageType.SmuggleState) size += smuggleStateSize(message);
   else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) size += gearSize(message);
+  else if (message.type === MessageType.GunStoreAction || message.type === MessageType.GunStoreState) size += gunStoreSize(message);
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else if (message.type === MessageType.FishMarketAction || message.type === MessageType.FishMarketState) size += fishMarketSize(message);
   else if (message.type === MessageType.TruckAction || message.type === MessageType.TruckState) size += truckSize(message);
   else if (message.type === MessageType.FishingAction || message.type === MessageType.FishingState || message.type === MessageType.FishingLines) size += fishingSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
-  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(hasScooter).length * SCOOTER_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
+  else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(hasScooter).length * SCOOTER_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(plainFall).length * THROW_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => v.model === VehicleModel.Destroyer).length * (MOUNT_BYTES + MAGAZINE_BYTES) + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.ejected?.length ?? 0) * EJECT_BYTES + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
   const buffer = new ArrayBuffer(size);
   const view = new DataView(buffer);
   view.setUint8(0, PROTOCOL_VERSION);
@@ -745,6 +774,8 @@ export function encode(message: Message): ArrayBuffer {
     writeSmuggleState(message, view, o);
   } else if (message.type === MessageType.GearAction || message.type === MessageType.GearState) {
     writeGear(message, view, o);
+  } else if (message.type === MessageType.GunStoreAction || message.type === MessageType.GunStoreState) {
+    writeGunStore(message, view, o);
   } else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) {
     writeDrink(message, view, o);
   } else if (message.type === MessageType.FishMarketAction || message.type === MessageType.FishMarketState) {
@@ -808,6 +839,11 @@ export function encode(message: Message): ArrayBuffer {
       if (jetFlying(p)) {
         view.setInt16(o, quantVel(p.vy ?? 0)); o += 2;
       }
+      if (plainFall(p)) {
+        // A throw's vy is never exactly 0 on the wire's grid while it flies (0 means "no throw"): nudge a crossing of 0.
+        const vy = p.vy === undefined ? 0 : quantVel(p.vy) || -1;
+        view.setInt16(o, vy); o += 2;
+      }
       if (hasWing(p)) {
         view.setInt16(o, quantVel(p.vy ?? 0)); o += 2;
         view.setInt8(o++, quantAxis(p.wingPitch ?? 0));
@@ -854,6 +890,12 @@ export function encode(message: Message): ArrayBuffer {
       if (aimed(v.model)) {
         view.setUint16(o, quantYaw(v.turret ?? 0)); o += 2;
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
+      }
+      if (v.model === VehicleModel.Destroyer) {
+        view.setUint16(o, quantYaw(v.mounts?.[0] ?? Math.PI)); o += 2;
+        view.setInt16(o, quantPitch(v.mounts?.[1] ?? 0)); o += 2;
+        for (let k = 0; k < 3; k++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.magazine?.[k] ?? 0))));
+        view.setUint8(o++, Math.max(0, Math.min(255, Math.round((v.magazine?.[3] ?? 0) * 255))));
       }
       if (flying(v.model)) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.flares ?? 0))));
       if (boatWreck(v)) view.setUint8(o++, Math.max(0, Math.min(255, Math.round((v.wreckAge ?? 0) * WRECK_AGE_STEP))));
@@ -995,6 +1037,15 @@ export function encode(message: Message): ArrayBuffer {
         view.setUint16(o, id & 0xffff); o += 2;
       }
     }
+    const ejected = message.ejected ?? [];
+    if (ejected.length > MAX_EJECTED) throw new ProtocolError('too many ejections in one snapshot');
+    view.setUint8(o++, ejected.length);
+    for (const e of ejected) {
+      view.setUint16(o, e.id & 0xffff); o += 2;
+      view.setInt16(o, quantVel(e.vx)); o += 2;
+      view.setInt16(o, quantVel(e.vy)); o += 2;
+      view.setInt16(o, quantVel(e.vz)); o += 2;
+    }
     const salvos = message.flares ?? [];
     if (salvos.length > MAX_SALVOS) throw new ProtocolError('too many flare salvos in one snapshot');
     view.setUint8(o++, salvos.length);
@@ -1076,8 +1127,22 @@ export function encode(message: Message): ArrayBuffer {
   return buffer;
 }
 
-/** Throws ProtocolError on a version mismatch or a malformed message. Never trust client bytes. */
+/**
+ * Throws ProtocolError on a version mismatch or a malformed message, and nothing else:
+ * any other error a sub-decoder hits on hostile bytes (a RangeError past the end of the
+ * view, a codec's own error type) is turned into a ProtocolError, so the caller can close
+ * that one socket instead of letting the error escape and kill the process. Never trust client bytes.
+ */
 export function decode(data: ArrayBuffer | Uint8Array): Message {
+  try {
+    return decodeMessage(data);
+  } catch (error) {
+    if (error instanceof ProtocolError) throw error;
+    throw new ProtocolError(error instanceof Error ? `malformed message: ${error.message}` : 'malformed message');
+  }
+}
+
+function decodeMessage(data: ArrayBuffer | Uint8Array): Message {
   const view = data instanceof Uint8Array ? new DataView(data.buffer, data.byteOffset, data.byteLength) : new DataView(data);
   if (view.byteLength < HEADER) throw new ProtocolError('message too short');
   const version = view.getUint8(0);
@@ -1201,6 +1266,11 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         const vy = view.getInt16(o) / 100; o += 2;
         if (vy) player.vy = vy;
       }
+      if (plainFall(player)) {
+        need(THROW_VY_BYTES + (count - 1 - i) * PLAYER_BYTES);
+        const vy = view.getInt16(o) / 100; o += 2;
+        if (vy) player.vy = vy;
+      }
       if (hasWing(player)) {
         need(WING_BYTES + WING_JET_FLAG_BYTES + (count - 1 - i) * PLAYER_BYTES);
         player.vy = view.getInt16(o) / 100; o += 2;
@@ -1281,6 +1351,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         const turret = yawFrom(view.getUint16(o)); o += 2;
         aim = { turret, gun: view.getInt16(o) / 10000 }; o += 2;
       }
+      let mounts: number[] | undefined;
+      let magazine: number[] | undefined;
+      if (model === VehicleModel.Destroyer) {
+        need(MOUNT_BYTES + MAGAZINE_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
+        const traverse = yawFrom(view.getUint16(o)); o += 2;
+        mounts = [traverse, view.getInt16(o) / 10000]; o += 2;
+        magazine = [view.getUint8(o++), view.getUint8(o++), view.getUint8(o++), view.getUint8(o++) / 255];
+      }
       let flares: number | undefined;
       if (flying(model)) {
         need(FLARE_COUNT_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
@@ -1291,7 +1369,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
         need(WRECK_AGE_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
         wreckAge = view.getUint8(o++) / WRECK_AGE_STEP;
       }
-      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}), ...(wreckAge !== undefined ? { wreckAge } : {}) });
+      vehicles.push({ id, x, y, z, yaw, speed, lateral, spin, steer, pitch, pitchRate, roll, rollRate, driver, shift, health, wrecked, occupant, police, siren, horn, fuel, ...(wheelspin ? { wheelspin } : {}), ...(model ? { model } : {}), ...(dents ? { dents } : {}), ...(vy !== undefined ? { vy } : {}), ...(flats ? { flats } : {}), ...(crushed ? { crushed } : {}), ...(crush ? { crush } : {}), ...(aim ?? {}), ...(mounts ? { mounts } : {}), ...(magazine ? { magazine } : {}), ...(glass ? { glass } : {}), ...(slumped ? { slumped } : {}), ...(flares !== undefined ? { flares } : {}), ...(wreckAge !== undefined ? { wreckAge } : {}) });
     }
     need(2);
     const chunkCount = view.getUint16(o); o += 2;
@@ -1494,6 +1572,17 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     const squashed = ids();
     const splatted = ids();
     need(1);
+    const ejectCount = view.getUint8(o++);
+    need(ejectCount * EJECT_BYTES);
+    const ejected: EjectEvent[] = [];
+    for (let i = 0; i < ejectCount; i++) {
+      const id = view.getUint16(o); o += 2;
+      const vx = view.getInt16(o) / 100; o += 2;
+      const vy = view.getInt16(o) / 100; o += 2;
+      const vz = view.getInt16(o) / 100; o += 2;
+      ejected.push({ id, vx, vy, vz });
+    }
+    need(1);
     const salvoCount = view.getUint8(o++);
     if (salvoCount > MAX_SALVOS) throw new ProtocolError('too many flare salvos in one snapshot');
     need(salvoCount * SALVO_BYTES);
@@ -1602,7 +1691,7 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
     } catch (e) {
       throw e instanceof ProtocolError ? e : new ProtocolError(e instanceof Error ? e.message : String(e));
     }
-    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones, ...(mags.length ? { mags } : {}) };
+    return { type, tick, ack, players, vehicles, chunks, shots, blasts, peds, drops, swings, pickups, marine, helis, treasures, bridges, glass, rockets, burning, flaming, ...(squashed.length ? { squashed } : {}), ...(splatted.length ? { splatted } : {}), ...(ejected.length ? { ejected } : {}), flares, threats, smoke, charges, dogs, thrown: throws.thrown, fires: throws.fires, winding: throws.winding, drones, ...(mags.length ? { mags } : {}) };
   }
   if (type === MessageType.CasinoAction || type === MessageType.CasinoState) {
     try {
@@ -1769,6 +1858,14 @@ export function decode(data: ArrayBuffer | Uint8Array): Message {
       return readGear(type, view, o, need);
     } catch (error) {
       if (error instanceof GearCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.GunStoreAction || type === MessageType.GunStoreState) {
+    try {
+      return readGunStore(type, view, o, need);
+    } catch (error) {
+      if (error instanceof GunStoreCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

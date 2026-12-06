@@ -21,7 +21,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, caveDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
+import { BAY_BOUNDS, caveDark, sunbreakFloodDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { DropOffRocks } from './reef/drop-off-rocks';
 import type { AssetLibrary } from './assets';
@@ -45,6 +45,8 @@ const MURKY = new THREE.Color(0.09, 0.19, 0.13);
 const CLEAR = new THREE.Color(0.03, 0.24, 0.37);
 /** Fog density well inside the caves: black within about 13 m, so the dive light's reach is what you see. */
 const CAVE_DENSITY = 0.13;
+/** The Sunbreak Caves' flooded level's water. */
+const FLOOD_DENSITY = 0.05;
 /** Fog density at clarity 0 and 1 (exp2: 95 % hidden at about 1.73 / density, so ~13 m and ~40 m). */
 const DENSITY_MURKY = 0.13;
 const DENSITY_CLEAR = 0.043;
@@ -221,14 +223,17 @@ export class Underwater {
       this.fog.density = (DENSITY_MURKY + (DENSITY_CLEAR - DENSITY_MURKY) * clarity) * (1 - ocean) + DENSITY_OCEAN * ocean;
       // In the caves the murk closes in black: the dive lights are what you see by. In a pocket's air it thins (the
       // dark stays, but you're out of the water).
-      const dark = caveDark(p.x, p.y, p.z);
+      // (So in the Sunbreak Caves' flooded level, under Palm Cay.)
+      const flooded = sunbreakFloodDark(p.x, p.y, p.z);
+      const dark = Math.max(caveDark(p.x, p.y, p.z), flooded);
       this.caveDark = dark;
       this.caves.setCameraDark(dark);
       if (dark > 0) {
         const pocket = inPocketAir(p.x, p.y, p.z);
         this.color.multiplyScalar(1 - 0.94 * dark);
         this.fog.color.copy(this.color);
-        this.fog.density += ((pocket ? 0.02 : CAVE_DENSITY) - this.fog.density) * dark;
+        // (The flooded level under Palm Cay is still, filtered water, clear as a cenote's: the dive light carries.)
+        this.fog.density += ((pocket ? 0.02 : flooded >= dark ? FLOOD_DENSITY : CAVE_DENSITY) - this.fog.density) * dark;
         if (pocket) murkOverride = 0;
       }
       this.sight = Math.max(25, 2.2 / this.fog.density);
@@ -296,7 +301,7 @@ function bedGeometry(lands: readonly Land[]): THREE.BufferGeometry {
 }
 
 /** Sand, darkened under the sea grass in `cover` (a map over the plateau); bare where there is no cover map. */
-export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNodeMaterial {
+export function sandMaterial(cover: THREE.Texture | null, meadow: THREE.Node<"float"> | null = null): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const p = positionWorld.xz;
   const { west, east, north, south } = SHELF_BOUNDS;
@@ -320,7 +325,9 @@ export function sandMaterial(cover: THREE.Texture | null): THREE.MeshStandardNod
   const sand = mix(clean, vec3(0.3, 0.31, 0.3), smoothstep(14, 45, depthBelow()).mul(0.6));
   // Under the meadows: dark with roots, detritus and the grass's own shade.
   const coverUv = vec2(p.x.sub(west).div(east - west), p.y.sub(north).div(south - north));
-  const grassBed = cover ? mix(sand, vec3(0.2, 0.22, 0.13), smoothstep(0.05, 0.7, texture(cover, coverUv).r)) : sand;
+  // (Or, outside the bay's cover map, a meadow share the caller works out: the keys' turtle grass, cays-view.ts.)
+  const grassShare = cover ? smoothstep(0.05, 0.7, texture(cover, coverUv).r) : meadow;
+  const grassBed = grassShare ? mix(sand, vec3(0.2, 0.22, 0.13), grassShare) : sand;
   // Patches of shell hash and coral rubble: coarse, pale and speckled, tens of metres apart.
   const hashAt = smoothstep(0.28, 0.45, mx_noise_float(vec2(p.x.mul(0.07).add(21), p.y.mul(0.07).sub(7))));
   const speckle = smoothstep(0.25, 0.6, mx_noise_float(vec2(p.x.mul(13), p.y.mul(13)))).mul(smoothstep(16, 3, positionWorld.sub(cameraPosition).length()));
@@ -346,21 +353,26 @@ function surfaceMaterial(sun: U3, day: UNum, water: U3): THREE.MeshBasicNodeMate
   const p = positionWorld.xz;
   const wobble = mx_noise_float(vec2(p.x.mul(0.6).add(time.mul(0.4)), p.y.mul(0.6).sub(time.mul(0.3)))).mul(0.06);
   const up = view.y.add(wobble);
-  const window = smoothstep(0.63, 0.69, up);
-  // The sky through the window: palest overhead, deeper toward the rim where the horizon is squeezed in, and broken
-  // into soft bright and dim patches by the waves (not a hard web: that's the bed's caustics, seen the other way).
+  // A crisp edge (the window is sharp to a diver's eye, only wavering with the waves).
+  const window = smoothstep(0.645, 0.675, up);
+  // The sky through the window: bright and pale overhead, deeper toward the rim where the horizon is squeezed in, and
+  // rippled: broad swells, with the crests' facets catching the light in a bright wavering net.
   const n1 = mx_noise_float(vec2(p.x.mul(0.35).add(time.mul(0.35)), p.y.mul(0.35).sub(time.mul(0.28))));
   const n2 = mx_noise_float(vec2(p.x.mul(1.1).sub(time.mul(0.5)), p.y.mul(1.1).add(time.mul(0.42))));
   const waves = n1.mul(0.6).add(n2.mul(0.4)).mul(0.5).add(0.5);
+  const n3 = mx_noise_float(vec2(p.x.mul(0.9).add(n1.mul(0.8)).add(time.mul(0.3)), p.y.mul(0.9).sub(n2.mul(0.8)).sub(time.mul(0.25))));
+  const crest = pow(float(1).sub(n3.abs()), 6);
   const zenith = smoothstep(0.66, 0.97, up);
-  const sky = mix(vec3(0.06, 0.3, 0.46), vec3(0.32, 0.62, 0.82), zenith).mul(waves.mul(0.35).add(0.8));
-  // The sun, refracted toward the vertical (n = 1.33) and spread by the waves.
+  const sky = mix(vec3(0.16, 0.45, 0.62), vec3(0.5, 0.78, 0.92), zenith).mul(waves.mul(0.3).add(0.8).add(crest.mul(0.28)));
+  // The sun, refracted toward the vertical (n = 1.33): a hot core the waves break up, in a soft glow.
   const refracted = normalize(vec3(sun.x.div(1.33), sun.y.max(0.2), sun.z.div(1.33)));
-  const disc = pow(dot(view, refracted).max(0), 400).mul(waves.add(0.5)).mul(3).add(pow(dot(view, refracted).max(0), 24).mul(0.25));
-  // Outside the window: the murk below, mirrored, a touch lighter, with the waves' slopes catching a little light.
-  const mirror = vec3(water).mul(waves.mul(0.4).add(1.25));
-  // A thin bright rim at the window's edge.
-  const rim = smoothstep(0.6, 0.66, up).mul(smoothstep(0.72, 0.66, up)).mul(0.18);
+  const toSun = dot(view, refracted).max(0);
+  const disc = pow(toSun, 900).mul(crest.add(0.4)).mul(4).add(pow(toSun, 60).mul(0.45)).add(pow(toSun, 8).mul(0.12));
+  // Outside the window: total internal reflection of the depths, darker than the water around, the waves' slopes
+  // catching a little light.
+  const mirror = vec3(water).mul(waves.mul(0.3).add(0.8).add(crest.mul(0.15)));
+  // A thin bright rim at the window's edge, where the whole horizon is squeezed together.
+  const rim = smoothstep(0.62, 0.66, up).mul(smoothstep(0.69, 0.66, up)).mul(0.3);
   m.colorNode = mix(mirror, sky.add(disc), window).add(rim).mul(day);
   return m;
 }
@@ -437,7 +449,7 @@ function shaftMaterial(cam: U3, sun: U3, day: UNum, length: UNum): THREE.MeshBas
   // Face the camera: the quad's width runs across the view about the shaft's axis.
   const mid = top.add(down.mul(length.mul(0.5)));
   const side = normalize(down.cross(mid.sub(cameraPosition)));
-  const width = float(0.25).add(seed.y.mul(0.8));
+  const width = float(0.6).add(seed.y.mul(1.6));
   m.positionNode = top.add(along).add(side.mul(corner.x.mul(width)));
   // Soft across, fading down the shaft and toward the surface, flickering with the waves.
   const across = float(1).sub(corner.x.mul(corner.x));
@@ -445,9 +457,13 @@ function shaftMaterial(cam: U3, sun: U3, day: UNum, length: UNum): THREE.MeshBas
   const flicker = sin(time.mul(0.6).add(seed.x.mul(3.7))).mul(0.5).add(0.5).mul(sin(time.mul(1.7).add(seed.x)).mul(0.25).add(0.75));
   const dist = positionWorld.sub(cameraPosition).length();
   const fade = smoothstep(1.5, 5, dist).mul(smoothstep(36, 16, dist));
+  // Light gets used up going down: strong in the top few metres, gone by about 20 m (so at the wreck, 40 m down,
+  // none hang in front of the diver), and dim when seen from deep, the water above them in the way.
+  const shallow = smoothstep(22, 4, float(WATER_LEVEL).sub(positionWorld.y));
+  const fromDeep = smoothstep(30, 8, float(WATER_LEVEL).sub(cam.y));
   // Plain alpha over the water behind, in a bright pale colour: reads as light in the water and, unlike additive
   // blending, survives every backend and the post chain.
-  const strength = across.mul(across).mul(fall).mul(flicker).mul(fade).mul(day).mul(0.38);
+  const strength = across.mul(across).mul(across).mul(fall).mul(flicker).mul(fade).mul(shallow).mul(fromDeep).mul(day).mul(0.3);
   m.colorNode = vec3(0.7, 0.92, 0.98);
   m.opacityNode = strength;
   keepNormals(m);
