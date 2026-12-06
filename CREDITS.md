@@ -2306,6 +2306,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
 
+## birds/gull
+
+"seagull v1" by Julian Johnson-Mortimer (FreddyFoxFreddy)
+https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The gulls over the bay on Medium and High (packages/client/src/birds-view.ts): the body, head and back simplified to 900 triangles and coloured from the model's textures; the wings and their feather cards drawn from above and below onto a flat card that the game beats about the shoulder (tools/assets/src/make-gull.ts, tools/assets/src/gull-bake.html). The feet are left out.
+
 ## cays/red-mangrove
 
 "red-mangrove-tree" by Minambiente_Col

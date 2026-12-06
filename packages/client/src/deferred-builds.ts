@@ -84,12 +84,23 @@ interface PassState {
   mrt: unknown;
   context: unknown;
   /**
-   * The scene's lights in that pass. three sets them on the scene's lights node only during a render (Lighting
-   * beginRender/finishRender put back the empty list after it), so a build between frames would otherwise see no
-   * lights at all: everything built in the background drew without direct light (the sun, the head torch's pool).
+   * The lights the pass drew with. three sets them on the scene's lights node only for the length of a render and puts
+   * back the ones from before it after (Lighting.finishRender), which outside any render is the empty list it started
+   * with: a build run between frames saw no lights and made an unlit shader, cached under the lit key, so every mesh
+   * sharing it drew lit only by the sky (Turtle Rocks' ground and paths as blue-grey slate).
    */
-  lights: unknown[] | null;
+  lights?: unknown[] | undefined;
+  /** The scene's override material's per-mesh values as they were for this mesh (see OVERRIDE_KEYS), if it drew with one. */
+  override?: Record<string, unknown> | undefined;
 }
+
+/**
+ * What three r187's `_renderObjectDirect` caller sets on the scene's one override material (the shadow pass's) for each
+ * mesh before drawing it: the mesh's own shadow colour (alpha cut-out), depth and position nodes, alpha test and so on.
+ * A build run later, after other meshes have set theirs, must see this mesh's: built with another caster's values, an
+ * alpha-tested card (the keys' scrub, #911) cast its whole square.
+ */
+const OVERRIDE_KEYS = ['colorNode', 'depthNode', 'positionNode', '_alphaTest', 'alphaMap', 'transparent', 'displacementMap', 'displacementScale', 'displacementBias'] as const;
 
 /** RenderObjectRefreshType in three r187. */
 const REFRESH_NONE = 0;
@@ -284,9 +295,12 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
       rr._mrt = pass.mrt;
       rr._currentRenderContext = pass.context;
       ro.material.side = side;
-      const lightsNode = pass.lights ? ro.lightsNode ?? null : null;
-      const savedLights = lightsNode ? lightsNode.getLights() : null;
-      if (lightsNode) lightsNode.setLights(pass.lights!);
+      const mat = ro.material as unknown as Record<string, unknown>;
+      const realOverride = pass.override ? Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, mat[k]])) : null;
+      if (pass.override) Object.assign(mat, pass.override);
+      const lightsNode = ro.lightsNode;
+      const realLights = lightsNode && pass.lights ? lightsNode.getLights() : null;
+      if (realLights && pass.lights) lightsNode!.setLights(pass.lights);
       const start = performance.now();
       try {
         nodes.getForRender(ro);
@@ -299,7 +313,8 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         rr._mrt = saved.mrt;
         rr._currentRenderContext = saved.context;
         ro.material.side = realSide;
-        if (lightsNode) lightsNode.setLights(savedLights!);
+        if (realOverride) Object.assign(mat, realOverride);
+        if (realLights) lightsNode!.setLights(realLights);
       }
       const spent = performance.now() - start;
       passes.delete(ro);
@@ -320,8 +335,9 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     if (scene === state.scene && hurried === 0 && !object.isQuadMesh && !built.has(renderObject)) {
       if (unbuilt(renderObject) && !nodes.nodeBuilderCache.has(renderObject.initialCacheKey) && !isUrgent(object) && !redrawNow(object, material, renderObject)) {
         if (!passes.has(renderObject)) {
-          const lights = renderObject.lightsNode?.getLights();
-          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext, lights: Array.isArray(lights) ? lights.slice() : null });
+          const m = material as unknown as Record<string, unknown>;
+          const override = (scene as { overrideMaterial?: unknown } | null)?.overrideMaterial === material ? Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, m[k]])) : undefined;
+          passes.set(renderObject, { target: rr._renderTarget, face: rr._activeCubeFace, mip: rr._activeMipmapLevel, mrt: rr._mrt, context: rr._currentRenderContext, override, lights: renderObject.lightsNode?.getLights().slice() });
           queue.push({ ro: renderObject, side: material.side });
           state.pending++;
           void pump();
