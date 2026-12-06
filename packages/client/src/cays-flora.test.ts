@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CAY_ISLES, CAYS, cayScrubPlan, isleField, isleFieldAt, SCRUB_CARDS, WATER_LEVEL } from '@game/shared';
 import * as THREE from 'three/webgpu';
-import { CAY_ISLES, CAYS, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { coverAt } from './cays-view';
 import { CayFlora, floraPlan } from './cays-flora';
 
@@ -54,6 +56,48 @@ describe("the keys' flora", () => {
     expect(palm!.plan.palms.length).toBeGreaterThan(40);
     // Turtle Rocks' few palms are its hand-placed ones (where the physics has their trunks).
     expect(turtle!.plan.palms.map((p) => [p.x, p.z])).toEqual(turtle!.c.palms!.map((p) => [p.x, p.z]));
+  });
+
+  it("draws the shared plan's thickets (the ones the sim slows walkers in) on Medium and High", () => {
+    for (const { c, plan } of plans) expect(plan.scrub).toEqual(cayScrubPlan(c).scrub);
+  });
+
+  it('draws a subset of them on Low, a little bigger, no more than Low drew before', () => {
+    // Low's own thinner plan's counts before it became a subset of the shared one (Turtle Rocks: today's tuning).
+    const before: Record<string, number> = { 'palm-cay': 3213, 'mangrove-key': 565, 'turtle-rocks': 79 };
+    for (const { c, field, plan } of plans) {
+      const low = floraPlan(c, field, (x, z, h, inland) => coverAt(c, x, z, h, inland, 0), true);
+      expect(low.scrub.length).toBeLessThanOrEqual(before[c.id]!);
+      expect(low.scrub.length).toBeGreaterThan(plan.scrub.length * 0.35);
+      const key = (p: { x: number; z: number }) => `${p.x},${p.z}`;
+      const all = new Map(plan.scrub.map((p) => [key(p), p]));
+      for (const p of low.scrub) {
+        const full = all.get(key(p));
+        expect(full).toBeDefined();
+        expect(p.scale).toBeCloseTo(full!.scale * 1.15, 9);
+      }
+      // The palms don't depend on the tier.
+      expect(low.palms).toEqual(plan.palms);
+    }
+  });
+
+  it("sizes the thickets' drag from the scrub-cards model as built (shared SCRUB_CARDS)", () => {
+    const buf = readFileSync(join(import.meta.dirname, '../../../assets/models/cays/scrub-cards.glb'));
+    const json = JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12))) as {
+      nodes: { name: string; mesh?: number; translation?: number[]; scale?: number[]; rotation?: number[] }[];
+      meshes: { primitives: { attributes: { POSITION: number } }[] }[];
+      accessors: { max: number[]; min: number[] }[];
+    };
+    const kinds = json.nodes.filter((n) => n.mesh !== undefined).sort((a, b) => a.name.localeCompare(b.name));
+    expect(kinds.length).toBe(SCRUB_CARDS.length);
+    kinds.forEach((n, k) => {
+      expect(n.translation ?? [0, 0, 0]).toEqual([0, 0, 0]);
+      expect(n.scale ?? [1, 1, 1]).toEqual([1, 1, 1]);
+      const acc = json.accessors[json.meshes[n.mesh!]!.primitives[0]!.attributes.POSITION]!;
+      expect(acc.max[0]).toBeCloseTo(SCRUB_CARDS[k]!.halfSpan, 2);
+      expect(acc.max[1]).toBeCloseTo(SCRUB_CARDS[k]!.height, 2);
+      expect(acc.min[1]).toBeCloseTo(0, 3);
+    });
   });
 
   it('casts no sun shadow from the scrub cards, only their soft contact shade (#911: whole cards stamped dark squares)', () => {

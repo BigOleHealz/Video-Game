@@ -189,8 +189,8 @@ const HIMARS_FIT: DriverFit = {
 };
 const HIMARS_SEAT: Seat & { roof: number } = { ...carSeat(HIMARS_FIT), roof: HIMARS_FIT.roof! };
 
-/** The tank's commander stands in the hatch on the turret's right, in the turret frame (armor-view.ts: the ring's centre, 1.36 m up), hands on the hatch rim 0.9 m over the ring. */
-const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.7, -0.12, -0.03), grip: v3(0.7, 0.95, -0.36), spread: 0.24, tilt: 1.3, roof: Infinity };
+/** The tank's commander stands in the cupola on the turret's right, in the turret frame (armor-view.ts: the ring's centre, 1.55 m up), hands on the hatch rim 0.9 m over the ring. */
+const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.44, -0.12, 0.3), grip: v3(0.44, 0.92, -0.03), spread: 0.24, tilt: 1.3, roof: Infinity };
 
 /** Where a Humvee's driver (or, in `seat` 1 to 3, a passenger: shared seats.ts), a tank's commander or a HIMARS's crew goes, and the roof over them. */
 export function armorSeat(model: number | undefined, seat = 0): Seat & { roof: number } {

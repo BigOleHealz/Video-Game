@@ -158,6 +158,30 @@ test('a request goes on the board, guests see it, a player votes and reports, th
   await expect(card.locator('.adm-voters li')).toContainText('Reel_Deal');
   await shot(owner, 'board-admin');
 
+  // FR11: two accounts vote from one browser install; the owner sees the cluster and voids it in one click.
+  const requestId = await card.getAttribute('data-id');
+  for (const name of ['Twin_One', 'Twin_Two']) {
+    const res = await fetch(`${url}/api/dev/sign-in`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) });
+    const { token } = (await res.json()) as { token: string };
+    await fetch(`${url}/api/username`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ username: name }) });
+    const voted = await fetch(`${url}/api/fr/${requestId}/vote`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ installId: 'shared-install-01' }) });
+    expect(voted.status).toBe(200);
+  }
+  await owner.reload();
+  await owner.locator('.adm-bar button', { hasText: 'Board' }).click();
+  await expect(card.locator('.adm-votes')).toHaveText('3 votes');
+  await expect(card.locator('.adm-suspect')).toBeVisible();
+  // Everyone here votes from 127.0.0.1, so the IP cluster shows too (3 accounts).
+  await expect(card.locator('.adm-cluster')).toHaveCount(2);
+  await expect(card.locator('.adm-cluster').first()).toContainText('3 accounts voted from one IP address');
+  const cluster = card.locator('.adm-cluster', { hasText: 'browser install' });
+  await expect(cluster).toContainText('2 accounts voted from one browser install');
+  await shot(owner, 'board-admin-cluster');
+  await cluster.locator('button').click();
+  await expect(card.locator('.adm-votes')).toHaveText('1 vote');
+  await expect(card.locator('.adm-cluster')).toHaveCount(0);
+  await expect(card).toContainText(/Voided 2 votes \(install cluster/);
+
   // Hiding takes it off the board and back to review; the voter's board empties.
   await card.locator('.adm-hide').click();
   await owner.locator('.adm-bar button', { hasText: 'Review' }).click();

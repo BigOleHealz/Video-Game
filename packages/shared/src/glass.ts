@@ -42,7 +42,7 @@ export const entryLevel = (entry: number): number => Math.floor(entry / 0x400000
 /** Kit pieces with glazing (the kit's `windows: 1` pieces, tools/assets/src/kit.ts). */
 export const GLASS_PIECES: ReadonlySet<string> = new Set([
   'wall-window', 'wall-window-wide', 'wall-window-eyebrow', 'wall-porthole', 'wall-balcony', 'wall-curtain',
-  'ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'ground-door', 'ground-window',
+  'ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'ground-door', 'ground-window', 'ground-window-house',
 ]);
 
 /**
@@ -62,6 +62,7 @@ export const GLASS_OPENINGS: Readonly<Record<string, { x0: number; x1: number; y
   'ground-storefront-door-open': { x0: 1.3, x1: 2.8, y0: 0.5, y1: 3.2 },
   'ground-door': { x0: 0.8, x1: 2.2, y0: 0, y1: 2.7 },
   'ground-window': { x0: 0.6, x1: 2.4, y0: 1.0, y1: 3.0 },
+  'ground-window-house': { x0: 0.4, x1: 2.6, y0: 0.7, y1: 2.5 },
 };
 /** A round this close outside a window's hole (m) still goes through it: the frame is thin. */
 const OPENING_MARGIN = 0.05;
