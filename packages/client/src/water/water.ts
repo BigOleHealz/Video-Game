@@ -423,7 +423,9 @@ export class BayWater {
     // Beckmann-style: alpha grows with the square root of the unresolved slope variance (half of it,
     // as most of it is lost along the view at grazing angles); roughness is the square root of alpha.
     const alpha = float(BASE_ROUGHNESS ** 4).add(lost).sqrt();
-    material.roughnessNode = mix(alpha.sqrt(), float(0.75), foam);
+    // Over the marsh's shallows, periphyton, floating litter and stems break the surface up: a duller, blurred sheen.
+    const rough = glade ? max(alpha.sqrt(), glade.x.mul(0.16)) : alpha.sqrt();
+    material.roughnessNode = mix(rough, float(0.75), foam);
 
     // Flat water needs no vertices but the corners.
     // No water inside a hull (see hull-mask.ts): the same test as hullCovers, for each slot.
@@ -459,7 +461,7 @@ export class BayWater {
     if (quality.reflection > 0) {
       const mirror = reflector({ resolutionScale: quality.reflection, bounces: false, generateMipmaps: true });
       // Blur the reflection where the chop is too fine to draw, matching the rougher glitter.
-      mirror.levelNode = lost.sqrt().mul(14).clamp(0, 3);
+      mirror.levelNode = (glade ? lost.sqrt().mul(14).add(glade.x.mul(2.2)) : lost.sqrt().mul(14)).clamp(0, 3);
       // The mirror plane faces up at the water level.
       mirror.target.rotation.x = -Math.PI / 2;
       mirror.target.position.y = level;
