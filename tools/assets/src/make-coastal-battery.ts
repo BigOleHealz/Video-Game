@@ -25,6 +25,7 @@ import { resolve } from 'node:path';
 import { NodeIO, type Document, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, weld } from '@gltf-transform/functions';
+import sharp from 'sharp';
 import { importModel } from './import-model';
 
 const [batteryIn, gunIn] = process.argv.slice(2);
@@ -115,7 +116,7 @@ function smoothNormals(doc: Document): void {
 // ---------------------------------------------------------------------------------------------------------------
 // The battery
 
-const battery = await importModel(readFileSync(batteryIn), { tris: 60000, error: 0.02, tex: 1024, length: 0, rx: 0, ry: 0, rz: 0, ground: true, join: true });
+const battery = await importModel(readFileSync(batteryIn), { tris: 120000, error: 0.02, tex: 4096, length: 0, rx: 0, ry: 0, rz: 0, ground: true, join: true });
 const bdoc = await io.readBinary(battery);
 // Blender's decimated export can come without normals: smooth ones from the surface (a scan has no hard edges to keep).
 await bdoc.transform(weld());
@@ -320,7 +321,179 @@ for (let i = walls.length - 1; i >= 0; i--) if (walls[i]!.hy < 0.38 && !nearPit(
   smoothNormals(bdoc);
   console.error(`battery: ${cover.reduce((a, b) => a + b, 0)} cover vertices relaxed, ${flattened} weed tips flattened`);
 }
+// Close up the scan's texture is a blur (its texels tens of centimetres across, smeared over thousands of UV islands),
+// and those islands' seams are what stall the LOD simplifier. So its colour is baked into the vertices (COLOR_0 rgb,
+// linear) and the texture and UVs dropped; the mesh is welded by position, the plant cover told apart from the concrete
+// by its colour (COLOR_0 alpha: 1 earth, 0 concrete), and the earth smoothed into a bank. The client paints the
+// concrete with the tiled concrete set and the earth with the grass set, tinted by the baked colour, so close up the
+// walls are crisp and the stains still the real battery's.
+await bakeAndWeld(bdoc);
 writeFileSync(resolve(repo, 'assets/models/cays/coastal-battery.glb'), await io.writeBinary(bdoc));
+
+
+async function bakeAndWeld(doc: Document): Promise<void> {
+  const prim = doc.getRoot().listMeshes()[0]!.listPrimitives()[0]!;
+  const material = prim.getMaterial()!;
+  const tex = material.getBaseColorTexture()!;
+  const uv = prim.getAttribute('TEXCOORD_0')!;
+  const pos = prim.getAttribute('POSITION')!;
+  const index = prim.getIndices()!;
+  // A little blurred: a vertex stands for the ~10 cm round it.
+  const { data, info } = await sharp(Buffer.from(tex.getImage()!)).blur(1.2).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const [W, H] = [info.width, info.height];
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lut = Float32Array.from({ length: 256 }, (_, i) => lin(i / 255));
+  const n = pos.getCount();
+  // Welded groups by position.
+  const ids = new Map<string, number>();
+  const gid = new Int32Array(n);
+  const v = [0, 0, 0];
+  const t = [0, 0];
+  const P: number[] = [];
+  const C: number[] = [];
+  const cnt: number[] = [];
+  for (let k = 0; k < n; k++) {
+    pos.getElement(k, v);
+    const key = `${Math.round(v[0]! * 1000)},${Math.round(v[1]! * 1000)},${Math.round(v[2]! * 1000)}`;
+    let g = ids.get(key);
+    if (g === undefined) {
+      ids.set(key, (g = ids.size));
+      P.push(v[0]!, v[1]!, v[2]!);
+      C.push(0, 0, 0);
+      cnt.push(0);
+    }
+    gid[k] = g;
+    uv.getElement(k, t);
+    const fx = (t[0]! - Math.floor(t[0]!)) * W - 0.5;
+    const fy = (t[1]! - Math.floor(t[1]!)) * H - 0.5;
+    const ix = Math.max(0, Math.min(W - 2, Math.floor(fx)));
+    const iy = Math.max(0, Math.min(H - 2, Math.floor(fy)));
+    const ax = Math.min(1, Math.max(0, fx - ix));
+    const ay = Math.min(1, Math.max(0, fy - iy));
+    for (let c = 0; c < 3; c++) {
+      const s = (x: number, y: number) => lut[data[(y * W + x) * 3 + c]!]!;
+      const top = s(ix, iy) * (1 - ax) + s(ix + 1, iy) * ax;
+      const bot = s(ix, iy + 1) * (1 - ax) + s(ix + 1, iy + 1) * ax;
+      C[g * 3 + c]! += top * (1 - ay) + bot * ay;
+    }
+    cnt[g]!++;
+  }
+  const groups = ids.size;
+  for (let g = 0; g < groups; g++) for (let c = 0; c < 3; c++) C[g * 3 + c]! /= cnt[g]!;
+  const tri: number[] = [];
+  for (let i = 0; i < index.getCount(); i += 3) {
+    const [a, b, c] = [gid[index.getScalar(i)]!, gid[index.getScalar(i + 1)]!, gid[index.getScalar(i + 2)]!];
+    if (a !== b && b !== c && a !== c) tri.push(a, b, c);
+  }
+  const nbr: Set<number>[] = Array.from({ length: groups }, () => new Set());
+  for (let i = 0; i < tri.length; i += 3) {
+    const [a, b, c] = [tri[i]!, tri[i + 1]!, tri[i + 2]!];
+    nbr[a]!.add(b).add(c);
+    nbr[b]!.add(a).add(c);
+    nbr[c]!.add(a).add(b);
+  }
+  const smooth = (f: Float32Array, passes: number, keep: number) => {
+    for (let p = 0; p < passes; p++) {
+      const next = f.slice();
+      for (let g = 0; g < groups; g++) {
+        if (!nbr[g]!.size) continue;
+        let s = 0;
+        for (const o of nbr[g]!) s += f[o]!;
+        next[g] = f[g]! * keep + (s / nbr[g]!.size) * (1 - keep);
+      }
+      f.set(next);
+    }
+  };
+  // Plant: the green and straw of grass and moss has little blue in it; grey concrete has as much blue as red.
+  // Only on what faces up: moss on the facade is still a wall (painted as concrete, the baked colour greening it).
+  const up = new Float32Array(groups * 3);
+  for (let i = 0; i < tri.length; i += 3) {
+    const [a, b, c] = [tri[i]!, tri[i + 1]!, tri[i + 2]!];
+    const u = [P[b * 3]! - P[a * 3]!, P[b * 3 + 1]! - P[a * 3 + 1]!, P[b * 3 + 2]! - P[a * 3 + 2]!];
+    const w = [P[c * 3]! - P[a * 3]!, P[c * 3 + 1]! - P[a * 3 + 1]!, P[c * 3 + 2]! - P[a * 3 + 2]!];
+    const f = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+    for (const k of [a, b, c]) for (let e = 0; e < 3; e++) up[k * 3 + e]! += f[e]!;
+  }
+  const earth = new Float32Array(groups);
+  for (let g = 0; g < groups; g++) {
+    const [r, gg, b] = [C[g * 3]!, C[g * 3 + 1]!, C[g * 3 + 2]!];
+    const m = Math.min(r, gg) - b;
+    const ny = up[g * 3 + 1]! / (Math.hypot(up[g * 3]!, up[g * 3 + 1]!, up[g * 3 + 2]!) || 1);
+    earth[g] = Math.min(1, Math.max(0, (m - 0.02) / 0.035)) * Math.min(1, Math.max(0, (ny - 0.45) / 0.3));
+  }
+  smooth(earth, 4, 0.5);
+  for (let g = 0; g < groups; g++) earth[g] = Math.min(1, Math.max(0, (earth[g]! - 0.25) / 0.35));
+  // The baked colour, a touch smoothed so a seam's two sides agree.
+  for (let c = 0; c < 3; c++) {
+    const f = Float32Array.from({ length: groups }, (_, g) => C[g * 3 + c]!);
+    smooth(f, 1, 0.6);
+    for (let g = 0; g < groups; g++) C[g * 3 + c] = f[g]!;
+  }
+  // The earth smoothed into a bank (Taubin's lambda/mu, so it doesn't shrink), the concrete and a hand's width round
+  // every wall held as scanned.
+  // (A shard of scanned weed standing up off a wall's top is smoothed away with the earth: only below the top is the
+  // wall's face kept.)
+  const held = (g: number) =>
+    earth[g]! < 0.5 ||
+    walls.some((w) => Math.abs(P[g * 3]! - w.x) < w.hx + 0.5 && Math.abs(P[g * 3 + 2]! - w.z) < w.hz + 0.5 && P[g * 3 + 1]! < w.y + w.hy + 0.1);
+  const free = Uint8Array.from({ length: groups }, (_, g) => (held(g) ? 0 : 1));
+  for (let it = 0; it < 24; it++) {
+    const f = it % 2 === 0 ? 0.55 : -0.58;
+    const next = P.slice();
+    for (let g = 0; g < groups; g++) {
+      if (!free[g] || nbr[g]!.size < 3) continue;
+      for (let c = 0; c < 3; c++) {
+        let s = 0;
+        for (const o of nbr[g]!) s += P[o * 3 + c]!;
+        next[g * 3 + c] = P[g * 3 + c]! + f * (s / nbr[g]!.size - P[g * 3 + c]!);
+      }
+    }
+    for (let i = 0; i < P.length; i++) P[i] = next[i]!;
+  }
+  // Scanned weeds the earth held on to (standing off a wall's top, brown and side-on so not told apart as plant): any
+  // vertex out of the pits standing over the field's surface round it (interpolated over the cells on the same level,
+  // so a wall's step doesn't count) is laid back down on it, as earth. A wall's face up to its top is left alone.
+  let laid = 0;
+  const wallFace = (x: number, y: number, z: number) =>
+    walls.some((w) => Math.abs(x - w.x) < w.hx + 0.4 && Math.abs(z - w.z) < w.hz + 0.4 && y < w.y + w.hy + 0.1);
+  for (let g = 0; g < groups; g++) {
+    const [x, y, z] = [P[g * 3]!, P[g * 3 + 1]!, P[g * 3 + 2]!];
+    const ci = Math.floor((x - x0) / CELL);
+    const cj = Math.floor((z - z0) / CELL);
+    const here = h(ci, cj);
+    if (here === undefined || (inPits(x, z) && here < 3.5) || wallFace(x, y, z)) continue;
+    // Bilinear over the four nearest cell centres on this level.
+    const fx = (x - x0) / CELL - 0.5;
+    const fz = (z - z0) / CELL - 0.5;
+    const [i0, j0] = [Math.floor(fx), Math.floor(fz)];
+    let [sum, wsum] = [0, 0];
+    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+      const v = h(i0 + di, j0 + dj);
+      if (v === undefined || Math.abs(v - here) > 0.45) continue;
+      const w = (di ? fx - i0 : 1 - (fx - i0)) * (dj ? fz - j0 : 1 - (fz - j0)) + 1e-4;
+      sum += v * w;
+      wsum += w;
+    }
+    const surf = wsum ? sum / wsum : here;
+    if (y < surf + 0.12) continue;
+    P[g * 3 + 1] = surf;
+    earth[g] = 1;
+    laid++;
+  }
+  console.error(`battery: ${laid} weed vertices laid down`);
+  const col = new Float32Array(groups * 4);
+  for (let g = 0; g < groups; g++) col.set([C[g * 3]!, C[g * 3 + 1]!, C[g * 3 + 2]!, earth[g]!], g * 4);
+  const buf = pos.getBuffer();
+  prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(Float32Array.from(P)).setBuffer(buf));
+  prim.setAttribute('COLOR_0', doc.createAccessor().setType('VEC4').setArray(col).setBuffer(buf));
+  prim.setAttribute('TEXCOORD_0', null);
+  prim.setAttribute('NORMAL', null);
+  prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(tri)).setBuffer(buf));
+  material.setBaseColorTexture(null).setBaseColorFactor([1, 1, 1, 1]);
+  await doc.transform(prune());
+  smoothNormals(doc);
+  console.error(`battery: welded ${n} -> ${groups} vertices, ${tri.length / 3} triangles, ${free.reduce((a, b) => a + b, 0)} earth vertices smoothed`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The gun
@@ -417,7 +590,6 @@ writeFileSync(resolve(repo, 'packages/shared/src/world/turtle-battery-data.ts'),
 console.error(`battery ${cols}x${rows} cells, ${walls.length} walls; bounds x ${minX.toFixed(2)}..${maxX.toFixed(2)} z ${minZ.toFixed(2)}..${maxZ.toFixed(2)}`);
 
 // A picture of the field for checking (not committed).
-const { default: sharp } = await import('sharp');
 const img = Buffer.alloc(cols * rows * 3);
 for (let j = 0; j < rows; j++)
   for (let i = 0; i < cols; i++) {

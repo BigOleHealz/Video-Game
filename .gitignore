@@ -9,3 +9,9 @@ playwright-report/
 perf-results/
 __pycache__/
 *.pyc
+
+# Local secrets and logs (never commit)
+.env
+.env.*
+!.env.example
+*.log

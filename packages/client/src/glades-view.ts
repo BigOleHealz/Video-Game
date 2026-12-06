@@ -188,16 +188,23 @@ export function bedTile(
     const j = Math.min(f.nz - 1, gj);
     return j * f.nx + i;
   };
+  // The bed's height at a field point, kept under the open sea's bed where that stands higher (out past the flats'
+  // fall), since it's drawn instead there.
+  const bedY = (gi: number, gj: number): number => {
+    const x = GLADE_BOX.west + Math.max(0, Math.min(f.nx - 1, gi)) * GLADE_STEP;
+    const z = GLADE_BOX.north + Math.max(0, Math.min(f.nz - 1, gj)) * GLADE_STEP;
+    const y = f.heights[at(Math.max(0, gi), Math.max(0, gj))]! / 100;
+    const open = openSeabedY(x, z);
+    return y < open ? open - 0.3 : y;
+  };
   for (let b = 0; b < n; b++) {
     for (let a = 0; a < n; a++) {
       const k = at(i0 + a * step, j0 + b * step);
       const x = GLADE_BOX.west + (i0 + a * step) * GLADE_STEP;
       const z = GLADE_BOX.north + (j0 + b * step) * GLADE_STEP;
       // Where the open sea's bed stands higher (out past the flats' fall), it's drawn instead: keep under it.
-      let y = f.heights[k]! / 100;
-      if (y > DEEP) shallow = true;
-      const open = openSeabedY(x, z);
-      if (y < open) y = open - 0.3;
+      const y = bedY(i0 + a * step, j0 + b * step);
+      if (f.heights[k]! / 100 > DEEP) shallow = true;
       pos.push(x, y, z);
       bedColour(f.zones[k]!, WATER_LEVEL - y, x, z, rgb);
       col.push(rgb[0], rgb[1], rgb[2]);
@@ -211,30 +218,53 @@ export function bedTile(
       index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
     }
   }
-  // The skirt: a copy of each edge vertex a little lower, joined to it.
+  // The skirt: a copy of each edge vertex a little lower, joined to a copy of it. Its own vertices, shaded like the
+  // edge above them: shared, the skirt's sideways faces bent the edge's normals and drew every tile seam as a dark
+  // dashed line across the water.
   const edge = (a: number, b: number) => b * n + a;
   const rim: number[] = [];
   for (let a = 0; a < n; a++) rim.push(edge(a, 0));
   for (let b = 1; b < n; b++) rim.push(edge(n - 1, b));
   for (let a = n - 2; a >= 0; a--) rim.push(edge(a, n - 1));
   for (let b = n - 2; b > 0; b--) rim.push(edge(0, b));
-  const base = pos.length / 3;
-  for (const v of rim) {
-    pos.push(pos[v * 3]!, pos[v * 3 + 1]! - SKIRT, pos[v * 3 + 2]!);
-    col.push(col[v * 3]!, col[v * 3 + 1]!, col[v * 3 + 2]!);
+  const top = pos.length / 3;
+  const low = top + rim.length;
+  for (const drop of [0, SKIRT]) {
+    for (const v of rim) {
+      pos.push(pos[v * 3]!, pos[v * 3 + 1]! - drop, pos[v * 3 + 2]!);
+      col.push(col[v * 3]!, col[v * 3 + 1]!, col[v * 3 + 2]!);
+    }
   }
+  const skirt: number[] = [];
   for (let r = 0; r < rim.length; r++) {
-    const a = rim[r]!;
-    const b = rim[(r + 1) % rim.length]!;
-    const a2 = base + r;
-    const b2 = base + ((r + 1) % rim.length);
-    index.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);
+    const a = top + r;
+    const b = top + ((r + 1) % rim.length);
+    const a2 = low + r;
+    const b2 = low + ((r + 1) % rim.length);
+    skirt.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Normals from the field itself, by central differences: the same on both sides of a seam, which normals worked out
+  // from each tile's own faces aren't. The skirt's take the edge's.
+  const nrm = new Float32Array(pos.length);
+  const span = 2 * step * GLADE_STEP;
+  for (let b = 0; b < n; b++) {
+    for (let a = 0; a < n; a++) {
+      const gi = i0 + a * step;
+      const gj = j0 + b * step;
+      const dx = (bedY(gi + step, gj) - bedY(gi - step, gj)) / span;
+      const dz = (bedY(gi, gj + step) - bedY(gi, gj - step)) / span;
+      const l = Math.hypot(dx, 1, dz);
+      nrm.set([-dx / l, 1 / l, -dz / l], (b * n + a) * 3);
+    }
+  }
+  rim.forEach((v, r) => {
+    for (const at of [top + r, low + r]) nrm.set(nrm.subarray(v * 3, v * 3 + 3), at * 3);
+  });
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(index.concat(skirt));
   return g;
 }
 
@@ -339,29 +369,21 @@ export function canopyTile(
     }
   }
   if (!index.length) return null;
-  // A bare corner takes its neighbours' reach, so the shell's edge fades with the plants beside it. Diagonals too:
-  // a corner that only touches a growing one across a quad was left at reach 0, and that quad's slope then showed
-  // right at the camera as a flat grey slab over open water.
+  // A bare corner takes its neighbours' reach, so the shell's edge fades with the plants beside it. Diagonal
+  // neighbours count too: a cell with one growing corner otherwise kept a reach of 0 at the opposite corner, and the
+  // slope down to it showed at any distance as a dark fin standing out of the water.
   for (let p = 0; p < far.length; p++) {
     if (grows[p]) continue;
-    let best = 0;
     const a = p % n;
     const b = (p - a) / n;
+    let best = 0;
     for (let db = -1; db <= 1; db++) {
       for (let da = -1; da <= 1; da++) {
-        if (
-          (!da && !db) ||
-          a + da < 0 ||
-          a + da >= n ||
-          b + db < 0 ||
-          b + db >= n
-        )
-          continue;
+        if ((!da && !db) || a + da < 0 || a + da >= n || b + db < 0 || b + db >= n) continue;
         const q = p + db * n + da;
-        if (!grows[q]) continue;
-        if (far[q]! > best)
-          col.splice(p * 3, 3, col[q * 3]!, col[q * 3 + 1]!, col[q * 3 + 2]!);
-        best = Math.max(best, far[q]!);
+        if (!grows[q] || far[q]! <= best) continue;
+        col.splice(p * 3, 3, col[q * 3]!, col[q * 3 + 1]!, col[q * 3 + 2]!);
+        best = far[q]!;
       }
     }
     far[p] = best;
