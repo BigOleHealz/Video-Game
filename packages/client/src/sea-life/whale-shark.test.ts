@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { WATER_LEVEL, whaleSharkPose } from '@game/shared';
+import { WATER_LEVEL, WHALE_SHARK, whaleSharkPose } from '@game/shared';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { sculptedBody, WhaleSharkView, whaleSharkGeometry, whaleSharkRange } from './whale-shark';
+import { bendAt, Escorts, sculptedBody, WhaleSharkView, whaleSharkGeometry, whaleSharkRange } from './whale-shark';
 
 describe('whale shark (client)', () => {
   it('builds one body a unit long within the vertex-buffer limit', () => {
@@ -98,5 +98,51 @@ describe('whale shark (client)', () => {
     view.update(30, cam);
     expect(view.drawn).toBe(0);
     view.dispose();
+  });
+  it('has its escorts in one draw within the vertex-buffer limit, posed round it', () => {
+    const escorts = new Escorts();
+    // The fish body's attributes, the escort colour and the instance matrix (one buffer).
+    expect(Object.keys(escorts.mesh.geometry.attributes).length + 1).toBeLessThanOrEqual(8);
+    const p = whaleSharkPose(120);
+    escorts.update(p, 120);
+    const m = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    for (let i = 0; i < escorts.count; i++) {
+      escorts.mesh.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      // Every one within a body length of the shark's middle, none left at the origin.
+      expect(Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z)).toBeLessThan(WHALE_SHARK.length);
+    }
+    escorts.dispose();
+  });
+
+  it('seats the remoras on the sculpt\'s skin', async () => {
+    const bytes = readFileSync(resolve(import.meta.dirname, '../../../../assets/models/whale-shark.glb'));
+    const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const { body } = sculptedBody(gltf.scene);
+    const escorts = new Escorts();
+    escorts.seat(body);
+    // Pose it at the origin, unturned, mid-stroke with no bend at the remoras (a straight body), and check each sits
+    // within a few centimetres of the skin.
+    const ray = new THREE.Raycaster();
+    const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.scale.setScalar(WHALE_SHARK.length);
+    mesh.updateMatrixWorld();
+    escorts.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, phase: 0 }, 0);
+    const m = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    for (let i = escorts.count - 3; i < escorts.count; i++) {
+      escorts.mesh.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      let nearest = Infinity;
+      for (const d of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0]]) {
+        ray.set(at, new THREE.Vector3(...(d as [number, number, number])));
+        const hit = ray.intersectObject(mesh, false)[0];
+        if (hit) nearest = Math.min(nearest, hit.distance);
+      }
+      // Off the skin by under 15 cm, allowing for the bend at phase 0.
+      expect(nearest).toBeLessThan(0.15 + Math.abs(bendAt(0.5, 0)) * WHALE_SHARK.length);
+    }
+    escorts.dispose();
   });
 });
