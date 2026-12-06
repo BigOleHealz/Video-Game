@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, cameraPosition, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, cameraPosition, cameraViewMatrix, normalLocal, positionLocal, vec4, float, min, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, step, vec2, vec3 } from 'three/tsl';
 import type { PalmCayTextures } from './palm-cay-look';
 import type { AssetLibrary } from './assets';
+import { causticLight, caustics } from './reef/water-light';
 import { SunbreakDetail, type SunbreakDetailMaterials } from './sunbreak-props-view';
 import {
   cayNaturalHeight, nearSunbreak, PALM_CAY, SUNBREAK_SEEN, sunbreakDark, sunbreakSeenFromOutside, sunbreakPlan, sunbreakTileBox,
@@ -117,18 +118,71 @@ export function caveRockMaterial(tex: PalmCayTextures, daylight: THREE.UniformNo
   // Fine detail: a second, smaller scale of the rock face for the bump, so the walls don't go soft up close.
   const fine = tex.node('cave-rock', p.zy.mul(3.1)).r.mul(weights.x).add(tex.node('cave-rock', p.xz.mul(3.1)).r.mul(weights.y)).add(tex.node('cave-rock', p.xy.mul(3.1)).r.mul(weights.z));
   const bumpLum = mix(mix(lum.add(fine.mul(0.35)), gritTex.dot(vec3(0.3, 0.55, 0.15)).mul(float(1).sub(puddle)), floor), lipTex.dot(vec3(0.3, 0.55, 0.15)), top);
-  m.normalNode = bumpMap(bumpLum, float(0.85).sub(drowned.mul(0.3)));
+  // Walls and roof: the rock face's own normal map, projected three ways at two scales (whiteout blend), so the surface
+  // reads as cracked, ledged stone instead of a smooth skin over the mesh. The floor and the lip keep the bump.
+  const strength = float(1.25).sub(drowned.mul(0.4));
+  const rockNormal = triplanarNormal(tex, positionWorld.div(2.5), weights, strength)
+    .add(triplanarNormal(tex, positionWorld.div(0.7), weights, strength.mul(0.55)))
+    .normalize();
+  const bumped = bumpMap(bumpLum, float(0.85).sub(drowned.mul(0.3)));
+  const walls = float(1).sub(floor).mul(float(1).sub(top));
+  const rockView = (cameraViewMatrix.mul(vec4(rockNormal, 0)) as unknown as THREE.Node<'vec4'>).xyz.normalize();
+  // Crevices: where the map's surface turns away from the wall's own, the rock is in a crack or under a ledge, and the
+  // light bounced round the cave (the sky term and the warm bounce, which don't follow the normal) reaches less of it.
+  const facing = rockNormal.dot(normalWorld).clamp(0, 1);
+  const cavity = mix(float(1), smoothstep(0.55, 0.97, facing).mul(0.6).add(0.4), walls);
+  m.colorNode = color.mul(cavity);
+  m.normalNode = mix(bumped as unknown as THREE.Node<'vec3'>, rockView, walls).normalize();
+  if (!instanced) {
+    // Break up the mesh's soft, rounded shape: the walls and roof pushed in and out along their normals by a few
+    // centimetres to a couple of decimetres (knobs, flutes, small ledges), never the floor anyone stands on, the key's
+    // top round an opening (it meets the ground mesh) or the rock at the waterline (it meets the pools' water).
+    const lp = positionLocal;
+    const knobs = mx_noise_float(lp.mul(0.9).add(3)).mul(0.13)
+      .add(mx_noise_float(vec3(lp.x.mul(2.4), lp.y.mul(0.8), lp.z.mul(2.4)).add(11)).mul(0.06))
+      .add(mx_noise_float(lp.mul(5.5)).mul(0.025));
+    const away = smoothstep(0.12, 0.45, abs(lp.y.sub(WATER_LEVEL)));
+    const upright = float(1).sub(smoothstep(0.55, 0.85, normalLocal.y));
+    m.positionNode = lp.add(normalLocal.mul(knobs.mul(away).mul(upright).mul(float(1).sub(top))));
+  }
   // The sky lights only what it can see ('sky'.x per vertex: 1 at the openings, down to 0 deep in), and a floor under
   // the roof sees even less of the blue dome than the walls do.
   const sky = cave.x;
   const under = floor.mul(float(1).sub(cave.y));
-  m.aoNode = mix(mix(float(0.06), float(1), sky), sky.mul(sky).mul(0.45).add(0.06), under);
+  // (A loose rock stands out in the room, where the shader's sky term reads brighter than the wall's: less of it.)
+  const loose = instanced ? mix(float(0.7), float(0.45), smoothstep(0.2, 0.9, normalWorld.y)) : float(1);
+  m.aoNode = mix(mix(float(0.06), float(1), sky), sky.mul(sky).mul(0.45).add(0.06), under).mul(cavity).mul(loose);
   // By day, sunlight that came in through an opening bounces off the sunlit floor and walls: warm, falling off with the
   // distance from the light (the blue sky fill above is all the dome gives).
   const bounce = sky.mul(float(1).sub(cave.y)).mul(daylight);
-  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(bounce.mul(0.4));
+  // The pools: daylight through their rippled surface throws a moving web of caustics on the rock under the water, and
+  // the surface throws it back up, fainter, onto the walls and roof just over it. Only where the sky reaches.
+  const pool = smoothstep(WATER_LEVEL - 0.02, WATER_LEVEL - 0.15, at.y).mul(float(1).sub(drowned));
+  const overPool = smoothstep(WATER_LEVEL + 1.6, WATER_LEVEL + 0.15, at.y).mul(smoothstep(WATER_LEVEL, WATER_LEVEL + 0.06, at.y)).mul(float(1).sub(floor));
+  const ripples = causticLight(1.6).mul(pool).add(vec3(1.0, 0.97, 0.9).mul(caustics(2.2)).mul(overPool).mul(0.7));
+  m.emissiveNode = color.mul(cavity).mul(cavity).mul(vec3(1.0, 0.86, 0.66)).mul(bounce.mul(0.4))
+    .add(color.mul(ripples).mul(sky).mul(daylight).mul(float(1).sub(top)));
   m.name = instanced ? 'sunbreak rock props' : 'sunbreak rock';
   return m;
+}
+
+/**
+ * A world-space normal from `tex`'s cave-rock normal map projected along the three axes at `p` (metres over the tile),
+ * blended by `weights` with the whiteout method (the map's slopes added to the surface's own), `strength` scaling them.
+ */
+function triplanarNormal(tex: PalmCayTextures, p: THREE.Node<'vec3'>, weights: THREE.Node<'vec3'>, strength: THREE.Node<'float'>): THREE.Node<'vec3'> {
+  const n = normalWorld;
+  const sample = (uv: THREE.Node<'vec2'>) => {
+    const t = tex.normalNode('cave-rock', uv).xyz.mul(2).sub(1);
+    return vec3(t.x.mul(strength), t.y.mul(strength), t.z);
+  };
+  const tx = sample(p.zy);
+  const ty = sample(p.xz);
+  const tz = sample(p.xy);
+  const wx = vec3(tx.z.abs().mul(n.x), tx.y.add(n.y), tx.x.add(n.z));
+  const wy = vec3(ty.x.add(n.x), ty.z.abs().mul(n.y), ty.y.add(n.z));
+  const wz = vec3(tz.x.add(n.x), tz.y.add(n.y), tz.z.abs().mul(n.z));
+  return wx.mul(weights.x).add(wy.mul(weights.y)).add(wz.mul(weights.z)).normalize();
 }
 
 /**
@@ -167,8 +221,9 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   // Growth rings round the formation, fine and uneven; and its tint: white calcite to honey where iron got in.
   const rings = mx_noise_float(vec3(at.x.mul(0.5), at.y.mul(9), at.z.mul(0.5))).mul(0.5).add(0.5);
   const tint = smoothstep(-0.4, 0.6, mx_noise_float(at.mul(0.35).add(13)));
-  const base = mix(vec3(0.5, 0.45, 0.37), vec3(0.46, 0.34, 0.21), tint.mul(0.85));
-  let color = base.mul(lum.mul(0.55).add(0.6)).mul(rings.mul(0.16).add(0.88));
+  // (Toned to sit with the walls once their rock texture and crevice shading are in: pale calcite read as plaster.)
+  const base = mix(vec3(0.3, 0.225, 0.145), vec3(0.3, 0.185, 0.085), tint);
+  let color = base.mul(lum.mul(0.8).add(0.45)).mul(rings.mul(0.18).add(0.86));
   // Mud and soot splashed up the lower part of whatever stands on the floor, and grime in the hollows.
   const grime = smoothstep(WATER_LEVEL + 1.4, WATER_LEVEL + 0.2, at.y).mul(smoothstep(-0.2, 0.5, mx_noise_float(at.mul(1.4).add(29))));
   color = mix(color, color.mul(vec3(0.42, 0.38, 0.33)), grime.mul(0.7));
@@ -178,13 +233,17 @@ export function caveFormationMaterial(tex: PalmCayTextures, daylight: THREE.Unif
   const runs = smoothstep(0.2, 0.7, mx_noise_float(vec3(at.x.mul(4), at.y.mul(0.4), at.z.mul(4)).add(7)));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0 });
   m.colorNode = color;
-  m.roughnessNode = float(0.62).sub(runs.mul(0.38)).add(drowned.mul(0.2));
+  // Mostly matte (a glossy formation mirrored the outdoor sky's light grey-white); wet and shining only where water runs.
+  m.roughnessNode = float(0.8).sub(runs.mul(0.32)).add(drowned.mul(0.1));
   m.normalNode = bumpMap(lum.add(rings.mul(0.3)), float(0.6));
   const sky = sunbreakSkyNode();
   // (Less sky than the walls round it get: a formation stands out in the room, where the per-instance sky term reads
   // brighter than the wall's, which is looked up a little way out from the rock.)
-  m.aoNode = mix(float(0.06), float(0.6), sky);
-  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.1)).add(color.mul(torchSpill(sky)));
+  // Faces turned up to the roof (flowstone's broad tops) see the blue dome far less than the bare figure says: the roof
+  // is over them, and only the opening's patch of sky reaches. Sides and undersides keep a little more of the bounce.
+  const up = smoothstep(0.2, 0.9, normalWorld.y);
+  m.aoNode = mix(float(0.05), mix(float(0.42), float(0.22), up), sky);
+  m.emissiveNode = color.mul(vec3(1.0, 0.86, 0.66)).mul(sky.mul(sky).mul(daylight).mul(0.06)).add(color.mul(torchSpill(sky)));
   m.name = 'sunbreak formation';
   return m;
 }

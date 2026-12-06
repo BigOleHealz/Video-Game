@@ -1457,6 +1457,60 @@ Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
 
+## airport/atr-72
+
+"ATR 72-600" by Isidor Goo (AirplaneChef)
+https://sketchfab.com/3d-models/atr-72-600-c3be63d009f546b697f542cfc4d6f56b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The regional airliner parked nose-in at the airport terminal's stand (27.2 m). Converted by tools/assets/src/import-model.ts: cockpit screens, seats and cabin interior dropped, its black-exported "white" materials painted white, every flat-coloured part baked to vertex colours on one material (`--bake-colors`), reduced to 15,000 triangles.
+
+## airport/business-jet
+
+"Miljet" by dannzjs
+https://sketchfab.com/3d-models/miljet-c9c7a5d09850485bbe198c793078c50f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A business jet on the airport's apron (21 m). Converted by tools/assets/src/import-model.ts: cabin interior dropped, reduced to 12,000 triangles.
+
+## airport/cessna-172
+
+"Cessna 172Kr (with cockpit) (ver III)" by TonyWony
+https://sketchfab.com/3d-models/cessna-172kr-with-cockpit-ver-iii-e104f0a64da5499d9b8b9d60dc896cf8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The light planes tied down on the airport's general aviation apron (11 m span). Converted by tools/assets/src/import-model.ts: instruments, seats and cockpit interior dropped, flat-coloured parts baked to vertex colours, textures resized to 512 px.
+
+## airport/baggage-cart
+
+"Airport baggage equipment (cart) lowpoly" by propmaker1
+https://sketchfab.com/3d-models/airport-baggage-equipment-cart-lowpoly-7ae8444bb5044376a04ee7bb0664ff39
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The covered baggage carts on the airport apron (3 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
+## airport/aircraft-tug
+
+"Airport Tug" by flightmaster177
+https://sketchfab.com/3d-models/airport-tug-388e668f8143432fb82c1268e1f9ab81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The baggage tugs on the airport apron (3.3 m). Converted by tools/assets/src/import-model.ts: reduced from 216,000 to 5,000 triangles, texture resized to 512 px.
+
+## airport/fuel-truck
+
+"Airport Fuel Truck" by Nguyentuannghia 64
+https://sketchfab.com/3d-models/airport-fuel-truck-15a96ac34ece464480a9b8620dc3a3d3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The refueller by the business jets (8.5 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
 ## military/control-tower
 
 "Air Traffic Control Tower" by abass20
@@ -2287,6 +2341,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## birds/gull
+
+"seagull v1" by Julian Johnson-Mortimer (FreddyFoxFreddy)
+https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The gulls over the bay on Medium and High (packages/client/src/birds-view.ts): the body, head and back simplified to 900 triangles and coloured from the model's textures; the wings and their feather cards drawn from above and below onto a flat card that the game beats about the shoulder (tools/assets/src/make-gull.ts, tools/assets/src/gull-bake.html). The feet are left out.
 
 ## cays/red-mangrove
 

@@ -2,6 +2,7 @@ import {
   isBoat,
   buildLanes,
   onFarIsland,
+  ISLA_PARKING,
   CHEETAH,
   CITY,
   createRng,
@@ -137,6 +138,20 @@ const HIGHWAY_SHORE = 150;
 const HIGHWAY_FORGET = 700;
 /** A highway car that has driven off the highway into a town is retired once no player is this close (m): out of sight. */
 const HIGHWAY_OFF_FORGET = 120;
+/**
+ * The far islands' own traffic (Isla Larga's town, #914): city traffic stays in the city and the highway's cars only
+ * come round players out on the crossing, so a far island's streets have cars of their own, only while a player is
+ * near. Up to ISLE_CARS appear on its streets once a player is within ISLE_CAR_NEAR (out of everyone's view, as the
+ * city's top-up), on top of the city's count, and are cleared away once no player is within ISLE_CAR_FORGET.
+ */
+export const ISLE_CARS = 5;
+export const ISLE_CAR_NEAR = 450;
+export const ISLE_CAR_FORGET = 650;
+/** A parked car (ISLA_PARKING) counts as taken once it has been driven or pushed this far from its bay (m). */
+const PARKED_MOVED = 2;
+/** A bay gets its car back only with nothing standing in it (m), and only out of every player's sight (m). */
+const PARKED_CLEAR = 3.5;
+const PARKED_OUT_OF_VIEW = 60;
 /** Police patrol cars among the traffic when the police are on. */
 export const PATROL_COUNT = 2;
 /** A siren closing in within this range makes drivers pull over to the kerb and stop. */
@@ -194,6 +209,8 @@ interface Driver {
   patrol: boolean;
   /** One of the highway's own cars (highwayTraffic): it lives only round players out there, on top of the city's count. */
   highway: boolean;
+  /** One of a far island's own cars (isleTraffic): likewise, round players near the island. */
+  isle: boolean;
   /** Ticks the horn has left to sound, and ticks before this driver will sound it again. */
   honk?: number | undefined;
   honkWait?: number | undefined;
@@ -301,6 +318,17 @@ export class Traffic {
   /** The highway's own picks (where its cars appear), apart from the city's: its checks round players out of reach of the
    * crossing must leave the city's traffic exactly as it is without the highway. */
   private highwayRng: Rng;
+  /** The far islands' streets, where their own cars appear (isleTraffic), the box round them, and their own picks. */
+  private isleLanes: Lane[];
+  private readonly isleBox = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
+  private isleRng: Rng;
+  /** The far islands' own cars on the road now. */
+  private isleCars = 0;
+  /**
+   * Isla Larga's parked cars (ISLA_PARKING), there only while a player is near: each bay's car id, 0 for an empty bay.
+   * A car taken from its bay (driven, pushed or wrecked) is let go, to be cleared up like any traffic car left behind.
+   */
+  private readonly parkedIn: number[];
   private nextId = TRAFFIC_ID_BASE;
   private abandonedSince = new Map<number, number>();
   /** Cars another system owns (the cash truck): driven like traffic, never cleared away by it. */
@@ -339,7 +367,103 @@ export class Traffic {
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
     this.highwayRng = createRng(seed ^ 0x5bd1e995);
+    this.isleLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && !l.highway && l.length >= 20 && onFarIsland(sim.layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2));
+    for (const l of this.isleLanes) this.growIsleBox(l.ax, l.az, l.bx, l.bz);
+    // Only a layout with Isla Larga's streets parks cars along them.
+    const parking = this.isleLanes.length ? ISLA_PARKING.filter((b) => onFarIsland(sim.layout, b.x, b.z)) : [];
+    for (const b of parking) this.growIsleBox(b.x, b.z, b.x, b.z);
+    this.parking = parking;
+    this.parkedIn = parking.map(() => 0);
+    this.isleRng = createRng(seed ^ 0x15_1a_ca);
     this.rubble = new RoadRubble(this.lanes, this.routable);
+  }
+
+  /** Isla Larga's parking bays this layout has (ISLA_PARKING). */
+  readonly parking: readonly { x: number; z: number; yaw: number }[];
+
+  private growIsleBox(ax: number, az: number, bx: number, bz: number): void {
+    const b = this.isleBox;
+    b.west = Math.min(b.west, ax, bx);
+    b.east = Math.max(b.east, ax, bx);
+    b.north = Math.min(b.north, az, bz);
+    b.south = Math.max(b.south, az, bz);
+  }
+
+  /** Whether any player is within `range` of the far islands' streets (their box). */
+  private nearIsles(range: number): boolean {
+    const b = this.isleBox;
+    for (const p of this.sim.players.values()) {
+      if (p.x > b.west - range && p.x < b.east + range && p.z > b.north - range && p.z < b.south + range) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The far islands' own cars (ISLE_CARS) and Isla Larga's parked cars, every 15 ticks: those no player is within
+   * ISLE_CAR_FORGET of are cleared away, and while a player is within ISLE_CAR_NEAR, cars appear on the island's
+   * streets out of everyone's view, and parked cars in their bays. With nobody out there: one pass over the players,
+   * one over the drivers. A room with no traffic (`count` 0) has none.
+   */
+  private isleTraffic(tick: number): void {
+    if (tick % 15 !== 0 || this.count <= 0 || (!this.isleLanes.length && !this.parking.length)) return;
+    let count = 0;
+    for (const [id, d] of this.drivers) {
+      if (!d.isle) continue;
+      const v = this.sim.vehicles.get(id);
+      if (v && this.nearestPlayer(v.x, v.z) > ISLE_CAR_FORGET) {
+        this.remove(id);
+        continue;
+      }
+      count++;
+    }
+    this.isleCars = count;
+    this.parkedCars();
+    if (count >= ISLE_CARS || !this.isleLanes.length || !this.nearIsles(ISLE_CAR_NEAR)) return;
+    const lane = this.isleLanes[this.isleRng.int(0, this.isleLanes.length)]!;
+    const s = 4 + this.isleRng.next() * (lane.length - 8);
+    if (this.nearestPlayer(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
+    if (this.spawn(lane, s, false, SPAWN_OUT_OF_VIEW, this.isleRng)) this.isleCars++;
+  }
+
+  /** Isla Larga's parked cars (ISLA_PARKING): let go once taken, cleared once nobody's near, parked again while someone is. */
+  private parkedCars(): void {
+    if (!this.parking.length) return;
+    const near = this.nearIsles(ISLE_CAR_NEAR);
+    for (let i = 0; i < this.parking.length; i++) {
+      const bay = this.parking[i]!;
+      const id = this.parkedIn[i]!;
+      if (id) {
+        const v = this.sim.vehicles.get(id);
+        if (!v || v.driver || v.wrecked || this.wrecks.has(id) || Math.hypot(v.x - bay.x, v.z - bay.z) > PARKED_MOVED) {
+          // Taken, pushed out or burnt: no longer the bay's. Traffic's clear-up deals with it as with any car left about.
+          this.parkedIn[i] = 0;
+        } else if (this.nearestPlayer(bay.x, bay.z) > ISLE_CAR_FORGET) {
+          this.parkedIn[i] = 0;
+          this.remove(id);
+        }
+        continue;
+      }
+      if (!near || this.nearestPlayer(bay.x, bay.z) < PARKED_OUT_OF_VIEW || this.nearestPlayer(bay.x, bay.z) > ISLE_CAR_NEAR) continue;
+      let clear = true;
+      for (const v of this.sim.vehicles.values()) if (Math.abs(v.x - bay.x) < PARKED_CLEAR + 2 && Math.abs(v.z - bay.z) < PARKED_CLEAR) clear = false;
+      if (!clear) continue;
+      const nid = this.nextId++;
+      if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
+      this.sim.setVehicle({ ...createVehicle(nid, bay.x, bay.z, bay.yaw), health: VEHICLE_HEALTH });
+      this.parkedIn[i] = nid;
+    }
+  }
+
+  /** Whether `id` is one of Isla Larga's parked cars, still in its bay. */
+  isParked(id: number): boolean {
+    return id !== 0 && this.parkedIn.includes(id);
+  }
+
+  /** The far islands' own cars on the road now (isleTraffic). */
+  isleCarIds(): number[] {
+    const out: number[] = [];
+    for (const [id, d] of this.drivers) if (d.isle) out.push(id);
+    return out;
   }
 
   /** The highway's own cars on the road now. */
@@ -413,7 +537,7 @@ export class Traffic {
   }
 
   /** Puts a traffic car on `lane`, `s` metres along. Returns its id, or 0 when the spot isn't clear (`force` skips that check). */
-  spawn(lane: Lane, s: number, force: boolean, clearOfPlayers = SPAWN_CLEAR_OF_PLAYERS): number {
+  spawn(lane: Lane, s: number, force: boolean, clearOfPlayers = SPAWN_CLEAR_OF_PLAYERS, rng = this.rng): number {
     const x = lane.ax + lane.dx * s;
     const z = lane.az + lane.dz * s;
     if (!force) for (const v of this.sim.vehicles.values()) if (Math.hypot(v.x - x, v.z - z) < SPAWN_CLEAR_OF_CARS) return 0;
@@ -427,14 +551,14 @@ export class Traffic {
     const patrol = patrols < this.patrols && !lane.highway;
     // Somebody from the street cast at the wheel: pulled out, they become a pedestrian with the same
     // body. A patrol car has an officer from the police cast.
-    const occupant = patrol ? 1 + POLICE_LOOK + this.rng.int(0, POLICE_LOOKS) : 1 + this.rng.int(0, PED_LOOKS);
-    const pace = patrol ? 0.92 : 0.88 + this.rng.next() * 0.22;
+    const occupant = patrol ? 1 + POLICE_LOOK + rng.int(0, POLICE_LOOKS) : 1 + rng.int(0, PED_LOOKS);
+    const pace = patrol ? 0.92 : 0.88 + rng.next() * 0.22;
     // A highway car joins at its cruising speed, up on the deck (the topmost road there).
     // On a ramp the plan alone doesn't say which road it is (the spur runs under the highway): its own height does.
     const ref = lane.ya !== undefined ? lane.ya + ((lane.yb ?? lane.ya) - lane.ya) * (s / lane.length) + 0.2 : undefined;
     const start = lane.highway ? { y: this.sim.physics.roadAt(x, z, ref), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), ...start, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true,
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true, isle: rng === this.isleRng,
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
@@ -563,7 +687,7 @@ export class Traffic {
     this.owned.add(id);
     const v: VehicleState = { ...createVehicle(id, x, z, lane.yaw), speed: 0, health: VEHICLE_HEALTH, ai: true, occupant };
     this.sim.setVehicle(v);
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false, highway: false,
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, goal), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace: 0.85, yielding: 0, patrol: false, highway: false, isle: false,
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
       backing: undefined, giveWay: undefined, giveWayTicks: undefined, cornered: undefined, goal, dodge: 0, uturn: undefined });
     return this.sim.vehicles.get(id)!;
@@ -650,8 +774,9 @@ export class Traffic {
     }
     this.clearUp(tick);
     this.highwayTraffic(tick);
+    this.isleTraffic(tick);
     // Keep the grid topped up, out of everyone's sight: mid-block and well away from every player.
-    if (this.drivers.size - this.highwayCars < this.count && this.spawnLanes.length && tick % 15 === 0) {
+    if (this.drivers.size - this.highwayCars - this.isleCars < this.count && this.spawnLanes.length && tick % 15 === 0) {
       const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)]!;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false, SPAWN_OUT_OF_VIEW);
     }
@@ -1302,7 +1427,7 @@ export class Traffic {
   /** Clears traffic wrecks after the usual wreck time, and cars players took and left far behind. */
   private clearUp(tick: number): void {
     for (const v of [...this.sim.vehicles.values()]) {
-      if (!this.isTraffic(v.id) || this.drivers.has(v.id) || this.owned.has(v.id)) continue;
+      if (!this.isTraffic(v.id) || this.drivers.has(v.id) || this.owned.has(v.id) || this.isParked(v.id)) continue;
       const wreckedAt = this.wrecks.get(v.id);
       if (wreckedAt !== undefined) {
         if (tick - wreckedAt >= WRECK_RESPAWN_TICKS) this.remove(v.id);
