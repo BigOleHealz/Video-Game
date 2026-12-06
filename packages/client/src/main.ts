@@ -4695,6 +4695,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The dealer, croupier, pit boss and a few guests stand in their places while the gaming room is loaded.
     if (casinoRoom) {
       casinoRoom.update(frameDt);
+      if (predictor?.state) casinoRoom.standAt(predictor.state.x, predictor.state.z);
       for (const c of CASINO_CAST) {
         const who = avatarFor(c.id);
         who.position.set(c.x, 0, c.z);
