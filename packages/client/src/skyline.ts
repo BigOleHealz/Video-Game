@@ -228,7 +228,12 @@ export class Skyline {
     const trueDist = positionGeometry.sub(cameraPosition).length();
     const far = smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist);
     const low = float(1).sub(smoothstep(float(0), float(40), positionGeometry.y)).mul(0.08);
-    const amount = float(0.04).add(far.mul(AERIAL_MAX)).add(low).min(0.9);
+    // From the air the far land is seen down through the humid air over the bay, a long slant through its haze: from
+    // an aircraft's height the backdrop softens from a few hundred metres off, so its grid of boxes isn't laid out sharp
+    // below (#931). From the bay and the shore (the camera under ~60 m) nothing changes (#917's clear midday distance).
+    const aloft = smoothstep(float(60), float(380), cameraPosition.y);
+    const slant = smoothstep(float(150), float(1400), trueDist).mul(aloft).mul(0.42);
+    const amount = float(0.04).add(far.mul(AERIAL_MAX)).add(low).add(slant).min(0.9);
     m.colorNode = mix(base, this.haze, amount);
 
     const n = this.night;
