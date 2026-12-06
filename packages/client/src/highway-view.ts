@@ -9,6 +9,7 @@ import {
 } from '@game/shared';
 import { rampLamps, rampParts, rampProxyParts, type RampLamp } from './ramp-geometry';
 import { squeezePastFar } from './far-layers';
+import { litPoolMaterial } from './lit-pool';
 
 /**
  * The Isla Larga highway's structure (docs/PLAN.md, "Isla Larga fixed highway"): two carriageways on a concrete box
@@ -865,27 +866,8 @@ export function proxyParts(): Part[] {
 }
 
 /** The pool of light each median lamp throws on its carriageway at night (m across), and how far out from the median. */
-const POOL_SIZE = 16;
+const POOL_SIZE = 24;
 const POOL_OUT = 6;
-
-/** A soft round pool of light (additive), as base-view's floodlit concrete. */
-function poolTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = typeof c.getContext === 'function' ? c.getContext('2d') : null;
-  if (!g) return null;
-  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  // Sodium-ish warm white, as the city's street lamps.
-  r.addColorStop(0, 'rgba(255,226,180,1)');
-  r.addColorStop(0.4, 'rgba(255,214,160,0.5)');
-  r.addColorStop(1, 'rgba(255,206,150,0)');
-  g.fillStyle = r;
-  g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 /** The red aviation lights: on each pylon's top, and on both faces where the legs join (each a small octahedron). */
 export function aviationLightParts(): Part[] {
@@ -1176,14 +1158,8 @@ export class HighwayView {
     const ramp = this.rampLampSpots;
     const lenses = new THREE.InstancedMesh(lensGeom, lensMat, xs.length * 2 + ramp.length);
     // Pools on the road below each head, tilted to the grade.
-    const poolMap = poolTexture();
     const poolGeom = new THREE.PlaneGeometry(POOL_SIZE, POOL_SIZE).rotateX(-Math.PI / 2);
-    const poolMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 });
-    if (poolMap) {
-      poolMat.map = poolMap;
-      this.textures.push(poolMap);
-    }
-    poolMat.name = 'highway-light-pools';
+    const poolMat = litPoolMaterial({ name: 'highway-light-pools', stretch: 1.7 });
     this.poolMaterial = poolMat;
     const pools = new THREE.InstancedMesh(poolGeom, poolMat, xs.length * 2 + ramp.length);
     let i = 0;
