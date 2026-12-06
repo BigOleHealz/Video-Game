@@ -18,6 +18,7 @@ import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
 import type { Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
+import { AddressCounter, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
 
 export interface GameServerOptions {
   port: number;
@@ -37,6 +38,10 @@ export interface GameServerOptions {
   roomIdleMs?: number | undefined;
   /** How long a dropped player's character waits for its client to come back (default 30 s). */
   reconnectGraceMs?: number | undefined;
+  /** Sockets (joined or joining) one client address may hold (MAX_SOCKETS_PER_IP; main.ts defaults it to 8, unset here is no limit for tests and perf bots). Loopback without a proxy header is never limited. */
+  socketsPerAddress?: number | undefined;
+  /** Proxies in front of the server that append to X-Forwarded-For (TRUST_PROXY_HOPS; net-limits.ts clientAddress). */
+  trustProxyHops?: number | undefined;
   /** How long a socket opened with `?v=` has to send its Join (default 30 s: a phone building the world can hold its main thread for seconds before the socket's open event runs). */
   joinTimeoutMs?: number | undefined;
   /** AI cars on the grid (default none, which keeps tests deterministic; main.ts turns them on). */
@@ -124,6 +129,8 @@ export interface GameServer {
 
 /** A send queue this deep means the client can't keep up; skip its snapshot rather than buffer forever. */
 const MAX_BUFFERED = 64 * 1024;
+/** Local test and perf clients, which open many sockets from one machine. */
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 /** Closes that mean the player left on purpose (closed the tab, went back to the menu): no reconnect grace. */
 /** A guest's name: "Guest" and four digits. Not unique (guests aren't looked up by name). */
 const guestName = (): string => `Guest${1000 + randomInt(9000)}`;
@@ -247,22 +254,48 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
   };
 
+  let tickErrors = 0;
+  let droppedSeen = 0;
+  let handlerErrors = 0;
+  /** A malformed message closes its socket (1002); a handler that throws closes it too (1011) and is logged. */
+  const dropOnError = (ws: WebSocket, error: unknown): void => {
+    if (error instanceof ProtocolError) return ws.close(1002, error.message.slice(0, 100));
+    handlerErrors++;
+    if (handlerErrors <= 5 || handlerErrors % 1000 === 0) console.error(`message handler failed (${handlerErrors} so far)`, error);
+    ws.close(1011, 'server error');
+  };
+
   const loop = new FixedLoop(TICK_DT * 1000, () => {
     for (const slot of rooms.slots.values()) {
       if (slot.room.players.size === 0) continue;
       const started = clock.now();
-      slot.room.step();
+      try {
+        slot.room.step();
+      } catch (error) {
+        // A bug in one room's tick mustn't take every other room (and the process) down with it.
+        tickErrors++;
+        if (tickErrors <= 5 || tickErrors % 1000 === 0) console.error(`room ${slot.id} tick failed (${tickErrors} so far)`, error);
+      }
       const net = netOf(slot);
       net.meanTickMs += (clock.now() - started - net.meanTickMs) * 0.02;
     }
   }, (ran) => {
+    // Ticks the loop forgave after a long stall: the players' clients sent inputs for them all the same.
+    if (loop.stats.droppedTicks > droppedSeen) {
+      const skipped = loop.stats.droppedTicks - droppedSeen;
+      droppedSeen = loop.stats.droppedTicks;
+      for (const slot of rooms.slots.values()) slot.room.creditSkippedTicks(skipped);
+    }
     for (const slot of rooms.slots.values()) {
       const { room } = slot;
       if (room.players.size === 0) continue;
       const net = netOf(slot);
       const sendEvent = (id: number, message: StateMessage): void => {
         const ws = net.sockets.get(id);
-        if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(message));
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        // A client that stopped reading would pile events up in our 512 MB without end.
+        if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return ws.terminate();
+        ws.send(encode(message));
       };
       // Table changes go out at once (they are events, not a stream); costs nothing when nobody is inside.
       room.casino.flush(sendEvent);
@@ -386,8 +419,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
         else if (message.type === MessageType.OwnerUnlock) room.looks.unlock(id, message.code, options.ownerCode);
         else if (message.type === MessageType.SetLook) room.looks.set(id, message.look, room.tick);
       } catch (error) {
-        if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
-        else throw error;
+        // Never rethrow from a socket listener: an uncaught error here exits the process and every room with it.
+        dropOnError(ws, error);
       }
     });
     ws.on('close', (code: number) => {
@@ -487,14 +520,28 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   };
 
   const accountRoutes = createAccountRoutes(service ?? null, cors);
-  /** The caller's address: Render's proxy puts it first in X-Forwarded-For. */
-  const addressOf = (req: IncomingMessage): string => String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim() || req.socket.remoteAddress || '';
+  const addressOf = (req: IncomingMessage): string => clientAddress(req, options.trustProxyHops);
   const featureRoutes = options.featureRequests && service ? createFeatureRequestRoutes(options.featureRequests, service, cors, options.allowedOrigins ?? [], addressOf) : null;
   options.featureRequests?.start();
   const gate = createAccessGate(options.accessCode);
+  const perAddress = new AddressCounter(options.socketsPerAddress ?? Number.POSITIVE_INFINITY);
+  const limited = (req: IncomingMessage, address: string): boolean => req.headers['x-forwarded-for'] !== undefined || !LOOPBACK.has(address);
+  /**
+   * One-off check of how the hosting proxy fills X-Forwarded-For (append or replace), without logging anyone's address:
+   * a request carrying the documentation address 203.0.113.7 logs where that entry sits and which client-IP headers came.
+   */
+  const probeProxy = (req: IncomingMessage): void => {
+    const header = req.headers['x-forwarded-for'];
+    const xff = Array.isArray(header) ? header.join(',') : header ?? '';
+    if (!xff.includes('203.0.113.7')) return;
+    const chain = xff.split(',').map((x) => x.trim());
+    const others = ['cf-connecting-ip', 'true-client-ip', 'x-real-ip', 'x-envoy-external-address'].filter((h) => req.headers[h] !== undefined);
+    console.log(`proxy probe: x-forwarded-for has ${chain.length} entries, probe at index ${chain.indexOf('203.0.113.7')}; other client-ip headers: ${others.join(',') || 'none'}`);
+  };
   const serveStatic = options.staticDir ? createStaticHandler(options.staticDir) : undefined;
   const http = createServer((req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split('?')[0] ?? '/';
+    if (path === '/api/rooms') probeProxy(req);
     if (path.startsWith('/api/') && featureRoutes?.(req, res, path)) return;
     if (path.startsWith('/api/') && accountRoutes(req, res, path)) return;
     const json = (body: unknown): void => {
@@ -552,12 +599,26 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
+    probeProxy(req);
+    const address = addressOf(req);
+    if (limited(req, address)) {
+      if (!perAddress.take(address)) {
+        socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      socket.once('close', () => perAddress.release(address));
+    }
     // `?v=<protocol>` means the client sends a Join first. A bare /ws quick-joins at once (dev tools, bots, tests).
     const version = url.searchParams.get('v');
     // Checked on the socket itself, so the home screen's prompt can't be skipped (a bare /ws included).
-    const access = gate.required ? gate.check(url.searchParams.get('code') ?? '', addressOf(req)) : 'ok';
+    const access = gate.required ? gate.check(url.searchParams.get('code') ?? '', address) : 'ok';
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.binaryType = 'arraybuffer';
+      // Registered first, so a flood is cut off before its messages reach the decoder.
+      const budget = new MessageBudget(MESSAGE_RATE, MESSAGE_BURST, clock.now());
+      ws.on('message', () => {
+        if (!budget.spend(clock.now())) ws.terminate();
+      });
       if (access !== 'ok') return ws.close(ACCESS_CODE_CLOSE, 'access code');
       if (version === null) return join(ws, { room: '', mode: 'free', resume: '', ticket: '' });
       // A client from another build gets told so before it decodes anything (close codes don't depend on the protocol).
@@ -571,8 +632,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
           if (message?.type !== MessageType.Join) return ws.close(1002, 'expected join');
           join(ws, message);
         } catch (error) {
-          if (error instanceof ProtocolError) ws.close(1002, error.message.slice(0, 100));
-          else throw error;
+          dropOnError(ws, error);
         }
       });
     });

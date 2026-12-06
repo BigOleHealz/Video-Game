@@ -136,6 +136,12 @@ export class AccountClient {
     if (this.mode === 'google') void loadGoogle().then((g) => g.disableAutoSelect(), () => {});
   }
 
+  /** Ends every session of this account on every device (a lost phone, a shared computer), this one included. */
+  async signOutEverywhere(): Promise<void> {
+    await this.request<null>('POST', '/api/me/sign-out-everywhere');
+    await this.signOut();
+  }
+
   /** The signed-in account, or null when signed out (or the sign-in has lapsed). */
   async me(): Promise<AccountView | null> {
     if (!this.signedIn()) return null;
