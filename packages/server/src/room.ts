@@ -114,7 +114,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, gladeInland } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST, gladeInland } from '@game/shared';
 import { Gear } from './gear';
 import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
@@ -1456,7 +1456,7 @@ export class Room {
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
       ...(isTank(v) || isHimars(v) || isDestroyer(v) || isCoastalGun(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
-      ...(isDestroyer(v) ? { mounts: v.mounts ?? [Math.PI, 0], magazine: this.combat.magazineWire(v.id) } : {}),
+      ...(isDestroyer(v) ? { mounts: v.mounts ?? MOUNTS_AT_REST.slice(), magazine: this.combat.magazineWire(v.id) } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));

@@ -549,13 +549,17 @@ describe('codec', () => {
 
   it("round-trips the destroyer's 5-inch aim, her Phalanx's traverse and elevation, and the vehicles after her", () => {
     const base = { id: 96, x: 3300, y: -0.9, z: 270, yaw: 1.57, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 2, shift: 0, health: 250, wrecked: false, occupant: 0, police: false, siren: false, fuel: 100 };
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 100, ack: 1, players: [], vehicles: [{ ...base, model: VehicleModel.Destroyer, turret: 0.8, gun: 0.2, mounts: [-2.6, 0.7], magazine: [3, 8, 0, 0.5], dents: [10, 0, 200, 0, 90] }, { ...base, id: 4, model: VehicleModel.Humvee, x: -7 }], chunks: [], shots: [], blasts: [], peds: [] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 100, ack: 1, players: [], vehicles: [{ ...base, model: VehicleModel.Destroyer, turret: 0.8, gun: 0.2, mounts: [-2.6, 0.7, 1.2, -0.3, -1.9, 0.5], magazine: [3, 8, 0, 0.5], dents: [10, 0, 200, 0, 90] }, { ...base, id: 4, model: VehicleModel.Humvee, x: -7 }], chunks: [], shots: [], blasts: [], peds: [] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
     const [d, h] = decoded.vehicles;
     expect(d!.turret).toBeCloseTo(0.8, 3);
     expect(d!.gun).toBeCloseTo(0.2, 3);
     expect(d!.mounts![0]).toBeCloseTo(-2.6, 3);
     expect(d!.mounts![1]).toBeCloseTo(0.7, 3);
+    expect(d!.mounts![2]).toBeCloseTo(1.2, 3);
+    expect(d!.mounts![3]).toBeCloseTo(-0.3, 3);
+    expect(d!.mounts![4]).toBeCloseTo(-1.9, 3);
+    expect(d!.mounts![5]).toBeCloseTo(0.5, 3);
     expect(d!.magazine!.slice(0, 3)).toEqual([3, 8, 0]);
     expect(d!.magazine![3]).toBeCloseTo(0.5, 2);
     expect(d!.dents).toEqual([10, 0, 200, 0, 90]);

@@ -6,7 +6,7 @@ import { isDestroyerGunner, stepMk45 } from './warship-guns';
 import { COASTAL_GUN_ID_BASE, coastalGunnerAt, isCoastalGun, stepCoastalGun } from './coastal-guns';
 import { batteryGuns } from './world/turtle-battery';
 import { TURTLE_ROCKS } from './world/cays';
-import { PHALANX_SEAT, stepPhalanx } from './warship-mounts';
+import { shipMount, stepMount } from './warship-mounts';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
@@ -912,8 +912,9 @@ export class Simulation {
       }
       // At the destroyer's 5-inch: the mount slews after the gunner's view (warship-guns.ts).
       if (v && isDestroyerGunner(v, p.seat) && !v.wrecked) stepMk45(v, input.yaw, input.pitch ?? 0, dt);
-      // At the Phalanx: it slews after the gunner's view (warship-mounts.ts).
-      if (v && !v.wrecked && p.seat === PHALANX_SEAT && isDestroyer(v)) stepPhalanx(v, input.yaw, input.pitch ?? 0, dt);
+      // At the Phalanx or a 25 mm: the mount slews after the gunner's view (warship-mounts.ts).
+      const mount = v && !v.wrecked ? shipMount(v, p.seat) : null;
+      if (v && mount) stepMount(v, mount, input.yaw, input.pitch ?? 0, dt);
       if (v) this.seatPassenger(p, v, doorGun(v, p.seat) ? input.yaw : undefined);
       else this.unseat(p);
       return;
