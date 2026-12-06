@@ -60,6 +60,14 @@ export const SLOPE_DROP = 0.6;
 const naturalPalm = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 /** A standing body, feet to the top of the head (m): the capsule's full height. */
 export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
+/**
+ * Collision groups (Rapier's InteractionGroups: memberships in the high 16 bits, filter in the low 16) that let the
+ * walking sweep leave out the colliders walkers pass through, tower footprints solid to cars only and aircraft hulls
+ * (clearOfHulls handles those), without a JS callback for every candidate it meets. Only queries that pass
+ * WALKER_QUERY_GROUPS look at groups; every other query leaves them out, so these colliders stay solid to them.
+ */
+const NOT_FOR_WALKERS = 0x0002_ffff;
+const WALKER_QUERY_GROUPS = 0xffff_fffd;
 /** Where the probe capsule waits between sweeps, far below everything. */
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
@@ -590,7 +598,7 @@ export class PhysicsWorld {
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
     // Aircraft hulls are left to clearOfHulls, which knows how tall they stand.
-    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle) && !this.hullHandles.has(other.handle));
+    const move = this.sweep(this.controller, t, dx, dz, undefined, WALKER_QUERY_GROUPS);
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
@@ -736,10 +744,10 @@ export class PhysicsWorld {
 
 
   /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
-  private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: (other: RAPIER.Collider) => boolean): { x: number; y: number; z: number } {
+  private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: ((other: RAPIER.Collider) => boolean) | undefined, groups?: number): { x: number; y: number; z: number } {
     this.flush();
     this.probe.setTranslation(at);
-    controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, undefined, keep);
+    controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, groups, keep);
     const move = controller.computedMovement();
     this.probe.setTranslation(PROBE_PARK);
     return { x: move.x, y: move.y, z: move.z };
@@ -815,6 +823,7 @@ export class PhysicsWorld {
     // A tower's footprint, solid to road vehicles only; its walls, solid to everything else (destruction FixedBox).
     if (b.only === 'cars') {
       this.vehicleWalls.add(c.handle);
+      c.setCollisionGroups(NOT_FOR_WALKERS);
       this.carBlocks.add(c.handle);
     } else if (b.only === 'people') this.carSkips.add(c.handle);
     this.dirty = true;
@@ -935,6 +944,7 @@ export class PhysicsWorld {
       const body = this.world.createCollider(RAPIER.ColliderDesc.compound(parts, parts.map(() => ({ x: 0, y: -lift, z: 0 })), parts.map(() => ({ x: 0, y: 0, z: 0, w: 1 }))));
       this.hulls.set(id, { collider: body, half, bounds: new RAPIER.Cuboid(half.x, half.y, half.z), x: 0, y: 0, z: 0 });
       this.hullHandles.add(body.handle);
+      body.setCollisionGroups(NOT_FOR_WALKERS);
       this.boxByHandle.set(body.handle, id);
       // The bounding box is out of collision for good (its shape and handle are still used); the hull is what everything meets.
       collider.setEnabled(false);
