@@ -4,9 +4,10 @@ import { initPhysics, PhysicsWorld } from '../physics';
 import { WATER_LEVEL } from '../water';
 import { CITY } from './city';
 import { cayHeight, cayNaturalHeight, PALM_CAY } from './cays';
+import { SWIM_REST_Y } from '../swim';
 import {
-  inSunbreak, ROOF_MIN, SUNBREAK_CACHE, SUNBREAK_EDGES, SUNBREAK_NODES, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, sunbreakColumn,
-  sunbreakDark, sunbreakMesh, sunbreakPlan, type SunbreakNodeName,
+  inSunbreak, ROOF_MIN, SUNBREAK_EDGES, SUNBREAK_FLOOR_LOW, SUNBREAK_NODES, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, SUNBREAK_TILE_CELLS, sunbreakCache, sunbreakColumn,
+  sunbreakDark, sunbreakGrid, sunbreakLayout, sunbreakPlan, sunbreakTileMesh, sunbreakTiles, type SunbreakNodeName,
 } from './sunbreak';
 import type { PlayerState } from '../movement';
 
@@ -85,18 +86,164 @@ describe('the Sunbreak Caves', () => {
     expect(cayHeight(PALM_CAY, node('notch').x, node('notch').z)).toBeLessThan(0);
     expect(sunbreakDark(node('cache').x, node('cache').z, ground)).toBeGreaterThan(0.5);
     expect(sunbreakDark(node('notch').x, node('notch').z, ground)).toBe(0);
-    // The cache stands in its room.
-    const c = sunbreakColumn(SUNBREAK_CACHE.x, SUNBREAK_CACHE.z, ground(SUNBREAK_CACHE.x, SUNBREAK_CACHE.z));
+    // The cache stands in its alcove deep in the labyrinth, in the dark.
+    const cache = sunbreakCache();
+    const c = sunbreakColumn(cache.x, cache.z, ground(cache.x, cache.z));
     expect(c.inside && !c.open).toBe(true);
+    expect(sunbreakDark(cache.x, cache.z, ground)).toBeGreaterThan(0.5);
   });
 
-  it('build a closed rock mesh: walls and roof for walkers, a floor for falls, and a rim round the openings', () => {
-    const m = sunbreakMesh(0.6, ground);
-    expect(m.walls.indices.length / 3).toBeGreaterThan(2000);
-    expect(m.floor.indices.length / 3).toBeGreaterThan(2000);
-    expect(m.drawn.indices.length).toBeGreaterThanOrEqual(m.walls.indices.length + m.floor.indices.length);
-    for (let i = 0; i < m.drawn.positions.length; i += 3) expect(Number.isFinite(m.drawn.positions[i + 1]!)).toBe(true);
+  it('build their rock in tiles that meet at the seams: walls and roof for walkers, a floor for falls', () => {
+    const cell = 0.6;
+    const tiles = sunbreakTiles(cell);
+    expect(tiles.length).toBeGreaterThan(40);
+    expect(tiles.some((t) => t.opening)).toBe(true);
+    // Two neighbouring tiles with a passage running across the seam between them.
+    const layout = sunbreakLayout();
+    const size = sunbreakGrid(cell).size;
+    const tileOf = (x: number, z: number) => ({ ti: Math.floor((x - 1140) / size), tk: Math.floor((z + 472) / size) });
+    const crossing = layout.edges.map(([i, j]) => [layout.nodes[i]!, layout.nodes[j]!] as const).find(([p, q]) => {
+      const tp = tileOf(p.x, p.z);
+      const tq = tileOf(q.x, q.z);
+      return tq.ti === tp.ti + 1 && tq.tk === tp.tk && Math.abs(q.z - p.z) < 2 && tiles.some((t) => t.ti === tp.ti && t.tk === tp.tk);
+    })!;
+    const a = tileOf(crossing[0].x, crossing[0].z);
+    const ma = sunbreakTileMesh(cell, a.ti, a.tk, ground);
+    const mb = sunbreakTileMesh(cell, a.ti + 1, a.tk, ground);
+    expect(ma.walls.indices.length / 3).toBeGreaterThan(1000);
+    expect(ma.floor.indices.length / 3).toBeGreaterThan(500);
+    expect(ma.drawn.indices.length).toBeGreaterThanOrEqual(ma.walls.indices.length + ma.floor.indices.length);
+    for (let i = 0; i < ma.drawn.positions.length; i++) expect(Number.isFinite(ma.drawn.positions[i]!)).toBe(true);
+    // Every vertex on the seam is in both tiles, with the same normal (no crack, no shading line).
+    const seamX = 1140 + (a.ti + 1) * SUNBREAK_TILE_CELLS * cell;
+    const used = (m: typeof ma) => new Set(m.drawn.indices);
+    const key = (p: Float32Array, i: number) => `${p[i * 3]!.toFixed(4)},${p[i * 3 + 1]!.toFixed(4)},${p[i * 3 + 2]!.toFixed(4)}`;
+    const inB = new Map<string, number>();
+    for (const i of used(mb)) inB.set(key(mb.drawn.positions, i), i);
+    let seam = 0;
+    for (const i of used(ma)) {
+      const x = ma.drawn.positions[i * 3]!;
+      // (The cells just short of the seam are the ones both tiles' own faces use.)
+      if (x < seamX - cell || x >= seamX) continue;
+      const j = inB.get(key(ma.drawn.positions, i));
+      if (j === undefined) continue;
+      seam++;
+      for (let e = 0; e < 3; e++) expect(Math.abs(ma.normals[i * 3 + e]! - mb.normals[j * 3 + e]!)).toBeLessThan(1e-3);
+    }
+    expect(seam).toBeGreaterThan(20);
   });
+
+  it('are a labyrinth: hundreds of passages, dead ends, loops, chambers, many ways in, all joined up', () => {
+    const l = sunbreakLayout();
+    expect(l.nodes.length).toBeGreaterThan(250);
+    expect(l.deadEnds.length).toBeGreaterThan(15);
+    expect(l.chambers.length).toBeGreaterThanOrEqual(3);
+    expect(l.entrances.length).toBeGreaterThanOrEqual(6);
+    expect(l.skylights.length).toBeGreaterThanOrEqual(3);
+    // Every node reached from the sea notch.
+    const graph = new Map<number, number[]>();
+    for (const [a, b] of l.edges) {
+      (graph.get(a) ?? graph.set(a, []).get(a)!).push(b);
+      (graph.get(b) ?? graph.set(b, []).get(b)!).push(a);
+    }
+    const seen = new Set([0]);
+    const queue = [0];
+    for (let q = 0; q < queue.length; q++) {
+      for (const m of graph.get(queue[q]!) ?? []) {
+        if (seen.has(m)) continue;
+        seen.add(m);
+        queue.push(m);
+      }
+    }
+    expect(seen.size).toBe(graph.size);
+    // Loops: more passages than a tree of these nodes would have.
+    expect(l.edges.length).toBeGreaterThan(graph.size + 10);
+    // It spreads over the key's east: more than 200 m end to end.
+    const zs = l.nodes.map((n) => n.z);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(200);
+  });
+
+  it('keep room to walk upright along every passage, never deeper underfoot than a wade, and the rock never too thin', () => {
+    const l = sunbreakLayout();
+    for (const [a, b] of l.edges) {
+      const na = l.nodes[a]!;
+      const nb = l.nodes[b]!;
+      const n = Math.ceil(Math.hypot(nb.x - na.x, nb.z - na.z) / 0.5);
+      for (let s = 0; s <= n; s++) {
+        const x = na.x + ((nb.x - na.x) * s) / n;
+        const z = na.z + ((nb.z - na.z) * s) / n;
+        const g = ground(x, z);
+        const c = sunbreakColumn(x, z, g);
+        const at = `${a}-${b} at ${x.toFixed(1)} ${z.toFixed(1)}`;
+        expect(c.inside, at).toBe(true);
+        expect(c.floor, at).toBeGreaterThan(SUNBREAK_FLOOR_LOW - 0.15);
+        // Well clear of swimming (a wader never starts to swim).
+        expect(c.floor, at).toBeGreaterThan(SWIM_REST_Y + 0.25);
+        if (c.open) continue;
+        expect(c.roof - c.floor, `headroom ${at}`).toBeGreaterThan(2.05);
+        expect(g - c.roof, at).toBeGreaterThanOrEqual(ROOF_MIN);
+      }
+    }
+    // The ramps come out level with the key's top, open to the sky there; no maze node lies open but under a skylight.
+    for (const e of l.entrances) {
+      const c = sunbreakColumn(e.x, e.z, ground(e.x, e.z));
+      expect(c.open, `entrance ${e.x.toFixed(0)} ${e.z.toFixed(0)}`).toBe(true);
+    }
+    const front = Object.keys(SUNBREAK_NODES).length;
+    for (const [i, n] of l.nodes.entries()) {
+      if (i < front || l.entrances.some((e) => Math.hypot(e.x - n.x, e.z - n.z) < e.cut)) continue;
+      const lit = l.skylights.some((s) => Math.hypot(s.x - n.x, s.z - n.z) < s.r + 1);
+      expect(sunbreakColumn(n.x, n.z, ground(n.x, n.z)).open, `node ${i}`).toBe(lit);
+    }
+  });
+
+  it('can be walked from the sea notch through the labyrinth to the cache, and from there out of a ramp', () => {
+    const l = sunbreakLayout();
+    const graph = new Map<number, number[]>();
+    for (const [a, b] of l.edges) {
+      (graph.get(a) ?? graph.set(a, []).get(a)!).push(b);
+      (graph.get(b) ?? graph.set(b, []).get(b)!).push(a);
+    }
+    const path = (from: number, to: number): number[] => {
+      const prev = new Map<number, number>([[from, -1]]);
+      const queue = [from];
+      for (let q = 0; q < queue.length && !prev.has(to); q++) {
+        for (const m of graph.get(queue[q]!) ?? []) {
+          if (prev.has(m)) continue;
+          prev.set(m, queue[q]!);
+          queue.push(m);
+        }
+      }
+      const out = [to];
+      while (prev.get(out[0]!)! >= 0) out.unshift(prev.get(out[0]!)!);
+      return out;
+    };
+    const pts = (nodes: number[]) => {
+      const out: [number, number][] = [];
+      for (let i = 1; i < nodes.length; i++) {
+        const a = l.nodes[nodes[i - 1]!]!;
+        const b = l.nodes[nodes[i]!]!;
+        const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5);
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) out.push([a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n]);
+      }
+      return out;
+    };
+    const physics = new PhysicsWorld(CITY);
+    const check = (seen: { x: number; y: number; z: number }[]) => {
+      for (const p of seen) {
+        const c = sunbreakColumn(p.x, p.z, ground(p.x, p.z));
+        if (!c.inside) continue;
+        expect(Math.abs(p.y - c.floor), `at ${p.x.toFixed(1)} ${p.z.toFixed(1)}`).toBeLessThan(0.35);
+      }
+    };
+    const toCache = pts(path(0, l.cacheNode));
+    expect(toCache.length).toBeGreaterThan(300);
+    check(walk(physics, 1, toCache, 0));
+    // Out from the cache by the nearest of the labyrinth's own ramps.
+    const ramp = l.nodes.findIndex((n, i) => i >= Object.keys(SUNBREAK_NODES).length && l.entrances.some((e) => e.x === n.x && e.z === n.z));
+    const out = pts(path(l.cacheNode, ramp));
+    check(walk(physics, 2, out, l.nodes[l.cacheNode]!.floor));
+  }, 60_000);
 
   it('can be walked through both ways: from the sea notch to the west exit, and from the west exit by the cache to the south exit', () => {
     const physics = new PhysicsWorld(CITY);

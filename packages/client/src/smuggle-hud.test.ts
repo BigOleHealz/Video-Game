@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PACKAGE_PRICE, SMUGGLE_STATE_TYPE, SmugglePhase, type SmuggleStateMessage } from '@game/shared';
+import { alertVisible } from './alerts';
 import { REFUSED_NOTE, smuggleNotes, sold, soldNote } from './smuggle-hud';
 
 const state = (over: Partial<SmuggleStateMessage> = {}): SmuggleStateMessage => ({
@@ -21,6 +22,9 @@ describe('smuggling HUD', () => {
     expect(first).toHaveLength(1);
     expect(first[0]!.text).toContain('DROP INCOMING');
     expect(first[0]!.text).toContain('near the Shipwreck');
+    // Local to the zone (#787): a player on the far side of the map doesn't see it.
+    expect(first[0]!.alert?.scope).toBe('local');
+    expect(alertVisible(first[0]!.alert!, { x: 1e5, z: 1e5 })).toBe(false);
     expect(smuggleNotes(state(), state({ phase: SmugglePhase.Live }), 7, 'x', null)).toHaveLength(0);
     expect(smuggleNotes(state(), state(), 7, 'x', null)).toHaveLength(0);
     expect(smuggleNotes(state({ phase: SmugglePhase.Idle }), state({ round: 2 }), 7, 'x', null)).toHaveLength(1);

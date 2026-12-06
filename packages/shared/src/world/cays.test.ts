@@ -9,6 +9,7 @@ import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
 import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
 import { MANGROVE_OVERLOOK, mangroveCores } from './mangrove-key';
 import { turtleStoneBoxes } from './turtle-rocks';
+import { SUNBREAK_FLOOR_LOW } from './sunbreak';
 
 beforeAll(() => initPhysics());
 
@@ -91,8 +92,8 @@ describe('the tropical keys', () => {
       for (let x = land.west; x <= land.east; x += 7) {
         for (let z = land.north; z <= land.south; z += 7) {
           const h = cayHeight(c, x, z);
-          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, a little above the sea.)
-          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : WATER_LEVEL - 0.6);
+          // (Down to a cave's floor where one lies open to the sky: the Sunbreak Caves' cuts, at most a wade deep.)
+          expect(h).toBeGreaterThanOrEqual(h === cayNaturalHeight(c, x, z) ? 0 : SUNBREAK_FLOOR_LOW - 0.15);
           expect(h).toBeLessThanOrEqual(CAY_MAX_HEIGHT);
           top = Math.max(top, h);
           if (!insideLand(land, x, z)) continue;

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { BOUNTY_CELL, BountyKind, type BountyStateMessage } from '@game/shared';
+import { ALERT_RADIUS, alertAt, alertVisible } from './alerts';
 
 const CSS = `
 .bounty-mark{position:absolute;left:0;top:0;pointer-events:none;display:none;transform:translate(-50%,-100%);text-align:center;font:700 12px system-ui,sans-serif;letter-spacing:.08em;color:#ffd24a;text-shadow:0 1px 3px #000,0 0 6px #000a;white-space:nowrap}
@@ -63,7 +64,7 @@ export class BountyView {
   private cell = { x: 0, z: 0 };
 
   /** `selfId` reads our player id when needed (the view is built before the id is known). */
-  constructor(private readonly selfId: () => number) {
+  constructor(private readonly selfId: () => number, private readonly selfAt: () => { x: number; z: number } | null = () => null) {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
     this.mark.className = 'bounty-mark';
@@ -76,7 +77,13 @@ export class BountyView {
   }
 
   apply(m: BountyStateMessage): void {
-    const note = bountyBanner(m, this.target, this.selfId());
+    let note = bountyBanner(m, this.target, this.selfId());
+    // Our own bounty and our own claim are ours (personal). Someone else's pop up only near the target's last known
+    // area (#787); the chip and the map pin stay map-wide so a hunter can still choose to go.
+    if (note && !note.mine && m.killer !== this.selfId()) {
+      const area = m.kind === BountyKind.State ? { x: m.cx * BOUNTY_CELL, z: m.cz * BOUNTY_CELL } : this.cell;
+      if (!alertVisible(alertAt(area.x, area.z, ALERT_RADIUS.bounty), this.selfAt())) note = null;
+    }
     if (m.kind === BountyKind.State) {
       this.target = m.target;
       this.amount = m.amount;
