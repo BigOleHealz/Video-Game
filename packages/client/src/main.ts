@@ -1,4 +1,5 @@
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
+import { serializeCompileAsync } from './compile-queue';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
@@ -509,6 +510,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
+  // Warm-ups call compileAsync side by side; three keeps one precompile state, so they take turns (compile-queue.ts, #918).
+  const compileQueue = serializeCompileAsync(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
   const shaderBuilds = deferShaderBuilds(renderer);
   /** Which textures the memory count is made of, for budget reports (texture-ledger.ts). */
@@ -617,7 +620,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const kit = await kitReady;
   loading.step('build');
   const disposers: (() => void)[] = [];
-  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose());
+  disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose(), () => compileQueue.dispose());
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);
