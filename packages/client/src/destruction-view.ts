@@ -12,7 +12,9 @@ const TIP_RATE = 6;
 /** The broken concrete and brick inside a wall (sRGB), which a share of each wall's lumps show instead of its paint. */
 const CORE = 0xb3aa9b;
 /** That share. */
-const CORE_SHARE = 0.4;
+const CORE_SHARE = 0.55;
+/** A wall's painted lumps are its paint dulled toward the core by this much: dust and the broken edges (pale paint read as ice). */
+const PAINT_DULL = 0.35;
 
 function linear(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
@@ -25,7 +27,7 @@ function linear(hex: number): THREE.Color {
  */
 export function brokenBlock(seed = 4127): THREE.BufferGeometry {
   const rng = createRng(seed);
-  const box = new THREE.BoxGeometry(1, 1, 1, 2, 2, 2);
+  const box = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3);
   const pos = box.getAttribute('position') as THREE.BufferAttribute;
   // Shared corners and edges move together (the box's faces have their own copies), so the lump stays closed.
   const moved = new Map<string, [number, number, number]>();
@@ -36,9 +38,9 @@ export function brokenBlock(seed = 4127): THREE.BufferGeometry {
     if (!to) {
       const outer = p.filter((v) => Math.abs(v) > 0.49).length;
       // Corners knocked well in, edges chipped, face middles dented or bulged a little.
-      const pull = outer === 3 ? 0.18 + rng.next() * 0.2 : outer === 2 ? 0.04 + rng.next() * 0.14 : -0.04 + rng.next() * 0.1;
+      const pull = outer === 3 ? 0.18 + rng.next() * 0.2 : outer === 2 ? 0.04 + rng.next() * 0.16 : -0.06 + rng.next() * 0.16;
       const len = Math.hypot(p[0]!, p[1]!, p[2]!) || 1;
-      to = p.map((v) => v - (v / len) * pull * Math.sqrt(outer) * 0.5 + (rng.next() - 0.5) * 0.06) as [number, number, number];
+      to = p.map((v) => v - (v / len) * pull * Math.sqrt(outer) * 0.5 + (rng.next() - 0.5) * 0.09) as [number, number, number];
       moved.set(key, to);
     }
     pos.setXYZ(i, to[0], to[1], to[2]);
@@ -400,7 +402,7 @@ export class DestructionView {
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
-    const tint = this.tints.get(c.building) ?? this.core;
+    const tint = (this.tints.get(c.building) ?? this.core).clone().lerp(this.core, PAINT_DULL).multiplyScalar(0.85);
     // Slabs and roofs are concrete through; a wall's or partition's lumps show its paint, some their broken core.
     const painted = c.kind === 'wall' || c.kind === 'partition';
     let n = 0;
