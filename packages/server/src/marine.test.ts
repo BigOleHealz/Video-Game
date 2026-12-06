@@ -36,6 +36,8 @@ describe('sea life', () => {
       // Each check runs every tick for every animal (about 140k each): expect() only where one fails, so the test spends
       // its time on the sea life rather than on the matcher.
       for (const a of room.marine.animals) {
+        // Sawgrass Island's alligators haul out onto its banks (gators.test.ts).
+        if (a.species === Species.Alligator) continue;
         if (!openWater(lands, a.x, a.z, 1.4, 0.5)) expect(openWater(lands, a.x, a.z, 1.4, 0.5)).toBe(true);
         const floor = seabedY(lands, a.x, a.z);
         if (!(a.y > floor)) expect(a.y).toBeGreaterThan(floor);
@@ -47,7 +49,8 @@ describe('sea life', () => {
     expect(leapt).toBe(true);
     // Everyone kept swimming (manatees slowly, and they stop to graze): none stuck against a shore. (Hammerheads rest
     // with nobody near their site: tested below.)
-    room.marine.animals.forEach((a, i) => a.species === Species.Hammerhead || expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
+    // (Alligators sleep with nobody near: gators.test.ts.)
+    room.marine.animals.forEach((a, i) => a.species === Species.Hammerhead || a.species === Species.Alligator || expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
   });
 
   it('keeps a small school of hammerheads on each dive site: looping it in mid-water, never hunting, shy of a diver', () => {
@@ -146,7 +149,7 @@ describe('sea life', () => {
 
   it('can be speared: the body floats up, then the animal comes back somewhere else', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0, alligators: 0 });
     const shark = marine.animals[0]!;
     // Aim from 10 m behind it, down at its middle.
     const fx = -Math.sin(shark.yaw);
@@ -175,7 +178,7 @@ describe('sea life', () => {
 
   it('dolphins come to ride the bow of a boat going past', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manateeGroups: 0, hammerheads: 0 });
+    const marine = new Marine(room.sim, createRng(5), { sharks: 0, pods: 1, manateeGroups: 0, hammerheads: 0, alligators: 0 });
     const pod = marine.animals.filter((a) => a.species === Species.Dolphin);
     const cx = pod.reduce((s, d) => s + d.x, 0) / pod.length;
     const cz = pod.reduce((s, d) => s + d.z, 0) / pod.length;
@@ -308,7 +311,7 @@ describe('sea life', () => {
 
   it('blows apart when a gun or a blast kills it: sent for a moment so clients see it go, then gone until it respawns', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(3), { sharks: 0, pods: 0, manateeGroups: 1 });
+    const marine = new Marine(room.sim, createRng(3), { sharks: 0, pods: 0, manateeGroups: 1, alligators: 0 });
     const m = marine.animals[0]!;
     expect(marine.damage(m.id, 50, 10)).toBe(false);
     expect(marine.damage(m.id, 1000, 11)).toBe(true);
@@ -410,7 +413,7 @@ describe('sea life', () => {
 
   it('a body killed deep rises at a steady pace whatever the depth, and is still there to float once it is up', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0 });
+    const marine = new Marine(room.sim, createRng(3), { sharks: 1, pods: 0, manateeGroups: 0, alligators: 0 });
     const shark = marine.animals[0]!;
     // Down by the deep wreck, 30 m under.
     Object.assign(shark, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 30 });
@@ -433,7 +436,7 @@ describe('sea life', () => {
 
   it('sharks feed on a body still rising from deep water where it is, not up at the surface', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(5), { sharks: 4, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const marine = new Marine(room.sim, createRng(5), { sharks: 4, pods: 0, manateeGroups: 0, hammerheads: 0, alligators: 0 });
     const victim = marine.animals[0]!;
     Object.assign(victim, { x: DEEP_WRECK_SITE.x, z: DEEP_WRECK_SITE.z + 30, y: WATER_LEVEL - 35 });
     marine.damage(victim.id, 1000, 10, false);
@@ -493,7 +496,7 @@ describe('sea life', () => {
 
   it('a shark that kills a swimmer draws the others', () => {
     const room = new Room(CITY);
-    const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const marine = new Marine(room.sim, createRng(9), { sharks: 3, pods: 0, manateeGroups: 0, hammerheads: 0, alligators: 0 });
     marine.chum(150, WATER_LEVEL - 2, 0, 1, 10);
     expect(marine.animals.filter((a) => a.phase === MarinePhase.Frenzy)).toHaveLength(3);
     // Blood next to blood already in the water keeps that one going instead of starting another.
@@ -582,7 +585,7 @@ describe('sea life', () => {
 
   it('a shark charging a diver on the far side of the hull goes up and over it, not through', () => {
     const room = new Room(CITY, { marine: false });
-    const marine = new Marine(room.sim, createRng(4), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0 });
+    const marine = new Marine(room.sim, createRng(4), { sharks: 1, pods: 0, manateeGroups: 0, hammerheads: 0, alligators: 0 });
     const shark = marine.animals[0]!;
     const bow = WRECK_SECTIONS[0]!;
     // A diver low beside the hull's starboard side, out in the open; the shark low off the port side.
