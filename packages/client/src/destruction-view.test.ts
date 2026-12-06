@@ -9,8 +9,9 @@ describe('debris', () => {
     const pos = g.getAttribute('position');
     expect(g.getAttribute('uv')).toBeDefined();
     expect(g.getAttribute('normal')).toBeDefined();
-    // Two by two quads a face: 48 triangles, still cheap at 600 pieces.
-    expect(pos.count).toBe(48 * 3);
+    // Three by three quads a face (a rougher break than two by two, which read as crystals): 108 triangles, about 65k
+    // at High's 600 pieces, and only once something has been blown apart.
+    expect(pos.count).toBe(108 * 3);
     let corner = 0;
     const box = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute);
     for (let i = 0; i < pos.count; i++) corner = Math.max(corner, Math.abs(pos.getX(i)) + Math.abs(pos.getY(i)) + Math.abs(pos.getZ(i)));
