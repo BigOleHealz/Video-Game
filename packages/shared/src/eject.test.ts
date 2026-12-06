@@ -3,7 +3,11 @@ import {
   beltDamage,
   beltStep,
   BELT_TICKS,
+  ejectAirTicks,
   ejectGlassDamage,
+  EJECT_STRUCK_MIN,
+  npcUnbelted,
+  NPC_UNBELTED_SHARE,
   ejection,
   ejectSlideDamage,
   ejectsOccupants,
@@ -112,5 +116,36 @@ describe('ejection rule', () => {
     expect(still).toBe(BELT_TICKS - 1);
     expect(beltStep(still, { speed: 5, lateral: 0 })).toBe(0);
     expect(beltStep(still, { speed: 0, lateral: 0 })).toBe(BELT_TICKS);
+  });
+});
+
+describe('struck cars and traffic drivers', () => {
+  it('throws a struck car\'s occupant at the speed that car was going, at least over the bonnet', () => {
+    const yaw = 0.3;
+    const { nx, nz } = wallAhead(yaw);
+    const fwd = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+    // Parked and shoved straight back 12 m/s by the hit: it was going nowhere, so its driver only tips out forward.
+    const parked = { ...stopped(1, yaw), speed: -12 };
+    const tip = ejection(parked, 30, nx, nz, 0, 12)!;
+    expect(Math.hypot(tip.vx, tip.vz)).toBeCloseTo(EJECT_STRUCK_MIN, 1);
+    expect(tip.vx * fwd.x + tip.vz * fwd.z).toBeGreaterThan(EJECT_STRUCK_MIN * 0.99);
+    // Driving into it at 20 m/s and knocked back to 4 m/s by 16 of shove: thrown on at three quarters of the 20.
+    const moving = { ...stopped(1, yaw), speed: 4 };
+    const on = ejection(moving, 30, nx, nz, 0, 16)!;
+    expect(Math.hypot(on.vx, on.vz)).toBeCloseTo(15, 1);
+  });
+
+  it('leaves a quarter of traffic drivers unbelted, fixed per car', () => {
+    let unbelted = 0;
+    for (let id = 100; id < 4100; id++) if (npcUnbelted(id)) unbelted++;
+    expect(unbelted / 4000).toBeGreaterThan(NPC_UNBELTED_SHARE - 0.03);
+    expect(unbelted / 4000).toBeLessThan(NPC_UNBELTED_SHARE + 0.03);
+    expect(npcUnbelted(1234)).toBe(npcUnbelted(1234));
+  });
+
+  it('counts the ticks a throw spends in the air', () => {
+    expect(ejectAirTicks(0)).toBe(0);
+    // 6 m/s up: about 1.2 s up and back down.
+    expect(ejectAirTicks(6)).toBe(Math.ceil((12 / 9.81) * 30));
   });
 });

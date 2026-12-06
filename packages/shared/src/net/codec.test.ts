@@ -393,7 +393,7 @@ describe('codec', () => {
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.bridges).toEqual([]);
     const bad = new Uint8Array(encode({ type: MessageType.Snapshot, tick: 10, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], bridges: [{ phase: LeafPhase.Open, since: 0 }] }));
-    bad[bad.length - 20] = 9; // the glass count (2 bytes), the rocket, burning, flaming, squashed, flare, threat, smoke, charge and dog counts, the thrown, fire and winding counts, and the drone and mag counts trail the bridges
+    bad[bad.length - 21] = 9; // the glass count (2 bytes), the rocket, burning, flaming, squashed, splatted, ejected, flare, threat, smoke, charge and dog counts, the thrown, fire and winding counts, and the drone and mag counts trail the bridges
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
@@ -521,6 +521,14 @@ describe('codec', () => {
     expect(decoded.squashed).toEqual([9]);
     const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
     expect(none.type === MessageType.Snapshot && none.splatted).toBeUndefined();
+  });
+
+  it('round-trips traffic drivers thrown through a windscreen', () => {
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [], ejected: [{ id: 40001, vx: -17.25, vy: 5.66, vz: 3.01 }] }));
+    if (decoded.type !== MessageType.Snapshot) throw new Error('not a snapshot');
+    expect(decoded.ejected).toEqual([{ id: 40001, vx: -17.25, vy: 5.66, vz: 3.01 }]);
+    const none = decode(encode({ type: MessageType.Snapshot, tick: 1, ack: 1, players: [], vehicles: [], chunks: [], shots: [], blasts: [], peds: [] }));
+    expect(none.type === MessageType.Snapshot && none.ejected).toBeUndefined();
   });
 
   it('round-trips a tank shell\'s kind and a tank\'s turret and gun, for tanks only', () => {
