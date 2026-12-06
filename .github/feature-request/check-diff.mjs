@@ -17,6 +17,7 @@ const PROTECTED = [
   'packages/client/src/account.ts',
   'packages/client/src/account-panel.ts',
   'packages/client/src/feature-requests-panel.ts',
+  'packages/client/src/feature-board-panel.ts',
   'packages/client/src/admin.ts',
   'packages/client/admin.html',
   'packages/client/public/privacy.html',
@@ -24,6 +25,7 @@ const PROTECTED = [
   'packages/client/public/terms-of-sale.html',
   'e2e/accounts.spec.ts',
   'e2e/feature-requests.spec.ts',
+  'e2e/feature-board.spec.ts',
   'e2e/fixtures.ts',
   'playwright.config.ts',
   // The server's entry, HTTP surface and abuse limits (CORS, static files, the invite gate, rate limits).
