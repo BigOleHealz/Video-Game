@@ -4,7 +4,7 @@ import type { PalmCayTextures } from './palm-cay-look';
 import type { AssetLibrary } from './assets';
 import {
   cayNaturalHeight, nearSunbreak, PALM_CAY, sunbreakProps, type SunbreakPropKind, SUNBREAK_FRONT, SUNBREAK_SEEN, sunbreakDark, sunbreakSeenFromOutside, sunbreakPlan, sunbreakTileBox,
-  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes,
+  sunbreakTileMesh, sunbreakTiles, sunbreakTileSteps, WATER_LEVEL, type SunbreakMeshes, sunbreakFlood,
 } from '@game/shared';
 
 /**
@@ -32,6 +32,11 @@ const INSIDE_DROP = 120;
 const OPENING_SEEN = 25;
 /** The grid (m) the water lying in the caves is laid on. */
 const WATER_CELL = 0.6;
+/** The longest quad of water, in cells. */
+const WATER_RUN = 6;
+/** Rock lower than this (world y) is the flooded level's; and how near a sump (m) the camera sees down it. */
+const FLOOD_TOP = WATER_LEVEL - 2;
+const SUMP_SEEN = 9;
 /** How near the caves (m from their bounds) their props draw. */
 const PROPS_RANGE = 70;
 const PROP_MODELS: Record<SunbreakPropKind, string> = { stalactite: 'cays/stalactite', flowstone: 'cays/calcite-flowstone', block: 'cays/limestone-boulder' };
@@ -111,6 +116,8 @@ interface Tile {
   /** The rock seen from out on the key's top (round the openings), and the rest, seen only from inside. */
   mesh: THREE.Mesh | null;
   inner: THREE.Mesh | null;
+  /** The flooded level's rock (under the labyrinth's floors): only drawn with the camera down in it or by a sump. */
+  flood: THREE.Mesh | null;
   water: THREE.Mesh | null;
   build: Generator<void, SunbreakMeshes> | null;
   /** Built (even if there's nothing of it to draw), and whether there was nothing. */
@@ -130,6 +137,8 @@ export class SunbreakView {
   private readonly owned: { dispose(): void }[] = [];
   private disposed = false;
   private at = { x: 0, y: 0, z: 0 };
+  /** The flooded level's air pockets' still water, seen from below (and from the air over it). */
+  private readonly pockets: THREE.Mesh;
 
   constructor(
     private readonly rock: THREE.Material,
@@ -144,9 +153,31 @@ export class SunbreakView {
     this.props.name = 'sunbreak props';
     this.props.visible = false;
     this.group.add(this.props);
+    // The pockets' water: a dark mirror, a little see-through, both sides (a diver comes up under it).
+    const pocketMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x0b2a30, roughness: 0.32, metalness: 0.1, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false });
+    const discs = sunbreakFlood().pockets.map((p) => new THREE.CircleGeometry(p.radius + 0.5, 32).rotateX(-Math.PI / 2).translate(p.x, p.surface, p.z));
+    const merged = new THREE.BufferGeometry();
+    {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      for (const d of discs) {
+        const base = pos.length / 3;
+        pos.push(...(d.getAttribute('position').array as Float32Array));
+        for (const i of d.index!.array) idx.push(base + i);
+        d.dispose();
+      }
+      merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      merged.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      merged.setIndex(idx);
+    }
+    this.pockets = new THREE.Mesh(merged, pocketMaterial);
+    this.pockets.name = 'sunbreak air pockets';
+    this.pockets.visible = false;
+    this.group.add(this.pockets);
+    this.owned.push(merged, pocketMaterial);
     this.tiles = sunbreakTiles(cell, rim).map((t) => {
       const box = sunbreakTileBox(cell, t.ti, t.tk);
-      return { ...t, cx: (box.x0 + box.x1) / 2, cz: (box.z0 + box.z1) / 2, half: (box.x1 - box.x0) / 2, mesh: null, inner: null, water: null, build: null, done: false, empty: false, outsideOnly: false };
+      return { ...t, cx: (box.x0 + box.x1) / 2, cz: (box.z0 + box.z1) / 2, half: (box.x1 - box.x0) / 2, mesh: null, inner: null, flood: null, water: null, build: null, done: false, empty: false, outsideOnly: false };
     });
   }
 
@@ -159,7 +190,7 @@ export class SunbreakView {
   get triangles(): number {
     let n = 0;
     for (const t of this.tiles) {
-      for (const m of [t.mesh, t.inner]) if (m?.visible) n += m.geometry.index!.count / 3;
+      for (const m of [t.mesh, t.inner, t.flood]) if (m?.visible) n += m.geometry.index!.count / 3;
       if (t.water?.visible) n += t.water.geometry.getAttribute('position').count / 3;
     }
     return n;
@@ -167,7 +198,7 @@ export class SunbreakView {
 
   /** Tiles up, of all the caves' tiles. */
   get tileCounts(): { built: number; shown: number; all: number } {
-    return { built: this.tiles.filter((t) => t.done).length, shown: this.tiles.filter((t) => t.mesh?.visible || t.inner?.visible).length, all: this.tiles.length };
+    return { built: this.tiles.filter((t) => t.done).length, shown: this.tiles.filter((t) => t.mesh?.visible || t.inner?.visible || t.flood?.visible).length, all: this.tiles.length };
   }
 
   private distance(t: Tile, x: number, z: number): number {
@@ -194,6 +225,9 @@ export class SunbreakView {
     // The stalactites, flowstone and fallen blocks only show from inside or close by (they're most of the triangles).
     this.props.visible = fd < PROPS_RANGE;
     const looking = this.looking(x, y, z);
+    // Down in the flooded level, or by a sump looking down its shaft.
+    const drowned = y < WATER_LEVEL - 0.3 || sunbreakFlood().sumps.some((s) => Math.hypot(s.x - x, s.z - z) < SUMP_SEEN);
+    this.pockets.visible = looking && y < WATER_LEVEL - 2 && sunbreakFlood().pockets.some((p) => Math.hypot(p.x - x, p.z - z) < INSIDE_SHOW);
     // Deep in the caves (under the key's top and away from every opening) nothing past the rock round about can be seen.
     const deep = looking && !sunbreakSeenFromOutside(x, z, OPENING_SEEN);
     for (const t of this.tiles) {
@@ -203,6 +237,7 @@ export class SunbreakView {
       const outside = !deep && d < OUTSIDE_SHOW;
       if (t.mesh) t.mesh.visible = near || outside;
       if (t.inner) t.inner.visible = near && looking;
+      if (t.flood) t.flood.visible = near && looking && drowned;
       if (t.water) t.water.visible = near ? looking || t.opening : outside && t.opening;
       // Far from the camera a tile's inside goes again (the labyrinth is too big to keep it all); a tile with nothing
       // seen from outside goes altogether.
@@ -251,12 +286,12 @@ export class SunbreakView {
   /** Frees a tile's inside (and, unless `keepOutside`, all of it: it's built again when wanted). */
   private drop(t: Tile, keepOutside = false): void {
     if (keepOutside && t.inner) t.outsideOnly = true;
-    for (const m of keepOutside ? [t.inner] : [t.mesh, t.inner, t.water]) {
+    for (const m of keepOutside ? [t.inner, t.flood] : [t.mesh, t.inner, t.flood, t.water]) {
       if (!m) continue;
       m.geometry.dispose();
       m.removeFromParent();
     }
-    t.inner = null;
+    t.inner = t.flood = null;
     if (!keepOutside) {
       t.mesh = t.water = null;
       t.done = false;
@@ -274,6 +309,7 @@ export class SunbreakView {
     const p = m.drawn.positions;
     const out: number[] = [];
     const inn: number[] = [];
+    const drowned: number[] = [];
     const seen = new Map<number, boolean>();
     const seenAt = (v: number): boolean => {
       let s = seen.get(v);
@@ -283,7 +319,9 @@ export class SunbreakView {
     const idx = m.drawn.indices;
     for (let i = 0; i < idx.length; i += 3) {
       const [a, b, c] = [idx[i]!, idx[i + 1]!, idx[i + 2]!];
-      (seenAt(a) || seenAt(b) || seenAt(c) ? out : inn).push(a, b, c);
+      // Under the labyrinth's floors and their rock: the flooded level (its own mesh, drawn only from down there).
+      if (Math.max(p[a * 3 + 1]!, p[b * 3 + 1]!, p[c * 3 + 1]!) < FLOOD_TOP) drowned.push(a, b, c);
+      else (seenAt(a) || seenAt(b) || seenAt(c) ? out : inn).push(a, b, c);
     }
     // The ground under the tile on a 1 m grid (looking it up for every vertex is slow: a walk round the coast each).
     const g0x = t.cx - t.half - 2;
@@ -301,8 +339,14 @@ export class SunbreakView {
     };
     t.mesh = out.length ? this.rockMesh(m, out, near, `sunbreak rock ${t.ti},${t.tk}`) : null;
     t.inner = inn.length ? this.rockMesh(m, inn, near, `sunbreak inside ${t.ti},${t.tk}`) : null;
-    t.water = this.waterOf(t);
-    for (const o of [t.mesh, t.inner, t.water]) if (o) this.group.add(o);
+    t.flood = drowned.length ? this.rockMesh(m, drowned, near, `sunbreak flooded ${t.ti},${t.tk}`) : null;
+    // No sun reaches down there: it neither casts nor takes shadows (most of the caverns' cost would be the shadow passes).
+    if (t.flood) t.flood.castShadow = t.flood.receiveShadow = false;
+    t.water = this.waterOf(t, near);
+    for (const o of [t.mesh, t.inner, t.flood, t.water]) if (o) {
+      o.visible = false;
+      this.group.add(o);
+    }
     this.loadProps();
   }
 
@@ -329,7 +373,8 @@ export class SunbreakView {
         normal[n * 3 + e] = m.normals[v * 3 + e]!;
       }
       const [x, y, z] = [position[n * 3]!, position[n * 3 + 1]!, position[n * 3 + 2]!];
-      sky[n * 2] = 1 - sunbreakDark(x + normal[n * 3]! * 0.7, z + normal[n * 3 + 2]! * 0.7, near);
+      // (Down in the flooded level no sky reaches at all.)
+      sky[n * 2] = y < WATER_LEVEL - 2.5 ? 0 : 1 - sunbreakDark(x + normal[n * 3]! * 0.7, z + normal[n * 3 + 2]! * 0.7, near);
       sky[n * 2 + 1] = y > near(x, z) - 0.25 ? 1 : 0;
     }
     const g = new THREE.BufferGeometry();
@@ -351,7 +396,7 @@ export class SunbreakView {
    * over the sea's level (the bay's own surface runs under the key and would mirror the open sky). Runs of cells
    * along x merged into one quad each.
    */
-  private waterOf(t: Tile): THREE.Mesh | null {
+  private waterOf(t: Tile, near: (x: number, z: number) => number): THREE.Mesh | null {
     const step = WATER_CELL;
     const y = WATER_LEVEL + 0.12;
     const pos: number[] = [];
@@ -369,10 +414,11 @@ export class SunbreakView {
           wet = p.wall < 0.5 && p.floor < WATER_LEVEL + 0.08;
         }
         if (wet && run < 0) run = i;
-        if (!wet && run >= 0) {
+        // (Runs end every few metres, so the sky the water sees can change along a gallery.)
+        if (run >= 0 && (!wet || i - run >= WATER_RUN)) {
           const [xa, xb, za, zb] = [x0 + run * step, x0 + i * step, z0 + k * step, z0 + (k + 1) * step];
           pos.push(xa, y, za, xa, y, zb, xb, y, zb, xa, y, za, xb, y, zb, xb, y, za);
-          run = -1;
+          run = wet ? i : -1;
         }
       }
     }
@@ -380,6 +426,10 @@ export class SunbreakView {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    // How much sky the water sees, like the rock's 'sky' (its second value unused): lit like the floor round it.
+    const sky = new Float32Array((pos.length / 3) * 2);
+    for (let v = 0; v < pos.length / 3; v++) sky[v * 2] = 1 - sunbreakDark(pos[v * 3]!, pos[v * 3 + 2]!, near);
+    g.setAttribute('sky', new THREE.BufferAttribute(sky, 2));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.poolMaterial);
     mesh.name = `sunbreak water ${t.ti},${t.tk}`;

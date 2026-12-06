@@ -9,6 +9,7 @@ import {
   inSunbreak, ROOF_MIN, SUNBREAK_EDGES, SUNBREAK_FLOOR_LOW, SUNBREAK_NODES, SUNBREAK_POOLS, SUNBREAK_SKYLIGHT, SUNBREAK_TILE_CELLS, sunbreakCache, sunbreakColumn,
   sunbreakDark, sunbreakGrid, sunbreakLayout, sunbreakPlan, sunbreakTileMesh, sunbreakTiles, type SunbreakNodeName,
 } from './sunbreak';
+import { inSunbreakSump } from './sunbreak-flood';
 import type { PlayerState } from '../movement';
 
 beforeAll(() => initPhysics());
@@ -176,6 +177,8 @@ describe('the Sunbreak Caves', () => {
         const c = sunbreakColumn(x, z, g);
         const at = `${a}-${b} at ${x.toFixed(1)} ${z.toFixed(1)}`;
         expect(c.inside, at).toBe(true);
+        // (A sump's funnel, in a blind alcove, drops on into the flooded level.)
+        if (inSunbreakSump(x, z)) continue;
         expect(c.floor, at).toBeGreaterThan(SUNBREAK_FLOOR_LOW - 0.15);
         // Well clear of swimming (a wader never starts to swim).
         expect(c.floor, at).toBeGreaterThan(SWIM_REST_Y + 0.25);

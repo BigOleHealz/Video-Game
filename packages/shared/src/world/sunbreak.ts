@@ -4,6 +4,7 @@ import { WATER_LEVEL } from '../water';
 import { bankNoise } from './cay-bank';
 // (A cycle: cays.ts takes sunbreakCarve for Palm Cay. Nothing here touches cays.ts until the maze is first laid out.)
 import { cayInland, cayNaturalHeight, PALM_CAY } from './cays';
+import { FLOOD_NOISE, sunbreakFloodBore, sunbreakFloodOver, sunbreakFloodRange, sunbreakFloodRough, sunbreakSumpDip } from './sunbreak-flood';
 
 /*
  * The Sunbreak Caves: a labyrinth in the limestone under Palm Cay's east, far bigger than a real key's caves would be.
@@ -100,7 +101,9 @@ const ROOF_THICK = 1.0;
 const ENTRANCE_CUT: Record<string, number> = { mouth: 13, aTop: 20, bTop: 20 };
 
 /** Everything the caves touch lies in here (with a margin). */
-export const SUNBREAK_BOUNDS = { x0: 1140, x1: 1372, z0: -472, z1: -160, y0: WATER_LEVEL - 1.7, y1: 6 } as const;
+export const SUNBREAK_BOUNDS = { x0: 1140, x1: 1372, z0: -472, z1: -160, y0: WATER_LEVEL - 30, y1: 6 } as const;
+/** The lowest the labyrinth's own rock goes (but in the sumps): the flooded level (sunbreak-flood.ts) lies under it. */
+const DRY_Y0 = WATER_LEVEL - 1.7;
 
 /** Whether (x, z) is anywhere near the caves (quick rejection). */
 export function nearSunbreak(x: number, z: number, pad = 0): boolean {
@@ -597,9 +600,11 @@ export interface SunbreakPlan {
   head: number;
   /** The local half-width, for the roof's dome. */
   r: number;
+  /** A sump's funnel and shaft: the floor dips to this (Infinity away from every sump; the roof keeps to `floor`). */
+  dip: number;
 }
 
-const OUT_OF_PLAN: SunbreakPlan = { wall: Infinity, floor: 0, head: 0, r: 1 };
+const OUT_OF_PLAN: SunbreakPlan = { wall: Infinity, floor: 0, head: 0, r: 1, dip: Infinity };
 
 /** The plan at (x, z) (see SunbreakPlan). The floor and headroom follow the nearest passage, eased along it. */
 export function sunbreakPlan(x: number, z: number): SunbreakPlan {
@@ -637,7 +642,7 @@ export function sunbreakPlan(x: number, z: number): SunbreakPlan {
     const w = 1 - smooth(p.r * 0.45, p.r, Math.hypot(x - p.x, z - p.z));
     if (w > 0) floor += (p.floor - floor) * w;
   }
-  return { wall, floor, head, r };
+  return { wall, floor, head, r, dip: wall < 1 ? sunbreakSumpDip(x, z) : Infinity };
 }
 
 /** The roof over (x, z) for the plan there: a low dome, highest over the middle of a passage or room. */
@@ -677,7 +682,7 @@ function columnOf(p: SunbreakPlan, x: number, z: number, ground: number): Sunbre
   if (p.wall === Infinity) return OUTSIDE;
   const roof = roofOf(p, x, z);
   const open = p.wall < 0 && openTo(roof, ground, x, z);
-  return { inside: p.wall < 0, open, floor: p.floor, roof: open ? Infinity : Math.min(roof, ground - ROOF_THICK), wall: p.wall };
+  return { inside: p.wall < 0, open, floor: Math.min(p.floor, p.dip), roof: open ? Infinity : Math.min(roof, ground - ROOF_THICK), wall: p.wall };
 }
 
 export function sunbreakColumn(x: number, z: number, ground: number): SunbreakColumn {
@@ -716,6 +721,16 @@ export function sunbreakStand(x: number, z: number, ref: number | undefined, gro
   return ref !== undefined && ref < c.roof - 0.9 ? c.floor : g;
 }
 
+/**
+ * The labyrinth's floor at (x, z) where it's a floor a swimmer can stand up on (in a passage, a sump's funnel included),
+ * or undefined out of the passages.
+ */
+export function sunbreakWadeFloor(x: number, z: number): number | undefined {
+  if (!nearSunbreak(x, z)) return undefined;
+  const p = sunbreakPlan(x, z);
+  return p.wall < -0.2 ? Math.min(p.floor, p.dip) : undefined;
+}
+
 /** Whether a point is inside the caves' void under the roof (not out under the open sky). */
 export function inSunbreak(x: number, y: number, z: number, ground: (x: number, z: number) => number): boolean {
   if (!nearSunbreak(x, z)) return false;
@@ -746,8 +761,18 @@ export function sunbreakDark(x: number, z: number, ground: (x: number, z: number
 /** The stone at height y in a column whose plan, openness and roof are known (see sunbreakStone). */
 function stoneIn(p: SunbreakPlan, open: boolean, roof: number, x: number, y: number, z: number, ground: number): number {
   const bumps = noise3(x * 0.6, y * 0.6, z * 0.6, SEED + 5) * 0.14;
-  const voidD = Math.max(p.wall, p.floor - y, open ? -Infinity : y - roof) + bumps;
+  const voidD = Math.max(p.wall, Math.min(p.floor, p.dip) - y, open ? -Infinity : y - roof) + bumps;
   return smax(y - ground, -voidD, 0.35);
+}
+
+/** Stone with the flooded level's water (its signed distance `bore`) taken out of it too. */
+function withBore(stone: number, bore: number): number {
+  return bore === Infinity ? stone : smax(stone, -bore, 0.6);
+}
+
+/** The labyrinth's stone at a point with the flooded level's water taken out of it too. */
+function withFlood(stone: number, x: number, y: number, z: number): number {
+  return y > WATER_LEVEL + 1 ? stone : withBore(stone, sunbreakFloodBore(x, y, z));
 }
 
 /**
@@ -756,9 +781,9 @@ function stoneIn(p: SunbreakPlan, open: boolean, roof: number, x: number, y: num
  */
 export function sunbreakStone(x: number, y: number, z: number, ground: number): number {
   const p = sunbreakPlan(x, z);
-  if (p.wall === Infinity) return y - ground;
+  if (p.wall === Infinity) return withFlood(y - ground, x, y, z);
   const raw = roofOf(p, x, z);
-  return stoneIn(p, openTo(raw, ground, x, z), Math.min(raw, ground - ROOF_THICK), x, y, z, ground);
+  return withFlood(stoneIn(p, openTo(raw, ground, x, z), Math.min(raw, ground - ROOF_THICK), x, y, z, ground), x, y, z);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -834,7 +859,7 @@ export function sunbreakTiles(cell: number, rimReach = SUNBREAK_RIM): readonly {
         const d = segDist(cx, cz, e.ax, e.az, e.ax + e.ex, e.az + e.ez);
         return d < half * Math.SQRT2 + Math.max(e.ra, e.rb) + shell + 1;
       });
-      if (!has) continue;
+      if (!has && !sunbreakFloodOver(t.x0, t.z0, t.x1, t.z1, shell)) continue;
       const near = (x: number, z: number, r: number) => Math.max(Math.abs(x - cx) - half, 0) ** 2 + Math.max(Math.abs(z - cz) - half, 0) ** 2 < r * r;
       const opening = openPoints().some(([x, z]) => near(x, z, rimReach + SUNBREAK_SEEN));
       out.push({ ti, tk, opening });
@@ -948,6 +973,33 @@ export function* sunbreakTileSteps(cell: number, ti: number, tk: number, ground:
     const at2 = (i: number, k: number) => coarse[Math.min(half - 1, k) * half + Math.min(half - 1, i)]!;
     return (at2(hi, hk) * (1 - u) + at2(hi + 1, hk) * u) * (1 - w) + (at2(hi, hk + 1) * (1 - u) + at2(hi + 1, hk + 1) * u) * w;
   };
+  // The flooded level's water, looked up every other sample (along all three axes) and blended between: it's most of
+  // the samples, and its walls are smooth at this scale. On a grid fixed to the world's, so tiles agree.
+  const H = (L >> 1) + 2;
+  const HY = (ny >> 1) + 2;
+  const coarseBore = new Float32Array(H * HY * H).fill(NaN);
+  const cbore = (hi: number, hj: number, hk: number): number => {
+    const k = (hk * HY + hj) * H + hi;
+    let v = coarseBore[k]!;
+    if (Number.isNaN(v)) coarseBore[k] = v = sunbreakFloodBore(b.x0 + (S0 + hi * 2) * cell, b.y0 + hj * 2 * cell, b.z0 + (Z0 + hk * 2) * cell);
+    return v;
+  };
+  const boreAt = (li: number, j: number, lk: number, x: number, y: number, z: number): number => {
+    if (y > WATER_LEVEL + 1) return Infinity;
+    const [hi, hj, hk] = [li >> 1, j >> 1, lk >> 1];
+    const [u, v, w] = [li & 1, j & 1, lk & 1];
+    let sum = 0;
+    let n = 0;
+    for (let c = 0; c < 8; c++) {
+      const [di, dj, dk] = [c & 1, (c >> 1) & 1, c >> 2];
+      if ((di && !u) || (dj && !v) || (dk && !w)) continue;
+      const q = cbore(hi + di, hj + dj, hk + dk);
+      if (!Number.isFinite(q)) return sunbreakFloodBore(x, y, z);
+      sum += q;
+      n++;
+    }
+    return sum / n;
+  };
   for (let lk = 0; lk < L; lk++) {
     const gk = Z0 + lk;
     if (gk < 0 || gk >= G.nz) continue;
@@ -960,17 +1012,33 @@ export function* sunbreakTileSteps(cell: number, ti: number, tk: number, ground:
       groundAt[lk * L + li] = g;
       const p = sunbreakPlan(x, z);
       wallAt[lk * L + li] = p.wall;
-      if (p.wall > shell) continue;
-      const raw = roofOf(p, x, z);
-      const open = openTo(raw, g, x, z);
+      const dry = p.wall <= shell;
+      const range = sunbreakFloodRange(x, z);
+      if (!dry && !range) continue;
+      const raw = dry ? roofOf(p, x, z) : 0;
+      const open = dry && openTo(raw, g, x, z);
       const roof = Math.min(raw, g - ROOF_THICK);
+      // The labyrinth's rows (down to its floor's shell, deeper in a sump), and the flooded level's near its walls: samples
+      // far from any of its walls are left out (no surface can cross a cell there). Whether a sample is wanted is a pure
+      // function of where it is, so neighbouring tiles agree on their shared samples.
+      const dryLo = Math.min(DRY_Y0, p.dip - 1.5);
+      const want = FLOOD_NOISE + 2 * cell + 0.4;
+      let skip = -Infinity;
       for (let j = 0; j < ny; j++) {
         const y = b.y0 + j * cell;
         if (y > g + 1.2) break;
-        field[at(li, j, lk)] = stoneIn(p, open, roof, x, y, z, g);
+        if (!(dry && y >= dryLo)) {
+          if (!range || y < range.y0 || y > range.y1 || y < skip) continue;
+          const d = Math.abs(sunbreakFloodRough(x, y, z));
+          if (d > want) {
+            skip = y + (d - want) * 0.9;
+            continue;
+          }
+        }
+        field[at(li, j, lk)] = withBore(dry ? stoneIn(p, open, roof, x, y, z, g) : y - g, boreAt(li, j, lk, x, y, z));
       }
     }
-    if (lk % 4 === 3) yield;
+    yield;
   }
   // Which columns are within reach of an opening (their top is drawn as a rim).
   const reach = Math.ceil(rimReach / cell);

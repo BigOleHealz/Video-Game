@@ -3,6 +3,8 @@ import type { InputCommand } from './input';
 import { Buttons, MoveMode, type PlayerState } from './movement';
 import { PLAYER_RADIUS, type PhysicsWorld } from './physics';
 import { caveCarryTarget, cavePocketAt, inCave } from './sea-caves';
+import { sunbreakWadeFloor } from './world/sunbreak';
+import { inSunbreakFlood, sunbreakFloodCarry, sunbreakFloodPocketAt } from './world/sunbreak-flood';
 import { beachGround, nearestShore, outsideShelf, seabedY, SEAWALL_THICKNESS, sideNormal, WATER_LEVEL, type ShoreSide } from './water';
 import { rockTopY } from './drop-off-rocks';
 import { wreckCeilingY, wreckFloorY } from './shipwreck';
@@ -100,9 +102,13 @@ export function wadeSpeed(y: number, surface: number = WATER_LEVEL): number {
 
 /** After a walker's move: deep enough to float, they're swimming now. Returns true when they started. */
 export function wadeIntoSwim(p: PlayerState, lands: readonly Land[]): boolean {
-  if (p.y >= swimRestY(p.x, p.z) || groundUnder(lands, p.x, p.z) === undefined) return false;
-  const [vx, vz] = [p.vx, p.vz];
+  if (p.y >= swimRestY(p.x, p.z)) return false;
+  // (Or stood on a floor down in the Sunbreak Caves' flooded level: swimming from where they are.)
+  const drowned = inSunbreakFlood(p.x, p.y + SWIM_DRAFT, p.z, 0);
+  if (!drowned && groundUnder(lands, p.x, p.z) === undefined) return false;
+  const [vx, vz, y] = [p.vx, p.vz, p.y];
   startSwimming(p, p.x, p.z);
+  if (drowned) p.y = Math.min(p.y, swimRestY(p.x, p.z, y), y + 0.3);
   p.vx = vx;
   p.vz = vz;
   return true;
@@ -178,12 +184,18 @@ export const swimDepth = (p: PlayerState): number => Math.max(0, swimRestY(p.x, 
 export const swimRestY = (x: number, z: number, y?: number): number => {
   const pool = poolSurfaceAt(x, z);
   if (pool !== undefined) return Math.fround(pool - SWIM_DRAFT);
-  const pocket = y === undefined ? undefined : cavePocketAt(x, y + SWIM_DRAFT, z);
+  const pocket = y === undefined ? undefined : (cavePocketAt(x, y + SWIM_DRAFT, z) ?? sunbreakFloodPocketAt(x, y + SWIM_DRAFT, z));
   return pocket ? Math.fround(pocket.surface - SWIM_DRAFT) : SWIM_REST_Y;
 };
 
 /** The ground under the water a swimmer can stand up on, if any: a beach's slope or the pool's floor. */
-const groundUnder = (lands: readonly Land[], x: number, z: number): number | undefined => (poolSurfaceAt(x, z) !== undefined ? poolFloorAt(x, z) : beachGround(lands, x, z));
+/** (Under Palm Cay, the Sunbreak Caves' floor: a sump's funnel, where walkers wade in and swimmers climb out.) */
+const groundUnder = (lands: readonly Land[], x: number, z: number): number | undefined => (poolSurfaceAt(x, z) !== undefined ? poolFloorAt(x, z) : (sunbreakWadeFloor(x, z) ?? beachGround(lands, x, z)));
+
+/** In flooded rock: Blackwater Caves or the Sunbreak Caves' flooded level (a roof over the water). */
+const inFloodedCave = (x: number, y: number, z: number, pad?: number): boolean => inCave(x, y, z, pad) || inSunbreakFlood(x, y, z, pad);
+/** The air pocket over a diver in either, if any. */
+const pocketAt = (x: number, y: number, z: number) => cavePocketAt(x, y, z) ?? sunbreakFloodPocketAt(x, y, z);
 
 /** A diver this deep (m below floating, head about a metre under) can't be seen from above or hit by gunfire: water stops bullets within a metre or so. */
 export const HIDDEN_DEPTH = 1.2;
@@ -400,7 +412,8 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   // Swum in to a beach: stand up and wade from here.
   if (atSurface) {
     const ground = groundUnder(world.lands, p.x, p.z);
-    if (ground !== undefined && ground >= swimRestY(p.x, p.z) + STAND_MARGIN) {
+    // (Within a step of the feet: never up through rock, as from a pocket in the flooded caves to the floor over it.)
+    if (ground !== undefined && ground >= swimRestY(p.x, p.z, p.y) + STAND_MARGIN && ground <= p.y + SWIM_DRAFT) {
       const air = p.air;
       resetSwim(p);
       if (air !== undefined && air < BREATH) p.air = air;
@@ -452,8 +465,13 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   if (atSurface && air >= BREATH_TO_DIVE) surfacing = false;
   // In Blackwater Caves there's a roof over the water: out of breath, a diver is carried along the tunnels to air (a
   // mouth or a pocket) instead of up.
-  const caveHere = inCave(p.x, p.y + SWIM_DRAFT, p.z);
-  const carry = surfacing && caveHere && !atSurface && !cavePocketAt(p.x, p.y + SWIM_DRAFT, p.z) ? caveCarryTarget(p.x, p.y + SWIM_DRAFT, p.z) : null;
+  const caveHere = inFloodedCave(p.x, p.y + SWIM_DRAFT, p.z);
+  const carry =
+    surfacing && caveHere && !atSurface && !pocketAt(p.x, p.y + SWIM_DRAFT, p.z)
+      ? inCave(p.x, p.y + SWIM_DRAFT, p.z)
+        ? caveCarryTarget(p.x, p.y + SWIM_DRAFT, p.z)
+        : sunbreakFloodCarry(p.x, p.y + SWIM_DRAFT, p.z)
+      : null;
   const carryDy = carry ? carry.y - (p.y + SWIM_DRAFT) : 0;
   const rise = carry ? Math.max(-1, Math.min(1, carryDy)) : surfacing || wallRise ? 1 : (input.buttons & Buttons.Rise ? 1 : 0) - (input.buttons & Buttons.Dive ? 1 : 0);
 
@@ -518,7 +536,7 @@ export function stepSwim(pid: number, p: PlayerState, input: InputCommand, world
   let [mx, mz] = [vx * dt, vz * dt];
   // So does a cliff in the reef wall: a step in the seabed itself higher than that.
   // Not in the caves, where the "cliff" is the tunnel's way on under the plateau.
-  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || (!inCave(x, y + SWIM_DRAFT, z) && cliffBlocks(world.lands, p.x, p.z, x, z, y));
+  const blocked = (x: number, z: number) => rockBlocks(world.lands, x, z, y) || (!inFloodedCave(x, y + SWIM_DRAFT, z) && cliffBlocks(world.lands, p.x, p.z, x, z, y));
   if (!pool && (mx !== 0 || mz !== 0) && blocked(p.x + mx, p.z + mz)) {
     if (!blocked(p.x + mx, p.z)) mz = 0;
     else if (!blocked(p.x, p.z + mz)) mx = 0;
