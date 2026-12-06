@@ -22,7 +22,10 @@ export function palmGroundMaterial(sandMap: THREE.Texture, grassMap: THREE.Textu
   // The scrub's floor: leaf litter, browned and greyed toward sea grape and buttonwood litter rather than autumn orange.
   const litterTex = tex.node('leaf-litter', p.div(1.6)).rgb;
   const litterLum = litterTex.dot(vec3(0.3, 0.55, 0.15));
-  const litter = mix(vec3(litterLum), litterTex, 0.55).mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(0.88));
+  // The litter photo's light and dark leaves tile into a paver-like pattern at walking distance: a third of its contrast off,
+  // with a slower wander of drier and darker drifts over it instead.
+  const litterSoft = mix(vec3(0.34, 0.27, 0.18), mix(vec3(litterLum), litterTex, 0.55), 0.7);
+  const litter = litterSoft.mul(vec3(0.84, 0.78, 0.6)).mul(n2.mul(0.08).add(n3.mul(0.12)).add(0.9));
   // Sparse salt-burnt grass in the open, broken patches of it.
   const grassTex = texture(grassMap, p.div(1.7)).rgb;
   const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
@@ -114,7 +117,8 @@ export function palmTrailMaterial(tex: PalmCayTextures): THREE.MeshStandardNodeM
   const n = mx_noise_float(vec2(p.x.mul(1.3), p.y.mul(1.3)));
   const n2 = mx_noise_float(vec2(p.x.mul(0.35).add(17), p.y.mul(0.35)));
   const speck = mx_noise_float(vec2(p.x.mul(19), p.y.mul(19))).mul(0.5).add(mx_noise_float(vec2(p.x.mul(53).add(3), p.y.mul(53))).mul(0.5));
-  const grit = tex.node('coral-grit', p.div(1.8)).rgb.mul(vec3(0.66, 0.62, 0.54)).mul(speck.mul(0.3).add(1));
+  const gritTex = tex.node('coral-grit', p.div(1.8)).rgb;
+  const grit = mix(vec3(0.62, 0.55, 0.43), gritTex, 0.72).mul(vec3(0.68, 0.62, 0.52)).mul(speck.mul(0.25).add(1));
   // Worn darker and smoother down the middle where most feet go.
   const worn = smoothstep(0.7, 0.1, edge.add(n.mul(0.2)));
   const path = grit.mul(mix(float(1), float(0.86), worn)).mul(n2.mul(0.1).add(0.95));
