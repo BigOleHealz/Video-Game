@@ -24,6 +24,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, join, prune, simplify, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
+import { bodyNormals } from './body-normals';
 
 type Mat = number[];
 const IDENTITY: Mat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -366,7 +367,11 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
       material.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
       if (/glass/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.05);
       else if (/body|bodycolo/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.35);
-      else if (/rim|tire|tyre/i.test(name)) material.setMetallicFactor(0.3).setRoughnessFactor(0.6);
+      // Bright work is a mirror and rubber is dull: plain factors that read as chrome and tyre, not grey plastic.
+      else if (/chrome/i.test(name)) material.setMetallicFactor(1).setRoughnessFactor(0.18);
+      else if (/tire|tyre/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.85);
+      else if (/rim/i.test(name)) material.setMetallicFactor(0.9).setRoughnessFactor(0.3);
+      else if (/taillight|lens/i.test(name)) material.setMetallicFactor(0).setRoughnessFactor(0.15);
       else material.setMetallicFactor(0).setRoughnessFactor(0.6);
     }
   }
@@ -384,6 +389,8 @@ export async function importModel(input: Uint8Array, opts: ImportOptions): Promi
   const before = total();
   if (before > opts.tris) {
     await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: opts.tris / before, error: opts.error ?? 0.02, lockBorder: false }));
+    // A car's paint is thin shells: simplified, it needs its normals worked out again (body-normals.ts).
+    if (opts.car) await doc.transform(bodyNormals());
   }
   if (opts.colorOnly) {
     for (const m of root.listMaterials()) m.setNormalTexture(null).setOcclusionTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(0.85);

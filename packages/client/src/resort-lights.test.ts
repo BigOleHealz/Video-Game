@@ -65,3 +65,10 @@ describe('resort tower shading', () => {
     expect(src).not.toMatch(/info\.y\.greaterThanEqual/);
   });
 });
+
+describe('resort tower rooms at night', () => {
+  it('shades each lit room with a ceiling glow, curtains and varied brightness, not one flat tone', async () => {
+    const src = (await import('node:fs')).readFileSync(new URL('./resort-tower.ts', import.meta.url), 'utf8');
+    for (const part of ['const ceiling', 'const curtain', 'const brightness', 'const tv']) expect(src).toContain(part);
+  });
+});
