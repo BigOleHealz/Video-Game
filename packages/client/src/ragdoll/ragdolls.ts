@@ -19,6 +19,8 @@ export type GetUp = () => { blend: number; total: number } | null;
  * usually overlapping them then). A body started at the bumper meets the car's body at once and rolls over it.
  */
 const CAR_GRACE = 0.3;
+/** How fast a body thrown through a windscreen turns over forward (rad/s): about a turn a second. */
+const EJECT_SPIN = 6;
 /**
  * A car seen to hit someone here goes ahead and throws them down (the server's word takes a round trip and the
  * interpolation delay, by which time the car is through them); if the server hasn't said they're down this long
@@ -115,7 +117,19 @@ export interface PersonState {
    * tumble along with it, not as if their own car had hit them, and the body is kept near the server's slide so
    * they get up where the server has them.
    */
-  launch?: { vx: number; vz: number; thrown?: boolean } | null;
+  launch?: Launch | null;
+}
+
+/**
+ * A body leaving a vehicle with the server's velocity: a bail's slide out of the door, a carjack's shove (`thrown`),
+ * or a throw out through the windscreen (`eject`, with the server's upward speed `vy`: fall.ts isThrown).
+ */
+export interface Launch {
+  vx: number;
+  vz: number;
+  vy?: number;
+  thrown?: boolean;
+  eject?: boolean;
 }
 
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
@@ -169,6 +183,8 @@ interface Limp {
 
 interface Person {
   key: string;
+  /** In the air after a throw through a windscreen (PersonState.launch.eject): cars don't meet the body yet. */
+  ejecting?: boolean;
   root: THREE.Object3D;
   rig: Rig | null;
   rigFor: THREE.Object3D | null;
@@ -420,7 +436,8 @@ export class Ragdolls {
     for (const p of active) {
       const limp = p.limp!;
       limp.age += dt;
-      if (!limp.groupsOn && limp.age >= CAR_GRACE) {
+      // A body thrown through a windscreen flies over the cars as the server's does: it meets them once it's landed.
+      if (!limp.groupsOn && limp.age >= CAR_GRACE && !p.ejecting) {
         limp.groupsOn = true;
         setCarContact(limp.bodies!, p.rig!, true);
       }
@@ -444,7 +461,8 @@ export class Ragdolls {
     let p = this.people.get(key);
     const fresh = !p;
     if (!p) {
-      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, predicted: null, seenAt: this.clock, hold: null, torn: [] };
+      // Out through a windscreen, first seen on foot as they leave the seat: they were up (seated) a moment ago.
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down && !s.launch?.eject, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, predicted: null, seenAt: this.clock, hold: null, torn: [] };
       this.people.set(key, p);
     }
     // Not drawn on foot for a while (in a car, or out of view): where they were last is stale, so it's no speed.
@@ -509,7 +527,9 @@ export class Ragdolls {
     p.down = s.down || p.predicted !== null;
     // Someone seen standing goes down under a car: tell the car (a thud, and a jolt if it's ours), rig or not.
     let struck: Impact | null = null;
-    if (falls && wasUp && !fresh && s.launch) struck = { kind: 'none' };
+    const eject = !!s.launch?.eject;
+    p.ejecting = eject && s.down;
+    if (falls && wasUp && (!fresh || eject) && s.launch) struck = { kind: 'none' };
     else if (falls && wasUp && !fresh) {
       struck = predicted ?? this.cause(s);
       if (struck.kind === 'car' && struck.car !== undefined) this.onCarHit?.(struck.car, s.x, s.z, Math.hypot(struck.vx, struck.vz));
@@ -518,7 +538,9 @@ export class Ragdolls {
     // Someone first drawn on the way down with a shove to carry (a driver thrown out of a car) is drawn standing until
     // their rig is in and has been animated once, so the body is built from a posed skeleton (not tipped over while it
     // loaded, nor the model's unposed one), and then tumbles out with the shove.
-    const launching = falls && !!s.launch && s.alive && (fresh || rigNew || !p.rig);
+    // Thrown through a windscreen, the skeleton is already posed (seated at the wheel the frame before): limp at once,
+    // from the seated pose, before the body has flown on ahead of where it's drawn.
+    const launching = falls && !!s.launch && s.alive && (fresh || rigNew || !p.rig) && !(eject && p.rig);
     if (launching) p.down = false;
 
     if (!p.rig) {
@@ -540,8 +562,8 @@ export class Ragdolls {
     if (falls && !p.limp && !(p.risen && s.alive)) {
       if (launching) {
         // Standing this frame (above).
-      } else if (!fresh && !rigNew) {
-        const launch = wasUp && s.launch ? s.launch : null;
+      } else if ((!fresh && !rigNew) || (eject && wasUp)) {
+        const launch: Launch | null = wasUp && s.launch ? s.launch : null;
         this.goLimp(p, s, wasUp || p.blend ? (struck ?? this.cause(s)) : { kind: 'none' }, false, launch);
       } else {
         // Already down when first drawn: lie where they fell if we saw it, else on their back.
@@ -726,7 +748,7 @@ export class Ragdolls {
     }
   }
 
-  private goLimp(p: Person, s: PersonState, impact: Impact, lying = false, launch: { vx: number; vz: number; thrown?: boolean } | null = null): void {
+  private goLimp(p: Person, s: PersonState, impact: Impact, lying = false, launch: Launch | null = null): void {
     const rig = p.rig!;
     p.blend = null;
     // Hit by a car we can see: start at its bumper (or side), out of its body, and let the body meet it at once.
@@ -772,18 +794,36 @@ export class Ragdolls {
       p.vz = launch.vz;
     }
     const inherit = lying ? { x: 0, z: 0 } : { x: p.vx, z: p.vz };
-    const lift = launch ? BAIL_LIFT : 0;
+    const lift = launch ? (launch.vy ?? BAIL_LIFT) : 0;
     for (const b of limp.bodies) b.setLinvel({ x: inherit.x, y: lift, z: inherit.z }, true);
+    // Out through the windscreen: the head and shoulders lead and the legs trail out of the footwell, so the body goes
+    // over head first, tumbling as a real one does.
+    if (launch?.eject) {
+      // The whole body also turns over forward about the axis across the car (up x travel), head first.
+      const speed = Math.hypot(inherit.x, inherit.z) || 1;
+      const [ax, az] = [inherit.z / speed * EJECT_SPIN, -inherit.x / speed * EJECT_SPIN];
+      const o = limp.bodies[0]!.translation();
+      limp.bodies.forEach((b, i) => {
+        const k = i >= 2 && i < 6 ? 0.82 : i >= 6 ? 1.12 : 1;
+        const r = b.translation();
+        const [rx, ry, rz] = [r.x - o.x, r.y - o.y, r.z - o.z];
+        // v += w x r with w = (ax, 0, az).
+        b.setLinvel({ x: inherit.x * k - az * ry, y: lift * (i >= 2 && i < 6 ? 0.85 : 1.05) + az * rx - ax * rz, z: inherit.z * k + ax * ry }, true);
+        b.setAngvel({ x: ax, y: 0, z: az }, true);
+      });
+    }
     // Thrown (a driver shoved out of their car): the top of the body goes first and the feet drag, so they pitch over
     // onto the road instead of gliding along upright.
-    if (launch?.thrown) limp.bodies.forEach((b, i) => {
+    else if (launch?.thrown) limp.bodies.forEach((b, i) => {
       const k = i >= 2 && i < 6 ? 0.45 : i >= 6 ? 1.2 : 1;
       b.setLinvel({ x: inherit.x * k, y: lift * 0.5, z: inherit.z * k }, true);
     });
     applyImpact(limp.bodies, impact, p.key);
     // Started clear of the car that hit them, it meets them now; else it's overlapping them, and starts pushing once they're clear.
-    setCarContact(limp.bodies, rig, carNow);
-    limp.groupsOn = carNow;    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
+    // A body out through a windscreen starts over its own car's bonnet: the car meets it only once it's clear.
+    const carMeets = carNow && !launch?.eject;
+    setCarContact(limp.bodies, rig, carMeets);
+    limp.groupsOn = carMeets;    // Killed by a blast: gore takes limbs off (after the bodies are thrown, so the copies fly with them).
     if (impact.kind === 'blast' && !s.alive) this.onBlastDeath?.(p.key, impact, s.tick);
     // Crushed: gore first (limbs and head off the whole body), then the weight flattens what's left.
     if (impact.kind === 'crush') {

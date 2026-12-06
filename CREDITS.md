@@ -1901,7 +1901,7 @@ https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The bald cypresses in Sawgrass Island's domes and swamps, Spanish moss and all (packages/client/src/glades-flora.ts). Stood on the ground and scaled to 21 m by tools/assets/src/import-model.ts.
+The bald cypresses in Sawgrass Island's domes and swamps, Spanish moss and all (packages/client/src/glades-flora.ts). Stood on the ground and scaled to 21 m by tools/assets/src/import-model.ts. Its far cards (glades/bald-cypress-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
 
 ## glades/hammock-oak
 
@@ -1910,7 +1910,7 @@ https://sketchfab.com/3d-models/lowpoly-scan-trees-pack-1-live-oak-w-graffiti-19
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts.
+The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
 
 ## cays/scrub-cards
 
