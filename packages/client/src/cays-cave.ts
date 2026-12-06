@@ -528,7 +528,9 @@ export class SunbreakView {
         let wet = false;
         if (i < n && nearSunbreak(x, z)) {
           const p = sunbreakPlan(x, z);
-          wet = p.wall < 0.5 && p.floor < WATER_LEVEL + 0.08;
+          // Reach a little up the basin's sides: the rising rock covers the sheet's edge, so no gap is left between
+          // them for the bay's own surface (which runs under the key, sky-blue) to show through as slivers (#907).
+          wet = p.wall < 0.8 && p.floor < WATER_LEVEL + 0.45;
         }
         if (wet && run < 0) run = i;
         // (Runs end every few metres, so the sky the water sees can change along a gallery.)
@@ -543,9 +545,15 @@ export class SunbreakView {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    // How much sky the water sees, like the rock's 'sky' (its second value unused): lit like the floor round it.
+    // How much sky the water sees, like the rock's 'sky': lit like the floor round it.
     const sky = new Float32Array((pos.length / 3) * 2);
-    for (let v = 0; v < pos.length / 3; v++) sky[v * 2] = 1 - sunbreakDark(pos[v * 3]!, pos[v * 3 + 2]!, near);
+    // Second value: how deep the water stands over the floor there (m), for the depth tint.
+    for (let v = 0; v < pos.length / 3; v++) {
+      const vx = pos[v * 3]!;
+      const vz = pos[v * 3 + 2]!;
+      sky[v * 2] = 1 - sunbreakDark(vx, vz, near);
+      sky[v * 2 + 1] = nearSunbreak(vx, vz) ? Math.min(3, Math.max(0, y - sunbreakPlan(vx, vz).floor)) : 0;
+    }
     g.setAttribute('sky', new THREE.BufferAttribute(sky, 2));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.poolMaterial);
