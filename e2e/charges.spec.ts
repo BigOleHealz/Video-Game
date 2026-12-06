@@ -40,6 +40,14 @@ const tap = (page: Page, code: string) => page.evaluate(async (code) => {
   g.press(code, false);
 }, code);
 
+/** 6 is the throwables column: each press draws the next carried there (grenade, Molotov, C4, mine). Press until C4 is out. */
+async function pickC4(page: Page): Promise<void> {
+  for (const next of [13, 14, 11]) {
+    await tap(page, 'Digit6');
+    await expect.poll(() => game(page, (g) => g.weapon)).toBe(next);
+  }
+}
+
 async function join(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
@@ -59,9 +67,8 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   await expect.poll(findCar, { timeout: 30_000 }).toBeTruthy();
   const car = (await findCar())!;
 
-  // C4 (the twelfth weapon, on the equals key) lobbed at the car's boot: it sticks to the car, for A and for B.
-  await tap(a, 'Equal');
-  await expect.poll(() => game(a, (g) => g.weapon)).toBe(11);
+  // C4 (6, the throwables, pressed until it comes round: grenade, Molotov, C4) lobbed at the car's boot: it sticks to the car, for A and for B.
+  await pickC4(a);
   await game(a, (g) => g.aim(-2, 1.0, 3.0));
   await a.waitForTimeout(500);
   await tap(a, 'Mouse0');
@@ -70,7 +77,7 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
   await expect.poll(() => onCar(b)).toBe(true);
 
   // A mine laid at A's feet, facing away from the car: both see it, and it goes live.
-  await tap(a, 'BracketRight');
+  await tap(a, 'Digit6');
   await expect.poll(() => game(a, (g) => g.weapon)).toBe(12);
   await game(a, (g) => g.setYaw(Math.PI / 2));
   await a.waitForTimeout(500);
@@ -90,8 +97,7 @@ test('C4 thrown onto a car and a mine laid are seen by both players, and the det
 test('right-click with C4 in hand sets off every C4 we have out, and shows the hint', async ({ page }) => {
   test.setTimeout(180_000);
   await join(page);
-  await tap(page, 'Equal');
-  await expect.poll(() => game(page, (g) => g.weapon)).toBe(11);
+  await pickC4(page);
   await game(page, (g) => g.aim(-2, 1.0, 3.0));
   await page.waitForTimeout(500);
   await tap(page, 'Mouse0');

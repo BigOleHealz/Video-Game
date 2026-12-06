@@ -33,8 +33,8 @@ import { FISH, fishOf, fishPose, SCHOOLS, SpearHit, TICK_HZ as SPEAR_TICK_HZ, WA
 import { GearUi } from './gear-ui';
 import { FishingUi } from './fishing-ui';
 import { FishingView } from './fishing-view';
-import { HolsterUi } from './holster-ui';
-import type { CardAmmo, HolsterId } from './holsters';
+import { WeaponSelectUi, type SelectFrame } from './weapon-select-ui';
+import { cycleIn, type CardAmmo } from './weapon-select';
 import { DrunkUi } from './drunk-ui';
 import { DrinkView } from './drink-view';
 import { FishMarketUi, haulInput } from './fish-market-ui';
@@ -421,8 +421,7 @@ function deviceHints(): DeviceHints {
 }
 
 /** Interpolates a drawn pose; a jump over 4 m (teleport, getting in or out) snaps. */
-/** Where each holster is worn: a bone, or the midpoint of two (holster-ui.ts draws a line from its card to here). */
-/** Each weapon's rounds for the holster cards: the snapshot's own count for the one in hand, the mags for the rest. */
+/** Each weapon's rounds for the selector's tiles: the snapshot's own count for the one in hand, the mags for the rest. */
 function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve: ((weapon: number) => number | undefined) | null): CardAmmo[] {
   const out: CardAmmo[] = [];
   for (let w = 0; w < WEAPONS.length; w++) {
@@ -434,41 +433,6 @@ function cardAmmo(mags: readonly number[], self: PlayerSnapshot | null, reserve:
   return out;
 }
 
-const HOLSTER_BONES: Record<HolsterId, readonly string[]> = {
-  back: ['Bip01_Spine2'],
-  pack: ['Bip01_Neck'],
-  shoulder: ['Bip01_R_UpperArm'],
-  hip: ['Bip01_R_Thigh', 'Bip01_Pelvis'],
-  hands: ['Bip01_R_Hand'],
-  wrist: ['Bip01_L_Forearm'],
-  chest: ['Bip01_Spine1', 'Bip01_L_UpperArm'],
-};
-const boneAt = new THREE.Vector3();
-const boneSum = new THREE.Vector3();
-
-/** Our holsters on screen (px), from the avatar's bones; null without a body. Each holster left out if it's behind the camera. */
-function holsterAnchors(avatar: THREE.Object3D | undefined, camera: THREE.Camera): Partial<Record<HolsterId, { x: number; y: number }>> | null {
-  if (!avatar || !avatar.visible) return null;
-  avatar.updateMatrixWorld(true);
-  camera.updateMatrixWorld();
-  const out: Partial<Record<HolsterId, { x: number; y: number }>> = {};
-  for (const [id, names] of Object.entries(HOLSTER_BONES) as [HolsterId, readonly string[]][]) {
-    boneSum.set(0, 0, 0);
-    let n = 0;
-    for (const name of names) {
-      const bone = avatar.getObjectByName(name) ?? avatar.getObjectByName(name.replace(/_/g, ' '));
-      if (!bone) continue;
-      bone.getWorldPosition(boneAt);
-      boneSum.add(boneAt);
-      n++;
-    }
-    if (!n) continue;
-    boneSum.divideScalar(n).project(camera);
-    if (boneSum.z >= 1 || boneSum.z <= -1) continue;
-    out[id] = { x: ((boneSum.x + 1) / 2) * innerWidth, y: ((1 - boneSum.y) / 2) * innerHeight };
-  }
-  return out;
-}
 
 /** Our own airspeed for the wind's roar (audio/wind-rush.ts): falling, flying a wingsuit or under canopy. Null on the ground. */
 function windOf(p: PlayerState | undefined): WindSound | null {
@@ -1793,10 +1757,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const marketUi = new MarketUi((action, stall, item) => connection.sendMarket(action, stall, item), detectTouch(location.search));
   /** Gear: the dive desk's scuba set and the quartermaster's jetpack, their switches, and the tank and mask (or the pack) on whoever wears one. */
   const gearUi = new GearUi((action, item) => connection.sendGear(action, item), detectTouch(location.search), hasBase(layout));
-  // Tab (or the phone's weapon chip): every holster on the body, a flick to pick, let go to draw (holster-ui.ts).
-  const holsterUi = new HolsterUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
-  input.onHolster = (down) => holsterUi.key(down);
-  const holsterLook = (dx: number, dy: number): void => holsterUi.look(dx, dy);
+  // Tab (or the phone's weapon chip): the weapon grid, numbers or flicks to pick, let go to draw (weapon-select-ui.ts).
+  const selectUi = new WeaponSelectUi({ equip: (weapon) => { input.touch.pick = weapon; }, toggleJetpack: () => gearUi.switchItem('jetpack') }, touchUi);
+  input.onWeaponMenu = (down) => selectUi.key(down);
+  const selectLook = (dx: number, dy: number): void => selectUi.look(dx, dy);
+  /** What the selector saw last frame, for the number keys with the menu closed. */
+  let selectNow: SelectFrame | null = null;
+  /** The last weapon a number key asked for, and when. */
+  let numberPick: { weapon: number; at: number } | null = null;
+  // A number key: the open menu's column or weapon; in a crewed aircraft a seat (1 is the first); otherwise a weapon
+  // column, again to cycle through it (weapon-select.ts).
+  input.onNumber = (n) => {
+    if (selectUi.number(n)) return undefined;
+    const craft = predictor?.vehicle;
+    if (craft && seatKeys(craft)) return n - 1;
+    if (!selectNow) return undefined;
+    // A press before the server has drawn the last pick cycles on from that pick, not from what's still in hand.
+    const pending = numberPick && performance.now() - numberPick.at < 1500 && numberPick.weapon !== selectNow.inHand ? numberPick.weapon : selectNow.inHand;
+    const weapon = cycleIn(n, selectNow.owned, pending, selectNow.mode);
+    if (weapon === null) return undefined;
+    numberPick = { weapon, at: performance.now() };
+    return weapon;
+  };
   const scubaView = new ScubaView();
   /** The diver scooter (shared scooter.ts) in the hands of whoever has one out, posed over the swim clip, and its motor's bubbles. */
   const scooterView = new ScooterView(haveAssets && assets.has(SCOOTER_MODEL) ? () => assets.instantiate(SCOOTER_MODEL) : null);
@@ -2126,7 +2108,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Players the server says are winding up a throw, last snapshot: one that stops has thrown (their arm whips through). */
   let windingNow = new Set<number>();
-  // Our own magazine counts by weapon (the server sends what changed), for the holster cards.
+  // Our own magazine counts by weapon (the server sends what changed), for the selector's tiles.
   const ownMags: number[] = [];
   /** Our own throw held ready: the local tick Fire went down (a grenade's fuse is running from then), and which weapon. */
   let localCook: { at: number; weapon: number } | null = null;
@@ -3500,9 +3482,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Use a buy point (an index into ZOMBIE_SHOP), as E or the BUY button does. */
     zombieBuy: (spot: number) => connection.sendZombieBuy(spot),
     get gear() { return { state: gearUi.latest, desk: gearUi.prompting, notice: gearUi.notice, wearers: scubaView.wearers }; },
-    /** The holster selector: open, and what's picked. `holsterFlick` picks a holster as a mouse flick would (headless has no pointer lock). */
-    get holsters() { return { open: holsterUi.open, ...holsterUi.picked }; },
-    holsterFlick: (id: HolsterId) => holsterUi.flick(id),
+    /** The weapon selector: open, and what's highlighted. `selectStep` moves the highlight as a mouse flick would (headless has no pointer lock). */
+    get weaponSelect() { return { open: selectUi.open, ...selectUi.picked }; },
+    selectStep: (dx: number, dy: number) => selectUi.move(dx, dy),
+    /** Draws a weapon we carry, as a tap on its tile does (tests that just need a weapon in hand). */
+    drawWeapon: (weapon: number) => { input.touch.pick = weapon; },
     /** The jetpack: ours (worn, flying, fuel units, exhaust thrust), the gauge on screen, and how many packs are drawn. */
     get jetpack() {
       const me = predictor?.state;
@@ -5023,8 +5007,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     swimBase = swimmer && swimBase > 0 ? swimBase + (zoomDistance - swimBase) * Math.min(1, frameDt * 4) : zoomDistance;
     const baseDistance = swimmer ? swimBase : zoomDistance;
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
-    // The holster selector open on foot brings the camera in a little, so the body (and where each holster is worn) reads.
-    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.3 * holsterUi.blend : 1;
+    // The weapon selector open on foot brings the camera in a little.
+    const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.15 * selectUi.blend : 1;
     const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn * (zoomMode === 'car' ? 1 + STUNT_PULL * stuntK : 1);
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
@@ -6020,14 +6004,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const naval = navalNow ? { rounds: mk45Loader.rounds, load: 1 - Math.max(0, mk45Loader.next - localTick) / MK45_INTERVAL_TICKS, refill: Math.max(0, mk45Loader.refilled - localTick) * TICK_DT } : undefined;
     const tankLoad = tankNow && isTank(tankNow) ? 1 - Math.max(0, cannonLoaded - localTick) / CANNON_RELOAD_TICKS : undefined;
     if (selfSnap) hud.update({ tank: tankLoad, naval, mount: mountHud, gunAt, smoke: tankNow && isTank(tankNow) ? tankNow.flares ?? 0 : undefined, doorGun: !!gunnerGun, health: selfSnap.health, weapon: selfSnap.weapon, ammo: selfSnap.ammo, reserve: zombieRoom ? zombieUi.reserve(selfSnap.weapon) : undefined, armor: zombieRoom ? (zombieUi.latest?.armor ?? 0) / ZOMBIE_ARMOR_MAX : undefined, reloading: selfSnap.reloading, driving: (driving !== 0 && !drivingBy()) || !!gunnerGun, car: ownSnap ? Math.max(0, Math.min(1, ownSnap.health / VEHICLE_HEALTH)) : undefined, wanted: selfSnap.wanted, fuel: own && !isSub(own) && !isDestroyer(own) ? fuelOf(own) : undefined, pump: own && !isSub(own) && !isDestroyer(own) ? fuelSiteAt(own, isBoat(own))?.name : undefined, helm: own && isDestroyer(own) ? helmView(own) : undefined, depth: own && isSub(own) ? subDepth(own) : undefined, owned: selfSnap.owned, scoped, scopeZoom: scoped && ads?.zooms ? scope.magnification : undefined, breath: scope.breath / BREATH_HOLD, winded: scope.winded > 0, touchScope: touchUi, sights: (atEye && !scoped && adsK > 0.85) || !!mortarAimNow || !!droneNow, detonate: input.detonateMode && input.touch.charges && !touchUi, mortar: mortarAimNow ? { range: mortarAimNow.range, flight: mortarAimNow.flight, blocked: !mortarAimNow.clear, ready: input.mortarReady, reloading: selfSnap.reloading || selfSnap.ammo <= 0, edge: mortarAimNow.edge, refused: !!mortarAimNow.warn && mortarAimNow.clear, touch: !!touchUi } : input.mortarMode ? { carried: true, range: 0, flight: 0, touch: !!touchUi } : undefined, himars: laying ? { state: !himarsAimNow ? 'stowed' : !himarsAimNow.clear ? 'blocked' : !himarsAimNow.laid ? 'laying' : 'ready', range: himarsAimNow?.range, flight: himarsAimNow?.flight, rounds: podRounds === 0 && localTick >= salvoLoaded ? SALVO_ROCKETS : podRounds, load: podRounds === 0 && localTick < salvoLoaded ? 1 - Math.max(0, salvoLoaded - localTick) / HIMARS_RELOAD_TICKS : (podRounds || SALVO_ROCKETS) / SALVO_ROCKETS } : undefined, cash: selfSnap.cash, sport: hoops.isPlaying(playerId) || volley.isPlaying(playerId), swimming: !!self && inWater(self), air: self?.air !== undefined ? self.air / BREATH : undefined, scooter: predictor?.state?.scooter ? batteryShare(predictor.state) : undefined, scuba: self?.scuba ? { left: tankOf(self) / SCUBA_TANK, seconds: tankOf(self) } : undefined, underwater: murk, spear: !!predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state), speedo: own && !isAircraft(own) ? { speed: own.speed, top: topSpeedOf(own), unit: speedUnit } : undefined, flight: own && isAircraft(own) ? { ...flightView(own, own.y - groundUnder(own.x, own.y, own.z, own.id)), ...(input.stickMode ? { stick: input.stick } : {}) } : undefined });
-    // The holster selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
+    // The weapon selector: on foot everything, in a seat the window weapons, off where the hands or keys are busy.
     {
       const me = predictor?.state;
       const seat = me?.vehicle ? predictor?.vehicle : undefined;
       const busy = !selfSnap || selfSnap.health <= 0 || !!selfSnap.down || !me || flying || !!droneNow || isWing(me) || seatedNow || mapUi.isOpen || input.mortarLaid || (!!seat && (isTank(seat) || isHimars(seat)) && seat.driver === playerId);
       const mode = busy ? 'off' : me.vehicle ? 'compact' : 'body';
-      holsterUi.frame({ mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: holsterUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : null) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack'), anchors: mode === 'body' && holsterUi.open ? holsterAnchors(avatars.get(playerId), camera) : null }, frameDt);
-      input.lookSink = holsterUi.open && !touchUi ? holsterLook : null;
+      selectNow = { mode, owned: selfSnap?.owned ?? 0, inHand: selfSnap?.weapon ?? -1, ammo: selectUi.open ? cardAmmo(ownMags, selfSnap, zombieRoom ? (w) => zombieUi.reserve(w) : null) : [], hasJetpack: gearUi.owns('jetpack'), jetpackOn: gearUi.wears('jetpack') };
+      selectUi.frame(selectNow, frameDt);
+      input.lookSink = selectUi.open && !touchUi ? selectLook : null;
     }
     if (self) {
       const boats = rentals.flatMap(({ id, berth }) => {
@@ -6590,8 +6575,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     wingsuitView.dispose();
     jetWingView.dispose();
     gearUi.dispose();
-    holsterUi.dispose();
-    input.onHolster = input.lookSink = null;
+    selectUi.dispose();
+    input.onWeaponMenu = input.lookSink = null;
+    input.onNumber = null;
     drunkUi.dispose();
     drinkView.dispose();
     fishUi.dispose();
