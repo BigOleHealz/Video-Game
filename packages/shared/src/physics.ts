@@ -32,7 +32,7 @@ import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
 import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
-import { nearSunbreak, SUNBREAK_COLLISION_CELL, SUNBREAK_FRONT, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
+import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
 import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
@@ -266,10 +266,9 @@ export class PhysicsWorld {
   /** The Sunbreak Caves under Palm Cay (world/sunbreak.ts), where the layout has the key: walls, and the floor (ground). */
   private readonly sunbreakLand: Land | undefined;
   /** Its rock's tiles built so far (by tile key), and when each was last wanted (a count of ensureSunbreak calls). */
-  private readonly sunbreakTiles = new Map<number, { walls: RAPIER.Collider | null; floor: RAPIER.Collider | null; used: number }>();
+  private readonly sunbreakTiles = new Map<number, { walls: RAPIER.Collider | null; floor: RAPIER.Collider | null; props: RAPIER.Collider[]; used: number }>();
   private sunbreakKnown: Set<number> | null = null;
   private sunbreakUse = 0;
-  private sunbreakProps = false;
   /** Every collider of the Sunbreak Caves' tiles (walls and floors), for the flooded level's floor and roof probes. */
   private readonly sunbreakRock = new Set<number>();
   /** Mangrove Key, where the layout has it: its overlook's deck and stair are stood on through slopeAt. */
@@ -1694,18 +1693,13 @@ export class PhysicsWorld {
       if (floor) this.ground.add(floor.handle);
       if (walls) this.sunbreakRock.add(walls.handle);
       if (floor) this.sunbreakRock.add(floor.handle);
-      this.sunbreakTiles.set(tk * 4096 + ti, { walls, floor, used: use });
-      added = true;
-    }
-    // The blocks fallen from the roof and the flowstone at the walls' feet in the front caves (world/sunbreak-props.ts):
-    // walkers go round.
-    const f = SUNBREAK_FRONT;
-    if (!this.sunbreakProps && x > f.x0 - reach && x < f.x1 + reach && z > f.z0 - reach && z < f.z1 + reach) {
-      this.sunbreakProps = true;
-      for (const box of sunbreakPropBoxes(naturalPalm)) {
+      // The fallen blocks, flowstone and stalagmites standing in the tile (world/sunbreak-props.ts): walkers go round.
+      const props: RAPIER.Collider[] = [];
+      for (const box of sunbreakPropBoxes(naturalPalm, sunbreakTileBox(cell, ti, tk))) {
         const desc = RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz).setTranslation(box.x, box.y, box.z).setRotation({ x: 0, y: Math.sin(box.yaw / 2), z: 0, w: Math.cos(box.yaw / 2) });
-        this.world.createCollider(desc);
+        props.push(this.world.createCollider(desc));
       }
+      this.sunbreakTiles.set(tk * 4096 + ti, { walls, floor, props, used: use });
       added = true;
     }
     if (!added) return;
@@ -1721,6 +1715,7 @@ export class PhysicsWorld {
           this.ground.delete(t.floor.handle);
           this.world.removeCollider(t.floor, false);
         }
+        for (const c of t.props) this.world.removeCollider(c, false);
         this.sunbreakTiles.delete(key);
       }
     }

@@ -10,7 +10,7 @@ import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
-import { caveRockMaterial, SunbreakView } from './cays-cave';
+import { caveCrystalMaterial, caveFormationMaterial, caveRockMaterial, caveRootMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
@@ -596,7 +596,9 @@ export class CaysView {
       pool.aoNode = poolSky.mul(0.6).add(0.06);
       pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
       this.materials.push(pool);
-      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low');
+      const detail = { rock: cave, formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
+      this.materials.push(detail.formation, detail.crystal, detail.root);
+      this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low', { materials: detail, daylight: this.daylight });
       palm.near.add(this.sunbreak.group);
     }
     const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
