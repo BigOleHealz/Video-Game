@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gearPhase, labelTriangles, slideTriangles, STRIPPED } from './airframe-cut';
+import { gearPhase, labelTriangles, slideTriangles, splitGearSource, STRIPPED } from './airframe-cut';
 
 /** One triangle per corner list, flattened. */
 const tris = (...t: number[][][]): Float32Array => new Float32Array(t.flat(2));
@@ -74,5 +74,22 @@ describe('sliding a door open', () => {
     slideTriangles(pos, [{ cut: { min: [-1.8, 0.85, -2.95], max: [-1.1, 2.5, -0.95] }, by: [-0.1, 0, 1.85] }]);
     for (let k = 0; k < 9; k++) expect(pos[k]).toBeCloseTo(before[k]! + [-0.1, 0, 1.85][k % 3]!, 5);
     expect(Array.from(pos.slice(9))).toEqual(before.slice(9).map((v) => Math.fround(v)));
+  });
+});
+
+describe('splitGearSource', () => {
+  // Labels: 0 body, 1-3 gear and doors, 4 a breakup piece, and one already stripped.
+  const labels = () => new Uint8Array([0, 1, 2, 3, 4, STRIPPED]);
+
+  it("drops the gear from the simplified body's LOD (Low crushed the F-35's wheels into lumps)", () => {
+    const l = labels();
+    splitGearSource(l, 1, 4, false);
+    expect([...l]).toEqual([0, STRIPPED, STRIPPED, STRIPPED, 4, STRIPPED]);
+  });
+
+  it('keeps only the gear and doors from the fine LOD', () => {
+    const l = labels();
+    splitGearSource(l, 1, 4, true);
+    expect([...l]).toEqual([STRIPPED, 1, 2, 3, STRIPPED, STRIPPED]);
   });
 });

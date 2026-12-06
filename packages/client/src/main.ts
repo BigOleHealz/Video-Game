@@ -4695,6 +4695,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The dealer, croupier, pit boss and a few guests stand in their places while the gaming room is loaded.
     if (casinoRoom) {
       casinoRoom.update(frameDt);
+      if (predictor?.state) casinoRoom.standAt(predictor.state.x, predictor.state.z);
       for (const c of CASINO_CAST) {
         const who = avatarFor(c.id);
         who.position.set(c.x, 0, c.z);
@@ -5609,6 +5610,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lanternCafe?.update(camera.position);
     rentalShack?.update(performance.now() / 1000);
     terrace.update(frameDt, camera.position);
+    forecourt.wake(camera.position);
     // Sea life first: a shark holding a body pulls the ragdoll to its jaws in this step.
     const animals = buffer.sampleMarine(estimatedTick - INTERP_DELAY_TICKS, TICK_DT);
     debug.marine = animals;
@@ -6618,6 +6620,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     terrace.setNight(world.night);
     garden.setNight(world.night);
     forecourt.setNight(world.night);
+    skydiveView.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
     // in-game hour (so a noon capture never lights the glass at night), and again once the player has been near for a
     // while, when the cells round it have streamed in. Not inside, where it can't be seen, and only on High: six

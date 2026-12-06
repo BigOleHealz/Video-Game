@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { aircraftSpec, gearUp, hoverSet, isHelicopter, nozzle, power, VehicleModel, type VehicleSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { gearPhase, labelTriangles, slideTriangles, STRIPPED, type BoxCut, type RotorCut } from './airframe-cut';
+import { gearPhase, labelTriangles, slideTriangles, splitGearSource, STRIPPED, type BoxCut, type RotorCut } from './airframe-cut';
 import { toFloat } from './heli-view';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
@@ -822,7 +822,7 @@ export class AircraftView {
     if (!frame || !assets?.has(frame.asset)) return;
     this.loading.add(model);
     try {
-      const full = this.process(frame, this.lod);
+      const full = this.process(frame, this.lod, true);
       const simplest = assets.lods(frame.asset) - 1;
       if (simplest > this.lod) {
         let landed = false;
@@ -848,10 +848,19 @@ export class AircraftView {
     }
   }
 
-  /** One LOD of a model cut into its parts (rotors, gear, doors, breakup pieces) and merged per material. */
-  private async process(frame: Airframe, lod: number): Promise<Built> {
+  /**
+   * One LOD of a model cut into its parts (rotors, gear, doors, breakup pieces) and merged per material. With `fineGear`,
+   * a simplified LOD takes its landing gear and gear doors from the full model instead: the simplifier's error is a share
+   * of the whole mesh, so on Low's LOD it crushed the F-35's wheels into angular lumps, the first thing seen up close.
+   */
+  private async process(frame: Airframe, lod: number, fineGear = false): Promise<Built> {
     const gltf = await this.assets!.gltf(frame.asset, lod);
     gltf.scene.updateMatrixWorld(true);
+    const fine = fineGear && lod > 0 && frame.gear.length ? await this.assets!.gltf(frame.asset, 0) : null;
+    fine?.scene.updateMatrixWorld(true);
+    /** The labels of the gear legs' boxes and the doors: the parts a fine source stands in for. */
+    const gearFrom = 1 + frame.rotors.length;
+    const gearTo = gearFrom + frame.gear.reduce((n, g) => n + g.cuts.length, 0) + frame.doors.length;
     const breakup = frame.breakup ?? [];
     const cutPieces = breakup.flatMap((brk, k) => (brk.cut ? [k] : []));
     const boxes = [...frame.gear.flatMap((g) => g.cuts), ...frame.doors.map((door) => door.cut), ...cutPieces.map((k) => breakup[k]!.cut!)];
@@ -862,7 +871,7 @@ export class AircraftView {
     // First pass: every mesh flattened into the model's frame and labelled, and each piece's extent.
     const meshes: { flat: THREE.BufferGeometry; labels: Uint8Array; material: THREE.Material }[] = [];
     const extent = breakup.map(() => new THREE.Box3());
-    gltf.scene.traverse((o) => {
+    const visit = (fromFine: boolean) => (o: THREE.Object3D) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const whole = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
@@ -871,6 +880,8 @@ export class AircraftView {
       const pos = flat.getAttribute('position');
       if (frame.slides) slideTriangles(pos.array as Float32Array, frame.slides);
       const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes, frame.strip ?? []);
+      // With a fine source, the gear comes from it alone: dropped here from the simplified LOD, and only the gear kept from it.
+      if (fine) splitGearSource(labels, gearFrom, gearTo, fromFine);
       // Breakup labels move up to one per piece (by its index in breakup, not among the cut ones).
       for (let t = 0; t < labels.length; t++) {
         const l = labels[t]!;
@@ -880,7 +891,9 @@ export class AircraftView {
         for (let c = 0; c < 3; c++) extent[k]!.expandByPoint(this.lift.fromBufferAttribute(pos, t * 3 + c));
       }
       meshes.push({ flat, labels, material: this.restyle(frame, mesh.material as THREE.Material) });
-    });
+    };
+    gltf.scene.traverse(visit(false));
+    fine?.scene.traverse(visit(true));
     const pivots: THREE.Vector3[] = [
       ...frame.rotors.map((r) => new THREE.Vector3(...r.cut.hub)),
       // A leg (every box of it) folds about the top of its first box (the bay).
