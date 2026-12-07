@@ -177,6 +177,35 @@ describe('blood on the glass behind someone shot at the wheel (#783)', () => {
     expect(Math.abs(cabin[0]!.p[2] - hz)).toBeLessThan(0.1);
   });
 
+  it('a round in through the door (under the glass) still spatters the far window', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean }[];
+    };
+    const [hx, , hz] = cabinHead(c);
+    // From off the car's left at chest height, below the beltline: no glass on the way in.
+    const chest = c.belt - 0.15;
+    const shot = { shooter: 5, from: [hx - 6, chest, hz] as [number, number, number], to: [hx, chest, hz] as [number, number, number], target: 2, head: false, car: 3, seated: true };
+    view.sync([{ id: 3, x: 0, y: 0, z: 0, yaw: 0, glass: 0 }], [shot], true);
+    const blood = view.marks.filter((m) => m.blood);
+    expect(blood.some((m) => m.pane === Pane.FrontRight || m.pane === Pane.RearRight)).toBe(true);
+    expect(blood.some((m) => m.pane === Pane.FrontLeft)).toBe(false);
+  });
+
+  it('a round fired down into them from a standing shooter still spatters the far window, not just the door', () => {
+    const c = CABINS[5]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean }[];
+    };
+    const [hx, hy, hz] = cabinHead(c);
+    // From 2.4 m off the driver's door at a standing eye height, into the chest: in through the window, out low.
+    const shot = { shooter: 2, from: [hx - 2.4, 1.5, hz + 0.15] as [number, number, number], to: [hx, hy - 0.25, hz] as [number, number, number], target: 1, head: false, car: 9, seated: true };
+    view.sync([{ id: 9, x: 0, y: 0, z: 0, yaw: 0, glass: withPane(0, Pane.FrontLeft, SHATTERED) }], [shot], true);
+    expect(view.marks.some((m) => m.blood && (m.pane === Pane.FrontRight || m.pane === Pane.RearRight))).toBe(true);
+  });
+
   it('caps blood per tier, Low the fewest, the oldest splat going first', () => {
     expect(CAR_GLASS_FX.low.blood).toBeLessThan(CAR_GLASS_FX.medium.blood);
     expect(CAR_GLASS_FX.medium.blood).toBeLessThan(CAR_GLASS_FX.high.blood);

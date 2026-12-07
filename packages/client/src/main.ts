@@ -3846,6 +3846,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Whether our own body is drawn this frame. */
     get selfShown() { return !!avatars.get(playerId)?.visible; },
     /** Drive-by state for tests: aiming out of the vehicle, seated, and the gun held ready (#778). */
+    /** Screenshots: holds every seated hit reaction this many seconds in (null: as they play). */
+    seatHitAge: null as number | null,
+    /** Players hit in a car seat, and the round's push in that car's frame (tests). */
+    get seatHits() { return [...seatHits].map(([id, h]) => ({ id, car: h.car, x: h.push.x, z: h.push.z })); },
     get driveByState() { return { aiming: drivingBy(), pose: selfDriveByPose }; },
     /** Where a player's gun muzzle is and which way it points (world), or null with no gun drawn (drive-by checks). */
     gunOf(id: number) {
@@ -6709,7 +6713,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const hit = seatHits.get(id);
       let react: SeatReaction | undefined;
       if (hit && st.car && hit.car === st.vid) {
-        const t = (performance.now() - hit.at) / 1000;
+        const t = debug.seatHitAge ?? (performance.now() - hit.at) / 1000;
         react = seatReaction(hit.push, !!st.dead, t, hit.car % 2 ? 1 : -1);
         if (!st.dead && t > HIT_REACTION_TIME) seatHits.delete(id);
       } else if (hit) seatHits.delete(id);
