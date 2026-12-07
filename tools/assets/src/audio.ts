@@ -191,7 +191,7 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
-export const MUSIC = ['greatest-rhymes-ever', 'alligator-chedda', 'leaky-garbage-drip', 'country-healy-trap', 'scoopin-dung'];
+export const MUSIC = ['greatest-rhymes-ever', 'alligator-chedda', 'leaky-garbage-drip', 'country-healy-trap', 'scoopin-dung', 'trojan-magnum-opus'];
 
 export interface SoundFile {
   ogg?: string;

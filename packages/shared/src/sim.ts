@@ -287,8 +287,9 @@ export class Simulation {
     hulls: () => this.hulls(),
   };
 
-  constructor(readonly layout: BlockLayout) {
-    this.physics = new PhysicsWorld(layout);
+  /** `deferIsles`: the client's prediction world builds far isles' ground on approach (PhysicsWorld). */
+  constructor(readonly layout: BlockLayout, options: { deferIsles?: boolean } = {}) {
+    this.physics = new PhysicsWorld(layout, options);
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);

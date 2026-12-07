@@ -1480,13 +1480,15 @@ export class Effects {
       Object.assign(s, {
         x: x + Math.cos(a) * 0.15, y: WATER_LEVEL + 0.4, z: z + Math.sin(a) * 0.15,
         vx: leanX * v0 * k + Math.cos(a) * 0.6, vy: v0 * k, vz: leanZ * v0 * k + Math.sin(a) * 0.6,
-        life: 2.4 + this.r() * 1.6, s0: 0.5, s1: (1.6 + this.r() * 1.2) * Math.sqrt(height / 5), alpha: 0.8, lift: -5.5, drag: 0.9, spin: (this.r() - 0.5) * 0.4,
+        life: 2.4 + this.r() * 1.6, s0: 0.7, s1: (2.2 + this.r() * 1.6) * Math.sqrt(height / 5), alpha: 0.9, lift: -5.5, drag: 0.9, spin: (this.r() - 0.5) * 0.4,
         floor: WATER_LEVEL, e0: 0, e1: 0.35,
       });
       // Breath condensing in the air: white mist, a little greyer as it thins (not the sea's tinted spray).
-      const lit = 1.6 * (1 - 0.8 * this.night);
-      s.c0.setRGB(lit, lit, lit * 1.02);
-      s.c1.setRGB(lit * 0.9, lit * 0.92, lit * 0.95);
+      // HDR like the shell flash (line ~1575): under AgX a puff at 1.6 tone-mapped to a dirty tan, so push it well past
+      // white with a faint blue bias to read as a cold white plume against the sky.
+      const lit = 3.2 * (1 - 0.8 * this.night);
+      s.c0.setRGB(lit, lit * 1.01, lit * 1.05);
+      s.c1.setRGB(lit * 0.92, lit * 0.94, lit * 0.98);
     }
     this.shock.spawn(x, WATER_LEVEL + 0.03, z, 0.5, 3, 1.6, 0.25, true, this.r() * Math.PI * 2, true);
   }
