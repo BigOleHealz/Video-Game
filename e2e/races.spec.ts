@@ -48,8 +48,13 @@ test('driving a car onto the Harbor Loop start opens a lobby, counts down, runs 
     return false;
   }, { timeout: 30_000, intervals: [2_000] }).toBe(true);
 
-  // The lobby opens (phase 1) with the start ring lit, then the countdown (2), then the race runs (3).
+  // Sitting in a parked car doesn't enter a race (#964): drive up to the line, and the lobby opens (phase 1) with the
+  // start ring lit, then the countdown (2), then the race runs (3).
+  await page.waitForTimeout(3_000);
+  expect(await game(page, (g) => g.race.state?.phase ?? 0)).toBe(0);
+  await game(page, (g) => g.press('KeyW', true));
   await expect.poll(() => game(page, (g) => g.race.state?.phase ?? 0), { timeout: 30_000 }).toBe(1);
+  await game(page, (g) => g.press('KeyW', false));
   await expect(async () => expect(await game(page, (g) => g.race.hud?.title ?? '')).toContain('Harbor Loop')).toPass();
   await page.screenshot({ path: info.outputPath('1-lobby.png') });
   expect(await game(page, (g) => g.race.rings)).toBeGreaterThan(0);
