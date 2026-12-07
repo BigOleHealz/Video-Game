@@ -6,8 +6,8 @@
  * - humpback: "High-Poly Humbpack Whale" by K9239. Its barnacle clusters are dropped (painted in game) and its body,
  *   sculpted mid-stroke with the tail bent down, is straightened along its spine so the game can flex it.
  * - sperm-whale: "Sperm Whale" by amongusgamer (Bluh), a wrinkled-skin sculpt.
- * - giant-squid: "Sculptjanuary 2019, day 1: Giant Squid" by mvick13497. The mantle's axis is straightened and the
- *   arms are drawn out behind it (the sculpt's are short and curled for a 12 m Architeuthis).
+ * (The giant squid used to be built here too, with its arms stretched out; it's now built in game with posable arms,
+ * packages/client/src/sea-life/giant-squid.ts. The squid options below are left for reference.)
  *
  * Each comes out nose (the squid: mantle tip) to -Z, 1 unit long, centred on its bounds, reduced to a triangle budget,
  * with smooth normals and four numbers per vertex in COLOR_0 for the shader:
@@ -18,7 +18,7 @@
  *   mantle and head .. 1 at the tips);
  * - A: whales: whether that fin is a flipper (pectoral); squid: how much of the mantle's fin it is, halved, plus 1 on an eye.
  *
- *   tsx src/make-whale.ts <humpback|sperm-whale|giant-squid> <source.glb> [tris]
+ *   tsx src/make-whale.ts <humpback|sperm-whale> <source.glb> [tris]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -46,12 +46,11 @@ interface Species {
 const SPECIES: Record<string, Species> = {
   humpback: { rx: 0, ry: -90, tris: 9000, drop: ['hujitubo1'], eyes: ['eye_mat'], straighten: true },
   'sperm-whale': { rx: 0, ry: 180, tris: 9000, drop: [], eyes: ['Material.003', 'Material.004'], straighten: false },
-  'giant-squid': { rx: -74, ry: 0, tris: 10000, drop: [], eyes: ['eyes'], straighten: false, armsFrom: 0.68, stretch: 3.2 },
 };
 
 const [kind, source, trisArg] = process.argv.slice(2);
 const spec = SPECIES[kind ?? ''];
-if (!spec || !source) throw new Error('usage: make-whale.ts <humpback|sperm-whale|giant-squid> <source.glb> [tris]');
+if (!spec || !source) throw new Error('usage: make-whale.ts <humpback|sperm-whale> <source.glb> [tris]');
 const tris = Number(trisArg ?? spec.tris);
 const out = resolve(import.meta.dirname, `../../../assets/models/${kind}.glb`);
 const smooth = (e0: number, e1: number, x: number): number => {

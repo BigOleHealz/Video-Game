@@ -153,9 +153,9 @@ export function poseArms(squid: WhalePose, drive: ArmDrive, out: ArmChain[]): nu
     const ph = hash(i, 1) * Math.PI * 2;
     const ph2 = hash(i, 2) * Math.PI * 2;
     const calm = arm.tentacle ? 0.55 : 1;
-    const amp = (0.35 + 1.9 * fight) * (1 - 0.65 * swim) * calm;
+    const amp = (0.55 + 1.7 * fight) * (1 - 0.65 * swim) * calm;
     const lambda = arm.tentacle ? 3.4 : 1.3;
-    const omega = 0.9 + 3.2 * fight;
+    const omega = 1.4 + 2.8 * fight;
     const tipCurl = arm.tentacle ? 0.4 : 2.6 * (1 - 0.6 * swim);
     // Drag: the tentacles, long and thin, stream back only when it's really moving.
     const drag = arm.tentacle ? 0.04 + 1.2 * swim : 0.25 + 2.2 * swim;

@@ -221,7 +221,7 @@ function bodyMaterial(u: SquidUniforms): THREE.MeshStandardNodeMaterial {
   const iris = smoothstep(0.55, 0.75, eye).mul(float(1).sub(smoothstep(0.85, 0.95, eye)));
   const pupil = smoothstep(0.88, 0.97, eye);
   col = mix(col, color(0xc9a79a), lid.mul(0.6));
-  col = mix(col, color(0x6f8a96), iris);
+  col = mix(col, color(0x404c52), iris.mul(0.8));
   col = mix(col, color(0x030304), pupil);
   const pores = mx_worley_noise_float(p.mul(48));
   const relief = smoothstep(0.1, 0.4, pores).mul(0.0012).mul(float(1).sub(eye)).add(eye.mul(0.004));
