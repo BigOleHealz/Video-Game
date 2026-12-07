@@ -112,4 +112,10 @@ describe('car models', () => {
       expect(lowest, `${file}: the lowest upward-facing surface over the nose is ${lowest.toFixed(2)} m above the road`).toBeGreaterThan(0.4);
     });
   }
+
+  /** The sedan's original has no parcel shelf: through the rear glass the boot's spare wheel showed (patch-sedan-shelf.ts). */
+  it('traffic-sedan.glb has the parcel shelf under its rear glass', async () => {
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(join(MODELS, 'traffic-sedan.glb'));
+    expect(doc.getRoot().listNodes().some((n) => n.getName() === 'Body_shelf')).toBe(true);
+  });
 });

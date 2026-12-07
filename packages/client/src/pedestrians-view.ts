@@ -41,7 +41,8 @@ export const PED_CAST: readonly { model: string; clips: 'rocketbox/female' | 'ro
   { model: 'characters/civilian-17', clips: 'rocketbox/male' },
   { model: 'characters/civilian-18', clips: 'rocketbox/male' },
   // Added 2026-12-06 for a crowd that looks like Miami's: more men, and more than one darker skin tone.
-  { model: 'characters/civilian-36', clips: 'rocketbox/female' }, // 15
+  // 15: was civilian-36 (a full-length hooded cloak that read as a grey shroud on the beach, with a hat over the hood); the slot keeps its index so server looks still map
+  { model: 'characters/civilian-21', clips: 'rocketbox/female' }, // 15
   { model: 'characters/civilian-37', clips: 'rocketbox/male' }, // 16
   { model: 'characters/civilian-38', clips: 'rocketbox/male' }, // 17
   { model: 'characters/civilian-39', clips: 'rocketbox/male' }, // 18
