@@ -114,7 +114,7 @@ describe('drive-by hand', () => {
     for (const side of [-1, 1] as const) {
       const [x, y, z] = driveByReadyDir(side);
       expect(Math.sign(x)).toBe(side);
-      expect(y).toBeLessThan(-0.1);
+      expect(y).toBeLessThan(0);
       expect(z).toBeLessThan(0);
       expect(Math.hypot(x, y, z)).toBeCloseTo(1, 6);
       // The hand on the window's side: the left out of a left-hand seat's window.

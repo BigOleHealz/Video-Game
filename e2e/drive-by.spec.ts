@@ -14,6 +14,7 @@ interface GameDebug {
   press(code: string, down: boolean): void;
   setYaw(yaw: number): void;
   setPitch(pitch: number): void;
+  driveByFrom(yaw: number, pitch: number): { x: number; y: number; z: number } | null;
 }
 
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
@@ -69,13 +70,20 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   await walkTo(b, async () => spot, 1.5, 45_000);
   await b.waitForTimeout(500);
 
-  // A aims at B's chest along the drive-by ray (it starts over the car's centre at its roofline, no shoulder offset: drive-by.ts) and fires.
+  // A aims at B's chest along the drive-by ray (it leaves from over the seated shooter's shoulder: drive-by.ts
+  // driveByRay, read back through __game.driveByFrom) and fires.
   const aim = async () => {
-    const me = (await game(a, (g) => g.self))!;
     const them = (await game(a, (g) => g.remotes))[0]!;
-    const yaw = Math.atan2(-(them.x - me.x), -(them.z - me.z));
-    const flat = Math.hypot(them.x - me.x, them.z - me.z);
-    const pitch = Math.atan2(1.0 - 1.2, flat);
+    let from = (await game(a, (g) => g.self))!;
+    let yaw = 0;
+    let pitch = 0;
+    for (let k = 0; k < 4; k++) {
+      yaw = Math.atan2(-(them.x - from.x), -(them.z - from.z));
+      const o = await a.evaluate(([y]) => (window as unknown as { __game: GameDebug }).__game.driveByFrom(y!, 0), [yaw]);
+      if (!o) break;
+      from = o;
+      pitch = Math.atan2(1.0 - o.y, Math.hypot(them.x - o.x, them.z - o.z));
+    }
     await a.evaluate(([y, p]) => {
       const g = (window as unknown as { __game: GameDebug }).__game;
       g.setYaw(y!);

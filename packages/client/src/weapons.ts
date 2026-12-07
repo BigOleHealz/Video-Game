@@ -363,6 +363,10 @@ const DRIVE_BY_PISTOL_LEFT = mirror(DRIVE_BY_PISTOL);
 export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
 /** How far out the hand is along the aim in DRIVE_BY_HOLD (m from the shoulder). */
 const DRIVE_BY_ARM = -DRIVE_BY_HOLD.right[2];
+/** The most of the arm's own length (shoulder to wrist) the hand reaches out to: nearly straight, never locked. */
+const DRIVE_BY_FULL_STRETCH = 0.96;
+/** How far over the shoulder an aimed window gun is raised, toward the eye line (m, the avatar's frame). */
+const DRIVE_BY_EYE_LINE = 0.14;
 
 /**
  * How a seated shooter holds the window weapon (#778): aiming (along the aim) or ready (out over their own sill, low),
@@ -377,8 +381,8 @@ export const DRIVE_BY_AIMING: DriveByStance = { ready: false, seatSide: -1 };
 /** The ready stance's direction in the avatar's frame (-Z ahead, +X right): out to the seat's side, down and a little forward. */
 export function driveByReadyDir(seatSide: 1 | -1): [number, number, number] {
   const x = seatSide * 0.85;
-  const y = -0.14;
-  const z = -0.45;
+  const y = -0.06;
+  const z = -0.5;
   const l = Math.hypot(x, y, z);
   return [x / l, y / l, z / l];
 }
@@ -388,7 +392,8 @@ export function driveByReadyDir(seatSide: 1 | -1): [number, number, number] {
  * across the cabin (the gun stays inside the glass it shoots through), and shorter again held ready on the sill.
  */
 export function driveByReach(turn: number, stance: DriveByStance): number {
-  if (stance.ready) return 0.5;
+  // Far enough out that the hand and gun clear the door's sill, the forearm resting on it.
+  if (stance.ready) return 0.58;
   // + turn is to the left; a left-hand seat's own window is that way.
   const own = turn > 0 === (stance.seatSide === -1);
   const out = Math.abs(Math.sin(turn));
@@ -1712,10 +1717,16 @@ export class Weapons {
     if (!arm) return;
     // The gun pivots on the shooting shoulder, pointing along the aim: at full stretch out of their own window, the
     // elbow bent to keep it inside the glasshouse forward, back or across the cabin, and resting on the sill held ready.
-    const stretch = driveByReach(turn, stance);
+    // Never past the arm's own length, or the hand stops short and the gun floats ahead of it.
+    const armLength = arm.upper.getWorldPosition(tmp.s).distanceTo(arm.fore.getWorldPosition(tmp.e)) + tmp.e.distanceTo(arm.hand.getWorldPosition(tmp.h));
+    // (In the avatar's own frame, where the gun root sits: it's scaled with the character.)
+    const stretch = Math.min(driveByReach(turn, stance), (armLength / avatar.getWorldScale(tmp.t).x) * DRIVE_BY_FULL_STRETCH);
     v.root.position.copy(avatar.worldToLocal(arm.upper.getWorldPosition(tmp.t)));
     tmp.v0.copy(tmp.g).normalize().multiplyScalar(stretch - DRIVE_BY_ARM);
     v.root.position.add(tmp.v0);
+    // Aiming, the gun comes up toward the eye line (over the wheel ahead, the seat back behind), so it's in view from
+    // the camera just behind the head; held ready it rests on the sill.
+    if (!stance.ready) v.root.position.y += DRIVE_BY_EYE_LINE;
     driveByMatrix.lookAt(tmp.s.set(0, 0, 0), tmp.g, tmp.h.set(0, 1, 0));
     v.root.quaternion.setFromRotationMatrix(driveByMatrix);
     v.root.updateMatrixWorld(true);

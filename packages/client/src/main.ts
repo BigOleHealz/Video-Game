@@ -5,7 +5,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -2663,9 +2663,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** How far in the camera has come for a drive-by (0..1, eased), and the share of its distance it comes in by. */
   let driveByCamK = 0;
   const DRIVE_BY_CAM_PULL = 0.42;
-  /** The camera's distance from the shooter's head aiming out of a car, m. */
-  const DRIVE_BY_CAM_DISTANCE = 2.3;
+  /** The camera's distance from the shooter's head aiming out of a car, m: just behind it, inside the cabin. */
+  const DRIVE_BY_CAM_DISTANCE = 0.6;
+  /** The car roof's underside the drive-by camera keeps below (world y; Infinity when not aiming out of a car). */
+  let driveByRoof = Infinity;
   const driveByAt = new THREE.Vector3();
+  /** How our own seated avatar held its weapon on the last frame drawn (tests): 'aim', 'ready' or ''. */
+  let selfDriveByPose: '' | 'aim' | 'ready' = '';
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
   // Fire held on the last step: a charge goes out once per press, as the server's does.
@@ -3828,11 +3832,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get weapon() { return selfSnap?.weapon ?? 0; },
     /** Whether our own body is drawn this frame. */
     get selfShown() { return !!avatars.get(playerId)?.visible; },
+    /** Drive-by state for tests: aiming out of the vehicle, seated, and the gun held ready (#778). */
+    get driveByState() { return { aiming: drivingBy(), pose: selfDriveByPose }; },
     /** Where a player's gun muzzle is and which way it points (world), or null with no gun drawn (drive-by checks). */
     gunOf(id: number) {
       const at = weapons.muzzle(id, new THREE.Vector3());
       const dir = weapons.pointing(id, new THREE.Vector3());
       return at && dir ? { x: at.x, y: at.y, z: at.z, dx: dir.x, dy: dir.y, dz: dir.z } : null;
+    },
+    /** Where a drive-by round from our seat would leave from along `yaw`/`pitch` (driveByRay), or null on foot. */
+    driveByFrom(yaw: number, pitch = 0) {
+      const me = predictor?.state;
+      const car = me?.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+      if (!me || !car) return null;
+      const r = driveByRay(me.x, me.y, me.z, car, yaw, pitch, me.seat ?? 0);
+      return { x: r.ox, y: r.oy, z: r.oz };
     },
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
@@ -5072,12 +5086,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Riding along: the camera follows the vehicle as it's drawn (interpolated, like everyone else's).
       const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding) ?? armorPoses.find((t) => t.id === riding) ?? aircraftPoses.find((a) => a.id === riding)) : undefined;
       if (carried) target.set(carried.x, carried.y + vehicleEye("model" in carried ? carried : {}), carried.z);
-      // Shooting out of a car the orbit's point eases over to just above our own head, where the round leaves from
-      // (driveByEye), so the camera can come in close beside us with our arm out of the window in view (#778).
+      // Shooting out of a car the orbit's point eases over to the top of our own head, where the round leaves from
+      // (driveByRay), so the camera can come in close behind us, under the roof, with our arm out of the window (#778).
       driveByCamK += ((inside && drivingBy() ? 1 : 0) - driveByCamK) * Math.min(1, frameDt * 5);
       const ownCar = inside && driveByCamK > 0 ? carPoses.find((c) => c.id === inside) : undefined;
-      const eye = ownCar ? driveByEye({ id: ownCar.id, police: !!ownCar.police, x: ownCar.x, y: ownCar.y, z: ownCar.z, yaw: ownCar.yaw }, self.seat ?? 0) : null;
-      if (eye) target.lerp(driveByAt.set(eye[0], eye[1], eye[2]), driveByCamK);
+      // Exactly the round's own start (over the shooter's shoulder, driveByRay), so the crosshair is on its line.
+      const eye = ownCar ? driveByRay(ownCar.x, ownCar.y, ownCar.z, { id: ownCar.id, police: !!ownCar.police, x: ownCar.x, y: ownCar.y, z: ownCar.z, yaw: ownCar.yaw }, input.yaw, input.pitch, self.seat ?? 0) : null;
+      driveByRoof = Infinity;
+      if (eye && ownCar && driveByEye({ id: ownCar.id, x: ownCar.x, y: ownCar.y, z: ownCar.z, yaw: ownCar.yaw }, self.seat ?? 0)) {
+        target.lerp(driveByAt.set(eye.ox, eye.oy, eye.oz), driveByCamK);
+        // The camera stays under the headliner (pulled in along the view, so the aim stays true).
+        driveByRoof = ownCar.y + carCabin(ownCar).roof - DRIVE_BY_ROOF_CLEAR / 2;
+      }
       // A door gunner's camera sits close over their minigun's pintle, so they look along the gun.
       const manned = riding && self.seat ? aircraftPoses.find((a) => a.id === riding) : undefined;
       const mannedGun = manned ? doorGun(manned, self.seat) : null;
@@ -5394,7 +5414,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? Math.max(feetY + 0.3, WATER_LEVEL + 0.35) : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     // Under the water in a sub the camera stays under the surface with it (looking up at the waves from below).
-    const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
+    const ceiling = driveByCamK > 0.05 && driveByRoof < Infinity ? driveByRoof : casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
@@ -6644,6 +6664,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (ownAircraft) shaderBuilds.urgent(ownAircraft);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
+    selfDriveByPose = '';
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);
       if (!avatar) continue;
@@ -6664,6 +6685,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
       // Our own head is shrunk away at the table: the camera is in it.
       if (stool && id === playerId) setHeadShown(avatar, false);
+      // So is it with the drive-by camera right behind it (#778), and back once the camera pulls out again.
+      else if (id === playerId) setHeadShown(avatar, driveByCamK < 0.5 || !st.car);
       // Still dropping into the seat of a car they've just pulled the driver out of.
       const sitting = jackers.get(id);
       if (sitting !== undefined && sitting !== null) entryBlend.blend(avatar, sitting);
@@ -6679,6 +6702,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       else if (id !== playerId && fishingView.has(id)) weapons.rod(id, avatar, fishingView.rodPose(id, avatar.position.x, avatar.position.z, avatar.rotation.y, null));
       else if (id === playerId) {
         const stance = { ready: false, seatSide: seatSideOf(st) };
+        selfDriveByPose = drivingBy() ? 'aim' : selfSnap && readyAt(st, selfSnap) ? 'ready' : '';
         if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading, stance);
         // Holding a one-handed weapon in a car or boat: out over the sill, ready (#778).
         else if (selfSnap && readyAt(st, selfSnap)) weapons.driveBy(id, avatar, 0, 0, frameDt, selfSnap.weapon, !!selfSnap.reloading, { ...stance, ready: true });

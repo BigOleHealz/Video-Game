@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_HEIGHT, aimRay } from './combat';
-import { DRIVE_BY_THROW_BLIND, driveByClear, DRIVE_BY_EYE_LIFT, driveByExit, driveByEye, driveByGlass, driveByRay, driveByThrowFrom, REAR_SEAT_BLIND, vehicleEye } from './drive-by';
+import { DRIVE_BY_THROW_BLIND, driveByClear, DRIVE_BY_EYE_LIFT, DRIVE_BY_ROOF_CLEAR, DRIVE_BY_SHOULDER, driveByExit, driveByShoulder, driveByEye, driveByGlass, driveByRay, driveByThrowFrom, REAR_SEAT_BLIND, vehicleEye } from './drive-by';
 import { cabinHead, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
 import { carClassIndex } from './vehicle';
 import { VehicleModel } from './boat';
@@ -70,18 +70,50 @@ describe('drive-by', () => {
       expect(driveByExit(sedan, 0, right, 0.8)).toEqual({ blocked: false, pane: Pane.FrontRight });
     });
 
-    it('aims from just over the seated shooter\'s head, so the camera can orbit beside them on the round\'s line', () => {
+    it('aims from over the seated shooter\'s shoulder, so the camera can orbit beside them on the round\'s line', () => {
       const car = { id, police: false, model: undefined, x: 4, y: 0.1, z: -7, yaw } as never;
       for (const seat of [0, 1, 2, 3]) {
         const head = fromCarFrame(car, ...cabinHead(carCabin(car), seat));
         const r = driveByRay(4, 0.1, -7, car, 1.1, -0.2, seat);
-        expect(Math.hypot(r.ox - head[0], r.oy - head[1] - DRIVE_BY_EYE_LIFT, r.oz - head[2])).toBeLessThan(1e-9);
-        expect(driveByEye(car, seat)).toEqual([r.ox, r.oy, r.oz]);
+        // Over the shoulder: driveByShoulder to the side of the aim, level with the lifted eye.
+        const sh = driveByShoulder(car, seat, 1.1);
+        const rx = head[0] + Math.cos(1.1) * sh;
+        const rz = head[2] - Math.sin(1.1) * sh;
+        expect(Math.hypot(r.ox - rx, r.oy - head[1] - DRIVE_BY_EYE_LIFT, r.oz - rz)).toBeLessThan(1e-9);
+        const eye = driveByEye(car, seat)!;
+        expect(Math.hypot(eye[0] - head[0], eye[1] - head[1] - DRIVE_BY_EYE_LIFT, eye[2] - head[2])).toBeLessThan(1e-9);
       }
       // Without a seat, or for a boat, the vehicle's own eye as before.
       const boat = { id: 9, police: false, model: VehicleModel.Speedboat, x: 0, y: 0, z: 0, yaw } as never;
       expect(driveByEye(boat, 0)).toBeNull();
       expect(driveByRay(1, 0, 2, boat, 0.3, 0, 0)).toEqual(driveByRay(1, 0, 2, boat, 0.3, 0));
+    });
+
+    it('offsets the aim (and the camera) toward the cabin\'s front and middle, whichever way it points', () => {
+      // + is to the right of the aim. The driver (left seat): out of their window the right is the bonnet; ahead it's
+      // the middle; across to the right, the left of the aim is the bonnet; back, the left of the aim is the middle.
+      expect(driveByShoulder(sedan, 0, left)).toBeCloseTo(DRIVE_BY_SHOULDER, 9);
+      expect(driveByShoulder(sedan, 0, yaw)).toBeCloseTo(DRIVE_BY_SHOULDER, 9);
+      expect(driveByShoulder(sedan, 0, right)).toBeCloseTo(-DRIVE_BY_SHOULDER, 9);
+      expect(driveByShoulder(sedan, 0, yaw + Math.PI)).toBeCloseTo(-DRIVE_BY_SHOULDER, 9);
+      // The front passenger mirrors it.
+      expect(driveByShoulder(sedan, 1, right)).toBeCloseTo(-DRIVE_BY_SHOULDER, 9);
+      expect(driveByShoulder(sedan, 1, yaw)).toBeCloseTo(-DRIVE_BY_SHOULDER, 9);
+      expect(driveByShoulder(sedan, 1, left)).toBeCloseTo(DRIVE_BY_SHOULDER, 9);
+      // Continuous: no jump anywhere round (the camera never leaps across the cabin).
+      for (let a = -Math.PI; a < Math.PI; a += 0.01) expect(Math.abs(driveByShoulder(sedan, 0, a + 0.01) - driveByShoulder(sedan, 0, a))).toBeLessThan(0.03);
+    });
+
+    it('keeps the aim\'s point (and the close camera) under every car\'s roof', () => {
+      for (let cid = 1; cid < 400; cid++) {
+        const car = { id: cid, police: false, model: undefined, x: 0, y: 0, z: 0, yaw: 0 } as never;
+        const c = carCabin(car);
+        for (const seat of c.rearRow ? [0, 1, 2, 3] : [0, 1]) {
+          const eye = driveByEye(car, seat)!;
+          expect(eye[1]).toBeLessThanOrEqual(c.roof - DRIVE_BY_ROOF_CLEAR + 1e-9);
+          expect(eye[1]).toBeGreaterThan(cabinHead(c, seat)[1]);
+        }
+      }
     });
 
     it('a boat has no glass: every way is out', () => {

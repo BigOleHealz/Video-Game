@@ -64,23 +64,48 @@ export const driveByClear = (vehicleYaw: number, aimYaw: number): boolean => Mat
  */
 export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState, 'model' | 'yaw'> & Partial<Pick<VehicleState, 'id' | 'police' | 'x' | 'y' | 'z'>>, yaw: number, pitch: number, seat?: number): Ray {
   const eye = seat !== undefined ? driveByEye(v, seat) : null;
-  if (eye) return aimRay(eye[0], eye[1] - AIM_HEIGHT, eye[2], yaw, pitch, AIM_HEIGHT, false, 0);
+  if (eye) return aimRay(eye[0], eye[1] - AIM_HEIGHT, eye[2], yaw, pitch, AIM_HEIGHT, false, driveByShoulder(v, seat ?? 0, yaw));
   return aimRay(x, y + vehicleEye(v) - AIM_HEIGHT, z, yaw, pitch, AIM_HEIGHT, false, 0);
 }
 
-/** How far over a seated shooter's head their drive-by aim (and the camera's orbit point) rides, m. */
-export const DRIVE_BY_EYE_LIFT = 0.22;
+/** How far over a seated shooter's head (its middle) their drive-by aim (and the camera's orbit point) rides, m. */
+export const DRIVE_BY_EYE_LIFT = 0.12;
+/** The aim's point never comes nearer the car's roof than this, m: the camera sits under the headliner. */
+export const DRIVE_BY_ROOF_CLEAR = 0.1;
+/**
+ * How far right of the shooter's head (across the aim) a seated drive-by's line and the camera's orbit point sit, m:
+ * over the shoulder, as on foot (SHOULDER_OFFSET), so the arm and gun reaching along the aim aren't hidden behind the
+ * shooter's own head, and the crosshair stays on the round's line at every range (#778).
+ */
+export const DRIVE_BY_SHOULDER = 0.5;
 
 /**
- * Where a drive-by from seat `seat` of a car is aimed from (#778): just over the shooter's own head, so the camera can
- * orbit close beside them (their arm and gun out of the window in view) with the crosshair on the round's line. Null
+ * The seated aim's sideways offset (m, + to the right of the aim, as aimRay's `shoulder`): always toward the cabin's
+ * front and middle, the way with room for the camera and the arm in view. Out of the shooter's own window that's toward
+ * the bonnet, through the windscreen it's toward the middle of the car, back through the rear glass the middle again.
+ * It eases through nothing between (the camera then sits right behind the shooter's head, which is hidden).
+ */
+export function driveByShoulder(v: Pick<VehicleState, 'yaw'>, seat: number, yaw: number): number {
+  const turn = wrap(yaw - (v.yaw ?? 0));
+  // +1 for a left-hand seat (the driver's, in every car here: seats.ts), -1 for a right-hand one.
+  const side = seat % 2 === 0 ? 1 : -1;
+  const lean = Math.sin(turn) + Math.cos(turn) * side;
+  return DRIVE_BY_SHOULDER * Math.max(-1, Math.min(1, lean / DRIVE_BY_SHOULDER_EASE));
+}
+/** How far through `driveByShoulder`'s lean (sin + cos) the offset takes to come to full. */
+const DRIVE_BY_SHOULDER_EASE = 0.5;
+
+/**
+ * Where a drive-by from seat `seat` of a car is aimed from (#778): at the top of the shooter's own head, under the
+ * roof, so the camera can come in close behind them (their arm and gun out of the window in view) with the crosshair on the round's line. Null
  * for boats and the like (and without the car's pose), which keep the vehicle's centre (vehicleEye).
  */
 export function driveByEye(v: Pick<VehicleState, 'model'> & Partial<Pick<VehicleState, 'id' | 'police' | 'x' | 'y' | 'z' | 'yaw'>>, seat: number): [number, number, number] | null {
   if (!hasWindow(v) || v.id === undefined || v.x === undefined || v.y === undefined || v.z === undefined || v.yaw === undefined) return null;
   const pose = { id: v.id, police: v.police ?? false, x: v.x, y: v.y, z: v.z, yaw: v.yaw };
-  const [hx, hy, hz] = cabinHead(carCabin(pose), seat);
-  return fromCarFrame(pose, hx, hy + DRIVE_BY_EYE_LIFT, hz);
+  const c = carCabin(pose);
+  const [hx, hy, hz] = cabinHead(c, seat);
+  return fromCarFrame(pose, hx, Math.min(hy + DRIVE_BY_EYE_LIFT, c.roof - DRIVE_BY_ROOF_CLEAR), hz);
 }
 
 /** Cars whose window is the sill the arm rests on; boats, Humvees and the rest throw from the shoulder. */
