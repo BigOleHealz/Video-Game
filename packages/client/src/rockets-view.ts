@@ -4,6 +4,7 @@ import type { RocketSound } from './audio/rockets';
 import { BOOST_TICKS, isAirMissile, isLandMissile, isTorpedo, WATER_LEVEL, aimHeight, aimRay, ballisticVelocity, isBallistic, isHimarsRocket, isMortar, isNavalShell, mk45Muzzle, ROCKET_START, RocketKind, rocketAt, rocketDirection, rocketSpeed, tankMuzzle, TICK_DT, type Rocket, type VehicleState } from '@game/shared';
 import type { Effects } from './fx';
 import { missileIncoming } from './lock-hud';
+import { TorpedoWakes, type TorpedoRun } from './torpedo-wake';
 import { STINGER_LENGTH, STINGER_MISSILE_TAIL } from './weapons';
 
 /** How long our own predicted rocket waits for the server's (s) before it's taken as never fired. */
@@ -55,6 +56,13 @@ export class RocketsView {
   readonly landed: { x: number; y: number; z: number }[] = [];
   /** Torpedoes that went off since the last sync (where each was last drawn), for the tall column of water over the burst. */
   readonly torpedoes: { x: number; y: number; z: number }[] = [];
+  /** The tracks running torpedoes leave on the sea (torpedo-wake.ts). */
+  readonly wakes = new TorpedoWakes();
+  private runs: TorpedoRun[] = [];
+  /** This frame's running torpedoes (tests and screenshots). */
+  get torpedoRuns(): readonly TorpedoRun[] {
+    return this.runs;
+  }
   /** Server rockets seen so far (tests). */
   served = 0;
   /**
@@ -84,6 +92,7 @@ export class RocketsView {
 
   constructor(private readonly fx: Effects, private readonly model: () => THREE.Group | null, private readonly onLaunch: (r: Rocket) => void) {
     this.group.name = 'rockets';
+    this.group.add(this.wakes.group);
   }
 
   /** Rockets in the air now. */
@@ -241,7 +250,13 @@ export class RocketsView {
 
   /** Places every rocket at server tick `now` (fractional) and lays its smoke. */
   update(now: number, dt: number): void {
-    for (const f of this.flying.values()) this.place(f, now, dt);
+    this.runs.length = 0;
+    for (const [id, f] of this.flying) {
+      this.place(f, now, dt);
+      if (isTorpedo(f.rocket.kind) && f.last && f.last.y < WATER_LEVEL) this.runs.push({ id, x: f.last.x, z: f.last.z, dx: f.rocket.dx, dz: f.rocket.dz });
+    }
+    // The wakes age with the effects' clock, so a held frame (fxSpeed 0) holds them too.
+    this.wakes.update(this.runs, dt * this.timeScale);
     const mine = this.predicted;
     if (mine) {
       mine.age += dt * this.timeScale;
@@ -275,8 +290,8 @@ export class RocketsView {
     // Crossing the surface: a splash going in, and the rocket is out of sight (no trail) while it runs under water.
     const under = at.y < WATER_LEVEL;
     if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
-    // A torpedo's run: a faint line of bubbles breaking the surface over it.
-    if (under && isTorpedo(r.kind) && f.last && Math.hypot(at.x - f.last.x, at.z - f.last.z) > 0.05 && Math.random() < 0.5) this.fx.bubbles(at.x, WATER_LEVEL - 0.4, at.z, 1, 0.3);
+    // A torpedo's run: bubbles streaming up from it (seen from under the sea; its track on the surface is torpedo-wake.ts).
+    if (under && isTorpedo(r.kind) && f.last && Math.hypot(at.x - f.last.x, at.z - f.last.z) > 0.05 && Math.random() < 0.5) this.fx.bubbles(at.x, at.y, at.z, 1, 0.3);
     f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
     // A mortar bomb or a HIMARS rocket noses over along its arc; everything else flies straight.
@@ -313,6 +328,7 @@ export class RocketsView {
     if (this.predicted) this.drop(this.predicted);
     this.flying.clear();
     this.predicted = null;
+    this.wakes.dispose();
     this.motorGeometry.dispose();
     this.motorMaterial.dispose();
     this.shellGeometry.dispose();
