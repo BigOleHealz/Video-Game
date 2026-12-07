@@ -2316,6 +2316,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     weapons.fire(r.shooter);
   });
   world.scene.add(rocketsView.group);
+  rocketsView.wakes.surface = marine.surface;
   // Grenades and Molotovs in the air, the fire on the ground, and the aim preview while a throw is held ready.
   const throwablesView = new ThrowablesView(fx, {
     raycast: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
@@ -3852,6 +3853,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
+    /** Torpedoes running under the sea as drawn this frame (id, where, heading), and wakes on the water (torpedo-wake.ts). */
+    get torpedoRuns() { return rocketsView.torpedoRuns; },
+    get torpedoWakes() { return rocketsView.wakes.count; },
     get thrown() { return throwablesView.positions(); },
     get thrownServed() { return throwablesView.served; },
     get fires() { return throwablesView.fireCount; },

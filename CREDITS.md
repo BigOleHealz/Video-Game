@@ -433,7 +433,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 The destroyer at her anchorage east of the cruise channel (154 m, bow to -Z). Converted by tools/assets/src/import-model.ts:
 the helicopter parked on its flight deck dropped, turned bow to -Z, scaled to 154 m and sat on its keel, textures
-re-encoded as 1024 px WebP.
+re-encoded as 1024 px WebP. Her 5-inch Mk 45 is also cut out into destroyer-mk45.glb (tools/assets/src/destroyer-mk45.ts)
+so every LOD of her hull carries the full-detail gun.
 
 ## submarine
 
@@ -538,6 +539,7 @@ Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shu
 - Leaky Garbage Drip — TrashThug Healz x Yung Katsu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
+- Trojan Magnum Opus — Big Ole Healz
 
 The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops one slow turn round all the islands, rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
 

@@ -143,6 +143,45 @@ export function carveParts(root: THREE.Object3D, parts: readonly CarvedPart[]): 
   return counts;
 }
 
+/** The destroyer's Mk 45 as a model of its own (tools/assets/src/destroyer-mk45.ts: the gun's material, at full detail). */
+export const MK45_ASSET = 'destroyer-mk45';
+/** The gun's own material in her model: the triangles each LOD's carved gun swaps for the full-detail model's. */
+export const MK45_MATERIAL = 'Mat_1';
+/** The two gun parts, to carve the full-detail gun model with. */
+export const MK45_PARTS: readonly CarvedPart[] = DESTROYER_PARTS.filter((p) => p.name === MK45_MOUNT_PART || p.name === MK45_BARREL_PART);
+
+const materialName = (mesh: THREE.Mesh): string => (Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material.name) ?? '';
+
+/**
+ * Swaps the gun-material pieces carved out of one of her LODs for the full-detail gun's (`gun`, carved with MK45_PARTS).
+ * Her simplified LODs keep a few triangles of the barrel or none (Low draws LOD1 even alongside), so each LOD gets
+ * the same gun as LOD0: about 400 triangles. The LOD's own pieces are freed; the gun's geometry is shared.
+ * Returns how many pieces it hung.
+ */
+export function swapInGun(root: THREE.Object3D, gun: THREE.Object3D): number {
+  let hung = 0;
+  for (const name of [MK45_MOUNT_PART, MK45_BARREL_PART]) {
+    const pivot = root.getObjectByName(name);
+    const from = gun.getObjectByName(name);
+    if (!pivot || !from) continue;
+    for (const c of [...pivot.children]) {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh || materialName(mesh) !== MK45_MATERIAL) continue;
+      pivot.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    for (const c of from.children) {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh || materialName(mesh) !== MK45_MATERIAL) continue;
+      const piece = mesh.clone();
+      piece.name = `${name}-gun-${mesh.name}`;
+      pivot.add(piece);
+      hung++;
+    }
+  }
+  return hung;
+}
+
 /** The pivots of a carved model's clone, to turn: the 5-inch's traverse and its barrel's elevation. */
 export interface ShipParts {
   mount: THREE.Object3D | null;

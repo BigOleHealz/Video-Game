@@ -221,6 +221,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Leaky Garbage Drip', author: 'TrashThug Healz x Yung Katsu', license: 'Supplied by the artist', url: '' },
     { title: 'Country Healy Trap', author: 'Healy', license: 'Supplied by the artist', url: '' },
     { title: 'Scoopin Dung (Poppin)', author: 'Trash Thug Healz', license: 'Supplied by the artist', url: '' },
+    { title: 'Trojan Magnum Opus', author: 'Big Ole Healz', license: 'Supplied by the artist', url: '' },
     { title: 'Final Stand (home screen theme)', author: 'Big Ole Healz, made with Suno', license: 'Supplied by the artist', url: '' },
   ],
   sounds: [
