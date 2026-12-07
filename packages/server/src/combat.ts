@@ -2863,10 +2863,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) {
-      this.sim.breakChunks(chunks, attacker);
-      this.buildingFire?.blast(x, y, z, power, tick, attacker);
-    }
+    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    // A blast heats the room it goes off in (or against) whether or not it broke anything: one only scorches, a few
+    // into the same room may set it alight (building-fire.ts BLAST_FLOOR).
+    this.buildingFire?.blast(x, y, z, power, tick, attacker);
   }
 
   /**

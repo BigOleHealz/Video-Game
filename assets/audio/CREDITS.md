@@ -11,6 +11,7 @@ The car radio, and the Harbor Key Beach Club's speakers (streamed from the world
 - Leaky Garbage Drip — TrashThug Healz x Yung Katsu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
+- Trojan Magnum Opus — Big Ole Healz
 
 The sound effects listed below use edited mono recordings. Their source recordings carry the [CC0 1.0 public domain dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
