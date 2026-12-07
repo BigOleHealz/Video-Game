@@ -395,13 +395,40 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
  * (from the occupant's head). Null when it leaves through the roof or the belt, or the seat is outside the glasshouse.
  */
 export function exitPane(c: CarCabin, pose: { x: number; y: number; z: number; yaw: number }, seat: number, dir: readonly [number, number, number]): Pane | null {
+  return cabinExit(c, pose, seat, dir)?.pane ?? null;
+}
+
+/** The side window beside seat `seat` (0 the driver's, 1 the front passenger's, 2 and 3 the rear row's, seats.ts). */
+export function seatWindow(seat: number): Pane {
+  const right = seat % 2 === 1;
+  if (seat >= 2) return right ? Pane.RearRight : Pane.RearLeft;
+  return right ? Pane.FrontRight : Pane.FrontLeft;
+}
+
+/**
+ * The way out of the glasshouse from the head of whoever sits in seat `seat`, along the world direction `dir`: the
+ * pane it leaves by (null through the roof or down into the doors and dash), how far that is, and who else sitting in
+ * `others` (seat indices) is in the way first. Null when the head is outside the glasshouse.
+ */
+export function cabinExit(
+  c: CarCabin, pose: { yaw: number }, seat: number, dir: readonly [number, number, number], others: readonly number[] = NOBODY,
+): { pane: Pane | null; t: number; blocker?: number } | null {
   const o = cabinHead(c, seat);
   const cs = Math.cos(pose.yaw);
   const sn = Math.sin(pose.yaw);
   const d = [dir[0] * cs - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * cs];
   const g = clip(planesOf(c, false), o, d, 12);
   if (!g || g.leave < 0) return null;
-  return paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1);
+  const out: { pane: Pane | null; t: number; blocker?: number } = { pane: paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1), t: g.t1 };
+  for (const s of others) {
+    if (s === seat) continue;
+    // From a little way off the head, so a seat-mate's sphere touching ours doesn't count.
+    if (occupantT(c, o, d, 0.12, g.t1, s)) {
+      out.blocker = s;
+      break;
+    }
+  }
+  return out;
 }
 
 /**

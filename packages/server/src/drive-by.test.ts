@@ -30,10 +30,10 @@ function scene(side: number) {
     const t = room.state(b.id)!;
     let yaw = Math.atan2(-(t.x - p.x), -(t.z - p.z));
     for (let k = 0; k < 4; k++) {
-      const r = driveByRay(p.x, p.y, p.z, car, yaw, 0)!;
+      const r = driveByRay(p.x, p.y, p.z, car, yaw, 0, 0)!;
       yaw = Math.atan2(-(t.x - r.ox), -(t.z - r.oz));
     }
-    const r = driveByRay(p.x, p.y, p.z, car, yaw, 0)!;
+    const r = driveByRay(p.x, p.y, p.z, car, yaw, 0, 0)!;
     return { yaw, pitch: Math.atan2(t.y + 1 - r.oy, Math.hypot(t.x - r.ox, t.z - r.oz)) };
   };
   return { room, a, b, send, aimAtB };

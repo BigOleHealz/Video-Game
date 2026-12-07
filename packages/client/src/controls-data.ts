@@ -75,7 +75,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       row(['KeyA', 'KeyD'], ['Left thumb stick'], 'Steer'),
       row(['Space'], ['DRIFT'], 'Handbrake: slide the back end round'),
       row(['KeyE'], ['EXIT'], 'Get out'),
-      row(['Mouse2'], ['FIRE'], 'Drive-by: aim out of the window, then shoot', 'Drive-by: FIRE aims out of the window and shoots'),
+      row(['Mouse2'], ['FIRE'], 'Drive-by, from any seat of a car or boat: aim out of your window, across the cabin, through the windscreen or the rear glass, then shoot. One-handed weapons only; holding one, it rests out of your window', 'Drive-by, from any seat: FIRE aims out of your window, across the cabin, ahead or behind, and shoots'),
       row(['Mouse'], ['Drag the right side'], 'Look round the car'),
     ],
   },
