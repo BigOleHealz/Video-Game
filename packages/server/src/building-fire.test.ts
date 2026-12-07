@@ -21,28 +21,59 @@ function burnFor(room: Room, from: number, seconds: number): number {
 }
 
 describe('fire in the buildings', () => {
-  it('spreads through a shop, eats floors and partitions, and burns out', () => {
+  it('eats a burning room\'s partitions and floors, burns out, and can\'t catch again', () => {
     const { room } = setup();
     const fire = room.buildingFire;
     const b = room.sim.destruction.buildings.find((x) => x.id === 'deco-w1')!;
     const cells = fire.cells.inBuilding(b.index);
-    const start = cells.find((c) => fire.cells.cells[c]!.storey === 0)!;
-    expect(fire.light(start, TICK_HZ)).toBe(true);
-    expect(fire.light(start, TICK_HZ)).toBe(false);
+    const ground = cells.filter((c) => fire.cells.cells[c]!.storey === 0);
+    for (const c of ground) expect(fire.light(c, TICK_HZ)).toBe(true);
+    expect(fire.light(ground[0]!, TICK_HZ)).toBe(false);
     burnFor(room, 0, 150);
-    const reached = cells.filter((c) => fire.burning(c) || fire.isBurnt(c)).length;
-    // Most of the building is alight or burnt out after two and a half minutes, and fire climbed.
-    expect(reached / cells.length).toBeGreaterThan(0.6);
-    expect(cells.some((c) => fire.cells.cells[c]!.storey > 0 && (fire.burning(c) || fire.isBurnt(c)))).toBe(true);
     expect(room.sim.destruction.downIn(b)).toBeGreaterThan(0);
     const fallen = room.sim.destruction.order.map((id) => room.sim.destruction.chunks[id]!);
     expect(fallen.some((c) => c.kind === 'slab' || c.kind === 'partition')).toBe(true);
     // Left alone long enough, everything burns out.
     burnFor(room, 150 * TICK_HZ, 1200);
     expect(fire.burningCount).toBe(0);
-    expect(fire.isBurnt(start)).toBe(true);
+    expect(fire.isBurnt(ground[0]!)).toBe(true);
     // A burnt-out cell can't catch again.
-    expect(fire.light(start, 2000 * TICK_HZ)).toBe(false);
+    expect(fire.light(ground[0]!, 2000 * TICK_HZ)).toBe(false);
+  });
+
+  // Regression: every fire used to take the whole building, and its burn-through brought half of it down.
+  it('a room fire usually stays in a few rooms rather than taking the building', () => {
+    let reachedTotal = 0;
+    let cellsTotal = 0;
+    for (const id of ['deco-w1', 'tower-w1', 'isla-apartments-s1', 'shops-s2']) {
+      const { room } = setup();
+      const fire = room.buildingFire;
+      const b = room.sim.destruction.buildings.find((x) => x.id === id)!;
+      const cells = fire.cells.inBuilding(b.index);
+      fire.light(cells.find((c) => fire.cells.cells[c]!.storey === 0)!, TICK_HZ);
+      burnFor(room, TICK_HZ, 600);
+      expect(fire.burningCount).toBe(0);
+      reachedTotal += cells.filter((c) => fire.isBurnt(c)).length;
+      cellsTotal += cells.length;
+      room.dispose();
+    }
+    expect(reachedTotal / cellsTotal).toBeLessThan(0.3);
+  });
+
+  // Regression: a fire that burnt end to end brought storeys (and towers) down. Fire guts; explosives demolish.
+  it('fire alone never brings down more than a small share of a building, and never its facade', () => {
+    for (const id of ['tower-w1', 'deco-w1', 'house-3']) {
+      const { room } = setup();
+      const fire = room.buildingFire;
+      const d = room.sim.destruction;
+      const b = d.buildings.find((x) => x.id === id)!;
+      for (const c of fire.cells.inBuilding(b.index)) fire.light(c, TICK_HZ);
+      burnFor(room, TICK_HZ, 400);
+      // At most 15 % plus the last burnt-through piece's load.
+      expect(d.downIn(b) / b.count).toBeLessThan(0.2);
+      expect(d.topples.has(b.index)).toBe(false);
+      room.dispose();
+    }
   });
 
   it('jumps to a building close by', () => {
@@ -68,12 +99,27 @@ describe('fire in the buildings', () => {
     expect(room.combat.isBurning(player.id)).toBe(true);
   });
 
-  it('a blast into a building can set it alight, and a Molotov against it does', () => {
+  // Regression: every explosion used to have a 40 % chance of setting the building alight.
+  it('one grenade, rocket or charge against a building only scorches it', () => {
+    const { room } = setup();
+    // Minutes apart (a room's blast heat fades), so neighbours' back and front walls don't add up.
+    let tick = room.tick;
+    for (const b of room.sim.destruction.buildings) {
+      const f = b.footprint;
+      room.combat.blast(f.x, 1.2, f.z + f.d / 2 + 0.3, (tick += 300 * TICK_HZ), 0, 0, 1);
+      room.combat.blast(f.x, 1.2, f.z - f.d / 2 - 0.3, (tick += 300 * TICK_HZ), 0, 0, 0.9);
+    }
+    expect(room.buildingFire.burningCount).toBe(0);
+  });
+
+  it('rockets hammering the same room can set it alight', () => {
     const { room } = setup();
     const b = room.sim.destruction.buildings.find((x) => x.id === 'shops-s1')!;
     const f = b.footprint;
-    // Several blasts round the building: at 40 % each, at least one catches (the room's fire is seeded).
-    for (let i = 0; i < 8; i++) room.combat.blast(f.x - f.w / 2 + 1 + i, 1, f.z + f.d / 2 + 0.5, room.tick);
+    for (let i = 0; i < 12 && room.buildingFire.burningCount === 0; i++) {
+      room.combat.blast(f.x, 1.2, f.z + f.d / 2 + 0.3, room.tick);
+      for (let t = 0; t < TICK_HZ; t++) room.step();
+    }
     expect(room.buildingFire.burningCount).toBeGreaterThan(0);
   });
 
