@@ -522,23 +522,32 @@ export class BayWater {
     // Periphyton: the Everglades' golden-brown algal mats, floating in drifts on the island's still sloughs, ponds and
     // creek margins, thickest in the shallows. Matte and opaque: no sky in them, nothing seen through them (#802).
     let peri: FloatNode | null = null;
+    /** How light or dark the mat is here (about 0.6 to 1.4): mats are lumpy, sun-bleached on top, dark where waterlogged. */
+    let periShade: FloatNode = float(1);
     if (gladeOnly) {
       const g = gladeOnly;
       // Its noise runs only over the island's shallows (a branch most of the screen skips): the rest of the sea pays one
       // compare for it.
-      peri = Fn(() => {
-        const out = float(0).toVar();
+      const mat = Fn(() => {
+        const out = vec2(0, 1).toVar();
         // Shallow, still water only: the sloughs, pond margins and the prairie's pools, not a deep creek's channel or
         // the open lagoon (the map's R is how much of the bed shows, about 1 at a hand's depth and 0 past 2.5 m).
         const shallow = smoothstep(0.35, 0.8, g.x).mul(g.z.min(1)).toVar();
         If(shallow.greaterThan(0.001), () => {
           const drift = mx_noise_float(p.xz.mul(0.045)).add(mx_noise_float(p.xz.mul(0.21)).mul(0.45)).add(mx_noise_float(p.xz.mul(0.9)).mul(0.18));
-          out.assign(smoothstep(0.25, 0.6, drift.add(shallow.mul(0.5)).sub(0.3)).mul(shallow).mul(0.9));
+          // Real mats float in rafts and clumps with open leads of dark water between them, never one sheet: a finer
+          // noise opens holes through every drift, and no stretch is more than about three quarters covered.
+          const holes = smoothstep(-0.2, 0.2, mx_noise_float(p.xz.mul(0.55).add(17.3)).add(mx_noise_float(p.xz.mul(2.3)).mul(0.35)));
+          const cover = smoothstep(0.24, 0.56, drift.add(shallow.mul(0.4)).sub(0.32)).mul(holes).mul(shallow).mul(0.85);
+          const lumps = mx_noise_float(p.xz.mul(1.7).add(5.1)).mul(0.28).add(mx_noise_float(p.xz.mul(6.5)).mul(0.14)).add(1);
+          out.assign(vec2(cover, lumps));
         });
         return out;
       })();
+      peri = mat.x;
+      periShade = mat.y;
     }
-    const PERI = vec3(0.075, 0.062, 0.02);
+    const PERI = vec3(0.075, 0.062, 0.02).mul(periShade);
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
     if (glade) {
       // A creek between mangroves (or a swamp under cypress) mirrors the trees walling it in, not the sky: a ray off the

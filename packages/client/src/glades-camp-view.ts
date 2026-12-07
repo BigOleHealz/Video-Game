@@ -14,7 +14,7 @@ import {
   shackToWorld,
   WATER_LEVEL,
 } from '@game/shared';
-import { float, mix, mx_noise_float, normalWorld, positionWorld, smoothstep, texture, vec3 } from 'three/tsl';
+import { abs, dot, float, mix, mx_noise_float, normalWorld, positionWorld, pow, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AssetLibrary } from './assets';
 import { releaseClone } from './release';
@@ -42,6 +42,8 @@ export const DRESSING_MODELS = {
 type Dressing = keyof typeof DRESSING_MODELS;
 /** Past this (m) the clutter isn't drawn: it's a few hand-sized props, lost in a pixel or two. */
 const DRESSING_RANGE = 140;
+/** Repeats of the shack's wood grain per metre. */
+const GRAIN_TILE = 0.8;
 /** A taped kilo brick (0.26 m) scaled up into a bale like the drops'. */
 const BALE_SCALE = 2.6;
 
@@ -148,6 +150,9 @@ export class GladesCampView {
    * the dark weathered tints stay dark; on the deck's PBR set the sky's sheen lifted them all to the marina's pale grey.
    */
   private readonly jettyMat = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
+  /** The grain the shack's material samples: a flat stand-in, then the kit deck's colour map once it has loaded. */
+  private readonly grainStandIn = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  private readonly grain = texture(this.grainStandIn);
   /** The clutter, drawn only close up. */
   private readonly detail = new THREE.Group();
   /** What has been placed (tests and the debug hook). */
@@ -164,6 +169,8 @@ export class GladesCampView {
     this.group.visible = false;
     this.detail.name = 'glades-camp-clutter';
     this.jettyMat.name = 'glades-camp-jetty';
+    this.grainStandIn.needsUpdate = true;
+    this.owned.push(this.grainStandIn);
     this.owned.push(this.jettyMat);
     this.group.add(this.detail);
   }
@@ -181,6 +188,7 @@ export class GladesCampView {
       this.jettyMat.map = deck.map;
       this.jettyMat.normalMap = deck.normalMap;
       this.jettyMat.needsUpdate = true;
+      this.grain.value = deck.map;
     }
   }
 
@@ -280,6 +288,43 @@ export class GladesCampView {
     o.position.set(s.x, s.floor - s.scale * SHACK_FLOOR_Y, s.z);
     o.rotation.y = Math.PI / 2;
     o.scale.setScalar(s.scale);
+    // Its one 1024 px atlas spreads over a whole house (about 170 px a metre), so up close, inside above all, every
+    // board went to mush. A fine wood grain laid over it in world space brings the boards back without a bigger download:
+    // the kit deck's seamless grain (already loaded for the jetty), as a brightness ratio round its own mean.
+    const swapped = new Map<THREE.Material, THREE.Material>();
+    o.traverse((m) => {
+      const mesh = m as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      let mat = swapped.get(old);
+      if (!mat) {
+        mat = this.grained(old);
+        swapped.set(old, mat);
+      }
+      mesh.material = mat;
+    });
+  }
+
+  /** A copy of the shack's material with the deck's grain over its colour (a flat grey stand-in until the deck's map is in). */
+  private grained(old: THREE.MeshStandardMaterial): THREE.MeshPhysicalNodeMaterial {
+    // The same material in every other respect (it comes in as a physical one, with its specular settings).
+    const m = new THREE.MeshPhysicalNodeMaterial();
+    m.copy(old);
+    m.name = 'glades-shack';
+    const p = positionWorld.mul(GRAIN_TILE);
+    const n = abs(normalWorld);
+    const w = pow(n, vec3(4)).toVar();
+    const weights = w.div(dot(w, vec3(1)));
+    // Grain along u: walls' boards run level (u along the wall, v up); floor boards run east-west.
+    const tex = this.grain;
+    const lum = (uv: ReturnType<typeof vec2>) => dot(tex.sample(uv).rgb, vec3(0.3, 0.55, 0.15));
+    const sample = lum(vec2(p.z, p.y)).mul(weights.x).add(lum(vec2(p.x, p.y)).mul(weights.z)).add(lum(vec2(p.x, p.z)).mul(weights.y));
+    const mean = dot(tex.sample(vec2(0.5)).level(float(12)).rgb, vec3(0.3, 0.55, 0.15)).max(float(1e-3));
+    const ratio = mix(float(1), sample.div(mean), float(0.8)).clamp(0.45, 1.6);
+    const base = old.map ? texture(old.map).rgb : vec3(1);
+    m.colorNode = base.mul(vec3(old.color.r, old.color.g, old.color.b)).mul(ratio);
+    this.owned.push(m);
+    return m;
   }
 
   private async props(a: AssetLibrary): Promise<void> {
