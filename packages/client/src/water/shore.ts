@@ -49,15 +49,23 @@ export function bakeShoreField(lands: readonly LandRect[], res: number, range: n
   const z0 = (minZ + maxZ) / 2 - size / 2;
   const data = new Uint8Array(res * res);
   const texel = size / res;
-  for (let j = 0; j < res; j++) {
-    const z = z0 + (j + 0.5) * texel;
-    for (let i = 0; i < res; i++) {
-      const x = x0 + (i + 0.5) * texel;
-      let d = range;
-      for (const r of lands) d = Math.min(d, rectDistance(r, x, z));
-      data[j * res + i] = Math.round((d / range) * 255);
+  // Each rect only reaches the texels within `range` of it (the rest stay at range), so it visits just those: the same
+  // minimum as asking every rect at every texel, without the hundreds of rects times a quarter of a million texels.
+  const dist = new Float64Array(res * res).fill(range);
+  for (const r of lands) {
+    const i0 = Math.max(0, Math.floor((r.x0 - range - x0) / texel - 0.5));
+    const i1 = Math.min(res - 1, Math.ceil((r.x1 + range - x0) / texel - 0.5));
+    const j0 = Math.max(0, Math.floor((r.z0 - range - z0) / texel - 0.5));
+    const j1 = Math.min(res - 1, Math.ceil((r.z1 + range - z0) / texel - 0.5));
+    for (let j = j0; j <= j1; j++) {
+      const z = z0 + (j + 0.5) * texel;
+      for (let i = i0; i <= i1; i++) {
+        const k = j * res + i;
+        dist[k] = Math.min(dist[k]!, rectDistance(r, x0 + (i + 0.5) * texel, z));
+      }
     }
   }
+  for (let k = 0; k < res * res; k++) data[k] = Math.round((dist[k]! / range) * 255);
   return { x0, z0, size, res, range, data };
 }
 

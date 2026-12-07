@@ -72,6 +72,20 @@ describe('shore distance field', () => {
     expect(Math.min(...edge)).toBe(255);
   });
 
+  it('bakes exactly what asking every rect at every texel gives (each rect visits only the texels in its range)', () => {
+    const rects = [land, { x0: 30, x1: 34, z0: -50, z1: 60 }, { x0: -80, x1: -20, z0: 25, z1: 27 }, { x0: -5, x1: -4.9, z0: -70, z1: -69 }];
+    const field = bakeShoreField(rects, 200, 40);
+    const texel = field.size / field.res;
+    for (let j = 0; j < field.res; j++) {
+      for (let i = 0; i < field.res; i++) {
+        const [x, z] = [field.x0 + (i + 0.5) * texel, field.z0 + (j + 0.5) * texel];
+        let d = 40;
+        for (const r of rects) d = Math.min(d, rectDistance(r, x, z));
+        if (field.data[j * field.res + i] !== Math.round((d / 40) * 255)) throw new Error(`texel ${i},${j}: ${field.data[j * field.res + i]} vs ${Math.round((d / 40) * 255)}`);
+      }
+    }
+  });
+
   it('covers the mainland seawall with its foam line', () => {
     const mainland = { name: 'Mainland', kind: 'land' as const, west: -76, east: 43, north: -60, south: 76 };
     const { lands } = bayLands([mainland], 0.5);

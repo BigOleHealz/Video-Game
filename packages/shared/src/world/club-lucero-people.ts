@@ -1,4 +1,5 @@
 import { LUCERO_LOOK } from '../net/codec';
+export { LUCERO_ATHLETE_BODY } from '../leisure/athlete-look';
 import { PartyAct } from '../leisure/club-party';
 import { LUCERO, LUCERO_STAFF, luceroPlan } from './club-lucero';
 import { LUCERO_DJ, LUCERO_INTERIOR, LUCERO_IN, LUCERO_RUNWAY, LUCERO_ROUND, LUCERO_STAGE, LUCERO_VIP } from './club-interior';
@@ -22,6 +23,11 @@ export const LUCERO_BODIES: readonly { model: string; female: boolean }[] = [
   { model: 'characters/civilian-13', female: false }, // 8 at the bar
   { model: 'characters/civilian-2', female: false }, // 9 patron
   { model: 'characters/civilian-4', female: false }, // 10 patron
+  // The beach and court athletes (volleyball.ts, basketball.ts), in the sports scans' shorts and tops: outdoors, so no venue light.
+  { model: 'characters/civilian-19', female: false }, // 11 sports man
+  { model: 'characters/civilian-20', female: true }, // 12 sports woman
+  { model: 'characters/civilian-21', female: true }, // 13 sports woman
+  { model: 'characters/civilian-22', female: false }, // 14 sports man
 ];
 
 /** Bodies from this index up stand inside the club (the dancers, the bartender, the guests and the patrons); the staff and the queue are on the street. */
