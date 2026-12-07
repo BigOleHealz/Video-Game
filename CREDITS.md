@@ -2156,6 +2156,114 @@ https://creativecommons.org/licenses/by/4.0/
 
 Nailed to a post at the head of the smuggler's camp's dock (client glades-camp-view.ts).
 
+## glades/pallet
+
+"Wooden Pallet Low-poly" by MaX3Dd
+https://sketchfab.com/3d-models/wooden-pallet-low-poly-2f1abd705d4f4118b4c8d0b275441505
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Pallets at the smuggler's camp on Sawgrass Island, under the tarp and the bales (client glades-camp-view.ts). Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/blue-tarp
+
+"Tarpaulin Box Covering" by PolytricityLtd
+https://sketchfab.com/3d-models/tarpaulin-box-covering-3d6db5ba7bb54b358e2e13f4ce6334af
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The blue tarp roped over the last load at the smuggler's camp. Its blue faded and greyed, reduced to about 3,000 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/generator
+
+"Generator" by victorberdugo1
+https://sketchfab.com/3d-models/generator-b0de972e500a48d6a26a7d1ef6f5143f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp generator, beside the shack. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/crab-trap
+
+"Lobster Pot" by orricle
+https://sketchfab.com/3d-models/lobster-pot-52d43940c5874950804855ce6889315c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Crab traps stacked under the smuggler's camp shack and on its jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/jerrycan
+
+"Jerry Can - Game Ready PBR" by billyjackman3d
+https://sketchfab.com/3d-models/jerry-can-game-ready-pbr-612cdbbed93242c0b158c01fe2b5ea34
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Fuel cans at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/lantern
+
+"Old Lantern" by AnoFail
+https://sketchfab.com/3d-models/old-lantern-121927bd15ed4937a731a5f33298583c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Lanterns at the smuggler's camp (its flame glows; no light is added). Reduced to about 2,400 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/cooler
+
+"Dominican Foam Cooler (3D Scan)" by linovalcarcel97
+https://sketchfab.com/3d-models/dominican-foam-cooler-3d-scan-77a766a93b7d4a7baaa317770eab1278
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The foam cooler by the smuggler's camp jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/bale
+
+"Drug Pack" by 3D_Crackhouse
+https://sketchfab.com/3d-models/drug-pack-af40636101a3437786e2998f96b716f4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The bales at the smuggler's camp and round the plane wreck (the taped brick scaled up). Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/propane
+
+"Old Rusty Propane Tank" by Lyndschoko
+https://sketchfab.com/3d-models/old-rusty-propane-tank-329cdce4c4b6446dbbf71e94725246e3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The propane bottle by the smuggler's camp shack. Reduced to about 1,800 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/chair
+
+"Aged Plastic Garden Chair" by Nikoleta.Zhecheva
+https://sketchfab.com/3d-models/aged-plastic-garden-chair-4a92b3b9964c446cb5ec9eff053d830c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Plastic chairs at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/tarp-crates
+
+"Crates And Barrels" by jeandiz
+https://sketchfab.com/3d-models/crates-and-barrels-5ae3c72285474862a89d69c2f2ad2246
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Old crates and drums under a tarp at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/fishing-gear
+
+"Fishing Supplies Set" by FrodoUndead
+https://sketchfab.com/3d-models/fishing-supplies-set-8742c7af23584443a42c24e52d25b60c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Buckets, a rod, a landing net and a tackle box on the smuggler's camp jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
