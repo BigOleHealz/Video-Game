@@ -38,6 +38,9 @@ const MISSILE_TAIL = 0.3;
 /** How quickly a homing missile's drawn position settles onto a new launch (s). */
 const REBASE_BLEND = 0.08;
 
+/** A torpedo's splash going in: a 276 kg Mk 54 dropped 7.6 m from its tube, a column of white water a few metres high. */
+const TORPEDO_SPLASH = 0.9;
+
 /** How long a HIMARS rocket's motor burns (s): its bright flame and thick trail; after that it coasts on its arc. */
 const HIMARS_BURN = 2.2;
 
@@ -289,9 +292,15 @@ export class RocketsView {
     f.lastTick = tick;
     // Crossing the surface: a splash going in, and the rocket is out of sight (no trail) while it runs under water.
     const under = at.y < WATER_LEVEL;
-    if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, 0.8);
-    // A torpedo's run: bubbles streaming up from it (seen from under the sea; its track on the surface is torpedo-wake.ts).
-    if (under && isTorpedo(r.kind) && f.last && Math.hypot(at.x - f.last.x, at.z - f.last.z) > 0.05 && Math.random() < 0.5) this.fx.bubbles(at.x, at.y, at.z, 1, 0.3);
+    // A slow frame can miss the moment it went in (a torpedo drops 7.6 m from its tube in under half a second), so a
+    // rocket first drawn already under, but launched from above, splashes too, where its line from the launch meets the sea.
+    if (under && f.last && f.last.y >= WATER_LEVEL) this.fx.splash(at.x, at.z, isTorpedo(r.kind) ? TORPEDO_SPLASH : 0.8);
+    else if (under && !f.last && r.y >= WATER_LEVEL && r.dy < 0) {
+      const k = (r.y - WATER_LEVEL) / -r.dy;
+      const ex = r.x + r.dx * k;
+      const ez = r.z + r.dz * k;
+      if (Math.hypot(at.x - ex, at.z - ez) < 60) this.fx.splash(ex, ez, isTorpedo(r.kind) ? TORPEDO_SPLASH : 0.8);
+    }
     f.mesh.visible = !under;
     f.mesh.position.set(at.x, at.y, at.z);
     // A mortar bomb or a HIMARS rocket noses over along its arc; everything else flies straight.
@@ -301,6 +310,11 @@ export class RocketsView {
     } else f.mesh.quaternion.copy(this.q.setFromUnitVectors(this.forward, this.p.set(r.dx, r.dy, r.dz)));
     const from = f.last ?? { x: r.x, y: r.y, z: r.z };
     if (under) {
+      f.last = at;
+      return;
+    }
+    // A torpedo has no motor running in the air: it just drops from its tube into the sea.
+    if (isTorpedo(r.kind)) {
       f.last = at;
       return;
     }

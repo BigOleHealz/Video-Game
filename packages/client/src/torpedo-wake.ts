@@ -30,8 +30,8 @@ const SPREAD_MAX = 5;
 const BOIL_AHEAD = 3;
 const BOIL_HALF = 1.1;
 const BOIL_ALPHA = 0.35;
-/** A jump this far between samples (a torpedo id reused, a teleport) starts a fresh line instead of a streak. */
-const JUMP = 60;
+/** A jump this far between frames (m) starts a fresh line instead of a streak across the sea. */
+const JUMP = 400;
 
 interface Sample {
   x: number;
@@ -101,21 +101,41 @@ class Wake {
     return this.samples[(this.head - 1 - i + SAMPLES * 2) % SAMPLES]!;
   }
 
-  /** The torpedo is at (x, z) heading (dx, dz): lay a sample each SAMPLE_STEP metres it runs. */
-  run(x: number, z: number, dx: number, dz: number): void {
+  /**
+   * The torpedo is at (x, z) heading (dx, dz): lay a sample each SAMPLE_STEP metres it has run since the last, filling a
+   * long frame's gap with samples spaced along it (their times spread across the frame) so a slow frame leaves no hole.
+   */
+  run(x: number, z: number, dx: number, dz: number, dt: number): void {
     const l = Math.hypot(dx, dz) || 1;
     this.live = { x, z, dx: dx / l, dz: dz / l };
-    if (this.count) {
-      const last = this.at(0);
-      const d = Math.hypot(x - last.x, z - last.z);
-      if (d > JUMP) this.count = 0;
-      else if (d < SAMPLE_STEP) return;
-      else this.along += d;
+    if (!this.count) {
+      this.lay(x, z, this.clock);
+      return;
     }
+    const last = this.at(0);
+    const d = Math.hypot(x - last.x, z - last.z);
+    if (d > JUMP) {
+      this.count = 0;
+      this.lay(x, z, this.clock);
+      return;
+    }
+    // Only lay forward of the last sample: a drawn position easing back after the torpedo steers would fold the ribbon
+    // over itself, leaving a gap in the line.
+    if ((x - last.x) * this.live.dx + (z - last.z) * this.live.dz < d * 0.5) return;
+    const steps = Math.min(SAMPLES, Math.floor(d / SAMPLE_STEP));
+    const [x0, z0, t0] = [last.x, last.z, Math.max(last.t, this.clock - dt)];
+    for (let i = 1; i <= steps; i++) {
+      const k = (i * SAMPLE_STEP) / d;
+      this.along += SAMPLE_STEP;
+      this.lay(x0 + (x - x0) * k, z0 + (z - z0) * k, t0 + (this.clock - t0) * k);
+    }
+  }
+
+  private lay(x: number, z: number, t: number): void {
     const s = this.samples[this.head]!;
     s.x = x;
     s.z = z;
-    s.t = this.clock;
+    s.t = t;
     s.along = this.along;
     this.head = (this.head + 1) % SAMPLES;
     this.count = Math.min(SAMPLES, this.count + 1);
@@ -130,7 +150,8 @@ class Wake {
 
   /** Rebuilds the ribbon from the head back, riding the swell. */
   build(surface: ((x: number, z: number) => number) | null): void {
-    const y = WATER_LEVEL + 0.05;
+    // A little over the swell: between the ribbon's vertices, 4 m apart along it, the crests would otherwise cut gaps in it.
+    const y = WATER_LEVEL + 0.12;
     const h = (x: number, z: number) => y + (surface ? surface(x, z) : 0);
     let row = 0;
     const put = (x: number, z: number, ax: number, az: number, half: number, wake: number, boil: number, along: number) => {
@@ -201,14 +222,17 @@ function wakeMaterial(): THREE.MeshBasicNodeMaterial {
   const streak = mx_noise_float(vec3(across.mul(1.6), strip.y.mul(0.09), 0.0)).mul(0.5).add(0.5);
   const wander = streak.sub(0.5).mul(0.35);
   const band = across.add(wander).abs().smoothstep(0.15, 1).oneMinus();
-  const fizz = mx_noise_float(vec3(across.mul(5.5), strip.y.mul(0.85), time.mul(0.6))).mul(0.5).add(0.5);
+  const fizz = mx_noise_float(vec3(across.mul(9), strip.y.mul(1.7), time.mul(0.7)))
+    .mul(0.35)
+    .add(mx_noise_float(vec3(across.mul(23), strip.y.mul(4.3), time.mul(1.3))).mul(0.15))
+    .add(0.5);
   const flecks = fizz.mul(streak.add(0.35)).smoothstep(0.52, 0.8);
   const core = across.abs().smoothstep(0.1, 0.75).oneMinus();
   const sheen = band.mul(streak.mul(0.6).add(0.4));
   const wake = tint.x;
   const boil = tint.y.mul(across.abs().smoothstep(0.2, 1).oneMinus());
   // Pale green-white aerated water, the flecks near white.
-  const water = vec3(0.62, 0.8, 0.78);
+  const water = vec3(0.7, 0.87, 0.83);
   const foam = vec3(0.93, 0.97, 0.97);
   const fleck = flecks.mul(core.mul(0.7).add(0.3));
   m.colorNode = mix(water, foam, fleck.mul(0.9).add(boil.mul(0.4)).min(1));
@@ -237,6 +261,8 @@ export class TorpedoWakes {
   readonly group = new THREE.Group();
   private material = wakeMaterial();
   private wakes = new Map<number, Wake>();
+  /** Keys for lines whose torpedo has gone (negative, so a reused torpedo id starts a line of its own). */
+  private orphan = -1;
   private seen = new Set<number>();
   /** The sea's height off WATER_LEVEL at (x, z) now (the swell), or null on flat water. */
   surface: ((x: number, z: number) => number) | null = null;
@@ -253,8 +279,16 @@ export class TorpedoWakes {
   /** This frame's running torpedoes (under the surface), and the time gone (s) for the wakes' fading. */
   update(runs: readonly TorpedoRun[], dt: number): void {
     this.seen.clear();
+    for (const r of runs) this.seen.add(r.id);
+    // Gone since last frame: the line stays where it lies, under a key of its own, and fades.
+    for (const [id, w] of [...this.wakes]) {
+      if (id < 0 || this.seen.has(id)) continue;
+      w.live = null;
+      this.wakes.delete(id);
+      this.wakes.set(this.orphan--, w);
+    }
+    for (const [id, w] of this.wakes) if (!w.age(dt)) this.drop(id);
     for (const r of runs) {
-      this.seen.add(r.id);
       let w = this.wakes.get(r.id);
       if (!w) {
         if (this.wakes.size >= MAX_WAKES) this.drop(this.wakes.keys().next().value!);
@@ -262,16 +296,9 @@ export class TorpedoWakes {
         this.wakes.set(r.id, w);
         this.group.add(w.mesh);
       }
-      w.run(r.x, r.z, r.dx, r.dz);
+      w.run(r.x, r.z, r.dx, r.dz, dt);
     }
-    for (const [id, w] of this.wakes) {
-      if (!this.seen.has(id)) w.live = null;
-      if (!w.age(dt)) {
-        this.drop(id);
-        continue;
-      }
-      w.build(this.surface);
-    }
+    for (const w of this.wakes.values()) w.build(this.surface);
   }
 
   private drop(id: number): void {
