@@ -279,6 +279,13 @@ export class JackClock {
     return this.jacks.get(id)?.door ?? 0;
   }
 
+  /** Every car whose driver's door is drawn open this frame (a carjack's, or one swinging shut after it), by car id. */
+  doors(): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const [car, j] of this.jacks) out.set(car, j.door);
+    return out;
+  }
+
   /** Every carjack in progress (car id, thief, progress). */
   *live(): IterableIterator<{ car: number; thief: number; u: number }> {
     for (const [car, j] of this.jacks) if (j.live) yield { car, thief: j.thief, u: j.u };

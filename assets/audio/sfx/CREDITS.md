@@ -281,3 +281,27 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 ## A tower giving way (`impacts/topple-creak-*`)
 
 Two 5.4-second takes mixed from four CC0 recordings: the steel frame's groan ([Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) by NachtmahrTV, pitched down to 0.68x and low-passed), the structure cracking apart ([RockCrack01](https://freesound.org/people/falcospizaetus/sounds/489903/) or [RockCrack03](https://freesound.org/people/falcospizaetus/sounds/489905/) by falcospizaetus, pitched down) and the ground rumbling under it ([Cracking Earthquake](https://freesound.org/people/uagadugu/sounds/222521/) by uagadugu, low-passed). Built by `reference/tools/sfx-build/build_topple.py`.
+
+## Car engines, horns, crashes and tyres (issue 1075)
+
+All CC0 1.0, read from the LAION Freesound mirror. Built by `reference/tools/sfx-build/build_cars.py`. Each engine model plays an idle and an on-load run (`client/src/audio/car-voices.ts`), pitched by its gear and revs.
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `vehicles/engine-idle-four` (sedan and SUV idle) | [engine idle loop 1 by RichieMcMullen](https://freesound.org/people/RichieMcMullen/sounds/386793/) (CC0 1.0) | 7 s from 0.3 s, high-passed at 22 Hz, a seamless loop |
+| `vehicles/engine-idle-v8` (police, taxi and supercar idle) | [Jaguar XK idle 2 by victormalloy](https://freesound.org/people/victormalloy/sounds/113201/) (CC0 1.0) | 2 to 9 s, a seamless loop |
+| `vehicles/engine-idle-muscle` (pickup idle) | [Ford Mustang Engine (1985) by lmbubec](https://freesound.org/people/lmbubec/sounds/119449/) (CC0 1.0) | 2 to 9 s, a seamless loop |
+| `vehicles/engine-idle-sport` (sport coupe idle) | [Lotus Elise start rev idle by victormalloy](https://freesound.org/people/victormalloy/sounds/113205/) (CC0 1.0) | the settled idle, 32 to 39 s, a seamless loop |
+| `vehicles/engine-run-six` (sedan and SUV under load) | [19 2500 D6 by Chippy569](https://freesound.org/people/Chippy569/sounds/162509/) (CC0 1.0) | a Mercedes-Benz on a chassis dyno, 0.2 to 4.6 s, a seamless loop |
+| `vehicles/engine-run-v8` (police and pickup under load) | [R20-37-Constant Fast Car Engine by craigsmith](https://freesound.org/people/craigsmith/sounds/481726/) (CC0 1.0) | 10.5 to 17.5 s, the top lifted a little, a seamless loop |
+| `vehicles/horn-car` | [2013 Dodge Charger Car Horn by jmpeeples](https://freesound.org/people/jmpeeples/sounds/331542/) (CC0 1.0) | the steady note of the long honk, looped while held |
+| `vehicles/horn-truck` (pickup, cash truck, military) | [truck pickup horn honk aggressive annoyed various1 by kyles](https://freesound.org/people/kyles/sounds/450821/) (CC0 1.0) | the steady note, looped |
+| `vehicles/horn-compact` (sport coupe) | [car horn-2x-mutetd by zerolagtime](https://freesound.org/people/zerolagtime/sounds/66585/) (CC0 1.0) | the steady note, looped |
+| `vehicles/tyre-gravel` (tyres on sand, grass and dirt) | [Tires on Gravel Road 2 by OBXJohn](https://freesound.org/people/OBXJohn/sounds/251662/) (CC0 1.0) | 4 to 12 s, a seamless loop |
+| `impacts/car-scrape-1`, `-2` (side-swipes) | [Steel Disk Scraping Concrete 1](https://freesound.org/people/mickyman5000/sounds/340607/) and [Steel Disk Scraping Concrete Fast 3](https://freesound.org/people/mickyman5000/sounds/340499/) by mickyman5000 (CC0 1.0) | one-shots, high-passed at 150 Hz |
+| `impacts/car-glass-1` to `-3` (windows going in a hard crash) | [various window breaks smashes by TRP](https://freesound.org/people/TRP/sounds/575283/) (CC0 1.0) | three breaks cut out |
+| `impacts/car-glass-4` | [006 by gevaroy](https://freesound.org/people/gevaroy/sounds/173576/) (CC0 1.0) | the first 1.4 s |
+| `vehicles/crash-4` | [Car Crash M-S by PauliusI](https://freesound.org/people/PauliusI/sounds/346301/) (CC0 1.0) | the impact and its tail, 3.55 to 6 s |
+| `vehicles/crash-5` | [G26-16-Truck Crash into Car by craigsmith](https://freesound.org/people/craigsmith/sounds/438335/) (CC0 1.0) | the impact, 1.08 to 2.9 s |
+
+The car doors (`vehicles/door-open-*`, `door-close-*`, Nox_Sound) and the Dodge Charger's two short honks (`vehicles/horn-1`, `-2`) were already here, listed under Vehicles and ambience.
