@@ -1,3 +1,4 @@
+import { preloadIsleFields } from './isle-fields';
 import { COASTAL_GUN_ID_BASE, COASTAL_GUN_INTERVAL_TICKS, COASTAL_GUN_TRUNNION, coastalGunFire, coastalGunnerAt, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack } from '@game/shared';
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
 import { serializeCompileAsync } from './compile-queue';
@@ -516,6 +517,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const scale = renderScale(profile, (params.get('resolution') as ResolutionSetting | null) ?? loadResolutionSetting(), devicePixelRatio);
   // The canvas' MSAA and the scene pass' (which inherits the renderer's samples) follow the drawn pixel ratio; SMAA follows the tier (post.ts).
   const renderer = new THREE.WebGPURenderer({ antialias: scale.msaa, forceWebGL: params.has('webgl') });
+  const finishTerrain = preloadIsleFields(layout.lands);
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
@@ -558,6 +560,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
+  await finishTerrain();
   const sim = new Simulation(layout);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
@@ -4399,7 +4402,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   /** Shader builds go to the background (deferred-builds.ts) once the loading screen is done. */
   let buildsDeferred = false;
-  // WebGPU builds the authoritative spawn view. On WebGL, keep the original pre-join draw: synchronous shader
+  // WebGPU starts the handshake alongside the initial shader draw. On WebGL, keep the original pre-join draw: synchronous shader
   // compilation on a slow device can otherwise hold the first input past the server's handshake deadline.
   (window as unknown as { __game: typeof debug }).__game = debug;
   loading.step('shaders');
@@ -4447,8 +4450,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!connection.started && debug.backend === 'webgpu') {
         loading.step('join');
         connection.connect();
-      }
-      if (connection.started) return;
+      } else if (connection.started) return;
     }
     const now = performance.now();
     frameStats.push(now, now - last);

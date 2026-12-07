@@ -127,15 +127,37 @@ export interface IsleField {
  */
 const ISLE_FIELDS = new WeakMap<Land, IsleField>();
 
-function buildIsleField(l: Land): IsleField {
+function fieldGrid(l: Land): Omit<IsleField, 'heights'> {
   const pad = BEACH_REACH + 2;
   const [x0, z0] = [l.west - pad, l.north - pad];
   const rows = Math.ceil((l.east - l.west + 2 * pad) / ISLE_FIELD_STEP) + 1;
   const cols = Math.ceil((l.south - l.north + 2 * pad) / ISLE_FIELD_STEP) + 1;
+  const sizeX = (rows - 1) * ISLE_FIELD_STEP;
+  const sizeZ = (cols - 1) * ISLE_FIELD_STEP;
+  return { rows, cols, sizeX, sizeZ, cx: x0 + sizeX / 2, cz: z0 + sizeZ / 2 };
+}
+
+function buildIsleField(l: Land): IsleField {
+  const grid = fieldGrid(l);
+  const { rows, cols } = grid;
+  const pad = BEACH_REACH + 2;
+  const [x0, z0] = [l.west - pad, l.north - pad];
   const heights = new Float32Array(rows * cols);
   for (let i = 0; i < rows; i++)
     for (let j = 0; j < cols; j++) heights[i * cols + j] = isleGroundY(l, x0 + i * ISLE_FIELD_STEP, z0 + j * ISLE_FIELD_STEP);
-  const sizeX = (rows - 1) * ISLE_FIELD_STEP;
-  const sizeZ = (cols - 1) * ISLE_FIELD_STEP;
-  return { rows, cols, heights, sizeX, sizeZ, cx: x0 + sizeX / 2, cz: z0 + sizeZ / 2 };
+  return { ...grid, heights };
+}
+
+/** Install the exact float grids baked for this layout, in outline order. A truncated file leaves the cache untouched. */
+export function installIsleFields(lands: readonly Land[], heights: Float32Array): boolean {
+  const islands = lands.filter((land) => land.outline);
+  const grids = islands.map(fieldGrid);
+  if (grids.reduce((n, grid) => n + grid.rows * grid.cols, 0) !== heights.length) return false;
+  let offset = 0;
+  for (const [i, grid] of grids.entries()) {
+    const end = offset + grid.rows * grid.cols;
+    ISLE_FIELDS.set(islands[i]!, { ...grid, heights: heights.subarray(offset, end) });
+    offset = end;
+  }
+  return true;
 }
