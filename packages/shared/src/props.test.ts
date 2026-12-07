@@ -10,6 +10,8 @@ import { HOUSES, houseStatics } from './estates/houses';
 import { BANK_LAYOUT, bankStatics } from './bank/building';
 import { CASINO_BOUNDS, CASINO_STATICS } from './casino/geometry';
 import { CITY_WITH_BASE } from './world/military';
+import { groundPalmPoses, PROMENADE_BENCH_INSET, promenadeBenchPoses } from './world/ground-zones';
+import { shoreEdges } from './world/block';
 import { onLand } from './world/block';
 import { LUCERO_INTERIOR, LUCERO_LOOSE } from './world/club-interior';
 import { Buttons } from './movement';
@@ -40,7 +42,7 @@ const topOf = (p: PropPose, h: number) => ({ x: p.x + h * 2 * (p.qx * p.qy - p.q
 describe('knockable props', () => {
   it('are the beach sunbeds (two loungers and an umbrella a set), the hoop, the net, the club furniture and every street lamp, ids in order', () => {
     const props = knockableProps(CITY);
-    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length + looseSeats(CITY).length);
+    expect(props).toHaveLength(BEACH_SETS.length * 3 + 2 + CLUB_LOOSE.length + streetLamps(CITY).length + streetFurniture(CITY).length + signalPoses(CITY).length + palmTrees(CITY).length + looseSeats(CITY).length + promenadeBenchPoses(CITY).length);
     expect(CLUB_LOOSE.length).toBe(4 + 3 + 4 + 1 + 5 + 1 + 2 + 3); // stools, daybeds, sofas, the bar-side table, planters, the DJ booth, its speakers, cabanas
     props.forEach((p, i) => expect(p.id).toBe(i));
     expect(props.filter((p) => p.kind === PropKind.Umbrella)).toHaveLength(BEACH_SETS.length);
@@ -49,7 +51,7 @@ describe('knockable props', () => {
     // The mainland has lamps, street furniture, signals and palms but no beach.
     const street = (k: PropKind) => k === PropKind.LampPost || k === PropKind.Signal || k === PropKind.Palm || !!STREET_MODEL[k] || isSeatKind(k);
     expect(knockableProps(MAINLAND).every((p) => street(p.kind))).toBe(true);
-    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length + signalPoses(MAINLAND).length + palmTrees(MAINLAND).length + looseSeats(MAINLAND).length);
+    expect(knockableProps(MAINLAND)).toHaveLength(streetLamps(MAINLAND).length + streetFurniture(MAINLAND).length + signalPoses(MAINLAND).length + palmTrees(MAINLAND).length + looseSeats(MAINLAND).length + promenadeBenchPoses(MAINLAND).length);
   });
 
   it('the lamp props are the street lamps the client draws, in its order, with none over a bridge', () => {
@@ -395,10 +397,30 @@ describe('street furniture', () => {
     expect(streetFurniture(CITY)).toEqual(items);
   });
 
+  it('turns every bench to face the street, its back to the shopfronts (the model faces +z at yaw 0)', () => {
+    for (const f of items.filter((k) => k.kind === PropKind.Bench)) {
+      // The nearest road edge, and the way the bench looks.
+      let best = Infinity;
+      let toRoad: [number, number] = [0, 0];
+      for (const r of CITY.roads) {
+        const [across, along] = r.axis === 'ns' ? [f.x - r.at, f.z] : [f.z - r.at, f.x];
+        if (along < r.from || along > r.to) continue;
+        const d = Math.abs(across) - r.width / 2;
+        if (d < best) {
+          best = d;
+          toRoad = r.axis === 'ns' ? [-Math.sign(across), 0] : [0, -Math.sign(across)];
+        }
+      }
+      expect(Math.sin(f.yaw) * toRoad[0] + Math.cos(f.yaw) * toRoad[1], `bench at ${f.x},${f.z}`).toBeGreaterThan(0.9);
+    }
+  });
+
   /** A car on the road driving straight at a curbside item (across the curb) at `speed`. */
   function carAtCurb(sim: Simulation, prop: KnockableProp, speed: number) {
-    const [ax, az] = [-Math.sin(prop.yaw), -Math.cos(prop.yaw)]; // towards the road
-    const v = createVehicle(1, prop.x + ax * 5, prop.z + az * 5, prop.yaw + Math.PI);
+    // The item's frame: (sin, cos) of its yaw points away from the road, except a bench's, turned to face the street.
+    const back = prop.kind === PropKind.Bench ? prop.yaw + Math.PI : prop.yaw;
+    const [ax, az] = [-Math.sin(back), -Math.cos(back)]; // towards the road
+    const v = createVehicle(1, prop.x + ax * 5, prop.z + az * 5, back + Math.PI);
     v.speed = speed;
     sim.setVehicle(v);
     return sim.vehicles.get(1)!;
@@ -469,7 +491,7 @@ describe('trees and signal poles', () => {
     // Appended after everything else, so the older props keep their wire ids.
     expect(signals[0]!.id).toBe(props.findIndex((p) => p.kind === PropKind.Signal));
     expect(palms[0]!.id).toBe(signals.at(-1)!.id + 1);
-    expect(palms.at(-1)!.id + looseSeats(CITY).length).toBe(props.length - 1);
+    expect(palms.at(-1)!.id + looseSeats(CITY).length + promenadeBenchPoses(CITY).length).toBe(props.length - 1);
   });
 
   it('a car at speed stops dead at a palm, takes it harder than a wall, and the palm stands', () => {
@@ -790,5 +812,26 @@ describe('loose chairs and stools', () => {
       for (let i = 0; i < 150 && sim.props.isStanding(prop.id); i++) sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: -Math.PI / 2, buttons: Buttons.Sprint }, TICK_DT);
       expect(sim.props.isStanding(prop.id), `kind ${kind}`).toBe(false);
     }
+  });
+});
+
+describe('promenade benches', () => {
+  it('stand along the seawalls just in from the parapet, facing the water, clear of the palms and the other street furniture', () => {
+    const benches = promenadeBenchPoses(CITY);
+    expect(benches.length).toBeGreaterThan(5);
+    const edges = shoreEdges(CITY.lands);
+    const props = knockableProps(CITY);
+    for (const b of benches) {
+      // On a seawall edge, PROMENADE_BENCH_INSET in, looking out across it.
+      const e = edges.find((k) => (k.axis === 'x' ? Math.abs(b.z - (k.at - k.out * PROMENADE_BENCH_INSET)) < 1e-6 && b.x >= k.from && b.x <= k.to : Math.abs(b.x - (k.at - k.out * PROMENADE_BENCH_INSET)) < 1e-6 && b.z >= k.from && b.z <= k.to));
+      expect(e).toBeDefined();
+      const [nx, nz] = e!.axis === 'x' ? [0, e!.out] : [e!.out, 0];
+      expect(Math.sin(b.yaw)).toBeCloseTo(nx, 6);
+      expect(Math.cos(b.yaw)).toBeCloseTo(nz, 6);
+      for (const p of groundPalmPoses(CITY)) expect(Math.hypot(p.x - b.x, p.z - b.z)).toBeGreaterThan(1.5);
+      for (const p of props) if (!(p.kind === PropKind.Bench && p.x === b.x && p.z === b.z)) expect(Math.hypot(p.x - b.x, p.z - b.z)).toBeGreaterThan(1.2);
+    }
+    // They come last, so adding them moved no other prop's id.
+    expect(props.slice(-benches.length).every((p) => p.kind === PropKind.Bench)).toBe(true);
   });
 });

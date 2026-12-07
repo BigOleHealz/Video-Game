@@ -167,6 +167,12 @@ export interface FrAdminView extends FrPlayerView {
   vetoUntil: number | null;
   thresholdMetAt: number | null;
   specCheck: FrSpecCheck | null;
+  /** Vote clusters and the velocity hold (FR11); null when it has no votes. */
+  suspicion: FrSuspicion | null;
+  /** On the shared preview now (FR9). */
+  preview: FrPreview | null;
+  /** Pledges (FR10), with how many were charged and declined once it shipped. */
+  pledges: (FrPledgeSummary & { chargedCents: number; failedCents: number }) | null;
 }
 
 /** The independent spec check's verdict on an automatic build's spec (FR7). It never sees the player's words. */
@@ -245,6 +251,34 @@ export interface FrBoardItem {
   vetoUntil: number | null;
   /** What a single sponsor would pay to fund it now, or null when sponsoring isn't open. */
   sponsorCents: number | null;
+  /** The playable preview while this request's build is on it (FR9), with players' thumbs; null otherwise. */
+  preview: FrPreview | null;
+  /** Pledges toward its price (FR10); null when pledges are off or it has no price yet. */
+  pledges: FrPledgeSummary | null;
+}
+
+/** Pledges on one request (FR10): saved cards, charged only if it ships. */
+export interface FrPledgeSummary {
+  goalCents: number;
+  pledgedCents: number;
+  backers: number;
+  /** Whether a new pledge can be made now (on the board, not yet funded otherwise, under the goal). */
+  open: boolean;
+  /** The smallest pledge, and the most a new one may be (what's left of the goal). */
+  minCents: number;
+  maxCents: number;
+  /** The viewer's own live pledge. */
+  mine: { id: string; amountCents: number; status: 'setup' | 'active' | 'charging' | 'charged' | 'failed'; retryUntil: number | null } | null;
+}
+
+/** A request's build on the shared preview service (FR9). Thumbs are advice for the owner, not a gate. */
+export interface FrPreview {
+  url: string;
+  at: number;
+  up: number;
+  down: number;
+  /** The viewer's thumb: up, down, or none. */
+  mine: boolean | null;
 }
 
 /** Who pays for a request's build (docs/FEATURE-REQUESTS.md, Part 2 "Who pays"). */
@@ -273,10 +307,33 @@ export interface FrVoter {
   secondsPlayed: number;
   votedAt: number;
   voided: boolean;
+  /** Short labels of the hashed-IP and install-id clusters this vote belongs to (FR11), null when it's in none. */
+  ipCluster: string | null;
+  installCluster: string | null;
+}
+
+/** Accounts that voted from one hashed IP or one install (FR11), for the owner's one-click void. */
+export interface FrVoteCluster {
+  kind: 'ip' | 'install';
+  /** A short label (a hash prefix), never the IP or the install id itself. */
+  key: string;
+  accounts: number;
+}
+
+/** What the owner page shows about a request's votes (FR11). */
+export interface FrSuspicion {
+  live: number;
+  /** Live votes from accounts younger than freshAccountDays when they voted. */
+  fresh: number;
+  /** The most live votes inside one burst window. */
+  burst: number;
+  /** Why an automatic build would be held, or null. */
+  hold: string | null;
+  clusters: FrVoteCluster[];
 }
 
 /** What an inbox message is about (FR8). */
-export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected'] as const;
+export const FR_INBOX_KINDS = ['on_board', 'threshold_met', 'vetoed', 'building', 'ready', 'shipped', 'failed', 'closed', 'rejected', 'pledge_charged', 'pledge_failed', 'pledge_released'] as const;
 export type FrInboxKind = (typeof FR_INBOX_KINDS)[number];
 
 /** One inbox message (GET /api/fr/inbox): written by the server from the request's state, never from player text. */

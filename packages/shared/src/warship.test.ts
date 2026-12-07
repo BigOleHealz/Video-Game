@@ -107,7 +107,9 @@ describe('the destroyer', () => {
     expect(helm[1]).toBeGreaterThan(10);
     expect(helm[2]).toBeLessThan(0);
     // The 25 mm gunners port and starboard amidships, the wings out at the bridge's rails.
-    expect(seatPoint(v, 3).at[0]).toBe(-seatPoint(v, 4).at[0]);
+    // The 25 mm gunners each on their own side (the measured mounts aren't quite mirrored: seats.test.ts).
+    expect(seatPoint(v, 3).at[0]).toBeLessThan(-5);
+    expect(seatPoint(v, 4).at[0]).toBeGreaterThan(5);
     expect(Math.abs(seatPoint(v, 5).at[0])).toBeGreaterThan(8);
     expect(seatPoint(v, 5).at[0]).toBe(-seatPoint(v, 6).at[0]);
   });

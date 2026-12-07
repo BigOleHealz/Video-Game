@@ -51,8 +51,41 @@ describe("Turtle Rocks' battery", () => {
     }
   });
 
-  it('has no loose stone on it or its pad', () => {
-    for (const s of turtleStones()) expect(batteryOutside(s.x, s.z)).toBeGreaterThan(2);
+  it('has no loose stone on it, its pad or the bank round it, and keeps the bank off the tide pools', () => {
+    // (Near its foot the bank is under the ground, which is what's stood on: physics takes the higher.)
+    const overGround = (x: number, z: number) => (batteryStand(x, z) ?? -Infinity) - cayHeight(TURTLE_ROCKS, x, z);
+    for (const p of TURTLE_ROCKS.pools) for (let a = 0; a < 16; a++) {
+      const r = p.r * 1.15;
+      expect(overGround(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r)).toBeLessThan(0.3);
+    }
+    for (const s of turtleStones()) {
+      expect(batteryOutside(s.x, s.z)).toBeGreaterThan(2);
+      // (A tide pool's stones may have the bank's foot round them, no deeper than they're already set in the ground.)
+      expect(overGround(s.x, s.z)).toBeLessThan(0.4);
+    }
+  });
+
+  it('runs its earth cover down to the ground in a bank, with no sheer cut on the channel side or the ends (#968)', () => {
+    // Every cell of the scanned cover on its front and ends, higher than the apron, has the bank against each open side
+    // (no cut left standing over the ground), and nowhere does it drop to the bank by more than a man's height. (Beside
+    // the tide pools the bank runs down steeply, to keep off their rock shelves.)
+    let edges = 0;
+    for (let j = 0; j < BATTERY_FIELD.rows; j++)
+      for (let i = 0; i < BATTERY_FIELD.cols; i++) {
+        const h = cellH(i, j);
+        const [x, z] = [BATTERY_FIELD.x0 + (i + 0.5) * BATTERY_FIELD.cell, BATTERY_FIELD.z0 + (j + 0.5) * BATTERY_FIELD.cell];
+        if (h === undefined || h < TURTLE_BATTERY.pad - BATTERY_BASE_Y + 0.5 || Math.abs(x) > BATTERY_HALF.x || Math.abs(z) > BATTERY_HALF.z) continue;
+        if (!(z < 0 || Math.abs(x) > BATTERY_HALF.x - 3)) continue;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const n = cellH(i + a, j + b);
+          if (n === undefined || h - n > 1.2) edges++;
+        }
+      }
+    expect(edges).toBe(0);
+    // Out in front of the parapet the bank stands over the levelled ground, falling toward the channel.
+    const front = [-10, -12, -14].map((z) => batteryStand(...(Object.values(batteryToWorld(0, z)) as [number, number])));
+    expect(front[0]).toBeDefined();
+    expect(front[0]!).toBeGreaterThan(front[1] ?? -Infinity);
   });
 
   it('is stood on at its apron, its gun platforms and its roof', () => {
@@ -141,6 +174,12 @@ describe("Turtle Rocks' battery in the physics", () => {
     const p = walk(1, [5, 14], [5, 6.5]);
     expect(p.z).toBeLessThan(7);
     expect(p.y).toBeCloseTo(batteryStand(...Object.values(batteryToWorld(5, 6.5)) as [number, number])!, 1);
+  });
+
+  it('walks up the bank from the channel side onto the earth cover', () => {
+    const p = walk(4, [0, -17], [0, -6]);
+    expect(p.z).toBeGreaterThan(-6.6);
+    expect(p.y).toBeGreaterThan(BATTERY_BASE_Y + 2.8);
   });
 
   it("stops a walker at the magazines' front wall", () => {

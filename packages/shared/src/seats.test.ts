@@ -7,6 +7,8 @@ import { doorGun } from './door-guns';
 import { CAR_CLASSES, createVehicle, landShape, type VehicleState } from './vehicle';
 import { WATER_LEVEL } from './water';
 import type { Ray } from './combat';
+import { MK38_PORT, MK38_STARBOARD } from './warship-mounts';
+import { deckTop } from './warship-deck';
 
 const ray = (from: readonly number[], to: readonly number[]): Ray => {
   const dx = to[0]! - from[0]!;
@@ -67,10 +69,10 @@ describe('seats', () => {
     }
   });
 
-  it('a coupe and a pickup seat two, the four-doors four; a police boat carries only its helmsman', () => {
+  it('the supercar, the coupe and the pickup seat two, the four-doors four; a police boat carries only its helmsman', () => {
     const counts = carsByClass().map((v) => seatCount(v));
-    expect(counts.filter((n) => n === 2)).toHaveLength(2);
-    expect(counts.filter((n) => n === 4)).toHaveLength(CAR_CLASSES.length - 2);
+    expect(counts.filter((n) => n === 2)).toHaveLength(3);
+    expect(counts.filter((n) => n === 4)).toHaveLength(CAR_CLASSES.length - 3);
     expect(seatCount({ ...boat(VehicleModel.Rib), police: true })).toBe(1);
   });
 
@@ -147,5 +149,18 @@ describe('passengers behind glass and hulls', () => {
     const [x, y, z] = seat.at;
     const chest = fromCarFrame(v, x, y + 0.3, z);
     expect(traceRider(ray(fromCarFrame(v, -8, y + 0.3, z), chest), v, seat, 100, hullCover(v))).not.toBeNull();
+  });
+});
+
+describe("the destroyer's 25 mm gunners", () => {
+  it('stand on the deck beside their mounts, not on the deckhouse ledge above them', () => {
+    for (const m of [MK38_PORT, MK38_STARBOARD]) {
+      const [x, y, z] = seatPoint({ id: 0, model: VehicleModel.Destroyer, police: false }, m.seat).at;
+      const [px, , pz] = m.pivot;
+      expect(Math.hypot(x - px, z - pz)).toBeLessThan(2);
+      // The point is the hip: about a metre over the deck the mount stands on.
+      expect(y - deckTop(px, pz)).toBeGreaterThan(0.7);
+      expect(y - deckTop(px, pz)).toBeLessThan(1.3);
+    }
   });
 });

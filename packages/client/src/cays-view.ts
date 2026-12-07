@@ -1,19 +1,22 @@
 import * as THREE from 'three/webgpu';
-import { bumpMap, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3, attribute } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, cayNaturalHeight, nearSunbreak, nearSunbreakOpening, sunbreakOpenAt, cayBeachWeight, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, seabedY, WATER_LEVEL,
-  type CayDef, type CayTrail, type IsleField, type Land,
+  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
+  type CayDef, type Cover, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
+import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
+import { inPoolHole, poolBasin } from './cays-pools';
 import { caveCrystalMaterial, caveFormationMaterial, caveRockMaterial, caveRootMaterial, SunbreakView } from './cays-cave';
 import { PalmCayTextures } from './palm-cay-look';
 import { palmGroundMaterial, palmTrailMaterial } from './palm-cay-ground';
 import { CayStones } from './cays-stones';
+import { bankY, inSpurGround, SpurGround, spurGroundKey } from './reef/spur-ground';
 import { CayBattery } from './cays-battery';
 import { gritTrailMaterial, turtleGroundMaterial, type IronshoreMaps } from './turtle-ground';
 import { addMudShare, MangroveKeyView, mudBed } from './mangrove-key-view';
@@ -61,100 +64,8 @@ const ROWS_PER_FRAME = 24;
 /** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
 const PLANT_SLICES = 3;
 
-/** The ground's cover at a point: shares of sand, scrub, limestone and mangrove mud (summing to 1). */
-export interface Cover {
-  sand: number;
-  scrub: number;
-  rock: number;
-  mud: number;
-}
-
-const smooth = (a: number, b: number, t: number): number => {
-  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return u * u * (3 - 2 * u);
-};
-
-/** Cheap seeded noise in the plane, -1..1, for where outcrops and bare patches fall. */
-function noise2(x: number, z: number): number {
-  const n = (ix: number, iz: number) => {
-    const v = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
-    return (v - Math.floor(v)) * 2 - 1;
-  };
-  const [ix, iz] = [Math.floor(x), Math.floor(z)];
-  const [fx, fz] = [x - ix, z - iz];
-  const [ux, uz] = [fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)];
-  const a = n(ix, iz);
-  const b = n(ix + 1, iz);
-  const c = n(ix, iz + 1);
-  const d = n(ix + 1, iz + 1);
-  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-}
-
-/**
- * What covers a key's ground at (x, z), height `h`, `inland` metres in from the coast (negative out on the beach's
- * slope), on ground sloping `slope` (rad): a beach's sand back to the vegetation line; limestone along rocky shores, on
- * steep ground and in outcrops on the high ground; mangrove mud along a mangrove fringe; scrub everywhere else.
- */
-export function coverAt(c: CayDef, x: number, z: number, h: number, inland: number, slope: number, rim = caveRim(STRIDE.medium)): Cover {
-  const beach = cayBeachWeight(c, x, z);
-  const fringe = 1 - beach;
-  // The dry sand reaches further back behind a wide beach; on a rocky shore only a thin strip of grit.
-  const band = 2 + 16 * beach;
-  let sand = 1 - smooth(band * 0.55, band, inland + noise2(x / 5, z / 5) * 2.5);
-  let rock = 0;
-  let mud = 0;
-  if (c.fringe === 'rock') {
-    // Ironshore: bare pitted limestone from the waterline back a few metres, with the odd sandy pocket.
-    rock = fringe * (1 - smooth(4, 9, inland + noise2(x / 7, z / 7) * 3));
-  } else {
-    // Mangrove: dark mud under the roots, back from the water's edge, and down the foreshore to the water: no strip of
-    // sand round a mangrove shore, only at its beaches.
-    mud = fringe * (1 - smooth(4, 10, inland + noise2(x / 9, z / 9) * 3));
-    sand *= smooth(0, 0.6, beach);
-  }
-  // Steep faces and outcrops on the high ground are bare rock.
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h));
-  // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
-  if (c.barren) {
-    const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
-    rock = Math.max(rock, smooth(-0.45, 0.05, patch + (c.barren - 0.5) * 1.3) * (1 - beach));
-  }
-  // Tide pools lie in shelves of bare limestone.
-  for (const p of c.pools) rock = Math.max(rock, 1 - smooth(p.r * 1.6, p.r * 3.2, Math.hypot(x - p.x, z - p.z) + noise2(x / 3, z / 3) * 1.5));
-  // The Sunbreak Caves' cuts and skylight open in bare limestone (the caves' drawn lip is the same rock).
-  if (c.carve) rock = Math.max(rock, caveLip(c, x, z, rim));
-  sand *= 1 - rock;
-  mud *= 1 - rock;
-  const scrub = Math.max(0, 1 - sand - rock - mud);
-  const sum = sand + scrub + rock + mud || 1;
-  return { sand: sand / sum, scrub: scrub / sum, rock: rock / sum, mud: mud / sum };
-}
-
-/**
- * How far round the caves' openings (m) their rock is drawn over the key's top, for ground drawn at `stride`: the
- * ground leaves out every triangle touching an opening, so the rim must reach past the biggest of those.
- */
-export function caveRim(stride: number): number {
-  return ISLE_FIELD_STEP * stride * Math.SQRT2 + 0.5;
-}
-
-const LIP_DIRS = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)] as const);
-/** How far past the rim the bare rock fades into the cover round it (m). */
-const LIP_FADE = 2.4;
-
-/** The share of bare rock at (x, z) for being near where the caves open to the sky: 1 out to `rim`, then fading. */
-function caveLip(c: CayDef, x: number, z: number, rim: number): number {
-  const far = rim + LIP_FADE;
-  // Most of the key lies over the maze but far from any opening: skip the ring walk there (it's most of the build).
-  if (!nearSunbreakOpening(x, z, far + 1)) return 0;
-  const ground = (px: number, pz: number): number => cayNaturalHeight(c, px, pz);
-  const open = (px: number, pz: number): boolean => sunbreakOpenAt(px, pz, ground);
-  if (open(x, z)) return 1;
-  for (let r = 1; r <= far; r += 1) {
-    for (const [dx, dz] of LIP_DIRS) if (open(x + dx * r, z + dz * r)) return 1 - smooth(rim, far, r + noise2(x / 2.5, z / 2.5) * 0.8);
-  }
-  return 0;
-}
+/** The ground's cover (shared world/cay-scrub.ts, which plans the thickets from it too). */
+export { caveRim, coverAt, type Cover };
 
 interface GroundParts {
   land: Part;
@@ -199,6 +110,10 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   }
   // Where a cave lies open to the sky (the Sunbreak Caves' cuts and skylight), the cave's own rock is drawn: holes here.
   const hole = new Uint8Array(ni * nj);
+  // Round each tide pool on the 2 m grid, its basin's own finer mesh is drawn instead (cays-pools.ts).
+  if (stride === 1 && c.pools.length) {
+    for (let k = 0; k < ni * nj; k++) if (inPoolHole(c, pos[k * 3]!, pos[k * 3 + 2]!)) hole[k] = 1;
+  }
   if (c.carve) {
     for (let k = 0; k < ni * nj; k++) {
       const [x, y, z] = [pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!];
@@ -312,18 +227,18 @@ export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[
   const nj = Math.ceil((b.south - b.north) / step) + 1;
   const pos = new Float32Array(ni * nj * 3);
   // Under a key's own ground (its seabed skirt reaches BEACH_REACH out), the bank is let down a little, out of its way.
-  const covered = (x: number, z: number) => fields.some((f) => isleFieldAt(f, x, z) !== undefined);
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const [x, z] = [b.west + i * step, b.north + j * step];
       const k = (i * nj + j) * 3;
       pos[k] = x;
-      pos[k + 1] = Math.min(seabedY(lands, x, z), WATER_LEVEL - 1.2) - (covered(x, z) ? 0.35 : 0);
+      pos[k + 1] = bankY(lands, fields, x, z);
       pos[k + 2] = z;
     }
   }
   const open: number[] = [];
   const under: number[][] = fields.map(() => []);
+  const spurKey = spurGroundKey(fields);
   // Which key's skirt a grid point is well inside (its ground, or its skirt's sand, is there instead), or -1.
   const inside = (i: number, j: number) => {
     const k = (i * nj + j) * 3;
@@ -340,7 +255,9 @@ export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[
       const d = i * nj + j + 1;
       const key = inside(i, j);
       const covered = key >= 0 && inside(i + 1, j) === key && inside(i, j + 1) === key && inside(i + 1, j + 1) === key;
-      (covered ? under[key]! : open).push(a, d, c, a, c, bb);
+      // Turtle Rocks' reef draws its own fine ground (reef/spur-ground.ts) with the key's near ground.
+      const reef = spurKey >= 0 && inSpurGround(step, pos[a * 3]!, pos[a * 3 + 2]!);
+      (reef ? under[spurKey]! : covered ? under[key]! : open).push(a, d, c, a, c, bb);
     }
   }
   const part = (index: number[]) => {
@@ -409,7 +326,7 @@ function groundMaterial(
   // Coral soil: pale grey-tan grit and shell between the plants.
   // Bare earth between the clumps: grey-brown grit and leaf litter, textured by the lawn's own light and shade.
   const soil = mix(vec3(0.16, 0.125, 0.085), vec3(0.24, 0.19, 0.13), smoothstep(-0.4, 0.5, n2)).mul(grassLum.mul(0.9).add(0.65));
-  const scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
+  let scrub = mix(greens, soil, smoothstep(0.15, 0.7, n2.add(n1.mul(0.5))).mul(0.5));
   // Limestone: the reef-rock set's detail over pale grey-cream, pitted and darker in its hollows.
   const rockNode = texture(rockMap, p.div(2.6));
   const rockLum = rockNode.rgb.dot(vec3(0.3, 0.55, 0.15));
@@ -431,13 +348,21 @@ function groundMaterial(
     // (Bare peat a warm dark brown, not near black: under the sky's blue fill black mud reads as slate.)
     const bare = mix(vec3(0.062, 0.046, 0.03), vec3(0.085, 0.064, 0.04), smoothstep(-0.3, 0.5, n2));
     mud = mix(bare, brown, drift.mul(0.75).add(0.2));
+    // Up on the dry ridge, a hardwood hammock's floor: drier fallen leaves (tan and grey-brown) over sandy marl, with
+    // only scattered tufts of salt grass where the canopy opens, not the other keys' lawn of coastal scrub.
+    const dryLeaves = mix(vec3(leafLum), leaves, 0.6).mul(vec3(0.62, 0.53, 0.38));
+    const tufts = smoothstep(0.25, 0.65, n1.add(n2.mul(0.35)));
+    scrub = mix(mix(dryLeaves, soil, smoothstep(0.2, 0.75, n2).mul(0.35)), greens, tufts.mul(0.55));
   }
   // Sharpen the shares by the noise so the joins are patchy rather than smeared.
   // Only where two covers meet: a pure cover stays pure (else pale sand blotches the scrub everywhere).
   const jitter = n1.mul(0.22).mul(cover.x.mul(cover.y).mul(4).clamp(0, 1));
   const rockJitter = n2.mul(0.12).mul(cover.z.mul(float(1).sub(cover.z)).mul(4).clamp(0, 1));
   const w = vec3(cover.x.add(jitter), cover.y.sub(jitter), cover.z.add(rockJitter)).max(0);
-  const wm = cover.w.max(0);
+  let wm = cover.w.max(0);
+  // Mangrove Key: the low ground's peat follows the contour per pixel (coverAt gives it per vertex, which on the 4 m
+  // ground grid left straight-edged triangles of hammock floor in the mud), its edge broken up by the noise.
+  if (litterAt) wm = max(wm, float(1).sub(smoothstep(1.1, 1.75, positionWorld.y.add(n1.mul(0.3)).add(n2.mul(0.12)))));
   const total = w.x.add(w.y).add(w.z).add(wm).max(0.001);
   let col = sand.mul(w.x).add(scrub.mul(w.y)).add(rock.mul(w.z)).add(mud.mul(wm)).div(total);
   // Damp and darker in the last few tens of centimetres above the water (and the swash).
@@ -450,6 +375,9 @@ function groundMaterial(
   m.roughnessNode = mix(mix(float(0.97), float(0.93), w.z.div(total)), mix(float(0.45), float(0.8), mudShare), wet);
   // Relief on the rock from its own light and dark.
   m.normalNode = bumpMap(rockLum.mul(w.z.div(total)), float(0.35));
+  // Mangrove mud lies under a closed canopy and among the roots, where the open sky's blue fill barely reaches: left
+  // at full sky light, the dark peat read as a cold slate plain.
+  if (litterAt) m.aoNode = mix(float(1), float(0.5), mudShare);
   m.name = 'cay-ground';
   return { material: m, rockNode };
 }
@@ -520,6 +448,10 @@ export class CaysView {
   private readonly ironHeld: THREE.Texture[] = [];
   /** Turtle Rocks' shore outcrops and boulders (cays-stones.ts). */
   private readonly stones: CayStones;
+  /** Turtle Rocks' spur-and-groove reef ground (reef/spur-ground.ts), built with the key's near ground. */
+  private spurGround: SpurGround | null = null;
+  private readonly lands: readonly Land[];
+  private readonly fields: IsleField[] = [];
   /** Turtle Rocks' coastal battery and its guns (cays-battery.ts). */
   readonly battery: CayBattery;
   private readonly trail: THREE.MeshStandardNodeMaterial;
@@ -540,6 +472,7 @@ export class CaysView {
     private readonly tier: 'low' | 'medium' | 'high',
     private readonly assets: AssetLibrary | null = null,
   ) {
+    this.lands = lands;
     this.group.name = 'cays';
     this.farGroup.name = 'cays-far';
     this.group.add(this.farGroup);
@@ -568,7 +501,7 @@ export class CaysView {
     this.stones = new CayStones(assets, tier);
     this.battery = new CayBattery(assets, tier, { concrete: materials.concrete, grass: materials.grass });
     this.trail = trailMaterial(materials, placeholders);
-    this.gritTrail = gritTrailMaterial(materials, placeholders[0]!);
+    this.gritTrail = gritTrailMaterial((uv) => this.palmTex.node('coral-grit', uv));
     // Turtle grass on the bank round the keys: dark meadows broken by sandy blowouts, from a metre down to the bank's
     // floor, thinning out in the last of the shallows by the beaches (the dark blotches over pale sand that read as the
     // Bahamas from the air).
@@ -584,13 +517,16 @@ export class CaysView {
     const cover = attribute<'vec4'>('cover', 'vec4');
     const base = color(0xcdc2a4).mul(cover.x).add(color(0x58603d).mul(cover.y)).add(color(0x4c483f).mul(cover.z)).add(color(0x2f2b20).mul(cover.w));
     const trueDist = positionGeometry.sub(cameraPosition).length();
-    const amount = float(0.04).add(smoothstep(float(250), float(3000), trueDist).mul(0.62));
-    this.far.colorNode = mix(base, this.haze, amount);
+    const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
+    // Its coastal cells reach under the water too (groundBuild's staircase): there its sand goes to the seabed's, or the
+    // join shows as pale saw teeth round the keys from the air.
+    const under = smoothstep(float(WATER_LEVEL - 0.02), float(WATER_LEVEL - 0.45), positionGeometry.y).mul(cover.x);
+    this.far.colorNode = mix(mix(base, vec3(0.43, 0.4, 0.31), under), this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     this.far.name = 'cay-far';
     this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.palmTrail, this.trail, this.gritTrail, this.seabed, this.far);
 
-    const fields: IsleField[] = [];
+    const fields = this.fields;
     for (const def of CAYS) {
       const land = lands.find((l) => l.name === def.name && l.relief);
       if (!land) continue;
@@ -625,12 +561,22 @@ export class CaysView {
       const pool = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
       const facing = cameraPosition.sub(positionWorld).normalize().y.clamp(0, 1);
       const poolSky = attribute<'vec2'>('sky', 'vec2').x;
-      // Looked down into (it's shallow and clear), the pale floor shows through, tinted; at a glance along it, the
-      // dark cave's reflection (Fresnel).
-      const poolColor = mix(vec3(0.05, 0.08, 0.085), vec3(0.3, 0.29, 0.23), facing.pow(1.5));
+      const poolDepth = attribute<'vec2'>('sky', 'vec2').y;
+      // Still, clear sea water (#907): shallow at the rim the pale floor shows through, deepening to dark teal; a slow
+      // ripple wobbles the view angle; at a glance it mirrors the pale cave and, where the skylight sees it, a soft sheen
+      // of the sky. All colour and emissive, no environment map (which reads as a bright blue disc in a cave).
+      const ripple = mx_noise_float(vec3(positionWorld.x.mul(1.4), positionWorld.z.mul(1.4), time.mul(0.25)))
+        .add(mx_noise_float(vec3(positionWorld.x.mul(4.2), positionWorld.z.mul(3.6), time.mul(0.6))).mul(0.4));
+      const look = facing.add(ripple.mul(0.06)).clamp(0, 1);
+      const shallow = float(1).sub(smoothstep(float(0.04), float(0.55), poolDepth));
+      const through = mix(vec3(0.012, 0.045, 0.05), vec3(0.28, 0.26, 0.19), shallow.pow(1.5));
+      const glance = float(1).sub(look).pow(4);
+      const poolColor = mix(through.mul(look.pow(0.6).mul(0.8).add(0.2)), vec3(0.11, 0.115, 0.105), glance.mul(0.5));
+      const sheen = smoothstep(float(0.2), float(0.75), ripple.mul(0.5).add(0.5)).mul(glance.mul(0.7).add(0.15));
       pool.colorNode = poolColor;
       pool.aoNode = poolSky.mul(0.6).add(0.06);
-      pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4));
+      pool.emissiveNode = poolColor.mul(vec3(1.0, 0.86, 0.66)).mul(poolSky.mul(this.daylight).mul(0.4))
+        .add(vec3(0.55, 0.62, 0.66).mul(sheen).mul(poolSky.mul(poolSky)).mul(this.daylight).mul(0.12));
       this.materials.push(pool);
       const detail = { rock: caveRockMaterial(this.palmTex, this.daylight, true), formation: caveFormationMaterial(this.palmTex, this.daylight), crystal: caveCrystalMaterial(this.daylight), root: caveRootMaterial(this.daylight) };
       this.materials.push(detail.rock, detail.formation, detail.crystal, detail.root);
@@ -704,6 +650,17 @@ export class CaysView {
       bed = mudBed(this.seabed);
       this.materials.push(bed);
     }
+    // The tide pools' basins, where the ground left holes for them (groundBuild).
+    if (groundStride(k.def, this.tier) === 1 && k.def.pools.length) {
+      const each = k.def.pools.map((p, i) => poolBasin(k.def, k.field, p, k.def.seed + i, this.tier === 'low'));
+      const g = mergeGeometries(each, false)!;
+      for (const e of each) e.dispose();
+      this.geometries.push(g);
+      const basins = new THREE.Mesh(g, land.material);
+      basins.name = `cay-${k.def.id}-pool-basins`;
+      basins.receiveShadow = true;
+      k.near.add(basins);
+    }
     const sea = new THREE.Mesh(parts.seabed, bed);
     sea.name = `cay-${k.def.id}-seabed`;
     this.geometries.push(parts.land, parts.seabed);
@@ -716,11 +673,15 @@ export class CaysView {
       mesh.receiveShadow = true;
       k.near.add(mesh);
     }
+    // Palm Cay's reef spurs and the rubble at its ironshore's foot, under the water (shared world/palm-cay-shallows.ts).
+    if (k.def.id === PALM_CAY.id) this.stones.build(k.near, palmShallowStones());
     if (k.def.id === TURTLE_ROCKS.id) {
       this.stones.build(k.near);
       this.battery.build(k.near);
+      this.spurGround = new SpurGround(this.lands, this.fields, BANK_STEP[this.tier], this.tier, this.seabed, this.assets);
+      k.near.add(this.spurGround.mesh);
     }
-    const marks = new CayLandingView(k.def, k.field, this.landingMats);
+    const marks = new CayLandingView(k.def, k.field, this.landingMats, groundStride(k.def, this.tier) === 1);
     marks.build(k.near, this.assets);
     this.landings.push(marks);
     if (k.def.fringe === 'mangrove' && !this.mangrove) {
@@ -792,6 +753,7 @@ export class CaysView {
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
+    if (this.spurGround) this.spurGround.mesh.visible = this.bank.visible;
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
     if (camera) this.mangrove?.update(camera);
     if (camera && this.battery.group.parent?.visible) this.battery.update(camera);
@@ -818,6 +780,7 @@ export class CaysView {
     this.disposed = true;
     this.flora.dispose();
     this.stones.dispose();
+    this.spurGround?.dispose();
     this.battery.dispose();
     for (const t of this.ironHeld) this.assets?.releaseTexture(t);
     this.mangrove?.dispose();

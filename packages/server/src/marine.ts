@@ -38,6 +38,7 @@ import {
   type Simulation,
   type Land,
 } from '@game/shared';
+import { GATOR_COUNT, gatorHome, MANGROVE_GATOR_COUNT, MANGROVE_POD, gatorRestY, stepGator, type GatorWorld } from './gators';
 
 /**
  * Sea life on the server: a few sharks, two dolphin pods and some manatees, each steered by a
@@ -314,11 +315,13 @@ export class Marine {
   prey: () => readonly { x: number; z: number }[] = () => [];
   /** Per hammerhead site, per bearing (LOOP_BINS round), how far out (m) the water stays deep enough for the school's loop. */
   private readonly loopReach: readonly Float32Array[];
+  /** What the alligators' steps (gators.ts) see of the room. */
+  private readonly gators: GatorWorld;
 
   constructor(
     private sim: Simulation,
     private rng: Rng,
-    counts: { sharks?: number; pods?: number; manateeGroups?: number; hammerheads?: number } = {},
+    counts: { sharks?: number; pods?: number; manateeGroups?: number; hammerheads?: number; alligators?: number; mangroveGators?: number } = {},
     /** Damage to a player (the shark reads their health after), and keeping a bitten swimmer's wounds open (no regeneration while the shark is still on them). */
     private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
   ) {
@@ -383,6 +386,23 @@ export class Marine {
       c.next = toTicks(this.between(CALF_BREATHE_EVERY));
       this.animals.push(c);
     }
+    // Sawgrass Island's alligators, last (no other animal's id or draw from the rng moves), each at its own home.
+    for (let k = 0; k < (counts.alligators ?? GATOR_COUNT); k++) {
+      const home = gatorHome(k);
+      const g = this.create(id++, Species.Alligator, home.x, home.z);
+      g.pod = k;
+      g.home = { x: home.x, z: home.z };
+      this.animals.push(g);
+    }
+    // Then Mangrove Key's, after Sawgrass's, so theirs keep their ids (none where the room asks for no alligators).
+    for (let k = 0; k < (counts.mangroveGators ?? (counts.alligators === 0 ? 0 : MANGROVE_GATOR_COUNT)); k++) {
+      const home = gatorHome(MANGROVE_POD + k);
+      const g = this.create(id++, Species.Alligator, home.x, home.z);
+      g.pod = MANGROVE_POD + k;
+      g.home = { x: home.x, z: home.z };
+      this.animals.push(g);
+    }
+    this.gators = { sim: this.sim, lands: this.lands, hooks: this.hooks };
   }
 
   private get lands() {
@@ -391,7 +411,7 @@ export class Marine {
 
   private create(id: number, species: Species, x: number, z: number): Animal {
     const spec = SPECIES[species];
-    const y = WATER_LEVEL - this.cruiseDepth(species, x, z);
+    const y = species === Species.Alligator ? gatorRestY(x, z, marineScale(id)) : WATER_LEVEL - this.cruiseDepth(species, x, z);
     return {
       id, species, phase: MarinePhase.Cruise, x, y, z, yaw: this.rng.next() * TAU, pitch: 0, speed: spec.speed, health: spec.health,
       scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, gone: 0, bloodX: x, bloodY: y, bloodZ: z, lunging: false, bitten: false, bites: 0, feed: Feed.Circle, pod: -1, slotX: 0, slotZ: 0, mother: 0, diedAt: 0,
@@ -477,6 +497,7 @@ export class Marine {
       else if (a.species === Species.Shark) this.stepShark(a, tick);
       else if (a.species === Species.Dolphin) this.stepDolphin(a, tick);
       else if (a.species === Species.Hammerhead) this.stepHammerhead(a, tick);
+      else if (a.species === Species.Alligator) stepGator(this.gators, a, tick);
       else if (a.species === Species.ManateeCalf) this.stepCalf(a, tick);
       else this.stepManatee(a, tick);
     }
@@ -948,7 +969,7 @@ export class Marine {
       return;
     }
     const site = a.species === Species.Hammerhead ? HAMMERHEAD_SITES[a.pod] : undefined;
-    let home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.near(a.home, 7) : site ? this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1) : this.deepPoint(25, 7);
+    let home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.near(a.home, 7) : site ? this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1) : a.species === Species.Alligator ? a.home : this.deepPoint(25, 7);
     // A manatee whose group's shore is watched comes back along another, and swims home from there.
     if (a.species === Species.Manatee && !this.unseen(home.x, home.z)) home = this.shorePoint();
     if (!this.unseen(home.x, home.z)) {
@@ -1103,6 +1124,8 @@ export class Marine {
     a.diedAt = tick;
     a.until = tick + toTicks(RESPAWN + rise);
     a.gone = tick + toTicks(burst ? BURST_SHOWN : DEAD_SHOWN + rise);
+    // (No sharks come up the island's creeks: a dead alligator draws none.)
+    if (a.species === Species.Alligator) return true;
     const b = this.chum(a.x, a.y, a.z, tick, burst ? FRENZY_BURST : FRENZY_BODY);
     // A body left floating is what the sharks feed on.
     if (!burst && !b.carcass) b.carcass = a.id;
@@ -1428,7 +1451,7 @@ export class Marine {
     for (const a of this.animals) {
       if (!alive(a) || a.hidden) continue;
       const half = (SPECIES[a.species].length / 2) * a.scale;
-      const radius = (a.species === Species.Dolphin ? 0.28 : a.species === Species.Shark ? 0.42 : a.species === Species.Hammerhead ? 0.34 : a.species === Species.ManateeCalf ? 0.26 : 0.5) * a.scale;
+      const radius = (a.species === Species.Dolphin ? 0.28 : a.species === Species.Shark ? 0.42 : a.species === Species.Hammerhead ? 0.34 : a.species === Species.Alligator ? 0.3 : a.species === Species.ManateeCalf ? 0.26 : 0.5) * a.scale;
       // Cheap reject: the ray's closest approach to the centre.
       const ox = a.x - r.ox;
       const oy = a.y - r.oy;

@@ -16,7 +16,7 @@ import { createAccountRoutes } from './accounts/http';
 import { createFeatureRequestRoutes } from './feature-requests/http';
 import type { FeatureRequestService } from './feature-requests/service';
 import { Sessions } from './accounts/sessions';
-import type { Progress } from './accounts/store';
+import { hasPlayed, type Progress } from './accounts/store';
 import { TicketChecker } from './accounts/tickets';
 import { AddressBudget, AddressCounter, API_BURST, API_RATE, clientAddress, MAX_BUFFERED_BYTES, MESSAGE_BURST, MESSAGE_RATE, MessageBudget } from './net-limits';
 
@@ -58,7 +58,7 @@ export interface GameServerOptions {
   /** Whether players start with the police against them (each can switch it; default: follows `police`). */
   policeOn?: boolean;
   /** Sharks, dolphins and manatees in the bay (default none, like traffic). */
-  marine?: boolean;
+  marine?: boolean | 'gators';
   /** Dogs on leashes per room (0 for none). */
   dogs?: number;
   /** One dog tied up there (e2e). */
@@ -205,6 +205,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     return net;
   };
 
+  const isleScratch: number[] = [];
   const publish = (room: Room, sockets: Map<number, WebSocket>): void => {
     const players = room.snapshotPlayers();
     const vehicles = room.snapshotVehicles();
@@ -219,15 +220,18 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // The Beach Club's party and Club Lucero's people go only to players near enough to see them: the rest get the snapshot without them.
     const party = room.beachClub ? new Set(room.beachClub.partiers().map((p) => p.id)) : null;
     const lucero = new Set(room.luceroCrowd.present());
+    // Likewise the far islands' own walkers (Pedestrians.isleStep), there only while someone is out there.
+    const isle = new Set(room.peds.isleIds(isleScratch));
     const pedsAway: Record<string, PedSnapshot[]> = {};
     const pedsFor = (id: number): PedSnapshot[] => {
       const p = room.sim.players.get(id);
       if (!p) return peds;
       const noParty = !!party && !BeachClub.seesParty(p.x, p.z);
       const noLucero = lucero.size > 0 && !LuceroCrowd.sees(p.x, p.z);
-      if (!noParty && !noLucero) return peds;
-      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}`;
-      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id))));
+      const noIsle = isle.size > 0 && !room.peds.seesIsles(p.x, p.z);
+      if (!noParty && !noLucero && !noIsle) return peds;
+      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}${noIsle ? 1 : 0}`;
+      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id)) && !(noIsle && isle.has(q.id))));
     };
     const swings = room.combat.takeSwings();
     const pickups = room.pickups.list();
@@ -506,8 +510,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const id = target.room.addPlayer(start).id;
     const net = netOf(target);
     if (signedIn && sessions) {
-      // A brand-new account (never saved) starts like anyone else, with the starting cash.
-      if (signedIn.progress.version > 0) target.room.restoreSaved(id, signedIn.progress);
+      // An account that has never played (at most a look saved from the home screen) starts like anyone else, with
+      // the starting cash, wearing its saved look.
+      if (hasPlayed(signedIn.progress)) target.room.restoreSaved(id, signedIn.progress);
+      else if (signedIn.progress.look) target.room.restoreSaved(id, { ...signedIn.progress, cash: target.room.economy.cash(id) });
       net.names.set(id, signedIn.name);
       net.accounts.set(id, signedIn.account);
       sessions.start({ account: signedIn.account, name: signedIn.name, role: signedIn.role, room: target.id, player: id, base: signedIn.progress });

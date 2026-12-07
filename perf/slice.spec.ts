@@ -474,8 +474,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // Sea life downloads and warms one species at a time, when the first of it swims within drawing range: a shark or
   // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
   // geometries on CI). Warm every species before counting, as the streaming check below does.
+  const queued = await game<number>(page, 'return g.compileInFlight');
   await game<void>(page, 'return g.warmSea()');
   mark('sea life warm');
+  // Where that went, when a slow runner spends minutes here: compiles already queued, then each warm-up's load and compile.
+  console.log(`soak sea life: ${queued} compiles queued before it, warm-ups ${JSON.stringify(await game<unknown>(page, 'return g.seaWarmTimes'))}`);
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
@@ -491,6 +494,10 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
   // is many more on the clock); its geometry and textures land on the GPU with its first drawn frame. Count after that.
   await expect.poll(() => game<boolean>(page, 'return g.props.furnitureReady'), { timeout: 120_000 }).toBe(true);
+  // The indoor seats (bar stools and the rest) load after the furniture and land on the GPU with their first drawn frame.
+  // The sea-life warm-up above used to give them time to do that; now that it is quicker, wait for them before counting,
+  // as the streaming check does, or a stool that lands in lap 1 reads as growth.
+  await expect.poll(() => game<boolean>(page, 'return g.props.seatsReady'), { timeout: 120_000 }).toBe(true);
   mark('furniture');
   const heapStart = await heapWithoutPeople(page, cdp);
   mark('heap start');
@@ -528,6 +535,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await gpuWithoutPeople(page);
+  // Home furniture loads only round a camera at a building's door, so where the walk stands at a reading moves the counts.
+  const homesBefore = await game<string[] | null>(page, 'return g.homeModels');
   const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
@@ -537,6 +546,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   mark('lap 3');
   const destroyed = await game<number>(page, 'return g.destroyed');
   const after = await gpuWithoutPeople(page);
+  const homesAfter = await game<string[] | null>(page, 'return g.homeModels');
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
   const sceneGained = gained(sceneBefore, await sceneResources(page));
@@ -553,6 +563,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
     },
     // Geometries and textures new in the scene since lap 1, by group: where to look when the counts grow.
     sceneGained,
+    homes: { before: homesBefore, after: homesAfter },
   };
   expect(errors).toEqual([]);
   expect(destroyed, 'chunks destroyed seen by the client').toBeGreaterThan(0);

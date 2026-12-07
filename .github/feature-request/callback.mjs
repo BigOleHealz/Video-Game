@@ -3,7 +3,7 @@
 // (packages/server/src/feature-requests/github.ts checks it). Reads everything from the environment.
 import { createHmac } from 'node:crypto';
 
-const { FR_SERVER_URL, FR_CALLBACK_SECRET, REQUEST_ID, RUN_KEY, BUILD_OK, PR_NUMBER, COST_USD, REASON } = process.env;
+const { FR_SERVER_URL, FR_CALLBACK_SECRET, REQUEST_ID, RUN_KEY, BUILD_OK, PR_NUMBER, COST_USD, REASON, PREVIEW } = process.env;
 if (!FR_SERVER_URL || !FR_CALLBACK_SECRET) {
   console.log('::warning::FR_SERVER_URL or FR_CALLBACK_SECRET is not set: the game server is not told about this build');
   process.exit(0);
@@ -15,6 +15,7 @@ const body = JSON.stringify({
   pr_number: Number(PR_NUMBER) || null,
   cost_usd: Number(COST_USD) || 0,
   reason: (REASON || '').slice(0, 300),
+  preview: PREVIEW === 'true',
 });
 const timestamp = String(Math.floor(Date.now() / 1000));
 const signature = createHmac('sha256', FR_CALLBACK_SECRET).update(`${timestamp}.`).update(body).digest('hex');

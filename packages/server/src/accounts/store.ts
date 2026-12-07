@@ -40,6 +40,14 @@ export interface Progress {
 
 export const EMPTY_PROGRESS: Readonly<Progress> = Object.freeze({ cash: 0, kills: 0, deaths: 0, secondsPlayed: 0, unlocks: [], version: 0 });
 
+/**
+ * Whether the account has played in a room. A save from the home screen (only the look, `/api/look`) bumps the version
+ * without playing, and such an account must still start with the starting cash like any new player. A room session
+ * always records at least a second played.
+ */
+export const hasPlayed = (p: Readonly<Progress>): boolean =>
+  p.version > 0 && (p.secondsPlayed > 0 || p.kills > 0 || p.deaths > 0 || p.cash > 0 || p.unlocks.length > 0);
+
 export interface RoleChange {
   by: string;
   account: string;

@@ -17,9 +17,13 @@
  *       Materials no rule names are left alone, and listed at the end so a forgotten one shows.
  *   decals: [{ material, ellipse: [x0, y0, x1, y1], fill, text, textColor, rotate? }]  Draw a label of our own (a word
  *       in an ellipse, in texels) over a real company's name in a colour map.
+ *   cut: [{ material, box: [x0, x1, y0, y1, z0, z1] }]  Delete a maker's badge modelled as geometry: the material's
+ *       triangles whose middle is inside the box (source frame).
+ *   fill: [{ material, quad: [x0, x1, y, z0, z1] }]  Close a hole the original leaves: a flat, upward-facing panel of that
+ *       material at height y (source frame), as a new Body part (a cowl panel under the windscreen's foot).
  *   paint: [{ material, box: [x0, x1, y0, y1, z0, z1], color }]  Paint a maker's badge out of a colour map: every
  *       texel under a triangle of that (source) material whose middle is inside the box, in the source's own frame.
- *   split: { Name: { from, uv: [[u0, v0, u1, v1], ...], keep? } }  Before folding, move the triangles of `from` whose middle
+ *   split: { Name: { from, uv: [[u0, v0, u1, v1], ...] | dark: n, keep? } }  Before folding, move the triangles of `from` whose middle
  *       lies in one of those texture rectangles to a copy of it named Name (lamp lenses that share the windows' map),
  *       except those whose middle is in the `keep` box (source frame: window glass that shares a lamp's texels).
  *   bake: { Target: { ao?: true, white?: '#rrggbb' } }  Burn the material's occlusion map into its colour map (ambient
@@ -29,7 +33,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { NodeIO, type Document, type Material, type Node, type Texture } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { prune } from '@gltf-transform/functions';
+import { prune, weld } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
 interface MaterialRule {
@@ -52,7 +57,12 @@ interface PaintRule {
 /** Triangles of a source material moved to a material of their own by where they sit in its texture (u0, v0, u1, v1 rectangles). */
 interface SplitRule {
   from: string;
-  uv: [number, number, number, number][];
+  uv?: [number, number, number, number][];
+  /**
+   * Or by colour: triangles whose corners and middle all fall on texels darker than this (brightest channel, 0..1)
+   * in the colour map, so a deep red paint stays put. Black vents and grilles painted into a body's map move off the paint, which a clearcoat would gloss.
+   */
+  dark?: number;
   /** Triangles whose middle (source world frame) is in this box stay put: window glass sharing a lamp's texture region. */
   keep?: [number, number, number, number, number, number];
 }
@@ -82,6 +92,21 @@ export interface PrepConfig {
   split?: Record<string, SplitRule>;
   /** Badges and makers' marks painted out of a colour map before anything else (a maker's oval on the boot and grille). */
   paint?: PaintRule[];
+  /** Makers' badges modelled as geometry: triangles of a material whose middle is in the box (source frame) are deleted. */
+  cut?: { material: string; box: [number, number, number, number, number, number] }[];
+  /**
+   * Materials thinned by vertex clustering to this share of their triangles before anything else: tyre treads modelled
+   * as thousands of separate blocks, which the pipeline's edge-collapse simplifier can't merge.
+   */
+  sloppy?: Record<string, number | [number, number]>;
+  /**
+   * Materials simplified here, to this share of their triangles, keeping their normals (meshopt's attribute-aware
+   * simplifier): run import-model with --tris above the result so it doesn't simplify again. Its own pass weighs only
+   * positions, which left a crew cab's panels lumpy.
+   */
+  simplify?: Record<string, number | [number, number]>;
+  /** Flat panels closing holes in the original (source frame): see fill in the header. */
+  fill?: { material: string; quad: [number, number, number, number, number] }[];
   materials: Record<string, MaterialRule>;
   bake?: Record<string, { ao?: boolean; white?: string }>;
 }
@@ -140,9 +165,27 @@ async function drawDecal(doc: Document, rule: DecalRule): Promise<void> {
 }
 
 /** Move the triangles of `rule.from` whose middle (in texture space) is in one of the rectangles to a copy of it named `name`. */
-function splitByUv(doc: Document, name: string, rule: SplitRule): void {
+async function splitByUv(doc: Document, name: string, rule: SplitRule): Promise<void> {
   const source = doc.getRoot().listMaterials().find((m) => m.getName() === rule.from);
   if (!source) throw new Error(`split: no material ${rule.from}`);
+  let texel: ((u: number, v: number) => number) | null = null;
+  if (rule.dark !== undefined) {
+    // The colour map's brightest channel, times the occlusion map where the source has one (a vent can be black there).
+    const decode = async (image: Uint8Array | null | undefined) => (image ? await sharp(Buffer.from(image)).removeAlpha().raw().toBuffer({ resolveWithObject: true }) : null);
+    const colour = await decode(source.getBaseColorTexture()?.getImage());
+    if (!colour) throw new Error(`split: no colour map on ${rule.from}`);
+    const occlusion = await decode(source.getOcclusionTexture()?.getImage());
+    const at = (img: { data: Buffer; info: { width: number; height: number; channels: number } }, u: number, v: number) => {
+      const x = Math.min(img.info.width - 1, Math.floor((((u % 1) + 1) % 1) * img.info.width));
+      const y = Math.min(img.info.height - 1, Math.floor((((v % 1) + 1) % 1) * img.info.height));
+      return (y * img.info.width + x) * img.info.channels;
+    };
+    texel = (u, v) => {
+      const o = at(colour, u, v);
+      const c = Math.max(colour.data[o]!, colour.data[o + 1]!, colour.data[o + 2]!) / 255;
+      return occlusion ? (c * occlusion.data[at(occlusion, u, v)]!) / 255 : c;
+    };
+  }
   const target = source.clone().setName(name);
   let moved = 0;
   for (const node of doc.getRoot().listNodes()) {
@@ -162,6 +205,7 @@ function splitByUv(doc: Document, name: string, rule: SplitRule): void {
       for (let i = 0; i + 2 < idx.getCount(); i += 3) {
         let u = 0;
         let v = 0;
+        let darkCorners = true;
         let mx = 0;
         let my = 0;
         let mz = 0;
@@ -169,6 +213,7 @@ function splitByUv(doc: Document, name: string, rule: SplitRule): void {
           uv.getElement(idx.getScalar(i + k), t);
           u += t[0]! / 3;
           v += t[1]! / 3;
+          if (texel && texel(t[0]!, t[1]!) >= rule.dark!) darkCorners = false;
           pos.getElement(idx.getScalar(i + k), p);
           mx += (m[0]! * p[0]! + m[4]! * p[1]! + m[8]! * p[2]! + m[12]!) / 3;
           my += (m[1]! * p[0]! + m[5]! * p[1]! + m[9]! * p[2]! + m[13]!) / 3;
@@ -176,7 +221,9 @@ function splitByUv(doc: Document, name: string, rule: SplitRule): void {
         }
         const k = rule.keep;
         const kept = !!k && mx >= k[0] && mx <= k[1] && my >= k[2] && my <= k[3] && mz >= k[4] && mz <= k[5];
-        const inside = !kept && rule.uv.some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1);
+        const inside =
+          !kept &&
+          (texel ? darkCorners && texel(u, v) < rule.dark! : (rule.uv ?? []).some(([u0, v0, u1, v1]) => u >= u0 && u <= u1 && v >= v0 && v <= v1));
         (inside ? take : keep).push(idx.getScalar(i), idx.getScalar(i + 1), idx.getScalar(i + 2));
       }
       if (!take.length) continue;
@@ -188,6 +235,90 @@ function splitByUv(doc: Document, name: string, rule: SplitRule): void {
     }
   }
   console.error(`split ${name}: ${moved} triangles from ${rule.from}`);
+}
+
+/** Thin each listed material's triangles to its share by meshoptimizer's vertex clustering (see PrepConfig.sloppy). */
+async function thin(doc: Document, shares: Record<string, number | [number, number]>, keepNormals = false): Promise<void> {
+  await MeshoptSimplifier.ready;
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const name = prim.getMaterial()?.getName() ?? '';
+      const rule = shares[name];
+      // A share, or [share, most error]: the error is relative to the part's size.
+      const [share, error] = rule === undefined ? [undefined, 0] : typeof rule === 'number' ? [rule, 0.02] : rule;
+      const pos = prim.getAttribute('POSITION');
+      const idx = prim.getIndices();
+      if (share === undefined || !pos || !idx) continue;
+      const positions = new Float32Array(pos.getCount() * 3);
+      const p = [0, 0, 0];
+      for (let i = 0; i < pos.getCount(); i++) positions.set(pos.getElement(i, p), i * 3);
+      const indices = new Uint32Array(idx.getCount());
+      for (let i = 0; i < indices.length; i++) indices[i] = idx.getScalar(i);
+      const target = Math.max(3, Math.floor((indices.length * share) / 3) * 3);
+      const normal = prim.getAttribute('NORMAL');
+      let out: Uint32Array;
+      if (keepNormals && normal) {
+        const normals = new Float32Array(normal.getCount() * 3);
+        for (let i = 0; i < normal.getCount(); i++) normals.set(normal.getElement(i, p), i * 3);
+        [out] = MeshoptSimplifier.simplifyWithAttributes(indices, positions, 3, normals, 3, [0.6, 0.6, 0.6], null, target, error, error > 0.05 ? ['Prune'] : []);
+      } else [out] = MeshoptSimplifier.simplifySloppy(indices, positions, 3, null, target, error);
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(out));
+      console.error(`thin ${name}: ${indices.length / 3} -> ${out.length / 3} triangles`);
+    }
+  }
+}
+
+/** Add an upward-facing quad of `material` at height y over x0..x1, z0..z1 (source world frame) as a new Body part. */
+function fillQuad(doc: Document, material: string, quad: [number, number, number, number, number]): void {
+  const mat = doc.getRoot().listMaterials().find((m) => m.getName() === material);
+  if (!mat) throw new Error(`fill: no material ${material}`);
+  const [x0, x1, y, z0, z1] = quad;
+  const buffer = doc.getRoot().listBuffers()[0];
+  const accessor = (type: 'VEC3' | 'VEC2' | 'SCALAR', array: Float32Array | Uint32Array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer ?? null);
+  const prim = doc
+    .createPrimitive()
+    .setMaterial(mat)
+    .setAttribute('POSITION', accessor('VEC3', new Float32Array([x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1])))
+    .setAttribute('NORMAL', accessor('VEC3', new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0])))
+    .setAttribute('TEXCOORD_0', accessor('VEC2', new Float32Array(8)))
+    // Wound counter-clockwise seen from above (+Y), so the face points up.
+    .setIndices(accessor('SCALAR', new Uint32Array([0, 2, 1, 0, 3, 2])));
+  const node = doc.createNode(`Body_fill_${doc.getRoot().listNodes().length}`).setMesh(doc.createMesh('fill').addPrimitive(prim));
+  doc.getRoot().listScenes()[0]!.addChild(node);
+}
+
+/** Delete the triangles of `material` whose middle (source world frame) is inside `box`: a badge modelled in chrome. */
+function cutBox(doc: Document, material: string, box: [number, number, number, number, number, number]): void {
+  const [x0, x1, y0, y1, z0, z1] = box;
+  let cut = 0;
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const m = node.getWorldMatrix();
+    for (const prim of mesh.listPrimitives()) {
+      if (prim.getMaterial()?.getName() !== material) continue;
+      const pos = prim.getAttribute('POSITION');
+      const idx = prim.getIndices();
+      if (!pos || !idx) continue;
+      const keep: number[] = [];
+      const p = [0, 0, 0];
+      for (let i = 0; i + 2 < idx.getCount(); i += 3) {
+        let mx = 0;
+        let my = 0;
+        let mz = 0;
+        for (let k = 0; k < 3; k++) {
+          pos.getElement(idx.getScalar(i + k), p);
+          mx += (m[0]! * p[0]! + m[4]! * p[1]! + m[8]! * p[2]! + m[12]!) / 3;
+          my += (m[1]! * p[0]! + m[5]! * p[1]! + m[9]! * p[2]! + m[13]!) / 3;
+          mz += (m[2]! * p[0]! + m[6]! * p[1]! + m[10]! * p[2]! + m[14]!) / 3;
+        }
+        if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1 && mz >= z0 && mz <= z1) cut++;
+        else keep.push(idx.getScalar(i), idx.getScalar(i + 1), idx.getScalar(i + 2));
+      }
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep)));
+    }
+  }
+  console.error(`cut ${material}: ${cut} triangles`);
 }
 
 /** Fill the colour-map texels under the rule's triangles with its colour (see PaintRule). */
@@ -283,7 +414,14 @@ export async function prepCar(input: Uint8Array, config: PrepConfig): Promise<Ui
   }
   for (const rule of config.decals ?? []) await drawDecal(doc, rule);
   for (const rule of config.paint ?? []) await paintOver(doc, rule);
-  for (const [name, rule] of Object.entries(config.split ?? {})) splitByUv(doc, name, rule);
+  for (const rule of config.cut ?? []) cutBox(doc, rule.material, rule.box);
+  if (config.sloppy) await thin(doc, config.sloppy);
+  if (config.simplify) {
+    await doc.transform(weld());
+    await thin(doc, config.simplify, true);
+  }
+  for (const rule of config.fill ?? []) fillQuad(doc, rule.material, rule.quad);
+  for (const [name, rule] of Object.entries(config.split ?? {})) await splitByUv(doc, name, rule);
   // A material's maps are baked before its sources are folded together.
   const byName = new Map(root.listMaterials().map((m) => [m.getName(), m] as const));
   const made = new Map<string, Material>();

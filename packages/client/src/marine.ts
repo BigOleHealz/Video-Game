@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, isDestroyer, isSub, MK45_MODEL_ELEVATION, SUB_DOME, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
-import { carveParts, DESTROYER_PARTS, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
+import { carveParts, DESTROYER_PARTS, MK38_PORT_MODEL_TRAVERSE, MK38_STARBOARD_MODEL_TRAVERSE, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
@@ -278,6 +278,12 @@ const LOAD_MARGIN = 120;
 const NEAR_LEAD = 120;
 /** A big hull's LODs load within this of the viewer (m); past it, only its silhouette is drawn. */
 const BIG_LOAD = 2500;
+/**
+ * Past this far from a big hull's middle (m) her thin parts (the model's `thin-*` nodes: rails, stanchions, rigging,
+ * aerials; tools/assets/src/destroyer-source.ts) are hidden. A few centimetres across, they're under a pixel by then
+ * and only alias into a dotted white fringe round her outline (issue #933).
+ */
+export const SHIP_THIN_RANGE = 110;
 /** How much further than WAKE_RANGE past its ends a big hull's wake is still built (m). */
 const BIG_WAKE_RANGE = 250;
 const hullOf = (model: number | undefined) => HULLS[model ?? VehicleModel.Paloma] ?? HULLS[VehicleModel.Paloma]!;
@@ -593,6 +599,8 @@ interface BoatView {
   beams: THREE.Group | null;
   /** The destroyer's navigation lights (warship-lights.ts), glowing at night. */
   navLights: ShipNavLights | null;
+  /** A big hull's thin parts on its drawn model (see SHIP_THIN_RANGE), shown only near. */
+  thin: THREE.Object3D[];
   /** A submarine's propeller and thrusters on its drawn model (sub-parts.ts), to spin. */
   props: SubProps | null;
   /** Client clock when it was first seen wrecked. */
@@ -890,10 +898,15 @@ export class Marine {
       // A big hull is its LOD or nothing (the far silhouette draws it while it loads): never a 150 m grey box.
       const m = b.bigLod >= 0 ? this.bigModels.get(b.model * 8 + b.bigLod) : null;
       b.parts = null;
+      b.thin = [];
       if (m) {
         const clone = m.clone();
         b.hull.add(clone);
         b.parts = shipParts(clone);
+        b.thin = [];
+        clone.traverse((o) => {
+          if (o.name.startsWith('thin-')) b.thin.push(o);
+        });
       }
       return;
     }
@@ -920,6 +933,8 @@ export class Marine {
    * fetches it once it's within BIG_LOAD, and re-dresses the hull when the wanted LOD is in. Until then it keeps what it has.
    */
   private bigLod(b: BoatView, lods: readonly (readonly [number, number])[], far: number): void {
+    const near = far < SHIP_THIN_RANGE;
+    for (const o of b.thin) o.visible = near;
     if (far > BIG_LOAD) return;
     let pick = 0;
     for (let i = 1; i < lods.length; i++) {
@@ -987,7 +1002,7 @@ export class Marine {
     const navLights = isDestroyer(v) ? this.navKit.lights() : null;
     if (navLights) root.add(navLights.group);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, navLights, props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, navLights, thin: [], props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -1105,6 +1120,8 @@ export class Marine {
       if (b.parts?.barrel) b.parts.barrel.rotation.x = (v.gun ?? 0) - MK45_MODEL_ELEVATION;
       // The Phalanx where its gunner has it (the mounts field, warship-mounts.ts).
       if (b.parts?.phalanx) b.parts.phalanx.rotation.y = (v.mounts?.[0] ?? PHALANX_MODEL_TRAVERSE) - PHALANX_MODEL_TRAVERSE;
+      if (b.parts?.mk38Port) b.parts.mk38Port.rotation.y = (v.mounts?.[2] ?? MK38_PORT_MODEL_TRAVERSE) - MK38_PORT_MODEL_TRAVERSE;
+      if (b.parts?.mk38Starboard) b.parts.mk38Starboard.rotation.y = (v.mounts?.[4] ?? MK38_STARBOARD_MODEL_TRAVERSE) - MK38_STARBOARD_MODEL_TRAVERSE;
       b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
