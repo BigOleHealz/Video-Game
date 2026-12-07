@@ -74,3 +74,12 @@ describe('passer-by styles', () => {
     }
   });
 });
+
+describe('head-covering bodies', () => {
+  it('are not in the street cast, and never take a hat', async () => {
+    const { PED_CAST } = await import('./pedestrians-view');
+    const { HEAD_COVERED, pedStyle } = await import('./ped-style');
+    for (const c of PED_CAST) expect(HEAD_COVERED.has(c.model)).toBe(false);
+    for (let id = 0; id < 300; id++) expect(pedStyle(id, 'characters/civilian-36', true, 'beach').hat).toBe(0);
+  });
+});
