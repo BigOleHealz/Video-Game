@@ -1,3 +1,4 @@
+import { SPERM_HEAD, SPERM_HEAD_FROM, SPERM_HEAD_ROWS, SPERM_HEAD_SECTORS, SPERM_HEAD_TO } from './sperm-head';
 import { WATER_LEVEL } from './water';
 
 /**
@@ -34,7 +35,12 @@ export function whaleHash(n: number, salt = 0): number {
 /** Real sizes (m). */
 export const HUMPBACK = { name: 'Humpback whale', length: 14 } as const;
 export const SPERM_WHALE = { name: 'Sperm whale', length: 15.5 } as const;
-export const GIANT_SQUID = { name: 'Giant squid', length: 8 } as const;
+/**
+ * A big female Architeuthis: 12 m from the tip of her mantle to the ends of her two feeding tentacles, most of it
+ * tentacle. Her body (the mantle, 2.1 m, and the head with its eyes, to where the arms leave it) is `body` long; her
+ * eight arms are about 3 m.
+ */
+export const GIANT_SQUID = { name: 'Giant squid', length: 12, mantle: 2.1, body: 2.75 } as const;
 
 /** Where a whale or the squid is and how it's moving. Angles are YXZ Euler (yaw 0 faces -Z, pitch up positive). */
 export interface WhalePose {
@@ -50,7 +56,7 @@ export interface WhalePose {
   stroke: number;
   /** 0 .. 1 while a blow is coming out of the blowhole (rises fast, fades). */
   blow: number;
-  /** Length (m) of this animal. */
+  /** Length (m) of this animal (the squid: of its body, mantle tip to arms; its arms and tentacles go on from there). */
   length: number;
   /** Whether it's drawn at all (the squid is only about for a spell before each fight). */
   present: boolean;
@@ -231,8 +237,6 @@ export const FIGHT_FOR = 80;
 export const SQUID_SPELL = 540;
 /** Seconds after a fight it's lost that the squid is still drawn in the whale's grip, going down. */
 const SQUID_LINGER = 12;
-/** Where the squid model's arms leave its head: this share of its length from its centre towards the mantle tip. */
-const SQUID_ROOT = 0.085;
 /** Depth (m) of the fight's centre; the squid hangs a little deeper before it. */
 const FIGHT_DEPTH = 24;
 const SQUID_DEPTH = 34;
@@ -376,16 +380,63 @@ export function spermWhalePose(seconds: number, out: WhalePose = newWhalePose())
 }
 
 /**
- * Where the squid's arms meet its head as it grips him, in his body frame (m: x right, y up, z towards the tail; his
- * nose at -L/2): low on the right side of his head by the jaw, its arms reaching forward over his head and lower jaw
- * and its mantle lying back along his flank. And which way its mantle points (unit, his frame).
+ * How far his skin reaches from his axis (m) at `z` along him (m, his frame: nose at -L/2, z towards the tail) in the
+ * direction `angle` round it (rad, 0 his right, pi/2 his back), read from the measured head (sperm-head.ts). Behind
+ * the head it keeps the last slice's reach.
  */
-const GRIP = { x: 1.25, y: -0.9, z: -SPERM_WHALE.length / 2 + 4.6 } as const;
+export function spermHeadReach(z: number, angle: number): number {
+  const L = SPERM_WHALE.length;
+  const rf = ((z / L - SPERM_HEAD_FROM) / (SPERM_HEAD_TO - SPERM_HEAD_FROM)) * SPERM_HEAD_ROWS - 0.5;
+  const r0 = Math.max(0, Math.min(SPERM_HEAD_ROWS - 1, Math.floor(rf)));
+  const r1 = Math.min(SPERM_HEAD_ROWS - 1, r0 + 1);
+  const rt = Math.max(0, Math.min(1, rf - r0));
+  const sf = (((angle / TAU) * SPERM_HEAD_SECTORS) % SPERM_HEAD_SECTORS + SPERM_HEAD_SECTORS) % SPERM_HEAD_SECTORS;
+  const s0 = Math.floor(sf) % SPERM_HEAD_SECTORS;
+  const s1 = (s0 + 1) % SPERM_HEAD_SECTORS;
+  const st = sf - Math.floor(sf);
+  const at = (r: number, k: number): number => SPERM_HEAD[r * SPERM_HEAD_SECTORS + k]!;
+  const v = lerp(lerp(at(r0, s0), at(r0, s1), st), lerp(at(r1, s0), at(r1, s1), st), rt);
+  // Off the nose (in front of the first slice) he isn't there at all.
+  return z / L < SPERM_HEAD_FROM ? 0 : (v / 1000) * L;
+}
+
+/**
+ * Where the squid's arms meet its head as it grips him, in his body frame (m: x right, y up, z towards the tail): low
+ * on the right side of his head by the jaw, a hand's breadth off his skin, its arms reaching forward over his head and
+ * lower jaw and its mantle lying back along his flank. And which way its mantle points (unit, his frame).
+ */
+const GRIP = (() => {
+  const z = -SPERM_WHALE.length / 2 + 4.6;
+  const a = -0.55;
+  const r = spermHeadReach(z, a) + 0.3;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r, z };
+})();
 const GRIP_DIR = (() => {
-  const d = [0.3, -0.35, 1];
+  const d = [0.42, -0.3, 1];
   const l = Math.hypot(d[0]!, d[1]!, d[2]!);
   return d.map((v) => v / l) as [number, number, number];
 })();
+
+/** Where the squid is in the fight at `seconds`: which fight, how far into it, and how hard its arms hold him (0 .. 1). */
+export interface SquidFight {
+  start: number;
+  /** Seconds into the fight (negative before it). */
+  f: number;
+  eaten: boolean;
+  /** 0 .. 1: arms on him, as it lands on him and until it lets go (or, eaten, goes limp). */
+  grip: number;
+  /** 0 .. 1: letting go to escape. */
+  release: number;
+}
+
+export function squidFight(seconds: number): SquidFight {
+  const start = nextFight(seconds - SQUID_LINGER);
+  const f = seconds - start;
+  const eaten = fightOutcome(start) === 'eaten';
+  const release = eaten ? 0 : smooth(ESCAPE_AT - 1, ESCAPE_AT + 1.5, f);
+  const grip = smooth(6, 12, f) * (1 - release) * (eaten ? 1 - 0.5 * smooth(FIGHT_FOR - 10, FIGHT_FOR + 6, f) : 1);
+  return { start, f, eaten, grip, release };
+}
 
 /** Rotate (x, y, z) by YXZ Euler (pitch, yaw, roll) into `out`. */
 function rotate(x: number, y: number, z: number, pitch: number, yaw: number, roll: number): [number, number, number] {
@@ -403,12 +454,30 @@ function rotate(x: number, y: number, z: number, pitch: number, yaw: number, rol
   return [x1 * cy + z2 * sy, y2, -x1 * sy + z2 * cy];
 }
 
+/** A body-frame vector into the world for something posed (pitch, yaw, roll): YXZ Euler, as three.js applies it. */
+export const whaleToWorld = (x: number, y: number, z: number, pitch: number, yaw: number, roll: number): [number, number, number] => rotate(x, y, z, pitch, yaw, roll);
+
+/** The inverse of `whaleToWorld`: a world-frame vector into the body frame of something posed (pitch, yaw, roll). */
+export function whaleToBody(x: number, y: number, z: number, pitch: number, yaw: number, roll: number): [number, number, number] {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const x1 = x * cy - z * sy;
+  const z1 = x * sy + z * cy;
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const y2 = y * cp + z1 * sp;
+  const z2 = -y * sp + z1 * cp;
+  const cr = Math.cos(roll);
+  const sr = Math.sin(roll);
+  return [x1 * cr + y2 * sr, -x1 * sr + y2 * cr, z2];
+}
+
 /** The squid at `seconds`: hanging deep near the fight site for a spell before each fight, then in it. */
 export function giantSquidPose(seconds: number, out: WhalePose = newWhalePose(), whale: WhalePose = newWhalePose()): WhalePose {
   // The fight it's waiting for, or the one it's in (a whale that won carries it down for a few seconds more).
   const start = nextFight(seconds - SQUID_LINGER);
   const f = seconds - start;
-  out.length = GIANT_SQUID.length;
+  out.length = GIANT_SQUID.body;
   out.fight = 0;
   out.blow = 0;
   out.present = f > -SQUID_SPELL && f < FIGHT_FOR + SQUID_LINGER;
@@ -428,26 +497,24 @@ export function giantSquidPose(seconds: number, out: WhalePose = newWhalePose(),
   out.pitch = 0.05 * Math.sin(seconds * 0.3);
   out.roll = 0;
   if (f < 0 || !out.present) return out;
-  // The fight: from its hover onto his head as he comes down on it, held there, then away (or not).
+  // The fight: from its hover onto his head as he comes down on it, held there, then away (or not). Its position is
+  // where its arms leave its head; the mantle runs back from there along -Z.
   spermWhalePose(seconds, whale);
   const [gx, gy, gz] = rotate(GRIP.x, GRIP.y, GRIP.z, whale.pitch, whale.yaw, whale.roll);
   const [dx, dy, dz] = rotate(GRIP_DIR[0], GRIP_DIR[1], GRIP_DIR[2], whale.pitch, whale.yaw, whale.roll);
-  // The squid's mantle tip is its -Z; where its arms meet its head is ROOT of its length ahead of its centre.
-  const L = GIANT_SQUID.length;
-  const mantle = -SQUID_ROOT * L;
-  const cx = whale.x + gx + dx * mantle;
-  const cy = whale.y + gy + dy * mantle;
-  const cz = whale.z + gz + dz * mantle;
+  const cx = whale.x + gx;
+  const cy = whale.y + gy;
+  const cz = whale.z + gz;
   const yaw = Math.atan2(-dx, -dz);
   const pitch = Math.asin(Math.max(-1, Math.min(1, dy)));
   const k = smooth(4, 12, f);
-  const eaten = fightOutcome(start) === 'eaten';
-  const release = eaten ? 0 : smooth(ESCAPE_AT, ESCAPE_AT + 2, f);
+  const { eaten, release } = squidFight(seconds);
   out.x = lerp(hx, cx, k);
   out.y = lerp(hy, cy, k);
   out.z = lerp(hz, cz, k);
   out.yaw = hyaw + (((yaw - hyaw + Math.PI) % TAU) + TAU) % TAU * k - Math.PI * k;
   out.pitch = lerp(out.pitch, pitch, k);
+  // Its body rolls with him (it's lying along his flank, held there by its arms).
   out.roll = whale.roll * k;
   out.fight = k * (1 - release) * (eaten ? 1 - 0.7 * smooth(FIGHT_FOR - 20, FIGHT_FOR - 8, f) : 1);
   out.stroke = lerp(0.3, 1, out.fight);
@@ -460,9 +527,9 @@ export function giantSquidPose(seconds: number, out: WhalePose = newWhalePose(),
     spermWhalePose(start + ESCAPE_AT, whale);
     const [ex, ey, ez] = rotate(GRIP.x, GRIP.y, GRIP.z, whale.pitch, whale.yaw, whale.roll);
     const [ux, uy, uz] = rotate(GRIP_DIR[0], GRIP_DIR[1], GRIP_DIR[2], whale.pitch, whale.yaw, whale.roll);
-    const lx = lerp(cx, whale.x + ex + ux * mantle, release);
-    const ly = lerp(cy, whale.y + ey + uy * mantle, release);
-    const lz = lerp(cz, whale.z + ez + uz * mantle, release);
+    const lx = lerp(cx, whale.x + ex, release);
+    const ly = lerp(cy, whale.y + ey, release);
+    const lz = lerp(cz, whale.z + ez, release);
     out.x = lx + ux * dist;
     out.y = ly + uy * dist * 0.4;
     out.z = lz + uz * dist;
