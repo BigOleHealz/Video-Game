@@ -376,9 +376,9 @@ export const DRIVE_BY_AIMING: DriveByStance = { ready: false, seatSide: -1 };
 
 /** The ready stance's direction in the avatar's frame (-Z ahead, +X right): out to the seat's side, down and a little forward. */
 export function driveByReadyDir(seatSide: 1 | -1): [number, number, number] {
-  const x = seatSide * 0.78;
-  const y = -0.5;
-  const z = -0.38;
+  const x = seatSide * 0.85;
+  const y = -0.14;
+  const z = -0.45;
   const l = Math.hypot(x, y, z);
   return [x / l, y / l, z / l];
 }
@@ -388,7 +388,7 @@ export function driveByReadyDir(seatSide: 1 | -1): [number, number, number] {
  * across the cabin (the gun stays inside the glass it shoots through), and shorter again held ready on the sill.
  */
 export function driveByReach(turn: number, stance: DriveByStance): number {
-  if (stance.ready) return 0.44;
+  if (stance.ready) return 0.5;
   // + turn is to the left; a left-hand seat's own window is that way.
   const own = turn > 0 === (stance.seatSide === -1);
   const out = Math.abs(Math.sin(turn));

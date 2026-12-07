@@ -2,7 +2,7 @@ import { aircraftSpec, isAircraft } from './aircraft';
 import { boatSpec, isBoat } from './boat';
 import { isHumvee, isTank } from './armor';
 import { isHimars } from './himars';
-import { cabinExit, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
+import { cabinExit, cabinHead, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
 import { AIM_HEIGHT, aimRay, type Ray, Weapon, weaponBit } from './combat';
 import { THROW_FORWARD } from './throwables';
 import type { VehicleState } from './vehicle';
@@ -62,8 +62,25 @@ export const driveByClear = (vehicleYaw: number, aimYaw: number): boolean => Mat
  * shoulder offset (the on-foot camera sits 0.55 m to the right, the vehicle camera doesn't), so the crosshair is where
  * the round goes at every range, not only far away.
  */
-export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState, 'model' | 'yaw'>, yaw: number, pitch: number): Ray {
+export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState, 'model' | 'yaw'> & Partial<Pick<VehicleState, 'id' | 'police' | 'x' | 'y' | 'z'>>, yaw: number, pitch: number, seat?: number): Ray {
+  const eye = seat !== undefined ? driveByEye(v, seat) : null;
+  if (eye) return aimRay(eye[0], eye[1] - AIM_HEIGHT, eye[2], yaw, pitch, AIM_HEIGHT, false, 0);
   return aimRay(x, y + vehicleEye(v) - AIM_HEIGHT, z, yaw, pitch, AIM_HEIGHT, false, 0);
+}
+
+/** How far over a seated shooter's head their drive-by aim (and the camera's orbit point) rides, m. */
+export const DRIVE_BY_EYE_LIFT = 0.22;
+
+/**
+ * Where a drive-by from seat `seat` of a car is aimed from (#778): just over the shooter's own head, so the camera can
+ * orbit close beside them (their arm and gun out of the window in view) with the crosshair on the round's line. Null
+ * for boats and the like (and without the car's pose), which keep the vehicle's centre (vehicleEye).
+ */
+export function driveByEye(v: Pick<VehicleState, 'model'> & Partial<Pick<VehicleState, 'id' | 'police' | 'x' | 'y' | 'z' | 'yaw'>>, seat: number): [number, number, number] | null {
+  if (!hasWindow(v) || v.id === undefined || v.x === undefined || v.y === undefined || v.z === undefined || v.yaw === undefined) return null;
+  const pose = { id: v.id, police: v.police ?? false, x: v.x, y: v.y, z: v.z, yaw: v.yaw };
+  const [hx, hy, hz] = cabinHead(carCabin(pose), seat);
+  return fromCarFrame(pose, hx, hy + DRIVE_BY_EYE_LIFT, hz);
 }
 
 /** Cars whose window is the sill the arm rests on; boats, Humvees and the rest throw from the shoulder. */

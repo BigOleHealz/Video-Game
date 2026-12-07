@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_HEIGHT, aimRay } from './combat';
-import { DRIVE_BY_THROW_BLIND, driveByClear, driveByExit, driveByGlass, driveByRay, driveByThrowFrom, REAR_SEAT_BLIND, vehicleEye } from './drive-by';
-import { Pane, seatWindow } from './car-glass';
+import { DRIVE_BY_THROW_BLIND, driveByClear, DRIVE_BY_EYE_LIFT, driveByExit, driveByEye, driveByGlass, driveByRay, driveByThrowFrom, REAR_SEAT_BLIND, vehicleEye } from './drive-by';
+import { cabinHead, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
 import { carClassIndex } from './vehicle';
 import { VehicleModel } from './boat';
 
@@ -68,6 +68,20 @@ describe('drive-by', () => {
       // Steeply up or down, it's still the pane the aim points at that goes.
       expect(driveByExit(sedan, 0, yaw, -0.6)).toEqual({ blocked: false, pane: Pane.Windscreen });
       expect(driveByExit(sedan, 0, right, 0.8)).toEqual({ blocked: false, pane: Pane.FrontRight });
+    });
+
+    it('aims from just over the seated shooter\'s head, so the camera can orbit beside them on the round\'s line', () => {
+      const car = { id, police: false, model: undefined, x: 4, y: 0.1, z: -7, yaw } as never;
+      for (const seat of [0, 1, 2, 3]) {
+        const head = fromCarFrame(car, ...cabinHead(carCabin(car), seat));
+        const r = driveByRay(4, 0.1, -7, car, 1.1, -0.2, seat);
+        expect(Math.hypot(r.ox - head[0], r.oy - head[1] - DRIVE_BY_EYE_LIFT, r.oz - head[2])).toBeLessThan(1e-9);
+        expect(driveByEye(car, seat)).toEqual([r.ox, r.oy, r.oz]);
+      }
+      // Without a seat, or for a boat, the vehicle's own eye as before.
+      const boat = { id: 9, police: false, model: VehicleModel.Speedboat, x: 0, y: 0, z: 0, yaw } as never;
+      expect(driveByEye(boat, 0)).toBeNull();
+      expect(driveByRay(1, 0, 2, boat, 0.3, 0, 0)).toEqual(driveByRay(1, 0, 2, boat, 0.3, 0));
     });
 
     it('a boat has no glass: every way is out', () => {
