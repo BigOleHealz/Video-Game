@@ -49,6 +49,9 @@ export const HAIR_SHADES: readonly string[] = ['#141110', '#24180f', '#3a281b', 
 /** The suited bodies of the street cast: they keep to office colours. */
 const SUITED = new Set(['characters/civilian-3', 'characters/civilian-9', 'characters/civilian-14', 'characters/civilian-17', 'characters/civilian-39', 'characters/civilian-27', 'characters/civilian-30']);
 
+/** Bodies whose scan already covers the head (a hood or cloak): they never get a hat or a swapped head over it. */
+export const HEAD_COVERED: ReadonlySet<string> = new Set(['characters/civilian-36']);
+
 const hatIndex = (kind: string): number => HATS.findIndex((h) => h.kind === kind) + 1;
 const eyesIndex = (kind: string): number => EYEWEAR.findIndex((e) => e.kind === kind) + 1;
 
@@ -97,7 +100,7 @@ export function pedStyle(id: number, model: string, female: boolean, setting: Pe
   const hair = hasHair && outfit > 0 && roll(seed(model), outfit * 7 + 5) < 0.3 ? pick(HAIR_SHADES, roll(seed(model), outfit * 7 + 6)) : null;
   const { first, second } = dye;
   let hat = 0;
-  if (outside && !suited) {
+  if (outside && !suited && !HEAD_COVERED.has(model)) {
     const r = roll(id, 7);
     const chance = setting === 'beach' ? 0.3 : 0.16;
     if (r < chance) {
