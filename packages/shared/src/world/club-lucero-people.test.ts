@@ -46,3 +46,12 @@ describe("Club Lucero's people", () => {
     expect(onPoles.length).toBe(LUCERO_INTERIOR.dancers.filter((d) => d.pole !== null).length);
   });
 });
+
+describe('athlete looks', () => {
+  it('index the sports scans in the club cast, past the indoor bodies', async () => {
+    const { athleteLook, LUCERO_BASE, LUCERO_ATHLETE_BODY } = await import('../leisure/athlete-look');
+    expect(LUCERO_BASE).toBe(LUCERO_LOOK);
+    for (let i = 0; i < 4; i++) expect(LUCERO_BODIES[athleteLook(i) - LUCERO_LOOK]!.model).toMatch(/civilian-(19|20|21|22)$/);
+    expect(LUCERO_BODIES.length).toBe(LUCERO_ATHLETE_BODY + 4);
+  });
+});

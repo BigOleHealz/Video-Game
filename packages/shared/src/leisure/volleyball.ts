@@ -20,6 +20,7 @@
  */
 
 import type { StaticBox } from '../casino/geometry';
+import { athleteLook } from './athlete-look';
 
 export const VOLLEY_COURT = { x: 58, z: -232, halfWidth: 4, halfLength: 8, y: 0 } as const;
 export const VOLLEY_BALL_RADIUS = 0.125;
@@ -27,9 +28,9 @@ export const VOLLEY_TEAMS = [
   { name: 'Surf', color: '#62dbe3' },
   { name: 'Coral', color: '#ffa87a' },
 ] as const;
-export const ATHLETE_NAMES = ['Mina', 'Rafa', 'Camila', 'Lea'] as const;
-/** The athletes' looks, an index into the street cast. */
-export const ATHLETE_LOOKS = [2, 6, 11, 13] as const;
+export const ATHLETE_NAMES = ['Mina', 'Rafa', 'Camila', 'Leo'] as const;
+/** The athletes' looks: the sports scans in shorts and tops (a woman, a man, a woman, a man), not street clothes (#923). */
+export const ATHLETE_LOOKS = [athleteLook(1), athleteLook(0), athleteLook(2), athleteLook(3)] as const;
 
 export const POINTS_TO_WIN = 21;
 /** The teams change ends each time this many points have been played. */
