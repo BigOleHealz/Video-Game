@@ -765,9 +765,11 @@ export class GladesView {
     // Seen steeply enough from above (the camera over it by a quarter of the way along): the crowns' mass shows.
     const above = cameraPosition.y.sub(positionWorld.y).greaterThan(flatDist.mul(0.25));
     const inCards = seen.greaterThan(cardsAttr).and(above).and(cardsAttr.greaterThan(0));
-    // Pools of open water between the tussocks where the mat lies under the clumps, soft-edged and irregular.
+    // Pools of open water between the tussocks, soft-edged and irregular, thinning out smoothly with distance (tied to
+    // the grass's reach they stopped in a line round the camera; kept far off, they speckled the prairie white from the
+    // air, where open water among sawgrass hides under the blades).
     const pool = mx_noise_float(vec2(p.x.mul(0.23), p.y.mul(0.23))).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.25));
-    const mat = grassy.greaterThan(0.5).and(pool.greaterThan(lowered.mul(1.58).sub(2)));
+    const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
     this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
     this.shell.name = 'glade-shell';
     this.materials.push(this.bed, this.ground, this.far, this.shell);
