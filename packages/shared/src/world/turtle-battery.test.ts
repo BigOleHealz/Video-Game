@@ -6,6 +6,10 @@ import { BATTERY_FIELD, BATTERY_HEIGHTS } from './turtle-battery-data';
 import { BATTERY_BASE_Y, BATTERY_HALF, BATTERY_PITS, batteryGuns, batteryLocal, batteryOutside, batteryStand, batteryToWorld, batteryWalls, TURTLE_BATTERY } from './turtle-battery';
 import { turtleStones } from './turtle-rocks';
 import { mapPois } from './map';
+import { Simulation } from '../sim';
+import { TICK_DT } from '../constants';
+import { MoveMode, type PlayerState } from '../movement';
+import type { SimPlayer } from '../sim';
 
 const cellH = (i: number, j: number): number | undefined => {
   if (i < 0 || j < 0 || i >= BATTERY_FIELD.cols || j >= BATTERY_FIELD.rows) return undefined;
@@ -194,4 +198,41 @@ describe("Turtle Rocks' battery in the physics", () => {
     expect(p.z).toBeGreaterThan(-4.6);
     expect(p.y).toBeCloseTo(BATTERY_BASE_Y + pit.floor, 0);
   });
+
+  /** Runs a player for `ticks` ticks (battery frame for the start; `moveZ` -1 walks along `yaw`); returns each tick's state. */
+  function play(start: SimPlayer, ticks: number, moveZ = 0): PlayerState[] {
+    const sim = new Simulation(CITY);
+    sim.setPlayer(1, start);
+    const out: PlayerState[] = [];
+    for (let seq = 1; seq <= ticks; seq++) {
+      sim.applyInput(1, { seq, moveX: 0, moveZ, yaw: start.yaw, buttons: 0 }, TICK_DT);
+      out.push({ ...sim.players.get(1)! });
+    }
+    return out;
+  }
+
+  it('lands a fall on its gun platform, not through it on the pad underneath (the user fell in and popped back up)', () => {
+    const pit = BATTERY_PITS[0]!;
+    const w = batteryToWorld(pit.x, pit.z);
+    const top = batteryStand(w.x, w.z)!;
+    const run = play({ x: w.x, y: top + 3, z: w.z, vx: 0, vz: 0, yaw: 0, vehicle: 0, mode: MoveMode.Fall, move: 0, side: 0 }, 45);
+    const landed = run.findIndex((p) => p.mode === undefined);
+    expect(landed).toBeGreaterThan(0);
+    // Never below the platform on the way down or after.
+    for (const p of run) expect(p.y).toBeGreaterThan(top - 0.05);
+    expect(run[landed]!.y).toBeCloseTo(top, 1);
+  });
+
+  it('drops a walker off the earth cover onto the apron, never into it', () => {
+    const roof = batteryToWorld(5, -1);
+    // Walking toward the apron (the battery's +z, world -x): off the cover's front edge and down onto the apron.
+    const run = play({ x: roof.x, y: batteryStand(roof.x, roof.z)!, z: roof.z, vx: 0, vz: 0, yaw: Math.PI / 2, vehicle: 0 }, 90, -1);
+    expect(run.some((p) => p.mode === MoveMode.Fall)).toBe(true);
+    for (const p of run) {
+      const stand = batteryStand(p.x, p.z);
+      if (stand !== undefined) expect(p.y).toBeGreaterThan(stand - 0.05);
+    }
+    expect(batteryLocal(run.at(-1)!.x, run.at(-1)!.z).z).toBeGreaterThan(6);
+  });
 });
+
