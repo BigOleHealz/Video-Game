@@ -3845,11 +3845,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get weapon() { return selfSnap?.weapon ?? 0; },
     /** Whether our own body is drawn this frame. */
     get selfShown() { return !!avatars.get(playerId)?.visible; },
-    /** Drive-by state for tests: aiming out of the vehicle, seated, and the gun held ready (#778). */
     /** Screenshots: holds every seated hit reaction this many seconds in (null: as they play). */
     seatHitAge: null as number | null,
     /** Players hit in a car seat, and the round's push in that car's frame (tests). */
     get seatHits() { return [...seatHits].map(([id, h]) => ({ id, car: h.car, x: h.push.x, z: h.push.z })); },
+    /** Drive-by state for tests: aiming out of the vehicle, seated, and the gun held ready (#778). */
     get driveByState() { return { aiming: drivingBy(), pose: selfDriveByPose }; },
     /** Where a player's gun muzzle is and which way it points (world), or null with no gun drawn (drive-by checks). */
     gunOf(id: number) {
