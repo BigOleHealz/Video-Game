@@ -1,129 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { aircraftSpec, gearUp, hoverSet, isHelicopter, nozzle, power, VehicleModel, type VehicleSnapshot } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { gearPhase, labelTriangles, slideTriangles, splitGearSource, STRIPPED, type BoxCut, type RotorCut } from './airframe-cut';
-import { toFloat } from './heli-view';
+import { gearPhase } from './airframe-cut';
+import { AIRFRAMES, type Airframe, type Door } from './airframes';
+import { cutAirframe, readAirframe, preparedAirframeId, type Built } from './airframe-geometry';
+export { AIRFRAMES } from './airframes';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
 import { AircraftLights, blackHawkMaterial, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM } from './aircraft-look';
 import { NavLightKit } from './warship-lights';
 import { DoorGunKit, type DoorGunAim, type DoorGunParts } from './door-gun-view';
-
-/** How to cut and animate one airframe. Positions are the built model's metres: nose on -Z, wheels at y = 0. */
-interface Airframe {
-  asset: string;
-  rotors: { cut: RotorCut; rev: number }[];
-  /** Each landing-gear leg: the boxes of triangles that fold away with it (wheel and strut, then its braces). It folds about the top of its first box. */
-  gear: { cuts: BoxCut[] }[];
-  /** Gear doors: hang open beside the bay on the ground, swing shut about their hinge (a line along z) once the legs are up. */
-  doors: Door[];
-  /** Boxes of triangles left out of the model altogether. */
-  strip?: BoxCut[];
-  /** Boxes of triangles moved by `by` (m) before anything is cut: the Black Hawk's cabin doors slid back open. */
-  slides?: { cut: BoxCut; by: readonly [number, number, number] }[];
-  /** The Black Hawk's door guns and Hellfire racks (door-gun-view.ts). */
-  arms?: boolean;
-  /**
-   * What breaks off when it goes up, each piece the triangles wholly inside its box (if it has one) and the rotors it
-   * carries (by index): a helicopter's main rotor and tail boom, the jet's wings and tail.
-   */
-  breakup?: Breakup[];
-}
-
-interface Breakup {
-  cut?: BoxCut;
-  rotors?: number[];
-}
-
-/**
- * A gear door: its triangles, the hinge line's point (along z), the turn that closes it (rad about +z), how far it
- * shortens as it closes (a pair meeting in the middle of a narrow bay), and how far it drops as it closes so it shuts
- * under the bay's ceiling instead of through it.
- */
-interface Door {
-  cut: BoxCut;
-  hinge: readonly [number, number, number];
-  close: number;
-  squash?: number;
-  drop?: number;
-}
-
-export const AIRFRAMES: Record<number, Airframe> = {
-  [VehicleModel.Apache]: {
-    asset: 'military/ah-64-apache',
-    rotors: [
-      { cut: { hub: [0, 3.447, -1.92], axis: 'y', radius: 7.3, band: 0.358, core: 1.789, hubFloor: -0.143 }, rev: 4.2 },
-      { cut: { hub: [-0.737, 3.003, 7.58], axis: 'x', radius: 1.789, band: 0.179 }, rev: 11 },
-    ],
-    gear: [],
-    doors: [],
-    // The Longbow radar dome and the stalk that holds it, above the rotor hub (the hub itself tops out at y 3.8).
-    strip: [{ min: [-0.9, 3.78, -2.8], max: [0.9, 5.2, -0.9] }],
-    breakup: [
-      // The main rotor, whole, off the mast.
-      { rotors: [0] },
-      // The tail boom from behind the engines, with its fin, tailplane and tail rotor.
-      { cut: { min: [-2.6, -0.1, 2.3], max: [2.6, 5, 9.2] }, rotors: [1] },
-      // The stub wings and what hangs off them.
-      { cut: { min: [-3.3, -0.1, -3.4], max: [-0.95, 2.7, 0.3] } },
-      { cut: { min: [0.95, -0.1, -3.4], max: [3.3, 2.7, 0.3] } },
-    ],
-  },
-  [VehicleModel.BlackHawk]: {
-    asset: 'military/uh-60-black-hawk',
-    rotors: [
-      { cut: { hub: [0, 3.908, -1.894], axis: 'y', radius: 8.45, band: 0.4 }, rev: 4 },
-      { cut: { hub: [0.294, 3.916, 8.561], axis: 'x', radius: 1.549, band: 0.23, exclude: { min: [0.04, 2.478, 7.465], max: [0.159, 3.471, 8.617] } }, rev: 11 },
-    ],
-    gear: [],
-    doors: [],
-    // The cabin's sliding doors (skin, trim and windows, between the gunner's window and the aft cabin) run back along
-    // their rails, open, just proud of the skin behind: the doorways for the door gunners.
-    slides: [
-      { cut: { min: [-1.8, 0.85, -2.95], max: [-1.1, 2.5, -0.95] }, by: [-0.1, 0, 1.85] },
-      { cut: { min: [1.1, 0.85, -2.95], max: [1.8, 2.5, -0.95] }, by: [0.1, 0, 1.85] },
-    ],
-    // The external fuel tanks off the stub wings: an armed Black Hawk carries Hellfire racks there instead (drawn by
-    // door-gun-view.ts), and the tanks hid the doorways and blocked the gunners' view. Also the twelve cabin seats
-    // (three rows of four, backs and frames) beside the doorways: they filled the gunner's view whenever he swung the
-    // gun aft or inboard.
-    strip: [
-      { min: [2.6, 0.8, -5], max: [3.7, 2.0, 0.5] },
-      { min: [-3.7, 0.8, -5], max: [-2.6, 2.0, 0.5] },
-      { min: [-1.05, 0.83, -2.85], max: [1.02, 2.35, -0.55] },
-    ],
-    arms: true,
-    breakup: [
-      { rotors: [0] },
-      { cut: { min: [-2.6, -0.1, 1.9], max: [2.6, 5.4, 10.1] }, rotors: [1] },
-    ],
-  },
-  [VehicleModel.F35B]: {
-    asset: 'military/f-35b',
-    rotors: [],
-    gear: [
-      // The nose leg, and its drag braces up into the bay.
-      { cuts: [{ min: [-0.2, -0.01, -5.25], max: [0.2, 1.02, -3.98] }, { min: [-0.06, 0.7, -5.1], max: [0.06, 1.2, -4.28] }] },
-      // The main legs, and the side braces and actuators that reach in under the belly.
-      { cuts: [{ min: [-1.88, -0.01, 0.6], max: [-1.25, 0.92, 2.05] }, { min: [-1.53, 0.6, 0.63], max: [-0.96, 0.965, 1.6] }, { min: [-1.58, 0.3, 1.37], max: [-1.27, 1.01, 1.73] }] },
-      { cuts: [{ min: [1.25, -0.01, 0.6], max: [1.88, 0.92, 2.05] }, { min: [0.96, 0.6, 0.63], max: [1.53, 0.965, 1.6] }, { min: [1.27, 0.3, 1.37], max: [1.58, 1.01, 1.73] }] },
-    ],
-    doors: [
-      // The nose bay's pair: hanging either side of the leg, they fold in under it and meet in the middle.
-      { cut: { min: [-0.21, 0.75, -5.26], max: [-0.14, 1.17, -4.09] }, hinge: [-0.175, 1.16, 0], close: Math.PI / 2, squash: 0.48, drop: 0.06 },
-      { cut: { min: [0.14, 0.75, -5.26], max: [0.21, 1.17, -4.09] }, hinge: [0.175, 1.16, 0], close: -Math.PI / 2, squash: 0.48, drop: 0.06 },
-      // The main bays' outer doors: hinged at the belly's edge, they swing in flat under the bay.
-      { cut: { min: [-1.47, 0.38, 0.61], max: [-1.37, 0.95, 2.08] }, hinge: [-1.42, 0.94, 0], close: Math.PI / 2 },
-      { cut: { min: [1.37, 0.38, 0.61], max: [1.47, 0.95, 2.08] }, hinge: [1.42, 0.94, 0], close: -Math.PI / 2 },
-    ],
-    breakup: [
-      // Both wings, torn off outboard of the intakes, and the tail (tailplanes, fins and nozzle) off the aft fuselage.
-      { cut: { min: [-5.6, -0.1, -0.9], max: [-2.25, 3.4, 4.75] } },
-      { cut: { min: [2.25, -0.1, -0.9], max: [5.6, 3.4, 4.75] } },
-      { cut: { min: [-4, -0.1, 5.0], max: [4, 4.6, 8] } },
-    ],
-  },
-};
 
 const MODEL_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 const MODEL_TURN = new THREE.Quaternion();
@@ -156,18 +42,6 @@ export type AircraftPose = Pick<VehicleSnapshot, 'id' | 'model' | 'x' | 'y' | 'z
   /** The door guns' aims by seat (a Black Hawk's gunners), left out for an unmanned gun. */
   guns?: ReadonlyMap<number, DoorGunAim>;
 };
-
-interface Built {
-  /**
-   * Per part (0 the body as broken, then rotors, then each gear box, then each door, then each breakup piece's own
-   * triangles): merged geometry per material.
-   */
-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[][];
-  /** The body whole (its breakup pieces still on): what's drawn until it goes up, so a whole aircraft costs no extra draws. */
-  whole: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
-  /** Pivot of each rotor, gear box (its leg's), door hinge and breakup piece (its middle), in model metres. */
-  pivots: THREE.Vector3[];
-}
 
 /** One broken-off piece as drawn. */
 interface Piece {
@@ -601,8 +475,7 @@ export class AircraftView {
   /** Frees a stand-in build's geometry once no aircraft is drawn from it. */
   private retire(b: Built | null): void {
     if (!b || [...this.built.values()].includes(b) || [...this.drawn.values()].some((d) => d.from === b)) return;
-    for (const list of b.parts) for (const p of list) p.geometry.dispose();
-    for (const p of b.whole) p.geometry.dispose();
+    if (!b.assetOwned) for (const parts of [b.whole, ...b.parts]) for (const p of parts) p.geometry.dispose();
     this.standIns.delete(b);
   }
 
@@ -705,7 +578,7 @@ export class AircraftView {
       piece.group.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.geometry.computeBoundingBox();
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const local = mesh.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
         this.box.union(local);
       });
@@ -858,71 +731,20 @@ export class AircraftView {
    * of the whole mesh, so on Low's LOD it crushed the F-35's wheels into angular lumps, the first thing seen up close.
    */
   private async process(frame: Airframe, lod: number, fineGear = false): Promise<Built> {
-    const gltf = await this.assets!.gltf(frame.asset, lod);
-    gltf.scene.updateMatrixWorld(true);
-    const fine = fineGear && lod > 0 && frame.gear.length ? await this.assets!.gltf(frame.asset, 0) : null;
-    fine?.scene.updateMatrixWorld(true);
-    /** The labels of the gear legs' boxes and the doors: the parts a fine source stands in for. */
-    const gearFrom = 1 + frame.rotors.length;
-    const gearTo = gearFrom + frame.gear.reduce((n, g) => n + g.cuts.length, 0) + frame.doors.length;
-    const breakup = frame.breakup ?? [];
-    const cutPieces = breakup.flatMap((brk, k) => (brk.cut ? [k] : []));
-    const boxes = [...frame.gear.flatMap((g) => g.cuts), ...frame.doors.map((door) => door.cut), ...cutPieces.map((k) => breakup[k]!.cut!)];
-    /** The label of the first piece box: labels from here on are breakup pieces (cutPieces' order). */
-    const firstPiece = 1 + frame.rotors.length + boxes.length - cutPieces.length;
-    const pieceBase = firstPiece;
-    const nParts = firstPiece + breakup.length;
-    // First pass: every mesh flattened into the model's frame and labelled, and each piece's extent.
-    const meshes: { flat: THREE.BufferGeometry; labels: Uint8Array; material: THREE.Material }[] = [];
-    const extent = breakup.map(() => new THREE.Box3());
-    const visit = (fromFine: boolean) => (o: THREE.Object3D) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const whole = toFloat(mesh.geometry).applyMatrix4(mesh.matrixWorld);
-      const flat = whole.index ? whole.toNonIndexed() : whole;
-      if (flat !== whole) whole.dispose();
-      const pos = flat.getAttribute('position');
-      if (frame.slides) slideTriangles(pos.array as Float32Array, frame.slides);
-      const labels = labelTriangles(pos.array, frame.rotors.map((r) => r.cut), boxes, frame.strip ?? []);
-      // With a fine source, the gear comes from it alone: dropped here from the simplified LOD, and only the gear kept from it.
-      if (fine) splitGearSource(labels, gearFrom, gearTo, fromFine);
-      // Breakup labels move up to one per piece (by its index in breakup, not among the cut ones).
-      for (let t = 0; t < labels.length; t++) {
-        const l = labels[t]!;
-        if (l < firstPiece || l === STRIPPED) continue;
-        const k = cutPieces[l - firstPiece]!;
-        labels[t] = pieceBase + k;
-        for (let c = 0; c < 3; c++) extent[k]!.expandByPoint(this.lift.fromBufferAttribute(pos, t * 3 + c));
-      }
-      meshes.push({ flat, labels, material: this.restyle(frame, mesh.material as THREE.Material) });
-    };
-    gltf.scene.traverse(visit(false));
-    fine?.scene.traverse(visit(true));
-    const pivots: THREE.Vector3[] = [
-      ...frame.rotors.map((r) => new THREE.Vector3(...r.cut.hub)),
-      // A leg (every box of it) folds about the top of its first box (the bay).
-      ...frame.gear.flatMap((g) => g.cuts.map(() => new THREE.Vector3((g.cuts[0]!.min[0] + g.cuts[0]!.max[0]) / 2, g.cuts[0]!.max[1], (g.cuts[0]!.min[2] + g.cuts[0]!.max[2]) / 2))),
-      // A door turns about its hinge: a line along z, so its z is the door's own middle.
-      ...frame.doors.map((door) => new THREE.Vector3(door.hinge[0], door.hinge[1], (door.cut.min[2] + door.cut.max[2]) / 2)),
-      // A piece tumbles about its middle; a rotor on its own about its hub.
-      ...breakup.map((brk, k) => (extent[k]!.isEmpty() ? new THREE.Vector3(...frame.rotors[brk.rotors?.[0] ?? 0]!.cut.hub) : extent[k]!.getCenter(new THREE.Vector3()))),
-    ];
-    const parts: Built['parts'] = Array.from({ length: nParts }, () => []);
-    const wholeBody: Built['whole'] = [];
-    for (const { flat, labels, material } of meshes) {
-      for (let part = 0; part < nParts; part++) {
-        const geo = pick(flat, labels, (l) => l === part);
-        if (!geo) continue;
-        if (part > 0) geo.translate(-pivots[part - 1]!.x, -pivots[part - 1]!.y, -pivots[part - 1]!.z);
-        parts[part]!.push({ geometry: geo, material });
-      }
-      if (breakup.length) {
-        const geo = pick(flat, labels, (l) => l === 0 || (l >= pieceBase && l !== STRIPPED));
-        if (geo) wholeBody.push({ geometry: geo, material });
-      }
-      flat.dispose();
+    const assets = this.assets!;
+    const prepared = preparedAirframeId(frame.asset);
+    const id = assets.has(prepared) ? prepared : frame.asset;
+    const [model, fine] = await Promise.all([
+      assets.gltf(id, lod),
+      fineGear && lod > 0 && frame.gear.length ? assets.gltf(id, 0) : null,
+    ]);
+    const b = model.scene.userData.airframePivots
+      ? readAirframe(frame, model.scene, fine?.scene)
+      : cutAirframe(frame, model.scene, fine?.scene);
+    for (const parts of [b.whole, ...b.parts]) {
+      for (const part of parts) part.material = this.restyle(frame, part.material);
     }
-    return { parts, whole: wholeBody, pivots };
+    return b;
   }
 
   private remove(id: number, d: Drawn): void {
@@ -935,8 +757,7 @@ export class AircraftView {
     this.disposed = true;
     for (const [id, d] of [...this.drawn]) this.remove(id, d);
     for (const b of new Set([...this.built.values(), ...this.standIns])) {
-      for (const list of b.parts) for (const p of list) p.geometry.dispose();
-      for (const p of b.whole) p.geometry.dispose();
+      if (!b.assetOwned) for (const parts of [b.whole, ...b.parts]) for (const p of parts) p.geometry.dispose();
     }
     this.built.clear();
     this.standIns.clear();
@@ -953,26 +774,4 @@ export class AircraftView {
     for (const g of this.glass.values()) g.dispose();
     this.glass.clear();
   }
-}
-
-/** The triangles of `flat` labelled `part`, as a new geometry, or null if there are none. */
-function pick(flat: THREE.BufferGeometry, labels: Uint8Array, keep: (label: number) => boolean): THREE.BufferGeometry | null {
-  let n = 0;
-  for (const l of labels) if (keep(l)) n++;
-  if (!n) return null;
-  const out = new THREE.BufferGeometry();
-  for (const [name, attr] of Object.entries(flat.attributes)) {
-    const a = attr as THREE.BufferAttribute;
-    const size = a.itemSize;
-    const src = a.array as Float32Array;
-    const data = new Float32Array(n * 3 * size);
-    let o = 0;
-    for (let t = 0; t < labels.length; t++) {
-      if (!keep(labels[t]!)) continue;
-      data.set(src.subarray(t * 3 * size, (t + 1) * 3 * size), o);
-      o += 3 * size;
-    }
-    out.setAttribute(name, new THREE.BufferAttribute(data, size));
-  }
-  return out;
 }

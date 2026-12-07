@@ -8,6 +8,8 @@ export interface BackgroundPipelines {
   readonly started: number;
   /** Starts counting `started` afresh. */
   reset(): void;
+  /** Draw the spawn and report whether the renderer submitted every pipeline this draw needed. */
+  drawReady(draw: () => void): boolean;
   /** Puts the renderer's synchronous compiles back. */
   dispose(): void;
 }
@@ -31,10 +33,10 @@ export interface BackgroundPipelines {
  */
 export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): BackgroundPipelines {
   const state = { pending: 0, started: 0, sync: 0 };
-  const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, reset: () => {}, dispose: () => {} };
+  const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, reset: () => {}, drawReady: (draw) => { draw(); return true; }, dispose: () => {} };
   const backend = renderer.backend as { isWebGPUBackend?: boolean };
   if (!backend.isWebGPUBackend) return none;
-  const pipelines = (renderer as unknown as { _pipelines?: { getForRender?: (renderObject: unknown, promises?: Promise<unknown>[] | null) => unknown } })._pipelines;
+  const pipelines = (renderer as unknown as { _pipelines?: { isReady?: (renderObject: unknown) => boolean; getForRender?: (renderObject: unknown, promises?: Promise<unknown>[] | null) => unknown } })._pipelines;
   const original = pipelines?.getForRender;
   if (!pipelines || typeof original !== 'function') {
     console.warn('async pipelines: renderer internals changed, pipelines compile synchronously');
@@ -57,6 +59,19 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer): Ba
     get pending() { return state.pending; },
     get started() { return state.started; },
     reset: () => { state.started = state.pending; },
+    drawReady: (draw) => {
+      const isReady = pipelines.isReady;
+      if (!isReady) { draw(); return state.pending === 0; }
+      let complete = true;
+      // isReady also sees cached pipelines still compiling, including ones shared with another object.
+      pipelines.isReady = function (object) {
+        const ready = isReady.call(this, object);
+        if (!ready) complete = false;
+        return ready;
+      };
+      try { draw(); } finally { pipelines.isReady = isReady; }
+      return complete;
+    },
     dispose: () => {
       pipelines.getForRender = original;
       syncState.delete(renderer);

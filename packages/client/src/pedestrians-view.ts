@@ -221,7 +221,7 @@ export class PedestrianView {
    * (the cash truck's guards, warmed when a truck sets out rather than for everyone at the start).
    */
   /** `hurry` draws its frames with every shader built at once (deferred-builds.ts), so the background build queue can't skip the cast. */
-  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw(), only?: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[]): Promise<void> {
+  async warm(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw(), only?: readonly { model: string; clips: 'rocketbox/female' | 'rocketbox/male' }[], afterDownload?: Promise<void>): Promise<void> {
     const assets = this.assets;
     if (!assets) return;
     const cast = (only ?? [...tierCast(this.castSize), ...POLICE_CAST]).filter((c) => assets.has(c.model));
@@ -233,6 +233,7 @@ export class PedestrianView {
       model.traverse((o) => { o.frustumCulled = false; });
       holder.add(model);
     }
+    if (afterDownload) await afterDownload;
     if (this.disposed) return;
     await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian warm-up failed', e));
     // Compiling builds the pipelines but uploads no buffers or textures: those wait for a body's first drawn frame,
