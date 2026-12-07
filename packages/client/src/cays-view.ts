@@ -61,6 +61,8 @@ const BANK_STEP = { low: 16, medium: 10, high: 8 } as const;
 const BANK_SEEN = { low: 400, medium: 1200, high: 1600 } as const;
 /** Rows of the ground built per frame while a key is being built. */
 const ROWS_PER_FRAME = 24;
+/** How far ahead of the proxy's range (m past COARSE.from) its ground starts building. */
+const PROXY_LEAD = 400;
 /** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
 const PLANT_SLICES = 3;
 
@@ -407,6 +409,9 @@ interface KeyView {
   proxy: THREE.Mesh;
   /** The proxy seen from far off. */
   coarse: THREE.Mesh;
+  /** The proxy's ground being built, a slice a frame, once the camera nears its range; the coarse proxy stands in till then. */
+  proxyBuild: Generator<void, GroundParts> | null;
+  proxyBuilt: boolean;
   build: Generator<void, GroundParts> | null;
   built: boolean;
   under?: THREE.Mesh;
@@ -535,11 +540,12 @@ export class CaysView {
       const near = new THREE.Group();
       near.name = `cay-${def.id}`;
       near.visible = false;
-      const proxyGeom = proxyGeometry(def, field, PROXY_STRIDE[tier]);
-      this.geometries.push(proxyGeom);
-      const proxy = new THREE.Mesh(proxyGeom, this.far);
+      // The proxy is built a slice a frame once the camera nears the coarse proxy's range (update): from the spawn,
+      // 1 to 2 km off, most keys are past it, and building every key's at the start cost the first join ~0.4 s.
+      const proxy = new THREE.Mesh(new THREE.BufferGeometry(), this.far);
       proxy.name = `cay-${def.id}-far`;
       proxy.frustumCulled = false;
+      proxy.visible = false;
       const coarseGeom = proxyGeometry(def, field, COARSE[tier].stride);
       this.geometries.push(coarseGeom);
       const coarse = new THREE.Mesh(coarseGeom, this.far);
@@ -548,7 +554,7 @@ export class CaysView {
       coarse.visible = false;
       this.group.add(near);
       this.farGroup.add(proxy, coarse);
-      this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, build: null, built: false });
+      this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, proxyBuild: null, proxyBuilt: false, build: null, built: false });
     }
     const palm = this.keys.find((k) => k.def.carve);
     if (palm) {
@@ -747,8 +753,9 @@ export class CaysView {
       const show = k.built && d < near;
       k.near.visible = show;
       const far = d >= COARSE[this.tier].from;
-      k.proxy.visible = !show && !far;
-      k.coarse.visible = !show && far;
+      if (!k.proxyBuilt && d < COARSE[this.tier].from + PROXY_LEAD) this.buildProxy(k);
+      k.proxy.visible = !show && !far && k.proxyBuilt;
+      k.coarse.visible = !show && (far || !k.proxyBuilt);
       if (k.under) k.under.visible = !show;
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
@@ -757,6 +764,19 @@ export class CaysView {
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
     if (camera) this.mangrove?.update(camera);
     if (camera && this.battery.group.parent?.visible) this.battery.update(camera);
+  }
+
+  /** A slice of key `k`'s proxy; the last one swaps it in for the empty geometry it started with. */
+  private buildProxy(k: KeyView): void {
+    k.proxyBuild ??= groundBuild(k.def, k.field, PROXY_STRIDE[this.tier], ROWS_PER_FRAME);
+    const r = k.proxyBuild.next();
+    if (!r.done) return;
+    k.proxyBuild = null;
+    k.proxyBuilt = true;
+    r.value.seabed.dispose();
+    k.proxy.geometry.dispose();
+    k.proxy.geometry = r.value.land;
+    this.geometries.push(r.value.land);
   }
 
   /** The haze follows the skyline's from day to night. */
@@ -789,6 +809,8 @@ export class CaysView {
     this.palmTex.dispose();
     this.landingMats.dispose();
     for (const g of this.geometries) g.dispose();
+    // A proxy never built still holds its empty stand-in.
+    for (const k of this.keys) if (!k.proxyBuilt) k.proxy.geometry.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();
     if (this.rockHeld) this.assets?.releaseTexture(this.rockHeld);

@@ -10,6 +10,27 @@ const run = <T>(g: Generator<void, T>): T => {
 };
 
 describe('the keys drawn', () => {
+  it("builds a key's proxy only as the camera nears its range, the coarse proxy standing in from the spawn", () => {
+    const mat = () => new THREE.MeshStandardNodeMaterial();
+    const view = new CaysView(CITY.lands, { sand: mat(), grass: mat() }, 'low');
+    const mesh = (name: string) => view.farGroup.getObjectByName(name) as THREE.Mesh;
+    // From the spawn every key is a kilometre or more off: nothing but coarse proxies is built or shown.
+    view.update(6.5, 36);
+    for (const c of CAYS) {
+      expect(mesh(`cay-${c.id}-far`).geometry.getAttribute('position')).toBeUndefined();
+      expect(mesh(`cay-${c.id}-far`).visible).toBe(false);
+      expect(mesh(`cay-${c.id}-far-coarse`).visible).toBe(true);
+    }
+    // 500 m off Palm Cay (inside Low's proxy range): its proxy builds over a few frames, then takes over from the coarse.
+    const palm = CAY_ISLES[0]!;
+    const [x, z] = [palm.west - 500, (palm.north + palm.south) / 2];
+    for (let i = 0; i < 40 && !mesh('cay-palm-cay-far').visible; i++) view.update(x, z);
+    expect(mesh('cay-palm-cay-far').geometry.getAttribute('position').count).toBeGreaterThan(100);
+    expect(mesh('cay-palm-cay-far').visible).toBe(true);
+    expect(mesh('cay-palm-cay-far-coarse').visible).toBe(false);
+    view.dispose();
+  });
+
   it("draws each key's ground on the collider's own heights, above the water as ground and under it as seabed", () => {
     for (let k = 0; k < CAYS.length; k++) {
       const field = isleField(CAY_ISLES[k]!);
