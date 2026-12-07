@@ -56,11 +56,11 @@ const PROPS: Prop[] = [
     texture: 1024,
     // A flat screen blue: a poly tarp left out in the Florida sun goes paler and greyer.
     edit: (doc) => {
-      for (const m of doc.getRoot().listMaterials()) m.setBaseColorFactor([0.07, 0.14, 0.28, 1]);
+      for (const m of doc.getRoot().listMaterials()) m.setBaseColorFactor([0.045, 0.1, 0.22, 1]);
     },
   },
   { file: 'gen-victor', name: 'generator', longest: 0.7 },
-  { file: 'lobster-pot', name: 'crab-trap', longest: 0.75 },
+  { file: 'lobster-pot', name: 'crab-trap', tint: [0.5, 0.47, 0.4], longest: 0.75 },
   { file: 'jerrycan', name: 'jerrycan', longest: 0.47 },
   {
     file: 'lantern-old',

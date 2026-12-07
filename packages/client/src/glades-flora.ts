@@ -281,8 +281,10 @@ export interface TreeTone {
  */
 export function gladeTreeTone(name: string): TreeTone | null {
   if (/mousse|moss/i.test(name)) return { tint: [1.45, 1.5, 1.3], cut: 0.62 };
-  // Grey-brown bark, not the near-white the scan's buttresses drew in the sun.
+  // Grey-brown bark, not the near-white the scan's buttresses drew in the sun. The live oak's trunk material is
+  // "GraffitiTree3LOW": left PBR, the sky's sheen frosted every hammock trunk a pale blue-white.
   if (/bark/i.test(name)) return { tint: [0.72, 0.64, 0.56] };
+  if (/graffititree/i.test(name)) return { tint: [0.8, 0.75, 0.68] };
   if (/needle/i.test(name)) return { tint: [0.98, 0.95, 0.52] };
   if (/oak|leaves/i.test(name)) return { tint: [1.05, 0.98, 0.62] };
   if (/-far$/.test(name)) return { tint: [1.08, 1.0, 0.6] };

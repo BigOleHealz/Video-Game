@@ -43,7 +43,7 @@ type Dressing = keyof typeof DRESSING_MODELS;
 /** Past this (m) the clutter isn't drawn: it's a few hand-sized props, lost in a pixel or two. */
 const DRESSING_RANGE = 140;
 /** A taped kilo brick (0.26 m) scaled up into a bale like the drops'. */
-const BALE_SCALE = 3;
+const BALE_SCALE = 2.6;
 
 /**
  * One piece of clutter: where (world x, z, or a model-space point of the shack's through shackToWorld), turned, how
@@ -97,6 +97,7 @@ const PIECES: readonly Piece[] = [
   { model: 'bale', at: [CAMP_DOCK.west - 1.75, CAMP_DOCK.z + 4.05], yaw: -0.3, lift: 0.15, scale: BALE_SCALE },
   { model: 'bale', at: [CAMP_DOCK.west - 1.4, CAMP_DOCK.z + 4.45], yaw: -0.25, lift: 0.15, scale: BALE_SCALE },
   { model: 'bale', at: [CAMP_DOCK.west - 1.6, CAMP_DOCK.z + 4.2], yaw: -0.4, lift: 0.36, scale: BALE_SCALE },
+  { model: 'bale', at: [CAMP_DOCK.west - 1.85, CAMP_DOCK.z + 4.5], yaw: 0.2, lift: 0.36, scale: BALE_SCALE },
   { model: 'bale', at: [CAMP_DOCK.west - 0.5, CAMP_DOCK.z + 3.6], yaw: 0.9, scale: BALE_SCALE },
   // The old crates and drums under a tarp, north of the path by the shore.
   { model: 'crates', at: [CAMP_DOCK.west - 4.2, CAMP_DOCK.z - 5.2], yaw: 1.45 },
@@ -142,6 +143,11 @@ export class GladesCampView {
   private disposed = false;
   private readonly clones: THREE.Object3D[] = [];
   private readonly owned: { dispose(): void }[] = [];
+  /**
+   * The jetty's boards and posts: Lambert with the kit deck's maps (copied over once they've loaded, they're lazy), so
+   * the dark weathered tints stay dark; on the deck's PBR set the sky's sheen lifted them all to the marina's pale grey.
+   */
+  private readonly jettyMat = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
   /** The clutter, drawn only close up. */
   private readonly detail = new THREE.Group();
   /** What has been placed (tests and the debug hook). */
@@ -157,6 +163,8 @@ export class GladesCampView {
     this.group.name = 'glades-camp';
     this.group.visible = false;
     this.detail.name = 'glades-camp-clutter';
+    this.jettyMat.name = 'glades-camp-jetty';
+    this.owned.push(this.jettyMat);
     this.group.add(this.detail);
   }
 
@@ -168,6 +176,12 @@ export class GladesCampView {
     }
     this.group.visible = d < this.range + 60;
     this.detail.visible = d < DRESSING_RANGE;
+    const deck = this.materials.deck as THREE.MeshStandardMaterial;
+    if (!this.jettyMat.map && deck.map) {
+      this.jettyMat.map = deck.map;
+      this.jettyMat.normalMap = deck.normalMap;
+      this.jettyMat.needsUpdate = true;
+    }
   }
 
   private async load(): Promise<void> {
@@ -203,9 +217,9 @@ export class GladesCampView {
         // The sag: lowest between posts.
         const sag = -0.012 * Math.abs(Math.sin((x - d.west) * (Math.PI / 2.35))) + (rng.next() - 0.5) * 0.008;
         g.translate(x + w / 2, d.top - THICK / 2 + sag, d.z + (rng.next() - 0.5) * 0.1);
-        const tone = 0.22 + rng.next() * 0.15;
+        const tone = 0.3 + rng.next() * 0.18;
         const green = rng.next() < 0.2 ? 0.05 : 0;
-        boards.push(paint(g, () => [tone * 1.02, tone * (1 + green), tone * 0.9]));
+        boards.push(paint(g, () => [tone * 0.92, tone * (0.95 + green), tone * 0.98]));
       }
       x += w + 0.012 + rng.next() * 0.02;
     }
@@ -228,16 +242,14 @@ export class GladesCampView {
         timber.push(post(px + (rng.next() - 0.5) * 0.05, pz, foot, top, 0.085 + rng.next() * 0.035, rng));
       }
     }
-    const deck = new THREE.Mesh(mergeGeometries(boards), this.materials.deck);
-    deck.name = 'glades-camp-jetty';
-    deck.receiveShadow = true;
-    deck.castShadow = this.shadows;
-    const posts = new THREE.Mesh(mergeGeometries(timber), this.materials.timber);
-    posts.name = 'glades-camp-jetty-posts';
-    posts.castShadow = this.shadows;
+    // One draw: boards, stringers, bearers and posts share the material.
+    const jetty = new THREE.Mesh(mergeGeometries([...boards, ...timber]), this.jettyMat);
+    jetty.name = 'glades-camp-jetty';
+    jetty.receiveShadow = true;
+    jetty.castShadow = this.shadows;
     for (const g of [...boards, ...timber]) g.dispose();
-    this.owned.push(deck.geometry, posts.geometry);
-    this.group.add(deck, posts);
+    this.owned.push(jetty.geometry);
+    this.group.add(jetty);
   }
 
   private async place(a: AssetLibrary, id: string, parent: THREE.Object3D = this.group): Promise<THREE.Object3D | null> {
@@ -315,12 +327,26 @@ export class GladesCampView {
       PIECES.map(async (p) => {
         const o = await this.place(a, DRESSING_MODELS[p.model], this.detail);
         if (!o) return;
+        // Matte things in the shade of the hammock: the sky's full reflection washed the tarp, the pallets and the trap's
+        // mesh out to pastels. Their materials are theirs alone (nothing else in the game uses these models).
+        o.traverse((m) => {
+          const mat = (m as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (!(m as THREE.Mesh).isMesh || !mat) return;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.35;
+          // The lantern's flame and the glass round it glow (emissive only: the scene's light pool is fixed), so at night
+          // the camp shows a lamp burning by the dock and by the stash.
+          if (/^flame$/i.test(mat.name)) mat.emissiveIntensity = 6;
+          else if (/^glass$/i.test(mat.name) && p.model === 'lantern') {
+            mat.emissive.setRGB(1, 0.62, 0.3);
+            mat.emissiveIntensity = 0.6;
+          }
+        });
         const scale = p.scale ?? 1;
         o.scale.setScalar(scale);
         o.rotation.set(p.tip ?? 0, p.yaw, 0, 'YXZ');
         // Tipped on its side, a thing's half-thickness lifts it off the ground; the bales and cans are thin.
         const tipLift = p.tip ? 0.07 * scale : 0;
-        const base = p.float ? WATER_LEVEL - 0.06 * scale : (p.top ?? groundAt(p.at[0], p.at[1]) - 0.02);
+        const base = p.float ? WATER_LEVEL - 0.03 * scale : (p.top ?? groundAt(p.at[0], p.at[1]) - 0.02);
         o.position.set(p.at[0], base + (p.lift ?? 0) + tipLift, p.at[1]);
       }),
     );
@@ -379,7 +405,7 @@ function wreckMaterial(old: THREE.MeshStandardMaterial): THREE.MeshLambertNodeMa
   m.name = 'glades-wreck';
   const p = positionWorld;
   const livery = old.map ? texture(old.map).rgb : vec3(old.color.r, old.color.g, old.color.b);
-  const faded = livery.mul(vec3(0.4, 0.39, 0.32)).add(vec3(0.03, 0.03, 0.015));
+  const faded = livery.mul(vec3(0.2, 0.195, 0.16)).add(vec3(0.015, 0.015, 0.008));
   // Rain streaks: noise stretched down the skin.
   const streak = smoothstep(-0.15, 0.55, mx_noise_float(p.mul(vec3(2.2, 0.28, 2.2))));
   const streaked = faded.mul(mix(float(1), float(0.42), streak));

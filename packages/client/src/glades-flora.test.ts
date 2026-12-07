@@ -188,6 +188,9 @@ describe('Sawgrass Island plants', () => {
     expect(gladeTreeTone(moss.name)!.cut).toBeGreaterThan(0.5);
     const bark = new THREE.MeshStandardMaterial({ map, name: 'cypreschauve_bark_D' });
     expect(treeMaterial(bark, false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    // Regression: the live oak's trunk material isn't called bark, so it stayed PBR and every hammock trunk frosted blue-white.
+    const oak = new THREE.MeshStandardMaterial({ map, name: 'GraffitiTree3LOW' });
+    expect(treeMaterial(oak, false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
     // Elsewhere (Palm Cay, Isla Larga) without a tone the bark comes back as it was.
     expect(treeMaterial(bark, false)).toBe(bark);
     for (const name of ['cypreschauve_needles_D', 'LiveOakLeaves', 'hammock-oak-far']) expect(gladeTreeTone(name)!.tint[2]).toBeLessThan(0.7);
