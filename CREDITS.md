@@ -433,7 +433,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 The destroyer at her anchorage east of the cruise channel (154 m, bow to -Z). Converted by tools/assets/src/import-model.ts:
 the helicopter parked on its flight deck dropped, turned bow to -Z, scaled to 154 m and sat on its keel, textures
-re-encoded as 1024 px WebP.
+re-encoded as 1024 px WebP. Her 5-inch Mk 45 is also cut out into destroyer-mk45.glb (tools/assets/src/destroyer-mk45.ts)
+so every LOD of her hull carries the full-detail gun.
 
 ## submarine
 
