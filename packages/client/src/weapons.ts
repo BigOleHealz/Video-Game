@@ -1353,7 +1353,9 @@ export class Weapons {
     (v.lastAt ??= new THREE.Vector3()).copy(tmp.v1);
     const still = !low && speed < STILL_SPEED;
     const body = low ? 'low' : still ? 'still' : 'moving';
-    const gun = def?.kind === 'gun';
+    // A long gun, or a launcher carried on the shoulder (the RPG, the Stinger, the mortar until it's laid): it rides the
+    // shoulder and keeps the chest square to it, or the arms holding it stretch and fold every stride (#719, #1073).
+    const gun = def?.kind === 'gun' || def?.kind === 'launcher';
     // A gun up holds the collarbones where they sit standing: the run clip's shoulder swing is for free arms.
     v.clavicles ??= v.arms.map((a) => (a.upper.parent as THREE.Bone | null)?.name.includes('Clavicle') ? (a.upper.parent as THREE.Bone) : null);
     v.arms.forEach((a, i) => {
@@ -1386,7 +1388,7 @@ export class Weapons {
     v.restShoulder = settleShoulder(v.restShoulder, clipShoulder, body, dt, STANDING_SHOULDER);
     // A bladed stance turns the chest further, and the gun goes with the shooting shoulder (not learnt into the rest).
     // Crouched or on the belly too: about the body's up axis the chest still turns the support shoulder forward.
-    const blade = gun && v.spine ? (hold.blade ?? 0) : 0;
+    const blade = def?.kind === 'gun' && v.spine ? (hold.blade ?? 0) : 0;
     if (blade !== 0) {
       const spine = avatar.worldToLocal(v.spine!.getWorldPosition(tmp.v0));
       clipShoulder.sub(spine).applyAxisAngle(UP, -blade).add(spine);
