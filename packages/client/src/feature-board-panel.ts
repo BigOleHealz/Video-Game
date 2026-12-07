@@ -1,4 +1,4 @@
-import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, frPrice, type FrBoard, type FrBoardItem, type FrBoardSort } from '@game/shared';
+import { FR_BOARD_SORTS, FR_REPORT_LABEL, FR_REPORT_REASONS, FR_STATUS_LABEL, frPrice, type FrBoard, type FrBoardItem, type FrBoardSort, type FrPledgeSummary, type FrPreview } from '@game/shared';
 import type { AccountClient } from './account';
 
 /**
@@ -45,7 +45,22 @@ const CSS = `.frb{position:fixed;inset:0;z-index:40;background:rgba(5,7,9,.97);o
 .frb-sponsor label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px}
 .frb-sponsor input{margin-top:3px;width:18px;height:18px;flex:none}
 .frb-sponsor a{color:#ffd27a}
-.frb button.frb-pay{background:#2b6ef2;color:#fff;font-weight:600}`;
+.frb button.frb-pay{background:#2b6ef2;color:#fff;font-weight:600}
+.frb-preview{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding:10px;border-radius:10px;background:rgba(110,200,120,.1)}
+.frb-preview a.frb-try{display:inline-flex;align-items:center;min-height:40px;padding:8px 16px;border-radius:10px;background:#3fa45a;color:#fff;font-weight:700;text-decoration:none}
+.frb-preview button{min-height:40px;padding:8px 12px;font-variant-numeric:tabular-nums}
+.frb-preview button[aria-pressed=true]{background:#ffd27a;color:#1a1408}
+.frb-preview small{flex-basis:100%;font-size:12px;opacity:.7}
+.frb-pledge{margin-top:10px;padding:10px;border-radius:10px;background:rgba(255,210,122,.08)}
+.frb-pledge-line{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px}
+.frb-pledge-line b{font-size:14px}
+.frb-pledge .frb-bar i{background:#6ec878}
+.frb-pledge-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.frb-pledge-form input[type=number]{flex:0 0 88px;width:88px;font:inherit;color:#f2f4f0;background:#1b2226;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px 10px;min-height:40px}
+.frb-pledge-form label{display:flex;gap:8px;align-items:flex-start;font-size:13px;flex-basis:100%}
+.frb-pledge-form label input{margin-top:3px;width:18px;height:18px;flex:none}
+.frb-pledge-form a{color:#ffd27a}
+.frb-pledge small{display:block;margin-top:6px;font-size:12px;opacity:.7}`;
 
 const TAB_LABEL: Record<FrBoardSort, string> = { top: 'Top', new: 'New', building: 'Building', shipped: 'Shipped' };
 const POLL_MS = 20_000;
@@ -109,6 +124,8 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
   /** Which item has its sponsor form open, and whether its terms box is ticked. */
   let sponsoring: string | null = null;
   let sponsorTerms = false;
+  /** Which item has its pledge form open (FR10). */
+  let pledging: string | null = null;
   const msgs = new Map<string, { text: string; kind: 'ok' | 'bad' }>();
 
   const close = (): void => {
@@ -185,6 +202,87 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
       pay);
   };
 
+  /** FR9: the build is on the shared preview. Try it, then thumbs up or down (advice for the owner, not a gate). */
+  const previewBox = (item: FrBoardItem, p: FrPreview): HTMLElement => {
+    const thumb = (up: boolean): HTMLButtonElement => {
+      const on = p.mine === up;
+      const b = el('button', { type: 'button', className: up ? 'frb-up' : 'frb-down', textContent: `${up ? '👍' : '👎'} ${up ? p.up : p.down}` });
+      b.setAttribute('aria-label', `${up ? 'Thumbs up' : 'Thumbs down'} (${up ? p.up : p.down})`);
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = !board?.canVote;
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        client.api<FrPreview>('POST', `/api/fr/${item.id}/preview`, { up: on ? null : up }).then((next) => { item.preview = next; render(); }, (e: unknown) => {
+          msgs.set(item.id, { text: e instanceof Error ? e.message : 'Couldn’t save that', kind: 'bad' });
+          render();
+        });
+      });
+      return b;
+    };
+    const tryIt = el('a', { className: 'frb-try', href: p.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Try it' });
+    return el('div', { className: 'frb-preview' }, tryIt, thumb(true), thumb(false),
+      el('small', { textContent: board?.canVote ? 'A test copy of the game with this feature, before the owner merges it. Played it? Tell the owner what you think.' : 'A test copy of the game with this feature, before the owner merges it.' }));
+  };
+
+  /** FR10: pledges toward the price. A saved card, charged only if the request ships; released if it doesn't. */
+  const pledgeBox = (item: FrBoardItem, p: FrPledgeSummary): HTMLElement => {
+    const pct = Math.min(100, Math.round((100 * p.pledgedCents) / p.goalCents));
+    const line = el('div', { className: 'frb-pledge-line' }, el('b', { textContent: `${frPrice(p.pledgedCents)} of ${frPrice(p.goalCents)} pledged` }),
+      el('span', { textContent: p.backers === 0 ? 'No pledges yet' : p.backers === 1 ? 'by 1 player' : `by ${p.backers} players` }));
+    const bar = el('div', { className: 'frb-bar' }, el('i'));
+    (bar.firstChild as HTMLElement).style.width = `${pct}%`;
+    const box = el('div', { className: 'frb-pledge' }, line, bar);
+    const fail = (e: unknown, fallback: string): void => { msgs.set(item.id, { text: e instanceof Error ? e.message : fallback, kind: 'bad' }); render(); };
+    const mine = p.mine;
+    if (mine && mine.status !== 'setup') {
+      const say = mine.status === 'charged' ? `You pledged ${frPrice(mine.amountCents)}: charged. Thanks for backing it.`
+        : mine.status === 'failed' ? `Your ${frPrice(mine.amountCents)} pledge was declined.`
+        : `You pledged ${frPrice(mine.amountCents)}. You’re charged only if it ships.`;
+      const row = el('div', { className: 'frb-pledge-line frb-pledge-mine' }, el('span', { textContent: say }));
+      if (mine.status === 'active' && item.status === 'voting') {
+        const withdraw = el('button', { type: 'button', className: 'frb-unpledge', textContent: 'Withdraw' });
+        withdraw.addEventListener('click', () => {
+          withdraw.disabled = true;
+          client.api<{ released: boolean }>('DELETE', `/api/fr/${item.id}/pledge`).then(() => { msgs.set(item.id, { text: 'Pledge withdrawn. You weren’t charged.', kind: 'ok' }); void load(); }, (e: unknown) => fail(e, 'Couldn’t withdraw'));
+        });
+        row.append(withdraw);
+      }
+      if (mine.status === 'failed' && mine.retryUntil !== null && mine.retryUntil > Date.now()) {
+        const retry = el('button', { type: 'button', className: 'frb-pay frb-retry', textContent: 'Update card' });
+        retry.addEventListener('click', () => {
+          retry.disabled = true;
+          client.api<{ url: string }>('POST', `/api/fr/pledges/${mine.id}/retry`, { returnTo: location.origin }).then(({ url }) => location.assign(url), (e: unknown) => fail(e, 'Couldn’t start checkout'));
+        });
+        row.append(retry);
+      }
+      box.append(row);
+    } else if (p.open && board?.signedIn) {
+      if (pledging !== item.id) {
+        const open = el('button', { type: 'button', className: 'frb-pledge-open', textContent: 'Pledge' });
+        open.addEventListener('click', () => { pledging = item.id; sponsorTerms = false; render(); });
+        box.append(el('div', { className: 'frb-pledge-form' }, open));
+      } else {
+        const dollars = el('input', { type: 'number', min: String(p.minCents / 100), max: String(p.maxCents / 100), step: '1', value: String(Math.max(p.minCents, Math.min(p.maxCents, 500)) / 100) });
+        dollars.setAttribute('aria-label', 'Pledge in dollars');
+        dollars.inputMode = 'decimal';
+        const terms = el('input', { type: 'checkbox', checked: sponsorTerms });
+        const save = el('button', { type: 'button', className: 'frb-pay frb-pledge-save', textContent: 'Save card', disabled: !sponsorTerms });
+        terms.addEventListener('change', () => { sponsorTerms = terms.checked; save.disabled = !terms.checked; });
+        save.addEventListener('click', () => {
+          const cents = Math.round(Number(dollars.value) * 100);
+          save.disabled = true;
+          client.api<{ url: string }>('POST', `/api/fr/${item.id}/pledge`, { amountCents: cents, acceptTerms: true, returnTo: location.origin }).then(({ url }) => location.assign(url), (e: unknown) => fail(e, 'Couldn’t start checkout'));
+        });
+        const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+        cancel.addEventListener('click', () => { pledging = null; render(); });
+        box.append(el('div', { className: 'frb-pledge-form' }, el('span', { textContent: '$' }), dollars, save, cancel,
+          el('label', {}, terms, el('span', {}, 'I’ve read the ', el('a', { href: '/terms-of-sale.html', target: '_blank', rel: 'noopener', textContent: 'terms of sale' }), ' and I’m 18 or older, or have a parent’s permission.'))));
+      }
+    }
+    box.append(el('small', { textContent: `Pledges save a card. You’re charged only if this ships; if it doesn’t, nothing is taken.${p.open ? ` ${frPrice(p.minCents)} to ${frPrice(p.maxCents)}.` : ''}` }));
+    return box;
+  };
+
   const row = (item: FrBoardItem): HTMLElement => {
     const title = el('div', { className: 'frb-title' }, el('b', { textContent: item.title }));
     if (item.mine) title.append(el('span', { className: 'frb-pill mine', textContent: 'Yours' }));
@@ -214,6 +312,8 @@ export function openFeatureBoard(client: AccountClient, onClose: () => void = ()
       (bar.firstChild as HTMLElement).style.width = `${Math.min(100, Math.round((100 * item.votes) / board.threshold))}%`;
       body.append(bar);
     }
+    if (item.preview) body.append(previewBox(item, item.preview));
+    if (item.pledges) body.append(pledgeBox(item, item.pledges));
     if (reporting === item.id) body.append(reportForm(item));
     if (sponsoring === item.id && item.sponsorCents !== null) body.append(sponsorForm(item, item.sponsorCents));
     const m = msgs.get(item.id);

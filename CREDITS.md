@@ -869,17 +869,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-wagon
 
-"Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
+"MMC Generic Small SUV Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/5db696c6ed5d4bdc87905c1040fa072a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid aa0becb6e854422596cac6b21bf79787)
+Downloaded from Sketchfab's download API.
 
-A 1980s American station wagon, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern compact SUV of the author's own generic design (no maker's badges), drawn as civilian traffic in the wagon's slot. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-suv.json: its parts named for the car layout, the engine,
+suspension, brakes, chassis, exhaust, door cards, wipers, pedals and roof lining dropped, the black cladding painted into its
+paint's colour map split off as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion
+baked into the paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.5
+--ground --tris 24000 --error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000
+triangles with the paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-taxi
 
@@ -901,17 +904,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-compact
 
-"Kiri '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
+"Generic Sport Coupé Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/820a13c4831c41959ce75e6c2014e882
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 5c17c582ef9549798f694b660feea42a)
+Downloaded from Sketchfab's download API.
 
-A 1980s Japanese compact sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern two-door sport coupé of the author's own generic design (no maker's badges), drawn as civilian traffic in the compact's slot.
+Prepared by tools/assets/src/prep-car.ts with tools/assets/cars/generic-coupe.json: its parts named for the car layout,
+the floor pan, engine, radiator, dampers, exhaust, wipers and door cards dropped, the black vents and sills painted into its paint's colour map split off
+as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion baked into the
+paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.6 --ground --tris 24000
+--error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 26,000 triangles with the
+paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-armored
 
@@ -932,17 +938,20 @@ street (suspension, plates) dropped, reduced to about 9,000 triangles, and colou
 
 ## traffic-pickup
 
-"Lightbody Lifted '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
+"Nissan 4x4" by appsnation (appsnation.co)
+https://sketchfab.com/3d-models/d456b981fe25478d8c8d51b047e9c524
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 67beae18c3d24be68f9c8f0ec382d8e3)
+Downloaded from Sketchfab's download API.
 
-A 1980s compact pickup, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size four-door crew-cab pickup with a modelled interior, drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/pickup-4x4.json: the maker's badges on the grille and tailgate and
+the model name above the grille cut away (no real maker's marks are drawn), its paint, plastics, chrome and rims simplified
+keeping their normals and the tyre treads thinned, and its materials folded into flat-factor paint, glass, lenses, black trim, chrome, tail
+lights, interior, tyre and rim. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.7 --ground
+--tris 100000, so no second simplifying pass): oriented nose to -Z and the wheels moved under hub pivots, about
+56,000 triangles. Flat colours only, no textures.
 
 ## vehicle-person-hit
 
@@ -2109,6 +2118,42 @@ https://creativecommons.org/licenses/by/4.0/
 
 Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
 
+## glades/stilt-house
+
+"Rustic Stilt House 3d model free" by iGauravRajput
+https://sketchfab.com/3d-models/rustic-stilt-house-3d-model-free-83591383b9fb4286aeb2d288c94df6ad
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp shack on Sawgrass Island's Gumbo Limbo Hammock (shared/src/world/glades-camp.ts). Its unused UV sets dropped and its metal taken out by tools/assets/src/make-stilt-house.ts; its walls are measured off it for the colliders.
+
+## glades/barrel
+
+"Rusty and Oil Stained Oil Barrel" by sunboxgames
+https://sketchfab.com/3d-models/rusty-and-oil-stained-oil-barrel-c879b42696634752892c7f5e747c4ae4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The fuel drums at the smuggler's camp on Sawgrass Island (client glades-camp-view.ts). Its unused UV sets dropped by tools/assets/src/make-camp-props.ts.
+
+## glades/footlocker
+
+"Old Foot Locker/Trunk" by shadersingh
+https://sketchfab.com/3d-models/old-foot-lockertrunk-ddbfa8424d3b439e9eb545dd15b814fa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The stash at the smuggler's camp (shared glades-camp.ts CAMP_STASH). Its hardware given one plain brass material, joined and reduced to about 3,300 triangles, textures halved, by tools/assets/src/make-camp-props.ts.
+
+## glades/no-trespassing
+
+"No Tresspassing Sign" by PolyDavid
+https://sketchfab.com/3d-models/no-tresspassing-sign-51d09abbc7b841c49febbb7262d59eb4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Nailed to a post at the head of the smuggler's camp's dock (client glades-camp-view.ts).
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -2252,6 +2297,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
+## materials/sawgrass-mat
+
+"Riet 01" by Rob Tuytel, from Poly Haven
+https://polyhaven.com/a/riet_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The blade tips of Sawgrass Island's prairie seen from above and from afar, on the canopy shell past the drawn grass (packages/client/src/glades-view.ts). The 1K colour map's luminance, high-passed to take out the thatch courses, stored as neutral grey; the 1K OpenGL normal and ARM maps unchanged.
+
 ## cays/coastal-battery
 
 "Fort Flagler Battery Downes" by Peter54
@@ -2305,6 +2359,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## birds/gull
+
+"seagull v1" by Julian Johnson-Mortimer (FreddyFoxFreddy)
+https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The gulls over the bay on Medium and High (packages/client/src/birds-view.ts): the body, head and back simplified to 900 triangles and coloured from the model's textures; the wings and their feather cards drawn from above and below onto a flat card that the game beats about the shoulder (tools/assets/src/make-gull.ts, tools/assets/src/gull-bake.html). The feet are left out.
 
 ## cays/red-mangrove
 

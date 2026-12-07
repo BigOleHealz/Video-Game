@@ -123,7 +123,7 @@ export class SnapshotBuffer {
       if (v.turret !== undefined && ea.turret !== undefined) v.turret = ea.turret + Math.atan2(Math.sin(v.turret - ea.turret), Math.cos(v.turret - ea.turret)) * t;
       if (v.gun !== undefined && ea.gun !== undefined) v.gun = lerp(ea.gun, v.gun, t);
       // The destroyer's Phalanx likewise (warship-mounts.ts).
-      if (v.mounts && ea.mounts) v.mounts = [lerpAngle(ea.mounts[0]!, v.mounts[0]!, t), lerp(ea.mounts[1]!, v.mounts[1]!, t)];
+      if (v.mounts && ea.mounts) v.mounts = v.mounts.map((b, k) => (k % 2 === 0 ? lerpAngle(ea.mounts![k] ?? b, b, t) : lerp(ea.mounts![k] ?? b, b, t)));
     }
     return out;
   }

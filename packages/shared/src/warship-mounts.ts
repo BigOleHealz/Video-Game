@@ -4,13 +4,14 @@ import type { VehicleState } from './vehicle';
 
 /**
  * The destroyer's close-in guns (docs/PLAN.md, "Warship", phase 3): the Phalanx 20 mm Gatling on the hangar roof aft,
- * and the two Mk 38 25 mm chain guns on the 01 level amidships, port and starboard. Each has its own seat (seats.ts)
+ * and the two Mk 38 25 mm chain guns on her main deck amidships, port and starboard. Each has its own seat (seats.ts)
  * and its gunner aims with the camera, as the Black Hawk's door gunners do: rounds go where they look, inside the
  * mount's arc (none fires through the superstructure).
  *
  * The Phalanx is the ship's anti-aircraft and anti-rocket gun: a fast stream of tracer with an overheat bar, and a
  * rocket or missile that crosses the stream has a chance each round to burst early (combat.ts). Its aim rides the
- * snapshot (`mounts`: traverse and elevation from the hull) so every client sees the mount turn. The 25 mm guns fire
+ * snapshot (`mounts`: traverse and elevation from the hull, the Phalanx's then each 25 mm's) so every client sees the
+ * mounts turn. The 25 mm guns fire
  * slower, harder-hitting rounds, with a small burst on boats and aircraft; bullets, so no building damage.
  *
  * Measured off the DDG-125 model in the hull frame (bow toward -Z, y over the waterline).
@@ -38,6 +39,11 @@ export interface ShipMount {
   /** How far over the trunnions the gunner's close camera rides (m): over the Phalanx's radome, so it never fills the view. */
   eye: number;
   weapon: WeaponDef;
+  /** Its pair in `mounts` (traverse at 2 × slot, elevation after it). */
+  slot: number;
+  /** How fast it slews (rad/s): traverse and elevation. */
+  traverseRate: number;
+  elevateRate: number;
 }
 
 const DEG = Math.PI / 180;
@@ -48,9 +54,14 @@ export const PHALANX_GUN: WeaponDef = { name: 'phalanx', kind: 'gun', damage: 14
 export const MK38_GUN: WeaponDef = { name: 'mk38', kind: 'gun', damage: 40, headshot: 1, interval: 6, magazine: 0, reloadTicks: 0, range: 1000 };
 
 /** The Phalanx on the hangar roof: it covers everything but the 60° cone forward over the superstructure. */
-export const PHALANX: ShipMount = { seat: PHALANX_SEAT, name: 'Phalanx', pivot: [0.45, 11.9, 27.4], barrel: 1.6, centre: Math.PI, arc: 150 * DEG, low: -20 * DEG, high: 85 * DEG, eye: 3.4, weapon: PHALANX_GUN };
-export const MK38_PORT: ShipMount = { seat: MK38_PORT_SEAT, name: '25 mm port', pivot: [-6.4, 10.2, 4], barrel: 2.2, centre: Math.PI / 2, arc: 85 * DEG, low: -20 * DEG, high: 50 * DEG, eye: 1.3, weapon: MK38_GUN };
-export const MK38_STARBOARD: ShipMount = { ...MK38_PORT, seat: MK38_STARBOARD_SEAT, name: '25 mm starboard', pivot: [6.4, 10.2, 4], centre: -Math.PI / 2 };
+export const PHALANX: ShipMount = { seat: PHALANX_SEAT, name: 'Phalanx', pivot: [0.45, 11.9, 27.4], barrel: 1.6, centre: Math.PI, arc: 150 * DEG, low: -20 * DEG, high: 85 * DEG, eye: 3.4, weapon: PHALANX_GUN, slot: 0, traverseRate: 100 * DEG, elevateRate: 90 * DEG };
+/**
+ * The Mk 38s at her main deck's edge amidships, built pointing out on their beams. Measured off the model (their own
+ * material): the port mount's traverse axis at x -8.2, z 2.06, the starboard's at 7.75, 3.19 (not mirror images), the
+ * barrels 6 m over the waterline and 2.4 m long.
+ */
+export const MK38_PORT: ShipMount = { seat: MK38_PORT_SEAT, name: '25 mm port', pivot: [-8.2, 6.0, 2.06], barrel: 2.4, centre: Math.PI / 2, arc: 85 * DEG, low: -20 * DEG, high: 50 * DEG, eye: 1.3, weapon: MK38_GUN, slot: 1, traverseRate: 80 * DEG, elevateRate: 60 * DEG };
+export const MK38_STARBOARD: ShipMount = { ...MK38_PORT, seat: MK38_STARBOARD_SEAT, name: '25 mm starboard', pivot: [7.75, 5.94, 3.19], centre: -Math.PI / 2, slot: 2 };
 export const SHIP_MOUNTS: readonly ShipMount[] = [PHALANX, MK38_PORT, MK38_STARBOARD];
 
 /** The mount worked from `seat` aboard `v`, or null (not a destroyer, or not a gun seat). */
@@ -89,21 +100,38 @@ export function mountRay(v: Pick<VehicleState, 'x' | 'y' | 'z' | 'yaw'>, m: Ship
 }
 
 /** The Phalanx turns fast (rad/s): traverse and elevation. */
-export const PHALANX_TRAVERSE_RATE = 100 * DEG;
-export const PHALANX_ELEVATE_RATE = 90 * DEG;
+export const PHALANX_TRAVERSE_RATE = PHALANX.traverseRate;
+export const PHALANX_ELEVATE_RATE = PHALANX.elevateRate;
+
+/** `mounts` at rest: each mount at the centre of its arc, level. */
+export const MOUNTS_AT_REST: readonly number[] = SHIP_MOUNTS.flatMap((m) => [m.centre, 0]);
+
+/** A mount's traverse and elevation in `mounts` (rest if the field is short or missing). */
+export function mountPose(mounts: readonly number[] | undefined, m: ShipMount): { traverse: number; elevation: number } {
+  const k = m.slot * 2;
+  return { traverse: mounts?.[k] ?? m.centre, elevation: mounts?.[k + 1] ?? 0 };
+}
 
 /**
- * Slews the Phalanx after its gunner's view for `dt`, inside its arc. Its aim is `mounts` [traverse, elevation] (rad
- * from the hull), on the wire for model 12, so everyone sees it turn.
+ * Slews mount `m` after its gunner's view for `dt`, inside its arc. The aims are `mounts` (rad from the hull, a pair per
+ * mount by slot), on the wire for model 12, so everyone sees them turn.
  */
-export function stepPhalanx(v: Pick<VehicleState, 'yaw' | 'mounts'>, aimYaw: number, aimPitch: number, dt: number): void {
-  const want = mountAim(PHALANX, v.yaw, aimYaw, aimPitch);
-  const now = v.mounts ?? [PHALANX.centre, 0];
-  // Measured from the arc's centre (aft) both stay inside ±arc, so the straight step never swings through the bow.
-  const from = wrap(now[0]! - PHALANX.centre);
-  const to = wrap(want.traverse - PHALANX.centre);
+export function stepMount(v: Pick<VehicleState, 'yaw' | 'mounts'>, m: ShipMount, aimYaw: number, aimPitch: number, dt: number): void {
+  const want = mountAim(m, v.yaw, aimYaw, aimPitch);
+  const now = mountPose(v.mounts, m);
+  // Measured from the arc's centre both stay inside ±arc, so the straight step never swings the wrong way round.
+  const from = wrap(now.traverse - m.centre);
+  const to = wrap(want.traverse - m.centre);
   const step = (a: number, b: number, rate: number): number => a + clamp(b - a, -rate * dt, rate * dt);
-  v.mounts = [wrap(PHALANX.centre + step(from, to, PHALANX_TRAVERSE_RATE)), step(now[1]!, want.elevation, PHALANX_ELEVATE_RATE)];
+  const next = v.mounts && v.mounts.length >= MOUNTS_AT_REST.length ? [...v.mounts] : [...MOUNTS_AT_REST].map((r, i) => v.mounts?.[i] ?? r);
+  next[m.slot * 2] = wrap(m.centre + step(from, to, m.traverseRate));
+  next[m.slot * 2 + 1] = step(now.elevation, want.elevation, m.elevateRate);
+  v.mounts = next;
+}
+
+/** Slews the Phalanx (stepMount). */
+export function stepPhalanx(v: Pick<VehicleState, 'yaw' | 'mounts'>, aimYaw: number, aimPitch: number, dt: number): void {
+  stepMount(v, PHALANX, aimYaw, aimPitch, dt);
 }
 
 /** The Phalanx's barrels heat with every round and lock out once they're too hot, until they've cooled right down. */

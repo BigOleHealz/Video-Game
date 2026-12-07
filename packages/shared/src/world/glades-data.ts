@@ -382,6 +382,12 @@ export const GLADE_SWAMP_POOLS: readonly (readonly [number, number, number])[] =
 ];
 
 /** The gator holes and ponds (1 to 1.5 m deep), each a ragged outline. */
+/**
+ * The gator hole beside the smuggler's camp on Gumbo Limbo Hammock (glades-camp.ts): [x, z, radius], 2.6 m deep, just
+ * east of the cross slough, where the old drug plane went in nose first.
+ */
+export const GLADE_WRECK_HOLE: readonly [number, number, number] = [1357, -1784, 10];
+
 export const GLADE_PONDS: readonly (readonly number[])[] = [
   [1264, -1300, 1263, -1298, 1261, -1297, 1261.5, -1295, 1261.5, -1292.5, 1259.5, -1294.5, 1256.5, -1294, 1254.5,
   -1292, 1252, -1290.5, 1248.5, -1291.5, 1245, -1293, 1244, -1295, 1241.5, -1296.5, 1239.5, -1296.5, 1237, -1296.5,

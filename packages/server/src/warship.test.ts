@@ -278,6 +278,25 @@ describe("the destroyer's Phalanx and 25 mm guns", () => {
     expect(rounds).toBeGreaterThanOrEqual(9);
     expect(rounds).toBeLessThanOrEqual(11);
     expect(room.sim.vehicles.get(rib)!.health ?? VEHICLE_HEALTH).toBeLessThan(VEHICLE_HEALTH);
+    // The mount itself turned there (its own pair on the wire), and the Phalanx stayed at rest.
+    expect(ship.mounts![2]).toBeCloseTo(Math.PI / 2, 2);
+    expect(ship.mounts![3]).toBeCloseTo(pitch, 2);
+    expect(room.snapshotVehicles().find((v) => v.id === ship.id)!.mounts![2]).toBeCloseTo(Math.PI / 2, 2);
+    expect(ship.mounts![0]).toBeCloseTo(PHALANX.centre, 3);
+  });
+
+  it('slews the 25 mm at its own rate rather than snapping to the view', () => {
+    const { ship, send } = aboard();
+    send({ select: MK38_PORT_SEAT });
+    // Fifty degrees aft of the beam: about two thirds of a second at 80 degrees a second.
+    const want = Math.PI / 2 + (50 * Math.PI) / 180;
+    // Five ticks in it has turned (at most 13 degrees), but it's nowhere near the view yet.
+    send({ yaw: ship.yaw + want, pitch: 0 }, 5);
+    const first = ship.mounts![2]!;
+    expect(first - Math.PI / 2).toBeLessThan(0.24);
+    expect(first - Math.PI / 2).toBeGreaterThan(0.05);
+    send({ yaw: ship.yaw + want, pitch: 0 }, 30);
+    expect(ship.mounts![2]).toBeCloseTo(want, 2);
   });
 
   it("puts the 5-inch gunner at four stars for a shell ashore, but not for one into the sea", () => {

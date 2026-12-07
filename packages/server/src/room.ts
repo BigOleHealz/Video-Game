@@ -1,3 +1,4 @@
+import { isCoastalGun } from '@game/shared';
 import { ShopClerks } from './shop-clerks';
 import {
   severs,
@@ -113,7 +114,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST, gladeInland } from '@game/shared';
 import { Gear } from './gear';
 import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
@@ -343,6 +344,8 @@ export class Room {
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
     if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
+    // Turtle Rocks battery's guns (coastal-guns.ts), where the layout has the key.
+    this.sim.spawnCoastalGuns();
     if (options.carAt) {
       const v = this.sim.vehicles.get(this.sim.parkVehicle(options.carAt))!;
       // Someone sat at its wheel (for screenshots and e2e of shooting through the glass): 1 + a street-cast look.
@@ -1004,7 +1007,7 @@ export class Room {
         // X on foot beside a dog: the head-stomp finisher (in a fall X lights the jet wing; this needs both feet down).
         if (input.buttons & Buttons.Flare && !was && !after) this.combat.stomp(player.id, this.tick);
         const dogUse = (input.buttons & Buttons.Use) !== 0 && !was && !after && (this.dogs.putDown(player.id, this.tick) || this.dogs.pickUp(player.id, this.tick));
-        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick)) {
+        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick) && !this.smuggling.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
@@ -1110,7 +1113,7 @@ export class Room {
     this.showroom.step(this.tick);
     this.treasure.step(this.tick);
     this.caveLoot.step(this.tick);
-    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt);
+    if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt, gladeInland(this.smuggleAt.x, this.smuggleAt.z) > 0);
     this.smuggling.step(this.tick);
     this.breakFallenGlass();
     this.buildingFire.step(this.tick);
@@ -1452,8 +1455,8 @@ export class Room {
       ...(v.vy !== undefined ? { vy: v.vy } : {}),
       ...(v.glass ? { glass: v.glass } : {}),
       ...(v.slumped ? { slumped: true } : {}),
-      ...(isTank(v) || isHimars(v) || isDestroyer(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
-      ...(isDestroyer(v) ? { mounts: v.mounts ?? [Math.PI, 0], magazine: this.combat.magazineWire(v.id) } : {}),
+      ...(isTank(v) || isHimars(v) || isDestroyer(v) || isCoastalGun(v) ? { turret: v.turret ?? 0, gun: v.gun ?? 0 } : {}),
+      ...(isDestroyer(v) ? { mounts: v.mounts ?? MOUNTS_AT_REST.slice(), magazine: this.combat.magazineWire(v.id) } : {}),
       ...(v.flares !== undefined ? { flares: v.flares } : {}),
       ...(v.wrecked && isBoat(v) ? { wreckAge: this.wreckAge(v.id) } : {}),
     }));

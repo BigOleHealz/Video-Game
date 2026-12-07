@@ -2,6 +2,7 @@ import { PROTOCOL_VERSION } from '../constants';
 import { fuelTenths } from '../fuel';
 import { JET_FUEL_FULL, JET_SIDE } from '../jetpack';
 import { WING } from '../wingsuit';
+import { MOUNTS_AT_REST } from '../warship-mounts';
 import { ALL_WHEELS } from '../tyres';
 import { CRUSH_BYTES, crushBytes, crushFromBytes } from '../crush';
 import { LeafPhase, type BridgeState } from '../bridge';
@@ -296,7 +297,7 @@ export interface VehicleSnapshot {
   wreckAge?: number;
   /** A tank's turret (rad from the hull's heading) and gun elevation (rad), or a HIMARS's pod traverse and elevation; sent for those only. */
   turret?: number;
-  /** The destroyer's Phalanx: traverse and elevation from her hull (warship-mounts.ts). Model 12 only. */
+  /** The destroyer's close-in mounts: traverse and elevation from her hull, a pair per mount slot (warship-mounts.ts). Model 12 only. */
   mounts?: number[];
   /** The destroyer's missile magazine: rounds left by mode, then re-arming 0..1 (warship-missiles.ts). Model 12 only. */
   magazine?: number[];
@@ -519,8 +520,8 @@ const SHOT_CAR_BIT = 0x40;
 const SHOT_SEATED_BIT = 0x80;
 /** A tank's turret yaw and gun elevation, after its other fields. */
 const TURRET_BYTES = 4;
-/** The destroyer also sends her Phalanx's traverse and elevation after the 5-inch's (warship-mounts.ts). */
-const MOUNT_BYTES = 4;
+/** The destroyer also sends her close-in mounts' traverse and elevation after the 5-inch's: the Phalanx, then the 25 mm port and starboard (warship-mounts.ts). */
+const MOUNT_BYTES = 4 * MOUNTS_AT_REST.length / 2;
 /** And her magazine: land attack, anti-air and torpedo rounds left, and how far along re-arming is (0..255). */
 const MAGAZINE_BYTES = 4;
 const FLATS_SHIFT = 12;
@@ -537,8 +538,8 @@ const ROCKET_BYTES = 2 + 2 + 4 * 3 + 2 + 2 + 2 + 1;
 const SALVO_BYTES = 2 + 2 + 4 * 3 + 2 * 3 + 2 + 1;
 /** An aircraft's flares left, after its other fields. */
 const FLARE_COUNT_BYTES = 1;
-/** A tank's turret and gun, a HIMARS's pod traverse and elevation (himars.ts), or the destroyer's 5-inch mount (warship-guns.ts): the turret bytes follow its other fields. */
-const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars || m === VehicleModel.Destroyer;
+/** A tank's turret and gun, a HIMARS's pod traverse and elevation (himars.ts), the destroyer's 5-inch mount (warship-guns.ts) or a coastal gun's (coastal-guns.ts): the turret bytes follow its other fields. */
+const aimed = (m: number | undefined): boolean => m === VehicleModel.Tank || m === VehicleModel.Himars || m === VehicleModel.Destroyer || m === VehicleModel.CoastalGun;
 const flying = (m: number | undefined): boolean => m === VehicleModel.Apache || m === VehicleModel.BlackHawk || m === VehicleModel.F35B || m === VehicleModel.Tank;
 /** A wrecked boat carries how long ago it went up, in quarter seconds (to WRECK_AGE_MAX), so every client sees its wreck at the same point. */
 const WRECK_AGE_BYTES = 1;
@@ -892,8 +893,10 @@ export function encode(message: Message): ArrayBuffer {
         view.setInt16(o, quantPitch(v.gun ?? 0)); o += 2;
       }
       if (v.model === VehicleModel.Destroyer) {
-        view.setUint16(o, quantYaw(v.mounts?.[0] ?? Math.PI)); o += 2;
-        view.setInt16(o, quantPitch(v.mounts?.[1] ?? 0)); o += 2;
+        for (let k = 0; k < MOUNTS_AT_REST.length; k += 2) {
+          view.setUint16(o, quantYaw(v.mounts?.[k] ?? MOUNTS_AT_REST[k]!)); o += 2;
+          view.setInt16(o, quantPitch(v.mounts?.[k + 1] ?? 0)); o += 2;
+        }
         for (let k = 0; k < 3; k++) view.setUint8(o++, Math.max(0, Math.min(255, Math.round(v.magazine?.[k] ?? 0))));
         view.setUint8(o++, Math.max(0, Math.min(255, Math.round((v.magazine?.[3] ?? 0) * 255))));
       }
@@ -1355,8 +1358,11 @@ function decodeMessage(data: ArrayBuffer | Uint8Array): Message {
       let magazine: number[] | undefined;
       if (model === VehicleModel.Destroyer) {
         need(MOUNT_BYTES + MAGAZINE_BYTES + (vehicleCount - 1 - i) * VEHICLE_BYTES);
-        const traverse = yawFrom(view.getUint16(o)); o += 2;
-        mounts = [traverse, view.getInt16(o) / 10000]; o += 2;
+        mounts = [];
+        for (let k = 0; k < MOUNTS_AT_REST.length; k += 2) {
+          const traverse = yawFrom(view.getUint16(o)); o += 2;
+          mounts.push(traverse, view.getInt16(o) / 10000); o += 2;
+        }
         magazine = [view.getUint8(o++), view.getUint8(o++), view.getUint8(o++), view.getUint8(o++) / 255];
       }
       let flares: number | undefined;

@@ -100,7 +100,7 @@ function chuteGeometry(): { canopy: THREE.BufferGeometry; lines: THREE.BufferGeo
 export class SmuggleView {
   readonly group = new THREE.Group();
   state: SmuggleStateMessage | null = null;
-  private readonly spots: BuyerSpot[];
+  readonly spots: BuyerSpot[];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly wraps: THREE.InstancedMesh;
@@ -173,7 +173,8 @@ export class SmuggleView {
   buyerBoat(): VehicleSnapshot | null {
     const b = this.buyer;
     if (!b) return null;
-    const v = createBoat(BUYER_BOAT_ID, b.x, b.z, b.yaw, VehicleModel.Speedboat);
+    // At the smuggler's camp he waits in an airboat (the swamp's too shallow for a speedboat).
+    const v = createBoat(BUYER_BOAT_ID, b.x, b.z, b.yaw, b.swamp ? VehicleModel.Airboat : VehicleModel.Speedboat);
     return { ...v, health: 100, wrecked: false, occupant: 0, police: false, siren: false, fuel: 1 };
   }
 

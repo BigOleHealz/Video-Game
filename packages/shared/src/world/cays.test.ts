@@ -9,6 +9,7 @@ import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
 import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayGround, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
 import { MANGROVE_OVERLOOK, mangroveCores } from './mangrove-key';
 import { turtleStoneBoxes } from './turtle-rocks';
+import { batteryStand } from './turtle-battery';
 import { SUNBREAK_FLOOR_LOW } from './sunbreak';
 
 beforeAll(() => initPhysics());
@@ -102,6 +103,8 @@ describe('the tropical keys', () => {
           if ((x + z) % 3 !== 0) continue;
           // (Not on one of Turtle Rocks' boulders, which stand over the ground: turtle-rocks.test.ts.)
           if (c === TURTLE_ROCKS && turtleStoneBoxes().some((b) => Math.hypot(x - b.x, z - b.z) < Math.hypot(b.hx, b.hz) + 0.5)) continue;
+          // (Nor on its battery or the bank round it, which are ground over the key's own: turtle-battery.test.ts.)
+          if (c === TURTLE_ROCKS && batteryStand(x, z) !== undefined) continue;
           // (Not on a red mangrove's trunk collider or Mangrove Key's overlook: mangrove-key.test.ts.)
           if (mangroveCores(c).some((t) => Math.hypot(t.x - x, t.z - z) < t.radius + 0.6)) continue;
           const o = MANGROVE_OVERLOOK;

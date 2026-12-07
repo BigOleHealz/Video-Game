@@ -6,7 +6,7 @@ import { Buttons, MoveMode } from './movement';
 import { isChute } from './chute';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
-import { AIR_CEILING, AIRSPACE_MARGIN, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
+import { AIR_CEILING, AIRSPACE_MARGIN, FAR_LAND_SOFT, farLandEdge, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
 import { flareLoad } from './flares';
 import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
@@ -326,6 +326,37 @@ describe('aircraft', () => {
     expect(furthest).toBeLessThan(AIRSPACE_MARGIN + 250);
     expect(Math.abs(Math.cos(jet.yaw))).toBeLessThan(0.3);
     expect(jet.y).toBeGreaterThan(150);
+  });
+
+  it('aircraft are held off the far lands (the backdrop), helicopters stopped and jets turned, never over the coast (#931)', () => {
+    const b = CITY_WITH_BASE.bounds;
+    // Straight north from the mainland at the Apache's top speed, at the backdrop isles north of the bay.
+    const heli = createAircraft(7, -134, -500, 0, VehicleModel.Apache, 150);
+    Object.assign(heli, { speed: 70, vy: 0, steer: 1 });
+    let closest = Infinity;
+    for (let i = 0; i < 30 * 20; i++) {
+      stepAircraft(heli, { forward: 1, side: 0, lift: 0, heading: 0, aim: 0 }, TICK_DT, true, undefined, undefined, b);
+      closest = Math.min(closest, farLandEdge(heli.x, heli.z, 3000)!.off);
+    }
+    expect(closest).toBeGreaterThan(-1);
+    expect(closest).toBeLessThan(FAR_LAND_SOFT);
+    // The jet, on its wings at 115 m/s, is turned back (along the coast) rather than stopped, and keeps flying.
+    const jet = createAircraft(9, -134, -500, 0, VehicleModel.F35B, 200);
+    Object.assign(jet, { shift: 0, siren: true, speed: 115, vy: 0, steer: 1 });
+    closest = Infinity;
+    for (let i = 0; i < 30 * 12; i++) {
+      stepAircraft(jet, { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 }, TICK_DT, true, undefined, undefined, b);
+      closest = Math.min(closest, farLandEdge(jet.x, jet.z, 3000)!.off);
+      expect(Math.hypot(jet.speed, jet.lateral)).toBeGreaterThan(STALL_SPEED);
+    }
+    expect(closest).toBeGreaterThan(-1);
+  });
+
+  it('no playable land stands within the far lands\' soft edge, so flying over the game world is never held back by it', () => {
+    for (const l of CITY_WITH_BASE.lands) {
+      const pts = l.outline ?? [[l.west, l.north], [l.east, l.north], [l.east, l.south], [l.west, l.south]];
+      for (const p of pts) expect(farLandEdge(p[0]!, p[1]!)).toBeNull();
+    }
   });
 
   it('the F-35B holds its flight path with the stick centred, and noses over in a stall', () => {

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, gatorHomeDepth, gatorHomes, gladesBedY, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { CAMP_GATORS, CITY, gatorHomeDepth, gatorHomes, wreckGatorHome, gladesBedY, initPhysics, mangroveGatorBedY, mangroveGatorHomes, overlookLevels, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome } from './gators';
+import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome, ISLAND_GATORS, MANGROVE_GATOR_COUNT, MANGROVE_POD } from './gators';
 
 beforeAll(() => initPhysics());
 
@@ -16,16 +16,23 @@ function stand(room: Room, id: number, x: number, z: number): void {
 describe('alligators', () => {
   it('live in water deep enough to float in, most of them with a bank to bask on', () => {
     const homes = gatorHomes();
-    expect(homes.length).toBeGreaterThanOrEqual(GATOR_COUNT);
-    for (const h of homes) expect(gatorHomeDepth(h)).toBeGreaterThan(0.35);
-    expect(homes.slice(0, GATOR_COUNT).filter((h) => h.bank).length).toBeGreaterThanOrEqual(12);
+    expect(homes.length).toBeGreaterThanOrEqual(ISLAND_GATORS);
+    for (const h of [...homes, wreckGatorHome()]) expect(gatorHomeDepth(h)).toBeGreaterThan(0.35);
+    expect(homes.slice(0, ISLAND_GATORS).filter((h) => h.bank).length).toBeGreaterThanOrEqual(12);
+    // The smuggler's camp's wreck hole is the deepest of them, with CAMP_GATORS in it and a bank beside it.
+    expect(gatorHomeDepth(wreckGatorHome())).toBeGreaterThan(2);
+    expect(wreckGatorHome().bank).not.toBeNull();
+    const camp = Array.from({ length: GATOR_COUNT }, (_, k) => gatorHome(k)).filter((h) => h === wreckGatorHome());
+    expect(camp).toHaveLength(CAMP_GATORS);
     for (const h of homes) if (h.bank) expect(Math.hypot(h.bank.x - h.x, h.bank.z - h.z)).toBeLessThan(33);
   });
 
-  it('sleep with nobody near: eighteen per room, parked at home, not stepped', () => {
+  it("sleep with nobody near: twenty-one on Sawgrass (the camp's three included) and three on Mangrove Key per room, parked at home, not stepped", () => {
     const room = new Room(CITY, { marine: true });
     const gators = gatorsOf(room);
-    expect(gators).toHaveLength(GATOR_COUNT);
+    expect(gators).toHaveLength(GATOR_COUNT + MANGROVE_GATOR_COUNT);
+    // Sawgrass's first, in home order (their ids don't move), then the key's.
+    expect(gators.map((g) => g.pod)).toEqual([...Array.from({ length: GATOR_COUNT }, (_, k) => k), ...Array.from({ length: MANGROVE_GATOR_COUNT }, (_, k) => MANGROVE_POD + k)]);
     const at = gators.map((g) => [g.x, g.y, g.z, g.yaw]);
     // A player across the bay, far from the island.
     room.addPlayer();
@@ -143,3 +150,78 @@ describe('alligators', () => {
     expect(run()).toEqual(run());
   });
 });
+
+/** Holds player `id` on foot at (x, z) on Mangrove Key, feet on its mud or the creek's bed. */
+function standOnKey(room: Room, id: number, x: number, z: number): void {
+  room.sim.setPlayer(id, { x, y: mangroveGatorBedY(x, z), z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: room.sim.players.get(id)?.health ?? MAX_HEALTH, mode: MoveMode.Walk });
+}
+
+describe("Mangrove Key's alligators", () => {
+  const keyGators = (room: Room) => gatorsOf(room).filter((g) => g.pod >= MANGROVE_POD);
+
+  it('live in the creek and the inlet, deep enough to float in, each with a mud bank it can crawl up to', () => {
+    const homes = mangroveGatorHomes();
+    expect(homes).toHaveLength(MANGROVE_GATOR_COUNT);
+    for (const h of homes) {
+      expect(WATER_LEVEL - mangroveGatorBedY(h.x, h.z)).toBeGreaterThan(0.35);
+      expect(gatorCanGo(CITY.lands, h.x, h.z)).toBe(true);
+      expect(h.bank).not.toBeNull();
+      const bank = h.bank!;
+      expect(Math.hypot(bank.x - h.x, bank.z - h.z)).toBeLessThan(23);
+      // Out of the water, but low on the mud (not up in the forest).
+      expect(mangroveGatorBedY(bank.x, bank.z)).toBeGreaterThan(WATER_LEVEL);
+      expect(gatorCanGo(CITY.lands, bank.x, bank.z)).toBe(true);
+    }
+  });
+
+  it('bask and float with someone on the overlook, never leaving the creeks and mud round home', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const gators = keyGators(room);
+    const floor = overlookLevels().floor;
+    let basked = 0;
+    let floated = 0;
+    for (let i = 0; i < ticks(200); i++) {
+      room.sim.setPlayer(id, { x: 1768, y: floor, z: -350.5, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Walk });
+      room.step();
+      for (const g of gators) {
+        const home = gatorHome(g.pod);
+        if (!gatorCanGo(CITY.lands, g.x, g.z) || Math.hypot(g.x - home.x, g.z - home.z) > 30 || g.y > WATER_LEVEL + 0.6 || g.y < mangroveGatorBedY(g.x, g.z) - 0.05) {
+          expect(gatorCanGo(CITY.lands, g.x, g.z)).toBe(true);
+          expect(Math.hypot(g.x - home.x, g.z - home.z)).toBeLessThan(30);
+          expect(g.y).toBeLessThan(WATER_LEVEL + 0.6);
+          expect(g.y).toBeGreaterThan(mangroveGatorBedY(g.x, g.z) - 0.05);
+        }
+        if (i % 30 === 0) {
+          if (g.phase === MarinePhase.Bask && g.speed === 0) basked++;
+          if (g.phase === MarinePhase.Cruise) floated++;
+        }
+      }
+    }
+    expect(basked).toBeGreaterThan(0);
+    expect(floated).toBeGreaterThan(0);
+    // Nobody on the deck was gone for.
+    expect(room.sim.players.get(id)!.health).toBe(MAX_HEALTH);
+  });
+
+  it('go for someone who strays off the wade down the west inlet', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const g = keyGators(room).find((a) => gatorHome(a.pod).x < 1760)!;
+    // From the wade's line (x 1740), knee-deep, then down the inlet towards the gator's water.
+    const [x, z] = [1738, -366];
+    expect(WATER_LEVEL - mangroveGatorBedY(x, z)).toBeGreaterThan(0.1);
+    const phases = new Set<number>();
+    let bitten = false;
+    for (let i = 0; i < ticks(40) && !bitten; i++) {
+      const s = Math.min(1, i / ticks(20));
+      standOnKey(room, id, x - s * 16, z);
+      room.step();
+      phases.add(g.phase);
+      bitten = room.sim.players.get(id)!.health! < MAX_HEALTH;
+    }
+    expect(phases.has(MarinePhase.Stalk)).toBe(true);
+    expect(bitten).toBe(true);
+  });
+});
+

@@ -35,6 +35,7 @@ import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
 import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
+import { campStand, campStatics } from './world/glades-camp';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
 import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
@@ -435,7 +436,8 @@ export class PhysicsWorld {
       // Its visitor works (world/glades-station.ts): the boardwalk, the observation tower and the ranger station. Their
       // decks, treads and porch are stood on through slopeAt (gladeWorksStand); the rest stops walkers, boats and shots.
       this.gladeWorks = true;
-      for (const b of gladeWorksStatics()) {
+      // And the smuggler's camp on Gumbo Limbo Hammock (world/glades-camp.ts): the shack, its porch, steps and dock, the wreck's tail.
+      for (const b of [...gladeWorksStatics(), ...campStatics()]) {
         const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
         if (b.ground) this.ground.add(collider.handle);
@@ -764,8 +766,15 @@ export class PhysicsWorld {
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
     const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
-    if (!hit) return null;
-    return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
+    const gap = hit ? Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET) : null;
+    // What's stood on through slopeAt with no collider of its own (Turtle Rocks' battery, the overlook's and Sawgrass
+    // Island's decks) is ground too: a fall, a jump's drop or a jetpack landing comes down on it, not through it onto
+    // whatever lies underneath (the battery's pad), to be popped back up by the next step's walk.
+    const feet = t.y - CAPSULE_LIFT;
+    const stand = this.slopeAt(t.x, t.z, feet);
+    if (stand === undefined || stand > feet + SLOPE_DROP || feet - stand > reach) return gap;
+    const onStand = Math.max(0, feet - stand);
+    return gap === null ? onStand : Math.min(gap, onStand);
   }
 
   /**
@@ -843,7 +852,7 @@ export class PhysicsWorld {
     if (deck !== undefined) return deck ?? undefined;
     // Sawgrass Island's boardwalk, observation tower and station porch (by storey in the tower: `ref` picks it).
     if (this.gladeWorks) {
-      const works = gladeWorksStand(x, z, ref);
+      const works = gladeWorksStand(x, z, ref) ?? campStand(x, z, ref);
       if (works !== undefined) return works;
     }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and

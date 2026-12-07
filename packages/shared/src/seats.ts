@@ -1,6 +1,7 @@
 import { aircraftSpec, isAircraft } from './aircraft';
 import { doorGun } from './door-guns';
 import { isHumvee, isTank } from './armor';
+import { isCoastalGun } from './coastal-guns';
 import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
@@ -21,8 +22,8 @@ export interface SeatPoint {
   at: readonly [number, number, number];
 }
 
-/** Seats per car class (CAR_CLASSES order: cheetah, sedan, wagon, compact, pickup, taxi): the coupe and the single-cab pickup seat two. */
-const CAR_SEATS: readonly number[] = [2, 4, 4, 4, 2, 4];
+/** Seats per car class (CAR_CLASSES order: cheetah, sedan, wagon, compact, pickup, taxi): the supercar and the sport coupé seat two, and the pickup its front bench's two. */
+const CAR_SEATS: readonly number[] = [2, 4, 4, 2, 2, 4];
 if (CAR_SEATS.length !== CAR_CLASSES.length) throw new Error('a seat count per car class');
 
 /**
@@ -61,8 +62,8 @@ const BOAT_SEATS: Readonly<Record<number, readonly SeatPoint[]>> = {
     { kind: 'stand', at: [1.6, DESTROYER_HELM[1], DESTROYER_HELM[2] + 2.5] },
     // The Phalanx is worked from inside the hangar under armour; the 25 mm gunners stand at their mounts in the open.
     { kind: 'stand', at: [0, 8, 24] },
-    { kind: 'stand', at: [-5.6, 8.1, 5.4] },
-    { kind: 'stand', at: [5.6, 8.1, 5.4] },
+    { kind: 'stand', at: [-7.1, 6.15, 2.6] },
+    { kind: 'stand', at: [6.65, 6.1, 3.7] },
     { kind: 'stand', at: [-9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     { kind: 'stand', at: [9.4, DESTROYER_HELM[1], DESTROYER_HELM[2] + 1] },
     // The missile station (warship-missiles.ts): the combat information centre under the bridge, under armour.
@@ -144,8 +145,8 @@ export const preferredSeat = (v: Pick<VehicleState, 'model'>, seat: number): boo
 export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): number {
   if (isBoat(v)) return v.police ? 1 : boatSeats(v).length;
   if (isAircraft(v)) return v.model === VehicleModel.BlackHawk ? BLACK_HAWK_SEATS.length : 1;
-  // The tank's crew is its commander in the hatch; the Humvee seats four.
-  if (isTank(v)) return 1;
+  // The tank's crew is its commander in the hatch; the Humvee seats four. A coastal gun has its gunner (coastal-guns.ts).
+  if (isTank(v) || isCoastalGun(v)) return 1;
   if (isHumvee(v)) return 4;
   // The HIMARS's two-seat cab: the driver and the commander beside them.
   if (isHimars(v)) return 2;
