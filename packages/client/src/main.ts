@@ -5,6 +5,7 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
+import { HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
 import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
@@ -2672,6 +2673,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The car roof's underside the drive-by camera keeps below (world y; Infinity when not aiming out of a car). */
   let driveByRoof = Infinity;
   const driveByAt = new THREE.Vector3();
+  /** Players hit in a car seat, by id: which car, the round's push in its frame and when (seat-reaction.ts, #783). */
+  const seatHits = new Map<number, { car: number; push: { x: number; z: number }; at: number }>();
   /** How our own seated avatar held its weapon on the last frame drawn (tests): 'aim', 'ready' or ''. */
   let selfDriveByPose: '' | 'aim' | 'ready' = '';
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
@@ -3140,6 +3143,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const slen = Math.hypot(sdx, sdy, sdz) || 1;
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
+        // A player hit in a car seat: their head and chest are thrown the way the round flew (seat-reaction.ts), from this
+        // event alone, so everyone who saw it poses them the same (#783).
+        if (shot.seated && shot.target && shot.car !== undefined) {
+          const hitCar = sim.vehicles.get(shot.car);
+          if (hitCar) seatHits.set(shot.target, { car: shot.car, push: pushInCar(dir, hitCar.yaw), at: performance.now() });
+        }
         // A round that comes down on the bay (not into a person or a car): a small spout and a plop where it meets the surface.
         if (!shot.target && !shot.seated && shot.car === undefined) shotSplash(shot.from, shot.to);
         if (gore && shot.target) {
@@ -6696,7 +6705,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const unturn = (g: THREE.Vector3) => g.sub(hip).applyAxisAngle(Y_UP, -manning.yaw).add(hip);
         st.seat = gunnerSeat(hip, unturn(manning.left), unturn(manning.right));
       }
-      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
+      // Hit in the seat: the snap (or, dead, the slump) the round threw them into, while it lasts.
+      const hit = seatHits.get(id);
+      let react: SeatReaction | undefined;
+      if (hit && st.car && hit.car === st.vid) {
+        const t = (performance.now() - hit.at) / 1000;
+        react = seatReaction(hit.push, !!st.dead, t, hit.car % 2 ? 1 : -1);
+        if (!st.dead && t > HIT_REACTION_TIME) seatHits.delete(id);
+      } else if (hit) seatHits.delete(id);
+      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead, react);
       // Our own head is shrunk away at the table: the camera is in it.
       if (stool && id === playerId) setHeadShown(avatar, false);
       // So is it with the drive-by camera right behind it (#778), and back once the camera pulls out again.
