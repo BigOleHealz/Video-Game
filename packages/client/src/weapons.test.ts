@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, settleShoulder, solveElbow, SQUARE_MAX, squareTwist } from './weapons';
+import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, driveByReach, driveByReadyDir, HOLDS, type Hold, sightEye, settleShoulder, solveElbow, SQUARE_MAX, squareTwist } from './weapons';
 import { Weapon, WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -108,6 +108,29 @@ describe('drive-by hand', () => {
     expect(driveByHand(2.6)).toBe(-1);
     expect(driveByHand(-Math.PI / 2)).toBe(1);
     expect(driveByHand(-2.6)).toBe(1);
+  });
+
+  it('held ready, hangs out of the seat\'s own window, low and a little ahead, with the hand on that side (#778)', () => {
+    for (const side of [-1, 1] as const) {
+      const [x, y, z] = driveByReadyDir(side);
+      expect(Math.sign(x)).toBe(side);
+      expect(y).toBeLessThan(-0.3);
+      expect(z).toBeLessThan(0);
+      expect(Math.hypot(x, y, z)).toBeCloseTo(1, 6);
+      // The hand on the window's side: the left out of a left-hand seat's window.
+      expect(driveByHand(Math.atan2(-x, -z))).toBe(side);
+    }
+  });
+
+  it('reaches full stretch out of its own window, bent inside the glass forward, back and across (#778)', () => {
+    const left = { ready: false, seatSide: -1 } as const;
+    const right = { ready: false, seatSide: 1 } as const;
+    expect(driveByReach(Math.PI / 2, left)).toBeCloseTo(0.6, 6);
+    expect(driveByReach(-Math.PI / 2, right)).toBeCloseTo(0.6, 6);
+    expect(driveByReach(-Math.PI / 2, left)).toBeLessThan(0.5);
+    expect(driveByReach(0, left)).toBeLessThan(0.5);
+    expect(driveByReach(Math.PI, right)).toBeLessThan(0.5);
+    expect(driveByReach(1, { ready: true, seatSide: -1 })).toBeLessThan(0.5);
   });
 });
 

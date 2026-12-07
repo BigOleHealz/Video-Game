@@ -11,6 +11,9 @@ import {
   initPhysics,
   isBoat,
   MAX_HEALTH,
+  Pane,
+  paneLevel,
+  SHATTERED,
   SEATED_HEAD,
   seatCount,
   seatPoint,
@@ -433,6 +436,37 @@ describe('shooting passengers', () => {
     const shots = room.combat.takeShots().filter((s) => s.shooter === c.id);
     expect(shots).toHaveLength(1);
     expect(room.snapshotPlayers().find((p) => p.id === c.id)!.driveBy).toBeDefined();
+  });
+
+  it('per-seat arcs (#778): the driver never shoots through the passenger beside them; a rear passenger fires back, not forward', () => {
+    const { room, a, b, c, getIn, send } = scene();
+    getIn(b.id, -1.6);
+    getIn(c.id, 1.6);
+    const v = room.sim.vehicles.get(room.state(c.id)!.vehicle)!;
+    const fire = (id: number, yaw: number, ticks = 1) => {
+      const arms = room.combat.arms.get(id)!;
+      arms.nextShot = 0;
+      room.combat.takeShots();
+      send(id, { moveX: 0, moveZ: 0, yaw, pitch: 0.02, buttons: Buttons.Aim | Buttons.Fire }, ticks);
+      return room.combat.takeShots().filter((s) => s.shooter === id);
+    };
+    // Across the cabin to the right: C sits in the way, so nothing fires and C is unhurt; nor is the far pane broken.
+    expect(fire(b.id, v.yaw - Math.PI / 2)).toHaveLength(0);
+    expect(room.state(c.id)!.health).toBe(MAX_HEALTH);
+    expect(paneLevel(v.glass, Pane.FrontRight)).toBe(0);
+    // A in the right rear seat: forward is into the front seats.
+    room.sim.setPlayer(a.id, { x: v.x, y: v.y, z: v.z, vx: 0, vz: 0, yaw: v.yaw, vehicle: v.id, seat: 3, health: MAX_HEALTH });
+    room.step();
+    expect(fire(a.id, v.yaw)).toHaveLength(0);
+    expect(paneLevel(v.glass, Pane.Windscreen)).toBe(0);
+    // Back through the rear glass: it goes, and shatters it for everyone, without hurting the car.
+    expect(fire(a.id, v.yaw + Math.PI).length).toBeGreaterThan(0);
+    expect(paneLevel(v.glass, Pane.Rear)).toBe(SHATTERED);
+    expect(v.health ?? VEHICLE_HEALTH).toBe(VEHICLE_HEALTH);
+    // Out to the left across the empty rear seat: the far rear window goes.
+    expect(fire(a.id, v.yaw + Math.PI / 2).length).toBeGreaterThan(0);
+    expect(paneLevel(v.glass, Pane.RearLeft)).toBe(SHATTERED);
+    expect(room.state(b.id)!.health).toBe(MAX_HEALTH);
   });
 });
 

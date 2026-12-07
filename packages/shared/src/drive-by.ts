@@ -2,7 +2,7 @@ import { aircraftSpec, isAircraft } from './aircraft';
 import { boatSpec, isBoat } from './boat';
 import { isHumvee, isTank } from './armor';
 import { isHimars } from './himars';
-import { carCabin, exitPane, fromCarFrame, Pane } from './car-glass';
+import { cabinExit, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
 import { AIM_HEIGHT, aimRay, type Ray, Weapon, weaponBit } from './combat';
 import { THROW_FORWARD } from './throwables';
 import type { VehicleState } from './vehicle';
@@ -70,15 +70,48 @@ export function driveByRay(x: number, y: number, z: number, v: Pick<VehicleState
 const hasWindow = (v: Pick<VehicleState, 'model'>): boolean => !isBoat(v) && !isAircraft(v) && !isTank(v) && !isHumvee(v) && !isHimars(v);
 
 /**
- * The car's own glass a drive-by round goes through: the windscreen (forward) or the rear window (back), by the pane
- * the aim leaves the seat's glasshouse by. The side windows are rolled down (the arm rests on the sill), so a round out
- * of those breaks nothing. Null for boats and the like, or a round out through the roof.
+ * Rear seats can't fire forward: the front seats and whoever sits in them fill this cone either side of the bonnet (rad).
  */
-export function driveByGlass(v: Pick<VehicleState, 'id' | 'police' | 'model' | 'x' | 'y' | 'z' | 'yaw'>, seat: number, yaw: number, pitch: number): Pane | null {
-  if (!hasWindow(v)) return null;
-  const cp = Math.cos(pitch);
-  const pane = exitPane(carCabin(v), v, seat, [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp]);
-  return pane === Pane.Windscreen || pane === Pane.Rear ? pane : null;
+export const REAR_SEAT_BLIND = 0.5;
+
+/** What a drive-by round from a seat does on its way out of its own car: refused, or out (breaking `pane`, if any). */
+export interface DriveByExit {
+  /** No shot along this aim from this seat (a seat-mate or the seats in front in the way). */
+  blocked: boolean;
+  /** The car's own pane the round goes through, shattered by it (null: the open window, or no glass). */
+  pane: Pane | null;
+}
+
+const CLEAR: DriveByExit = { blocked: false, pane: null };
+const BLOCKED: DriveByExit = { blocked: true, pane: null };
+
+/**
+ * Each seat's aim arc (#778). The seat's own side window is rolled down with the arm out of it, so a round out of that
+ * side goes, whatever its pitch, and breaks nothing. Any other way it leaves the glasshouse by the pane it crosses,
+ * which it shatters: the windscreen ahead, the rear window behind, a far-side window across the cabin. A round through a
+ * seat-mate (`occupied`, seat indices) is refused, as is, from the rear row, anything forward into the front seats. Boats and the like have no glass: always out.
+ */
+export function driveByExit(
+  v: Pick<VehicleState, 'id' | 'police' | 'model' | 'yaw'>, seat: number, yaw: number, pitch: number, occupied: readonly number[] = [],
+): DriveByExit {
+  if (!hasWindow(v)) return CLEAR;
+  const turn = wrap(yaw - v.yaw);
+  if (seat >= 2 && Math.abs(turn) < REAR_SEAT_BLIND) return BLOCKED;
+  // Out of their own side (+ turn is to the left; even seats sit on the left).
+  const ownSide = turn > 0 === (seat % 2 === 0);
+  // Which pane is the level line's from the head: the round's own line starts at the camera's orbit point (driveByRay),
+  // so its pitch says little about where the arm and gun are inside the cabin. Out through the roof, or from a head
+  // below the beltline (a low supercar), it's the side the aim points to.
+  const exit = cabinExit(carCabin(v), v, seat, [-Math.sin(yaw), 0, -Math.cos(yaw)], occupied);
+  if (exit?.blocker !== undefined) return BLOCKED;
+  const pane = exit?.pane ?? (ownSide ? null : seatWindow(seat ^ 1));
+  if (pane === null || pane === seatWindow(seat)) return CLEAR;
+  return { blocked: false, pane };
+}
+
+/** The car's own pane a drive-by round from `seat` breaks along this aim, or null (see {@link driveByExit}). */
+export function driveByGlass(v: Pick<VehicleState, 'id' | 'police' | 'model' | 'yaw'>, seat: number, yaw: number, pitch: number): Pane | null {
+  return driveByExit(v, seat, yaw, pitch).pane;
 }
 
 /** Which side of the car an aim `yaw` points out of: 1 the left window, -1 the right (the driver's own is the car-style's seat side). */
