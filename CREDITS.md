@@ -538,6 +538,7 @@ Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shu
 - Leaky Garbage Drip — TrashThug Healz x Yung Katsu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
+- Trojan Magnum Opus — Big Ole Healz
 
 The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops one slow turn round all the islands, rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
 
