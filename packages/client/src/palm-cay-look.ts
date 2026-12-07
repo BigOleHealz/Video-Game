@@ -8,13 +8,15 @@ import type { AssetLibrary } from './assets';
  * their floor, and leaf litter for the ground under the scrub. Fetched once, when the key first comes near (never at the
  * spawn), and swapped into every node that asked for them; a flat colour stands in until then.
  */
-export type PalmSet = 'ironshore' | 'cave-rock' | 'coral-grit' | 'leaf-litter';
+export type PalmSet = 'ironshore' | 'cave-rock' | 'coral-grit' | 'leaf-litter' | 'sawgrass-mat';
 
 const FLAT: Record<PalmSet, [number, number, number]> = {
   ironshore: [150, 140, 122],
   'cave-rock': [140, 124, 104],
   'coral-grit': [176, 160, 132],
   'leaf-litter': [104, 82, 60],
+  // Neutral grey: its mean, so the shell keeps its colour until the blades arrive.
+  'sawgrass-mat': [128, 128, 128],
 };
 
 export class PalmCayTextures {

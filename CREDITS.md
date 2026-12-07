@@ -2297,6 +2297,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
+## materials/sawgrass-mat
+
+"Riet 01" by Rob Tuytel, from Poly Haven
+https://polyhaven.com/a/riet_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The blade tips of Sawgrass Island's prairie seen from above and from afar, on the canopy shell past the drawn grass (packages/client/src/glades-view.ts). The 1K colour map's luminance, high-passed to take out the thatch courses, stored as neutral grey; the 1K OpenGL normal and ARM maps unchanged.
+
 ## cays/coastal-battery
 
 "Fort Flagler Battery Downes" by Peter54
