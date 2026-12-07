@@ -20,14 +20,34 @@ import {
 const STEP_TICKS = TICK_HZ;
 /** People in a burning cell are checked this often (ticks). */
 const PEOPLE_TICKS = 10;
-/** Chance a second (at full heat) a burning cell lights a neighbour, by how it reaches it (FireLink order). */
-const SPREAD = [0.03, 0.02, 0.005, 0.01] as const;
-/** Chance a second, while a cell is fully alight, each standing chunk in it gives way, by kind. */
-const BURN_THROUGH = { partition: 0.04, slab: 0.012, roof: 0.014, wall: 0.0025 } as const;
-/** A blast lights the cell it breaks with this chance (times its power, at most BLAST_MAX). */
-const BLAST_CHANCE = 0.4;
-const BLAST_MAX = 0.9;
-/** A blast lights a cell within this far of it (m). */
+/**
+ * Chance a second (at full heat) a burning cell spreads, by how it reaches (FireLink order: up, side, down, jump),
+ * shared between the neighbours it reaches that way inside the building (a tower room has four or five rooms over it);
+ * a jump to the building next door is a chance for each room across the gap. Over a cell's life
+ * (about 85 s of full heat) it lights the floor above about one time in three and a room beside it about one time in
+ * three, so each burning room lights fewer than one more on average: a fire usually stays in a few rooms and now and
+ * then takes a storey, rather than every fire taking the whole building.
+ */
+const SPREAD = [0.0045, 0.0045, 0.0008, 0.001] as const;
+/**
+ * Chance a second, while a cell is fully alight, each standing chunk in it gives way, by kind. Partitions burn through;
+ * floors and roofs now and then; the masonry and concrete facade never does (a fire guts a building, it doesn't
+ * knock it down: bringing it down takes explosives).
+ */
+const BURN_THROUGH = { partition: 0.03, slab: 0.003, roof: 0.004, wall: 0 } as const;
+/** Fire alone brings down at most this share of a building's chunks (with what they held up); then it only burns. */
+const FIRE_MAX_DOWN = 0.15;
+/**
+ * Blasts heat the cell they hit: each adds its power, and the heat halves every BLAST_HALF_LIFE ticks. A cell catches
+ * with chance BLAST_CHANCE for each unit of heat over BLAST_FLOOR (at most BLAST_MAX), so a single grenade, rocket or
+ * C4 charge only scorches (power 0.9 to 1), a tank shell rarely lights a room, and a second or third rocket into the
+ * same room, a stack of charges or a HIMARS strike might.
+ */
+const BLAST_FLOOR = 1.2;
+const BLAST_CHANCE = 0.25;
+const BLAST_MAX = 0.6;
+const BLAST_HALF_LIFE = 20 * TICK_HZ;
+/** A blast heats a cell within this far of it (m). */
 const BLAST_REACH = 2;
 /** A Molotov's burning fuel lights a cell within this far (m) with this chance a second. */
 const POOL_REACH = 0.8;
@@ -81,6 +101,10 @@ export class BuildingFire {
   private readonly joined = new Set<number>();
   /** Chunks the fire has burnt through, given way one a tick (a collapse costs a millisecond or more). */
   private readonly giving: number[] = [];
+  /** Blast heat per cell: how much, as of which tick (it fades; see BLAST_FLOOR). */
+  private readonly heated = new Map<number, { heat: number; tick: number }>();
+  /** Chunks the fire has brought down per building (FIRE_MAX_DOWN), until its rebuild. */
+  private readonly fireDown = new Map<number, number>();
 
   constructor(
     private readonly sim: Simulation,
@@ -126,8 +150,24 @@ export class BuildingFire {
   /** A blast at (x, y, z) that broke chunks: it may set the building alight there. */
   blast(x: number, y: number, z: number, power: number, tick: number, by = 0): void {
     const cell = this.cells.nearest(x, y, z, BLAST_REACH);
-    if (cell < 0 || this.rng.next() >= Math.min(BLAST_MAX, BLAST_CHANCE * power)) return;
+    if (cell < 0) return;
+    const was = this.heated.get(cell);
+    const heat = power + (was ? was.heat * 0.5 ** ((tick - was.tick) / BLAST_HALF_LIFE) : 0);
+    this.heated.set(cell, { heat, tick });
+    if (this.heated.size > MAX_BURNING_CELLS) this.forgetCool(tick);
+    if (this.rng.next() >= Math.min(BLAST_MAX, BLAST_CHANCE * (heat - BLAST_FLOOR))) return;
     this.light(cell, tick, by);
+  }
+
+  /** Drops blast heat that has faded to nothing (keeps the map small in a long war). */
+  private forgetCool(tick: number): void {
+    for (const [cell, h] of this.heated) if (h.heat * 0.5 ** ((tick - h.tick) / BLAST_HALF_LIFE) < 0.05) this.heated.delete(cell);
+  }
+
+  /** Whether the fire may still bring chunks down in a building (it has brought down less than FIRE_MAX_DOWN). */
+  private mayBreak(index: number): boolean {
+    const b = this.sim.destruction.buildings[index]!;
+    return (this.fireDown.get(index) ?? 0) < FIRE_MAX_DOWN * b.count;
   }
 
   /** A flamethrower pulse reaching (x, y, z). */
@@ -171,9 +211,12 @@ export class BuildingFire {
         continue;
       }
       const heat = cellHeat(at, tick);
-      for (const n of this.cells.neighbours(cell)) {
+      const near = this.cells.neighbours(cell);
+      const ways = [0, 0, 0, 0];
+      for (const n of near) ways[n.link]!++;
+      for (const n of near) {
         if (this.lit.has(n.cell) || this.burnt.has(n.cell)) continue;
-        let chance = SPREAD[n.link] * heat;
+        let chance = (SPREAD[n.link] * heat) / (n.link === FireLink.Jump ? 1 : ways[n.link]!);
         if (n.link === FireLink.Jump) chance *= 1 - n.gap / FIRE_JUMP;
         if (this.rng.next() < chance) lighting.push([n.cell, this.by.get(cell) ?? 0]);
       }
@@ -183,6 +226,7 @@ export class BuildingFire {
         const c = this.cells.cells[cell]!;
         this.host.breakGlass((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2, Math.hypot(c.x1 - c.x0, c.y1 - c.y0, c.z1 - c.z0) / 2);
       }
+      if (!this.mayBreak(this.cells.cells[cell]!.building)) continue;
       for (const id of this.cells.cells[cell]!.chunks) {
         if (!d.isAlive(id)) continue;
         if (this.rng.next() < BURN_THROUGH[d.chunks[id]!.kind]) breaking.push(id);
@@ -205,9 +249,14 @@ export class BuildingFire {
     while (this.giving.length) {
       const id = this.giving.shift()!;
       if (!d.isAlive(id)) continue;
+      const index = d.buildingOf(id).index;
+      if (!this.mayBreak(index)) continue;
       // Nobody's demolition: the fire did it (its starter is credited with burning people, not with the police's heat).
       const fallen = this.sim.breakChunks([id], 0);
-      if (fallen.length) this.host.touched(d.buildingOf(id).index, tick);
+      if (fallen.length) {
+        this.fireDown.set(index, (this.fireDown.get(index) ?? 0) + fallen.length);
+        this.host.touched(index, tick);
+      }
       return;
     }
   }
@@ -234,8 +283,10 @@ export class BuildingFire {
       changed = this.burnt.delete(cell) || changed;
       this.by.delete(cell);
       this.blown.delete(cell);
+      this.heated.delete(cell);
     }
     if (changed) this.revision++;
+    this.fireDown.delete(index);
     const b = this.sim.destruction.buildings[index];
     if (b) for (let i = this.giving.length - 1; i >= 0; i--) if (this.giving[i]! >= b.first && this.giving[i]! < b.first + b.count) this.giving.splice(i, 1);
   }
@@ -273,6 +324,8 @@ export class BuildingFire {
     this.by.clear();
     this.blown.clear();
     this.joined.clear();
+    this.heated.clear();
+    this.fireDown.clear();
     this.giving.length = 0;
   }
 }
