@@ -1126,7 +1126,8 @@ export class BaseView {
           const t = (k + 0.5) / coils;
           const [x, z] = [x0 + dx * len * t + ox * 0.2, z0 + dz * len * t + oz * 0.2];
           const loop = new THREE.TorusGeometry(0.28, 0.01, 3, 7).rotateY(Math.atan2(dx, dz)).translate(x, FENCE.height + 0.62, z);
-          loops.push(tint(metreUvs(loop), 0xb2b6b8).toNonIndexed());
+          // metreUvs hands back a non-indexed copy already (another toNonIndexed only logs a warning: 1,700 a load).
+          loops.push(tint(metreUvs(loop), 0xb2b6b8));
         }
         if (!loops.length) continue;
         const ends = [chunk.from, chunk.to].map((f) => [x0 + ox * 0.2 + (x1 - x0) * f, z0 + oz * 0.2 + (z1 - z0) * f] as const);

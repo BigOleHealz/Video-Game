@@ -1,18 +1,19 @@
 import * as THREE from 'three/webgpu';
-import { abs, atan, attribute, bumpMap, color, cos, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, color, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
 import {
-  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, type WhalePose,
+  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
+import { SquidView } from './giant-squid';
 import { sculptedBody } from './whale-shark';
 
 /**
  * The deep sea's giants (shared/whales.ts): two humpbacks, the bull sperm whale and the giant squid he fights about once
- * an hour. Their bodies are CC BY sculpts reduced by tools/assets/src/make-whale.ts, downloaded the first time one is in
- * range; their skins are shaded here from the body coordinates that build bakes. Each species is one instanced draw,
- * swum in the vertex stage: whales flex up and down (flukes are horizontal, unlike a fish's tail), the squid's mantle
- * pulses, its fins ripple and its arms writhe, hard in a fight.
+ * an hour. The whales' bodies are CC BY sculpts reduced by tools/assets/src/make-whale.ts, downloaded the first time one
+ * is in range; their skins are shaded here from the body coordinates that build bakes. Each species is one instanced
+ * draw, swum in the vertex stage: whales flex up and down (flukes are horizontal, unlike a fish's tail). The squid is
+ * built in code (giant-squid.ts), its arms bone chains that writhe and, in the fight, wrap his head (squid-rig.ts).
  *
  * Their spouts, breach splashes, dive splashes and the squid's ink are timed from the same clock, so every player in a
  * room sees them together. Nothing here is sent or simulated by the server.
@@ -20,7 +21,6 @@ import { sculptedBody } from './whale-shark';
 
 export const HUMPBACK_MODEL = 'humpback';
 export const SPERM_WHALE_MODEL = 'sperm-whale';
-export const GIANT_SQUID_MODEL = 'giant-squid';
 
 export interface WhaleQuality {
   /** Metres within which an animal is drawn from under the water, and from above (only near the surface). */
@@ -36,6 +36,8 @@ export interface WhaleEffects {
   splash(x: number, z: number, size: number): void;
   ink(x: number, y: number, z: number, dx: number, dy: number, dz: number, amount: number): void;
   bubbles(x: number, y: number, z: number, n: number, width: number): void;
+  /** Sounds: a blow (size 1 humpback), a breach's crash, a song phrase or a sperm whale's clicks (heard underwater). */
+  call?(kind: 'blow' | 'breach' | 'song' | 'clicks', x: number, y: number, z: number, size: number): void;
 }
 
 const matrix = new THREE.Matrix4();
@@ -45,7 +47,7 @@ const at = new THREE.Vector3();
 const scl = new THREE.Vector3();
 const fwd = new THREE.Vector3();
 
-type Kind = 'humpback' | 'sperm' | 'squid';
+type Kind = 'humpback' | 'sperm';
 type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 
@@ -137,7 +139,7 @@ export class WhalesView {
   readonly group = new THREE.Group();
   private readonly humpbacks: Herd;
   private readonly sperm: Herd;
-  private readonly squid: Herd;
+  private readonly squid = new SquidView();
   private readonly poses: WhalePose[] = Array.from({ length: HUMPBACK_COUNT + 2 }, () => newWhalePose());
   private readonly scratch = newWhalePose();
   private last: number | null = null;
@@ -153,13 +155,17 @@ export class WhalesView {
     this.group.name = 'whales';
     this.humpbacks = new Herd('humpback', HUMPBACK_MODEL, HUMPBACK_COUNT, assets);
     this.sperm = new Herd('sperm', SPERM_WHALE_MODEL, 1, assets);
-    this.squid = new Herd('squid', GIANT_SQUID_MODEL, 1, assets);
     this.group.add(this.humpbacks.group, this.sperm.group, this.squid.group);
   }
 
   /** How many of each are drawn (humpbacks, sperm whale, squid), and whether their bodies have loaded. */
   get drawn(): { humpbacks: number; sperm: number; squid: number; loaded: boolean[] } {
-    return { humpbacks: this.humpbacks.drawn, sperm: this.sperm.drawn, squid: this.squid.drawn, loaded: [this.humpbacks.loaded, this.sperm.loaded, this.squid.loaded] };
+    return { humpbacks: this.humpbacks.drawn, sperm: this.sperm.drawn, squid: this.squid.drawn ? 1 : 0, loaded: [this.humpbacks.loaded, this.sperm.loaded, true] };
+  }
+
+  /** Squid arm rings pushed out of the whale on the last frame (should be 0: the wraps sit on his skin). */
+  get squidPushed(): number {
+    return this.squid.pushed;
   }
 
   /** Poses at the drawn clock: humpbacks, then the sperm whale, then the squid. */
@@ -173,6 +179,43 @@ export class WhalesView {
     const start = nextFight(now);
     this.offset += start - now - lead;
     return start;
+  }
+
+  /**
+   * Where a round from `from` to `to` (carried on 2 m, since the server stops it where it meets the water) first meets
+   * a whale or the squid drawn this frame, or null. Each body is a capsule along its axis. They only bleed: nothing
+   * here hurts them (docs/SEABED-LIFE.md).
+   */
+  trace(from: readonly number[], to: readonly number[]): THREE.Vector3 | null {
+    const o = new THREE.Vector3(from[0], from[1], from[2]);
+    const d = new THREE.Vector3(to[0]! - from[0]!, to[1]! - from[1]!, to[2]! - from[2]!);
+    const len = d.length() + 2;
+    if (len < 2.01) return null;
+    d.normalize();
+    let best = len;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (let i = 0; i < this.poses.length; i++) {
+      const p = this.poses[i]!;
+      const squid = i === this.poses.length - 1;
+      if (!p.present || (squid ? !this.squid.drawn : i < HUMPBACK_COUNT ? this.humpbacks.drawn === 0 : this.sperm.drawn === 0)) continue;
+      const ax = -Math.sin(p.yaw) * Math.cos(p.pitch);
+      const ay = Math.sin(p.pitch);
+      const az = -Math.cos(p.yaw) * Math.cos(p.pitch);
+      // The squid's mantle and head only (its arms are thin; it's posed where they leave its head, the mantle running
+      // back from there towards its -Z); a whale nose to the root of its tail.
+      if (squid) {
+        a.set(p.x, p.y, p.z);
+        b.set(p.x + ax * p.length, p.y + ay * p.length, p.z + az * p.length);
+      } else {
+        const half = p.length * 0.4;
+        a.set(p.x + ax * half, p.y + ay * half, p.z + az * half);
+        b.set(p.x - ax * half, p.y - ay * half, p.z - az * half);
+      }
+      const t = rayCapsule(o, d, a, b, squid ? 0.24 : p.length * 0.1);
+      if (t !== null && t < best) best = t;
+    }
+    return best < len ? o.addScaledVector(d, best) : null;
   }
 
   private visible(p: WhalePose, camera: THREE.Vector3): boolean {
@@ -202,9 +245,7 @@ export class WhalesView {
     if (spermSeen) this.sperm.set(0, sp, seconds);
     this.sperm.show(spermSeen ? 1 : 0);
     const sq = giantSquidPose(seconds, poses[HUMPBACK_COUNT + 1]!, this.scratch);
-    const squidSeen = this.visible(sq, c);
-    if (squidSeen) this.squid.set(0, sq, seconds);
-    this.squid.show(squidSeen ? 1 : 0);
+    this.squid.update(this.visible(sq, c) ? sq : null, sp, seconds);
     // Effects, from the clock's step this frame (a jump, like a dev shift or a long stall, plays nothing).
     if (prev !== null && seconds > prev && seconds - prev < 2.5 && this.effects) this.events(prev, seconds, c);
   }
@@ -229,12 +270,26 @@ export class WhalesView {
         const hz = p.z + fwd.z * p.length * hole + (sperm ? fwd.x * 0.6 : 0);
         if (sperm) fx.spout(hx, hz, 4, fwd.x * 0.7 - fwd.z * 0.35, fwd.z * 0.7 + fwd.x * 0.35);
         else fx.spout(hx, hz, 6.5, 0, 0);
+        fx.call?.('blow', hx, WATER_LEVEL + 1, hz, sperm ? 0.8 : 1);
+      }
+      // Under the sea the whales are heard long before they're seen: humpback song phrases every 18 s or so, and the
+      // bull's clicks while he hunts at depth (slots shared by everyone in the room, so phrases don't pile up).
+      if (c.y < WATER_LEVEL && fx.call) {
+        const every = sperm ? 6.5 : 18;
+        const slot = Math.floor((now + i * 7.3) / every);
+        const hunting = !sperm || p.y < WATER_LEVEL - 8;
+        if (hunting && slot !== Math.floor((prev + i * 7.3) / every) && whaleHash(slot, i + 31) < (sperm ? 0.8 : 0.7)) {
+          fx.call(sperm ? 'clicks' : 'song', p.x, p.y, p.z, 1);
+        }
       }
       // Breaking the surface on the way up (a breach) and crashing back down.
       const up = wasY < WATER_LEVEL - 1 && p.y >= WATER_LEVEL - 1;
       const down = wasY > WATER_LEVEL + 0.5 && p.y <= WATER_LEVEL + 0.5;
       if (up && now - prev < 0.5) fx.splash(p.x + fwd.x * p.length * 0.3, p.z + fwd.z * p.length * 0.3, 3);
-      if (down) fx.splash(p.x, p.z, 5);
+      if (down) {
+        fx.splash(p.x, p.z, 5);
+        fx.call?.('breach', p.x, WATER_LEVEL, p.z, 1);
+      }
     }
     // The fight: ink as it's squeezed, a cloud of it to cover an escape, and the bull's air streaming out as he twists.
     const sq = this.poses[HUMPBACK_COUNT + 1]!;
@@ -244,10 +299,10 @@ export class WhalesView {
     const f1 = now - start;
     if (!near(sq, this.quality.under + 30) || !sq.present) return;
     const dir = new THREE.Vector3(-Math.sin(sq.yaw) * Math.cos(sq.pitch), Math.sin(sq.pitch), -Math.cos(sq.yaw) * Math.cos(sq.pitch));
-    // The funnel is under the head, where the arms meet the mantle (about a third of its length back from the centre).
-    const hx = sq.x - dir.x * sq.length * 0.12;
-    const hy = sq.y - dir.y * sq.length * 0.12;
-    const hz = sq.z - dir.z * sq.length * 0.12;
+    // The funnel is under the head, just ahead of the mantle's collar (the squid is posed where its arms leave its head).
+    const hx = sq.x + dir.x * 0.5;
+    const hy = sq.y + dir.y * 0.5 - 0.15;
+    const hz = sq.z + dir.z * 0.5;
     for (const t of FIGHT_INK) if (f0 < t && f1 >= t) fx.ink(hx, hy, hz, dir.x, dir.y, dir.z, 3);
     if (fightOutcome(start) === 'escape' && f0 < ESCAPE_AT && f1 >= ESCAPE_AT) {
       fx.ink(hx, hy, hz, dir.x, dir.y, dir.z, 6);
@@ -267,9 +322,33 @@ export class WhalesView {
   }
 }
 
+const ab = new THREE.Vector3();
+const ao = new THREE.Vector3();
+const closest = new THREE.Vector3();
+/** Distance along unit ray (o, d) to a capsule from a to b of radius r (sampled: fine for a few rounds a second), or null. */
+export function rayCapsule(o: THREE.Vector3, d: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, r: number): number | null {
+  // Closest approach between the ray's line and the segment, then step back to where the ray enters the sphere there.
+  ab.subVectors(b, a);
+  ao.subVectors(o, a);
+  const abab = ab.dot(ab);
+  const abd = ab.dot(d);
+  const aoab = ao.dot(ab);
+  const aod = ao.dot(d);
+  const den = abab - abd * abd;
+  // Parallel (a nose-on shot): the end nearer the shooter.
+  let s = den > 1e-9 ? (aoab - aod * abd) / den : aoab / Math.max(abab, 1e-9);
+  s = Math.max(0, Math.min(1, s));
+  closest.copy(a).addScaledVector(ab, s);
+  const tc = ao.subVectors(closest, o).dot(d);
+  if (tc < 0) return null;
+  const dist2 = ao.copy(o).addScaledVector(d, tc).distanceToSquared(closest);
+  if (dist2 > r * r) return null;
+  return Math.max(0, tc - Math.sqrt(r * r - dist2));
+}
+
 /**
  * Body coordinates the shaders use: t (0 nose .. 1 tail), and the baked COLOR_0 (`body`): ao, angle round the body (0
- * back .. 1 belly), B and A (per make-whale.ts: whales B fin/2 + eye, A flipper; squid B arm, A fin/2 + eye).
+ * back .. 1 belly), B and A (per make-whale.ts: B fin/2 + eye, A flipper).
  */
 function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseAttr: THREE.InstancedBufferAttribute): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0 });
@@ -282,38 +361,19 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
   const fight = state.z;
   const clock = state.w;
   const att = attribute('body', 'vec4');
-  const squid = kind === 'squid';
 
   m.positionNode = Fn(() => {
     const p = positionGeometry;
     const n = normalGeometry;
     const t = p.z.add(0.5);
-    let local: V3;
-    let nl: V3;
-    if (!squid) {
-      // Up-and-down flex growing towards the flukes, a wave running back; the flippers rise and fall a little.
-      const amp = stroke.mul(0.6).add(0.4);
-      const bend = (u: F): F => smoothstep(0.3, 1.0, u).pow(1.7).mul(0.06).mul(amp).mul(sin(phase.sub(u.mul(4.5))));
-      const dy = bend(t);
-      const slope = bend(t.add(0.01)).sub(bend(t.sub(0.01))).div(0.02);
-      const flipper = att.w.mul(abs(p.x).sub(0.06).max(0)).mul(sin(clock.mul(0.6).add(phase.mul(0.2))).mul(0.18).add(fight.mul(sin(clock.mul(3.1)).mul(0.25))));
-      local = vec3(p.x, p.y.add(dy).add(flipper), p.z);
-      nl = vec3(n.x, n.y, n.z.sub(slope.mul(n.y)));
-    } else {
-      // The mantle swells and squeezes with each jet; its fins ripple; the arms writhe, each its own way (by which side
-      // of the axis it hangs), hard when it's fighting.
-      const arm = att.z;
-      const fin = att.w.min(0.5).mul(2).mul(float(1).sub(smoothstep(0.75, 0.95, att.w)));
-      const mantle = float(1).sub(smoothstep(0.55, 0.7, t));
-      const pulse = mantle.mul(sin(phase).mul(0.045).mul(stroke.add(0.3)));
-      const ripple = fin.mul(sin(phase.mul(1.7).add(p.z.mul(40))).mul(0.012));
-      const around = atan(p.y.add(0.0001), p.x);
-      const wr = arm.pow(1.4).mul(fight.mul(0.07).add(0.022));
-      const w1 = sin(clock.mul(fight.mul(2.2).add(0.9)).add(around.mul(3)).sub(arm.mul(9)));
-      const w2 = cos(clock.mul(fight.mul(1.7).add(0.7)).add(around.mul(5)).sub(arm.mul(7)));
-      local = vec3(p.x.mul(pulse.add(1)).add(wr.mul(w1)), p.y.mul(pulse.add(1)).add(wr.mul(w2)).add(ripple), p.z);
-      nl = n;
-    }
+    // Up-and-down flex growing towards the flukes, a wave running back; the flippers rise and fall a little.
+    const amp = stroke.mul(0.6).add(0.4);
+    const bend = (u: F): F => smoothstep(0.3, 1.0, u).pow(1.7).mul(0.06).mul(amp).mul(sin(phase.sub(u.mul(4.5))));
+    const dy = bend(t);
+    const slope = bend(t.add(0.01)).sub(bend(t.sub(0.01))).div(0.02);
+    const flipper = att.w.mul(abs(p.x).sub(0.06).max(0)).mul(sin(clock.mul(0.6).add(phase.mul(0.2))).mul(0.18).add(fight.mul(sin(clock.mul(3.1)).mul(0.25))));
+    const local = vec3(p.x, p.y.add(dy).add(flipper), p.z);
+    const nl = vec3(n.x, n.y, n.z.sub(slope.mul(n.y)));
     const kx = dot(r0.xyz, r0.xyz);
     const ky = dot(r1.xyz, r1.xyz);
     const kz = dot(r2.xyz, r2.xyz);
@@ -362,7 +422,7 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
     col = mix(col, color(0x050607), eye);
     relief = mx_worley_noise_float(p.mul(500)).mul(0.002).mul(near).add(barnacles.mul(0.01)).sub(pleats.mul(0.012));
     rough = float(0.62).add(barnacles.mul(0.3)).sub(eye.mul(0.4));
-  } else if (kind === 'sperm') {
+  } else {
     const eye = smoothstep(0.75, 0.85, a.z);
     // Dark slate brown-grey all over, a little paler under; the head scarred white (old squid sucker rings and
     // raking from beaks and rivals), the lips and the narrow lower jaw's lining white. The skin behind the head is
@@ -385,21 +445,6 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
     relief = folds.mul(0.006).mul(body).add(n3.mul(0.0015).mul(near)).add(scars.mul(0.002));
     // Matte: a smooth sculpted head otherwise mirrors the bright water above in a pale band.
     rough = float(0.78).sub(eye.mul(0.5));
-  } else {
-    const eye = smoothstep(0.75, 0.85, a.w);
-    const arm = a.z;
-    // Deep red-brown, the chromatophores freckling it darker, paler and pinker underneath and on the arms' inner
-    // faces (the suckers); the huge eye black and glassy.
-    const freckles = smoothstep(0.32, 0.12, mx_worley_noise_float(p.mul(320)));
-    const base = mix(color(0x8a2a20), color(0xa8432f), mx_fractal_noise_float(p.mul(9), 3, 2, 0.5).mul(0.5).add(0.5));
-    col = mix(base, color(0x3d1310), freckles.mul(0.5));
-    const pale = smoothstep(0.55, 0.85, belly).mul(float(1).sub(arm.mul(0.4)));
-    col = mix(col, color(0xc79a8c), pale.mul(0.7));
-    const suckers = smoothstep(0.35, 0.15, mx_worley_noise_float(p.mul(vec3(500, 500, 220)))).mul(smoothstep(0.05, 0.2, arm)).mul(smoothstep(0.35, 0.6, belly));
-    col = mix(col, color(0xe2c3b4), suckers.mul(0.6));
-    col = mix(col, color(0x020202), eye);
-    relief = freckles.mul(0.0006).add(suckers.mul(0.0012)).add(n3.mul(0.0006)).mul(near);
-    rough = float(0.32).sub(eye.mul(0.25));
   }
   // Creases go dark with the baked occlusion.
   col = col.mul(smoothstep(0.35, 0.97, ao).mul(0.7).add(0.3));

@@ -150,3 +150,10 @@ describe('car voice range and tyre roll', () => {
     expect(tyreRoll('grass', 0, 10).level).toBeGreaterThan(tyreRoll('hard', 0, 10).level);
   });
 });
+
+describe('destroyer wash', () => {
+  it('sits well under the turbines', async () => {
+    const { SHIP_WASH_LEVEL } = await import('./engines');
+    expect(SHIP_WASH_LEVEL).toBeLessThanOrEqual(0.4 * boatEngine('ship', 0, true).level);
+  });
+});

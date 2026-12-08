@@ -272,6 +272,18 @@ All CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and
 | `airboat-run` | [Airplane Engine Sound 1 by 77Pacer](https://freesound.org/people/77Pacer/sounds/425269/), [Prop Plane by Mozfoo](https://freesound.org/people/Mozfoo/sounds/440163/) | Both high-passed at 80 Hz and mixed, a 7.5-second seamless loop: a propeller's drone over a big engine. |
 | `gator-growl-1..3`, `gator-hiss-1` | [G12-01-Alligator Growl by craigsmith](https://freesound.org/people/craigsmith/sounds/437933/) | Three bellows cut from the recording; the hiss is one of them high-passed at 1.4 kHz and mixed over the original. |
 
+## Whales (`animals/whale-song-*`, `whale-blow-*`, `whale-breach-1`, `sperm-clicks-1`)
+
+CC0 1.0 Freesound recordings, fetched through the LAION Freesound mirror and cut, filtered, level-matched and encoded by `reference/tools/sfx-build/build_whales.py`. Each is fetched the first time a whale is heard, never at start-up.
+
+| Game sound | Recording and artist | Edit |
+| --- | --- | --- |
+| `whale-song-1..3` (humpback song, heard underwater) | [only whales wav by memnosis](https://freesound.org/people/memnosis/sounds/504772/) | Three phrases (2.0 to 7.5 s, 9.6 to 16.4 s, 21.5 to 29.0 s), band-passed 90 Hz to 4.5 kHz, faded in and out. |
+| `whale-song-4` | [Whalesong by taure](https://freesound.org/people/taure/sounds/361423/) | One phrase (11.8 to 18.0 s), band-passed 60 Hz to 4.5 kHz. |
+| `whale-blow-1..2` (a whale breathing out at the surface) | [R23-13-Whales in Water by craigsmith](https://freesound.org/people/craigsmith/sounds/482850/) | Two bursts (0.4 to 2.3 s, 5.4 to 7.2 s), each with a copy slowed to 0.7x and low-passed at 900 Hz under it. |
+| `whale-breach-1` (a humpback crashing back after a breach) | [POOL CANONBALL DIVE 4 by tbsounddesigns](https://freesound.org/people/tbsounddesigns/sounds/530152/), [Large Splash by roboroo](https://freesound.org/people/roboroo/sounds/436792/) | The first 3.2 s and 1.7 s, slowed to 0.62x and 0.75x and mixed. |
+| `sperm-clicks-1` (a sperm whale echolocating) | Synthesised in the build script (no CC0 recording exists) | Slow trains of four-pulse broadband clicks, ending in a creak. |
+
 ## Daytime marsh (`ambience/marsh-day`)
 
 | Game sound | Recording and artist | Edit |

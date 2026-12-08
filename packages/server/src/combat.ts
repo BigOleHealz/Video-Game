@@ -14,7 +14,7 @@ import {
   sightsAtEye,
   driveByRay,
   driveByClear,
-  driveByGlass,
+  driveByExit,
   driveByThrowFrom,
   driveByWeapon,
   type WeaponDef,
@@ -967,7 +967,10 @@ export class Combat {
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
       return;
     }
-    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
+    // From a seat, only within its arc (drive-by.ts): never through a seat-mate, the seats in front, the dash or the roof.
+    const exit = seat ? driveByExit(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0, this.seatsList(seat)) : null;
+    if (exit?.blocked) return;
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0, p.seat ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
@@ -975,9 +978,9 @@ export class Combat {
     }
     arms.ammo[slot]!--;
     cool(arms, weapon.interval, tick);
-    // Out through our own windscreen or rear glass: it goes (the side windows are down). Everyone sees it shattered.
-    const outPane = seat ? driveByGlass(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0) : null;
-    if (seat && outPane !== null) seat.glass = hitPane(seat.glass, outPane, HEAVY_ROUND);
+    // Out through our own windscreen, rear glass or a far-side window: it goes (our own side window is down). Everyone
+    // sees it shattered; the car itself takes nothing (fire skips it).
+    if (seat && exit?.pane != null) seat.glass = hitPane(seat.glass, exit.pane, HEAVY_ROUND);
     this.fire(id, input, tick, weapon, ray, seat?.id);
   }
 
@@ -1529,6 +1532,12 @@ export class Combat {
    * The seats of a car someone alive sits in, for a round through its glass: 0 for the driver (a player, or a traffic
    * driver, who is shot at even slumped), the rest for players riding along.
    */
+  /** The seats taken in a car, as seat indices (0 the driver's), for a drive-by's arc. */
+  private seatsList(v: VehicleState): readonly number[] {
+    const taken = this.seatsTaken(v);
+    return taken === true ? [0] : taken === false ? [] : taken;
+  }
+
   private seatsTaken(v: VehicleState): boolean | number[] {
     const driver = v.driver ? this.sim.players.get(v.driver) : undefined;
     const atWheel = (!!driver && !isDead(driver)) || !!v.occupant;
@@ -2854,10 +2863,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) {
-      this.sim.breakChunks(chunks, attacker);
-      this.buildingFire?.blast(x, y, z, power, tick, attacker);
-    }
+    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    // A blast heats the room it goes off in (or against) whether or not it broke anything: one only scorches, a few
+    // into the same room may set it alight (building-fire.ts BLAST_FLOOR).
+    this.buildingFire?.blast(x, y, z, power, tick, attacker);
   }
 
   /**

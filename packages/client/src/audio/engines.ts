@@ -53,6 +53,9 @@ export function boatKind(model: number | undefined): BoatEngine {
   if (model === VehicleModel.Airboat) return 'airboat';
   return 'outboard';
 }
+/** The destroyer's hull wash at full speed, against 0.9 for a small boat and 0.5-0.9 for its own turbines. */
+export const SHIP_WASH_LEVEL = 0.18;
+
 const BOAT_RECORDING: Record<BoatEngine, string> = { inboard: 'engine-inboard', jetski: 'jetski-run', outboard: 'engine-outboard', ship: 'engine-ship', airboat: 'engine-airboat' };
 
 /**
@@ -232,7 +235,9 @@ class Voice {
       engine!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.08);
       engine!.gain.gain.setTargetAtTime(e.level, t, 0.08);
       // The wash follows each slap quickly, so the bow's thump over a wave comes through.
-      wash!.gain.gain.setTargetAtTime(hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
+      // A destroyer's wash is a distant, steady hiss under the turbines: no bow slaps, a third of a small boat's level.
+      if (this.boat === 'ship') wash!.gain.gain.setTargetAtTime(SHIP_WASH_LEVEL * Math.min(1, Math.abs(c.speed) / 14), t, 0.4);
+      else wash!.gain.gain.setTargetAtTime(hullWash(c.speed, t, this.id) * 0.9, t, 0.03);
       wash!.src.playbackRate.setTargetAtTime(0.85 + 0.3 * Math.min(1, Math.abs(c.speed) / 14), t, 0.1);
     } else if (this.tank) {
       this.chain.place(p, edge, 0.06);

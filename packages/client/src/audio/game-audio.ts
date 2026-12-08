@@ -260,7 +260,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['car-door-open', 'car-door-close', 'crash-heavy', 'car-scrape', 'car-glass', 'naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
+export const LATE_SOUNDS = ['car-door-open', 'car-door-close', 'crash-heavy', 'car-scrape', 'car-glass', 'naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'whale-song', 'whale-blow', 'whale-breach', 'sperm-clicks', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -854,6 +854,25 @@ export class GameAudio {
   /** An alligator's bellow or hiss (Sawgrass): a growl for a lunge or a roar, a hiss when it is warning something off. */
   gatorCall(at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss' = 'growl'): void {
     if (this.listener) this.play(kind === 'hiss' ? 'gator-hiss' : 'gator-growl', at, PROFILES.impact, { level: kind === 'hiss' ? 1.2 : 1.4 });
+  }
+
+  /** A whale breathing out at the surface: the humpback's deep whoosh carries a few hundred metres over flat water. */
+  whaleBlow(at: { x: number; y: number; z: number }, size = 1): void {
+    if (this.listener) this.play('whale-blow', at, PROFILES.rotor, { level: 1.2 * size, rate: 1.05 - 0.15 * size });
+  }
+
+  /** A humpback crashing back after a breach: thirty tonnes hitting the water, then the splash. */
+  whaleBreach(at: { x: number; z: number }): void {
+    if (!this.listener) return;
+    this.play('whale-breach', { x: at.x, y: WATER_LEVEL, z: at.z }, PROFILES.blast, { level: 1.1 });
+    this.splash(at, 1.2);
+  }
+
+  /** Under the sea: a humpback's song phrase or a sperm whale's clicks, carried far by the water and dulled by it. */
+  whaleCall(at: { x: number; y: number; z: number }, kind: 'song' | 'clicks'): void {
+    if (!this.listener) return;
+    if (kind === 'song') this.play('whale-song', at, PROFILES.jet, { level: 1.3, muffle: UNDERWATER_CUTOFF * 3 });
+    else this.play('sperm-clicks', at, PROFILES.rotor, { level: 1, muffle: UNDERWATER_CUTOFF * 6 });
   }
 
   /** A tank's main gun: the explosion recording pitched down, a deep crack and boom heard across the base. */

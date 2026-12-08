@@ -5,7 +5,8 @@ import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
+import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -297,6 +298,8 @@ import { downloadWorld, setupOfflineCache } from './offline/register';
 const CAR_SPLASH_WATCH = 6;
 /** A topple that started longer ago than this (ticks, a second) is old news: a joiner catching up hears no groan. */
 const TOPPLE_CREAK_LATE = 30;
+/** How near (m from an isle's box) the camera or the predicted player brings the isle's ground into the prediction world. */
+const ISLE_REACH = 800;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -558,7 +561,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  const sim = new Simulation(layout);
+  // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
+  const sim = new Simulation(layout, { deferIsles: true });
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;
@@ -2148,6 +2152,26 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     splash: (x, z, size) => fx.splash(x, z, size),
     ink: (x, y, z, dx, dy, dz, amount) => fx.ink(x, y, z, dx, dy, dz, amount),
     bubbles: (x, y, z, n, width) => fx.bubbles(x, y, z, n, width),
+    call: (kind, x, y, z, size) => {
+      if (kind === 'blow') audio.whaleBlow({ x, y, z }, size);
+      else if (kind === 'breach') audio.whaleBreach({ x, z });
+      else audio.whaleCall({ x, y, z }, kind === 'song' ? 'song' : 'clicks');
+    },
+  };
+  /** A round into a whale or the giant squid: blood where it went in. False when it missed them. */
+  const bleedWhale = (from: readonly number[], to: readonly number[]): boolean => {
+    const hit = whales.trace(from, to);
+    // Blood clouds the water: a hit on a back above the surface bleeds into the sea just under it, not into the air.
+    if (!hit) return false;
+    fx.blood(hit.x, Math.min(hit.y, WATER_LEVEL - 0.4), hit.z, 1.2);
+    // Above the surface a spatter flies back off the skin too.
+    if (hit.y > WATER_LEVEL) {
+      const dx = from[0]! - hit.x;
+      const dz = from[2]! - hit.z;
+      const flat = Math.hypot(dx, dz) || 1;
+      fx.spray(hit.x, hit.y, hit.z, dx / flat, dz / flat, 1);
+    }
+    return true;
   };
   /**
    * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 24 m off, kept
@@ -2295,6 +2319,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     weapons.fire(r.shooter);
   });
   world.scene.add(rocketsView.group);
+  rocketsView.wakes.surface = marine.surface;
   // Grenades and Molotovs in the air, the fire on the ground, and the aim preview while a throw is held ready.
   const throwablesView = new ThrowablesView(fx, {
     raycast: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
@@ -2629,6 +2654,31 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Not from an aircraft: its pilot's right mouse button fires its rockets.
   const drivingBy = (): boolean =>
     (predictor?.state?.vehicle ?? 0) !== 0 && !(predictor?.vehicle && (isTank(predictor.vehicle) || isAircraft(predictor.vehicle))) && !!selfSnap && selfSnap.health > 0 && driveByWeapon(selfSnap.weapon, selfSnap.owned ?? 0) !== null && (input.wantsScope || (input.touch.driveBy && input.touch.fire));
+  /** Which side of the vehicle a seat is on (1 the right): the window a ready weapon hangs out of. */
+  const seatSideOf = (st: { seat: { hip: THREE.Vector3 } }): 1 | -1 => (st.seat.hip.x < -0.05 ? -1 : 1);
+  /**
+   * Seated in a car or boat (not at a gun, a tank or an aircraft's controls), alive, with a one-handed weapon in hand:
+   * it's held out of the window ready (#778). Everyone works this out from the snapshot's weapon, so no wire change.
+   */
+  const readyAt = (st: { car?: unknown; boat: boolean; dead?: boolean; vid: number; gunner?: number }, p: Pick<PlayerSnapshot, 'weapon' | 'health' | 'down'>): boolean => {
+    if (st.dead || st.gunner !== undefined || p.health <= 0 || p.down || !DRIVE_BY_WEAPONS.includes(p.weapon)) return false;
+    if (st.car) return true;
+    if (!st.boat) return false;
+    const v = sim.vehicles.get(st.vid);
+    return !!v && !isDestroyer(v) && !isSub(v);
+  };
+  /** How far in the camera has come for a drive-by (0..1, eased), and the share of its distance it comes in by. */
+  let driveByCamK = 0;
+  const DRIVE_BY_CAM_PULL = 0.42;
+  /** The camera's distance from the shooter's head aiming out of a car, m: just behind it, inside the cabin. */
+  const DRIVE_BY_CAM_DISTANCE = 0.6;
+  /** The car roof's underside the drive-by camera keeps below (world y; Infinity when not aiming out of a car). */
+  let driveByRoof = Infinity;
+  const driveByAt = new THREE.Vector3();
+  /** Players hit in a car seat, by id: which car, the round's push in its frame and when (seat-reaction.ts, #783). */
+  const seatHits = new Map<number, { car: number; push: { x: number; z: number }; at: number }>();
+  /** How our own seated avatar held its weapon on the last frame drawn (tests): 'aim', 'ready' or ''. */
+  let selfDriveByPose: '' | 'aim' | 'ready' = '';
   /** Local mirror of the fire rate, so our own tracer shows at once instead of a round trip later. */
   let nextLocalShot = 0;
   // Fire held on the last step: a charge goes out once per press, as the server's does.
@@ -3095,11 +3145,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const slen = Math.hypot(sdx, sdy, sdz) || 1;
         const dir = [sdx / slen, sdy / slen, sdz / slen] as const;
         const flat = Math.hypot(dir[0], dir[2]) || 1;
+        // A player hit in a car seat: their head and chest are thrown the way the round flew (seat-reaction.ts), from this
+        // event alone, so everyone who saw it poses them the same (#783).
+        if (shot.seated && shot.target && shot.car !== undefined) {
+          const hitCar = sim.vehicles.get(shot.car);
+          if (hitCar) seatHits.set(shot.target, { car: shot.car, push: pushInCar(dir, hitCar.yaw), at: performance.now() });
+        }
         // A round that comes down on the bay (not into a person or a car): a small spout and a plop where it meets the surface.
         if (!shot.target && !shot.seated && shot.car === undefined) shotSplash(shot.from, shot.to);
         if (gore && shot.target) {
           fx.spray(shot.to[0], shot.to[1], shot.to[2], dir[0] / flat, dir[2] / flat, (shot.head ? 1.8 : 1) * gore.profile.spray);
-          gore.hit(shot.to, dir, shot.head);
+          // Someone hit in their seat bleeds in the cabin (car-glass-view.ts), not on the road under the door (#783).
+          if (bleedsOnGround(shot)) gore.hit(shot.to, dir, shot.head);
           if (wounds && !messes.has(`${shot.shooter}:${shot.target}`)) wounds.hit(ragdolls, bodyKey(shot.target, snapshot), shot.from, shot.to);
           // A killing round to a head or a limb: it comes off once the body goes down here.
           const part = shot.sever && shot.zone ? zonePart(shot.zone) : null;
@@ -3111,6 +3168,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           // Which way the round was flying in the car's frame: the driver goes down that way.
           const hitCar = shot.car !== undefined ? sim.vehicles.get(shot.car) : undefined;
           if (hitCar) drivers.push(hitCar.id, { x: dir[0] * Math.cos(hitCar.yaw) - dir[2] * Math.sin(hitCar.yaw), z: dir[0] * Math.sin(hitCar.yaw) + dir[2] * Math.cos(hitCar.yaw) });
+        } else if (gore && !shot.target && bleedWhale(shot.from, shot.to)) {
+          // Into a whale or the giant squid: a puff of blood where it went in, nothing more (they can't be killed).
         } else if (gore && !shot.target && waterBlood.bullet(shot.to[0], shot.to[1], shot.to[2], drawnAnimals)) {
           // Into a shark, dolphin or manatee: blood in the water, and a trail behind it.
         } else if (gore && !shot.target) {
@@ -3787,6 +3846,28 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** For test diagnostics: what the server says we hold, and the local fire-rate gate. */
     get arms() { return selfSnap ? { weapon: selfSnap.weapon, ammo: selfSnap.ammo, reloading: selfSnap.reloading, health: selfSnap.health, owned: selfSnap.owned, localTick, nextLocalShot } : null; },
     get weapon() { return selfSnap?.weapon ?? 0; },
+    /** Whether our own body is drawn this frame. */
+    get selfShown() { return !!avatars.get(playerId)?.visible; },
+    /** Screenshots: holds every seated hit reaction this many seconds in (null: as they play). */
+    seatHitAge: null as number | null,
+    /** Players hit in a car seat, and the round's push in that car's frame (tests). */
+    get seatHits() { return [...seatHits].map(([id, h]) => ({ id, car: h.car, x: h.push.x, z: h.push.z })); },
+    /** Drive-by state for tests: aiming out of the vehicle, seated, and the gun held ready (#778). */
+    get driveByState() { return { aiming: drivingBy(), pose: selfDriveByPose }; },
+    /** Where a player's gun muzzle is and which way it points (world), or null with no gun drawn (drive-by checks). */
+    gunOf(id: number) {
+      const at = weapons.muzzle(id, new THREE.Vector3());
+      const dir = weapons.pointing(id, new THREE.Vector3());
+      return at && dir ? { x: at.x, y: at.y, z: at.z, dx: dir.x, dy: dir.y, dz: dir.z } : null;
+    },
+    /** Where a drive-by round from our seat would leave from along `yaw`/`pitch` (driveByRay), or null on foot. */
+    driveByFrom(yaw: number, pitch = 0) {
+      const me = predictor?.state;
+      const car = me?.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
+      if (!me || !car) return null;
+      const r = driveByRay(me.x, me.y, me.z, car, yaw, pitch, me.seat ?? 0);
+      return { x: r.ox, y: r.oy, z: r.oz };
+    },
     get owned() { return selfSnap?.owned ?? 0; },
     /** Weapon pickups drawn on the ground, by id. */
     get pickups() { return pickupsView.ids; },
@@ -3829,6 +3910,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Camera shake, 0..1 (fx.ts shakeCamera). */
     get trauma() { return fx.trauma; },
     get rockets() { return rocketsView.count; },
+    /** Torpedoes running under the sea as drawn this frame (id, where, heading), and wakes on the water (torpedo-wake.ts). */
+    get torpedoRuns() { return rocketsView.torpedoRuns; },
+    get torpedoWakes() { return rocketsView.wakes.count; },
     get thrown() { return throwablesView.positions(); },
     get thrownServed() { return throwablesView.served; },
     get fires() { return throwablesView.fireCount; },
@@ -3991,7 +4075,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get groupers() { return { drawn: groupers.drawn, all: groupers.all, stateOf: (i: number) => groupers.stateOf(i), place: (i: number, x: number, y: number, z: number, yaw: number) => groupers.place(i, x, y, z, yaw), minds: groupers.minds, freeze: (on: boolean) => { groupers.frozen = on; } }; },
     get octopuses() { return { drawn: octos.drawn, all: octos.all, stateOf: (i: number) => octos.stateOf(i), scare: (i: number) => octos.scare(i), minds: octos.minds, freeze: (t: number | null) => { octos.frozen = t; } }; },
     get morays() { return { drawn: morays.drawn, dens: morays.densDrawn, all: morays.dens, eelOf: (i: number) => morays.eelOf(i), lunge: (i: number) => morays.lunge(i), pose: (i: number, p: { out: number; gape: number; yaw: number; pitch: number } | null) => morays.pose(i, p), freeze: (t: number | null) => { morays.frozen = t; } }; },
-    get whales() { return { drawn: whales.drawn, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0) }; },
+    get whales() { return { drawn: whales.drawn, squidPushed: whales.squidPushed, where: whales.where, seconds: whales.seconds, site: fightSite(), fightIn: (lead: number) => whales.fightIn(lead, serverTick() * TICK_DT), freeze: (t: number | null) => { whales.frozen = t; }, spout: (x: number, z: number, h: number) => fx.spout(x, z, h, 0, 0), shoot: (from: number[], to: number[]) => bleedWhale(from, to) }; },
     get whaleShark() { return { drawn: whaleShark.drawn, sculpted: whaleShark.sculpted, where: whaleShark.where, freeze: (t: number | null) => { whaleShark.frozen = t; } }; },
     get jellies() { return { drawn: seaJellies.drawn, total: seaJellies.jellies.length, group: seaJellies.group.visible, poseOf: (kind: number, n = 0) => seaJellies.poseOf(kind as JellyKind, n), freeze: (t: number | null) => { seaJellies.frozen = t; } }; },
     get rays() { return { drawn: seaRays.drawn, total: seaRays.rays.length, group: seaRays.group.visible, poseOf: (kind: number, n = 0) => seaRays.poseOf(kind as RayKind, n), freeze: (t: number | null) => { seaRays.frozen = t; } }; },
@@ -4443,6 +4527,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // seconds (four on CI's software renderer at Medium), which made the join take three frames longer.
     if (connection.started && snapshotCount === 0 && !loading.finished) return;
     const now = performance.now();
+    // The isles' ground stands well before anyone predicted (or a ragdoll near the camera) can reach it: a jet covers
+    // ISLE_REACH in about three seconds, and a key's ground is ready the frame its box comes in reach. Only once we're
+    // in the world: before the first snapshot the camera sits at the origin, not where we'll be.
+    if (predictor?.state) {
+      sim.physics.buildIslesNear(predictor.state.x, predictor.state.z, ISLE_REACH);
+      sim.physics.buildIslesNear(camera.position.x, camera.position.z, ISLE_REACH);
+    }
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
     // Under the loading screen every shader in view builds at once, as fast as possible; once it's gone, a shader met
@@ -4750,7 +4841,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } else if (armed && me?.vehicle && selfSnap && selfSnap.driveBy !== undefined && (cmd.buttons & Buttons.Aim) !== 0 && !selfSnap.reloading && selfSnap.ammo > 0) {
         // Out of the car window: the same ray the server fires, through the car's own body and never out of its windscreen.
         const car = sim.vehicles.get(me.vehicle);
-        const ray = car ? driveByRay(me.x, me.y, me.z, car, cmd.yaw, cmd.pitch ?? 0) : null;
+        // Only within the seat's arc, as the server allows it (drive-by.ts): no tracer for a round it refuses.
+        const taken = car ? [...(car.driver ? [0] : []), ...debug.remotes.filter((r) => r.vehicle === car.id && r.seat).map((r) => r.seat!)] : [];
+        const ray = car && !driveByExit(car, me.seat ?? 0, cmd.yaw, cmd.pitch ?? 0, taken).blocked ? driveByRay(me.x, me.y, me.z, car, cmd.yaw, cmd.pitch ?? 0, me.seat ?? 0) : null;
         if (ray) {
           nextLocalShot = localTick + weapon.interval;
           const t = sim.physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, weapon.range, me.vehicle)?.t ?? weapon.range;
@@ -5024,6 +5117,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Riding along: the camera follows the vehicle as it's drawn (interpolated, like everyone else's).
       const carried = riding ? (carPoses.find((c) => c.id === riding) ?? boatPoses.find((b) => b.id === riding) ?? armorPoses.find((t) => t.id === riding) ?? aircraftPoses.find((a) => a.id === riding)) : undefined;
       if (carried) target.set(carried.x, carried.y + vehicleEye("model" in carried ? carried : {}), carried.z);
+      // Shooting out of a car the orbit's point eases over to the top of our own head, where the round leaves from
+      // (driveByRay), so the camera can come in close behind us, under the roof, with our arm out of the window (#778).
+      driveByCamK += ((inside && drivingBy() ? 1 : 0) - driveByCamK) * Math.min(1, frameDt * 5);
+      const ownCar = inside && driveByCamK > 0 ? carPoses.find((c) => c.id === inside) : undefined;
+      // Exactly the round's own start (over the shooter's shoulder, driveByRay), so the crosshair is on its line.
+      const eye = ownCar ? driveByRay(ownCar.x, ownCar.y, ownCar.z, { id: ownCar.id, police: !!ownCar.police, x: ownCar.x, y: ownCar.y, z: ownCar.z, yaw: ownCar.yaw }, input.yaw, input.pitch, self.seat ?? 0) : null;
+      driveByRoof = Infinity;
+      if (eye && ownCar && driveByEye({ id: ownCar.id, x: ownCar.x, y: ownCar.y, z: ownCar.z, yaw: ownCar.yaw }, self.seat ?? 0)) {
+        target.lerp(driveByAt.set(eye.ox, eye.oy, eye.oz), driveByCamK);
+        // The camera stays under the headliner (pulled in along the view, so the aim stays true).
+        driveByRoof = ownCar.y + carCabin(ownCar).roof - DRIVE_BY_ROOF_CLEAR / 2;
+      }
       // A door gunner's camera sits close over their minigun's pintle, so they look along the gun.
       const manned = riding && self.seat ? aircraftPoses.find((a) => a.id === riding) : undefined;
       const mannedGun = manned ? doorGun(manned, self.seat) : null;
@@ -5323,7 +5428,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const zoomedOut = !!zoomMode && baseDistance > ZOOM_RANGES[zoomMode].base * 1.02;
     // The weapon selector open on foot brings the camera in a little.
     const holsterIn = zoomMode === 'foot' || zoomMode === 'indoor' ? 1 - 0.15 * selectUi.blend : 1;
-    const distance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn * (zoomMode === 'car' ? 1 + STUNT_PULL * stuntK : 1);
+    // Aiming out of a car or boat the camera comes in along its line (the round's line passes the orbit point, so the
+    // crosshair stays true), so the arm and the gun out of the window read on screen (#778).
+    const plainDistance = (ads?.view === 'shoulder' ? baseDistance + (SHOULDER_ADS_DISTANCE - baseDistance) * adsK : baseDistance) * holsterIn * (zoomMode === 'car' ? 1 + STUNT_PULL * stuntK : 1);
+    // From a car the camera comes right in beside the shooter's head (the orbit's point moved there above); a boat has
+    // no roof in the way, so it only pulls in some.
+    const distance = plainDistance + ((zoomMode === 'car' ? DRIVE_BY_CAM_DISTANCE : plainDistance * (1 - DRIVE_BY_CAM_PULL)) - plainDistance) * driveByCamK;
     // Over water the camera may follow a diver down, but stays clear of the seabed.
     const inPool = poolSurfaceAt(target.x, target.z) !== undefined;
     // So may a submarine's, once it's under: down with it, clear of the bottom.
@@ -5335,7 +5445,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? Math.max(feetY + 0.3, WATER_LEVEL + 0.35) : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     // Under the water in a sub the camera stays under the surface with it (looking up at the waves from below).
-    const ceiling = casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
+    const ceiling = driveByCamK > 0.05 && driveByRoof < Infinity ? driveByRoof : casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
@@ -6154,7 +6264,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         else if (ball >= 0) weapons.ball(p.id, avatar, ball);
         else weapons.remove(p.id);
         // Seated with the sidearm out of the window: posed after the seat, below.
-      } else if (!(seatings.has(p.id) && p.driveBy !== undefined)) weapons.remove(p.id);
+      } else if (!seatings.has(p.id)) weapons.remove(p.id);
     }
     const myBall = holding(playerId);
     if (mine && locomotion.has(playerId) && swimmers.has(playerId) && predictor?.state && !predictor.state.vehicle && canSpearfish(predictor.state) && (modes.get(playerId) ?? 'anim') === 'anim') weapons.speargun(playerId, mine, input.pitch, frameDt);
@@ -6165,7 +6275,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       else if (myBall === null) weapons.pose(playerId, mine, selfSnap?.weapon ?? 0, input.pitch, selfSnap?.reloading ?? false, frameDt, !!predictor?.state?.stance || (locomotion.get(playerId)?.low ?? 0) > 0.01, { on: input.wantsSights, aimHeight: eyeHeight, firstPerson: true, laid: laidMortars.has(playerId) });
       else if (myBall >= 0) weapons.ball(playerId, mine, myBall);
       else weapons.remove(playerId);
-    } else if (!(seatings.has(playerId) && drivingBy())) weapons.remove(playerId);
+    } else if (!seatings.has(playerId)) weapons.remove(playerId);
     // Both hands on the door and the driver: no gun.
     for (const id of jackers.keys()) weapons.remove(id);
     // Both hands on the dog, a boot on its head: no gun.
@@ -6587,12 +6697,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (ownAircraft) shaderBuilds.urgent(ownAircraft);
     for (const piece of aircraftView.pieces(wreckPieces)) fx.burningPiece(piece, frameDt * debug.fxSpeed);
     // Players at the controls: carried with the car body or the hull as drawn this frame, hands on the wheel or bars.
+    selfDriveByPose = '';
     for (const [id, st] of seatings) {
       const avatar = avatars.get(id);
       if (!avatar) continue;
       const stool = st.stool !== undefined ? BLACKJACK_STOOLS[st.stool] : undefined;
       const m = stool ? seatMatrix.makeRotationY(stool.yaw).setPosition(stool.x, 0, stool.z) : st.armor ? armorView.seatFrame(st.vid, seatMatrix) : st.car ? fleet.bodyMatrix(st.car, seatMatrix) : st.air ? aircraftView.matrixOf(st.vid, seatMatrix) : marine.matrixOf(st.vid, seatMatrix);
-      if (!m) continue;
+      if (!m) {
+        weapons.remove(id);
+        continue;
+      }
       // A door gunner turns on the bench with their gun, about their hip, hands on its grips.
       const manning = st.gunner ? aircraftView.doorGunner(st.vid, st.gunner) : null;
       if (manning) {
@@ -6601,9 +6715,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         const unturn = (g: THREE.Vector3) => g.sub(hip).applyAxisAngle(Y_UP, -manning.yaw).add(hip);
         st.seat = gunnerSeat(hip, unturn(manning.left), unturn(manning.right));
       }
-      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead);
+      // Hit in the seat: the snap (or, dead, the slump) the round threw them into, while it lasts.
+      const hit = seatHits.get(id);
+      let react: SeatReaction | undefined;
+      if (hit && st.car && hit.car === st.vid) {
+        const t = debug.seatHitAge ?? (performance.now() - hit.at) / 1000;
+        react = seatReaction(hit.push, !!st.dead, t, hit.car % 2 ? 1 : -1);
+        if (!st.dead && t > HIT_REACTION_TIME) seatHits.delete(id);
+      } else if (hit) seatHits.delete(id);
+      seatAvatar(avatar, st.seat, m, st.steer, st.roof, st.dead, react);
       // Our own head is shrunk away at the table: the camera is in it.
       if (stool && id === playerId) setHeadShown(avatar, false);
+      // So is it with the drive-by camera right behind it (#778), and back once the camera pulls out again.
+      else if (id === playerId) setHeadShown(avatar, driveByCamK < 0.5 || !st.car);
       // Still dropping into the seat of a car they've just pulled the driver out of.
       const sitting = jackers.get(id);
       if (sitting !== undefined && sitting !== null) entryBlend.blend(avatar, sitting);
@@ -6618,11 +6742,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (id === playerId && rodReady()) weapons.rod(id, avatar, fishingView.rodPose(id, avatar.position.x, avatar.position.z, avatar.rotation.y, castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null));
       else if (id !== playerId && fishingView.has(id)) weapons.rod(id, avatar, fishingView.rodPose(id, avatar.position.x, avatar.position.z, avatar.rotation.y, null));
       else if (id === playerId) {
-        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading);
+        const stance = { ready: false, seatSide: seatSideOf(st) };
+        selfDriveByPose = drivingBy() ? 'aim' : selfSnap && readyAt(st, selfSnap) ? 'ready' : '';
+        if (drivingBy()) weapons.driveBy(id, avatar, input.yaw, input.pitch, frameDt, driveByWeapon(selfSnap!.weapon, selfSnap!.owned ?? 0) ?? DRIVE_BY_WEAPON, !!selfSnap!.reloading, stance);
+        // Holding a one-handed weapon in a car or boat: out over the sill, ready (#778).
+        else if (selfSnap && readyAt(st, selfSnap)) weapons.driveBy(id, avatar, 0, 0, frameDt, selfSnap.weapon, !!selfSnap.reloading, { ...stance, ready: true });
         else weapons.remove(id);
       } else {
         const p = remotes.find((r) => r.id === id);
-        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt, p.weapon, !!p.reloading);
+        const stance = { ready: false, seatSide: seatSideOf(st) };
+        if (p?.driveBy !== undefined) weapons.driveBy(id, avatar, p.driveBy, p.aim ?? 0, frameDt, p.weapon, !!p.reloading, stance);
+        else if (p && readyAt(st, p)) weapons.driveBy(id, avatar, 0, 0, frameDt, p.weapon, !!p.reloading, { ...stance, ready: true });
         else weapons.remove(id);
       }
     }
