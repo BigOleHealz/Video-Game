@@ -471,6 +471,12 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await page.setViewportSize({ width: 480, height: 270 });
   const { cdp } = await open(page, 'medium');
   mark('loaded');
+  // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
+  // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak. Started here, so
+  // their downloads and out-of-sight warm-ups run alongside the sea life's and the cast's (as #1061 did for the sea life):
+  // started after the cast, on a slow runner they still hadn't reached the GPU 120 s later (4 of the 5 full runs on main,
+  // 2026-12-07/08, every one on a runner that took 66 s or more to load).
+  await game(page, 'g.loadCarStyles()');
   // Sea life downloads and warms one species at a time, when the first of it swims within drawing range: a shark or
   // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
   // geometries on CI). Warm every species before counting, as the streaming check below does.
@@ -486,9 +492,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // minutes into the room, so during the laps): +2 geometries on CI when they weren't warmed before counting.
   await game<void>(page, 'return g.warmGuards()');
   mark('people warm');
-  // Car styles load on first sight, and the police cruiser's (10 geometries, 6 textures) arrives with the first patrol, which
-  // the crash can bring in any lap. Load them all before counting so a late patrol isn't read as a leak.
-  await game(page, 'g.loadCarStyles()');
+  // Every car style (loading since the page joined, above) is on the GPU before counting.
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
   mark('cars on GPU');
   // The street furniture loads once the first download is well over (eight seconds of play, which under SwiftShader
