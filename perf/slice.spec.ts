@@ -61,9 +61,11 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   // end of the day (lamp lights, light pools, headlights).
   await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5`);
   await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
-  expect(await game<boolean>(page, 'return g.assets')).toBe(true);
+  // One call for both: each call waits for the frame in progress, and a Medium frame takes seconds under SwiftShader.
+  const { assets, kit } = await game<{ assets: boolean; kit: boolean }>(page, 'return { assets: g.assets, kit: g.kit }');
+  expect(assets).toBe(true);
   // Buildings must come from the kit, never the grey-box fallback.
-  expect(await game<boolean>(page, 'return g.kit'), 'buildings drawn from the kit').toBe(true);
+  expect(kit, 'buildings drawn from the kit').toBe(true);
   // Let late loads (textures, clips) land before counting.
   await page.waitForTimeout(3000);
   return { cdp, bytes: () => bytes, loadMs: Date.now() - started };
@@ -87,72 +89,89 @@ async function settle(page: Page, bytes: () => number): Promise<number> {
   return before;
 }
 
+type Groups = Record<string, { main: number; shadow: number; triangles: number }>;
+
 /** The worst frame's counts over a short window, since shadow and post passes vary by frame. */
 async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
-  return page.evaluate(async (ms) => {
-    const g = (window as unknown as { __game: { renderInfo(): RenderInfo } }).__game;
-    let worst = g.renderInfo();
-    const end = performance.now() + ms;
-    while (performance.now() < end) {
-      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-      const i = g.renderInfo();
-      if (i.drawCalls > worst.drawCalls) worst = { ...i, triangles: Math.max(i.triangles, worst.triangles) };
-      else worst = { ...worst, triangles: Math.max(i.triangles, worst.triangles) };
-    }
-    return worst;
-  }, ms);
+  return (await sampleFrames(page, ms, false)).worst;
 }
 
 /**
- * Draws in one frame by top-level scene group, split into the view and shadow passes, so a report
- * can say where draws went (perf/draw-report.mjs). Counts each render item as three issues it.
+ * {@link worstFrame}, plus the draws in the sampled frame with the most draws by top-level scene group, split into the
+ * view and shadow passes, so a report can say where draws went (perf/draw-report.mjs). The groups are counted in the
+ * same frames as the worst frame's counts, rather than in two more frames of their own: under SwiftShader a Medium
+ * frame takes 5 to 11 s on CI, and the separate pass cost the Medium test four or more frames of its 360 s.
  */
-async function drawGroups(page: Page): Promise<Record<string, { main: number; shadow: number; triangles: number }>> {
-  return page.evaluate(async () => {
+async function worstFrameAndGroups(page: Page, ms = 1500): Promise<{ worst: RenderInfo; groups: Groups }> {
+  return sampleFrames(page, ms, true);
+}
+
+async function sampleFrames(page: Page, ms: number, withGroups: boolean): Promise<{ worst: RenderInfo; groups: Groups }> {
+  return page.evaluate(async ({ ms, withGroups }) => {
     type Geo = { index: { count: number } | null; attributes: { position?: { count: number } }; drawRange: { start: number; count: number } };
     type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; geometry?: Geo; count?: number; onBeforeRender: (...a: unknown[]) => void };
-    const scene = (window as unknown as { __game: { scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game.scene;
-    let proto: Record<string, unknown> | null = null;
-    scene.traverse((o) => {
-      if (proto || !o.isMesh) return;
-      let p = Object.getPrototypeOf(o) as Record<string, unknown> | null;
-      while (p && !Object.prototype.hasOwnProperty.call(p, 'onBeforeRender')) p = Object.getPrototypeOf(p) as Record<string, unknown> | null;
-      proto = p;
-    });
-    const counts: Record<string, { main: number; shadow: number; triangles: number }> = {};
-    if (!proto) return counts;
-    const topOf = (o: Obj): Obj => {
-      let top = o;
-      while (top.parent && top.parent !== scene) top = top.parent;
-      return top;
-    };
-    const hooked = proto as { onBeforeRender: (...a: unknown[]) => void };
-    const original = hooked.onBeforeRender;
-    let on = false;
-    hooked.onBeforeRender = function (this: Obj, _r: unknown, _s: unknown, camera: { isOrthographicCamera?: boolean }) {
-      if (!on) return;
-      const top = topOf(this);
-      const key = top.name || top.type;
-      const c = (counts[key] ??= { main: 0, shadow: 0, triangles: 0 });
-      // The sun's shadow camera is the only orthographic one in the world.
-      if (camera.isOrthographicCamera) c.shadow++;
-      else {
-        c.main++;
-        // What this draw submits: the index (or vertices) inside its draw range, times the instances.
-        const g = this.geometry;
-        if (g) c.triangles += Math.round((Math.min(g.drawRange.count, (g.index?.count ?? g.attributes.position?.count ?? 0) - g.drawRange.start) / 3) * (this.count ?? 1));
+    type Counts = Record<string, { main: number; shadow: number; triangles: number }>;
+    type Hook = (this: Obj, r: unknown, s: unknown, camera: { isOrthographicCamera?: boolean }) => void;
+    const g = (window as unknown as { __game: { renderInfo(): RenderInfo; scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game;
+    // Each render item counts as the draw that issues it, hooked on the meshes' shared onBeforeRender.
+    let hooked: { onBeforeRender: Hook } | null = null;
+    let original: Hook | null = null;
+    let counts: Counts = {};
+    if (withGroups) {
+      const scene = g.scene;
+      let proto: Record<string, unknown> | null = null;
+      scene.traverse((o) => {
+        if (proto || !o.isMesh) return;
+        let p = Object.getPrototypeOf(o) as Record<string, unknown> | null;
+        while (p && !Object.prototype.hasOwnProperty.call(p, 'onBeforeRender')) p = Object.getPrototypeOf(p) as Record<string, unknown> | null;
+        proto = p;
+      });
+      const topOf = (o: Obj): Obj => {
+        let top = o;
+        while (top.parent && top.parent !== scene) top = top.parent;
+        return top;
+      };
+      if (proto) {
+        hooked = proto as { onBeforeRender: Hook };
+        original = hooked.onBeforeRender;
+        hooked.onBeforeRender = function (this: Obj, _r, _s, camera) {
+          const top = topOf(this);
+          const key = top.name || top.type;
+          const c = (counts[key] ??= { main: 0, shadow: 0, triangles: 0 });
+          // The sun's shadow camera is the only orthographic one in the world.
+          if (camera.isOrthographicCamera) c.shadow++;
+          else {
+            c.main++;
+            // What this draw submits: the index (or vertices) inside its draw range, times the instances.
+            const geo = this.geometry;
+            if (geo) c.triangles += Math.round((Math.min(geo.drawRange.count, (geo.index?.count ?? geo.attributes.position?.count ?? 0) - geo.drawRange.start) / 3) * (this.count ?? 1));
+          }
+        };
       }
-    };
-    try {
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      on = true;
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      on = false;
-    } finally {
-      hooked.onBeforeRender = original;
     }
-    return counts;
-  });
+    try {
+      let worst = g.renderInfo();
+      let groups: Counts = {};
+      let groupsDraws = -1;
+      const end = performance.now() + ms;
+      // At least one frame. The hook goes on between frames (this runs as its own task), so each wait below covers whole
+      // frames, and the counts read after it are that frame's.
+      do {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        const i = g.renderInfo();
+        if (i.drawCalls > worst.drawCalls) worst = { ...i, triangles: Math.max(i.triangles, worst.triangles) };
+        else worst = { ...worst, triangles: Math.max(i.triangles, worst.triangles) };
+        if (i.drawCalls > groupsDraws) {
+          groupsDraws = i.drawCalls;
+          groups = counts;
+        }
+        counts = {};
+      } while (performance.now() < end);
+      return { worst, groups };
+    } finally {
+      if (hooked && original) hooked.onBeforeRender = original;
+    }
+  }, { ms, withGroups });
 }
 
 async function frameTimes(page: Page, ms = 4000): Promise<{ p50: number; p95: number; fps: number }> {
@@ -273,7 +292,11 @@ for (const tier of ['low', 'medium'] as const) {
     test.setTimeout(tier === 'medium' ? 360_000 : 600_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // Seconds into the test at each step, printed: where the time went when a run runs long (the soak prints the same).
+    const t0 = Date.now();
+    const mark = (step: string): void => console.log(`${tier} ${step}: ${Math.round((Date.now() - t0) / 1000)} s`);
     const { bytes, loadMs } = await open(page, tier);
+    mark('loaded');
     // A mesh whose shader is still building in the background isn't drawn, so its draws, triangles and textures went
     // uncounted (main read 733k triangles on Low where the built view is 815k). Before each count, build every shader
     // in view at once: what's measured is the view as a player sees it once built.
@@ -282,16 +305,16 @@ for (const tier of ['low', 'medium'] as const) {
     // Low (the draw-call gate) counts the world fully loaded, so the count doesn't depend on load timing. Medium still
     // counts what has landed by now: under SwiftShader its warm-ups take minutes, and its budgets aren't close on draws.
     const lowFirstDownload = tier === 'low' ? await settle(page, bytes) : null;
+    if (tier === 'low') mark('settled');
     const frames: Record<string, RenderInfo> = {};
-    const groups: Record<string, Record<string, { main: number; shadow: number; triangles: number }>> = {};
+    const groups: Record<string, Groups> = {};
     // Noon (sun shadows) and night (street lights on) are the two expensive looks.
     for (const hour of [12, 21]) {
       await game(page, `g.setTime(${hour})`);
       await page.waitForTimeout(300);
       await buildView();
-      frames[hour] = await worstFrame(page);
-      // Low only: under SwiftShader a Medium frame takes seconds, and the per-PR report is for the phone tier.
-      groups[hour] = await drawGroups(page);
+      ({ worst: frames[hour], groups: groups[hour] } = await worstFrameAndGroups(page));
+      mark(`counted ${hour}:00`);
     }
     // Traffic moves, so what's on screen at the spawn changes from run to run (708k and 810k triangles on one
     // commit). Low caps its cars and people, so count the world without them and add the most they can add.
@@ -311,10 +334,19 @@ for (const tier of ['low', 'medium'] as const) {
         worldDraws = Math.max(worldDraws, frame.drawCalls);
       }
       await game(page, 'g.hideTraffic = false');
+      mark('counted without traffic');
     }
     const worst = Object.values(frames).reduce((a, b) => (b.drawCalls > a.drawCalls ? b : a));
+    // Asked together: each page call waits for the frame in progress (seconds at Medium under SwiftShader), and the
+    // frame-time sample starts once the other two have answered, as it did after them in turn.
+    const [backend, textures, frameMs] = await Promise.all([
+      game<string>(page, 'return g.backend'),
+      game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'),
+      frameTimes(page),
+    ]);
+    mark('frame times');
     const result = {
-      backend: await game<string>(page, 'return g.backend'),
+      backend,
       firstDownloadMb: +((lowFirstDownload ?? bytes()) / MB).toFixed(2),
       loadMs,
       noon: frames[12],
@@ -323,10 +355,8 @@ for (const tier of ['low', 'medium'] as const) {
       ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
-      largestTextures: (await game<{ bytes: number; width: number; height: number; label: string; kind: string }[]>(page, 'return g.textures()'))
-        .slice(0, 12)
-        .map((t) => `${(t.bytes / MB).toFixed(1)} MB ${t.width}x${t.height} ${t.kind} ${t.label}`),
-      frameMs: await frameTimes(page),
+      largestTextures: textures.slice(0, 12).map((t) => `${(t.bytes / MB).toFixed(1)} MB ${t.width}x${t.height} ${t.kind} ${t.label}`),
+      frameMs,
     };
     results[tier] = result;
     expect(errors).toEqual([]);
