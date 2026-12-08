@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hitCurve, HIT_REACTION_TIME, NO_REACTION, pushInCar, seatReaction } from './seat-reaction';
+import { bleedsOnGround, hitCurve, HIT_REACTION_TIME, NO_REACTION, pushInCar, seatReaction } from './seat-reaction';
 
 describe('seated hit reactions (#783)', () => {
   it('snaps fast, wobbles, and is gone by the end without a step', () => {
@@ -56,5 +56,10 @@ describe('seated hit reactions (#783)', () => {
     const p = pushInCar([0, 0, -1], Math.PI / 2);
     expect(p.x).toBeCloseTo(1, 9);
     expect(p.z).toBeCloseTo(0, 9);
+  });
+
+  it('keeps a seated victim\'s blood off the road under the car', () => {
+    expect(bleedsOnGround({ seated: true })).toBe(false);
+    expect(bleedsOnGround({})).toBe(true);
   });
 });

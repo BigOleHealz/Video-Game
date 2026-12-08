@@ -78,3 +78,8 @@ export function pushInCar(dir: readonly [number, number, number] | readonly numb
   const s = Math.sin(carYaw);
   return { x: dir[0]! * c - dir[2]! * s, z: dir[0]! * s + dir[2]! * c };
 }
+
+/** Whether a round into someone splashes the ground beyond them: not when they sat in a car (the cabin takes it). */
+export function bleedsOnGround(shot: { seated?: boolean }): boolean {
+  return !shot.seated;
+}
