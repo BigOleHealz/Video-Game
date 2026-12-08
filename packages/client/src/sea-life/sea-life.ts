@@ -202,9 +202,9 @@ export class SeaLife {
   /**
    * An alligator in the water: `surge` as it bursts out at someone (white water thrown both ways), `bow` each frame of
    * the lunge (the bow wave off its snout, `size` its speed in m/s, `dt` the frame), `strike` as its jaws slam shut at
-   * the surface, `bubbles` as it takes a body under.
+   * the surface, `churn` through its roll (white water and blood, `size` how hard), `bubbles` as it takes a body under.
    */
-  onGatorWater?: (kind: 'surge' | 'bow' | 'strike' | 'bubbles', x: number, y: number, z: number, yaw: number, size: number, dt: number) => void;
+  onGatorWater?: (kind: 'surge' | 'bow' | 'strike' | 'churn' | 'bubbles', x: number, y: number, z: number, yaw: number, size: number, dt: number) => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
   onChurn?: (x: number, z: number, size: number) => void;
   /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
@@ -470,7 +470,8 @@ export class SeaLife {
       }
       // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
       if (a.phase === MarinePhase.Bite) this.bite(a, 1);
-      if (a.phase === MarinePhase.Feed) this.bite(a, v.phase === MarinePhase.Bite ? 3 : 4);
+      // (An alligator's roll keeps the blood coming as it churns: a smaller first gout than a shark's kill.)
+      if (a.phase === MarinePhase.Feed) this.bite(a, a.species === Species.Alligator ? 1.5 : v.phase === MarinePhase.Bite ? 3 : 4);
       if (a.phase === MarinePhase.Tear) {
         // Jaws shut in a floating body: a gout of blood and white water as it starts to shake.
         v.tear = 0;
@@ -614,9 +615,9 @@ export class SeaLife {
       return;
     }
     // Rolling at the surface: bursts of white water, flank and tail breaking it in turn, and the blood with them.
-    g.churn = effort > 0.15 ? 0.1 : 0.4;
+    g.churn = effort > 0.15 ? 0.14 : 0.45;
     const along = (Math.random() - 0.3) * length * 0.5;
-    this.onChurn?.(a.x - Math.sin(a.yaw) * along, a.z - Math.cos(a.yaw) * along, 0.35 + 0.55 * effort);
+    this.onGatorWater?.('churn', a.x - Math.sin(a.yaw) * along, WATER_LEVEL, a.z - Math.cos(a.yaw) * along, a.yaw, 0.5 + 0.7 * effort, 0);
   }
 
   /**
@@ -759,7 +760,9 @@ export class SeaLife {
     const out = this.mouth(a, FORWARD);
     // Only under water: a bite at the surface clouds just below it.
     const y = Math.min(out.y, WATER_LEVEL - 0.2);
-    if (this.onBite) this.onBite(out.x, y, out.z, amount);
+    // An alligator's bite is a cloud in the water (its strike and roll throw the white water up, not red drops).
+    if (a.species === Species.Alligator) this.onBlood?.(out.x, y, out.z, amount * 0.5);
+    else if (this.onBite) this.onBite(out.x, y, out.z, amount);
     else this.onBlood?.(out.x, y, out.z, amount);
   }
 

@@ -448,7 +448,8 @@ export class Ragdolls {
       }
       for (const p of active) {
         const fell = water(p.limp!.bodies!, RAGDOLL_STEP);
-        if (fell && this.onSplash) this.onSplash(fell.x, fell.z, fell.mass, fell.speed);
+        // (Spun through the surface in jaws, the limbs' every slap would be a column of water: the roll's own churn stands for them.)
+        if (fell && this.onSplash && !p.grip) this.onSplash(fell.x, fell.z, fell.mass, fell.speed);
         if (p.hold) pull(p.limp!.bodies![0]!, p.hold, a, RAGDOLL_STEP);
         if (p.grip) this.pin(p, p.grip, a, (k + 1) * RAGDOLL_STEP);
       }
