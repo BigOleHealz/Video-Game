@@ -48,3 +48,17 @@ export function heightAt(x: number, z: number, t: number, swells: readonly Swell
 export function maxSwellHeight(swells: readonly Swell[] = SWELLS): number {
   return swells.reduce((sum, s) => sum + s.amplitude, 0);
 }
+
+/**
+ * The share of the swell's heave left on calm water: Sawgrass Island inside its coast and Mangrove Key's creeks (the B
+ * channel of their tint maps, water.ts). The bay's swell doesn't run into a marsh behind its mangroves; lifting its
+ * few centimetres of water by the open bay's 16 cm pushed the surface up through the matted litter between the
+ * sawgrass clumps (a hand's breadth over the water, glades-view.ts), and patches of bare, sky-bright water, ruled by
+ * the surface's grid, came and went round the airboat as the crests passed (#1074).
+ */
+export const CALM_HEAVE = 0.08;
+
+/** How much of the swell's heave to keep where the water is `calm` (0 open sea .. 1 sheltered). */
+export function calmHeave(calm: number): number {
+  return 1 - Math.min(1, Math.max(0, calm)) * (1 - CALM_HEAVE);
+}

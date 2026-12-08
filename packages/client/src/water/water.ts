@@ -47,7 +47,7 @@ import { refractedDeepBedGeometry } from './deep-bed';
 import { PocketBuoys } from './pocket-buoys';
 import { bakeOutlineField, bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
-import { SWELLS, swellTerms } from './waves';
+import { CALM_HEAVE, calmHeave, SWELLS, swellTerms } from './waves';
 import { HULL_BOW, HULL_INSET, MAX_HULLS, nearestHulls, type HullFootprint } from './hull-mask';
 
 type FloatNode = THREE.Node<'float'>;
@@ -159,6 +159,30 @@ export function gladeTint(): WaterTint {
     }
   }
   return { data, width, height, west: GLADE_BOX.west, north: GLADE_BOX.north, texel: GLADE_TEXEL };
+}
+
+/**
+ * A tint map's channel at (x, z), 0..1, filtered as the GPU samples it (bilinear between texel centres, clamped to the
+ * edge, which is open sea): the CPU twin of the water shader's lookup, for what must agree with the drawn surface.
+ */
+export function tintAt(tint: WaterTint, x: number, z: number, channel: 0 | 1 | 2): number {
+  const u = Math.min(tint.width - 1, Math.max(0, (x - tint.west) / tint.texel - 0.5));
+  const v = Math.min(tint.height - 1, Math.max(0, (z - tint.north) / tint.texel - 0.5));
+  const i = Math.min(tint.width - 2, Math.floor(u));
+  const j = Math.min(tint.height - 2, Math.floor(v));
+  const a = u - i;
+  const b = v - j;
+  const at = (ii: number, jj: number) => tint.data[(jj * tint.width + ii) * 4 + channel]! / 255;
+  const top = at(i, j) + (at(i + 1, j) - at(i, j)) * a;
+  const bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * a;
+  return top + (bottom - top) * b;
+}
+
+/** How much of the swell's heave the water keeps at (x, z) under these tint maps (their B channel is how calm it is). */
+export function heaveShare(tints: readonly WaterTint[], x: number, z: number): number {
+  let calm = 0;
+  for (const t of tints) calm += tintAt(t, x, z, 2);
+  return calmHeave(calm);
 }
 
 /** Texels per side of a mangrove tint map (m per texel): the keys' creeks are 10 to 20 m wide. */
@@ -383,6 +407,8 @@ export class BayWater {
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
+  /** The tint maps over the water (Sawgrass Island's, Mangrove Key's): where it lies calm, the swell barely lifts it. */
+  private readonly tints: WaterTint[] = [];
 
   constructor(options: BayWaterOptions) {
     const { quality, level } = options;
@@ -434,11 +460,6 @@ export class BayWater {
       }
       return { h, slope };
     };
-    if (this.grid) {
-      const world = positionLocal.xz.add(this.offset);
-      const lift = swellAt(world, false).h.mul(smoothstep(SWELL_FADE[1], SWELL_FADE[0], positionLocal.xz.length()));
-      material.positionNode = positionLocal.add(vec3(0, lift, 0));
-    }
 
     // Chop layers: rotated, scaled copies of the baked patch on clocks matched to their scale.
     // Real swell comes in groups, not endless ruled lines: four clean sines read as corduroy across the whole bay from an
@@ -470,8 +491,12 @@ export class BayWater {
     /** Sawgrass Island's own map (not Mangrove Key's), for what floats only on the island's still water. */
     let gladeOnly: THREE.Node<'vec4'> | null = null;
     const tints = [options.glade ? gladeTint() : null, options.mangroves?.length ? mangroveTint(options.mangroves) : null];
+    // The grid's point in the world, for the swell's lift in the vertex stage.
+    const gridWorld = positionLocal.xz.add(this.offset);
+    let calm: FloatNode | null = null;
     for (const tint of tints) {
       if (!tint) continue;
+      this.tints.push(tint);
       const tintTex = new THREE.DataTexture(tint.data, tint.width, tint.height, THREE.RGBAFormat, THREE.UnsignedByteType);
       tintTex.minFilter = tintTex.magFilter = THREE.LinearFilter;
       tintTex.wrapS = tintTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -481,6 +506,17 @@ export class BayWater {
       const sample = texture(tintTex, p.xz.sub(vec2(tint.west, tint.north)).div(size));
       glade = glade ? glade.add(sample) : sample;
       if (tint === tints[0]) gladeOnly = sample;
+      // The vertex stage has no derivatives to pick a mip by: the map's own level, as the CPU's heaveShare reads it.
+      if (this.grid) {
+        const still = texture(tintTex, gridWorld.sub(vec2(tint.west, tint.north)).div(size)).level(float(0)).z;
+        calm = calm ? calm.add(still) : still;
+      }
+    }
+    if (this.grid) {
+      // The swell lifts the grid, fading with distance, and barely at all on calm water (calmHeave).
+      let lift: FloatNode = swellAt(gridWorld, false).h.mul(smoothstep(SWELL_FADE[1], SWELL_FADE[0], positionLocal.xz.length()));
+      if (calm) lift = lift.mul(float(1).sub(calm.min(1).mul(1 - CALM_HEAVE)));
+      material.positionNode = positionLocal.add(vec3(0, lift, 0));
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
@@ -721,6 +757,11 @@ export class BayWater {
     this.surface.position.x = x;
     this.surface.position.z = z;
     this.offset.value.set(x, z);
+  }
+
+  /** How much of the swell's heave the drawn surface keeps at (x, z): what floats on it rides the same (calmHeave). */
+  heaveShare(x: number, z: number): number {
+    return heaveShare(this.tints, x, z);
   }
 
   /** The hulls afloat this frame; the water stays out of the nearest few. */

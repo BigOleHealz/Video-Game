@@ -44,6 +44,13 @@ const PROXY_STEP = 20;
  * where its interpolated cover crosses this, a contour across the cells rather than a staircase of whole cells (#912).
  */
 const COVER_EDGE = 0.5;
+/**
+ * The matted litter under the sawgrass clumps near the camera (the canopy shell lowered): this far over the water (m),
+ * up or down by up to MAT_RELIEF. The water it lies on must stay under it (waves.ts calmHeave), or open water breaks
+ * through it.
+ */
+export const MAT_LIFT = 0.1;
+export const MAT_RELIEF = 0.06;
 /** The island's box (coast, islets and the edge of its flats), for the proxy and the map. */
 export const GLADE_ISLAND = { west: 760, east: 2240, north: -3070, south: -960 } as const;
 
@@ -733,7 +740,7 @@ export class GladesView {
     const lowered = smoothstep(reachAttr, reachAttr.sub(14), flatDist);
     const gp = positionGeometry.xz;
     // Under the clumps: the matted litter a hand's breadth over the water (the pools in it are cut per pixel, below).
-    const matY = float(WATER_LEVEL + 0.1).add(mx_noise_float(vec2(gp.x.mul(0.31), gp.y.mul(0.31))).mul(0.06));
+    const matY = float(WATER_LEVEL + MAT_LIFT).add(mx_noise_float(vec2(gp.x.mul(0.31), gp.y.mul(0.31))).mul(MAT_RELIEF));
     const treeY = float(WATER_LEVEL).add(positionGeometry.y.sub(WATER_LEVEL).mul(0.6));
     // A tree's lowered mass is drawn only from above. Seen from lower, its corners sink to the mat with the grass: the
     // triangles between a stand of trees and the prairie carry both, and their grass half stood up as a smooth earthen
