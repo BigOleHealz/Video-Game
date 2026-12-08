@@ -8,6 +8,7 @@ import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR }
 import { squeezePastFar } from './far-layers';
 import type { AssetLibrary } from './assets';
 import { PalmCayTextures } from './palm-cay-look';
+import type { MarshPress } from './marsh-press';
 
 /**
  * Sawgrass Island drawn (shared world/glades.ts and glades-bank.ts): the swamp's bed under its few centimetres of water,
@@ -669,6 +670,7 @@ export class GladesView {
     private readonly tier: Tier,
     private readonly reach: ShellReach,
     assets: AssetLibrary | null = null,
+    press?: MarshPress,
   ) {
     this.tex = new PalmCayTextures(assets, tier);
     this.group.name = 'glades';
@@ -773,7 +775,10 @@ export class GladesView {
     const treeDetail = crowns.mul(0.75).add(0.5).mul(mix(float(1), blades, 0.5));
     // The matted litter and water under the clumps lie in the clumps' shade.
     const shade = float(1).sub(lowered.mul(grassy).mul(0.22));
-    this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade);
+    // Where an airboat lies or has just run (marsh-press.ts): the litter is pressed under, the hull and the water in
+    // her track show through, and the flattened, wet blades either side of it are darker.
+    const pressed = press ? press.pressAt(positionWorld.xz).x : float(0);
+    this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade).mul(float(1).sub(pressed.mul(grassy).mul(0.3)));
     // Blade and crown relief catches the sun; faded with distance, where it would only be noise. Not on Low: a bump map
     // runs its whole height expression three times a pixel.
     if (tier !== 'low') this.shell.normalNode = bumpMap(mix(crowns.mul(1.4), blades.mul(0.5), grassy).mul(near.mul(0.7).add(0.3)), float(0.6));
@@ -786,7 +791,8 @@ export class GladesView {
     // air, where open water among sawgrass hides under the blades).
     const pool = mx_noise_float(vec2(p.x.mul(0.23), p.y.mul(0.23))).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.25));
     const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
-    this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
+    const shellMask = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
+    this.shell.maskNode = press ? shellMask.and(pressed.mul(grassy).lessThan(0.55)) : shellMask;
     this.shell.name = 'glade-shell';
     this.materials.push(this.bed, this.ground, this.far, this.shell);
 

@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -66,6 +66,7 @@ import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
 import { GladesView } from './glades-view';
 import { GladesFlora, shellReach } from './glades-flora';
+import { MarshPress } from './marsh-press';
 import { GladesCampView } from './glades-camp-view';
 import { GladePads } from './glades-pads';
 import { GladesWorksView } from './glades-works-view';
@@ -678,6 +679,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let cays: CaysView | null = null;
   let glades: GladesView | null = null;
   let gladesFlora: GladesFlora | null = null;
+  let marshPress: MarshPress | null = null;
   let islaDressingView: IslaDressingView | null = null;
   let gladePads: GladePads | null = null;
   let gladesWorks: GladesWorksView | null = null;
@@ -890,10 +892,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
     // proxy far off.
     if (layout.lands.includes(GLADE_MOUND_LAND)) {
-      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier), haveAssets ? assets : null);
+      // The sawgrass laid down under and behind the airboats, shared by the blades and the litter under them.
+      marshPress = new MarshPress();
+      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier), haveAssets ? assets : null, marshPress);
       world.scene.add(glades.group);
       farLayers.add(glades.farGroup);
-      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier);
+      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier, marshPress);
       world.scene.add(gladesFlora.group);
       // Lily and spatterdock pads on the still water.
       gladePads = new GladePads(profile.tier, GLADE_BOX);
@@ -915,7 +919,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       gladesCamp = camp;
       world.scene.add(camp.group);
       disposers.push(() => camp.dispose());
-      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => gladePads?.dispose(), () => gladesWorks?.dispose());
+      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => marshPress?.dispose(), () => gladePads?.dispose(), () => gladesWorks?.dispose());
     }
     // Isla Larga's beach, park, lots, gardens and planting (shared world/isla-dressing.ts): built and downloaded only once
     // the camera nears the island, 4.6 km from the spawn.
@@ -1447,7 +1451,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
   marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
-  marine.onFanWash = (e, dt) => fx.fanWash(e, dt);
+  marine.onFanWash = (e, dt) => {
+    fx.fanWash(e, dt);
+    // Over the sawgrass prairie she throws spray off her chines and blows chaff astern.
+    if (gladeZoneAt(e.x, e.z) === GladeZone.Sawgrass) fx.marshSpray(e, dt);
+  };
   marine.onLanding = (e) => {
     fx.hullLanding(e);
   };
@@ -5429,7 +5437,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const atMissiles = onBoat && isMissileStation(predictor?.vehicle, predictor?.state?.seat);
     const navalGunner = onBoat && (isDestroyerGunner(predictor?.vehicle, predictor?.state?.seat) || atMissiles);
     const atHelmOfShip = onBoat && !!predictor?.vehicle && isDestroyer(predictor.vehicle) && !navalGunner;
-    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (navalGunner ? 'naval' : atHelmOfShip ? 'ship' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (navalGunner ? 'naval' : atHelmOfShip ? 'ship' : isAirboat(predictor!.vehicle!) ? 'airboat' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
     if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
@@ -6880,6 +6888,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     highway?.update(camera.position.x, camera.position.z);
     cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
     glades?.update(camera.position.x, camera.position.z, camera.far);
+    marshPress?.update(withBoatPose(boatPoses), frameDt, camera.position);
     gladesFlora?.update(camera);
     islaDressingView?.update(camera);
     gladePads?.update(camera);

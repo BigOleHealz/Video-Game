@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { abs, float, hash, instanceIndex, mix, normalViewGeometry, positionLocal, positionViewDirection, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
+import { abs, float, Fn, hash, instanceIndex, mix, normalViewGeometry, positionLocal, positionViewDirection, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
 import { GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, gladesBedY, gladeZoneAt, GladeZone, isleField, isleFieldAt, nearCamp, nearGladeWorks, WATER_LEVEL, type Land } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
 import { barkMaterial, crownMaterial, massNormal, MANGROVE_CROWN_MODEL, MANGROVE_MODEL } from './mangrove-key-view';
 import { PALM_FAR_MODEL, PALM_MODEL } from './props';
 import type { ShellReach } from './glades-view';
+import type { MarshPress } from './marsh-press';
 
 /**
  * Sawgrass Island's plants (shared world/glades-bank.ts zones): sawgrass over the prairie, the red mangrove belt round
@@ -245,7 +246,7 @@ const LOAD_LEAD = 400;
 const BOX = { west: 780, east: 2250, north: -3010, south: -960 } as const;
 
 /** Sawgrass: the blades' scan, toned toward sawgrass's olive and straw, swaying a little in the breeze. */
-export function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeMaterial {
+export function grassMaterial(map: THREE.Texture | null, press?: MarshPress): THREE.MeshLambertNodeMaterial {
   // Lambert: thin blades seen edge-on in a PBR material pick up a sky-white sheen across the whole prairie.
   const m = new THREE.MeshLambertNodeMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
   if (map) {
@@ -260,7 +261,20 @@ export function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeM
   // A slow sway, more toward the tips, each clump out of step with its neighbours.
   const phase = hash(instanceIndex).mul(6.28);
   const bend = positionLocal.y.mul(positionLocal.y).mul(0.018);
-  m.positionNode = positionLocal.add(vec3(time.mul(1.3).add(phase).sin().mul(bend), 0, time.mul(1.1).add(phase.mul(1.7)).cos().mul(bend.mul(0.6))));
+  const sway = vec3(time.mul(1.3).add(phase).sin().mul(bend), 0, time.mul(1.1).add(phase.mul(1.7)).cos().mul(bend.mul(0.6)));
+  // Under an airboat and along her track (marsh-press.ts) the blades lie down: pushed out from under her hull and back
+  // along her way, the higher up a blade the further over it lies, laid on the water. (The plants are instanced in world
+  // space, so positionLocal here is the blade's world position.)
+  const laid = press
+    ? Fn(() => {
+        const p = positionLocal.toVar();
+        const k = press.pressAt(p.xz);
+        const h = p.y.sub(WATER_LEVEL + 0.03).max(0).mul(k.x);
+        p.assign(vec3(p.x.add(k.y.mul(h).mul(0.9)), p.y.sub(h.mul(0.85)), p.z.add(k.z.mul(h).mul(0.9))));
+        return p;
+      })()
+    : positionLocal;
+  m.positionNode = laid.add(sway);
   m.name = 'glade-sawgrass';
   return m;
 }
@@ -350,6 +364,7 @@ export class GladesFlora {
   constructor(
     private readonly assets: AssetLibrary | null,
     tier: Tier,
+    private readonly press?: MarshPress,
   ) {
     this.group.name = 'glades-flora';
     this.kinds = kinds(tier).map((kind, index) => ({ kind, index, rings: kind.rings.map((ring) => ({ ring, parts: [], list: [] })), ready: false }));
@@ -393,7 +408,7 @@ export class GladesFlora {
         if (!src.isMesh || (rd.ring.mesh && !rd.ring.mesh.test(src.name))) return;
         let mat: THREE.Material;
         const srcMat = src.material as THREE.MeshStandardMaterial;
-        if (k.kind.name === 'sawgrass') mat = grass ??= this.own(grassMaterial(srcMat.map));
+        if (k.kind.name === 'sawgrass') mat = grass ??= this.own(grassMaterial(srcMat.map, this.press));
         else if (k.kind.name === 'shrub') {
           if (!farLeaves) {
             // The mangrove's leaf clusters toned toward the hammock shrubs' warmer, duller olive, and lit Lambert: as PBR

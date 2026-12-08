@@ -13,6 +13,13 @@ describe('camera zoom', () => {
     expect(z.distance('jet', 0.016)).toBeCloseTo(ZOOM_RANGES.jet.base);
   });
 
+  it('sits nearer a small airboat than a cruiser, so she reads on screen (#1074)', () => {
+    expect(ZOOM_RANGES.airboat.base).toBeLessThan(ZOOM_RANGES.boat.base * 0.7);
+    expect(new CameraZoom(memory()).distance('airboat', 0.016)).toBeCloseTo(ZOOM_RANGES.airboat.base);
+    // Level behind her at its nearest, the boats' 3 m orbit lift keeps the view over her 2.3 m fan cage.
+    expect(ZOOM_RANGES.airboat.min).toBeGreaterThanOrEqual(6);
+  });
+
   it('never goes nearer or further than the mode allows', () => {
     const z = new CameraZoom(memory());
     z.zoom('car', 100);

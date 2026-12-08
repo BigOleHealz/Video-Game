@@ -2443,6 +2443,50 @@ export class Effects {
     }
   }
 
+  /**
+   * An airboat running over the sawgrass prairie (a hand of water over marl, blades standing through it): her flat bottom
+   * throws sheets of spray off both chines and the fan blows a low haze of wet chaff and spray out astern, more the faster
+   * she goes. Fed from the same hook as fanWash, only where she's over the grass (#1074).
+   */
+  marshSpray(e: { id: number; x: number; y: number; z: number; yaw: number; speed: number; rpm: number }, dt: number): void {
+    const pace = Math.min(1, Math.abs(e.speed) / 18);
+    if (pace < 0.1) return;
+    const key = -3_000_000 - e.id;
+    let acc = (this.wet.get(key) ?? 0) + (4 + 22 * pace * pace) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0; i < n; i++) {
+      const s = this.smoke.spawn();
+      if (i % 3 !== 2) {
+        // Off a chine, from amidships aft: out to the side, up a little, left behind as she runs on.
+        const side = i % 2 ? 1 : -1;
+        const along = (this.r() - 0.6) * 3;
+        const out = 1.5 + this.r() * 2.5 * pace;
+        Object.assign(s, {
+          x: e.x + fx * along + rx * side * 1.15, y: e.y + 0.06, z: e.z + fz * along + rz * side * 1.15,
+          vx: fx * e.speed * 0.35 + rx * side * out, vy: 0.8 + this.r() * 1.6 * pace, vz: fz * e.speed * 0.35 + rz * side * out,
+          life: 0.35 + this.r() * 0.3, s0: 0.15, s1: 0.5 + this.r() * 0.5 * pace, alpha: 0.5 + 0.25 * pace, lift: -9.8, drag: 1.6, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0.1, e1: 0.6,
+        });
+        this.tintSpray(s, 0.75, 1.4);
+      } else {
+        // Wet chaff and fine spray in the fan's blast astern: low, straw-coloured, thinning as it drifts.
+        const across = (this.r() - 0.5) * 2.2;
+        const back = 2.2 + this.r();
+        Object.assign(s, {
+          x: e.x - fx * back + rx * across, y: e.y + 0.12, z: e.z - fz * back + rz * across,
+          vx: fx * e.speed * 0.5 - fx * (3 + this.r() * 5 * pace) + rx * (this.r() - 0.5) * 2, vy: 0.3 + this.r() * 0.8 * pace, vz: fz * e.speed * 0.5 - fz * (3 + this.r() * 5 * pace) + rz * (this.r() - 0.5) * 2,
+          life: 0.6 + this.r() * 0.6, s0: 0.25, s1: 0.9 + this.r() * 0.9 * pace, alpha: 0.18 + 0.14 * pace, lift: -2, drag: 1.8, spin: (this.r() - 0.5) * 1.2, floor: WATER_LEVEL - 0.1, e0: 0.1, e1: 0.5,
+        });
+        const lit = 1 - 0.8 * this.night;
+        s.c0.setRGB(0.52 * lit, 0.48 * lit, 0.3 * lit);
+        s.c1.setRGB(0.42 * lit, 0.4 * lit, 0.28 * lit);
+      }
+    }
+  }
+
   /** A hull coming down hard (`impact` m/s closing speed): a wall of white water to both sides and ahead, a ring spreading out. */
   hullLanding(e: { x: number; z: number; yaw: number; speed: number; impact: number }): void {
     const power = Math.min(1, e.impact / 4);
