@@ -462,7 +462,9 @@ function planLot(
 }
 
 /** Low draws its waterfront only with the camera further than this from the world's origin, out of town (m): Skyline.update. */
-export const WATERFRONT_FROM = 900;
+export const WATERFRONT_FROM = 850;
+/** Over this much further (m) it rises to its full height. */
+export const WATERFRONT_RISE = 400;
 /** Waterfront blocks stand along a coast edge with a tower within this far inland of it (m). */
 const WATERFRONT_REACH = 650;
 /** Their fronts stand this far in from Low's coarse coast (m), and they are this deep. */

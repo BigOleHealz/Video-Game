@@ -100,14 +100,17 @@ describe('the land across the bay', () => {
       sky.update(x, z);
       expect(sky.waterfrontDrawn).toBe(false);
     }
-    expect(Math.hypot(-60, -600)).toBeLessThan(WATERFRONT_FROM - 50);
+    expect(Math.hypot(-60, -600)).toBeLessThan(WATERFRONT_FROM);
     // Mangrove Key, where #935 was seen.
     sky.update(1650, -220);
     expect(sky.waterfrontDrawn).toBe(true);
-    // No flicker on the line: it stays until well back in town.
-    sky.update(WATERFRONT_FROM - 20, 0);
+    expect(sky.waterfrontRise).toBe(1);
+    // It rises out of its ground just past the edge of town, rather than popping in.
+    sky.update(WATERFRONT_FROM + 20, 0);
     expect(sky.waterfrontDrawn).toBe(true);
-    sky.update(WATERFRONT_FROM - 60, 0);
+    expect(sky.waterfrontRise).toBeGreaterThan(0);
+    expect(sky.waterfrontRise).toBeLessThan(0.05);
+    sky.update(WATERFRONT_FROM - 1, 0);
     expect(sky.waterfrontDrawn).toBe(false);
     sky.dispose();
     const medium = new Skyline({ rows: 5, fill: true });
