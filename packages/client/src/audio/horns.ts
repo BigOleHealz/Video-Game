@@ -3,6 +3,7 @@ import type { CarSound } from './engines';
 import { placement, type Listener, type Profile } from './spatial';
 import type { SoundBank } from './sound-bank';
 import { VehicleModel } from '@game/shared';
+import { engineVoiceFor, VOICES } from './car-voices';
 
 /** The warship's horn: one real ship's horn (ship-horn): the onset, then the steady note looped (seconds into the file) while the key is held. */
 export const SHIP_HORN_LOOP = { start: 1.2, end: 4.2 } as const;
@@ -24,6 +25,15 @@ export function hornNotes(id: number): [number, number] {
   return [low, low * 1.26];
 }
 
+/** The recorded horn a vehicle blows and its pitch, or null for the synthesised pair (boats but the destroyer). Pure, for tests. */
+export function hornFor(c: Pick<CarSound, 'id' | 'model' | 'police'>): { sound: string; rate: number } | null {
+  if (c.model === VehicleModel.Destroyer) return { sound: 'ship-horn', rate: 1 };
+  if (c.model !== undefined && c.model !== VehicleModel.Cheetah && c.model !== VehicleModel.Humvee && c.model !== VehicleModel.Himars) return null;
+  const spec = VOICES[engineVoiceFor(c)];
+  // Each car a little different, so a street of one model doesn't sound like one horn.
+  return { sound: spec.horn, rate: spec.hornRate * (0.97 + ((c.id * 37) % 7) * 0.01) };
+}
+
 class HornVoice {
   private chain: Chain;
   private oscs: OscillatorNode[];
@@ -32,20 +42,32 @@ class HornVoice {
 
   private ship: AudioBufferSourceNode | null = null;
   private readonly profile: Profile;
+  /** The level the horn sounds at: the ship's, a recorded car horn's, or the synthesised pair's. */
+  private readonly level: number;
+  private readonly isShip: boolean;
 
-  constructor(private bus: Bus, readonly id: number, shipHorn: AudioBuffer | null = null) {
+  /**
+   * `recorded`: a real horn to play instead of the synthesised pair. The ship's starts from its onset and loops its
+   * steady note; a car horn's recording is its steady note already looped, pitched for the model.
+   */
+  constructor(private bus: Bus, readonly id: number, recorded: { buffer: AudioBuffer; ship: boolean; rate?: number } | null = null) {
     const ctx = bus.ctx;
-    this.profile = shipHorn ? SHIP_HORN_PROFILE : HORN_PROFILE;
+    this.isShip = !!recorded?.ship;
+    this.profile = this.isShip ? SHIP_HORN_PROFILE : HORN_PROFILE;
+    this.level = this.isShip ? 1.1 : recorded ? 0.5 : 0.22;
     this.chain = new Chain(bus, this.profile.echo);
     this.gain = ctx.createGain();
     this.gain.gain.value = 0;
-    if (shipHorn) {
-      // A recording, not a diaphragm: starts from its onset when the voice is made (a voice exists only while the horn sounds).
+    if (recorded) {
+      // A recording, not a diaphragm (a voice exists only while the horn sounds).
       const src = ctx.createBufferSource();
-      src.buffer = shipHorn;
+      src.buffer = recorded.buffer;
       src.loop = true;
-      src.loopStart = SHIP_HORN_LOOP.start;
-      src.loopEnd = Math.min(SHIP_HORN_LOOP.end, shipHorn.duration);
+      if (recorded.ship) {
+        src.loopStart = SHIP_HORN_LOOP.start;
+        src.loopEnd = Math.min(SHIP_HORN_LOOP.end, recorded.buffer.duration);
+      }
+      src.playbackRate.value = recorded.rate ?? 1;
       src.connect(this.gain).connect(this.chain.input);
       src.start();
       this.ship = src;
@@ -73,7 +95,7 @@ class HornVoice {
     const ctx = this.bus.ctx;
     this.chain.place(placement(listener, { x: car.x, y: 0.8, z: car.z }, this.profile), 1, 0.03);
     // A sharp onset and a short release, like a horn relay.
-    this.gain.gain.setTargetAtTime(car.horn ? (this.ship ? 1.1 : 0.22) : 0, ctx.currentTime, car.horn ? 0.008 : this.ship ? 0.25 : 0.03);
+    this.gain.gain.setTargetAtTime(car.horn ? this.level : 0, ctx.currentTime, car.horn ? 0.008 : this.isShip ? 0.25 : 0.03);
   }
 
   dispose(): void {
@@ -91,7 +113,7 @@ class HornVoice {
   }
 }
 
-/** Synthesised car horns for the nearest cars sounding theirs. A voice lingers a moment after its horn stops, to release cleanly. */
+/** Car horns (recorded, synthesised until the recording lands) for the nearest cars sounding theirs. A voice lingers a moment after its horn stops, to release cleanly. */
 export class HornSounds {
   private voices = new Map<number, { voice: HornVoice; quietSince: number }>();
 
@@ -123,14 +145,26 @@ export class HornSounds {
       let v = this.voices.get(c.id);
       if (!v) {
         if (this.voices.size >= MAX_HORNS) continue;
-        // The destroyer blows a real ship's horn once its recording has landed; until then (and for every other vehicle) the synthesised pair.
-        const ship = c.model === VehicleModel.Destroyer ? this.bank?.loop('ship-horn') ?? null : null;
-        if (c.model === VehicleModel.Destroyer && !ship) void this.bank?.load(['ship-horn']);
-        v = { voice: new HornVoice(this.bus, c.id, ship), quietSince: now };
+        v = { voice: new HornVoice(this.bus, c.id, this.recording(c)), quietSince: now };
         this.voices.set(c.id, v);
       }
       v.voice.update(c, listener);
     }
+  }
+
+  /**
+   * The real horn for a vehicle: the destroyer's ship's horn, or a car model's own (a saloon's dual tone, a pickup's
+   * truck horn, the coupé's little one). Fetched the first time one sounds; the synthesised pair plays until it lands.
+   */
+  private recording(c: CarSound): { buffer: AudioBuffer; ship: boolean; rate?: number } | null {
+    const name = hornFor(c);
+    if (!name || !this.bank) return null;
+    const buffer = this.bank.loop(name.sound);
+    if (!buffer) {
+      void this.bank.load([name.sound]);
+      return null;
+    }
+    return { buffer, ship: name.sound === 'ship-horn', rate: name.rate };
   }
 
   dispose(): void {

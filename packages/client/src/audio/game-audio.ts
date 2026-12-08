@@ -1,4 +1,4 @@
-import { CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent, VehicleModel } from '@game/shared';
+import { carSpec, isAircraft, isBoat, CLUB_DJ, CLUB_TEMPO, FLARE_RIPPLE_TICKS, FLARES_PER_SALVO, ROCKET_SPEED, ROBOT_SHOT_PERIOD, TICK_DT, WATER_LEVEL, WEAPONS, type BlastEvent, type PlayerSnapshot, type ShotEvent, VehicleModel } from '@game/shared';
 import { Chain, type Bus } from './chain';
 import { robotSlot } from './robot-cadence';
 import { ClubMusic } from './club-music';
@@ -22,6 +22,8 @@ import { StepTracker, type Walker } from './footsteps';
 import { Radio } from './radio';
 import { SirenSounds } from './sirens';
 import { HornSounds } from './horns';
+import { CarDoorWatch } from './car-doors';
+import { crashLayers } from './car-crash';
 import { AUDIO_BASE, loadAudioManifest, SoundBank } from './sound-bank';
 import { distantBlend, nearestApproach, outdoorImpulse, roomImpulse, PROFILES, placement, unit, type Listener, type Profile } from './spatial';
 import { hasAudioSession, SilentKeepAlive } from './keep-alive';
@@ -38,6 +40,8 @@ export interface AudioOptions {
   touch?: boolean;
   /** Footstep sounds, for everyone walking. Off unless asked for (`?footsteps`): the owner found them annoying. */
   footsteps?: boolean;
+  /** Traffic engines as an idle and a run layer with tyre roll (not Low: there a traffic car keeps one loop; your own car always gets them). */
+  layeredCars?: boolean;
 }
 
 /**
@@ -53,6 +57,9 @@ export const HANDLING_SOUNDS = ['reload-carbine', 'reload-sidearm', 'reload-shot
 export const DOG_SOUNDS = ['dog-bark', 'dog-growl', 'dog-whimper', 'dog-yelp', 'dog-bite'];
 /** Beach volleyball's recordings, fetched when the court first comes near (see GameAudio.wantVolley). */
 export const VOLLEY_SOUNDS = ['volley-bump', 'volley-set', 'volley-serve', 'volley-spike', 'volley-block', 'volley-sand', 'volley-whistle', 'volley-final', 'volley-clap', 'volley-cheer'];
+
+/** The car door clips are fetched once the listener is this close (m) to a car. */
+const DOOR_FETCH_RANGE = 15;
 
 /** Share of a gunshot or blast sent to the room reverb while the listener is inside a building. */
 const ROOM_SEND = 0.5;
@@ -209,6 +216,10 @@ export interface AudioFrame {
   burning?: readonly RocketSound[];
   /** People on fire who are still on their feet: they scream as they run. */
   screamers?: readonly Screamer[];
+  /** Everyone and the vehicle they're in (0 on foot), for car doors opening and shutting as people get in and out. */
+  riders?: readonly { id: number; vehicle: number }[];
+  /** Cars being carjacked, and how far each one's driver's door is drawn open (0..1). */
+  jackDoors?: ReadonlyMap<number, number>;
 }
 
 /** What the audio reads from a snapshot. */
@@ -249,7 +260,7 @@ export const SOUND_NAMES = ['carbine', 'carbine-far', 'carbine-own', 'carbine-ro
  * Sounds fetched the first time they are played (`play` loads them, then plays once they land) rather than in the first
  * download: one-shots most sessions hear late or never. A heist alarm, a collapse, a mortar. Each is a few kB to ~150 kB.
  */
-export const LATE_SOUNDS = ['naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'whale-song', 'whale-blow', 'whale-breach', 'sperm-clicks', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
+export const LATE_SOUNDS = ['car-door-open', 'car-door-close', 'crash-heavy', 'car-scrape', 'car-glass', 'naval-gun', 'naval-gun-far', 'vls-launch', 'gator-growl', 'gator-hiss', 'whale-song', 'whale-blow', 'whale-breach', 'sperm-clicks', 'bank-robbery', 'rubble', 'plate-glass', 'concrete-break', 'concrete-settle', 'ball-net', 'mortar', 'mortar-incoming', 'launch', 'flame-ignite', 'flame-tail', 'car-crush-metal', 'tank-crush', 'drown-scream', 'gurgle', 'body-crush', 'topple-creak'];
 
 /** Loops fetched when their source first appears (rotors, rockets, flames, fires); see RocketSounds, FireSounds, RotorSounds. */
 export const LOOP_SOUNDS = ['rotor', 'rocket', 'flamethrower', 'fire'];
@@ -340,7 +351,9 @@ export class GameAudio {
   private active = 0;
   private counter = 0;
   private disposed = false;
-  private health = new Map<number, { health: number; speed: number; acc: number; cool: number; crushed: boolean }>();
+  private health = new Map<number, { health: number; speed: number; before: number; acc: number; cool: number; crushed: boolean }>();
+  private doors = new CarDoorWatch();
+  private doorsAsked = false;
   private played: Record<string, number> = {};
   private unlockEvents = ['pointerup', 'touchend', 'click', 'keydown'] as const;
   private onGesture = (): void => this.unlock();
@@ -407,7 +420,7 @@ export class GameAudio {
     const manifest = await loadAudioManifest();
     if (!manifest || this.disposed || !this.ctx || !this.bus) return;
     this.bank = new SoundBank(this.ctx, manifest);
-    this.engines = new EngineSounds(this.bus, this.bank);
+    this.engines = new EngineSounds(this.bus, this.bank, { layered: this.options.layeredCars ?? true });
     this.fires = new FireSounds(this.bus, this.bank);
     this.rotors = new RotorSounds(this.bus, this.bank);
     this.droneSounds = new DroneSounds(this.bus);
@@ -1416,6 +1429,30 @@ export class GameAudio {
     this.radio?.setOn(driving && this.rideStation !== RADIO_OFF);
     if (frame.clock !== undefined) this.club?.update(frame.listener, frame.clock);
     this.crashes(frame);
+    this.carDoors(frame);
+  }
+
+  /** Doors opening and shutting as people get in and out of cars, and a carjack's door wrenched open and slammed. */
+  private carDoors(frame: AudioFrame): void {
+    if (!frame.riders) return;
+    const byId = new Map(frame.cars.map((c) => [c.id, c]));
+    const hasDoors = (id: number): boolean => {
+      const c = byId.get(id);
+      return !!c && !c.wrecked && !isBoat(c) && !isAircraft(c) && c.model !== VehicleModel.Tank && c.model !== VehicleModel.CoastalGun;
+    };
+    // The door clips are fetched once the listener is near a car, so the first one opened isn't lost to the download.
+    if (!this.doorsAsked && this.bank && frame.cars.some((c) => hasDoors(c.id) && Math.hypot(c.x - frame.listener.x, c.z - frame.listener.z) < DOOR_FETCH_RANGE)) {
+      this.doorsAsked = true;
+      void this.bank.load(['car-door-open', 'car-door-close']);
+    }
+    for (const e of this.doors.update(frame.riders, frame.jackDoors ?? new Map(), hasDoors, this.ctx?.currentTime ?? 0)) {
+      const c = byId.get(e.car);
+      if (!c) continue;
+      const at = { x: c.x, y: (c.y ?? 0) + 0.9, z: c.z };
+      const own = e.car === frame.driving;
+      if (e.kind === 'open') this.play('car-door-open', at, PROFILES.impact, { level: 0.8, after: e.after, own });
+      else this.play('car-door-close', at, PROFILES.impact, { level: 1.1, after: e.after, own });
+    }
   }
 
   /** A car that loses health while its speed collapses has hit something; losing health at speed is gunfire. */
@@ -1426,13 +1463,15 @@ export class GameAudio {
       if (v.health === undefined) continue;
       seen.add(c.id);
       const prev = this.health.get(c.id);
-      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), acc: 0, cool: 0, crushed: !!c.crushed };
+      const state = prev ?? { health: v.health, speed: Math.abs(c.speed), before: Math.abs(c.speed), acc: 0, cool: 0, crushed: !!c.crushed };
       state.cool = Math.max(0, state.cool - frame.dt);
       const drop = state.health - v.health;
+      // The speed it had going in, from the first frame of damage: a collision's slowdown can span a few frames.
+      if (drop > 0 && !c.wrecked && state.acc === 0) state.before = state.speed;
       if (drop > 0 && !c.wrecked) state.acc += drop;
       if (state.acc >= 6 && state.cool === 0) {
-        const hard = state.speed - Math.abs(c.speed) > 3 || state.speed > 8;
-        this.play(hard ? 'crash' : 'bullet-metal', c, PROFILES.impact, { level: Math.min(1.2, 0.4 + state.acc / 60) });
+        const mass = isBoat(c) ? 1500 : carSpec(c).mass;
+        for (const l of crashLayers(state.before, c.speed, mass, state.acc)) this.play(l.sound, c, PROFILES.impact, { level: l.level, rate: l.rate, after: l.after });
         state.acc = 0;
         state.cool = 0.3;
       }
@@ -1446,12 +1485,13 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean; wild: number } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; cars: { id: number; voice: string; gear: number; rpm: number; load: number; complete: boolean }[]; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean; wild: number } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
       voices: this.active,
       engines: this.engines?.active ?? 0,
+      cars: this.engines?.playing ?? [],
       fires: this.fires?.active ?? 0,
       rotors: this.rotors?.active ?? 0,
       jets: this.jets?.active ?? 0,

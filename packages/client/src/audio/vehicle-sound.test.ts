@@ -1,40 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { boatEngine, jetskiEngine, jetskiRev, engineState, hullWash, squealLevel, squealOn, tankEngine, tankLayers, trafficEngine, tyreLevel } from './vehicle-sound';
+import { boatEngine, jetskiEngine, jetskiRev, hullWash, squealLevel, squealOn, tankEngine, tankLayers, tyreLevel } from './vehicle-sound';
 
-describe('engineState', () => {
-  it('idles when occupied and stopped, and is silent when empty', () => {
-    expect(engineState(0, true).level).toBeGreaterThan(0);
-    expect(engineState(0, false).level).toBe(0);
-  });
-
-  it('revs up within a gear and drops at the shift', () => {
-    const before = engineState(6.9, true);
-    const after = engineState(7.1, true);
-    expect(engineState(3, true).rate).toBeGreaterThan(engineState(1, true).rate);
-    expect(after.rate).toBeLessThan(before.rate);
-  });
-
-  it('brings in the high-rev loop near the top of a gear, and is the same in reverse', () => {
-    expect(engineState(1, true).high).toBe(0);
-    expect(engineState(6.9, true).high).toBeGreaterThan(0.5);
-    expect(engineState(-12, true)).toEqual(engineState(12, true));
-  });
-
-  it('stays in range at top speed and beyond', () => {
-    for (const v of [30, 45]) {
-      const e = engineState(v, true);
-      expect(e.rate).toBeLessThanOrEqual(1.5);
-      expect(e.high).toBeLessThanOrEqual(1);
-      expect(e.level).toBeLessThanOrEqual(1);
-    }
-  });
-});
-
-describe('traffic and squeal', () => {
-  it('traffic revs rise with speed', () => {
-    expect(trafficEngine(15).rate).toBeGreaterThan(trafficEngine(2).rate);
-  });
-
+describe('squeal', () => {
   it('squeals on a real slide at speed, not a gentle turn or a slow one', () => {
     expect(squealLevel(0.5, 20)).toBe(0);
     expect(squealLevel(6, 20)).toBeGreaterThan(0.8);
@@ -161,6 +128,26 @@ describe('squealOn', () => {
     expect(squealOn('sand', 6, 20)).toBe(0);
     expect(squealOn('grass', 6, 20, 1)).toBe(0);
     expect(squealOn('hard', 0, 0, 1)).toBe(1);
+  });
+});
+
+describe('car voice range and tyre roll', () => {
+  it('fades engines out toward the edge of earshot instead of cutting them', async () => {
+    const { rangeFade } = await import('./engines');
+    expect(rangeFade(20)).toBe(1);
+    expect(rangeFade(60)).toBeGreaterThan(0);
+    expect(rangeFade(60)).toBeLessThan(1);
+    expect(rangeFade(70)).toBe(0);
+  });
+
+  it('rolls quietly on paving rising with speed, crunches on sand and grass, harder in a slide, and is silent stopped', async () => {
+    const { tyreRoll } = await import('./engines');
+    expect(tyreRoll('hard', 0, 0).level).toBe(0);
+    expect(tyreRoll('hard', 0, 25).level).toBeGreaterThan(tyreRoll('hard', 0, 5).level);
+    expect(tyreRoll('hard', 0, 25).loose).toBe(false);
+    expect(tyreRoll('sand', 0, 10).loose).toBe(true);
+    expect(tyreRoll('grass', 3, 10).level).toBeGreaterThan(tyreRoll('grass', 0, 10).level);
+    expect(tyreRoll('grass', 0, 10).level).toBeGreaterThan(tyreRoll('hard', 0, 10).level);
   });
 });
 

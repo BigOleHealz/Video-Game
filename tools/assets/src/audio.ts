@@ -91,6 +91,29 @@ export const SOUNDS: Record<string, SoundSource> = {
   'casing-wood': { files: n('weapons', 'casing-wood', 3), gain: 1.4 },
   'casing-soft': { files: n('weapons', 'casing-soft', 4), gain: 1.6 },
   crash: { files: n('vehicles', 'crash', 3) },
+  /** A heavier crash over the crunch from about 30 km/h, a side-swipe's scrape, and the windows going in a hard hit (CC0, see sfx/CREDITS.md). Fetched the first time one plays. */
+  'crash-heavy': { files: ['vehicles/crash-4', 'vehicles/crash-5'], gain: 1.3 },
+  'car-scrape': { files: n('impacts', 'car-scrape', 2), gain: 1.2 },
+  'car-glass': { files: n('impacts', 'car-glass', 4), gain: 1.1 },
+  /** Car doors (Nox_Sound, CC0): opening and slamming as people get in and out, and in a carjack. Fetched the first time one plays. */
+  'car-door-open': { files: n('vehicles', 'door-open', 3), gain: 1.2 },
+  'car-door-close': { files: n('vehicles', 'door-close', 4), gain: 1.3 },
+  /** Car horns: each one's steady note, looped while it's held (client/src/audio/horns.ts picks one per model). Fetched the first time a horn sounds. */
+  'horn-car': { files: ['vehicles/horn-car'], gain: 1.2 },
+  'horn-truck': { files: ['vehicles/horn-truck'], gain: 1.2 },
+  'horn-compact': { files: ['vehicles/horn-compact'], gain: 1.2 },
+  /**
+   * Each car model's engine (client/src/audio/car-voices.ts): an idle per engine family and an on-load run, pitched by the
+   * gear and revs (CC0, see sfx/CREDITS.md). Fetched the first time a car of that model is heard; the saloon stands in until then.
+   */
+  'engine-idle-four': { files: ['vehicles/engine-idle-four'], gain: 1.6 },
+  'engine-idle-v8': { files: ['vehicles/engine-idle-v8'], gain: 1.6 },
+  'engine-idle-muscle': { files: ['vehicles/engine-idle-muscle'], gain: 1.6 },
+  'engine-idle-sport': { files: ['vehicles/engine-idle-sport'], gain: 1.6 },
+  'engine-run-six': { files: ['vehicles/engine-run-six'], gain: 1.8 },
+  'engine-run-v8': { files: ['vehicles/engine-run-v8'], gain: 1.8 },
+  /** Tyres rolling: a gravel road, played low-passed as the road's roar on paving and full on sand and grass (CC0). */
+  'tyre-gravel': { files: ['vehicles/tyre-gravel'], gain: 1.3 },
   'engine-sedan': { files: ['vehicles/civilian-car'], gain: 2 },
   'engine-supercar': { files: ['vehicles/supercar-engine'], gain: 1.6 },
   'engine-supercar-high': { files: ['vehicles/supercar-engine-high'], gain: 1.6 },
