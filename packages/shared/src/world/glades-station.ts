@@ -532,6 +532,37 @@ export function moundPathDistance(x: number, z: number): number {
 const BERTH_WATER = 12;
 
 /**
+ * The cove the mangroves leave round the dock and its berths: about BERTH_WATER out from the dock's sides and its end,
+ * its edge wandering by these waves (count round the dock, phase, share of the reach). Not a box: cut square, it showed
+ * from the air as a rectangle sawn out of the mangroves. The client cuts the canopy along the same line per pixel.
+ */
+export const GLADE_COVE = {
+  x: (GLADE_DOCK.west + GLADE_DOCK.east) / 2,
+  halfWidth: (GLADE_DOCK.east - GLADE_DOCK.west) / 2,
+  south: GLADE_DOCK.south,
+  /** The dock's root at the mound: the cove reaches no further north. */
+  north: GLADE_DOCK.north,
+  /** The point the waves turn round (a little inside the dock's end). */
+  centreZ: GLADE_DOCK.south - 6,
+  reach: BERTH_WATER * 0.95,
+  waves: [
+    [3, 1.3, 0.18],
+    [7, 0.4, 0.1],
+    [13, 2.1, 0.06],
+  ] as readonly (readonly [number, number, number])[],
+} as const;
+
+/** Metres from (x, z) out past the cove's edge (negative inside it); it stops at the dock's root, under the mound. */
+export function gladeCoveEdge(x: number, z: number): number {
+  const c = GLADE_COVE;
+  const out = Math.hypot(Math.max(0, Math.abs(x - c.x) - c.halfWidth), Math.max(0, z - c.south));
+  const a = Math.atan2(z - c.centreZ, x - c.x);
+  let reach = 1;
+  for (const [n, phase, share] of c.waves) reach += (share / 0.95) * Math.sin(n * a + phase);
+  return Math.max(out - c.reach * reach, c.north - z);
+}
+
+/**
  * Whether (x, z) is within `margin` of the visitor works' footprint (the boardwalk, the tower, the station and its
  * porch, the helipad, the dock and the airboats' berths, the mound's footpaths): the plants keep out of it.
  */
@@ -544,7 +575,7 @@ export function nearGladeWorks(x: number, z: number, margin: number): boolean {
   const d = GLADE_DOCK;
   if (x > d.west - margin && x < d.east + margin && z > d.north - margin && z < d.south + margin) return true;
   // The airboats' berths either side of the dock and the water out to the entry channel: clear for the boats.
-  if (x > d.west - BERTH_WATER - margin && x < d.east + BERTH_WATER + margin && z > d.north - margin && z < d.south + BERTH_WATER + margin) return true;
+  if (x > d.west - BERTH_WATER * 1.4 - margin && x < d.east + BERTH_WATER * 1.4 + margin && z > d.north - margin && z < d.south + BERTH_WATER * 1.4 + margin && gladeCoveEdge(x, z) < margin) return true;
   if (moundPathDistance(x, z) < 1.2 + margin) return true;
   return boardwalkDistance(x, z) < BOARDWALK.width / 2 + margin;
 }
