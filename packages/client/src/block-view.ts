@@ -313,13 +313,15 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
           const b = road.at - half + 0.5 + k * ((road.width - 1) / 8);
           stripe(Math.min(end + dir * 0.6, end + dir * 3.0), Math.max(end + dir * 0.6, end + dir * 3.0), b, b + 0.55, road.axis, white);
         }
-        // Stop line across the inbound half only.
-        const inbound = dir > 0 ? [road.at - half + 0.3, road.at - 0.3] : [road.at + 0.3, road.at + half - 0.3];
+        // Stop line across the inbound half only. Traffic keeps right: heading away from this end's crossing (-dir along
+        // the axis) its lane is on the +across side for a north-south road and the -across side for an east-west one.
+        const side = inboundSide(road.axis, dir);
+        const inbound = side < 0 ? [road.at - half + 0.3, road.at - 0.3] : [road.at + 0.3, road.at + half - 0.3];
         stripe(Math.min(end + dir * 3.3, end + dir * 3.7), Math.max(end + dir * 3.3, end + dir * 3.7), inbound[0]!, inbound[1]!, road.axis, white);
         // A straight-ahead arrow in the inbound lane, back from the stop line, on runs long enough to have one (not on a deck).
         if (a1 - a0 >= LANE_ARROW.minRun) {
           const tip = end + dir * (3.7 + LANE_ARROW.back);
-          const lane = road.at + (dir > 0 ? -1 : 1) * (half / 2);
+          const lane = road.at + side * (road.laneOffset ?? half / 2);
           const onDeck = decks.some((k) => {
             const w = bridgeBounds(k);
             const [x, z] = road.axis === 'ns' ? [lane, tip] : [tip, lane];
@@ -371,6 +373,11 @@ type Rect = [west: number, east: number, north: number, south: number];
  * its head points, `dir` the way traffic runs along the road's axis there.
  */
 export const LANE_ARROW = { length: 5.4, head: 1.8, headWidth: 0.9, shaft: 0.2, back: 5, minRun: 20 } as const;
+
+/** Which side of the centre line (+1 or -1 across) the lane that traffic uses to approach a run's end sits on: `dir` is +1 at a run's start (traffic heads -along), -1 at its end. */
+export function inboundSide(axis: 'ns' | 'ew', dir: 1 | -1): 1 | -1 {
+  return axis === 'ns' ? dir : (-dir as 1 | -1);
+}
 
 export function laneArrow(axis: 'ns' | 'ew', across: number, tip: number, dir: 1 | -1, c: THREE.Color): THREE.BufferGeometry {
   const A = LANE_ARROW;

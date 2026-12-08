@@ -238,8 +238,9 @@ function hillAt(r: FarRegion, coast: readonly (readonly [number, number])[], x: 
 /** The shore all round: a beach sloping into the water, a seawall, or a mangrove fringe, as a skirt outside the coast. */
 function planShore(r: FarRegion, coast: [number, number][], m: SkyMeshData): void {
   const n = coast.length;
-  // Which side of the walk round the coast is the sea: decided once, from the polygon's winding.
-  const outwardSign = area(coast) > 0 ? -1 : 1;
+  // Which side of the walk round the coast is the sea: decided once, from the polygon's winding. (dz, -dx) is the
+  // walk's right-hand side, which is outward for a polygon wound counter-clockwise (positive area in x, z).
+  const outwardSign = area(coast) > 0 ? 1 : -1;
   const out = coast.map((p, i) => {
     const a = coast[(i - 1 + n) % n]!;
     const b = coast[(i + 1) % n]!;
