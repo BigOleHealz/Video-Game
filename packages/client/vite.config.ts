@@ -1,38 +1,12 @@
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants } from 'node:zlib';
 import { build, defineConfig, type Plugin } from 'vite';
-
-import { CITY_WITH_BASE } from '../shared/src/world/military';
-import { isleField } from '../shared/src/viaduct-physics';
 
 const root = import.meta.dirname;
 const basisDir = resolve(root, 'node_modules/three/examples/jsm/libs/basis');
 /** Built by tools/assets. Not committed. */
 const builtAssets = resolve(root, '../../dist-assets');
-
-/** Bake the same Rapier heights a room generates. The client bundle names its matching grid by content hash. */
-function islandTerrain(): Plugin {
-  const grids = CITY_WITH_BASE.lands.filter((land) => land.outline).map((land) => {
-    const { heights } = isleField(land);
-    return Buffer.from(heights.buffer, heights.byteOffset, heights.byteLength);
-  });
-  const bytes = gzipSync(Buffer.concat(grids));
-  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-  const fileName = `assets/isle-heights-${hash}.bin.gz`;
-  return {
-    name: 'island-terrain',
-    config: () => ({ define: { 'import.meta.env.ISLE_HEIGHTS_FILE': JSON.stringify(fileName) } }),
-    generateBundle() { this.emitFile({ type: 'asset', fileName, source: bytes }); },
-    configureServer(server) {
-      server.middlewares.use('/' + fileName, (_req, res) => {
-        res.setHeader('content-type', 'application/octet-stream');
-        res.end(bytes);
-      });
-    },
-  };
-}
 
 /** Serves and ships the KTX2 transcoder and the built assets without committing copies to the repo. */
 function staticDirs(): Plugin {
@@ -154,7 +128,7 @@ function offlineWorker(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [islandTerrain(), staticDirs(), brotli(), offlineWorker(), rapierWasm()],
+  plugins: [staticDirs(), brotli(), offlineWorker(), rapierWasm()],
   server: {
     port: 5173,
     proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },

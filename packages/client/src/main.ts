@@ -1,4 +1,3 @@
-import { preloadIsleFields } from './isle-fields';
 import { COASTAL_GUN_ID_BASE, COASTAL_GUN_INTERVAL_TICKS, COASTAL_GUN_TRUNNION, coastalGunFire, coastalGunnerAt, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack } from '@game/shared';
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
 import { serializeCompileAsync } from './compile-queue';
@@ -520,7 +519,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const scale = renderScale(profile, (params.get('resolution') as ResolutionSetting | null) ?? loadResolutionSetting(), devicePixelRatio);
   // The canvas' MSAA and the scene pass' (which inherits the renderer's samples) follow the drawn pixel ratio; SMAA follows the tier (post.ts).
   const renderer = new THREE.WebGPURenderer({ antialias: scale.msaa, forceWebGL: params.has('webgl') });
-  const finishTerrain = preloadIsleFields(layout.lands);
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
   const backgroundPipelines = compilePipelinesInBackground(renderer);
@@ -563,7 +561,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
-  await finishTerrain();
   // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
   const sim = new Simulation(layout, { deferIsles: true });
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
