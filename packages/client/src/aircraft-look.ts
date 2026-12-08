@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { atan, float, max, mix, fwidth, length, mx_noise_float, positionGeometry, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
+import { atan, float, fract, max, mix, fwidth, length, mx_noise_float, positionGeometry, pow, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { VehicleModel } from '@game/shared';
 import { bearingOffBow, navLightSeen, type NavLightKit } from './warship-lights';
 import { screenOnly } from './screen-only';
@@ -10,8 +10,9 @@ import { screenOnly } from './screen-only';
  * - The F-35B's paint. Its model's skin textures are a near-flat grey, so it read as a plastic toy (#934). The paint is
  *   an even stealth grey with soft weathering, the model's own panel outlines (from its normal map) as fine seams with
  *   relief, and its low-visibility markings; the canopy is the real jet's gold-tinted glass.
- * - The rotor blur discs (#948): darker toward the tips, with faint radial streaks, standing in for the blades once the
- *   rotor is turning fast (a screen capture always strobes real blades into looking still).
+ * - The rotor blur discs (#948): a near-clear disc with one soft smear trailing each blade, standing in for the blades once
+ *   the rotor is turning fast (a screen capture always strobes real blades into looking still). The disc turns slowly
+ *   (ROTOR_SMEAR_REV), as a filmed rotor's blades drift, so the smears never flicker frame to frame.
  * - Navigation lights (#947): red to port, green to starboard, a white tail light, flashing red anti-collision beacons
  *   and white strobes, as soft blooms that glow at night and are dark (hidden) by day. No real lights: a light joining the
  *   scene re-keys every shader.
@@ -125,20 +126,35 @@ function noGreen(base: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMateri
   return m;
 }
 
-/** A rotor's blur disc: see-through at the hub, darker out to the tips, streaked by the blades. */
+/** Blades on every rotor the blur disc stands in for (the Apache's and the Black Hawk's main and tail rotors all have four). */
+export const ROTOR_BLADES = 4;
+/** How fast the blur disc's smears turn at full rotor speed (rev/s): a slow drift, like a filmed rotor's, never a strobe. */
+export const ROTOR_SMEAR_REV = 0.45;
+
+/**
+ * A rotor's blur disc: nearly clear, with a soft smear trailing each blade (darkest at the blade's leading edge, fading
+ * over the quarter turn behind it), thin at the hub where the blade roots are narrow, and a faint ring where the tips run.
+ * The smears trail toward lower angle: mirror the disc (scale.x -1) for a rotor that turns the other way.
+ * Replaced the radial starburst streaks of #948, which read as a cartoon sun.
+ */
 export function rotorDiscMaterial(): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   m.name = 'rotor blur';
   const c = uv().sub(0.5);
   const r = length(c).mul(2);
   const a = atan(c.y, c.x);
-  const streak = sin(a.mul(23)).mul(sin(a.mul(7).add(r.mul(5)))).mul(0.18).add(0.82);
-  // Thin at the hub (the blade roots are narrow and turn slowly), densest just in from the tips, a soft edge.
-  const body = smoothstep(0.12, 0.9, r).mul(0.42).add(0.1);
-  const edge = float(1).sub(smoothstep(0.93, 1, r));
+  // 0 just past a blade, rising to 1 at the next blade's leading edge: the smear behind each blade.
+  const u = fract(a.mul(ROTOR_BLADES / (Math.PI * 2)));
+  // The blade itself, ghosted (a narrow band at its leading edge), then its smear fading over the turn behind it.
+  const blade = smoothstep(0.88, 0.97, u).mul(0.75);
+  const smear = max(blade, pow(u, float(2)).mul(0.45)).mul(float(1).sub(smoothstep(0.99, 1, u)));
+  // The blades are broad at the tips and narrow at the roots, and nothing is there inside the hub.
+  const span = smoothstep(0.1, 0.3, r).mul(smoothstep(0.1, 0.9, r).mul(0.5).add(0.5));
+  const tips = smoothstep(0.9, 0.96, r).mul(float(1).sub(smoothstep(0.97, 1, r))).mul(0.18);
+  const edge = float(1).sub(smoothstep(0.96, 1, r));
   // The colour as the material's own (a colour node here drew the disc invisible on the WebGL backend).
-  m.color.setRGB(0.06, 0.064, 0.068);
-  m.opacityNode = body.mul(streak).mul(edge).mul(1.9).min(0.85);
+  m.color.setRGB(0.05, 0.052, 0.055);
+  m.opacityNode = span.mul(smear.add(0.12)).mul(edge).add(tips).min(0.8);
   return m;
 }
 

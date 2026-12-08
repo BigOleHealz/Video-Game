@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, HOLDS, type Hold, sightEye, settleShoulder, solveElbow, SQUARE_MAX, squareTwist } from './weapons';
+import { CARBINE_SIGHT_MODEL, GUN_AT, STINGER_LENGTH, Weapons, aimedHold, bendBone, boneBend, driveByHand, driveByReach, driveByReadyDir, HOLDS, type Hold, sightEye, settleShoulder, solveElbow, SQUARE_MAX, squareTwist } from './weapons';
 import { Weapon, WEAPONS } from '@game/shared';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -108,6 +108,29 @@ describe('drive-by hand', () => {
     expect(driveByHand(2.6)).toBe(-1);
     expect(driveByHand(-Math.PI / 2)).toBe(1);
     expect(driveByHand(-2.6)).toBe(1);
+  });
+
+  it('held ready, hangs out of the seat\'s own window, low and a little ahead, with the hand on that side (#778)', () => {
+    for (const side of [-1, 1] as const) {
+      const [x, y, z] = driveByReadyDir(side);
+      expect(Math.sign(x)).toBe(side);
+      expect(y).toBeLessThan(0);
+      expect(z).toBeLessThan(0);
+      expect(Math.hypot(x, y, z)).toBeCloseTo(1, 6);
+      // The hand on the window's side: the left out of a left-hand seat's window.
+      expect(driveByHand(Math.atan2(-x, -z))).toBe(side);
+    }
+  });
+
+  it('reaches full stretch out of its own window, bent inside the glass forward, back and across (#778)', () => {
+    const left = { ready: false, seatSide: -1 } as const;
+    const right = { ready: false, seatSide: 1 } as const;
+    expect(driveByReach(Math.PI / 2, left)).toBeCloseTo(0.6, 6);
+    expect(driveByReach(-Math.PI / 2, right)).toBeCloseTo(0.6, 6);
+    expect(driveByReach(-Math.PI / 2, left)).toBeLessThan(0.5);
+    expect(driveByReach(0, left)).toBeLessThan(0.5);
+    expect(driveByReach(Math.PI, right)).toBeLessThan(0.5);
+    expect(driveByReach(1, { ready: true, seatSide: -1 })).toBeLessThan(0.6);
   });
 });
 
@@ -221,7 +244,7 @@ describe('long guns on the run (#719)', () => {
    * Poses a carbine over `frames` of a run stride the way a run clip moves the body: the hips bob, the chest twists and
    * the collarbones swing every step, while the body moves forward at `speed`. Returns each frame's elbows in the gun's frame.
    */
-  function stride(frames: number, speed: number, weapons = new Weapons({ light: false }), body = rig()): { right: THREE.Vector3[]; left: THREE.Vector3[]; body: ReturnType<typeof rig>; weapons: Weapons } {
+  function stride(frames: number, speed: number, weapons = new Weapons({ light: false }), body = rig(), weapon: number = Weapon.Carbine): { right: THREE.Vector3[]; left: THREE.Vector3[]; body: ReturnType<typeof rig>; weapons: Weapons } {
     const dt = 1 / 60;
     const right: THREE.Vector3[] = [];
     const left: THREE.Vector3[] = [];
@@ -234,7 +257,7 @@ describe('long guns on the run (#719)', () => {
       body.clavicles.forEach((c, i) => c.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), k * 0.2 * Math.sin(phase + i * Math.PI)));
       body.avatar.position.z -= speed * dt;
       body.avatar.updateMatrixWorld(true);
-      weapons.pose(1, body.avatar, Weapon.Carbine, 0, false, dt);
+      weapons.pose(1, body.avatar, weapon, 0, false, dt);
       body.avatar.updateMatrixWorld(true);
       right.push(elbowInGun(body.avatar, 'R'));
       left.push(elbowInGun(body.avatar, 'L'));
@@ -259,6 +282,21 @@ describe('long guns on the run (#719)', () => {
     const run = stride(120, 7);
     for (const elbows of [run.right.slice(30), run.left.slice(30)]) expect(spread(elbows)).toBeLessThan(0.03);
   });
+
+  // Shoulder launchers are carried on the shoulder like a long gun, so they ride the stride the same way (#1073).
+  // Before, the tube stayed put in the body's frame and the elbows wandered 10-17 cm over this stride. The mortar is
+  // carried tipped up (MORTAR_CARRY_PITCH), which leans the chest a little after the shoulder is measured: like a
+  // carbine aimed that high, a centimetre or so is left (its right arm is folded tight, so the elbow feels it most).
+  for (const [weapon, most] of [[Weapon.Launcher, 0.01], [Weapon.Stinger, 0.01], [Weapon.Mortar, 0.02]] as const) {
+    it(`keeps both elbows still against the ${WEAPONS[weapon]!.name} through a sprint stride (#1073)`, () => {
+      const still = stride(30, 0, undefined, undefined, weapon);
+      const run = stride(84, 7, still.weapons, still.body, weapon);
+      for (const elbows of [run.right, run.left]) {
+        expect(spread(elbows)).toBeLessThan(most);
+        expect(step(elbows)).toBeLessThan(0.002);
+      }
+    });
+  }
 });
 
 describe('settleShoulder', () => {

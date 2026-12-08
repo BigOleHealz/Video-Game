@@ -220,13 +220,14 @@ export class RotorSounds {
       this.policeAsked = true;
       void this.bank.load(['rotor']);
     }
+    // Each kind waits only for its own recording: the military helicopters must not wait on the police loop, which only
+    // downloads once a police helicopter is about (4 stars), or the Apache and the Black Hawk fly silent.
     const police = this.bank.loop('rotor');
-    if (!police) return;
     const military = this.bank.loop(MILITARY_ROTOR);
     const turbine = this.bank.loop(HELI_TURBINE);
     const near = helis
       .map((h) => ({ h, d: h.own ? -1 : Math.hypot(h.x - listener.x, h.y - listener.y, h.z - listener.z) }))
-      .filter((x) => x.d < RANGE)
+      .filter((x) => x.d < RANGE && (x.h.military ? !!military || !!police : !!police))
       .sort((a, b) => a.d - b.d)
       .slice(0, MAX_ROTORS);
     const keep = new Set(near.map((x) => x.h.id));
@@ -245,7 +246,7 @@ export class RotorSounds {
         r = undefined;
       }
       if (!r) {
-        r = new Rotor(this.bus, sea ? military! : police, h.id, sea, sea ? turbine : null);
+        r = new Rotor(this.bus, sea ? military! : police!, h.id, sea, sea ? turbine : null);
         this.rotors.set(h.id, r);
       }
       r.update(h, listener, this.bank.gain(sea ? MILITARY_ROTOR : 'rotor'), this.bank.gain(HELI_TURBINE));

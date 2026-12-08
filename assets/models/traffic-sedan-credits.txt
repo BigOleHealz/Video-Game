@@ -12,3 +12,6 @@ trim, chrome, tail lights, interior, tyre, rim), and the paint's ambient-occlusi
 converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.85 --ground --tris 24000 --error 0.006):
 oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000 triangles with the paint's normals
 worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
+
+Later patch: tools/assets/src/patch-sedan-shelf.ts adds a flat black parcel shelf under the rear window (the original has
+none, so the boot's spare wheel showed through the glass).

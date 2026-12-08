@@ -55,6 +55,8 @@ import { doorGun } from './door-guns';
 import { bodyHeight, clearStance, stanceBusy, stepStance } from './stance';
 import { knockPush, PROP_KINDS, PROP_MAX_LAUNCH, PROP_RESPAWN_VEHICLE_CLEAR, propColliders, PropField, type Knock, PropKind } from './props';
 import type { BlockLayout, Pose } from './world/block';
+import { shoveBoatFromWhales } from './whale-boats';
+import { newWhalePose } from './whales';
 
 /** The physics key of a toppled building's debris field (its own mound beside the footprint's). */
 const fieldKey = (building: string): string => `${building}|field`;
@@ -243,6 +245,8 @@ export class Simulation {
   onWallBreak?: (ids: readonly number[], v: VehicleState, incoming: number) => void;
   /** The tick a knock is stamped with: the server's tick, or the client's estimate of it. */
   clock: () => number = () => 0;
+  /** Scratch pose for the whale-boat shove (whale-boats.ts). */
+  private readonly whaleScratch = newWhalePose();
   /** Told whenever a car knocks a prop over (the server bumps the props' state; the client starts the tumble early). */
   onKnock?: (id: number, knock: Knock, v: VehicleState | null, incoming: number) => void;
   /** What every driving step may touch: breakable walls, knockable props, crash reports and the other cars. */
@@ -283,8 +287,9 @@ export class Simulation {
     hulls: () => this.hulls(),
   };
 
-  constructor(readonly layout: BlockLayout) {
-    this.physics = new PhysicsWorld(layout);
+  /** `deferIsles`: the client's prediction world builds far isles' ground on approach (PhysicsWorld). */
+  constructor(readonly layout: BlockLayout, options: { deferIsles?: boolean } = {}) {
+    this.physics = new PhysicsWorld(layout, options);
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
@@ -937,6 +942,7 @@ export class Simulation {
       // The sub's ballast answers the swim buttons (Space up, C down); it runs on batteries, not the tank.
       const rise = isSub(v) ? subRise(!!(input.buttons & Buttons.Rise), !!(input.buttons & Buttons.Dive)) : 0;
       stepBoat(v, { throttle, steer: input.moveX, ...(rise ? { rise } : {}) }, dt, this.physics, this.hooks);
+      shoveBoatFromWhales(v, this.clock() * TICK_DT, this.whaleScratch);
       // At the destroyer's helm the handbrake (Space, the HORN button) sounds her horn while held; a wreck's is silent.
       if (isDestroyer(v)) v.horn = !v.wrecked && (input.buttons & Buttons.Handbrake) !== 0;
       // The sub runs on batteries and the destroyer on her own bunkers: neither on the tank.
@@ -1094,7 +1100,10 @@ export class Simulation {
           v.pitchRate = 0;
           v.steer = 0;
         }
-        if (boatActive(v)) stepBoat(v, IDLE, dt, this.physics, this.hooks);
+        if (boatActive(v)) {
+          stepBoat(v, IDLE, dt, this.physics, this.hooks);
+          shoveBoatFromWhales(v, this.clock() * TICK_DT, this.whaleScratch);
+        }
       } else if (vehicleActive(v) || (this.leavesMoving && this.physics.carGround(v.x, v.z, v.y).y !== v.y)) {
         if (isTank(v)) stepTank(v, IDLE, dt, this.physics, this.hooks);
         else stepVehicle(v, IDLE, dt, this.physics, this.hooks);

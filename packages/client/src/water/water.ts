@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import {
   cameraPosition,
+  Fn,
+  If,
   cameraProjectionMatrix,
   log2,
   screenSize,
@@ -465,6 +467,8 @@ export class BayWater {
     // Sawgrass Island: the bed showing through its shallows, tea-stained creeks and swamps, no surf behind the mangroves.
     // Mangrove Key's creeks too: the same tint, from a map round its trees. The maps don't overlap and clamp to zero.
     let glade: THREE.Node<'vec4'> | null = null;
+    /** Sawgrass Island's own map (not Mangrove Key's), for what floats only on the island's still water. */
+    let gladeOnly: THREE.Node<'vec4'> | null = null;
     const tints = [options.glade ? gladeTint() : null, options.mangroves?.length ? mangroveTint(options.mangroves) : null];
     for (const tint of tints) {
       if (!tint) continue;
@@ -476,6 +480,7 @@ export class BayWater {
       const size = vec2(tint.width * tint.texel, tint.height * tint.texel);
       const sample = texture(tintTex, p.xz.sub(vec2(tint.west, tint.north)).div(size));
       glade = glade ? glade.add(sample) : sample;
+      if (tint === tints[0]) gladeOnly = sample;
     }
     // Sheltered by the mangroves and sawgrass, the marsh's water lies nearly still.
     if (glade) slope = slope.mul(float(1).sub(glade.z.mul(0.8)));
@@ -514,6 +519,35 @@ export class BayWater {
       body = mix(body, vec3(0.018, 0.013, 0.006), glade.y);
     }
 
+    // Periphyton: the Everglades' golden-brown algal mats, floating in drifts on the island's still sloughs, ponds and
+    // creek margins, thickest in the shallows. Matte and opaque: no sky in them, nothing seen through them (#802).
+    let peri: FloatNode | null = null;
+    /** How light or dark the mat is here (about 0.6 to 1.4): mats are lumpy, sun-bleached on top, dark where waterlogged. */
+    let periShade: FloatNode = float(1);
+    if (gladeOnly) {
+      const g = gladeOnly;
+      // Its noise runs only over the island's shallows (a branch most of the screen skips): the rest of the sea pays one
+      // compare for it.
+      const mat = Fn(() => {
+        const out = vec2(0, 1).toVar();
+        // Shallow, still water only: the sloughs, pond margins and the prairie's pools, not a deep creek's channel or
+        // the open lagoon (the map's R is how much of the bed shows, about 1 at a hand's depth and 0 past 2.5 m).
+        const shallow = smoothstep(0.35, 0.8, g.x).mul(g.z.min(1)).toVar();
+        If(shallow.greaterThan(0.001), () => {
+          const drift = mx_noise_float(p.xz.mul(0.045)).add(mx_noise_float(p.xz.mul(0.21)).mul(0.45)).add(mx_noise_float(p.xz.mul(0.9)).mul(0.18));
+          // Real mats float in rafts and clumps with open leads of dark water between them, never one sheet: a finer
+          // noise opens holes through every drift, and no stretch is more than about three quarters covered.
+          const holes = smoothstep(-0.2, 0.2, mx_noise_float(p.xz.mul(0.55).add(17.3)).add(mx_noise_float(p.xz.mul(2.3)).mul(0.35)));
+          const cover = smoothstep(0.24, 0.56, drift.add(shallow.mul(0.4)).sub(0.32)).mul(holes).mul(shallow).mul(0.85);
+          const lumps = mx_noise_float(p.xz.mul(1.7).add(5.1)).mul(0.28).add(mx_noise_float(p.xz.mul(6.5)).mul(0.14)).add(1);
+          out.assign(vec2(cover, lumps));
+        });
+        return out;
+      })();
+      peri = mat.x;
+      periShade = mat.y;
+    }
+    const PERI = vec3(0.075, 0.062, 0.02).mul(periShade);
     const fresnel = pow(float(1).sub(max(dot(normal, view), 0)), 5).mul(0.98).add(0.02);
     if (glade) {
       // A creek between mangroves (or a swamp under cypress) mirrors the trees walling it in, not the sky: a ray off the
@@ -540,6 +574,10 @@ export class BayWater {
       const bubbles = smoothstep(-0.1, 0.45, mx_noise_float(p.xz.mul(2.6).add(vec2(time.mul(0.2), 0))).add(mx_noise_float(p.xz.mul(9)).mul(0.35)));
       const contact = smoothstep(0.05, 0.005, depthHere).mul(bubbles).mul(breakup.mul(0.5).add(0.5));
       foam = clamp(contact.add(wash.mul(breakup).mul(0.65)), 0, 1);
+      // The marsh lies still behind its mangroves: no surf breaks on its banks. Its contact foam ran a speckled white
+      // seam along every creek and pond edge, which from the air read as saw teeth (#802).
+      if (glade) foam = foam.mul(float(1).sub(glade.z.min(1)));
+      if (peri) foam = foam.mul(float(1).sub(peri));
       // Light crosses the water twice: down from the surface to what we see (its depth, about the
       // path's vertical drop), then back up along the view. Submerged walls go dark and green too.
       let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
@@ -547,15 +585,18 @@ export class BayWater {
       if (glade) absorb = mix(mix(absorb, vec3(0.35, 0.5, 0.9), glade.x), vec3(0.9, 1.5, 2.6), glade.y);
       const transmit = exp(absorb.mul(thickness.add(thickness.mul(view.y))).negate());
       const seen = viewportSharedTexture(uv).rgb;
-      material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(float(1).sub(foam));
-      material.colorNode = mix(body.mul(vec3(1).sub(transmit)), vec3(0.75, 0.76, 0.74), foam);
+      const clear = peri ? float(1).sub(foam).mul(float(1).sub(peri)) : float(1).sub(foam);
+      material.emissiveNode = seen.mul(transmit).mul(float(1).sub(fresnel)).mul(clear);
+      const surface = mix(body.mul(vec3(1).sub(transmit)), vec3(0.75, 0.76, 0.74), foam);
+      material.colorNode = peri ? mix(surface, PERI, peri) : surface;
       material.transparent = true;
       material.depthWrite = true;
     } else {
       // Without refraction the bed can't be seen through the surface: on Sawgrass Island's shallows the water takes its
       // colour (the golden marl and periphyton of the prairie, the flats' pale marl, peat under the trees) instead.
       const seen = glade ? mix(body, mix(vec3(0.2, 0.18, 0.1), vec3(0.03, 0.022, 0.012), glade.y), glade.x.mul(0.85)) : body;
-      material.colorNode = mix(seen, vec3(0.75, 0.76, 0.74), foam);
+      const surface = mix(seen, vec3(0.75, 0.76, 0.74), foam);
+      material.colorNode = peri ? mix(surface, PERI, peri) : surface;
     }
     // Sub-pixel waves far off widen the sun's glitter path; foam is matte.
     // Beckmann-style: alpha grows with the square root of the unresolved slope variance (half of it,
@@ -566,7 +607,9 @@ export class BayWater {
     // The moon isn't the sun: its path on the sea is a soft silvery spread, not a blown-out white strip as bright as
     // midday's. A rougher sheen at night spreads its one directional light (a peak about 1/alpha^2 as bright).
     const rough = max(smooth, this.night.mul(NIGHT_ROUGHNESS));
-    material.roughnessNode = mix(rough, float(0.75), foam);
+    material.roughnessNode = mix(peri ? mix(rough, float(0.95), peri) : rough, float(0.75), foam);
+    // A mat of algae is no mirror: neither the sky nor the planar reflection shows in it.
+    if (peri) material.specularIntensityNode = float(1).sub(peri.mul(0.95));
 
     // Flat water needs no vertices but the corners.
     // No water inside a hull (see hull-mask.ts): the same test as hullCovers, for each slot.

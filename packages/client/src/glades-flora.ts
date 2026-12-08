@@ -55,9 +55,9 @@ interface Kind {
 
 /** Ring reaches per tier (m): sawgrass full and light, trees full, lighter and cards. */
 export const GLADE_REACH = {
-  low: { grass: [8, 26], mangrove: [0, 12, 150], cypress: [30, 220], oak: [24, 160], palm: [30, 160] },
-  medium: { grass: [14, 40], mangrove: [12, 30, 230], cypress: [55, 320], oak: [45, 240], palm: [55, 240] },
-  high: { grass: [20, 58], mangrove: [24, 60, 320], cypress: [90, 450], oak: [80, 340], palm: [90, 340] },
+  low: { grass: [8, 30], mangrove: [0, 12, 150], cypress: [30, 220], oak: [24, 160], palm: [30, 160], shrub: 120 },
+  medium: { grass: [16, 50], mangrove: [12, 30, 230], cypress: [55, 320], oak: [45, 240], palm: [55, 240], shrub: 200 },
+  high: { grass: [24, 75], mangrove: [24, 60, 320], cypress: [90, 450], oak: [80, 340], palm: [90, 340], shrub: 280 },
 } as const;
 
 /** Seeded random 0..1 for a cell and kind. */
@@ -92,6 +92,15 @@ function hammockAt(x: number, z: number): { land: Land; h: number } | null {
     if (h !== undefined && h > WATER_LEVEL + 0.25) return { land, h };
   }
   return null;
+}
+
+/** Whether (x, z) on a hammock lies within `band` metres of its shore. */
+function hammockRim(x: number, z: number, band: number): boolean {
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    if (!hammockAt(x + Math.cos(a) * band, z + Math.sin(a) * band)) return true;
+  }
+  return false;
 }
 
 function kinds(tier: Tier): Kind[] {
@@ -159,7 +168,7 @@ function kinds(tier: Tier): Kind[] {
     },
     {
       name: 'oak',
-      spacing: 7,
+      spacing: 5.6,
       rings: [
         { model: OAK_MODEL, lod: 0, reach: reach.oak[0], shadows: tier !== 'low' },
         { model: OAK_FAR_MODEL, lod: 0, reach: reach.oak[1], shadows: false },
@@ -168,10 +177,27 @@ function kinds(tier: Tier): Kind[] {
       middle: 6,
       plant: (x, z, r) => {
         const h = hammockAt(x, z);
-        if (!h || r() < 0.2) return null;
+        if (!h || r() < 0.08) return null;
         // The mound's top is the station's mown clearing: hardwoods round its slopes, a rare one up top.
         if (h.land === GLADE_MOUND_LAND && h.h > 3.0 && r() < 0.9) return null;
-        return { y: h.h - 0.15, scale: 1.25 + 0.5 * r() };
+        return { y: h.h - 0.15, scale: 1.25 + 0.55 * r() };
+      },
+    },
+    {
+      // A hammock's edge is a wall of shrubs and saplings (cocoplum, wax myrtle, willow) round the hardwoods: without it
+      // the bare ground under the oaks showed from outside as a dark raised slab. The red mangrove's leaf-cluster crown
+      // stands in, set down on the ground.
+      name: 'shrub',
+      spacing: 3.2,
+      rings: [{ model: MANGROVE_CROWN_MODEL, lod: 0, mesh: /^crown$/, reach: reach.shrub, shadows: false }],
+      radius: 2.2,
+      middle: 1.5,
+      plant: (x, z, r) => {
+        const h = hammockAt(x, z);
+        if (!h || h.land === GLADE_MOUND_LAND || !hammockRim(x, z, 7) || r() < 0.15) return null;
+        const scale = 0.45 + 0.3 * r();
+        // The crown's underside is 2.96 m up its model: bring it down to the ground.
+        return { y: h.h - 2.96 * scale + 0.1, scale };
       },
     },
     {
@@ -239,15 +265,59 @@ export function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeM
   return m;
 }
 
-/** A tree's material from its model: leaves and moss cut out and lit as a mass, bark as it comes. */
-export function treeMaterial(src: THREE.MeshStandardMaterial, far: boolean): THREE.Material {
+/**
+ * How Sawgrass Island tones each tree material (linear multipliers, by the source material's name), and how much of an
+ * alpha-cut texel it takes to draw (moss strands thinner than the scan's).
+ */
+export interface TreeTone {
+  tint: [number, number, number];
+  cut?: number;
+}
+
+/**
+ * The island's trees, toned toward what grows there in the afternoon sun. The scans read cool and grey-green: under the
+ * blue sky light the cypress needles and oak leaves went cyan (#802). Bald cypress is a soft yellow-green in summer; live
+ * oak a deep olive. Spanish moss is a grey-green silver, carried in thin strands, not white masses.
+ */
+export function gladeTreeTone(name: string): TreeTone | null {
+  if (/mousse|moss/i.test(name)) return { tint: [1.45, 1.5, 1.3], cut: 0.62 };
+  // Grey-brown bark, not the near-white the scan's buttresses drew in the sun. The live oak's trunk material is
+  // "GraffitiTree3LOW": left PBR, the sky's sheen frosted every hammock trunk a pale blue-white.
+  if (/bark/i.test(name)) return { tint: [0.72, 0.64, 0.56] };
+  if (/graffititree/i.test(name)) return { tint: [0.8, 0.75, 0.68] };
+  if (/needle/i.test(name)) return { tint: [0.98, 0.95, 0.52] };
+  if (/oak|leaves/i.test(name)) return { tint: [1.05, 0.98, 0.62] };
+  if (/-far$/.test(name)) return { tint: [1.08, 1.0, 0.6] };
+  return null;
+}
+
+/**
+ * A tree's material from its model: leaves and moss cut out and lit as a mass, bark as it comes. The source's colour
+ * factor is kept (the cypress's moss carries 0.39: without it the moss drew near-white). With a `tone` the leaves are
+ * toned by it and lit Lambert: a PBR leaf mass picks up the blue sky as a sheen across the crown.
+ */
+export function treeMaterial(src: THREE.MeshStandardMaterial, far: boolean, tone?: (name: string) => TreeTone | null): THREE.Material {
   const cut = src.alphaTest > 0 || src.transparent || far;
-  if (!cut) return src;
-  const m = new THREE.MeshStandardNodeMaterial({ map: src.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
+  const t = tone?.(src.name || '') ?? null;
+  if (!cut) {
+    if (!t || !src.map) return src;
+    const bark = new THREE.MeshLambertNodeMaterial({ map: src.map });
+    bark.colorNode = texture(src.map, uv()).rgb.mul(vec3(src.color.r, src.color.g, src.color.b).mul(vec3(...t.tint)));
+    bark.name = `glade-${src.name || 'bark'}`;
+    return bark;
+  }
+  const m: THREE.MeshStandardNodeMaterial | THREE.MeshLambertNodeMaterial = t
+    ? new THREE.MeshLambertNodeMaterial({ map: src.map, alphaTest: t.cut ?? 0.5, side: THREE.DoubleSide })
+    : new THREE.MeshStandardNodeMaterial({ map: src.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
   if (src.map) {
-    m.colorNode = texture(src.map, uv()).rgb;
+    const factor = vec3(src.color?.r ?? 1, src.color?.g ?? 1, src.color?.b ?? 1);
+    m.colorNode = texture(src.map, uv()).rgb.mul(t ? factor.mul(vec3(...t.tint)) : factor);
     const facing = abs(normalViewGeometry.dot(positionViewDirection));
-    m.opacityNode = texture(src.map, uv()).a.mul(far ? smoothstep(0.06, 0.28, facing) : float(1));
+    const a = texture(src.map, uv()).a;
+    // A higher cut keeps only a strand's core: the alpha test runs on this, so stretch it to keep the cut-off at 0.5.
+    const alpha = t?.cut ? a.sub(t.cut).div(1 - t.cut).mul(0.5).add(0.5) : a;
+    m.opacityNode = alpha.mul(far ? smoothstep(0.06, 0.28, facing) : float(1));
+    if (t?.cut) m.alphaTest = 0.5;
   }
   m.normalNode = far ? massNormal() : normalViewGeometry.mul(0.6).add(massNormal().mul(0.6)).normalize();
   m.name = `glade-${src.name || 'leaves'}`;
@@ -297,7 +367,7 @@ export class GladesFlora {
     const dz = Math.max(BOX.north - eye.z, 0, eye.z - BOX.south);
     if (Math.hypot(dx, dz) > this.maxReach + LOAD_LEAD) return;
     this.loading = true;
-    for (const k of this.kinds) void this.load(k);
+    for (const k of this.kinds) void this.load(k).catch((e) => console.error("glade flora", k.kind.name, e));
   }
 
   private async load(k: KindState): Promise<void> {
@@ -324,6 +394,21 @@ export class GladesFlora {
         let mat: THREE.Material;
         const srcMat = src.material as THREE.MeshStandardMaterial;
         if (k.kind.name === 'sawgrass') mat = grass ??= this.own(grassMaterial(srcMat.map));
+        else if (k.kind.name === 'shrub') {
+          if (!farLeaves) {
+            // The mangrove's leaf clusters toned toward the hammock shrubs' warmer, duller olive, and lit Lambert: as PBR
+            // the low shrubs caught the sky at a glance and ringed every hammock in pale blue-white.
+            const shrub = new THREE.MeshLambertNodeMaterial({ map: srcMat.map, alphaTest: 0.5, side: THREE.DoubleSide });
+            if (srcMat.map) {
+              shrub.colorNode = texture(srcMat.map, uv()).rgb.mul(vec3(0.36, 0.42, 0.16));
+              shrub.opacityNode = texture(srcMat.map, uv()).a.mul(smoothstep(0.06, 0.28, abs(normalViewGeometry.dot(positionViewDirection))));
+            }
+            shrub.normalNode = normalViewGeometry.mul(0.75).add(massNormal().mul(0.5)).normalize();
+            shrub.name = 'glade-shrub';
+            farLeaves = this.own(shrub);
+          }
+          mat = farLeaves;
+        }
         else if (k.kind.name === 'mangrove') {
           // The mangrove's crown model holds the near crown and the far cards; its bark model the trunk and roots.
           if (rd.ring.model === MANGROVE_CROWN_MODEL) mat = farLeaves ??= this.own(crownMaterial(srcMat.map, 'glade-mangrove-far', false));
@@ -337,7 +422,7 @@ export class GladesFlora {
           const far = /-far$/.test(rd.ring.model);
           let made = mats.get(srcMat);
           if (!made) {
-            made = treeMaterial(srcMat, far);
+            made = treeMaterial(srcMat, far, gladeTreeTone);
             if (made !== srcMat) this.owned.push(made);
             mats.set(srcMat, made);
           }
@@ -479,7 +564,9 @@ export class GladesFlora {
           const planted = this.cells.get(j * nx + i)?.[k.index];
           if (!planted) continue;
           for (let p = 0; p < planted.length; p += 5) {
-            const d = Math.hypot(planted[p]! - eye.x, planted[p + 2]! - eye.z);
+            // From the camera itself, not along the ground: seen from the air a tree's crossed far cards are edge-on blobs,
+            // and the canopy shell under them (glades-view.ts) draws them better.
+            const d = Math.hypot(planted[p]! - eye.x, planted[p + 1]! + k.kind.middle * planted[p + 4]! - eye.y, planted[p + 2]! - eye.z);
             if (d > last) continue;
             const sc = planted[p + 4]!;
             this.sphere.center.set(planted[p]!, planted[p + 1]! + k.kind.middle * sc, planted[p + 2]!);
@@ -545,5 +632,13 @@ export class GladesFlora {
 /** Where each kind's plants stop being drawn on a tier (m), a little inside their last ring, for the canopy shell. */
 export function shellReach(tier: Tier): ShellReach {
   const r = GLADE_REACH[tier];
-  return { grass: r.grass[1] * 0.9, mangrove: r.mangrove[2] * 0.92, cypress: r.cypress[1] * 0.92, hammock: Math.min(r.oak[1], r.palm[1]) * 0.92 };
+  return {
+    grass: r.grass[1] * 0.9,
+    mangrove: r.mangrove[2] * 0.92,
+    cypress: r.cypress[1] * 0.92,
+    hammock: Math.min(r.oak[1], r.palm[1]) * 0.92,
+    mangroveCards: r.mangrove[1],
+    cypressCards: r.cypress[0],
+    hammockCards: r.oak[0],
+  };
 }

@@ -7,9 +7,19 @@ import { cutAirframe, readAirframe, preparedAirframeId, type Built } from './air
 export { AIRFRAMES } from './airframes';
 import { JetExhaust, type Exhaust } from './jet-exhaust';
 import { launchPiece, newFlight, stepPiece, sunk, flatAttitude, type PieceFlight, type StepEvent } from './aircraft-breakup';
-import { AircraftLights, blackHawkMaterial, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM } from './aircraft-look';
+import { AircraftLights, blackHawkMaterial, f35Material, rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM, ROTOR_SMEAR_REV } from './aircraft-look';
 import { NavLightKit } from './warship-lights';
 import { DoorGunKit, type DoorGunAim, type DoorGunParts } from './door-gun-view';
+
+/**
+ * Which way a rotor turns seen from its blur disc's own normal (+1 the way the disc's smears trail, -1 the other): the
+ * disc is laid in the rotor's plane by a quarter turn about z (an 'x' rotor, normal -x) or x (a 'z' rotor, normal +z).
+ * Pure, for tests.
+ */
+export function discHand(axis: 'x' | 'y' | 'z', rev: number): 1 | -1 {
+  const s = rev >= 0 ? 1 : -1;
+  return (axis === 'x' ? -s : s) as 1 | -1;
+}
 
 const MODEL_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 const MODEL_TURN = new THREE.Quaternion();
@@ -274,7 +284,10 @@ export class AircraftView {
         d!.spin[i] = (d!.spin[i]! + dt * r.rev * Math.PI * 2 * rpm) % (Math.PI * 2);
         r.group.rotation[r.axis] = d!.spin[i]!;
         // Fast enough, the blades give way to the blur disc (screen captures strobe real blades into looking still).
-        if (r.disc) r.disc.visible = rpm > ROTOR_DISC_FROM;
+        if (r.disc) {
+          r.disc.visible = rpm > ROTOR_DISC_FROM;
+          r.disc.rotation.y = (r.disc.rotation.y + Math.sign(r.disc.scale.x) * dt * Math.PI * 2 * ROTOR_SMEAR_REV * rpm) % (Math.PI * 2);
+        }
         if (!d!.charred) r.group.visible = rpm < ROTOR_BLADES_UNTIL;
       });
       // Gear: the legs fold up into the bays and hide, then the doors swing shut under them (the reverse coming down).
@@ -524,13 +537,17 @@ export class AircraftView {
       const group = new THREE.Group();
       group.position.copy(b.pivots[i]!);
       for (const part of b.parts[1 + i]!) group.add(new THREE.Mesh(part.geometry, part.material));
-      // A faint disc in the blades' plane (it doesn't spin with them), so the turning rotor reads as a blur.
+      // A faint disc in the blades' plane, so the turning rotor reads as a blur. It is laid in the plane by its frame and
+      // turns (slowly, see ROTOR_SMEAR_REV) about its own normal, mirrored for a rotor that turns the other way so the
+      // smears trail the blades.
+      const frame3 = new THREE.Group();
+      if (r.cut.axis === 'x') frame3.rotation.z = Math.PI / 2;
+      if (r.cut.axis === 'z') frame3.rotation.x = Math.PI / 2;
+      frame3.position.copy(b.pivots[i]!);
       const disc = new THREE.Mesh(this.discGeo, this.discMat);
-      disc.scale.setScalar(r.cut.radius * 0.97);
-      if (r.cut.axis === 'x') disc.rotation.z = Math.PI / 2;
-      if (r.cut.axis === 'z') disc.rotation.x = Math.PI / 2;
-      disc.position.copy(b.pivots[i]!);
-      fit.add(disc);
+      disc.scale.set(r.cut.radius * 0.97 * discHand(r.cut.axis, r.rev), r.cut.radius * 0.97, r.cut.radius * 0.97);
+      frame3.add(disc);
+      fit.add(frame3);
       // A rotor that breaks off hangs from its piece (the tail rotor from the tail boom).
       const k = breakup.findIndex((brk) => brk.rotors?.includes(i));
       if (k >= 0) {
