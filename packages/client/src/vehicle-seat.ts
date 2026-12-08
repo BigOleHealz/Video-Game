@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { BLACK_HAWK_COPILOT, carSeatHip, HUMVEE_REAR_ROW, seatPoint, SUB_DOME, SUB_PILOT_FLOOR, SUB_PILOT_HIP, SUB_PILOT_TOES, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
+import type { SeatReaction } from './seat-reaction';
 
 /**
  * Players at the controls of a vehicle: where their body sits in the vehicle's frame (forward -Z, y up), what their
@@ -215,6 +216,7 @@ const v = {
   q: new THREE.Quaternion(),
   s: new THREE.Vector3(),
   m: new THREE.Matrix4(),
+  tilt: new THREE.Vector3(),
 };
 
 /** Where a hand grips, in the vehicle's frame: out from the middle of the wheel by `spread`, turned by `turn` about its axis. */
@@ -245,12 +247,22 @@ export function seatedScale(seat: Seat, headAboveHip: number, roof: number): num
  * seat (standing, its feet on the deck), turned and tipped with the vehicle, scaled to clear `roof`; then hands on
  * the controls turned by `steer` (-1..1, positive right) and a straddler's feet in the footwells.
  */
+/**
+ * The axis of a turn made of `pitch` rad about `right` and `roll` rad about `forward` (both world, unit): turning by
+ * the two's combined size about it. A small-angle blend, close enough for a lean and a roll of a few tenths each.
+ */
+function tiltAxis(right: THREE.Vector3, forward: THREE.Vector3, pitch: number, roll: number): THREE.Vector3 {
+  const len = Math.hypot(pitch, roll) || 1;
+  // Right-handed: forward x up is the car's right, so a positive turn about forward tips the top to the right.
+  return v.tilt.copy(right).multiplyScalar(pitch / len).addScaledVector(forward, roll / len).normalize();
+}
+
 /** How far a body dead at the wheel folds forward over it (radians, on top of the seat's lean), and its head drops. */
 const SLUMP_SPINE = 0.75;
 const SLUMP_HEAD = 0.6;
 
 /** Seats `avatar` at the controls; `slumped` (dead at the wheel) folds it over the wheel with its hands in its lap. */
-export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Matrix4, steer: number, roof = Infinity, slumped = false): void {
+export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Matrix4, steer: number, roof = Infinity, slumped = false, react?: SeatReaction): void {
   const rig = riderRig(avatar);
   matrix.decompose(v.local, v.q, v.s);
   avatar.quaternion.copy(v.q);
@@ -279,9 +291,14 @@ export function seatAvatar(avatar: THREE.Object3D, seat: Seat, matrix: THREE.Mat
   // The vehicle's right and forward in the world, for the poles.
   const right = v.side.set(1, 0, 0).applyQuaternion(v.q);
   const forward = v.axis.set(0, 0, -1).applyQuaternion(v.q);
-  const lean = (seat.lean ?? 0) + (slumped ? SLUMP_SPINE : 0);
-  if (lean) leanSpine(rig.spine, right, -lean);
-  if (slumped && rig.head) leanSpine(rig.head, right, -SLUMP_HEAD);
+  const lean = (seat.lean ?? 0) + (slumped ? SLUMP_SPINE : 0) + (react?.lean ?? 0);
+  // A round's reaction (seat-reaction.ts) rolls the trunk and the head about the car's length as well: one turn each,
+  // about the axis the two make together (leanSpine starts each frame from the clip's pose, so it's called once a bone).
+  const roll = react?.roll ?? 0;
+  if (lean || roll) leanSpine(rig.spine, tiltAxis(right, forward, -lean, roll), Math.hypot(lean, roll));
+  const nod = (slumped ? SLUMP_HEAD : 0) + (react?.headPitch ?? 0);
+  const tip = react?.headRoll ?? 0;
+  if ((nod || tip) && rig.head) leanSpine(rig.head, tiltAxis(right, forward, -nod, tip), Math.hypot(nod, tip));
   if (seat.footwell) {
     // Feet on the car's floor short of the pedals, knees up and a little out: the seated clip's legs are for no car in particular.
     for (const side of [-1, 1] as const) {
