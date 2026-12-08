@@ -43,6 +43,24 @@ describe('the land across the bay', () => {
     expect(again.land.positions.length).toBe(plan.land.positions.length);
   });
 
+  it('slopes its beaches and seawalls out into the water, not in under the land', () => {
+    // Regression: planShore's "outward" normal pointed inland, so every skirt sank under its own region's ground
+    // and the far shore had no beach or seawall edge.
+    const P = plan.land.positions;
+    let feet = 0;
+    for (let v = 0; v < P.length / 3; v++) {
+      const style = plan.land.styles[v];
+      if (style !== SkyStyle.Sand && style !== SkyStyle.Seawall && style !== SkyStyle.Mangrove) continue;
+      const [x, y, z] = [P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!];
+      if (y >= 0) continue; // the inner edge, on the coast itself
+      feet++;
+      // The skirt's foot stands in the water: outside every region, and never in the playable bay.
+      expect(regionOf(x, z), `skirt foot at ${x.toFixed(0)},${z.toFixed(0)}`).toBeUndefined();
+      expect(insideBay(x, z), `skirt foot at ${x.toFixed(0)},${z.toFixed(0)}`).toBe(false);
+    }
+    expect(feet).toBeGreaterThan(1000);
+  });
+
   it('lights the tall towers with beacons and the key with its lighthouse', () => {
     expect(plan.parts.filter((p) => p.style === SkyStyle.Beacon).length).toBeGreaterThan(15);
     expect(plan.parts.some((p) => p.style === SkyStyle.Lamp)).toBe(true);
