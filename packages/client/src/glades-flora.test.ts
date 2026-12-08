@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { gladeField, gladeZoneAt, GladeZone, GLADES_LANDS, GLADE_BOX, GLADE_STEP, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
+import { gladeField, gladeZoneAt, GladeZone, GLADES_LANDS, GLADE_BOX, GLADE_STEP, GUMBO_LIMBO, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
 import { gladeTreeTone, GladesFlora, GLADE_REACH, shellReach, treeMaterial } from './glades-flora';
 import { bedTile, canopyTile } from './glades-view';
 
@@ -194,6 +194,32 @@ describe('Sawgrass Island plants', () => {
     // Elsewhere (Palm Cay, Isla Larga) without a tone the bark comes back as it was.
     expect(treeMaterial(bark, false)).toBe(bark);
     for (const name of ['cypreschauve_needles_D', 'LiveOakLeaves', 'hammock-oak-far']) expect(gladeTreeTone(name)!.tint[2]).toBeLessThan(0.7);
+    // Regression (#912): the hammocks' palms kept their PBR trunks and fronds, and drew pale blue-white among the oaks.
+    for (const name of ['Tree_0Mat', 'Tree_2Mat', 'Tree_3Mat']) expect(treeMaterial(new THREE.MeshStandardMaterial({ map, name }), false, gladeTreeTone), name).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    expect(treeMaterial(new THREE.MeshStandardMaterial({ map, name: 'Tree_1Mat', alphaTest: 0.2 }), false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    expect(treeMaterial(new THREE.MeshStandardMaterial({ map, name: 'fern_02', alphaTest: 0.5 }), false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
     map.dispose();
+  });
+
+  it('carpets the hammocks\' floor with ferns and understory shrubs, and nowhere else', () => {
+    // Regression (#912): under Gumbo Limbo's oaks the floor was bare ground, no ferns, litter or undergrowth.
+    const f = new GladesFlora(null, 'low');
+    f.plantNow(GUMBO_LIMBO.x, GUMBO_LIMBO.z);
+    const counts = f.planted();
+    expect(counts['fern-b']! + counts['fern-c']!).toBeGreaterThan(300);
+    expect(counts['understory-a']! + counts['understory-c']!).toBeGreaterThan(40);
+    // Seeded: the same each visit.
+    const g = new GladesFlora(null, 'low');
+    g.plantNow(GUMBO_LIMBO.x, GUMBO_LIMBO.z);
+    expect(g.planted()).toEqual(counts);
+    // None round the ranger station: its mound is mown, and the prairie and water round it bare of them.
+    const station = new GladesFlora(null, 'low');
+    station.plantNow(1810, -1070);
+    const there = station.planted();
+    expect(there.oak).toBeGreaterThan(0);
+    for (const k of ['fern-b', 'fern-c', 'understory-a', 'understory-c']) expect(there[k], k).toBe(0);
+    station.dispose();
+    f.dispose();
+    g.dispose();
   });
 });

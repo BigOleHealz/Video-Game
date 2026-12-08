@@ -25,6 +25,10 @@ export const CYPRESS_MODEL = 'glades/bald-cypress';
 export const CYPRESS_FAR_MODEL = 'glades/bald-cypress-far';
 export const OAK_MODEL = 'glades/hammock-oak';
 export const OAK_FAR_MODEL = 'glades/hammock-oak-far';
+/** The hammock floor's ferns (Poly Haven's Fern 02: two of its ferns, `fern-b` and `fern-c`). */
+export const FERN_MODEL = 'glades/hammock-fern';
+/** The hammock understory's shrubs: the keys' scrub thickets (Shrub 02 sprigs on crossed cards), shared with them. */
+export const UNDERSTORY_MODEL = 'cays/scrub-near';
 
 /** Cell side (m). */
 const CELL = 32;
@@ -53,11 +57,14 @@ interface Kind {
   plant: (x: number, z: number, r: () => number) => { y: number; scale: number } | null;
 }
 
-/** Ring reaches per tier (m): sawgrass full and light, trees full, lighter and cards. */
+/**
+ * Ring reaches per tier (m): sawgrass full and light, trees full, lighter and cards. The hammock floor's ferns and
+ * understory shrubs are only ever seen from among the trees, so they stop close: past them the trunks hide the floor.
+ */
 export const GLADE_REACH = {
-  low: { grass: [8, 30], mangrove: [0, 12, 150], cypress: [30, 220], oak: [24, 160], palm: [30, 160], shrub: 120 },
-  medium: { grass: [16, 50], mangrove: [12, 30, 230], cypress: [55, 320], oak: [45, 240], palm: [55, 240], shrub: 200 },
-  high: { grass: [24, 75], mangrove: [24, 60, 320], cypress: [90, 450], oak: [80, 340], palm: [90, 340], shrub: 280 },
+  low: { grass: [8, 30], mangrove: [0, 12, 150], cypress: [30, 220], oak: [24, 160], palm: [30, 160], shrub: 120, fern: 10, understory: 30 },
+  medium: { grass: [16, 50], mangrove: [12, 30, 230], cypress: [55, 320], oak: [45, 240], palm: [55, 240], shrub: 200, fern: 18, understory: 50 },
+  high: { grass: [24, 75], mangrove: [24, 60, 320], cypress: [90, 450], oak: [80, 340], palm: [90, 340], shrub: 280, fern: 26, understory: 70 },
 } as const;
 
 /** Seeded random 0..1 for a cell and kind. */
@@ -103,6 +110,56 @@ function hammockRim(x: number, z: number, band: number): boolean {
   return false;
 }
 
+/**
+ * A hammock's floor (not the station's mound) at (x, z), a couple of metres in from its shore: where the ferns and the
+ * understory grow. Its ground height, or null.
+ */
+function hammockFloor(x: number, z: number): number | null {
+  const h = hammockAt(x, z);
+  if (!h || h.land === GLADE_MOUND_LAND || h.h < WATER_LEVEL + 0.4) return null;
+  return h.h;
+}
+
+/** Patches of fern tens of metres across, thick in the damp hollows and thin under the densest shade (-1 to 1). */
+function fernPatch(x: number, z: number): number {
+  return Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2.2) * Math.cos(z * 0.09 - Math.sin(x * 0.05) * 1.8);
+}
+
+/** One of the fern scan's two ferns as its own kind (each ring draws all of a kind's meshes at every plant). */
+function fernKind(mesh: 'fern-b' | 'fern-c', reach: number, salt: number): Kind {
+  return {
+    name: mesh,
+    spacing: 2.1,
+    rings: [{ model: FERN_MODEL, lod: 0, mesh: new RegExp(`^${mesh}$`), reach, shadows: false }],
+    radius: 0.9,
+    middle: 0.3,
+    plant: (x, z, r) => {
+      const h = hammockFloor(x, z);
+      if (h === null) return null;
+      // Sword and Boston fern carpet a hammock's floor in drifts, with bare litter between.
+      if (r() > 0.32 + 0.38 * fernPatch(x + salt, z - salt)) return null;
+      return { y: h - 0.04, scale: 1.7 + 0.9 * r() };
+    },
+  };
+}
+
+/** One of the scrub thickets as a kind: wild coffee, marlberry and myrsine, chest high under the oaks. */
+function understoryKind(mesh: 'scrub-a' | 'scrub-c', reach: number): Kind {
+  return {
+    name: `understory-${mesh.slice(-1)}`,
+    spacing: 6.5,
+    rings: [{ model: UNDERSTORY_MODEL, lod: 0, mesh: new RegExp(`^${mesh}$`), reach, shadows: false }],
+    radius: 1.6,
+    middle: 0.8,
+    plant: (x, z, r) => {
+      const h = hammockFloor(x, z);
+      // The rim's own shrub wall (the "shrub" kind) already stands there.
+      if (h === null || r() < 0.55 || hammockRim(x, z, 6)) return null;
+      return { y: h - 0.05, scale: 0.55 + 0.35 * r() };
+    },
+  };
+}
+
 function kinds(tier: Tier): Kind[] {
   const reach = GLADE_REACH[tier];
   const grassSpacing = tier === 'low' ? 1.25 : tier === 'medium' ? 0.95 : 0.85;
@@ -142,6 +199,9 @@ function kinds(tier: Tier): Kind[] {
         if (gladeZoneAt(x, z) !== GladeZone.Mangrove) return null;
         const bed = gladesBedY(x, z);
         if (bed < WATER_LEVEL - 1.35) return null;
+        // Not up out of dry ground (the shell mound stands over the belt's zone): set on the bed under it, a tree stood
+        // buried to its crown in the lawn.
+        if (hammockAt(x, z)) return null;
         return { y: bed, scale: 0.6 + 0.5 * r() };
       },
     },
@@ -216,6 +276,10 @@ function kinds(tier: Tier): Kind[] {
         return { y: h.h - 0.2, scale: 0.8 + 0.3 * r() };
       },
     },
+    fernKind('fern-b', reach.fern, 0),
+    fernKind('fern-c', reach.fern, 37),
+    understoryKind('scrub-a', reach.understory),
+    understoryKind('scrub-c', reach.understory),
   ];
 }
 
@@ -266,6 +330,22 @@ export function grassMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeM
 }
 
 /**
+ * The hammock understory's shrubs (the keys' scrub-near sprigs): alpha-tested with the near cards' low cutoff, each card
+ * fading as it turns edge-on, toned to the duller, darker green of shrubs grown in shade and lit Lambert as one mass
+ * (a PBR card caught the sky and greyed, as the rim's shrubs did).
+ */
+export function understoryMaterial(map: THREE.Texture | null): THREE.MeshLambertNodeMaterial {
+  const m = new THREE.MeshLambertNodeMaterial({ map, alphaTest: 0.32, side: THREE.DoubleSide });
+  if (map) {
+    m.colorNode = texture(map, uv()).rgb.mul(vec3(0.62, 0.66, 0.38));
+    m.opacityNode = texture(map, uv()).a.mul(smoothstep(0.05, 0.3, abs(normalViewGeometry.dot(positionViewDirection))));
+  }
+  m.normalNode = massNormal();
+  m.name = 'glade-understory';
+  return m;
+}
+
+/**
  * How Sawgrass Island tones each tree material (linear multipliers, by the source material's name), and how much of an
  * alpha-cut texel it takes to draw (moss strands thinner than the scan's).
  */
@@ -288,6 +368,12 @@ export function gladeTreeTone(name: string): TreeTone | null {
   if (/needle/i.test(name)) return { tint: [0.98, 0.95, 0.52] };
   if (/oak|leaves/i.test(name)) return { tint: [1.05, 0.98, 0.62] };
   if (/-far$/.test(name)) return { tint: [1.08, 1.0, 0.6] };
+  // The fern scan's fronds: a shade-grown yellower green than its lush scan.
+  if (/fern/i.test(name)) return { tint: [0.9, 0.88, 0.55] };
+  // The palms (marina-palm: Tree_0Mat its trunk, Tree_1Mat the fronds, Tree_2Mat the boots, Tree_3Mat the stems). Left
+  // PBR, the sky's sheen frosted their tan trunks the same pale blue-white as the oaks' and turned the fronds cyan (#912).
+  if (/^Tree_1Mat$/.test(name)) return { tint: [0.95, 0.92, 0.6] };
+  if (/^Tree_[023]Mat$/.test(name)) return { tint: [0.74, 0.68, 0.6] };
   return null;
 }
 
@@ -357,7 +443,7 @@ export class GladesFlora {
   }
 
   /**
-   * Starts loading the plants' models (about 2 MB: sawgrass, cypress, oak, the red mangrove) once the camera comes within
+   * Starts loading the plants' models (about 2.4 MB: sawgrass, cypress, oak, the red mangrove, the hammock floor's ferns and scrub) once the camera comes within
    * LOAD_LEAD of the furthest ring round the island. They were loaded at start, which put them in every player's first
    * download (the 15 MB budget) though the island is over a kilometre from the city.
    */
@@ -394,6 +480,7 @@ export class GladesFlora {
         let mat: THREE.Material;
         const srcMat = src.material as THREE.MeshStandardMaterial;
         if (k.kind.name === 'sawgrass') mat = grass ??= this.own(grassMaterial(srcMat.map));
+        else if (k.kind.name.startsWith('understory')) mat = farLeaves ??= this.own(understoryMaterial(srcMat.map));
         else if (k.kind.name === 'shrub') {
           if (!farLeaves) {
             // The mangrove's leaf clusters toned toward the hammock shrubs' warmer, duller olive, and lit Lambert: as PBR

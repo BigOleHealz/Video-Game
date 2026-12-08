@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { attribute, bumpMap, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { atan, attribute, bumpMap, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import {
-  moundPathDistance, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
+  moundPathDistance, nearCamp, nearGladeWorks, gladeCoveEdge, GLADE_COVE, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
   type IsleField, type Land,
 } from '@game/shared';
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
@@ -35,6 +35,18 @@ const NEAR_SHARE = 0.8;
 const DEEP = WATER_LEVEL - 14;
 /** The skirt hung under each tile's edge, so tiles of different steps never show a crack between them. */
 const SKIRT = 0.8;
+/**
+ * How far round the visitor works and the camp (m) the trees' mass in the canopy shell keeps clear: inside the plants'
+ * own margin (glades-flora.ts), so the crowns at its edge overhang the shell's sloping foot instead of a gap.
+ */
+const WORKS_CLEAR = 1.5;
+/**
+ * Round the dock's cove (shared GLADE_COVE): the shell is cut per pixel this far out past the cove's edge (m), short of
+ * the nearest trunks (glades-flora.ts plants none within 2.9 m) so their crowns overhang it; its corners drop to the
+ * water this far inside the edge (negative), a grid step and more inside the cut, so the cut runs across level mass.
+ */
+const COVE_CUT = 2;
+const COVE_FOOT = -3.5;
 /** Tile builds per frame. */
 const BUILDS_PER_FRAME = 1;
 /** The far proxy's grid (m). */
@@ -300,6 +312,7 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
   const cards: number[] = [];
   const grassy: number[] = [];
   const grows: boolean[] = [];
+  const moundField = isleField(GLADE_MOUND_LAND);
   for (let b = 0; b < n; b++) {
     for (let a = 0; a < n; a++) {
       const gi = Math.min(f.nx - 1, i0 + a * step);
@@ -372,9 +385,26 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
         r = reach.cypress;
         inner = reach.cypressCards;
       } else grow = false;
+      // A corner cleared of what would grow there: bare, down at the water like any other.
+      const clear = (): false => {
+        h = WATER_LEVEL - 0.4;
+        return false;
+      };
+      // Trees keep out of the visitor works and the smugglers' camp (glades-flora.ts plants none within their crowns'
+      // reach), and so does their mass: standing on over the dock's berths and the mound's paths with no tree in it, it
+      // drew a flat dark-green sheet over the water round the airboats, hiding the dock from the air.
+      // Round the dock's cove the shader cuts the mass along the cove's own wandering line (COVE_CUT), so here it only
+      // keeps the shell's sloping foot well inside that line, where the grid's steps don't show.
+      const cove = gladeCoveEdge(x, z);
+      if (grow && !grass && (cove < COVE_FOOT || (cove > COVE_CUT + 4 && (nearGladeWorks(x, z, WORKS_CLEAR) || nearCamp(x, z, WORKS_CLEAR))))) grow = clear();
+      // Nor does the mangrove belt's run on under the shell mound: its slopes stand above the water there, and the belt's
+      // mass poked out of the lawn round its foot as dark wedges.
+      if (grow && !hammock && (isleFieldAt(moundField, x, z) ?? -9) > WATER_LEVEL + 0.25) grow = clear();
       // A bare corner (the shell's edge, where it slopes into the water) is nudged off the grid, so the edge of a stand
       // wanders instead of stepping along the grid in straight runs.
-      const jitter = grow ? 0 : 0.42 * step * GLADE_STEP;
+      // Trees' corners wander too: a crown line is never ruled, and along a dredged channel or the dock's cove the belt's
+      // edge otherwise ran dead straight with square notches where the grid stepped.
+      const jitter = grow && grass ? 0 : 0.42 * step * GLADE_STEP;
       pos.push(x + jitter * noise2(x / 5.3 + 31, z / 5.3), h, z + jitter * noise2(x / 5.3, z / 5.3 - 47));
       col.push(c[0], c[1], c[2]);
       far.push(r);
@@ -443,23 +473,31 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
   return compact(g);
 }
 
-/** The colour of a hammock's or the mound's ground at a point (linear RGB). */
-function landColour(mound: boolean, x: number, z: number, h: number, out: [number, number, number]): void {
+/**
+ * The colour of a hammock's or the mound's ground at a point (linear RGB), and on the mound how much of it is lawn and
+ * how much bare shell (`cover`: lawn, shell). The mound's lawn and shell take their colour from real textures in the
+ * shader (the grass set and Poly Haven's coral mud); its vertex colour only shades them.
+ */
+function landColour(mound: boolean, x: number, z: number, h: number, out: [number, number, number], cover: [number, number]): void {
   const n1 = noise2(x / 6, z / 6);
   const n2 = noise2(x / 1.9, z / 1.9);
   if (mound) {
     // Mown grass over the shell, rough and weedy down the slopes, the shell showing through where it's worn: along the
-    // footpaths (dock to porch, round to the boardwalk, out to the helipad) and in patches on the steep sides.
+    // footpaths (dock to porch, round to the boardwalk, out to the helipad), in patches on the steep sides, and all
+    // round its foot, where the water has washed the soil off and left a beach of broken shell and marl.
+    const above = h - WATER_LEVEL;
     const rough = smooth(3.2, 1.2, h);
     const path = smooth(1.4, 0.7, moundPathDistance(x, z));
     const scuff = smooth(0.35, 0.75, n1) * smooth(0.4, 1.4, h) * smooth(3.3, 2.6, h);
-    const shell = Math.min(1, path + scuff * 0.8);
-    const gr = 0.125 + 0.04 * rough + 0.025 * n2;
-    const gg = 0.12 + 0.02 * rough + 0.025 * n2;
-    const gb = 0.03 + 0.01 * rough + 0.008 * n2;
-    out[0] = gr + (0.38 + 0.04 * n2 - gr) * shell;
-    out[1] = gg + (0.33 + 0.04 * n2 - gg) * shell;
-    out[2] = gb + (0.24 + 0.03 * n2 - gb) * shell;
+    const beach = smooth(1.15 + 0.35 * n1, 0.55 + 0.2 * n2, above);
+    const shell = Math.min(1, path + scuff * 0.8 + beach);
+    // Lusher where it's flat and kept, drier and patchier down the slopes; a little light and dark between.
+    const lush = 1 + 0.12 * n2 - 0.1 * rough;
+    out[0] = lush * (1 + 0.18 * rough);
+    out[1] = lush * (1 + 0.04 * rough);
+    out[2] = lush * (1 - 0.05 * rough);
+    cover[0] = 1;
+    cover[1] = shell;
     return;
   }
   // Leaf litter and black humus over limestone, ferns and saw palmetto green in patches, wet near the water.
@@ -471,6 +509,8 @@ function landColour(mound: boolean, x: number, z: number, h: number, out: [numbe
   out[0] = (r + (0.06 - r) * fern) * (1 - 0.4 * wet);
   out[1] = (g + (0.085 - g) * fern) * (1 - 0.4 * wet);
   out[2] = (b + (0.03 - b) * fern) * (1 - 0.4 * wet);
+  cover[0] = 0;
+  cover[1] = 0;
 }
 
 /** A hammock's or the mound's ground: its isle field's triangles that stand above the water, coloured per vertex. */
@@ -482,7 +522,9 @@ export function landGround(l: Land, f: IsleField, stride: number): Part {
   const step = ISLE_FIELD_STEP * stride;
   const pos = new Float32Array(ni * nj * 3);
   const col = new Float32Array(ni * nj * 3);
+  const mix2 = new Float32Array(ni * nj * 2);
   const rgb: [number, number, number] = [0, 0, 0];
+  const cover: [number, number] = [0, 0];
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const k = i * nj + j;
@@ -490,8 +532,9 @@ export function landGround(l: Land, f: IsleField, stride: number): Part {
       const z = z0 + j * step;
       const y = f.heights[i * stride * f.cols + j * stride]!;
       pos.set([x, y, z], k * 3);
-      landColour(mound, x, z, y, rgb);
+      landColour(mound, x, z, y, rgb, cover);
       col.set(rgb, k * 3);
+      mix2.set(cover, k * 2);
     }
   }
   const index: number[] = [];
@@ -509,6 +552,7 @@ export function landGround(l: Land, f: IsleField, stride: number): Part {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('cover', new THREE.BufferAttribute(mix2, 2));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
@@ -654,6 +698,7 @@ export class GladesView {
   private whole: THREE.Mesh | null = null;
   private readonly bed: THREE.MeshLambertNodeMaterial;
   private readonly ground: THREE.MeshLambertNodeMaterial;
+  private readonly litter: THREE.MeshLambertNodeMaterial;
   private readonly far: THREE.MeshLambertNodeMaterial;
   private readonly shell: THREE.MeshLambertNodeMaterial;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
@@ -712,8 +757,50 @@ export class GladesView {
     this.ground = new THREE.MeshLambertNodeMaterial();
     const grassTex = texture(grassMap, p.div(1.8)).rgb;
     const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
-    this.ground.colorNode = vcol.mul(grassLum.mul(0.9).add(0.55)).mul(mottle);
+    const litter = vcol.mul(grassLum.mul(0.9).add(0.55)).mul(mottle);
+    // The mound (cover.x 1): a real lawn, not a flat wash. The grass set's own colour, cooled and darkened from its
+    // yellow-olive (which, flat-tinted, drew the whole mound mustard from the air) to a kept Florida lawn's green, over
+    // patches tens of metres across of lusher and of sun-dried grass; at two scales so the 1.8 m tile never shows.
+    const cover = attribute<'vec2'>('cover', 'vec2');
+    const grassFar = texture(grassMap, vec2(p.y.mul(0.8).sub(p.x.mul(0.6)), p.x.mul(0.8).add(p.y.mul(0.6))).div(7.3)).rgb;
+    const dry = smoothstep(0.05, 0.6, mx_noise_float(vec2(p.x.mul(0.045).add(2.3), p.y.mul(0.06))))
+      .mul(0.7)
+      .add(smoothstep(0.2, 0.7, mx_noise_float(vec2(p.x.mul(0.19), p.y.mul(0.19)))).mul(0.3));
+    const lawnGreen = vec3(0.46, 0.6, 0.85);
+    const lawnDry = vec3(0.95, 0.78, 0.9);
+    const lawn = mix(grassTex, grassFar, 0.4).mul(mix(lawnGreen, lawnDry, dry)).mul(vcol).mul(mottle);
+    // Bare shell: Poly Haven's coral mud (grit, broken shell and sand), a little greyed toward old weathered shell.
+    const gritNear = this.tex.node('coral-grit', p.div(2.1)).rgb;
+    const gritFar = this.tex.node('coral-grit', vec2(p.y.mul(0.7).add(p.x.mul(0.7)), p.x.mul(0.7).sub(p.y.mul(0.7))).div(6.5)).rgb;
+    const grit = mix(gritNear, gritFar, 0.35).mul(vec3(0.78, 0.95, 1.3)).mul(mottle);
+    // Lawn gives way to shell raggedly, in tufts, not along a smooth contour.
+    const tufts = mx_noise_float(vec2(p.x.mul(0.8), p.y.mul(0.8))).mul(0.25).add(mx_noise_float(vec2(p.x.mul(2.6), p.y.mul(2.6))).mul(0.12));
+    const bare = smoothstep(0.3, 0.7, cover.y.add(tufts));
+    const mound = mix(lawn, grit, bare);
+    // Wet where the water laps: dark and soaked from a hand's breadth over the water down, a damp tide line above it,
+    // its edge wandering with the ripples' reach instead of following the triangles.
+    const lap = mx_noise_float(vec2(p.x.mul(0.35), p.y.mul(0.35))).mul(0.12).add(mx_noise_float(vec2(p.x.mul(1.7), p.y.mul(1.7))).mul(0.05));
+    const overWater = positionWorld.y.sub(WATER_LEVEL).add(lap);
+    const soaked = smoothstep(0.32, 0.06, overWater);
+    const damp = smoothstep(0.75, 0.25, overWater);
+    const wetShade = float(1).sub(damp.mul(0.25)).sub(soaked.mul(0.4));
+    // Soaked marl and shell turn the tea-brown of the swamp's water, not just darker.
+    const soakedTint = mix(vec3(1, 1, 1), vec3(0.9, 0.82, 0.62), soaked);
+    this.ground.colorNode = mix(litter, mound.mul(wetShade).mul(soakedTint), cover.x);
     this.ground.name = 'glade-ground';
+    // A hammock's floor: fallen leaves (the leaf-litter set, Poly Haven's Dry Decay Leaves) over black humus, at two
+    // scales turned against each other so neither repeats, carrying the per-vertex fern-green patches and wet edges.
+    // Smooth grass detail there read as a bare grey-brown lawn under the oaks (#912). Lambert, as the ground is.
+    this.litter = new THREE.MeshLambertNodeMaterial();
+    const litterA = this.tex.node('leaf-litter', vec2(p.x.add(p.y.mul(0.4)), p.y.sub(p.x.mul(0.4))).div(1.7)).rgb;
+    const litterB = this.tex.node('leaf-litter', vec2(p.y.mul(0.8).sub(p.x.mul(0.6)), p.x.mul(0.8).add(p.y.mul(0.6))).div(4.1)).rgb;
+    const leaves = mix(litterA, litterB, smoothstep(-0.3, 0.3, mx_noise_float(vec2(p.x.mul(0.13), p.y.mul(0.13)))));
+    // The set's mean (linear) divides out, so the vertex colour keeps the floor's tone and the leaves give its detail,
+    // a little greyed toward rotting oak leaves (the dry set is a red brown, and on its own read terracotta in the shade).
+    this.litter.colorNode = vcol.mul(leaves.div(vec3(0.17, 0.075, 0.034)).min(2.4)).mul(vec3(0.8, 0.85, 0.95)).mul(mottle);
+    // The leaves' own light and shade as relief (not on Low, as the shell's).
+    if (tier !== 'low') this.litter.normalNode = bumpMap(leaves.dot(vec3(0.3, 0.55, 0.15)).mul(4), float(0.5));
+    this.litter.name = 'glade-litter';
     // The canopy proxy: its colours hazed into the distance as the keys' and the far shore are.
     // Lambert, as the bed, ground and shell are: its canopy colours are dark (albedo 0.02 to 0.2), and a PBR proxy's sky
     // sheen outshone them, so past the tiles' reach the island turned into a pale grey-blue sheet with 40 m steps at its
@@ -770,7 +857,11 @@ export class GladesView {
     const crowns = smoothstep(-0.35, 0.6, mx_noise_float(vec2(p.x.mul(0.19), p.y.mul(0.19))))
       .mul(0.6)
       .add(smoothstep(-0.2, 0.7, mx_noise_float(vec2(p.x.mul(0.47).add(7.3), p.y.mul(0.47)))).mul(0.4));
-    const treeDetail = crowns.mul(0.75).add(0.5).mul(mix(float(1), blades, 0.5));
+    // Lowered inside the far cards (seen from above, where the cards are edge-on), the mass is the crowns' sunlit tops,
+    // not the shade under a far canopy: as dark as the far shell, it drew a flat black-green sheet between the bright
+    // card crowns from the air.
+    const sunlit = mix(float(1), float(2.5), lowered.mul(float(1).sub(grassy)));
+    const treeDetail = crowns.mul(0.9).add(0.4).mul(mix(float(1), blades, 0.5)).mul(sunlit);
     // The matted litter and water under the clumps lie in the clumps' shade.
     const shade = float(1).sub(lowered.mul(grassy).mul(0.22));
     this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade);
@@ -786,9 +877,18 @@ export class GladesView {
     // air, where open water among sawgrass hides under the blades).
     const pool = mx_noise_float(vec2(p.x.mul(0.23), p.y.mul(0.23))).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.25));
     const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
-    this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
+    // The dock's cove, cut along its wandering edge (gladeCoveEdge, shared) instead of the grid's steps.
+    const cv = GLADE_COVE;
+    const cdx = positionWorld.x.sub(cv.x);
+    const cdz = positionWorld.z.sub(cv.centreZ);
+    const coveOut = vec2(cdx.abs().sub(cv.halfWidth).max(0), positionWorld.z.sub(cv.south).max(0)).length();
+    const angle = atan(cdz, cdx);
+    let coveReach: THREE.Node<"float"> = float(1);
+    for (const [n, phase, share] of cv.waves) coveReach = coveReach.add(angle.mul(n).add(phase).sin().mul(share / 0.95));
+    const coveEdge = coveOut.sub(coveReach.mul(cv.reach)).max(float(cv.north).sub(positionWorld.z));
+    this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards).and(coveEdge.greaterThan(COVE_CUT));
     this.shell.name = 'glade-shell';
-    this.materials.push(this.bed, this.ground, this.far, this.shell);
+    this.materials.push(this.bed, this.ground, this.litter, this.far, this.shell);
 
     // Bed tiles over the box.
     const cells = TILE / GLADE_STEP;
@@ -860,7 +960,8 @@ export class GladesView {
   private buildLand(l: { land: Land; field: IsleField; mesh: THREE.Mesh | null }): void {
     const g = landGround(l.land, l.field, this.tier === 'low' ? 2 : 1);
     this.geometries.push(g);
-    l.mesh = new THREE.Mesh(g, this.ground);
+    this.tex.load();
+    l.mesh = new THREE.Mesh(g, l.land === GLADE_MOUND_LAND ? this.ground : this.litter);
     l.mesh.name = `glade-ground-${l.land.name}`;
     l.mesh.receiveShadow = true;
     l.mesh.castShadow = l.land === GLADE_MOUND_LAND;

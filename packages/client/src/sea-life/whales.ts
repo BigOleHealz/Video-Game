@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, bumpMap, color, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
+import { abs, attribute, bumpMap, color, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalMap, normalWorld, positionGeometry, positionView, sin, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import {
   ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, SQUID_SCALE, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
 } from '@game/shared';
@@ -49,6 +49,11 @@ const fwd = new THREE.Vector3();
 
 type Kind = 'humpback' | 'sperm';
 type F = THREE.Node<'float'>;
+/** The painted skin a body ships with (the humpback's: colour and normal maps on its texture coordinates). */
+interface Skin {
+  map: THREE.Texture;
+  normalMap: THREE.Texture | null;
+}
 type V3 = THREE.Node<'vec3'>;
 
 /** One species: its instances' rows and pose, its mesh once the body has loaded. */
@@ -60,6 +65,7 @@ class Herd {
   private geometry?: THREE.InstancedBufferGeometry;
   private source?: THREE.BufferGeometry;
   private material?: THREE.Material;
+  private skin?: Skin;
   private loading = false;
   private disposed = false;
   drawn = 0;
@@ -104,6 +110,17 @@ class Herd {
         const g = new THREE.InstancedBufferGeometry();
         g.setAttribute('position', body.getAttribute('position'));
         g.setAttribute('normal', body.getAttribute('normal'));
+        // A painted skin, where the body has one (make-whale.ts keepSkin): its texture coordinates and maps.
+        let source: THREE.Mesh | null = null;
+        gltf.scene.traverse((o) => {
+          if (!source && (o as THREE.Mesh).isMesh) source = o as THREE.Mesh;
+        });
+        const painted = (source as THREE.Mesh | null)?.material as THREE.MeshStandardMaterial | undefined;
+        const uvs = (source as THREE.Mesh | null)?.geometry.getAttribute('uv');
+        if (uvs && painted?.map) {
+          g.setAttribute('uv', uvs);
+          this.skin = { map: painted.map, normalMap: painted.normalMap };
+        }
         g.setAttribute('body', shark);
         g.setIndex(body.getIndex());
         g.setAttribute('mRow0', this.rows[0]!);
@@ -114,7 +131,7 @@ class Herd {
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
         this.source = body;
         this.geometry = g;
-        this.material = giantMaterial(this.kind, this.rows, this.pose);
+        this.material = giantMaterial(this.kind, this.rows, this.pose, this.skin);
         this.mesh = new THREE.Mesh(g, this.material);
         this.mesh.name = this.model;
         this.mesh.frustumCulled = false;
@@ -130,6 +147,8 @@ class Herd {
     this.geometry?.dispose();
     this.source?.dispose();
     this.material?.dispose();
+    this.skin?.map.dispose();
+    this.skin?.normalMap?.dispose();
     this.group.clear();
   }
 }
@@ -350,7 +369,7 @@ export function rayCapsule(o: THREE.Vector3, d: THREE.Vector3, a: THREE.Vector3,
  * Body coordinates the shaders use: t (0 nose .. 1 tail), and the baked COLOR_0 (`body`): ao, angle round the body (0
  * back .. 1 belly), B and A (per make-whale.ts: B fin/2 + eye, A flipper).
  */
-function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseAttr: THREE.InstancedBufferAttribute): THREE.MeshStandardNodeMaterial {
+function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseAttr: THREE.InstancedBufferAttribute, skin?: Skin): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0 });
   const r0 = instancedDynamicBufferAttribute(rows[0]!, 'vec4' as const);
   const r1 = instancedDynamicBufferAttribute(rows[1]!, 'vec4' as const);
@@ -394,7 +413,24 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
   let col: V3;
   let relief: F;
   let rough: F;
-  if (kind === 'humpback') {
+  let painted: THREE.Node<'vec3'> | null = null;
+  if (kind === 'humpback' && skin) {
+    // The sculpt's own painted skin (K9239's, make-whale.ts keepSkin): black above, the white throat, belly and
+    // flippers, the eyes and barnacles, with the pleats, knobs and tubercles in its normal map. Lifted a touch from the
+    // paint's near-black, with a broad blotchy mottle so the two whales' backs don't read as one flat print, and slate
+    // rather than pure black: under the water a true black reads as a hole.
+    const paint = texture(skin.map, uv()).rgb;
+    const blotch = mx_fractal_noise_float(p.mul(6), 3, 2, 0.5).mul(0.5).add(0.5);
+    col = paint.mul(mix(float(0.85), float(1.12), blotch)).add(vec3(0.018, 0.02, 0.022));
+    // The eye a glossy black.
+    const eye = smoothstep(0.75, 0.85, a.z);
+    col = mix(col, color(0x050607), eye.mul(0.6));
+    // Fine skin grain close up, on top of the map's relief.
+    relief = mx_worley_noise_float(p.mul(500)).mul(0.0015).mul(near);
+    // Matte living skin, a little smoother where it's wet and taut over the head; the barnacles crusty.
+    rough = float(0.6).add(n2.mul(0.06)).sub(eye.mul(0.35));
+    if (skin.normalMap) painted = normalMap(texture(skin.normalMap, uv())) as unknown as THREE.Node<'vec3'>;
+  } else if (kind === 'humpback') {
     const eye = smoothstep(0.75, 0.85, a.z);
     const flipper = a.w;
     // Black above, the black running down the flanks in a wavy line; the throat, belly and flippers white, mottled
@@ -449,7 +485,7 @@ function giantMaterial(kind: Kind, rows: THREE.InstancedBufferAttribute[], poseA
   // Creases go dark with the baked occlusion.
   col = col.mul(smoothstep(0.35, 0.97, ao).mul(0.7).add(0.3));
   m.colorNode = throughWater(col);
-  m.normalNode = bumpMap(relief, float(1));
+  m.normalNode = painted ?? bumpMap(relief, float(1));
   m.roughnessNode = rough;
   m.emissiveNode = causticLight(0.5).mul(col).mul(normalWorld.y.max(0)).add(throughWater(col).mul(normalWorld.y.negate().max(0)).mul(0.08));
   m.side = THREE.DoubleSide;

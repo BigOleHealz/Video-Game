@@ -394,7 +394,7 @@ https://sketchfab.com/3d-models/high-poly-humbpack-whale-5a6a09f1c27e4d0f890f2a3
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its barnacle clusters, eyes' materials and textures are removed, its body (sculpted mid-stroke) is straightened along the spine, it is turned nose forward, scaled and reduced to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its parts are merged into one mesh on its own colour and normal maps (its metal/roughness map is dropped), the body behind the flippers (sculpted mid-stroke) is straightened along a fitted curve, it is turned nose forward, scaled and reduced to about 22,800 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The game shades its painted skin with its own roughness, mottling and water light.
 
 ## sperm-whale
 
@@ -2074,6 +2074,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The hardwoods on Sawgrass Island's hammocks (packages/client/src/glades-flora.ts) and Palm Cay's hammock (packages/client/src/cays-flora.ts, placed by shared/src/world/palm-cay-hammock.ts): the pack's second tree only (the clean-barked one, not the graffiti tree), its leaves cut out instead of blended, stood on the ground by tools/assets/src/import-model.ts. Its far cards (glades/hammock-oak-far) are views of it baked into crossed cards by tools/assets/src/make-tree-cards.ts.
+
+## glades/hammock-fern
+
+"Fern 02" from Poly Haven (scanned by Rob Tuytel, modelled by Rico Cilliers)
+https://polyhaven.com/a/fern_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The ferns on the floor of Sawgrass Island's hammocks (packages/client/src/glades-flora.ts). Two of the scan's four ferns, each stood at the origin, reduced to about 2,400 triangles between them and their textures shrunk to 512 px by tools/assets/src/import-model.ts.
 
 ## glades/airboat
 
