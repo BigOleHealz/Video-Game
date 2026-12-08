@@ -1,10 +1,11 @@
 /**
  * One-off: builds the deep-sea giants' bodies from CC BY sculpts on Sketchfab (credits in assets/models/*-credits.txt
- * and CREDITS.md). Only the shape is kept: the skins are shaded in game (packages/client/src/sea-life/whales.ts), like
+ * and CREDITS.md). The sperm whale keeps only its shape, its skin shaded in game (packages/client/src/sea-life/whales.ts), like
  * the whale shark's (make-whale-shark.ts, whose bakes this repeats).
  *
- * - humpback: "High-Poly Humbpack Whale" by K9239. Its barnacle clusters are dropped (painted in game) and its body,
- *   sculpted mid-stroke with the tail bent down, is straightened along its spine so the game can flex it.
+ * - humpback: "High-Poly Humbpack Whale" by K9239. Its painted skin is kept (colour and normal maps: the throat's
+ *   pleats, the knobbed flippers, the head's tubercles), with its barnacle clusters thinned; its body, sculpted
+ *   mid-stroke with the tail bent down, is straightened behind the flippers so the game can flex it.
  * - sperm-whale: "Sperm Whale" by amongusgamer (Bluh), a wrinkled-skin sculpt.
  * (The giant squid used to be built here too, with its arms stretched out; it's now built in game with posable arms,
  * packages/client/src/sea-life/giant-squid.ts. The squid options below are left for reference.)

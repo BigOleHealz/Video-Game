@@ -394,7 +394,7 @@ https://sketchfab.com/3d-models/high-poly-humbpack-whale-5a6a09f1c27e4d0f890f2a3
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its barnacle clusters, eyes' materials and textures are removed, its body (sculpted mid-stroke) is straightened along the spine, it is turned nose forward, scaled and reduced to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
+For Goy Theft Auto (assets/models/humpback.glb, built by tools/assets/src/make-whale.ts) its parts are merged into one mesh on its own colour and normal maps (its metal/roughness map is dropped), the body behind the flippers (sculpted mid-stroke) is straightened along a fitted curve, it is turned nose forward, scaled and reduced to about 22,800 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The game shades its painted skin with its own roughness, mottling and water light.
 
 ## sperm-whale
 
