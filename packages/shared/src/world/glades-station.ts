@@ -25,6 +25,8 @@ export interface WorksBox {
   hy: number;
   hz: number;
   yaw: number;
+  /** Tilt about the box's own z after the yaw (a ramp's slope: its +x end up). */
+  pitch?: number;
   ground?: boolean;
 }
 
@@ -93,16 +95,106 @@ export function boardwalkLegs(): BoardwalkLeg[] {
 
 const LEGS: readonly BoardwalkLeg[] = boardwalkLegs();
 
-/** Whether (x, z) is on the boardwalk's deck (its legs, corners squared off to the rails). */
-export function onBoardwalk(x: number, z: number): boolean {
+/**
+ * Where the loop crosses the airboats' way into the prairie (#1074): a raised span over the water an airboat passes
+ * under, reached up ramps at 1 in 12 with level landings between their runs, as a boardwalk's ramps are built. One on
+ * the east side (lined up with the mangrove tunnel's mouth), one on the west over the pond's neck by the station creek,
+ * so a boat can cross the loop from the creek to the tunnel. Under the span's open water there's nothing but the bents
+ * at its ends; under the ramps the walk stays solid down to the bed like the rest of it.
+ */
+export const BOARDWALK_SPAN = {
+  /** The span's deck top: its beams' undersides (`depth` below) 2.75 m over the water, clear of an airboat's 2.3 m cage. */
+  top: SURFACE + 3.25,
+  /** From the deck's top to the beams' undersides (boards and the glulam beams). */
+  depth: 0.5,
+  /** Half the level top's length along the leg (m). */
+  half: 6,
+  /** Half the open water under it, between the bents' piles (m). */
+  open: 5.7,
+  /** Each ramp: this many runs at `slope`, with a `landing` (m) level between them. */
+  runs: 3,
+  slope: 1 / 12,
+  landing: 1.5,
+} as const;
+
+/** The raised spans: the leg (index into boardwalkLegs) and how far along it (m) the span's middle is. */
+export const BOARDWALK_SPANS: readonly { readonly leg: number; readonly along: number }[] = [
+  { leg: 1, along: 108 },
+  { leg: 7, along: 88 },
+];
+
+/** A leg's deck profile: its knots (along the leg, deck top) in order, where it leaves the deck's level; empty when it stays level. */
+export function boardwalkProfile(leg: number): readonly (readonly [number, number])[] {
+  const span = BOARDWALK_SPANS.find((s) => s.leg === leg);
+  if (!span) return [];
+  const { top, half, runs, slope, landing } = BOARDWALK_SPAN;
+  const rise = (top - BOARDWALK.top) / runs;
+  const side: [number, number][] = [[half, top]];
+  let [u, y] = [half, top];
+  for (let i = 1; i <= runs; i++) {
+    u += rise / slope;
+    y -= rise;
+    side.push([u, y]);
+    if (i < runs) side.push([(u += landing), y]);
+  }
+  return [...side.map(([d, h]) => [span.along - d, h] as const).reverse(), ...side.map(([d, h]) => [span.along + d, h] as const)];
+}
+
+const PROFILES: readonly (readonly (readonly [number, number])[])[] = LEGS.map((_, k) => boardwalkProfile(k));
+
+/** The deck's top on leg `leg` at `along` (m from its start). */
+export function boardwalkDeckTop(leg: number, along: number): number {
+  const p = PROFILES[leg];
+  if (!p || !p.length || along <= p[0]![0] || along >= p[p.length - 1]![0]) return BOARDWALK.top;
+  for (let i = 1; i < p.length; i++) {
+    const [a, ya] = p[i - 1]!;
+    const [b, yb] = p[i]!;
+    if (along <= b) return b > a ? ya + ((yb - ya) * (along - a)) / (b - a) : yb;
+  }
+  return BOARDWALK.top;
+}
+
+/** Where along a leg its deck changes slope (its profile's knots), for cutting it into straight pieces. */
+export function boardwalkKnots(leg: number): readonly number[] {
+  return (PROFILES[leg] ?? []).map(([a]) => a);
+}
+
+/** Whether `along` leg `leg` is over a span's open water (nothing under the deck there). */
+export function overSpanWater(leg: number, along: number): boolean {
+  return BOARDWALK_SPANS.some((s) => s.leg === leg && Math.abs(along - s.along) < BOARDWALK_SPAN.open);
+}
+
+/** The boardwalk's deck top at (x, z) (its legs, corners squared off to the rails), or undefined off it. */
+export function boardwalkTop(x: number, z: number): number | undefined {
   const half = BOARDWALK.width / 2;
-  for (const l of LEGS) {
+  let best: number | undefined;
+  for (let k = 0; k < LEGS.length; k++) {
+    const l = LEGS[k]!;
     const [rx, rz] = [x - l.ax, z - l.az];
     const along = rx * l.dx + rz * l.dz;
     if (along < -l.ext0 || along > l.len + l.ext1) continue;
-    if (Math.abs(rx * l.dz - rz * l.dx) <= half) return true;
+    if (Math.abs(rx * l.dz - rz * l.dx) > half) continue;
+    const top = boardwalkDeckTop(k, along);
+    if (best === undefined || top > best) best = top;
   }
-  return false;
+  return best;
+}
+
+/** Whether (x, z) is on the boardwalk's deck (its legs, corners squared off to the rails). */
+export function onBoardwalk(x: number, z: number): boolean {
+  return boardwalkTop(x, z) !== undefined;
+}
+
+/** Cuts [from, to] into pieces at most `step` long, also cut at `knots` (so each piece is straight). */
+export function boardwalkPieces(from: number, to: number, step: number, knots: readonly number[]): [number, number][] {
+  const cuts = [from];
+  for (let s = from + step; s < to - 0.01; s += step) cuts.push(s);
+  for (const k of knots) if (k > from + 0.01 && k < to - 0.01) cuts.push(k);
+  cuts.sort((a, b) => a - b);
+  cuts.push(to);
+  const out: [number, number][] = [];
+  for (let i = 1; i < cuts.length; i++) if (cuts[i]! - cuts[i - 1]! > 0.01) out.push([cuts[i - 1]!, cuts[i]!]);
+  return out;
 }
 
 /**
@@ -129,7 +221,8 @@ function bendShift(pts: readonly [number, number][], a: number, b: number, side:
 /**
  * The boardwalk's solids: per leg, the deck (stood on) where it stands clear of the mound, the rails along both sides
  * (open where the walk comes off the mound and at the tower), and a block under the deck down to the marsh bed, so a
- * wader climbs up onto it instead of walking underneath.
+ * wader climbs up onto it instead of walking underneath. Over a raised span's open water there's no block, only the
+ * span's beams up under its deck, so a boat passes beneath.
  */
 export function boardwalkStatics(): WorksBox[] {
   const out: WorksBox[] = [];
@@ -142,33 +235,51 @@ export function boardwalkStatics(): WorksBox[] {
     const [dx, dz] = [(bx - ax) / len, (bz - az) / len];
     // Box yaw: its x half along the leg (x east, z south: yaw turns +x toward -z).
     const yaw = Math.atan2(-dz, dx);
-    // Cut the leg into pieces so the bits on the mound (its ground over the deck) are left out.
+    const at = (t: number): [number, number] => [ax + dx * t, az + dz * t];
+    // A straight piece from s to e: its middle, half its length on the slope, and its pitch.
+    const piece = (s: number, e: number, y0: number, y1: number) => {
+      const [cx, cz] = at((s + e) / 2);
+      return { cx, cz, cy: (y0 + y1) / 2, hl: Math.hypot(e - s, y1 - y0) / 2, pitch: Math.atan2(y1 - y0, e - s) };
+    };
+    // Cut the leg into pieces so the bits on the mound (its ground over the deck) are left out, and at the knots of a
+    // span's ramps and the edges of its open water.
     const STEP = 4;
     const leg = LEGS[k]!;
-    for (let s = -leg.ext0; s < len + leg.ext1 - 0.01; s += STEP) {
-      const e = Math.min(len + leg.ext1, s + STEP + 0.05);
-      const [cx, cz] = [ax + dx * ((s + e) / 2), az + dz * ((s + e) / 2)];
+    const span = BOARDWALK_SPANS.find((s) => s.leg === k);
+    const knots = span ? [...boardwalkKnots(k), span.along - BOARDWALK_SPAN.open, span.along + BOARDWALK_SPAN.open] : [];
+    for (const [s, e0] of boardwalkPieces(-leg.ext0, len + leg.ext1, STEP, knots)) {
+      // Each piece runs a hair on into the next (no seam), except where the slope changes.
+      const e = knots.some((n) => Math.abs(n - e0) < 0.01) ? e0 : Math.min(len + leg.ext1, e0 + 0.05);
       // Left out only where both ends are on the mound's ground (a piece reaching onto its foot is kept: no gap).
-      const onMound = (t: number): boolean => moundGround(ax + dx * t, az + dz * t) > BOARDWALK.top - 0.05;
+      const onMound = (t: number): boolean => moundGround(...at(t)) > BOARDWALK.top - 0.05;
       if (onMound(s) && onMound(e)) continue;
-      const hl = (e - s) / 2;
-      out.push({ x: cx, y: BOARDWALK.top - BOARDWALK.deck / 2, z: cz, hx: hl, hy: BOARDWALK.deck / 2, hz: half, yaw, ground: true });
+      const [y0, y1] = [boardwalkDeckTop(k, s), boardwalkDeckTop(k, e)];
+      const p = piece(s, e, y0, y1);
+      const tilt = p.pitch ? { pitch: p.pitch } : {};
+      out.push({ x: p.cx, y: p.cy - BOARDWALK.deck / 2, z: p.cz, hx: p.hl, hy: BOARDWALK.deck / 2, hz: half, yaw, ...tilt, ground: true });
+      if (overSpanWater(k, (s + e0) / 2)) {
+        // The span's beams, from their undersides up under the boards: over the water, out of a boat's way.
+        const [lo, hi] = [BOARDWALK_SPAN.top - BOARDWALK_SPAN.depth, BOARDWALK_SPAN.top - BOARDWALK.deck - 0.02];
+        out.push({ x: p.cx, y: (lo + hi) / 2, z: p.cz, hx: p.hl, hy: (hi - lo) / 2, hz: half, yaw });
+        continue;
+      }
       // Under the deck, down to well below the bed.
       const below = BOARDWALK.top - BOARDWALK.deck - 0.02;
       const floor = SURFACE - 2.5;
-      out.push({ x: cx, y: (below + floor) / 2, z: cz, hx: hl, hy: (below - floor) / 2, hz: half, yaw });
+      out.push({ x: p.cx, y: (below + floor) / 2, z: p.cz, hx: (e - s) / 2, hy: (below - floor) / 2, hz: half, yaw });
     }
     // Rails along both sides, except on the mound and at the tower. At each bend the inner rail stops where it meets the
     // next leg's and the outer one runs on to meet it, so the walk turns the corner with no gap and nothing across it.
+    // Up a span's ramps they follow the deck.
     for (const side of [-1, 1]) {
       const [nx, nz] = [dz * side, -dx * side];
       const from = -bendShift(pts, k - 1, k, side);
       const to = len + bendShift(pts, k, k + 1, side);
-      for (let s = from; s < to - 0.01; s += STEP) {
-        const e = Math.min(to, s + STEP);
-        const [cx, cz] = [ax + dx * ((s + e) / 2), az + dz * ((s + e) / 2)];
-        if (moundGround(cx, cz) > SURFACE - 0.1 || towerDistance(cx, cz) < TOWER.half + 3) continue;
-        out.push({ x: cx + nx * (half - 0.05), y: BOARDWALK.top + BOARDWALK.rail / 2, z: cz + nz * (half - 0.05), hx: (e - s) / 2, hy: BOARDWALK.rail / 2, hz: 0.05, yaw });
+      for (const [s, e] of boardwalkPieces(from, to, STEP, boardwalkKnots(k))) {
+        const p = piece(s, e, boardwalkDeckTop(k, s), boardwalkDeckTop(k, e));
+        if (moundGround(p.cx, p.cz) > SURFACE - 0.1 || towerDistance(p.cx, p.cz) < TOWER.half + 3) continue;
+        const tilt = p.pitch ? { pitch: p.pitch } : {};
+        out.push({ x: p.cx + nx * (half - 0.05), y: p.cy + BOARDWALK.rail / 2, z: p.cz + nz * (half - 0.05), hx: p.hl, hy: BOARDWALK.rail / 2, hz: 0.05, yaw, ...tilt });
       }
     }
   }
@@ -388,8 +499,10 @@ export function gladeWorksStand(x: number, z: number, ref: number | undefined): 
     const station = standOn(STATION_STANDS, x, z, ref);
     if (station !== undefined) return station;
   }
-  if (onBoardwalk(x, z) && moundGround(x, z) < BOARDWALK.top - 0.05) {
-    return ref === undefined || ref >= BOARDWALK.top - STEP_UP ? BOARDWALK.top : undefined;
+  const deck = boardwalkTop(x, z);
+  if (deck !== undefined && moundGround(x, z) < deck - 0.05) {
+    // (Under a raised span, a wader or swimmer down at the water is under it, not on it.)
+    return ref === undefined || ref >= deck - STEP_UP ? deck : undefined;
   }
   return undefined;
 }

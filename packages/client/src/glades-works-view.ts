@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { float, texture, uniform, uv, vec3 } from 'three/tsl';
-import { BOARDWALK, boardwalkLegs, GLADE_DOCK, GLADE_ENTRY, GLADE_HELIPAD, gladesBedY, moundHeight, STATION, TOWER, towerPlatform, WATER_LEVEL, type BoardwalkLeg } from '@game/shared';
+import { BOARDWALK, BOARDWALK_SPAN, BOARDWALK_SPANS, boardwalkDeckTop, boardwalkKnots, boardwalkLegs, boardwalkPieces, GLADE_DOCK, GLADE_ENTRY, GLADE_HELIPAD, gladesBedY, moundHeight, STATION, TOWER, towerPlatform, WATER_LEVEL, type BoardwalkLeg } from '@game/shared';
 import type { QualityTier } from './quality';
 
 /**
@@ -118,42 +118,62 @@ function groundAt(x: number, z: number): number {
   return Math.max(gladesBedY(x, z), moundHeight(x, z) > 0 ? moundHeight(x, z) : -Infinity);
 }
 
-/** The boardwalk: the deck and its stringers (base), and per leg its piles, bearers, posts and rails (detail). */
+/**
+ * The boardwalk: the deck and its stringers (base), and per leg its piles, bearers, posts and rails (detail). Where a
+ * raised span lifts it over the airboats' way, the deck, stringers and rails follow its ramps, and over the open water
+ * two glulam beams carry it from a braced bent of heavier piles at each end.
+ */
 function boardwalkParts(parts: Parts, legs: readonly BoardwalkLeg[], fine: boolean): void {
-  const top = BOARDWALK.top;
+  const base = BOARDWALK.top;
   const half = BOARDWALK.width / 2;
   legs.forEach((l, k) => {
     const yaw = legYaw(l);
     const from = -l.ext0;
     const to = l.len + l.ext1;
     const detail = `leg${k}`;
-    // The deck in 4 m lengths, its boards across the walk; stringers under each side.
-    for (let s = from; s < to - 0.01; s += 4) {
-      const e = Math.min(to, s + 4);
+    const knots = boardwalkKnots(k);
+    const span = BOARDWALK_SPANS.find((s) => s.leg === k);
+    const top = (s: number): number => boardwalkDeckTop(k, s);
+    /** Whether `s` is on a span's level top (carried by its beams, not stringers on piles). */
+    const onSpan = (s: number): boolean => span !== undefined && Math.abs(s - span.along) < BOARDWALK_SPAN.half - 0.01;
+    /** A straight piece from a to b, `across` the walk (left positive), `drop` under the deck's top: its middle, length on the slope and pitch. */
+    const piece = (a: number, b: number, across: number, drop: number) => {
+      const [y0, y1] = [top(a) - drop, top(b) - drop];
+      const [x, z] = legPoint(l, (a + b) / 2, across);
+      return { x, y: (y0 + y1) / 2, z, len: Math.hypot(b - a, y1 - y0), pitch: Math.atan2(y1 - y0, b - a) };
+    };
+    // The deck in 4 m lengths (cut where a ramp's slope changes), its boards across the walk; stringers under each side.
+    for (const [s, e] of boardwalkPieces(from, to, 4, knots)) {
       const [cx, cz] = legPoint(l, (s + e) / 2, 0);
-      if (groundAt(cx, cz) > top - 0.05) continue;
-      parts.add('boards', obox(cx, top - 0.035, cz, e - s, 0.07, BOARDWALK.width, yaw, 0, true));
-      for (const side of [-1, 1]) {
-        const [sx, sz] = legPoint(l, (s + e) / 2, side * (half - 0.12));
-        parts.add('frame', obox(sx, top - 0.2, sz, e - s, 0.26, 0.08, yaw));
+      if (groundAt(cx, cz) > base - 0.05) continue;
+      const d = piece(s, e, 0, 0.035);
+      parts.add('boards', obox(d.x, d.y, d.z, d.len, 0.07, BOARDWALK.width, yaw, d.pitch, true));
+      if (!onSpan((s + e) / 2)) {
+        for (const side of [-1, 1]) {
+          const g = piece(s, e, side * (half - 0.12), 0.2);
+          parts.add('frame', obox(g.x, g.y, g.z, g.len, 0.26, 0.08, yaw, g.pitch));
+        }
       }
       // A fascia board down each edge.
       for (const side of [-1, 1]) {
-        const [sx, sz] = legPoint(l, (s + e) / 2, side * (half + 0.015));
-        parts.add('frame', obox(sx, top - 0.09, sz, e - s, 0.2, 0.03, yaw));
+        const f = piece(s, e, side * (half + 0.015), 0.09);
+        parts.add('frame', obox(f.x, f.y, f.z, f.len, 0.2, 0.03, yaw, f.pitch));
       }
     }
-    // Piles in pairs every 3 m with a bearer across them.
+    // Piles in pairs every 3 m with a bearer across them (none over a span's water: its bents stand at its ends).
     for (let s = Math.max(from + 1, 0.8); s < to - 0.5; s += 3) {
       const [cx, cz] = legPoint(l, s, 0);
-      if (groundAt(cx, cz) > top - 0.6) continue;
+      if (groundAt(cx, cz) > base - 0.6) continue;
+      if (span && Math.abs(s - span.along) < BOARDWALK_SPAN.half + 0.6) continue;
       for (const side of [-1, 1]) {
         const [px, pz] = legPoint(l, s, side * (half - 0.12));
-        parts.add('piles', post(px, pz, gladesBedY(px, pz) - 0.6, top - 0.33, 0.1, fine ? 7 : 5), detail);
+        parts.add('piles', post(px, pz, gladesBedY(px, pz) - 0.6, top(s) - 0.33, 0.1, fine ? 7 : 5), detail);
       }
-      parts.add('frame', obox(cx, top - 0.39, cz, 0.14, 0.12, BOARDWALK.width + 0.1, yaw), detail);
+      parts.add('frame', obox(cx, top(s) - 0.39, cz, 0.14, 0.12, BOARDWALK.width + 0.1, yaw), detail);
     }
-    // Rail posts every 2 m and the rails: a cap and a mid rail (and a kick rail where the tier has room).
+    if (span) spanParts(parts, l, span.along, fine, detail);
+    // Rail posts every 2 m and the rails: a cap and a mid rail (and a kick rail where the tier has room), each in
+    // straight runs up a span's ramps.
     for (const side of [-1, 1]) {
       const r0 = from + (side > 0 ? 0 : 0);
       const runs: [number, number][] = [];
@@ -168,19 +188,71 @@ function boardwalkParts(parts: Parts, legs: readonly BoardwalkLeg[], fine: boole
         }
       }
       if (open !== null) runs.push([open, to]);
+      const across = side * (half - 0.05);
       for (const [a, b] of runs) {
         if (b - a < 0.5) continue;
         for (let s = a; s <= b + 1e-6; s += 2) {
-          const [px, pz] = legPoint(l, s, side * (half - 0.05));
-          parts.add('frame', obox(px, top + BOARDWALK.rail / 2, pz, 0.09, BOARDWALK.rail, 0.09, yaw), detail);
+          const [px, pz] = legPoint(l, s, across);
+          parts.add('frame', obox(px, top(s) + BOARDWALK.rail / 2, pz, 0.09, BOARDWALK.rail, 0.09, yaw), detail);
         }
-        const [mx, mz] = legPoint(l, (a + b) / 2, side * (half - 0.05));
-        parts.add('boards', obox(mx, top + BOARDWALK.rail + 0.025, mz, b - a + 0.1, 0.05, 0.14, yaw), detail);
-        parts.add('frame', obox(mx, top + BOARDWALK.rail * 0.55, mz, b - a, 0.09, 0.04, yaw), detail);
-        if (fine) parts.add('frame', obox(mx, top + 0.16, mz, b - a, 0.09, 0.04, yaw), detail);
+        for (const [s, e] of boardwalkPieces(a, b, Infinity, knots)) {
+          const [ext0, ext1] = [s === a ? 0.05 : 0, e === b ? 0.05 : 0];
+          const cap = piece(s - ext0, e + ext1, across, -(BOARDWALK.rail + 0.025));
+          parts.add('boards', obox(cap.x, cap.y, cap.z, cap.len, 0.05, 0.14, yaw, cap.pitch), detail);
+          const mid = piece(s, e, across, -BOARDWALK.rail * 0.55);
+          parts.add('frame', obox(mid.x, mid.y, mid.z, mid.len, 0.09, 0.04, yaw, mid.pitch), detail);
+          if (fine) {
+            const kick = piece(s, e, across, -0.16);
+            parts.add('frame', obox(kick.x, kick.y, kick.z, kick.len, 0.09, 0.04, yaw, kick.pitch), detail);
+          }
+        }
       }
     }
   });
+}
+
+/**
+ * A raised span's structure over the water: at each end a bent of two heavier piles under a cap, X-braced across, and
+ * the two glulam beams from cap to cap under the deck's edges.
+ */
+function spanParts(parts: Parts, l: BoardwalkLeg, along: number, fine: boolean, detail: string): void {
+  const { top, depth, half: H, open } = BOARDWALK_SPAN;
+  const yaw = legYaw(l);
+  const half = BOARDWALK.width / 2;
+  const under = top - depth;
+  const capH = 0.2;
+  for (const end of [-1, 1]) {
+    const s = along + end * (open + 0.15);
+    // The piles, a little out past the deck's edges.
+    const pileAt = (side: number) => legPoint(l, s, side * (half + 0.05));
+    let bed = Infinity;
+    for (const side of [-1, 1]) {
+      const [px, pz] = pileAt(side);
+      bed = Math.min(bed, gladesBedY(px, pz));
+      parts.add('piles', post(px, pz, gladesBedY(px, pz) - 0.8, under - capH, 0.15, fine ? 8 : 6), detail);
+    }
+    // The cap across them under the beams.
+    const [cx, cz] = legPoint(l, s, 0);
+    parts.add('frame', obox(cx, under - capH / 2, cz, 0.3, capH, BOARDWALK.width + 0.5, yaw), detail);
+    // X braces across the bent, one on each face of the piles, from just over the water up under the cap.
+    const [lo, hi] = [WATER_LEVEL + 0.25, under - capH - 0.15];
+    const w = 2 * (half + 0.05);
+    const tilt = Math.atan2(hi - lo, w);
+    for (const face of [-1, 1]) {
+      const [bx, bz] = legPoint(l, s + face * 0.19, 0);
+      parts.add('frame', obox(bx, (lo + hi) / 2, bz, Math.hypot(w, hi - lo), 0.2, 0.06, yaw + Math.PI / 2, face * tilt), detail);
+    }
+  }
+  // The beams, under the deck's edges, cap to cap and on a little over the ramps' top boards.
+  for (const side of [-1, 1]) {
+    const [bx, bz] = legPoint(l, along, side * (half - 0.15));
+    parts.add('frame', obox(bx, (under + top - 0.07) / 2, bz, 2 * H + 0.6, top - 0.07 - under, 0.2, yaw));
+  }
+  // Blocking between the beams every 2 m, so the span reads as framed from below.
+  for (let u = -H + 1; u <= H - 1 + 1e-6; u += 2) {
+    const [bx, bz] = legPoint(l, along + u, 0);
+    parts.add('frame', obox(bx, top - 0.07 - 0.15, bz, 0.08, 0.26, BOARDWALK.width - 0.5, yaw), detail);
+  }
 }
 
 /** The observation tower: posts, girts and braces, treads on stringers, landings, the platform, rails and the roof. */

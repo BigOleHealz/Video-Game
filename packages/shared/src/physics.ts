@@ -479,7 +479,9 @@ export class PhysicsWorld {
       this.gladeWorks = true;
       // And the smuggler's camp on Gumbo Limbo Hammock (world/glades-camp.ts): the shack, its porch, steps and dock, the wreck's tail.
       for (const b of [...gladeWorksStatics(), ...campStatics()]) {
-        const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
+        // The yaw, then the pitch about the box's own z (a ramp's slope).
+        const [sy, cy, sp, cp] = [Math.sin(b.yaw / 2), Math.cos(b.yaw / 2), Math.sin((b.pitch ?? 0) / 2), Math.cos((b.pitch ?? 0) / 2)];
+        const q = { x: sy * sp, y: sy * cp, z: cy * sp, w: cy * cp };
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
         if (b.ground) this.addGround(collider.handle);
       }
