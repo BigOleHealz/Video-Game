@@ -60,6 +60,8 @@ export interface SkylinePlan {
   parts: SkyPart[];
   land: SkyMeshData;
   sea: SkyMeshData;
+  /** Low only: the waterfront blocks under the towers (see planWaterfront), drawn only from far off. */
+  waterfront: SkyPart[];
 }
 
 /** Ground level of the far shore (m); the bay's water stands at -0.9. */
@@ -96,18 +98,21 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   const parts: SkyPart[] = [];
   const land: SkyMeshData = { positions: [], styles: [], tints: [] };
   const levels = fill ? CELL_LEVELS : CELL_LEVELS.slice(0, 1);
+  const waterfront: SkyPart[] = [];
   for (const r of FAR_REGIONS) {
     if (r.playable) continue;
     const coast = regionCoast(r, fill ? 30 : 320);
     planLand(r, coast, levels, fill, land);
     if (fill) planShore(r, coast, land);
+    const first = parts.length;
     planTown(r, regionCoast(r, 60), options.rows, fill, rng, parts);
+    if (!fill) planWaterfront(r, coast, parts.slice(first), waterfront);
   }
   if (fill) for (const b of FAR_BRIDGES) planBridge(b, parts);
   const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
   const reach = fill ? SEA_REACH : SEA_REACH_LOW;
   for (const cell of cellsOf(levels, -reach + BAY_MID.x, -reach + BAY_MID.z, reach * 2)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
-  return { parts, land, sea };
+  return { parts, land, sea, waterfront };
 }
 
 interface Cell {
@@ -454,6 +459,78 @@ function planLot(
   }
   const h = 5 + rng.next() * 9;
   box(0, lotW * (0.75 + rng.next() * 0.25), lotD * (0.7 + rng.next() * 0.3), SHORE_Y, h, SkyStyle.LowRise);
+}
+
+/** Low draws its waterfront only with the camera further than this from the world's origin, out of town (m): Skyline.update. */
+export const WATERFRONT_FROM = 750;
+/** Over this much further (m) it rises to its full height. */
+export const WATERFRONT_RISE = 300;
+/** Waterfront blocks stand along a coast edge with a tower within this far inland of it (m). */
+const WATERFRONT_REACH = 650;
+/** Their fronts stand this far in from Low's coarse coast (m), and they are this deep. */
+const WATERFRONT_SETBACK = 45;
+const WATERFRONT_DEPTH = 40;
+
+/**
+ * Low's stand-in for the fabric Medium builds between its towers (podiums, mid-rises and shops): without it Low's
+ * towers rise straight out of the sea from far off, since its flat land, 1.3 m above the water, is under a pixel tall
+ * kilometres away (#935). Two rows of mid-rise blocks follow each stretch of coast with towers behind it, a few per
+ * edge of Low's coarse coast at stepped heights, painted as stucco, condo and glass like Medium's mid-rises: a few
+ * pixels of town along the shore that the towers stand on. Faces turned inland are left out, as for Low's towers.
+ */
+function planWaterfront(r: FarRegion, coast: [number, number][], towers: readonly SkyPart[], out: SkyPart[]): void {
+  if (towers.length === 0) return;
+  const rng = createRng(r.seed ^ 0x3a7f);
+  const n = coast.length;
+  // regionCoast winds counter-clockwise in x/z (positive area), so the land is on the left of each edge: (-z, x).
+  const inSign = area(coast) > 0 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const a = coast[i]!;
+    const b = coast[(i + 1) % n]!;
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    const len = Math.hypot(ex, ez);
+    if (len < 40) continue;
+    const tx = ex / len;
+    const tz = ez / len;
+    // Inland, square to the edge.
+    const ix = -tz * inSign;
+    const iz = tx * inSign;
+    // A shore turned from the bay is never seen from it (nor from the airspace, which ends 250 m past the walls).
+    const mx = a[0] + ex / 2;
+    const mz = a[1] + ez / 2;
+    if (pastWalls(mx, mz) > UNSEEN && ix * (mx - BAY_MID.x) + iz * (mz - BAY_MID.z) > 0.3 * Math.hypot(mx - BAY_MID.x, mz - BAY_MID.z)) continue;
+    const backed = towers.some((t) => {
+      const along = (t.x - a[0]) * tx + (t.z - a[1]) * tz;
+      const inland = (t.x - a[0]) * ix + (t.z - a[1]) * iz;
+      return along > -150 && along < len + 150 && inland > 0 && inland < WATERFRONT_REACH;
+    });
+    if (!backed) continue;
+    const blocks = Math.max(1, Math.round(len / 110));
+    const w = len / blocks;
+    const yaw = -Math.atan2(tz, tx);
+    // Two rows: mid-rises on the waterfront, and taller ones a block behind, half a lot along, rising over them.
+    for (const row of [0, 1]) {
+      const inset = WATERFRONT_SETBACK + WATERFRONT_DEPTH / 2 + row * PITCH;
+      for (let k = 0; k < blocks; k++) {
+        const roll = [rng.next(), rng.next(), rng.next(), rng.next()] as const;
+        const s = (k + 0.5 + row * 0.5) * w;
+        if (s > len) continue;
+        const x = a[0] + tx * s + ix * inset;
+        const z = a[1] + tz * s + iz * inset;
+        // A little narrower than its share of the edge, so neighbours step apart instead of running as one wall.
+        const bw = w * (0.8 + roll[2] * 0.2);
+        // All of it on the land (a concave bend of the coast can put a corner in the sea).
+        const corner = (u: number, v: number) => insidePolygon(coast, x + (tx * u * bw + ix * v * WATERFRONT_DEPTH) / 2, z + (tz * u * bw + iz * v * WATERFRONT_DEPTH) / 2);
+        if (pastWalls(x, z) > BUILD_REACH || !corner(-1, -1) || !corner(1, -1) || !corner(1, 1) || !corner(-1, 1)) continue;
+        const I = regionIntensity(r, x, z);
+        // Medium's mid-rises' heights, the back row's a third taller (but no tower: under 58 m).
+        const h = Math.min(58, (14 + roll[0] * 30 * (0.5 + I)) * (row ? 1.35 : 1));
+        const style = r.stucco ? (roll[1] < 0.75 ? SkyStyle.Stucco : SkyStyle.Condo) : roll[1] < 0.4 ? SkyStyle.Stucco : roll[1] < 0.75 ? SkyStyle.Condo : SkyStyle.Glass;
+        out.push({ shape: 'box', x, z, sx: bw, sz: WATERFRONT_DEPTH, yaw, y0: SHORE_Y, h, base: SHORE_Y, style, seed: roll[3], tint: roll[2], away: { x: ix, z: iz } });
+      }
+    }
+  }
 }
 
 /** A bridge: a deck on piers every 60 m. */

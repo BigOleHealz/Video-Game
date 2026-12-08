@@ -26,8 +26,9 @@ import {
   uniform,
   vec2,
   vec3,
+  vertexIndex,
 } from 'three/tsl';
-import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline-plan';
+import { planSkyline, SkyStyle, WATERFRONT_FROM, WATERFRONT_RISE, type SkyMeshData, type SkyPart } from './skyline-plan';
 
 /**
  * The land across the water (planned in skyline-plan.ts from shared's FAR_REGIONS): islands, keys and mainland with
@@ -61,13 +62,26 @@ export class Skyline {
   private night = uniform(0);
   private haze = uniform(new THREE.Color(HAZE_DAY));
   private material: THREE.MeshStandardNodeMaterial;
-  /** Triangles drawn, for the perf report. */
+  /** Triangles drawn, for the perf report (Low's waterfront, drawn only from far off, not counted). */
   readonly triangles: number;
+  /** Index counts without and with Low's waterfront (planWaterfront), the last part of the index. */
+  private nearCount: number;
+  private farCount: number;
+  private city: THREE.Mesh;
+  /** How far Low's waterfront has risen (0..1), and its first vertex. */
+  private rise = uniform(0);
+  private frontFrom: TslNode<'float'>;
 
   constructor(options: { rows: number; fill?: boolean; seed?: number }) {
     const plan = planSkyline(options);
-    const geometry = buildGeometry(plan.parts, plan.land);
-    this.triangles = geometry.index!.count / 3;
+    const geometry = buildGeometry([...plan.parts, ...plan.waterfront], plan.land);
+    this.farCount = geometry.index!.count;
+    const tail = buildGeometry(plan.waterfront, { positions: [], styles: [], tints: [] });
+    this.nearCount = this.farCount - tail.index!.count;
+    this.frontFrom = float(geometry.attributes.position!.count - tail.attributes.position!.count);
+    tail.dispose();
+    geometry.setDrawRange(0, this.nearCount);
+    this.triangles = this.nearCount / 3;
     this.material = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0 });
     const m = this.material;
 
@@ -79,7 +93,11 @@ export class Skyline {
     const squeezeSpan = cameraFar.mul(0.17);
     const squeezed = squeezeFrom.add(squeezeSpan.mul(float(1).sub(exp(toAnchor.sub(squeezeFrom).div(squeezeSpan).negate()))));
     const k = select(toAnchor.lessThan(squeezeFrom), float(1), squeezed.div(toAnchor));
-    m.positionNode = cameraPosition.add(positionGeometry.sub(cameraPosition).mul(k));
+    // Low's waterfront (the last vertices) rises out of its ground as the camera leaves town (update), so it never pops in.
+    const front = step(this.frontFrom, float(vertexIndex));
+    const lift = mix(float(1), this.rise, front);
+    const placed = vec3(positionGeometry.x, anchor.y.add(positionGeometry.y.sub(anchor.y).mul(lift)), positionGeometry.z);
+    m.positionNode = cameraPosition.add(placed.sub(cameraPosition).mul(k));
 
     const facade = attribute<'vec2'>('facade', 'vec2');
     const look = attribute<'vec3'>('look', 'vec3');
@@ -251,6 +269,7 @@ export class Skyline {
 
     const city = new THREE.Mesh(geometry, m);
     city.name = 'skyline-city';
+    this.city = city;
     // The bay's water stops at the far plane (720 m on Low): past it this apron carries the sea on between the islands
     // and out to the horizon, squeezed the same way, on the same grid cells as the land so the two bend alike.
     this.apronMaterial = new THREE.MeshBasicNodeMaterial();
@@ -293,6 +312,31 @@ export class Skyline {
       this.mesh.add(o);
     }
     this.mesh.name = 'skyline';
+  }
+
+  /**
+   * Low's waterfront comes in once the camera is out of town, over WATERFRONT_FROM m from the world's origin (the
+   * mainland spawn), rising out of its ground over the next WATERFRONT_RISE m so it doesn't pop in (or out, coming back).
+   * In town Low's triangle budget is spent on the streets round the camera (perf/slice.spec.ts holds it at the city's
+   * busiest views), and the far shores are 700 m off at the nearest, where their flat land still shows under the towers.
+   * Out on the bay the town's cells have unloaded and the shores are kilometres away: there the waterfront is what the
+   * towers stand on. Only the draw range and a uniform change: the same draw, no shader rebuilt.
+   */
+  update(x: number, z: number): void {
+    if (this.farCount === this.nearCount) return;
+    const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - WATERFRONT_FROM) / WATERFRONT_RISE));
+    this.rise.value = t * t * (3 - 2 * t);
+    this.city.geometry.setDrawRange(0, t > 0 ? this.farCount : this.nearCount);
+  }
+
+  /** How far Low's waterfront has risen (0..1, tests). */
+  get waterfrontRise(): number {
+    return this.waterfrontDrawn ? this.rise.value : 0;
+  }
+
+  /** Whether Low's waterfront is drawn now (tests). */
+  get waterfrontDrawn(): boolean {
+    return this.city.geometry.drawRange.count === this.farCount && this.farCount !== this.nearCount;
   }
 
   setNight(night: number): void {
