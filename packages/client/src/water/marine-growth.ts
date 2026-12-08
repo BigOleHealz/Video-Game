@@ -187,7 +187,8 @@ function growth(base: Vec3Node, surface: GrowthSurface, bed: GrowthBed | undefin
   const upFacing = smoothstep(0.55, 0.9, n.y).mul(smoothstep(0.3, 1.5, d));
   let silt: FloatNode = upFacing.mul(0.7);
   if (bed !== undefined) {
-    const floor: FloatNode = bed === 'attribute' ? attribute<'float'>('bed', 'float') : float(bed);
+    // A uniform, not a constant: walls standing on different floors (the seawall, the causeway) share one shader.
+    const floor: FloatNode = bed === 'attribute' ? attribute<'float'>('bed', 'float') : uniform(bed);
     const h = y.sub(floor);
     silt = silt.max(float(1).sub(smoothstep(0.1, float(1.2).add(wallNoise(1.1, 0, 71).mul(0.45)), h)));
   }
