@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { isHimars, isTank, POD_HINGE, POD_TURNTABLE_Z, TURRET_RING_BACK, TURRET_RING_HEIGHT, TRUNNION_AHEAD, TRUNNION_UP } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { toFloat } from './heli-view';
+import { toFloat } from './float-geometry';
 import { bakePaintFrame, bakeWheelHubs, humveeMaterial, tankMaterial, WHEEL_HUB, weatheredPaint, wheelSpin } from './armor-look';
 
 /**

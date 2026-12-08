@@ -94,12 +94,22 @@ test('a driver aims the sidearm out of the window and shoots another player, and
   await aim();
   // B sees A at the wheel with the sidearm out, pointing roughly at B.
   await expect.poll(async () => (await game(b, (g) => g.remotes.find((r) => r.vehicle !== 0)?.driveBy)) !== undefined, { timeout: 10_000 }).toBe(true);
+  // B watches its own health between polls: a slow runner polls every few seconds, and a sidearm round to the head
+  // kills outright, so B can die and respawn at full health between two reads (flaky until 2026-12-08, #1063).
+  await b.evaluate(() => {
+    const w = window as unknown as { __game: GameDebug & { self: { down?: boolean } | null; killCam: { pending: boolean; shown: boolean } }; __hurt?: boolean };
+    w.__hurt = false;
+    const watch = setInterval(() => {
+      const g = w.__game;
+      if (g.health < 100 || g.self?.down || g.killCam.pending || g.killCam.shown) { w.__hurt = true; clearInterval(watch); }
+    }, 30);
+  });
   await game(a, (g) => g.press('Mouse0', true));
   // Keep firing until B is hurt: a pedestrian can walk through the line of fire.
   await expect.poll(async () => {
     await aim();
-    return game(b, (g) => g.health);
-  }, { timeout: 20_000, intervals: [250] }).toBeLessThan(100);
+    return b.evaluate(() => (window as unknown as { __hurt?: boolean }).__hurt);
+  }, { timeout: 20_000, intervals: [250] }).toBe(true);
   await game(a, (g) => { g.press('Mouse0', false); g.aiming = false; });
   // A is still at the wheel: shooting doesn't get you out of the car.
   expect(await game(a, (g) => g.driving)).toBe(seat);
