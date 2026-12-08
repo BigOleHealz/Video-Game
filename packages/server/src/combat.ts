@@ -608,6 +608,12 @@ export class Combat {
   private lyingNow: Target[] = [];
   /** Scratch: who cars can run down besides players (runOver). */
   private runOverTargets: Target[] = [];
+  /**
+   * Where runOverTargets stood when gathered, x then z: read in the per-car loop instead of the targets themselves,
+   * which are pedestrians, officers, zombies and dogs (four shapes). Reading x and z through a property load that has
+   * seen that many shapes boxes a fresh number every time: about 70 KB of garbage a tick with traffic about.
+   */
+  private runOverAt = new Float64Array(0);
   /** Who last damaged each vehicle: blowing it up, and what its blast kills, are theirs. */
   private vehicleAttacker = new Map<number, number>();
   /** Police officers, once the room has them: shootable, and their hits come through here. */
@@ -3038,14 +3044,23 @@ export class Combat {
         for (const t of this.police?.targets() ?? []) others.push(t);
         for (const t of this.zombies?.targets() ?? []) others.push(t);
         for (const t of this.dogs?.targets() ?? []) others.push(t);
+        if (this.runOverAt.length < others.length * 2) this.runOverAt = new Float64Array(others.length * 4);
+        const at = this.runOverAt;
+        for (let i = 0; i < others.length; i++) {
+          at[i * 2] = others[i]!.x;
+          at[i * 2 + 1] = others[i]!.z;
+        }
         stale = false;
       }
+      const at = this.runOverAt;
+      // After a hit this car reads the rest where they stand now, as it always did (a hit may move people about).
+      let hit = false;
       for (let i = 0; i < others.length; i++) {
         const p = others[i]!;
-        const dx = p.x - v.x;
-        const dz = p.z - v.z;
+        const dx = (hit ? p.x : at[i * 2]!) - v.x;
+        const dz = (hit ? p.z : at[i * 2 + 1]!) - v.z;
         if (Math.abs(dx * fx + dz * fz) > reachAlong || Math.abs(dx * -fz + dz * fx) > reachSide) continue;
-        if (this.runOverHit(v, p.id, pace, fx, fz, tick)) stale = true;
+        if (this.runOverHit(v, p.id, pace, fx, fz, tick)) stale = hit = true;
       }
     }
   }

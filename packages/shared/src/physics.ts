@@ -76,6 +76,33 @@ const PIER_STEP = 0.4;
 const naturalPalm = (x: number, z: number): number => cayNaturalHeight(PALM_CAY, x, z);
 /** A standing body, feet to the top of the head (m): the capsule's full height. */
 export const STANDING_HEIGHT = 2 * (PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
+/**
+ * Collision groups (Rapier's InteractionGroups: memberships in the high 16 bits, filter in the low 16) that let the
+ * character sweeps leave out whole sets of colliders without a JS callback for every candidate they meet. Each set has
+ * its own membership bit, and no collider is in two of them. Only the queries that pass WALKER_QUERY or SLOPE_QUERY
+ * look at groups; every other query leaves them out, so these colliders stay solid to everything else.
+ */
+/** Tower footprints, solid to road vehicles only (vehicleWalls). */
+const CAR_ONLY = 0x0002_ffff;
+/** The ground's slabs, heightfields and decks (ground). */
+const GROUND = 0x0004_ffff;
+/** Aircraft hulls (hullHandles): clearOfHulls handles them for walkers. */
+const HULL = 0x0008_ffff;
+/** The walking sweep: everything but CAR_ONLY and HULL. */
+const WALKER_QUERY = 0xffff_fff5;
+/** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
+const SLOPE_QUERY = 0xffff_fff9;
+/** The fields of Rapier's KinematicCharacterController that its computeColliderMovement passes to the wasm (moveProbe). */
+interface RawController {
+  raw: { computeColliderMovement(dt: number, broadPhase: unknown, narrowPhase: unknown, bodies: unknown, colliders: unknown, handle: number, delta: unknown, applyImpulses: boolean, mass: number | null, flags: number | undefined, groups: number | undefined, predicate: undefined): void };
+  params: { dt: number };
+  broadPhase: { raw: unknown };
+  narrowPhase: { raw: unknown };
+  bodies: { raw: unknown };
+  colliders: { raw: unknown };
+  _applyImpulsesToDynamicBodies: boolean;
+  _characterMass: number | null;
+}
 /** Where the probe capsule waits between sweeps, far below everything. */
 const PROBE_PARK = { x: 0, y: -10_000, z: 0 } as const;
 /** The capsule that looks for ground under someone's feet: a little slimmer than them, so a wall at their side isn't ground. */
@@ -354,7 +381,7 @@ export class PhysicsWorld {
         atIsle(l, () => {
           const f = isleField(l);
           const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
-          this.ground.add(collider.handle);
+          this.addGround(collider.handle);
         });
         continue;
       }
@@ -370,7 +397,7 @@ export class PhysicsWorld {
       }
       for (const [w, e, n, s] of pieces) {
         const [cx, cz, hx, hz] = [(w + e) / 2, (n + s) / 2, (e - w) / 2, (s - n) / 2];
-        this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
+        this.addGround(this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz)).handle);
       }
     }
     this.ramps = rampsIn(layout.lands);
@@ -387,7 +414,7 @@ export class PhysicsWorld {
     for (const c of viaductColliders(this.viaducts.viaducts)) {
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
       // The deck is ground (people stand on it, cars ride its profile: carGround); its barriers stop everything.
-      if (c.kind === 'deck') this.ground.add(collider.handle);
+      if (c.kind === 'deck') this.addGround(collider.handle);
     }
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
@@ -437,7 +464,7 @@ export class PhysicsWorld {
       for (const t of mangroveCores()) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.halfHeight, t.radius).setTranslation(t.x, t.y, t.z));
       for (const b of overlookStatics()) {
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-        if (b.ground) this.ground.add(collider.handle);
+        if (b.ground) this.addGround(collider.handle);
       }
     }
     // Sawgrass Island's mangrove thicket, where the layout has the island: walls along the inside of its coast and round
@@ -454,7 +481,7 @@ export class PhysicsWorld {
       for (const b of [...gladeWorksStatics(), ...campStatics()]) {
         const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
-        if (b.ground) this.ground.add(collider.handle);
+        if (b.ground) this.addGround(collider.handle);
       }
     }
     // The edge of the sea: invisible walls far out on the water, for swimmers and boats, from below the deepest seabed
@@ -495,7 +522,7 @@ export class PhysicsWorld {
     if (layout.buildings.some((b) => b.id === LUCERO.id && b.open)) for (const b of luceroStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // The terrace pool's floor and steps: walkers stand on them, swimmers float over them (stepSwim keeps them off the floor).
     // The supercar turntables: low marble drums that are ground (people step up onto them, cars drive over: carGround).
-    if (quay) for (const t of TURNTABLES) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
+    if (quay) for (const t of TURNTABLES) this.addGround(this.world.createCollider(RAPIER.ColliderDesc.cylinder(TURNTABLE.height / 2, t.radius).setTranslation(t.x, TURNTABLE.height / 2, t.z)).handle);
     this.quay = quay;
     if (quay) for (const b of TERRACE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     // Lantern Point's walk-in mansions (where the layout has them): only the low pieces on the ground that never fall
@@ -562,7 +589,7 @@ export class PhysicsWorld {
     if (layout.lands.some((l) => l.name === HARBOR_BEACH.name)) {
       for (const b of CLUB_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
       // The deck's paving is ground a car drives up onto (carGround), not a wall; people step up onto it.
-      for (const b of CLUB_DECK_SLABS) this.ground.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+      for (const b of CLUB_DECK_SLABS) this.addGround(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
       this.club = true;
       // The club pool's floor and steps: swimmers float over them (stepSwim keeps them off the floor).
       for (const b of CLUB_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
@@ -651,11 +678,11 @@ export class PhysicsWorld {
       const [hx, hz] = b.axis === 'ew' ? [(lz1 - lz0) / 2, (lx1 - lx0) / 2] : [(lx1 - lx0) / 2, (lz1 - lz0) / 2];
       return RAPIER.ColliderDesc.cuboid(hx, (y1 - y0) / 2, hz).setTranslation(cx, (y0 + y1) / 2, cz);
     };
-    deckSlabs(b).forEach((s, i) => this.ground.add(slab(s, i)));
+    deckSlabs(b).forEach((s, i) => this.addGround(slab(s, i)));
     const half = b.width / 2;
     for (const side of [-1, 1]) {
       const [x0, x1] = side < 0 ? [b.x - half, b.x - half + BRIDGE_PARAPET] : [b.x + half - BRIDGE_PARAPET, b.x + half];
-      deckSlabs(b, x0, x1, PARAPET_HEIGHT, PARAPET_HEIGHT).forEach((s, i) => this.ground.add(slab(s, i)));
+      deckSlabs(b, x0, x1, PARAPET_HEIGHT, PARAPET_HEIGHT).forEach((s, i) => this.addGround(slab(s, i)));
       // From just above a swimmer's head (they pass under the deck) to far over a walker's.
       const foot = BRIDGE_RAIL_FOOT;
       const top = PARAPET_HEIGHT + RAIL_HEIGHT;
@@ -687,6 +714,12 @@ export class PhysicsWorld {
 
   addCharacter(id: number, x: number, y: number, z: number): void {
     this.characters.set(id, centre(x, y, z));
+  }
+
+  /** Adds a collider (by handle) to the ground's set and its collision group. */
+  private addGround(handle: number): void {
+    this.ground.add(handle);
+    this.world.getCollider(handle).setCollisionGroups(GROUND);
   }
 
   removeCharacter(id: number): void {
@@ -725,7 +758,7 @@ export class PhysicsWorld {
       // slabs or the deck's, which the controller would climb or snap to in steps), and stand on the slope's
       // profile where the move ends.
       this.ensureSunbreak(t.x, t.z);
-      const move = this.sweep(this.swimController, t, dx, dz, (other) => !this.ground.has(other.handle) && !this.vehicleWalls.has(other.handle));
+      const move = this.sweep(this.swimController, t, dx, dz, undefined, SLOPE_QUERY);
       let x = t.x + move.x;
       let z = t.z + move.z;
       // Not off a raised leaf's end into the gap, unless leaping: the jump clears it (a jump that falls short is put on the tip next move).
@@ -742,7 +775,7 @@ export class PhysicsWorld {
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
     // Aircraft hulls are left to clearOfHulls, which knows how tall they stand.
-    const move = this.sweep(this.controller, t, dx, dz, (other) => !this.vehicleWalls.has(other.handle) && !this.hullHandles.has(other.handle));
+    const move = this.sweep(this.controller, t, dx, dz, undefined, WALKER_QUERY);
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
@@ -925,13 +958,28 @@ export class PhysicsWorld {
 
 
   /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
-  private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: (other: RAPIER.Collider) => boolean): { x: number; y: number; z: number } {
+  private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: ((other: RAPIER.Collider) => boolean) | undefined, groups?: number): { x: number; y: number; z: number } {
     this.flush();
     this.probe.setTranslation(at);
-    controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, undefined, keep);
+    if (keep) controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, groups, keep);
+    else this.moveProbe(controller, dx, dz, groups);
     const move = controller.computedMovement();
     this.probe.setTranslation(PROBE_PARK);
     return { x: move.x, y: move.y, z: move.z };
+  }
+
+  /**
+   * The controller's computeColliderMovement with no filter predicate at all. Rapier's wrapper always hands the wasm a
+   * JS closure (castClosure), which it then calls for every candidate collider of every cast the controller makes, even
+   * when there is nothing to filter: about 25 calls a sweep through wasm-bindgen's error wrapper, 10 to 15% of a
+   * sweep. This makes the same call the wrapper does (rapier3d-deterministic-compat 0.21.0) with no closure, so Rapier
+   * filters by `groups` alone, natively. Same candidates, same result.
+   */
+  private moveProbe(controller: RAPIER.KinematicCharacterController, dx: number, dz: number, groups: number | undefined): void {
+    const c = controller as unknown as RawController;
+    const delta = RAPIER.VectorOps.intoRaw({ x: dx, y: 0, z: dz });
+    c.raw.computeColliderMovement(c.params.dt, c.broadPhase.raw, c.narrowPhase.raw, c.bodies.raw, c.colliders.raw, this.probe.handle, delta, c._applyImpulsesToDynamicBodies, c._characterMass, undefined, groups, undefined);
+    delta.free();
   }
 
   /**
@@ -1031,6 +1079,7 @@ export class PhysicsWorld {
     // A tower's footprint, solid to road vehicles only; its walls, solid to everything else (destruction FixedBox).
     if (b.only === 'cars') {
       this.vehicleWalls.add(c.handle);
+      c.setCollisionGroups(CAR_ONLY);
       this.carBlocks.add(c.handle);
     } else if (b.only === 'people') this.carSkips.add(c.handle);
     this.dirty = true;
@@ -1157,6 +1206,7 @@ export class PhysicsWorld {
       const body = this.world.createCollider(RAPIER.ColliderDesc.compound(parts, parts.map(() => ({ x: 0, y: -lift, z: 0 })), parts.map(() => ({ x: 0, y: 0, z: 0, w: 1 }))));
       this.hulls.set(id, { collider: body, half, bounds: new RAPIER.Cuboid(half.x, half.y, half.z), x: 0, y: 0, z: 0 });
       this.hullHandles.add(body.handle);
+      body.setCollisionGroups(HULL);
       this.boxByHandle.set(body.handle, id);
       // The bounding box is out of collision for good (its shape and handle are still used); the hull is what everything meets.
       collider.setEnabled(false);
@@ -1888,7 +1938,7 @@ export class PhysicsWorld {
       const m = sunbreakTileMesh(cell, ti, tk, naturalPalm, 0, false);
       const walls = m.walls.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.walls.positions, m.walls.indices)) : null;
       const floor = m.floor.indices.length ? this.world.createCollider(RAPIER.ColliderDesc.trimesh(m.floor.positions, m.floor.indices)) : null;
-      if (floor) this.ground.add(floor.handle);
+      if (floor) this.addGround(floor.handle);
       if (walls) this.sunbreakRock.add(walls.handle);
       if (floor) this.sunbreakRock.add(floor.handle);
       // The fallen blocks, flowstone and stalagmites standing in the tile (world/sunbreak-props.ts): walkers go round.
