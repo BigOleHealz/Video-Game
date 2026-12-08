@@ -38,7 +38,12 @@ const SKIRT = 0.8;
 /** Tile builds per frame. */
 const BUILDS_PER_FRAME = 1;
 /** The far proxy's grid (m). */
-const PROXY_STEP = 40;
+const PROXY_STEP = 20;
+/**
+ * The share of a proxy point's samples that must be covered (not open flats) for it to be island: the proxy's coast is
+ * where its interpolated cover crosses this, a contour across the cells rather than a staircase of whole cells (#912).
+ */
+const COVER_EDGE = 0.5;
 /** The island's box (coast, islets and the edge of its flats), for the proxy and the map. */
 export const GLADE_ISLAND = { west: 760, east: 2240, north: -3070, south: -960 } as const;
 
@@ -539,7 +544,7 @@ export function canopyProxy(box: { west: number; east: number; north: number; so
   const nj = Math.round((box.south - box.north) / PROXY_STEP) + 1;
   const pos: number[] = [];
   const col: number[] = [];
-  const tall: boolean[] = [];
+  const cover: number[] = [];
   for (let j = 0; j < nj; j++) {
     for (let i = 0; i < ni; i++) {
       const x = box.west + i * PROXY_STEP;
@@ -572,14 +577,14 @@ export function canopyProxy(box: { west: number; east: number; north: number; so
       h = w ? h / w : -1;
       pos.push(x, WATER_LEVEL + h, z);
       col.push(c[0] / (w || 1), c[1] / (w || 1), c[2] / (w || 1));
-      tall.push(covered * 2 > w && w > 0);
+      cover.push(w ? covered / w : 0);
     }
   }
   const index: number[] = [];
   for (let j = 0; j + 1 < nj; j++) {
     for (let i = 0; i + 1 < ni; i++) {
       const p = j * ni + i;
-      if (!(tall[p] || tall[p + 1] || tall[p + ni] || tall[p + ni + 1])) continue;
+      if (Math.max(cover[p]!, cover[p + 1]!, cover[p + ni]!, cover[p + ni + 1]!) <= COVER_EDGE) continue;
       index.push(p, p + ni, p + 1, p + 1, p + ni, p + ni + 1);
     }
   }
@@ -587,6 +592,7 @@ export function canopyProxy(box: { west: number; east: number; north: number; so
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('cover', new THREE.Float32BufferAttribute(cover, 1));
   g.setIndex(index);
   g.computeVertexNormals();
   return compact(g);
@@ -641,7 +647,7 @@ export class GladesView {
   private whole: THREE.Mesh | null = null;
   private readonly bed: THREE.MeshLambertNodeMaterial;
   private readonly ground: THREE.MeshLambertNodeMaterial;
-  private readonly far: THREE.MeshStandardNodeMaterial;
+  private readonly far: THREE.MeshLambertNodeMaterial;
   private readonly shell: THREE.MeshLambertNodeMaterial;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
   private readonly geometries: Part[] = [];
@@ -702,14 +708,17 @@ export class GladesView {
     this.ground.colorNode = vcol.mul(grassLum.mul(0.9).add(0.55)).mul(mottle);
     this.ground.name = 'glade-ground';
     // The canopy proxy: its colours hazed into the distance as the keys' and the far shore are.
-    this.far = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+    // Lambert, as the bed, ground and shell are: its canopy colours are dark (albedo 0.02 to 0.2), and a PBR proxy's sky
+    // sheen outshone them, so past the tiles' reach the island turned into a pale grey-blue sheet with 40 m steps at its
+    // edge, read from the air as a grey square of water (#912).
+    this.far = new THREE.MeshLambertNodeMaterial();
     squeezePastFar(this.far);
     const trueDist = positionGeometry.sub(cameraPosition).length();
     const amount = float(0.04).add(smoothstep(float(AERIAL_NEAR), float(AERIAL_FAR), trueDist).mul(AERIAL_MAX));
     this.far.colorNode = mix(vcol.mul(color(0xffffff)), this.haze, amount);
     this.far.emissiveNode = this.haze.mul(amount).mul(0.35);
     // Only past the bed tiles' reach, where the squeeze begins: nearer, the tiles (and soon the plants) are the island.
-    this.far.maskNode = trueDist.greaterThan(cameraFar.mul(NEAR_SHARE));
+    this.far.maskNode = trueDist.greaterThan(cameraFar.mul(NEAR_SHARE)).and(attribute<'float'>('cover', 'float').greaterThan(COVER_EDGE));
     this.far.name = 'glade-far';
     // The canopy shell: what grows, as one surface. Past where each kind's plants are drawn it stands at their height.
     // Nearer, it stands lowered inside them: under the drawn sawgrass as the matted litter and water between the clumps
