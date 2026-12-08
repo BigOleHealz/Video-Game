@@ -654,6 +654,7 @@ export class GladesView {
   private whole: THREE.Mesh | null = null;
   private readonly bed: THREE.MeshLambertNodeMaterial;
   private readonly ground: THREE.MeshLambertNodeMaterial;
+  private readonly litter: THREE.MeshLambertNodeMaterial;
   private readonly far: THREE.MeshLambertNodeMaterial;
   private readonly shell: THREE.MeshLambertNodeMaterial;
   private readonly haze = uniform(HAZE_DAY_COLOR.clone());
@@ -714,6 +715,19 @@ export class GladesView {
     const grassLum = grassTex.dot(vec3(0.3, 0.55, 0.15));
     this.ground.colorNode = vcol.mul(grassLum.mul(0.9).add(0.55)).mul(mottle);
     this.ground.name = 'glade-ground';
+    // A hammock's floor: fallen leaves (the leaf-litter set, Poly Haven's Dry Decay Leaves) over black humus, at two
+    // scales turned against each other so neither repeats, carrying the per-vertex fern-green patches and wet edges.
+    // Smooth grass detail there read as a bare grey-brown lawn under the oaks (#912). Lambert, as the ground is.
+    this.litter = new THREE.MeshLambertNodeMaterial();
+    const litterA = this.tex.node('leaf-litter', vec2(p.x.add(p.y.mul(0.4)), p.y.sub(p.x.mul(0.4))).div(1.7)).rgb;
+    const litterB = this.tex.node('leaf-litter', vec2(p.y.mul(0.8).sub(p.x.mul(0.6)), p.x.mul(0.8).add(p.y.mul(0.6))).div(4.1)).rgb;
+    const leaves = mix(litterA, litterB, smoothstep(-0.3, 0.3, mx_noise_float(vec2(p.x.mul(0.13), p.y.mul(0.13)))));
+    // The set's mean (linear) divides out, so the vertex colour keeps the floor's tone and the leaves give its detail,
+    // a little greyed toward rotting oak leaves (the dry set is a red brown, and on its own read terracotta in the shade).
+    this.litter.colorNode = vcol.mul(leaves.div(vec3(0.17, 0.075, 0.034)).min(2.4)).mul(vec3(0.8, 0.85, 0.95)).mul(mottle);
+    // The leaves' own light and shade as relief (not on Low, as the shell's).
+    if (tier !== 'low') this.litter.normalNode = bumpMap(leaves.dot(vec3(0.3, 0.55, 0.15)).mul(4), float(0.5));
+    this.litter.name = 'glade-litter';
     // The canopy proxy: its colours hazed into the distance as the keys' and the far shore are.
     // Lambert, as the bed, ground and shell are: its canopy colours are dark (albedo 0.02 to 0.2), and a PBR proxy's sky
     // sheen outshone them, so past the tiles' reach the island turned into a pale grey-blue sheet with 40 m steps at its
@@ -788,7 +802,7 @@ export class GladesView {
     const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
     this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
     this.shell.name = 'glade-shell';
-    this.materials.push(this.bed, this.ground, this.far, this.shell);
+    this.materials.push(this.bed, this.ground, this.litter, this.far, this.shell);
 
     // Bed tiles over the box.
     const cells = TILE / GLADE_STEP;
@@ -860,7 +874,7 @@ export class GladesView {
   private buildLand(l: { land: Land; field: IsleField; mesh: THREE.Mesh | null }): void {
     const g = landGround(l.land, l.field, this.tier === 'low' ? 2 : 1);
     this.geometries.push(g);
-    l.mesh = new THREE.Mesh(g, this.ground);
+    l.mesh = new THREE.Mesh(g, l.land === GLADE_MOUND_LAND ? this.ground : this.litter);
     l.mesh.name = `glade-ground-${l.land.name}`;
     l.mesh.receiveShadow = true;
     l.mesh.castShadow = l.land === GLADE_MOUND_LAND;
