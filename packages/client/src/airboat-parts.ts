@@ -22,6 +22,25 @@ export const AIRBOAT_FINISH = { metalness: 0.15, roughness: 0.75, shade: 0.4 } a
 
 export const AIRBOAT_FAN = 'airboat fan';
 export const AIRBOAT_FAN_DISC = 'airboat fan disc';
+export const AIRBOAT_CAGE = 'airboat cage';
+
+/** The fan's guard cage (rings, struts and wire screens), measured off the scan: the span along z round its middle. */
+const CAGE_Z = 1.32;
+const CAGE_HALF_DEPTH = 0.47;
+const CAGE_RADIUS = 1.2;
+/** A cage triangle reaches out past this from the shaft; the engine and its mounts stay inside it. */
+const CAGE_REACH = 0.6;
+
+/** Whether a triangle (model frame) belongs to the fan's guard cage: in its span, above the floor, out past the engine. */
+export function inCage(t: readonly { x: number; y: number; z: number }[]): boolean {
+  let reach = false;
+  for (const q of t) {
+    const r2 = (q.x - FAN_HUB[0]) ** 2 + (q.y - FAN_HUB[1]) ** 2;
+    if (Math.abs(q.z - CAGE_Z) > CAGE_HALF_DEPTH || q.y < FAN_FLOOR - 0.05 || r2 > CAGE_RADIUS * CAGE_RADIUS) return false;
+    if (r2 >= CAGE_REACH * CAGE_REACH) reach = true;
+  }
+  return reach;
+}
 
 /** Whether a point (model frame) is inside the blades' disc. */
 export function inFan(x: number, y: number, z: number): boolean {
@@ -59,7 +78,6 @@ export function fitAirboat(m: THREE.Object3D): void {
     mat.color.setScalar(AIRBOAT_FINISH.shade);
     mat.needsUpdate = true;
   }
-  const p = new THREE.Vector3();
   for (const mesh of meshes) {
     const rel = new THREE.Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
     const g = mesh.geometry;
@@ -68,33 +86,49 @@ export function fitAirboat(m: THREE.Object3D): void {
     const count = index ? index.count : pos.count;
     const body: number[] = [];
     const blades: number[] = [];
-    const inside = (i: number): boolean => {
-      p.fromBufferAttribute(pos, i).applyMatrix4(rel);
-      return inFan(p.x, p.y, p.z);
-    };
+    const cage: number[] = [];
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     for (let t = 0; t < count; t += 3) {
-      const a = index ? index.getX(t) : t;
-      const b = index ? index.getX(t + 1) : t + 1;
-      const c = index ? index.getX(t + 2) : t + 2;
-      (inside(a) && inside(b) && inside(c) ? blades : body).push(a, b, c);
+      const ids = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k));
+      ids.forEach((id, k) => v[k]!.fromBufferAttribute(pos, id).applyMatrix4(rel));
+      const list = v.every((q) => inFan(q.x, q.y, q.z)) ? blades : inCage(v) ? cage : body;
+      list.push(...ids);
     }
-    if (!blades.length) continue;
-    const kept = g.clone();
-    kept.setIndex(body);
-    mesh.geometry = kept;
-    const cut = g.clone();
-    cut.setIndex(blades);
-    made.add(kept).add(cut);
-    // The blades hang from the hub: the mesh's own transform in the model, less the hub.
-    const piece = new THREE.Mesh(cut, mesh.material);
-    rel.decompose(piece.position, piece.quaternion, piece.scale);
-    piece.position.sub(fan.position);
-    // No shadow: the hull's merged shadow proxy would freeze the blades' in one place (a turning fan's is a faint blur).
-    piece.castShadow = false;
-    piece.receiveShadow = true;
-    fan.add(piece);
+    if (!blades.length && !cage.length) continue;
+    const part = (ids: number[]): THREE.BufferGeometry => {
+      const geometry = g.clone();
+      geometry.setIndex(ids);
+      made.add(geometry);
+      return geometry;
+    };
+    mesh.geometry = part(body);
+    // Placed as the mesh was in the model, less `origin` (where the piece's parent stands in the model).
+    const piece = (ids: number[], origin: THREE.Vector3 | null): THREE.Mesh => {
+      const it = new THREE.Mesh(part(ids), mesh.material);
+      rel.decompose(it.position, it.quaternion, it.scale);
+      if (origin) it.position.sub(origin);
+      it.receiveShadow = true;
+      return it;
+    };
+    // The blades hang from the hub. No shadow: the hull's merged shadow proxy would freeze theirs in one place.
+    if (blades.length) {
+      const it = piece(blades, fan.position);
+      it.castShadow = false;
+      fan.add(it);
+    }
+    // The cage casts none either: the merged proxy draws every triangle solid, and its wire-mesh screens are cut-out
+    // texture, so they cast a solid black block on the water beside the boat.
+    if (cage.length) {
+      const it = piece(cage, null);
+      it.name = AIRBOAT_CAGE;
+      it.castShadow = false;
+      m.add(it);
+    }
   }
-  if (!fan.children.length) return;
+  if (!fan.children.length) {
+    if (made.size) m.userData.airboatParts = made;
+    return;
+  }
   m.add(fan);
   // The disc faces along the shaft (a circle lies in its xy plane), a hair aft of the blades so it sorts behind them.
   const discGeometry = new THREE.CircleGeometry(1, 48);

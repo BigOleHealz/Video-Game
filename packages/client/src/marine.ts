@@ -222,8 +222,10 @@ export const HULL_WATERLINE: Readonly<Record<number, { centre: number; halfLengt
   [VehicleModel.Sub]: { centre: 0, halfLength: 3.15, halfWidth: 1.45 },
   // The destroyer's waterline: from the stem at z -70 to the transom at +75, 20 m across amidships.
   [VehicleModel.Destroyer]: { centre: 2.5, halfLength: 72, halfWidth: 9.6 },
-  // A flat box of a hull drawing 8 cm: nearly its whole bottom.
-  [VehicleModel.Airboat]: { centre: 0, halfLength: 2.05, halfWidth: 0.95 },
+  // A flat box of a hull drawing 8 cm: its flat bottom runs from z -1.49 to the transom at +1.55 (rising to meet the
+  // waterline at -1.75 forward), 0.87 m half-beam. The old 2.05 x 0.95 box ran 0.4 m past the transom and the bow, where
+  // the missing water read as a black slab under the boat (#1074).
+  [VehicleModel.Airboat]: { centre: -0.08, halfLength: 1.68, halfWidth: 0.9 },
 };
 
 /**
@@ -254,8 +256,17 @@ export interface WakeStyle {
   spread: number;
   /** The centre ribbon's half-width at the stern at full power (m), on top of its growth: a ship's propeller wash. */
   wash: number;
+  /** How white the foam is (1 for a displacement hull's churned wake). */
+  opacity?: number;
 }
 const SMALL_WAKE: WakeStyle = { life: 3.3, interval: 0.125, width: 1, jump: 10, spread: 1, wash: 0 };
+/**
+ * An airboat skims on a flat bottom drawing centimetres, with no propeller in the water: she leaves a shallow, short-lived
+ * V and a faint slick, not three long white roads behind her (#1074). Her spray is the fan's mist (fx.fanWash).
+ */
+export const AIRBOAT_WAKE: WakeStyle = { life: 1.3, interval: 0.1, width: 0.75, jump: 10, spread: 0.6, wash: 0, opacity: 0.35 };
+/** Wake styles by hull model other than the big hulls' (BIG_HULLS) and SMALL_WAKE. */
+const WAKES: Readonly<Record<number, WakeStyle>> = { [VehicleModel.Airboat]: AIRBOAT_WAKE };
 
 /**
  * The sub's bow dome where the waterline cuts it (a circle of radius ~0.78 m round SUB_DOME, its front half under the
@@ -505,7 +516,7 @@ class WakeMesh {
           this.uvs.setXY(n, side, q.time * 2.5 + k * 5.31);
           // A crest that runs into a seawall stops there instead of spreading over the promenade.
           const wet = i < trail.count && !dry?.(x, z);
-          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8 / (1 + st.wash * 0.06))));
+          this.tint.setXYZW(n, 0.95, 0.98, 0.97, Math.min(1, (wet ? fade : 0) * chop * q.power * (lane ? 1.1 : 0.8 / (1 + st.wash * 0.06))) * (st.opacity ?? 1));
         }
       }
     }
@@ -692,6 +703,8 @@ export class Marine {
   /** Told of each hard landing and, every frame, of each jet ski under way (for spray and sound). */
   onLanding: ((e: HullSplash) => void) | null = null;
   onSpray: ((e: HullSplash & { air: boolean }, dt: number) => void) | null = null;
+  /** Told every frame of each airboat near the viewer with its fan turning (`rpm` 0..1): for the mist its wash throws. */
+  onFanWash: ((e: HullSplash & { rpm: number }, dt: number) => void) | null = null;
   /** Told once when a boat seen whole goes up: for its fireball and spray. */
   onBreakup: ((e: BoatBlast) => void) | null = null;
   /** A wreck's piece came down on something hard, or into the water: for its clang or splash. */
@@ -1016,7 +1029,7 @@ export class Marine {
     root.name = `boat ${v.id}`;
     const hull = new THREE.Group();
     root.add(hull);
-    const wake = new WakeMesh(this.foam, BIG_HULLS[hullModel(v)]?.wake);
+    const wake = new WakeMesh(this.foam, BIG_HULLS[hullModel(v)]?.wake ?? WAKES[hullModel(v)]);
     const bow = new THREE.Mesh(this.bowGeometry, this.foam);
     bow.frustumCulled = false;
     bow.renderOrder = 1;
@@ -1182,7 +1195,10 @@ export class Marine {
       // Her navigation lights at night, while she's afloat and whole (a wreck's power is gone).
       b.navLights?.update(this.navKit.night > 0.05 && b.root.visible && !v.wrecked, v, eye);
       if (b.props && b.root.visible && far < WAKE_RANGE) spinSubProps(b.props, v.speed, spec.ahead, v.spin, v.pitchRate, !v.wrecked && !!v.driver, dt);
-      if (b.fan && b.root.visible && far < WAKE_RANGE) spinAirboatFan(b.fan, v.speed, spec.ahead, !v.wrecked && !!v.driver, dt);
+      if (b.fan && b.root.visible && far < WAKE_RANGE) {
+        spinAirboatFan(b.fan, v.speed, spec.ahead, !v.wrecked && !!v.driver, dt);
+        if (this.onFanWash && b.fan.rpm > 0.2 && !sink) this.onFanWash({ id: v.id, x: v.x, y: WATER_LEVEL, z: v.z, yaw: v.yaw, speed: v.speed, impact: 0, rpm: b.fan.rpm }, dt);
+      }
       b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);
       b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
       (b.bow.userData as { pace: number }).pace = pace;

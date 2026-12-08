@@ -2413,6 +2413,36 @@ export class Effects {
     }
   }
 
+  /**
+   * An airboat's fan wash on the water (`rpm` 0..1): a low mist blown off the surface astern of her, rising and thinning
+   * as it drifts back. Heavier with the throttle; under way it trails behind her (she outruns most of it).
+   */
+  fanWash(e: { id: number; x: number; y: number; z: number; yaw: number; speed: number; rpm: number }, dt: number): void {
+    const load = Math.max(0, (e.rpm - 0.2) / 0.8);
+    if (load <= 0) return;
+    const key = -2_000_000 - e.id;
+    let acc = (this.wet.get(key) ?? 0) + (3 + 16 * load * load) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(e.yaw), -Math.cos(e.yaw)];
+    const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
+    for (let i = 0; i < n; i++) {
+      const s = this.smoke.spawn();
+      // From the water just astern of the transom (the fan stands 1.4 m aft of her middle), across the fan's width.
+      const across = (this.r() - 0.5) * 1.8;
+      const back = 2.4 + this.r() * 0.8;
+      const blow = 4 + this.r() * 6 * load;
+      const fan = (this.r() - 0.5) * 2.4;
+      Object.assign(s, {
+        x: e.x - fx * back + rx * across, y: e.y + 0.08, z: e.z - fz * back + rz * across,
+        vx: fx * e.speed * 0.6 - fx * blow + rx * fan, vy: 0.4 + this.r() * 1.2 * load, vz: fz * e.speed * 0.6 - fz * blow + rz * fan,
+        life: 0.7 + this.r() * 0.7, s0: 0.35, s1: 1.4 + this.r() * 1.4 * load, alpha: 0.22 + 0.2 * load, lift: -1.2, drag: 1.6, spin: (this.r() - 0.5) * 1.2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.4,
+      });
+      this.tintSpray(s, 0.9, 1.4);
+    }
+  }
+
   /** A hull coming down hard (`impact` m/s closing speed): a wall of white water to both sides and ahead, a ring spreading out. */
   hullLanding(e: { x: number; z: number; yaw: number; speed: number; impact: number }): void {
     const power = Math.min(1, e.impact / 4);
