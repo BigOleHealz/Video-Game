@@ -91,7 +91,7 @@ const LADDER_FOOT = -0.95;
  * The decks on piles in `decks` (by default every one, DOCK_LANDS), merged per material. The tropical keys' jetties are
  * built apiece into their key's near group (main.ts), so a jetty a kilometre off doesn't draw at spawn.
  */
-export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }, decks: readonly Land[] = DOCK_LANDS): { group: THREE.Group; addFittings(assets: AssetLibrary): Promise<void>; dispose(): void } {
+export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck: THREE.Material; timber: THREE.Material }, decks: readonly Land[] = DOCK_LANDS, weather: readonly [number, number, number] = [1, 1, 1]): { group: THREE.Group; addFittings(assets: AssetLibrary): Promise<void>; dispose(): void } {
   const plan = planDock(layout.lands, decks);
   const group = new THREE.Group();
   group.name = 'docks';
@@ -112,7 +112,7 @@ export function buildDocks(layout: Pick<BlockLayout, 'lands'>, materials: { deck
   add(
     plan.planks.map((p) => {
       const g = slab(p, DECK_TOP - PLANK_THICKNESS + p.dy, DECK_TOP + p.dy);
-      return tint(grainUvs(g, p.along, p.u, p.v), p.tone * (1 + p.warmth * 0.06), p.tone, p.tone * (1 - p.warmth * 0.07));
+      return tint(grainUvs(g, p.along, p.u, p.v), p.tone * (1 + p.warmth * 0.06) * weather[0], p.tone * weather[1], p.tone * (1 - p.warmth * 0.07) * weather[2]);
     }),
     materials.deck,
     'dock-deck',

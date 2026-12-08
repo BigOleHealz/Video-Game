@@ -906,7 +906,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       gladesWorks = works;
       world.scene.add(works.group);
       if (layout.lands.includes(GLADE_DOCK)) {
-        const dock = buildDocks(layout, dockMaterials, [GLADE_DOCK]);
+        // Out in the swamp, a ranger's dock goes darker and browner than the marina's sun-bleached boards: tannin-stained
+        // and mildewed, never pressure-washed. Pale grey, it stood out from the air as the brightest thing on the island.
+        const dock = buildDocks(layout, dockMaterials, [GLADE_DOCK], [0.55, 0.52, 0.45]);
         works.group.add(dock.group);
         jetties.push(dock);
       }

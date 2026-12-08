@@ -5,7 +5,7 @@ import { TICK_DT } from '../constants';
 import { seabedY, WATER_LEVEL } from '../water';
 import { CITY } from './city';
 import { GLADE_DOCK } from './glades';
-import { BOARDWALK, BOARDWALK_SPAN, BOARDWALK_SPANS, boardwalkDeckTop, boardwalkLegs, boardwalkPoints, boardwalkTop, gladeWorksStand, gladeWorksStatics, STATION, TOWER, towerPlatform } from './glades-station';
+import { BOARDWALK, BOARDWALK_SPAN, BOARDWALK_SPANS, boardwalkDeckTop, boardwalkLegs, boardwalkPoints, boardwalkTop, gladeCoveEdge, gladeWorksStand, gladeWorksStatics, nearGladeWorks, STATION, TOWER, towerPlatform } from './glades-station';
 
 beforeAll(() => initPhysics());
 
@@ -166,3 +166,21 @@ describe('Sawgrass Island visitor works', () => {
 function MOUND_FLOOR(): number {
   return gladeWorksStand(STATION.x, STATION.z + STATION.hz + 1, undefined)!;
 }
+
+describe("the ranger station dock's cove", () => {
+  it('clears the berths and the water off the end, with a wandering edge, and stops at the mound', () => {
+    // The berths either side of the dock and the turning water off its end are inside.
+    for (const [x, z] of [[GLADE_DOCK.west - 4, -1031], [GLADE_DOCK.east + 4, -1031], [(GLADE_DOCK.west + GLADE_DOCK.east) / 2, GLADE_DOCK.south + 6]] as const) expect(gladeCoveEdge(x, z)).toBeLessThan(-3);
+    // Well out in the mangroves, and north of the dock's root (the mound), it's outside.
+    expect(gladeCoveEdge(GLADE_DOCK.east + 25, -1031)).toBeGreaterThan(0);
+    expect(gladeCoveEdge((GLADE_DOCK.west + GLADE_DOCK.east) / 2, GLADE_DOCK.north - 3)).toBeGreaterThan(0);
+    // Its reach out from the dock's side changes along the dock: not a ruled box.
+    const reach = [-1043, -1036, -1029, -1022].map((z) => {
+      let x = GLADE_DOCK.east;
+      while (gladeCoveEdge(x, z) < 0) x += 0.1;
+      return x - GLADE_DOCK.east;
+    });
+    expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(1.5);
+    expect(nearGladeWorks(GLADE_DOCK.east + 4, -1031, 0)).toBe(true);
+  });
+});

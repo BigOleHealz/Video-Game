@@ -142,6 +142,9 @@ function kinds(tier: Tier): Kind[] {
         if (gladeZoneAt(x, z) !== GladeZone.Mangrove) return null;
         const bed = gladesBedY(x, z);
         if (bed < WATER_LEVEL - 1.35) return null;
+        // Not up out of dry ground (the shell mound stands over the belt's zone): set on the bed under it, a tree stood
+        // buried to its crown in the lawn.
+        if (hammockAt(x, z)) return null;
         return { y: bed, scale: 0.6 + 0.5 * r() };
       },
     },
