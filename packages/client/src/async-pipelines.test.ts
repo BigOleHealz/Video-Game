@@ -56,3 +56,21 @@ describe('background pipeline compiles', () => {
     expect(calls[0]).toBeNull();
   });
 });
+
+it('only waits for incomplete draws in this view and restores the renderer after an error', () => {
+  const { renderer } = fakeRenderer();
+  const pipelines = (renderer as unknown as { _pipelines: { isReady(object: { ready: boolean }): boolean } })._pipelines;
+  const isReady = (o: { ready: boolean }) => o.ready;
+  pipelines.isReady = isReady;
+  const bg = compilePipelinesInBackground(renderer);
+  (renderer as unknown as Lookup)._pipelines.getForRender({});
+  expect(bg.pending).toBe(1);
+  expect(bg.drawReady(() => pipelines.isReady({ ready: true }))).toBe(true);
+  expect(bg.drawReady(() => {
+    pipelines.isReady({ ready: false });
+    pipelines.isReady({ ready: true });
+  })).toBe(false);
+  expect(() => bg.drawReady(() => { throw new Error('draw'); })).toThrow('draw');
+  expect(pipelines.isReady).toBe(isReady);
+  bg.dispose();
+});

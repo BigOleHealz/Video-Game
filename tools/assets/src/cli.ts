@@ -7,6 +7,7 @@ import { dedup, meshopt, prune, simplify, textureCompress, weld } from '@gltf-tr
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { assetId, isFlatNormal, lodError, lodTextureSize, LOCK_BORDERS, LOD_ERRORS, LOD_RATIOS, NEAR_LOD_ERRORS, modelLodRatios, STREET_LOD, MATERIAL_SIZES, outputName, type Manifest, type MaterialEntry } from './manifest';
+import { buildAircraftParts } from './aircraft-parts';
 import { kitDocument } from './kit-gltf';
 import { buildAudio } from './audio';
 import { buildMenu } from './menu';
@@ -109,6 +110,7 @@ async function build(): Promise<void> {
     built++;
     console.log(`${id}: ${lods.map((l) => `${(l.bytes / 1e6).toFixed(2)} MB / ${l.triangles} tris`).join(' → ')}`);
   }
+  await buildAircraftParts(nodeIO, outRoot, manifest, cache);
   await encoders.pool?.close();
   ktx2Cache.save(built === files.length);
   if (ktx2Cache.misses) console.log(`${ktx2Cache.misses} model texture encodes were new: commit assets/ktx2-cache so deploys reuse them`);

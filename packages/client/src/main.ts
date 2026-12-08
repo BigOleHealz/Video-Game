@@ -1596,7 +1596,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   pedView.armed = { pose: (id, avatar, dt) => weapons.pose(id, avatar, 1, 0, false, dt), remove: (id) => weapons.remove(id) };
   /** True once the pedestrian and officer cast is loaded and compiled (or there is nothing to warm). */
   let pedsWarm = !haveAssets;
-  const pedsWarmed = haveAssets ? pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry).then(() => weapons.warm(renderer, world.scene, camera, shaderBuilds.hurry)).catch((e: unknown) => console.warn('cast warm-up failed', e)).finally(() => { pedsWarm = true; }) : Promise.resolve();
+  // The street cast can download immediately. Give the actual spawn's draws first place in the GPU compile queue.
+  let spawnDrawn: () => void;
+  const firstSpawnDraw = new Promise<void>((resolve) => { spawnDrawn = resolve; });
+  disposers.push(() => spawnDrawn());
+  const pedsWarmed = haveAssets ? pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry, undefined, firstSpawnDraw).then(() => weapons.warm(renderer, world.scene, camera, shaderBuilds.hurry)).catch((e: unknown) => console.warn('cast warm-up failed', e)).finally(() => { pedsWarm = true; }) : Promise.resolve();
   /** The cash truck's guard bodies, warmed once (after the street cast) the first time a truck sets out. */
   let guardsWarm: Promise<void> | null = null;
   const warmGuards = (): Promise<void> => (guardsWarm ??= pedsWarmed.catch(() => undefined).then(() => (haveAssets ? pedView.warm(renderer, world.scene, camera, shaderBuilds.hurry, GUARD_CAST) : undefined)));
@@ -4481,14 +4485,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
 
   /** Shader builds go to the background (deferred-builds.ts) once the loading screen is done. */
   let buildsDeferred = false;
-  // The first frame starts compiling what's around the spawn (in the background on WebGPU); the Join goes out after it,
-  // as before: on the WebGL fallback that frame compiles every shader at once and can hold a slow device for longer
-  // than the server waits for a Join.
+  // WebGPU starts the handshake alongside the initial shader draw. On WebGL, keep the original pre-join draw: synchronous shader
+  // compilation on a slow device can otherwise hold the first input past the server's handshake deadline.
   (window as unknown as { __game: typeof debug }).__game = debug;
   loading.step('shaders');
   /** Frames drawn since the first snapshot, and when it came: the loading screen waits for the view's shaders. */
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
+  let completeSpawnFrames = 0;
   // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
@@ -4525,7 +4529,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // yet. Nothing changes under the loading screen until one does, so draw nothing: each step of the handshake (the
     // socket opening, the Hello, the first snapshots) waits for the page to be free, and a slow device's frame took
     // seconds (four on CI's software renderer at Medium), which made the join take three frames longer.
-    if (connection.started && snapshotCount === 0 && !loading.finished) return;
+    if (!loading.finished && snapshotCount === 0) {
+      if (!connection.started && debug.backend === 'webgpu') {
+        loading.step('join');
+        connection.connect();
+      } else if (connection.started) return;
+    }
     const now = performance.now();
     // The isles' ground stands well before anyone predicted (or a ragdoll near the camera) can reach it: a jet covers
     // ISLE_REACH in about three seconds, and a key's ground is ready the frame its box comes in reach. Only once we're
@@ -6956,7 +6965,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     smallCull.update(camera);
     if (bay) bay.holdReflection = !loading.finished && framesSinceSnapshot === 0;
-    render();
+    let spawnReady = false;
+    if (loading.finished) render();
+    else spawnReady = backgroundPipelines.drawReady(render);
     if (!connection.started) {
       loading.step('join');
       connection.connect();
@@ -6966,12 +6977,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // mesh without one isn't drawn yet, so the screen stays up until nothing is half-drawn. At most 30 s.
       if (framesSinceSnapshot++ === 0) {
         firstSnapshotAt = now;
+        spawnDrawn();
         loading.note('Preparing shaders…');
         backgroundPipelines.reset();
       }
       const started = backgroundPipelines.started;
       loading.progress(started > 0 ? 1 - backgroundPipelines.pending / started : 1);
-      if ((framesSinceSnapshot > 3 && backgroundPipelines.pending === 0) || now - firstSnapshotAt > 30_000) loading.done();
+      // Reflections alternate frames. Require two consecutive complete draws so a skipped reflection frame alone
+      // cannot uncover a partial view. Compiles only needed by an earlier view may finish in the background.
+      completeSpawnFrames = spawnReady ? completeSpawnFrames + 1 : 0;
+      if ((framesSinceSnapshot > 3 && completeSpawnFrames >= 2) || now - firstSnapshotAt > 30_000) loading.done();
     }
   }
 
