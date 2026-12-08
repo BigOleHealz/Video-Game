@@ -451,23 +451,7 @@ function bloodTexture(seed: number): THREE.Texture | null {
     g.ellipse(c + Math.cos(a) * d, c + Math.sin(a) * d, rad * (1 + r() * 0.8), rad, a, 0, Math.PI * 2);
     g.fill();
   }
-  // A few runs down the glass from the thickest part, narrowing, each with a bead at its foot.
-  for (let i = 0; i < 4; i++) {
-    const x = c + (r() - 0.5) * 34;
-    const len = 26 + r() * 60;
-    const w0 = 2.5 + r() * 2.5;
-    g.fillStyle = blood(0.7, 0.85);
-    g.beginPath();
-    g.moveTo(x - w0, c + 4);
-    g.quadraticCurveTo(x - w0 * 0.4, c + len * 0.6, x - 0.8, c + len);
-    g.lineTo(x + 0.8, c + len);
-    g.quadraticCurveTo(x + w0 * 0.4, c + len * 0.6, x + w0, c + 4);
-    g.closePath();
-    g.fill();
-    g.beginPath();
-    g.ellipse(x, c + len + 1.5, 2.2, 3, 0, 0, Math.PI * 2);
-    g.fill();
-  }
+  // No runs drawn in: the mark is turned to its smear (splatShape), and a run turned with it would climb the glass.
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;

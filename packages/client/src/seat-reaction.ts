@@ -20,8 +20,8 @@ export const NO_REACTION: SeatReaction = { lean: 0, roll: 0, headPitch: 0, headR
 export const HIT_REACTION_TIME = 1.4;
 
 /** How far a survivable hit throws the head and the trunk at its peak, rad. */
-const HIT_HEAD = 0.55;
-const HIT_TRUNK = 0.2;
+const HIT_HEAD = 0.85;
+const HIT_TRUNK = 0.3;
 /** A killing round: how far past the plain slump (vehicle-seat.ts) the head and trunk roll toward the push, rad. */
 const KILL_HEAD_ROLL = 0.55;
 const KILL_TRUNK_ROLL = 0.32;
