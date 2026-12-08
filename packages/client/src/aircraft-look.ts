@@ -134,17 +134,18 @@ export const ROTOR_SMEAR_REV = 0.45;
 /**
  * A rotor's blur disc: nearly clear, with a soft smear trailing each blade (darkest at the blade's leading edge, fading
  * over the quarter turn behind it), thin at the hub where the blade roots are narrow, and a faint ring where the tips run.
- * The smears trail toward lower angle: mirror the disc (scale.x -1) for a rotor that turns the other way.
+ * The smears trail toward lower angle: mirror the disc (scale.x -1) for a rotor that turns the other way. `blades`: how
+ * many smears (the airboat's fan has three).
  * Replaced the radial starburst streaks of #948, which read as a cartoon sun.
  */
-export function rotorDiscMaterial(): THREE.MeshBasicNodeMaterial {
+export function rotorDiscMaterial(blades = ROTOR_BLADES): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   m.name = 'rotor blur';
   const c = uv().sub(0.5);
   const r = length(c).mul(2);
   const a = atan(c.y, c.x);
   // 0 just past a blade, rising to 1 at the next blade's leading edge: the smear behind each blade.
-  const u = fract(a.mul(ROTOR_BLADES / (Math.PI * 2)));
+  const u = fract(a.mul(blades / (Math.PI * 2)));
   // The blade itself, ghosted (a narrow band at its leading edge), then its smear fading over the turn behind it.
   const blade = smoothstep(0.88, 0.97, u).mul(0.75);
   const smear = max(blade, pow(u, float(2)).mul(0.45)).mul(float(1).sub(smoothstep(0.99, 1, u)));

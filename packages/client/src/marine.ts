@@ -7,6 +7,7 @@ import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-caster
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
 import { NavLightKit, type ShipNavLights } from './warship-lights';
+import { airboatFan, disposeAirboatParts, fitAirboat, spinAirboatFan, type AirboatFan } from './airboat-parts';
 import { disposeSubParts, fitSub, spinSubProps, subProps, type SubProps } from './sub-parts';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
@@ -603,6 +604,8 @@ interface BoatView {
   thin: THREE.Object3D[];
   /** A submarine's propeller and thrusters on its drawn model (sub-parts.ts), to spin. */
   props: SubProps | null;
+  /** An airboat's fan on its drawn model (airboat-parts.ts), to spin. */
+  fan: AirboatFan | null;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
   /** Bubbles owed to the sea, and the client clock the hull first touched bottom. */
@@ -855,6 +858,7 @@ export class Marine {
       o.receiveShadow = true;
     });
     if (model === VehicleModel.Sub) fitSub(m, this.shadows);
+    if (model === VehicleModel.Airboat) fitAirboat(m);
   }
 
   /**
@@ -896,6 +900,7 @@ export class Marine {
     for (const c of [...b.hull.children]) b.hull.remove(c);
     b.ready = false;
     b.props = null;
+    b.fan = null;
     if (BIG_HULLS[b.model]) {
       // A big hull is its LOD or nothing (the far silhouette draws it while it loads): never a 150 m grey box.
       const m = b.bigLod >= 0 ? this.bigModels.get(b.model * 8 + b.bigLod) : null;
@@ -918,6 +923,7 @@ export class Marine {
     if (model) {
       b.hull.add(model.clone());
       if (b.model === VehicleModel.Sub) b.props = subProps(b.hull);
+      if (b.model === VehicleModel.Airboat) b.fan = airboatFan(b.hull);
       return;
     }
     // A model still on its way draws nothing (a box the size of the hull flashed on the water first); a build without
@@ -1024,7 +1030,7 @@ export class Marine {
     const navLights = isDestroyer(v) ? this.navKit.lights() : null;
     if (navLights) root.add(navLights.group);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, navLights, thin: [], props: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, navLights, thin: [], props: null, fan: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -1176,6 +1182,7 @@ export class Marine {
       // Her navigation lights at night, while she's afloat and whole (a wreck's power is gone).
       b.navLights?.update(this.navKit.night > 0.05 && b.root.visible && !v.wrecked, v, eye);
       if (b.props && b.root.visible && far < WAKE_RANGE) spinSubProps(b.props, v.speed, spec.ahead, v.spin, v.pitchRate, !v.wrecked && !!v.driver, dt);
+      if (b.fan && b.root.visible && far < WAKE_RANGE) spinAirboatFan(b.fan, v.speed, spec.ahead, !v.wrecked && !!v.driver, dt);
       b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);
       b.bow.scale.set(spec.halfWidth * (0.9 + pace), 1, 1.4 + pace * 3.2);
       (b.bow.userData as { pace: number }).pace = pace;
@@ -1387,11 +1394,13 @@ export class Marine {
     this.disposed = true;
     for (const m of this.models.values()) if (m) {
       disposeSubParts(m);
+      disposeAirboatParts(m);
       disposeObject(m);
     }
     this.models.clear();
     for (const m of this.farModels.values()) if (m) {
       disposeSubParts(m);
+      disposeAirboatParts(m);
       disposeObject(m);
     }
     this.farModels.clear();
