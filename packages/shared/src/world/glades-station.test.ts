@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics, PhysicsWorld } from '../physics';
+import { AIRBOAT, createBoat, stepBoat, VehicleModel } from '../boat';
+import { TICK_DT } from '../constants';
 import { seabedY, WATER_LEVEL } from '../water';
 import { CITY } from './city';
 import { GLADE_DOCK } from './glades';
-import { BOARDWALK, boardwalkPoints, gladeWorksStand, gladeWorksStatics, STATION, TOWER, towerPlatform } from './glades-station';
+import { BOARDWALK, BOARDWALK_SPAN, BOARDWALK_SPANS, boardwalkDeckTop, boardwalkLegs, boardwalkPoints, boardwalkTop, gladeWorksStand, gladeWorksStatics, STATION, TOWER, towerPlatform } from './glades-station';
 
 beforeAll(() => initPhysics());
 
@@ -82,6 +84,78 @@ describe('Sawgrass Island visitor works', () => {
     expect(gladeWorksStand(1823.3, -1300, bed)).toBeUndefined();
     expect(gladeWorksStand(1823.3, -1300, BOARDWALK.top)).toBe(BOARDWALK.top);
     physics.removeCharacter(1);
+  });
+
+  // #1074: the loop fenced the prairie inside it off from boats.
+  describe('raised spans where boats cross the loop', () => {
+    const legs = boardwalkLegs();
+    /** A point `along` leg `leg` and `across` it (positive to the leg's right, looking along it). */
+    const at = (leg: number, along: number, across: number): [number, number] => {
+      const l = legs[leg]!;
+      return [l.ax + l.dx * along - l.dz * across, l.az + l.dz * along + l.dx * across];
+    };
+    /** The yaw that heads a boat straight across leg `leg`, from its right to its left (forward is (-sin yaw, -cos yaw)). */
+    const across = (leg: number): number => {
+      const l = legs[leg]!;
+      return Math.atan2(-l.dz, l.dx);
+    };
+    /** Drives an airboat flat out across leg `leg` at `along`, from 30 m off its right side; how far across it got. */
+    const cross = (physics: PhysicsWorld, id: number, leg: number, along: number): number => {
+      const [x, z] = at(leg, along, 30);
+      const v = createBoat(id, x, z, across(leg), VehicleModel.Airboat);
+      physics.addBox(id, AIRBOAT, x, z, v.yaw, AIRBOAT.centre);
+      for (let i = 0; i < Math.round(8 / TICK_DT); i++) stepBoat(v, { throttle: 1, steer: 0 }, TICK_DT, physics);
+      const l = legs[leg]!;
+      return -((v.x - l.ax) * -l.dz + (v.z - l.az) * l.dx);
+    };
+
+    it('lifts the deck clear of an airboat over open water, up ramps a walker can climb', () => {
+      expect(BOARDWALK_SPAN.top - BOARDWALK_SPAN.depth - WATER_LEVEL).toBeGreaterThan(AIRBOAT.airDraft + 0.3);
+      for (const { leg, along } of BOARDWALK_SPANS) {
+        const l = legs[leg]!;
+        expect(boardwalkDeckTop(leg, along)).toBeCloseTo(BOARDWALK_SPAN.top, 6);
+        // Level at both ends of the leg (its corners), never steeper than 1 in 12, and no step anywhere.
+        expect(boardwalkDeckTop(leg, 2)).toBe(BOARDWALK.top);
+        expect(boardwalkDeckTop(leg, l.len - 2)).toBe(BOARDWALK.top);
+        for (let s = 0; s < l.len; s += 0.25) expect(Math.abs(boardwalkDeckTop(leg, s + 0.25) - boardwalkDeckTop(leg, s))).toBeLessThan(0.25 / 12 + 1e-6);
+        // The walk stands on it; a swimmer under the span is under it.
+        const [x, z] = at(leg, along, 0);
+        expect(boardwalkTop(x, z)).toBeCloseTo(BOARDWALK_SPAN.top, 6);
+        expect(gladeWorksStand(x, z, BOARDWALK_SPAN.top)).toBeCloseTo(BOARDWALK_SPAN.top, 6);
+        expect(gladeWorksStand(x, z, WATER_LEVEL)).toBeUndefined();
+      }
+    });
+
+    it('lets an airboat through under each span, and stops it at the rest of the loop', () => {
+      const physics = new PhysicsWorld(CITY);
+      BOARDWALK_SPANS.forEach(({ leg, along }, i) => {
+        expect(cross(physics, 10 + i, leg, along)).toBeGreaterThan(20);
+        // Away from the span the walk is solid to the bed: she stops on its right side.
+        expect(cross(physics, 20 + i, leg, along - 50)).toBeLessThan(-AIRBOAT.halfWidth);
+      });
+    });
+
+    it('carries a walker up over each span and down again', () => {
+      const physics = new PhysicsWorld(CITY);
+      for (const { leg } of BOARDWALK_SPANS) {
+        const l = legs[leg]!;
+        const [x0, z0] = at(leg, 3, 0);
+        physics.addCharacter(1, x0, BOARDWALK.top, z0);
+        let peak = -Infinity;
+        let p = { x: x0, y: BOARDWALK.top, z: z0 };
+        for (let s = 5; s <= l.len - 3; s += 2) {
+          p = walk(physics, 1, [[p.x, p.z], at(leg, s, 0)]);
+          // Never off the deck's line: the rails up the ramps hold it.
+          expect(Math.abs(p.y - boardwalkDeckTop(leg, s))).toBeLessThan(0.05);
+          peak = Math.max(peak, p.y);
+          const [tx, tz] = at(leg, s, 0);
+          expect(Math.hypot(p.x - tx, p.z - tz)).toBeLessThan(0.4);
+        }
+        expect(peak).toBeCloseTo(BOARDWALK_SPAN.top, 1);
+        expect(p.y).toBeCloseTo(BOARDWALK.top, 4);
+        physics.removeCharacter(1);
+      }
+    });
   });
 
   it('builds the same solids every time', () => {
