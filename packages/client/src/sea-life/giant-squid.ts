@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, bumpMap, color, float, Fn, fract, length, max, mix, mx_noise_float, mx_worley_noise_float, normalWorld, positionGeometry, positionView, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
-import { GIANT_SQUID, squidFight, type WhalePose } from '@game/shared';
+import { GIANT_SQUID, SQUID_SCALE, squidFight, type WhalePose } from '@game/shared';
 import { causticLight, throughWater } from '../reef/water-light';
 import { armRadius, clubFlatten, newChains, poseArms, SQUID_ARMS, type ArmChain } from './squid-rig';
 
@@ -20,8 +20,9 @@ import { armRadius, clubFlatten, newChains, poseArms, SQUID_ARMS, type ArmChain 
  * faces are pale and lined with two rows of sucker cups (four on the tentacles' clubs).
  */
 
-const BODY = GIANT_SQUID.body;
-const MANTLE = GIANT_SQUID.mantle;
+/** The body is modelled at its base size (metres below) and the mesh scaled up by SQUID_SCALE. */
+const BODY = GIANT_SQUID.body / SQUID_SCALE;
+const MANTLE = GIANT_SQUID.mantle / SQUID_SCALE;
 /** Where the eyes are, from the mantle tip (m), and their radius on the skin. */
 const EYE_AT = 2.42;
 const EYE_R = 0.125;
@@ -280,6 +281,7 @@ export class SquidView {
     this.body = new THREE.Mesh(squidBodyGeometry(), bodyMaterial(this.u));
     this.body.name = 'giant-squid-body';
     this.body.frustumCulled = false;
+    this.body.scale.setScalar(SQUID_SCALE);
     // The arm tubes: AROUND vertices per ring, the attribute `arm` fixed (along, radius, angle from the sucker face,
     // club + 10 x arm index), positions and normals rewritten each frame.
     let verts = 0;

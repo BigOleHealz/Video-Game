@@ -36,11 +36,12 @@ export function whaleHash(n: number, salt = 0): number {
 export const HUMPBACK = { name: 'Humpback whale', length: 14 } as const;
 export const SPERM_WHALE = { name: 'Sperm whale', length: 15.5 } as const;
 /**
- * A big female Architeuthis: 12 m from the tip of her mantle to the ends of her two feeding tentacles, most of it
+ * A colossal Architeuthis, scaled up (SQUID_SCALE, from a 12 m animal) so she is a match for the sperm whale she fights: 24 m from the tip of her mantle to the ends of her two feeding tentacles, most of it
  * tentacle. Her body (the mantle, 2.1 m, and the head with its eyes, to where the arms leave it) is `body` long; her
  * eight arms are about 3 m.
  */
-export const GIANT_SQUID = { name: 'Giant squid', length: 12, mantle: 2.1, body: 2.75 } as const;
+export const SQUID_SCALE = 2;
+export const GIANT_SQUID = { name: 'Giant squid', length: 12 * SQUID_SCALE, mantle: 2.1 * SQUID_SCALE, body: 2.75 * SQUID_SCALE } as const;
 
 /** Where a whale or the squid is and how it's moving. Angles are YXZ Euler (yaw 0 faces -Z, pitch up positive). */
 export interface WhalePose {
@@ -408,7 +409,7 @@ export function spermHeadReach(z: number, angle: number): number {
 const GRIP = (() => {
   const z = -SPERM_WHALE.length / 2 + 4.6;
   const a = -0.55;
-  const r = spermHeadReach(z, a) + 0.3;
+  const r = spermHeadReach(z, a) + 0.3 * SQUID_SCALE;
   return { x: Math.cos(a) * r, y: Math.sin(a) * r, z };
 })();
 const GRIP_DIR = (() => {

@@ -2172,7 +2172,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     return true;
   };
   /**
-   * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 24 m off, kept
+   * ?whalefight's spectator camera: orbits the sperm whale (who meets the squid at the fight site) from 34 m off (?whalefight=<m> sets it), kept
    * underwater, until the player presses a key or taps (ignoring the first 2 s, so the click that joined doesn't count).
    */
   const whaleWatch = (() => {
@@ -2181,6 +2181,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const squidAt = new THREE.Vector3();
     let since = -1;
     let banner: HTMLDivElement | null = null;
+    // Orbit radius (m): wide enough for the squid's 24 m; ?whalefight=14 comes in close.
+    const orbit = Math.max(6, Number(params.get('whalefight')) || 34);
     const stop = (force?: unknown): void => {
       if (!w.on || (force !== true && performance.now() / 1000 - since < 2)) return;
       w.on = false;
@@ -2213,7 +2215,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         focus.lerp(aim, 0.05);
         const a = (now - since) * 0.06 + 0.8;
         const y = Math.min(WATER_LEVEL - 2, focus.y + 4);
-        debug.view = [focus.x + Math.cos(a) * 24, y, focus.z + Math.sin(a) * 24, focus.x, focus.y, focus.z];
+        debug.view = [focus.x + Math.cos(a) * orbit, y, focus.z + Math.sin(a) * orbit, focus.x, focus.y, focus.z];
       },
       dispose(): void {
         stop(true);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, bumpMap, color, dot, float, Fn, instancedDynamicBufferAttribute, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalGeometry, normalLocal, normalWorld, positionGeometry, positionView, sin, smoothstep, vec3 } from 'three/tsl';
 import {
-  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
+  ESCAPE_AT, FIGHT_INK, fightOutcome, giantSquidPose, HUMPBACK_COUNT, SQUID_SCALE, humpbackPose, newWhalePose, nextFight, spermWhalePose, WATER_LEVEL, whaleHash, type WhalePose,
 } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 import { causticLight, throughWater } from '../reef/water-light';
@@ -212,7 +212,7 @@ export class WhalesView {
         a.set(p.x + ax * half, p.y + ay * half, p.z + az * half);
         b.set(p.x - ax * half, p.y - ay * half, p.z - az * half);
       }
-      const t = rayCapsule(o, d, a, b, squid ? 0.24 : p.length * 0.1);
+      const t = rayCapsule(o, d, a, b, squid ? 0.24 * SQUID_SCALE : p.length * 0.1);
       if (t !== null && t < best) best = t;
     }
     return best < len ? o.addScaledVector(d, best) : null;
