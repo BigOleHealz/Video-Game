@@ -6858,6 +6858,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     islaDressingView?.setNight(world.night);
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
+    skyline.update(camera.position.x, camera.position.z);
     warshipProxy.setNight(world.night);
     aircraftView.setNight(world.night);
     marine.setNight(world.night);

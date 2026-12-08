@@ -27,7 +27,7 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
-import { planSkyline, SkyStyle, type SkyMeshData, type SkyPart } from './skyline-plan';
+import { planSkyline, SkyStyle, WATERFRONT_FROM, type SkyMeshData, type SkyPart } from './skyline-plan';
 
 /**
  * The land across the water (planned in skyline-plan.ts from shared's FAR_REGIONS): islands, keys and mainland with
@@ -61,13 +61,22 @@ export class Skyline {
   private night = uniform(0);
   private haze = uniform(new THREE.Color(HAZE_DAY));
   private material: THREE.MeshStandardNodeMaterial;
-  /** Triangles drawn, for the perf report. */
+  /** Triangles drawn, for the perf report (Low's waterfront, drawn only from far off, not counted). */
   readonly triangles: number;
+  /** Index counts without and with Low's waterfront (planWaterfront), the last part of the index. */
+  private nearCount: number;
+  private farCount: number;
+  private city: THREE.Mesh;
 
   constructor(options: { rows: number; fill?: boolean; seed?: number }) {
     const plan = planSkyline(options);
-    const geometry = buildGeometry(plan.parts, plan.land);
-    this.triangles = geometry.index!.count / 3;
+    const geometry = buildGeometry([...plan.parts, ...plan.waterfront], plan.land);
+    this.farCount = geometry.index!.count;
+    const tail = buildGeometry(plan.waterfront, { positions: [], styles: [], tints: [] });
+    this.nearCount = this.farCount - tail.index!.count;
+    tail.dispose();
+    geometry.setDrawRange(0, this.nearCount);
+    this.triangles = this.nearCount / 3;
     this.material = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0 });
     const m = this.material;
 
@@ -251,6 +260,7 @@ export class Skyline {
 
     const city = new THREE.Mesh(geometry, m);
     city.name = 'skyline-city';
+    this.city = city;
     // The bay's water stops at the far plane (720 m on Low): past it this apron carries the sea on between the islands
     // and out to the horizon, squeezed the same way, on the same grid cells as the land so the two bend alike.
     this.apronMaterial = new THREE.MeshBasicNodeMaterial();
@@ -293,6 +303,27 @@ export class Skyline {
       this.mesh.add(o);
     }
     this.mesh.name = 'skyline';
+  }
+
+  /**
+   * Low's waterfront comes in once the camera is out of town, over WATERFRONT_FROM m from the world's origin (the
+   * mainland spawn), and goes again inside it (with 50 m to spare, so it doesn't flicker on the line). In town Low's
+   * triangle budget is spent on the streets round the camera (perf/slice.spec.ts holds it at the city's busiest views),
+   * and the far shores are 700 m off at the nearest, where their flat land still shows under the towers. Out on the
+   * bay the town's cells have unloaded and the shores are kilometres away: there the waterfront is what the towers
+   * stand on. Only the draw range changes: the same draw, no shader rebuilt.
+   */
+  update(x: number, z: number): void {
+    if (this.farCount === this.nearCount) return;
+    const out = Math.hypot(x, z);
+    const drawn = this.waterfrontDrawn;
+    if (drawn ? out > WATERFRONT_FROM - 50 : out < WATERFRONT_FROM + 50) return;
+    this.city.geometry.setDrawRange(0, drawn ? this.nearCount : this.farCount);
+  }
+
+  /** Whether Low's waterfront is drawn now (tests). */
+  get waterfrontDrawn(): boolean {
+    return this.city.geometry.drawRange.count === this.farCount && this.farCount !== this.nearCount;
   }
 
   setNight(night: number): void {
