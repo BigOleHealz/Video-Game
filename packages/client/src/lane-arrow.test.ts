@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { LANE_ARROW, laneArrow } from './block-view';
+import { LANE_ARROW, inboundSide, laneArrow } from './block-view';
+import { buildLanes, MAINLAND } from '@game/shared';
 
 function faceNormals(g: THREE.BufferGeometry): number[] {
   const p = g.getAttribute('position');
@@ -30,4 +31,22 @@ describe('laneArrow', () => {
       });
     }
   }
+});
+
+describe('inboundSide', () => {
+  it('puts arrows and stop lines in the lane traffic really uses to approach each end', () => {
+    const lanes = buildLanes(MAINLAND);
+    for (const road of MAINLAND.roads) {
+      for (const dir of [1, -1] as const) {
+        const side = inboundSide(road.axis, dir);
+        const offset = road.laneOffset ?? road.width / 4;
+        // Traffic approaching the end where dir applies heads -dir along the axis.
+        const found = lanes.some((l) => {
+          const [heading, across, centre] = road.axis === 'ns' ? [l.dz, l.ax, road.at] : [l.dx, l.az, road.at];
+          return heading === -dir && Math.abs(across - (centre + side * offset)) < 0.01;
+        });
+        expect(found, `${road.axis} ${road.at} dir ${dir}`).toBe(true);
+      }
+    }
+  });
 });
