@@ -19,9 +19,11 @@ export const PRESS_LIFE = 3.5;
 /** A track point is laid down this often (s) once she has moved PRESS_STEP (m) since the last one. */
 const PRESS_EVERY = 0.3;
 const PRESS_STEP = 1;
-/** Laid flat out to the hull's side and a little past it (m), and the track's half-width behind her. */
-const HULL_RADIUS = AIRBOAT.halfWidth + 0.15;
+/** Laid flat under the hull, out to its sides (m), and the track's half-width behind her. */
+const HULL_RADIUS = AIRBOAT.halfWidth;
 const TRACK_RADIUS = AIRBOAT.halfWidth * 0.85;
+/** How flat her fresh track lies, as a share of under her hull. */
+const TRACK_PRESS = 0.85;
 /** How far past those the blades are still bent over, less and less (m). */
 export const PRESS_EDGE = 0.8;
 /** Only airboats this close to the camera press the grass on screen (m). */
@@ -120,8 +122,9 @@ export class MarshPress {
         v.copy(this.points[base + 1 + i]!).setW(0);
         continue;
       }
-      // Standing up again as they age; the oldest of a full track always at nothing, so the track fades out at its tail.
-      const strength = full && i === PRESS_PER - 3 ? 0 : Math.max(0, 1 - (now - p.t) / PRESS_LIFE);
+      // Never quite as flat as under the hull (the litter shows through in broken leads, not one strip of open water), and
+      // standing up again as they age; the oldest of a full track always at nothing, so the track fades out at its tail.
+      const strength = full && i === PRESS_PER - 3 ? 0 : TRACK_PRESS * Math.max(0, 1 - (now - p.t) / PRESS_LIFE);
       v.set(p.x, p.z, TRACK_RADIUS, strength);
       far = Math.max(far, Math.hypot(p.x - b.x, p.z - b.z) + TRACK_RADIUS + PRESS_EDGE);
     }

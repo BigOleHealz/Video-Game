@@ -27,8 +27,8 @@ describe('the sawgrass laid down by an airboat', () => {
     expect(stern.x).toBeLessThan(PRAIRIE.x);
     expect(bow.w).toBe(1);
     expect(stern.w).toBe(1);
-    expect(bow.z).toBeGreaterThan(AIRBOAT.halfWidth);
-    expect(bow.x - stern.x + 2 * bow.z).toBeGreaterThan(2 * AIRBOAT.halfLength);
+    expect(bow.z).toBeGreaterThanOrEqual(AIRBOAT.halfWidth);
+    expect(bow.x - stern.x + 2 * bow.z).toBeGreaterThanOrEqual(2 * AIRBOAT.halfLength - 1e-3);
     // The RIB presses nothing: the second slot stays empty.
     expect(p.bounds[1]!.z).toBeLessThan(0);
   });

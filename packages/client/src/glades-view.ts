@@ -778,7 +778,7 @@ export class GladesView {
     // Where an airboat lies or has just run (marsh-press.ts): the litter is pressed under, the hull and the water in
     // her track show through, and the flattened, wet blades either side of it are darker.
     const pressed = press ? press.pressAt(positionWorld.xz).x : float(0);
-    this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade).mul(float(1).sub(pressed.mul(grassy).mul(0.3)));
+    this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade).mul(float(1).sub(pressed.mul(grassy).mul(0.4)));
     // Blade and crown relief catches the sun; faded with distance, where it would only be noise. Not on Low: a bump map
     // runs its whole height expression three times a pixel.
     if (tier !== 'low') this.shell.normalNode = bumpMap(mix(crowns.mul(1.4), blades.mul(0.5), grassy).mul(near.mul(0.7).add(0.3)), float(0.6));
@@ -792,7 +792,10 @@ export class GladesView {
     const pool = mx_noise_float(vec2(p.x.mul(0.23), p.y.mul(0.23))).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.25));
     const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
     const shellMask = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
-    this.shell.maskNode = press ? shellMask.and(pressed.mul(grassy).lessThan(0.55)) : shellMask;
+    // Under her the litter is gone (the hull and the water round it show); along her track only in broken leads of
+    // water between the laid, darkened stems, fewer as the track ages and the blades stand up again.
+    const leads = mx_noise_float(vec2(p.x.mul(0.7), p.y.mul(0.7))).add(mx_noise_float(vec2(p.x.mul(2.3), p.y.mul(2.3))).mul(0.4)).mul(0.2);
+    this.shell.maskNode = press ? shellMask.and(pressed.mul(grassy).lessThan(leads.add(0.8))) : shellMask;
     this.shell.name = 'glade-shell';
     this.materials.push(this.bed, this.ground, this.far, this.shell);
 
