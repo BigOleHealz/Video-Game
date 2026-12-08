@@ -405,15 +405,6 @@ https://creativecommons.org/licenses/by/4.0/
 
 For Goy Theft Auto (assets/models/sperm-whale.glb, built by tools/assets/src/make-whale.ts) it is turned nose forward, scaled and reduced from 257,792 to 9,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
 
-## giant-squid
-
-"Sculptjanuary 2019, day 1: Giant Squid" by mvick13497
-https://sketchfab.com/3d-models/sculptjanuary-2019-day-1-giant-squid-1f97e07935bf42e3a9cf1aa02f925d7e
-Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
-https://creativecommons.org/licenses/by/4.0/
-
-For Goy Theft Auto (assets/models/giant-squid.glb, built by tools/assets/src/make-whale.ts) it is turned mantle forward, its arms drawn out behind it, scaled and reduced from 176,412 to 10,000 triangles; ambient occlusion and body coordinates are baked into its vertex colours. The skin is shaded procedurally in game.
-
 ## ss-minnow
 
 SS Minnow III by gogiart
@@ -433,7 +424,8 @@ https://creativecommons.org/licenses/by/4.0/
 
 The destroyer at her anchorage east of the cruise channel (154 m, bow to -Z). Converted by tools/assets/src/import-model.ts:
 the helicopter parked on its flight deck dropped, turned bow to -Z, scaled to 154 m and sat on its keel, textures
-re-encoded as 1024 px WebP.
+re-encoded as 1024 px WebP. Her 5-inch Mk 45 is also cut out into destroyer-mk45.glb (tools/assets/src/destroyer-mk45.ts)
+so every LOD of her hull carries the full-detail gun.
 
 ## submarine
 
@@ -466,18 +458,6 @@ https://doi.org/10.5281/zenodo.21370453
 The game adaptation removes the museum display base, fits the figure to the
 fountain plinth, and adds the Tide Bearer’s gilded palmetto. The close model
 uses reduced bronze color and normal maps. The distant model uses vertex colors.
-
-## tank
-
-Simple Tank by Haider Al_Asady (@haiderhabbeb313)
-https://sketchfab.com/3d-models/simple-tank-db0f1bde8e1648d2963f16b372d069ed
-Creative Commons Attribution 4.0 International
-https://creativecommons.org/licenses/by/4.0/
-
-Goy Theft Auto changes: reduced color maps to 1024 pixels and normal and material
-maps to 512 pixels, separated the turret and cannon for the game's aiming
-controls, added moving links over the source tracks, and fitted the model to
-the existing vehicle scale and collision.
 
 ## Lounge chair
 
@@ -550,6 +530,7 @@ Club Lucero and the Harbor Key beach DJ play these artist-supplied tracks on shu
 - Leaky Garbage Drip — TrashThug Healz x Yung Katsu
 - Country Healy Trap
 - Scoopin Dung (Poppin) — Trash Thug Healz
+- Trojan Magnum Opus — Big Ole Healz
 
 The home screen plays **Final Stand**, the owner's menu theme made with Suno and supplied by them, re-encoded to 128 kbps MP3 as `assets/audio/menu-final-stand.mp3`. Behind the menu loops one slow turn round all the islands, rendered from the game itself (`assets/video/menu-flight.mp4`, made by `tools/menu/`), and its type is [Saira Semi Condensed](https://fonts.google.com/specimen/Saira+Semi+Condensed) by the Saira Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org) (the 600 and 800 Latin weights from Fontsource, in `packages/client/src/fonts/`).
 
@@ -881,17 +862,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-wagon
 
-"Fairheaven SW '84 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/aa0becb6e854422596cac6b21bf79787
+"MMC Generic Small SUV Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/5db696c6ed5d4bdc87905c1040fa072a
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid aa0becb6e854422596cac6b21bf79787)
+Downloaded from Sketchfab's download API.
 
-A 1980s American station wagon, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern compact SUV of the author's own generic design (no maker's badges), drawn as civilian traffic in the wagon's slot. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/generic-suv.json: its parts named for the car layout, the engine,
+suspension, brakes, chassis, exhaust, door cards, wipers, pedals and roof lining dropped, the black cladding painted into its
+paint's colour map split off as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion
+baked into the paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.5
+--ground --tris 24000 --error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 25,000
+triangles with the paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-taxi
 
@@ -913,17 +897,20 @@ worked out again after simplifying (body-normals.ts), and colour maps only (1024
 
 ## traffic-compact
 
-"Kiri '86 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a
+"Generic Sport Coupé Car" by MMC Works (mmcworks)
+https://sketchfab.com/3d-models/820a13c4831c41959ce75e6c2014e882
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 5c17c582ef9549798f694b660feea42a)
+Downloaded from Sketchfab's download API.
 
-A 1980s Japanese compact sedan, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A modern two-door sport coupé of the author's own generic design (no maker's badges), drawn as civilian traffic in the compact's slot.
+Prepared by tools/assets/src/prep-car.ts with tools/assets/cars/generic-coupe.json: its parts named for the car layout,
+the floor pan, engine, radiator, dampers, exhaust, wipers and door cards dropped, the black vents and sills painted into its paint's colour map split off
+as black trim, its materials folded into 9 flat-factor ones (paint, glass, lenses, black trim, chrome, tail lights, interior, tyre, rim), and ambient occlusion baked into the
+paint's colour map. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 4.6 --ground --tris 24000
+--error 0.006): oriented nose to -Z, the wheels moved under hub pivots, reduced to about 26,000 triangles with the
+paint's normals worked out again after simplifying (body-normals.ts), and colour maps only (1024 px WebP).
 
 ## traffic-armored
 
@@ -944,17 +931,20 @@ street (suspension, plates) dropped, reduced to about 9,000 triangles, and colou
 
 ## traffic-pickup
 
-"Lightbody Lifted '85 - Low poly model" by Daniel Zhabotinsky (DanielZhabotinsky)
-https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3
+"Nissan 4x4" by appsnation (appsnation.co)
+https://sketchfab.com/3d-models/d456b981fe25478d8c8d51b047e9c524
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Downloaded from the Objaverse mirror of Sketchfab CC models:
-https://huggingface.co/datasets/allenai/objaverse (uid 67beae18c3d24be68f9c8f0ec382d8e3)
+Downloaded from Sketchfab's download API.
 
-A 1980s compact pickup, drawn as civilian traffic. Converted by tools/assets/src/import-model.ts: oriented nose to -Z and fitted to the car
-collision box, the wheels moved under hub pivots, parts nobody sees from the street (engine, underbody gear, door cards,
-plates, badges) dropped, reduced to about 9,000 triangles, and colour maps only (512 px WebP) with plain material factors.
+A full-size four-door crew-cab pickup with a modelled interior, drawn as civilian traffic. Prepared by
+tools/assets/src/prep-car.ts with tools/assets/cars/pickup-4x4.json: the maker's badges on the grille and tailgate and
+the model name above the grille cut away (no real maker's marks are drawn), its paint, plastics, chrome and rims simplified
+keeping their normals and the tyre treads thinned, and its materials folded into flat-factor paint, glass, lenses, black trim, chrome, tail
+lights, interior, tyre and rim. Then converted by tools/assets/src/import-model.ts (--car --ry 180 --length 5.7 --ground
+--tris 100000, so no second simplifying pass): oriented nose to -Z and the wheels moved under hub pivots, about
+56,000 triangles. Flat colours only, no textures.
 
 ## vehicle-person-hit
 
@@ -1469,6 +1459,60 @@ Licensed under CC Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 
 A stone urn for the casino's garden walks. 4,300 triangles, 1.2 m tall, 512 px textures. Converted by tools/assets/src/import-model.ts.
 
+## airport/atr-72
+
+"ATR 72-600" by Isidor Goo (AirplaneChef)
+https://sketchfab.com/3d-models/atr-72-600-c3be63d009f546b697f542cfc4d6f56b
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The regional airliner parked nose-in at the airport terminal's stand (27.2 m). Converted by tools/assets/src/import-model.ts: cockpit screens, seats and cabin interior dropped, its black-exported "white" materials painted white, every flat-coloured part baked to vertex colours on one material (`--bake-colors`), reduced to 15,000 triangles.
+
+## airport/business-jet
+
+"Miljet" by dannzjs
+https://sketchfab.com/3d-models/miljet-c9c7a5d09850485bbe198c793078c50f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A business jet on the airport's apron (21 m). Converted by tools/assets/src/import-model.ts: cabin interior dropped, reduced to 12,000 triangles.
+
+## airport/cessna-172
+
+"Cessna 172Kr (with cockpit) (ver III)" by TonyWony
+https://sketchfab.com/3d-models/cessna-172kr-with-cockpit-ver-iii-e104f0a64da5499d9b8b9d60dc896cf8
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The light planes tied down on the airport's general aviation apron (11 m span). Converted by tools/assets/src/import-model.ts: instruments, seats and cockpit interior dropped, flat-coloured parts baked to vertex colours, textures resized to 512 px.
+
+## airport/baggage-cart
+
+"Airport baggage equipment (cart) lowpoly" by propmaker1
+https://sketchfab.com/3d-models/airport-baggage-equipment-cart-lowpoly-7ae8444bb5044376a04ee7bb0664ff39
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The covered baggage carts on the airport apron (3 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
+## airport/aircraft-tug
+
+"Airport Tug" by flightmaster177
+https://sketchfab.com/3d-models/airport-tug-388e668f8143432fb82c1268e1f9ab81
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The baggage tugs on the airport apron (3.3 m). Converted by tools/assets/src/import-model.ts: reduced from 216,000 to 5,000 triangles, texture resized to 512 px.
+
+## airport/fuel-truck
+
+"Airport Fuel Truck" by Nguyentuannghia 64
+https://sketchfab.com/3d-models/airport-fuel-truck-15a96ac34ece464480a9b8620dc3a3d3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The refueller by the business jets (8.5 m). Converted by tools/assets/src/import-model.ts: scaled and set on the ground.
+
 ## military/control-tower
 
 "Air Traffic Control Tower" by abass20
@@ -1504,6 +1548,15 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Downloaded through the Sketchfab download API. The military base's drivable M142 HIMARS rocket truck, 7 m long. Changes: the six wheels and the launcher pod were cut out into their own nodes so they roll, steer and raise; the mesh was decimated; the flat grey colour maps were replaced by olive-drab paint colours.
+
+## military/m1-abrams
+
+"M1 Abrams" by Artem Goyko
+https://sketchfab.com/3d-models/m1-abrams-2577a4eccbc74b2da6dba5bfd09b7511
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Downloaded through the Sketchfab download API. The military base's drivable tank, 9.77 m long with its gun. Changes: turned nose to -Z and scaled to the real tank's size; cut into hull, turret and gun on their own pivots so the turret traverses and the gun elevates; the track links drawn cut out instead of blended, and the paint's metal cut to a trace. Nothing was remodelled or repainted.
 
 ## military/fim-92-stinger
 
@@ -2058,6 +2111,150 @@ https://creativecommons.org/licenses/by/4.0/
 
 Sawgrass Island's great blue herons (shared/src/birds.ts). Turned bill to -Z, scaled to 1.15 m tall, reduced to 3,000 triangles and its metal taken out by tools/assets/src/make-wading-bird.ts.
 
+## glades/stilt-house
+
+"Rustic Stilt House 3d model free" by iGauravRajput
+https://sketchfab.com/3d-models/rustic-stilt-house-3d-model-free-83591383b9fb4286aeb2d288c94df6ad
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp shack on Sawgrass Island's Gumbo Limbo Hammock (shared/src/world/glades-camp.ts). Its unused UV sets dropped and its metal taken out by tools/assets/src/make-stilt-house.ts; its walls are measured off it for the colliders.
+
+## glades/barrel
+
+"Rusty and Oil Stained Oil Barrel" by sunboxgames
+https://sketchfab.com/3d-models/rusty-and-oil-stained-oil-barrel-c879b42696634752892c7f5e747c4ae4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The fuel drums at the smuggler's camp on Sawgrass Island (client glades-camp-view.ts). Its unused UV sets dropped by tools/assets/src/make-camp-props.ts.
+
+## glades/footlocker
+
+"Old Foot Locker/Trunk" by shadersingh
+https://sketchfab.com/3d-models/old-foot-lockertrunk-ddbfa8424d3b439e9eb545dd15b814fa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The stash at the smuggler's camp (shared glades-camp.ts CAMP_STASH). Its hardware given one plain brass material, joined and reduced to about 3,300 triangles, textures halved, by tools/assets/src/make-camp-props.ts.
+
+## glades/no-trespassing
+
+"No Tresspassing Sign" by PolyDavid
+https://sketchfab.com/3d-models/no-tresspassing-sign-51d09abbc7b841c49febbb7262d59eb4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Nailed to a post at the head of the smuggler's camp's dock (client glades-camp-view.ts).
+
+## glades/pallet
+
+"Wooden Pallet Low-poly" by MaX3Dd
+https://sketchfab.com/3d-models/wooden-pallet-low-poly-2f1abd705d4f4118b4c8d0b275441505
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Pallets at the smuggler's camp on Sawgrass Island, under the tarp and the bales (client glades-camp-view.ts). Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/blue-tarp
+
+"Tarpaulin Box Covering" by PolytricityLtd
+https://sketchfab.com/3d-models/tarpaulin-box-covering-3d6db5ba7bb54b358e2e13f4ce6334af
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The blue tarp roped over the last load at the smuggler's camp. Its blue faded and greyed, reduced to about 3,000 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/generator
+
+"Generator" by victorberdugo1
+https://sketchfab.com/3d-models/generator-b0de972e500a48d6a26a7d1ef6f5143f
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The smuggler's camp generator, beside the shack. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/crab-trap
+
+"Lobster Pot" by orricle
+https://sketchfab.com/3d-models/lobster-pot-52d43940c5874950804855ce6889315c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Crab traps stacked under the smuggler's camp shack and on its jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/jerrycan
+
+"Jerry Can - Game Ready PBR" by billyjackman3d
+https://sketchfab.com/3d-models/jerry-can-game-ready-pbr-612cdbbed93242c0b158c01fe2b5ea34
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Fuel cans at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/lantern
+
+"Old Lantern" by AnoFail
+https://sketchfab.com/3d-models/old-lantern-121927bd15ed4937a731a5f33298583c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Lanterns at the smuggler's camp (its flame glows; no light is added). Reduced to about 2,400 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/cooler
+
+"Dominican Foam Cooler (3D Scan)" by linovalcarcel97
+https://sketchfab.com/3d-models/dominican-foam-cooler-3d-scan-77a766a93b7d4a7baaa317770eab1278
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The foam cooler by the smuggler's camp jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/bale
+
+"Drug Pack" by 3D_Crackhouse
+https://sketchfab.com/3d-models/drug-pack-af40636101a3437786e2998f96b716f4
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The bales at the smuggler's camp and round the plane wreck (the taped brick scaled up). Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/propane
+
+"Old Rusty Propane Tank" by Lyndschoko
+https://sketchfab.com/3d-models/old-rusty-propane-tank-329cdce4c4b6446dbbf71e94725246e3
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The propane bottle by the smuggler's camp shack. Reduced to about 1,800 triangles. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/chair
+
+"Aged Plastic Garden Chair" by Nikoleta.Zhecheva
+https://sketchfab.com/3d-models/aged-plastic-garden-chair-4a92b3b9964c446cb5ec9eff053d830c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Plastic chairs at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/tarp-crates
+
+"Crates And Barrels" by jeandiz
+https://sketchfab.com/3d-models/crates-and-barrels-5ae3c72285474862a89d69c2f2ad2246
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Old crates and drums under a tarp at the smuggler's camp. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
+## glades/fishing-gear
+
+"Fishing Supplies Set" by FrodoUndead
+https://sketchfab.com/3d-models/fishing-supplies-set-8742c7af23584443a42c24e52d25b60c
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Buckets, a rod, a landing net and a tackle box on the smuggler's camp jetty. Taken to metres, its metal and unused UV sets dropped and its textures shrunk by tools/assets/src/make-camp-dressing.ts.
+
 ## cays/scrub-cards
 
 "Shrub 02" from Poly Haven
@@ -2201,6 +2398,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The weathered coral-limestone (ironshore) pavement of the keys (Turtle Rocks' ground, packages/client/src/turtle-ground.ts; Palm Cay's ironshore bench and the Sunbreak Caves' rims, palm-cay-ground.ts and cays-cave.ts). The 2K colour, normal and ARM maps, resized to 1024 px; the ARM map is used as `orm.jpg` unchanged.
 
+## materials/sawgrass-mat
+
+"Riet 01" by Rob Tuytel, from Poly Haven
+https://polyhaven.com/a/riet_01
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The blade tips of Sawgrass Island's prairie seen from above and from afar, on the canopy shell past the drawn grass (packages/client/src/glades-view.ts). The 1K colour map's luminance, high-passed to take out the thatch courses, stored as neutral grey; the 1K OpenGL normal and ARM maps unchanged.
+
 ## cays/coastal-battery
 
 "Fort Flagler Battery Downes" by Peter54
@@ -2254,6 +2460,15 @@ Licensed under CC0 1.0 Universal (public domain)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Small pitted stones inland and round the tide pools on Turtle Rocks (packages/client/src/cays-stones.ts). 1k glTF scaled to 1 m and decimated to about 800 triangles by tools/assets/src/import-model.ts.
+
+## birds/gull
+
+"seagull v1" by Julian Johnson-Mortimer (FreddyFoxFreddy)
+https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The gulls over the bay on Medium and High (packages/client/src/birds-view.ts): the body, head and back simplified to 900 triangles and coloured from the model's textures; the wings and their feather cards drawn from above and below onto a flat card that the game beats about the shoulder (tools/assets/src/make-gull.ts, tools/assets/src/gull-bake.html). The feet are left out.
 
 ## cays/red-mangrove
 

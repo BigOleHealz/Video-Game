@@ -5,7 +5,7 @@ import { DEBRIS_SITE } from './debris-field';
 import { onLandOrWall, seabedY, inBay, WATER_LEVEL } from './water';
 import {
   ESCAPE_AT, FIGHT_AT, FIGHT_EVERY, FIGHT_FOR, GIANT_SQUID, HUMPBACK, HUMPBACK_COUNT, HUMPBACK_CYCLE, SPERM_CYCLE, SPERM_WHALE,
-  fightOutcome, fightSite, giantSquidPose, humpbackBreach, humpbackPose, newWhalePose, nextFight, spermCycle, spermWhalePose, type WhalePose,
+  fightOutcome, fightSite, giantSquidPose, spermHeadReach, squidFight, whaleToBody, whaleToWorld, humpbackBreach, humpbackPose, newWhalePose, nextFight, spermCycle, spermWhalePose, type WhalePose,
 } from './whales';
 
 const lands = CITY_WITH_BASE.lands;
@@ -24,8 +24,8 @@ describe('whales and the giant squid', () => {
     expect(HUMPBACK.length).toBeLessThanOrEqual(16);
     expect(SPERM_WHALE.length).toBeGreaterThanOrEqual(14);
     expect(SPERM_WHALE.length).toBeLessThanOrEqual(18);
-    expect(GIANT_SQUID.length).toBeGreaterThanOrEqual(6);
-    expect(GIANT_SQUID.length).toBeLessThanOrEqual(13);
+    expect(GIANT_SQUID.length).toBeGreaterThanOrEqual(SPERM_WHALE.length);
+    expect(GIANT_SQUID.length).toBeLessThanOrEqual(SPERM_WHALE.length * 1.6);
   });
 
   it('keep to deep open water: off the land and the walls, over the floor, clear of the ship channel, the caves and the debris field', () => {
@@ -143,4 +143,43 @@ describe('whales and the giant squid', () => {
     const q = giantSquidPose(start + ESCAPE_AT + 12);
     expect(Math.hypot(q.x - w.x, q.y - w.y, q.z - w.z)).toBeGreaterThan(40);
   });
+
+  it('turns body-frame vectors into the world and back', () => {
+    for (const [p, y, r] of [[0.3, 1.2, -0.4], [-0.9, 4, 2.1], [0, 0, 0]] as const) {
+      const w = whaleToWorld(1, 2, 3, p, y, r);
+      const b = whaleToBody(w[0], w[1], w[2], p, y, r);
+      expect(b[0]).toBeCloseTo(1, 9);
+      expect(b[1]).toBeCloseTo(2, 9);
+      expect(b[2]).toBeCloseTo(3, 9);
+    }
+  });
+
+  it('knows the sperm whale head: a blunt box, taller than it is wide, not there off his nose', () => {
+    const z = -SPERM_WHALE.length / 2 + 3;
+    const side = spermHeadReach(z, 0);
+    const top = spermHeadReach(z, Math.PI / 2);
+    expect(side).toBeGreaterThan(0.6);
+    expect(side).toBeLessThan(2);
+    expect(top).toBeGreaterThan(side);
+    expect(spermHeadReach(-SPERM_WHALE.length / 2 - 1, 0)).toBe(0);
+  });
+
+  it('the squid lies along his flank in the fight without sinking into his head', () => {
+    const start = nextFight(firstFight);
+    const w = newWhalePose();
+    const q = newWhalePose();
+    for (let f = 14; f < 58; f += 2.3) {
+      spermWhalePose(start + f, w);
+      giantSquidPose(start + f, q);
+      expect(squidFight(start + f).grip).toBeGreaterThan(0.4);
+      const dir = [-Math.sin(q.yaw) * Math.cos(q.pitch), Math.sin(q.pitch), -Math.cos(q.yaw) * Math.cos(q.pitch)];
+      // From where its arms leave its head back along the mantle to its tip (the mantle is ~0.24 m in radius).
+      for (let d = 0; d <= GIANT_SQUID.body; d += 0.25) {
+        const b = whaleToBody(q.x + dir[0]! * d - w.x, q.y + dir[1]! * d - w.y, q.z + dir[2]! * d - w.z, w.pitch, w.yaw, w.roll);
+        const gap = Math.hypot(b[0], b[1]) - spermHeadReach(b[2], Math.atan2(b[1], b[0]));
+        expect(gap).toBeGreaterThan(d < 0.3 ? 0.1 : 0.2);
+      }
+    }
+  });
 });
+

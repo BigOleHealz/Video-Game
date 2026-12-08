@@ -14,7 +14,7 @@ export const PARAPET = 1.2;
 const MIN_FLOOR = 3.1;
 const MAX_FLOOR = 3.9;
 
-export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage';
+export type Style = 'cafe' | 'deco' | 'balcony' | 'glass' | 'shops' | 'hotel' | 'bank' | 'club' | 'casino' | 'garage' | 'house';
 
 export interface Placement {
   piece: string;
@@ -78,6 +78,9 @@ export function styleFor(b: Footprint): Style {
       return 'shops';
     case 'apartments':
       return 'balcony';
+    case 'house':
+      // A home, not a shop: a front door between punched windows, no storefront glass or awnings.
+      return 'house';
     case 'hero':
       // One hero tower is a Deco hotel, the rest are glass; the hotel is the one with a name that says so. On
       // Lantern Point, Palazzo Mare is limestone with bronze trim and Casa Luma (with its wings) modern glass, until
@@ -239,7 +242,7 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
       let piece: string;
       let shade: 'awning' | 'canopy' | undefined;
       if (!side.street) {
-        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? 'ground-window' : 'ground-wall';
+        piece = style === 'garage' && i % 2 === 0 ? 'ground-garage-door' : i % 2 ? (style === 'house' ? 'ground-window-house' : 'ground-window') : 'ground-wall';
       } else {
         switch (style) {
           case 'cafe':
@@ -275,6 +278,10 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
           case 'garage':
             piece = i === 0 ? 'ground-storefront-door' : i === 1 ? 'ground-storefront' : 'ground-garage-door';
             break;
+          case 'house':
+            // A home's front: the front door in the middle, house windows either side.
+            piece = i === mid ? 'ground-door' : 'ground-window-house';
+            break;
           default:
             piece = i === mid ? 'ground-door' : 'ground-window';
         }
@@ -298,7 +305,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
         shade = undefined;
       }
       const closed = venue?.closed?.find((c) => FACING_SIDE[c.side] === sideIndex);
-      if (closed) piece = closed.as === 'wall' ? 'ground-wall' : 'ground-storefront';
+      // A closed back wall still faces a street: punched windows between plain bays, like a side street's, not a blank slab.
+      if (closed) piece = closed.as === 'glass' ? 'ground-storefront' : i % 2 ? 'ground-window' : 'ground-wall';
       put(piece, i, 0, gsy, { lit: piece === 'ground-wall' || piece === 'ground-garage-door' ? 0 : lit() });
       if (shade === 'awning' && piece.startsWith('ground-storefront')) put('awning', i, 3.45 * gsy, 1);
       if (shade === 'canopy') put('canopy', i, 3.3 * gsy, 1);
@@ -399,7 +407,8 @@ export function planBuilding(b: Footprint, layout: BlockLayout, keepClear: reado
   }
   // A walk-in building with stairs has its own roof bulkhead (walk-in.ts), so no decorative one; the other units keep clear of it.
   const bulkhead = b.destructible && s.floors > 0;
-  const props = style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
+  // A house's hip roof (client house-roofs.ts) covers its flat roof: nothing stands on it.
+  const props = style === 'house' ? [] : style === 'cafe' ? ['roof-hvac'] : bulkhead ? ['roof-hvac', 'roof-hvac'] : b.h > 20 ? ['roof-stair', 'roof-hvac', 'roof-hvac', 'roof-tank'] : ['roof-hvac', 'roof-hvac', 'roof-stair'];
   props.forEach((piece, i) => {
     // Up to a few tries for a spot clear of `keepClear` (a unit is 3 m across at most, whichever way it faces).
     let px = 0;

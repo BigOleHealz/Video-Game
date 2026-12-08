@@ -1,0 +1,32 @@
+name: Feature request preview reset
+
+# FR9 (docs/FEATURE-REQUESTS.md): when a feature-request PR closes (merged or not) and its branch is the one on the
+# shared preview service, put main back on the preview branch. Off unless the repo variable FR_PREVIEW_BRANCH is set.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  reset:
+    name: Reset the shared preview
+    if: contains(github.event.pull_request.labels.*.name, 'feature-request') && vars.FR_PREVIEW_BRANCH != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW_BRANCH: ${{ vars.FR_PREVIEW_BRANCH }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      DEPLOY_HOOK: ${{ secrets.FR_PREVIEW_DEPLOY_HOOK }}
+    steps:
+      - name: Put main back if this PR is on the preview
+        run: |
+          [[ "$PREVIEW_BRANCH" =~ ^fr-preview(-[a-z0-9]{1,20})?$ ]] || { echo "::warning::FR_PREVIEW_BRANCH must be fr-preview or fr-preview-<name>"; exit 0; }
+          on_preview=$(gh api "repos/$GITHUB_REPOSITORY/branches/$PREVIEW_BRANCH" --jq .commit.sha 2>/dev/null || true)
+          if [ "$on_preview" != "$PR_HEAD" ]; then echo "Another build is on the preview: leaving it"; exit 0; fi
+          main=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$PREVIEW_BRANCH" -f sha="$main" -F force=true > /dev/null
+          if [ -n "$DEPLOY_HOOK" ]; then curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null || echo "::warning::the preview deploy hook failed"; fi
+          echo "Preview reset to main ($main)"

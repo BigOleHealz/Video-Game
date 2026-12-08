@@ -439,6 +439,33 @@ fr_settings                                    -- owner toggles that work withou
 - Not done: pledge charge/decline messages (FR10), "held for suspicious votes" (FR11), email.
 - Tests: `inbox.test.ts`, the store contract, `http.test.ts`, the inbox steps in `e2e/feature-board.spec.ts`.
 
+## Built: FR11 (anti-abuse)
+
+- **Velocity hold** (`suspicion()` in `service.ts`, checked in `autoQueue()` before the content gates): a winner goes to review instead of the veto window, with the reason in the log and a `suspicious` owner alert, when more than half its live votes came from accounts under `freshAccountDays` (14) days old at vote time, or more than half came within one `burstMinutes` (60) window. Either check is off at 0. It only holds automatic builds; votes still rank the owner's queue.
+- **Clusters:** live votes grouped by hashed IP (`clusterMinIp` 3 accounts, since households share an IP) and by install id (`clusterMinInstall` 2). The owner page shows a "suspicious votes" tag and a Vote check box with each cluster and **Void these votes** (`POST /api/fr/admin/:id/void {kind, key}` or `{accountIds}`, owner and admins); the voters list tags each vote's clusters. Labels are hash prefixes, never the IP or the install id. Voided votes stop counting, stay "voted" (no re-vote) and are logged.
+- **Report auto-hide:** `reportHide` (3; `FR_REPORT_HIDE` env or `FR_CONFIG`, 0 is off) reports from vote-eligible accounts since it last went on the board move a request in voting or the veto window back to review, with a `reported` owner alert. Reopening starts the count again.
+- **Bans (O4):** `voidAccountVotes(accountId)` voids an account's open votes everywhere and logs it on each request. O4 doesn't exist yet, so nothing calls it; pledges (FR10) join it.
+- Store: `reportsFor`, `voidVotes`, `voidAccountVotes` (no migration: the vote table already had `voided_at`/`voided_by`).
+- Tests: `abuse.test.ts`, the store contract, the cluster steps in `e2e/feature-board.spec.ts`.
+
+## Built: FR9 (shared preview)
+
+- **How it deploys:** one shared preview service tracks a branch named by the repo variable `FR_PREVIEW_BRANCH` (must be `fr-preview` or `fr-preview-<name>`; the workflow refuses anything else). After the publish job opens a build's PR it force-pushes that commit to the preview branch (and posts to the optional `FR_PREVIEW_DEPLOY_HOOK` secret if the service has auto-deploy off), then tells the game server `preview: true` in the signed callback. `.github/workflows/feature-preview-reset.yml` puts `main` back on the preview branch when a `feature-request` PR closes, but only if that PR is still the one on it. It runs no repository code (API calls only).
+- **Server:** `FR_PREVIEW_URL` (https, or http on localhost) is the URL players open. A build that reports `preview: true` takes the preview (`takePreview()`); the one before it comes off (logged). Ship and reject-result clear it. Migration `FEATURE_PREVIEW_MIGRATION` (`preview_url`, `preview_at`, `feature_preview_reactions`).
+- **Players:** a built request on the preview shows **Try it** (new tab) and thumbs up/down on the board's Building tab; `POST /api/fr/:id/preview {up: true|false|null}` from vote-eligible accounts. We can't check they actually played the preview (it has no accounts), so the thumbs are advice on the owner page, never a gate. The "ready" inbox message says it can be tried.
+- **The preview service (owner step, paid):** a second Render web service from the same Dockerfile on the preview branch, with **no** `DATABASE_URL`, `GOOGLE_CLIENT_ID`, Stripe or Anthropic keys and no `FEATURE_REQUESTS`, its own random `AUTH_SECRET`, plus a static client built with its `VITE_SERVER_URL`. Guests only, so a malicious build has nothing to steal. Render's per-PR preview environments would cost compute per preview and may need a paid workspace plan (pricing unconfirmed); one shared starter service is the cheaper choice. Each deploy also uses build minutes.
+- Tests: `preview.test.ts`, the store contract, `github.test.ts` (callback field, branch-name guard, reset workflow), the preview steps in `e2e/feature-auto-build.spec.ts`.
+
+## Built: FR10 (pledges, fake payments only)
+
+- **Off until Stripe approves crowdfunding (FR12).** `FR_PLEDGES=1` turns pledges on only with a provider that can take them: today that's the fake (`FR_FAKE_PAYMENTS=1`). `StripePayments` has no `createPledgeSetup`/`chargePledge` yet, so in production the setting logs that pledges stay off. Building the Stripe side (Checkout in `setup` mode with a Customer, `setup_intent.succeeded`, off-session PaymentIntents, `payment_intent.succeeded`/`payment_failed`) is part of turning it on after approval, tested in Stripe test mode.
+- Code: `service.ts` (`pledge()`, `unpledge()`, `retryPledge()`, `pledgesAfterMove()`, `chargePledges()`, `applyPledgeEvent()`), `payments.ts` (`PledgeSetupInput`, `PledgeCharge`, the fake's setup checkout and declines), migration `FEATURE_PLEDGES_MIGRATION` (`feature_pledges`). Routes: `POST|DELETE /api/fr/:id/pledge`, `POST /api/fr/pledges/:id/retry`. Board: progress, Pledge form (amount, terms), Withdraw, Update card. Owner page: a pledged/charged/declined pill.
+- Rules as built: $3 minimum (`pledgeMinCents`), at most what's left of the tier price; one live pledge per account per request; open pledges count toward the 30-day spending limit. Pledges at the goal are the request's **funding** (`funding: 'pledge'`, not the community budget); it still needs the vote threshold, time on the board, the gates and the veto window. Withdraw only while voting. Charged off-session at **ship**; released (never charged) on closed, rejected, vetoed, failed, cancelled, a sponsor paying in full, account deletion, or a ban (`voidAccountVotes`).
+- Declines: a 7-day retry link (`pledgeRetryDays`) and an inbox message; a new card is charged as soon as it's saved. **Deviation from the spec:** the spec said a big shortfall makes the request wait, but charging happens at ship, after the merge, so there's nothing left to hold. Instead a shortfall past `pledgeShortfallPct` (10 %) sends the owner a `shortfall` alert, and the owner absorbs it.
+- Inbox kinds `pledge_charged`, `pledge_failed`, `pledge_released`; pledgers count as backers for the other messages.
+- Not done: Stripe adapter (above), the credits "Backed by" line, privacy policy text (terms of sale has a draft "Pledges (not open yet)" section for the owner to review).
+- Tests: `pledges.test.ts`, the store contract, `e2e/feature-pledges.spec.ts`.
+
 ## Phases (Part 2)
 
 Each is its own PR on `CI passed`; the ones touching the build workflow or e2e also wait for the full suite. Phases are ordered so each one is useful alone.

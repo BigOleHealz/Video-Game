@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRng, paneLevel, PANES, Pane, SHATTERED, toCarFrame, traceCar, type CarCabin, type Ray, type ShotEvent } from '@game/shared';
+import { cabinExit, cabinHead, createRng, paneLevel, PANES, Pane, SHATTERED, toCarFrame, traceCar, type CarCabin, type Ray, type ShotEvent } from '@game/shared';
 import type { CarPose } from './car-fleet';
 import type { QualityTier } from './quality';
 
@@ -14,6 +14,8 @@ import type { QualityTier } from './quality';
 export interface CarGlassFx {
   /** Crack and blood marks alive at once (oldest go first). */
   marks: number;
+  /** Of those, blood marks (glass and cabin): the oldest go first past this. */
+  blood: number;
   /** Pebbles a pane throws when it goes, pebbles alive at once, and seconds they lie in the road. */
   shards: number;
   maxShards: number;
@@ -21,15 +23,23 @@ export interface CarGlassFx {
 }
 
 export const CAR_GLASS_FX: Record<QualityTier, CarGlassFx> = {
-  low: { marks: 48, shards: 14, maxShards: 84, life: 8 },
-  medium: { marks: 96, shards: 24, maxShards: 192, life: 12 },
-  high: { marks: 160, shards: 30, maxShards: 300, life: 16 },
+  low: { marks: 48, blood: 12, shards: 14, maxShards: 84, life: 8 },
+  medium: { marks: 96, blood: 30, shards: 24, maxShards: 192, life: 12 },
+  high: { marks: 160, blood: 54, shards: 30, maxShards: 300, life: 16 },
 };
 
 /** A bullet hole's star, and a spider web's span (m across). */
 const HOLE_SIZE = 0.2;
 const WEB_SIZE = 0.62;
 const BLOOD_SIZE = 0.5;
+/** The `pane` of a blood mark on the cabin's trim (the headliner, a seat) rather than glass: no pane drops it. */
+const CABIN = -1;
+/** Cabin blood marks' span, m: smaller than the splat on the glass behind. */
+const CABIN_SPLAT = 0.3;
+/** How far under the roof's top the headliner is, m. */
+const CABIN_ROOF_SKIN = 0.045;
+/** How far behind a seated head its seat back and headrest are, m (car frame, +z). */
+const SEAT_BACK_OFFSET = 0.17;
 /** Marks sit this far off the glass (out for cracks, in for blood), so they don't fight it for depth. */
 const LIFT = 0.012;
 const GRAVITY = 9.8;
@@ -370,7 +380,7 @@ export function tornTexture(seed: number): THREE.Texture | null {
 
 function bloodTexture(seed: number): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
-  const size = 128;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   // A test's stand-in document can hand back a canvas with no 2D context.
@@ -379,27 +389,72 @@ function bloodTexture(seed: number): THREE.Texture | null {
   const rng = createRng(seed);
   const r = () => rng.next();
   const c = size / 2;
-  g.fillStyle = 'rgba(96,6,6,0.92)';
-  g.beginPath();
-  g.arc(c, c, 14, 0, Math.PI * 2);
-  g.fill();
-  // Droplets thrown out from the middle, bigger near it; a few runs down the glass.
-  for (let i = 0; i < 70; i++) {
-    const a = r() * Math.PI * 2;
-    const d = 8 + Math.pow(r(), 0.7) * (c - 10);
-    const rad = Math.max(0.8, 6 * (1 - d / c) * r() + 0.6);
-    g.fillStyle = `rgba(${80 + Math.floor(r() * 40)},${4 + Math.floor(r() * 8)},6,${0.75 + r() * 0.2})`;
+  // Fresh blood on glass: a deep, slightly brown red, darker and more opaque where it pooled thick, thin and see-through
+  // at the rim; it never glows (the material is lit, so it darkens in shade like everything else).
+  const blood = (thick: number, a: number) => {
+    const k = Math.max(0, Math.min(1, thick));
+    return `rgba(${Math.round(118 - 58 * k)},${Math.round(10 - 6 * k)},${Math.round(9 - 5 * k)},${a})`;
+  };
+  // The main splash: an irregular lobed blob (overlapping blobs round a ragged rim), thicker in the middle.
+  const lobes = 9;
+  const radii: number[] = [];
+  for (let i = 0; i < lobes; i++) radii.push(18 + r() * 16);
+  for (let ring = 0; ring < 3; ring++) {
+    const shrink = 1 - ring * 0.32;
+    g.fillStyle = blood(ring / 2, 0.55 + ring * 0.17);
     g.beginPath();
-    g.ellipse(c + Math.cos(a) * d, c + Math.sin(a) * d, rad * (1 + r()), rad, a, 0, Math.PI * 2);
+    for (let i = 0; i <= 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      // Radius blended between the lobes, with a little fine wobble.
+      const f = (a / (Math.PI * 2)) * lobes;
+      const i0 = Math.floor(f) % lobes;
+      const i1 = (i0 + 1) % lobes;
+      const t = f - Math.floor(f);
+      const rad = (radii[i0]! * (1 - t) + radii[i1]! * t) * shrink * (0.92 + 0.08 * Math.sin(a * 7 + seed));
+      const x = c + Math.cos(a) * rad;
+      const y = c + Math.sin(a) * rad;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.closePath();
     g.fill();
   }
-  for (let i = 0; i < 4; i++) {
-    const x = c + (r() - 0.5) * 30;
-    g.fillStyle = 'rgba(88,5,5,0.85)';
-    g.fillRect(x, c, 2 + r() * 2, 20 + r() * 34);
+  // Spines thrown out of the rim: narrow wedges tapering outward, each ending in a drop (what a hit at speed throws).
+  const spines = 14 + Math.floor(r() * 8);
+  for (let i = 0; i < spines; i++) {
+    const a = r() * Math.PI * 2;
+    const from = 20 + r() * 10;
+    const to = from + 14 + Math.pow(r(), 0.6) * 62;
+    const w = 1.5 + r() * 3.5;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    g.fillStyle = blood(0.3, 0.7 + r() * 0.2);
+    g.beginPath();
+    g.moveTo(c + ca * from - sa * w, c + sa * from + ca * w);
+    g.lineTo(c + ca * to, c + sa * to);
+    g.lineTo(c + ca * from + sa * w, c + sa * from - ca * w);
+    g.closePath();
+    g.fill();
+    // The drop at its tip, a little past the spine's end, longer along it.
+    const dr = 1.2 + r() * 3;
+    g.beginPath();
+    g.ellipse(c + ca * (to + dr), c + sa * (to + dr), dr * 1.6, dr, a, 0, Math.PI * 2);
+    g.fill();
   }
+  // A fine mist of droplets, denser near the middle, smaller and paler further out.
+  for (let i = 0; i < 160; i++) {
+    const a = r() * Math.PI * 2;
+    const d = 26 + Math.pow(r(), 0.8) * (c - 30);
+    const rad = Math.max(0.6, 3.2 * (1 - d / c) * r() + 0.5);
+    g.fillStyle = blood(0.2 + r() * 0.4, 0.5 + r() * 0.4);
+    g.beginPath();
+    g.ellipse(c + Math.cos(a) * d, c + Math.sin(a) * d, rad * (1 + r() * 0.8), rad, a, 0, Math.PI * 2);
+    g.fill();
+  }
+  // No runs drawn in: the mark is turned to its smear (splatShape), and a run turned with it would climb the glass.
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -459,6 +514,8 @@ export class CarGlassView {
     this.holes = decal(crackTexture(11, false), 'car-glass:holes', true);
     this.webs = decal(crackTexture(23, true), 'car-glass:webs', true);
     this.bloodMesh = decal(bloodTexture(5), 'car-glass:blood', false);
+    // Cut out where the splat is clear (the dismemberment notes' normal-target gotcha: no soft edge writes there).
+    (this.bloodMesh.material as THREE.Material).alphaTest = 0.04;
     this.tornMesh = decal(tornTexture(41), 'car-glass:torn', true);
     // Tempered glass breaks into small, flat, irregular nuggets. Nothing on them is self-lit: the glints come from the
     // sun and the street lights on a smooth, glassy surface, so at night they're dark specks with the odd sparkle.
@@ -485,6 +542,20 @@ export class CarGlassView {
   }
 
   private addMark(mark: Mark): void {
+    // Blood has its own, smaller cap (per tier): past it the oldest splat goes, not a crack.
+    if (mark.blood) {
+      let count = 0;
+      let oldest = -1;
+      for (let i = 0; i < this.marks.length; i++) {
+        if (!this.marks[i]!.blood) continue;
+        count++;
+        if (oldest < 0) oldest = i;
+      }
+      if (count >= this.fx.blood && oldest >= 0) {
+        this.marks.splice(oldest, 1);
+        if (this.nextMark > oldest) this.nextMark--;
+      }
+    }
     if (this.marks.length < this.fx.marks) this.marks.push(mark);
     else {
       this.marks[this.nextMark] = mark;
@@ -497,6 +568,51 @@ export class CarGlassView {
     if (keep.length === this.marks.length) return;
     this.marks = keep;
     this.nextMark = 0;
+  }
+
+  /** Whose seat a round stopped in: the seat whose head sits nearest where it ended (car frame). */
+  private seatHit(c: CarCabin, end: readonly number[]): number {
+    let seat = 0;
+    let best = Infinity;
+    for (let s = 0; s < (c.rearRow ? 4 : 2); s++) {
+      const h = cabinHead(c, s);
+      const d = Math.hypot(h[0] - end[0]!, h[1] - end[1]!, h[2] - end[2]!);
+      if (d < best) {
+        best = d;
+        seat = s;
+      }
+    }
+    return seat;
+  }
+
+  /**
+   * Blood inside a car from a round through someone seated (#783): a spray on the headliner above them, thrown the way
+   * the round flew, and one on the seat back or headrest behind them when it was flying rearward. Who it hit is the
+   * seat whose head sits nearest where the round stopped. All from the shot event, so every client marks the same.
+   */
+  private cabinSpatter(car: GlassCar, c: CarCabin, shot: ShotEvent, seat: number, a0: [number, number, number], a1: [number, number, number]): void {
+    const [hx, hy, hz] = cabinHead(c, seat);
+    const dx = a1[0] - a0[0];
+    const dy = a1[1] - a0[1];
+    const dz = a1[2] - a0[2];
+    const flat = Math.hypot(dx, dz) || 1;
+    const rng = createRng(shot.shooter * 13 + Math.floor(Math.abs(shot.to[2]) * 100) + seat);
+    const down: [number, number, number] = [0, -1, 0];
+    // The headliner: over the head and on along the round's line, smeared that way.
+    const reach = 0.22 + 0.12 * rng.next() + Math.max(0, dy) * 0.3;
+    const roofY = c.roof - CABIN_ROOF_SKIN;
+    const shape = splatShape(down, [dx / flat, -0.45, dz / flat]);
+    this.addMark({ car: car.id, pane: CABIN, blood: true, p: [hx + (dx / flat) * reach, roofY, hz + (dz / flat) * reach], n: down, size: CABIN_SPLAT * (0.8 + rng.next() * 0.4), spin: shape.spin, stretch: shape.stretch });
+    // The seat back and headrest behind them, for a round flying back through them (from ahead or across at a slant).
+    if (dz / flat > 0.25) {
+      const back: [number, number, number] = [0, 0, -1];
+      const behind = SEAT_BACK_OFFSET;
+      const t = behind / Math.max(0.25, dz / flat);
+      const sx = hx + (dx / flat) * Math.min(t, 0.35);
+      const sy = hy - 0.05 - 0.2 * rng.next() + dy * t;
+      const backShape = splatShape(back, [dx / flat, dy, dz / flat]);
+      this.addMark({ car: car.id, pane: CABIN, blood: true, p: [sx, Math.min(roofY - 0.05, sy), hz + behind - LIFT], n: back, size: CABIN_SPLAT * 0.75 * (0.8 + rng.next() * 0.4), spin: backShape.spin, stretch: backShape.stretch });
+    }
   }
 
   /** A crack mark on a pane: at a point the round was traced to, or a seeded spot on it. */
@@ -554,26 +670,53 @@ export class CarGlassView {
       const len = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
       const ray: Ray = { ox: shot.from[0], oy: shot.from[1], oz: shot.from[2], dx: d[0]! / len, dy: d[1]! / len, dz: d[2]! / len };
       const hit = traceCar(ray, car, c, len + 6, false);
-      if (!hit || hit.part !== 'glass') continue;
       const at = (t: number) => toCarFrame(car, ray.ox + ray.dx * t, ray.oy + ray.dy * t, ray.oz + ray.dz * t);
-      const key = `${car.id}:${hit.pane}`;
-      traced.set(key, [...(traced.get(key) ?? []), at(hit.t)]);
-      if (hit.outPane !== undefined && hit.out !== undefined && !shot.seated) {
-        const out = `${car.id}:${hit.outPane}`;
-        traced.set(out, [...(traced.get(out) ?? []), at(hit.out)]);
+      const glassIn = !!hit && hit.part === 'glass';
+      if (!glassIn && !shot.seated) continue;
+      if (hit && glassIn) {
+        const key = `${car.id}:${hit.pane}`;
+        traced.set(key, [...(traced.get(key) ?? []), at(hit.t)]);
+        if (hit.outPane !== undefined && hit.out !== undefined && !shot.seated) {
+          const out = `${car.id}:${hit.outPane}`;
+          traced.set(out, [...(traced.get(out) ?? []), at(hit.out)]);
+        }
       }
-      // Blood over the glass behind someone shot at the wheel: the big smear on the pane the round leaves by, smeared
-      // the way it was flying, a few drops beside it, and a fine back-spray on the glass it came in through.
-      if (shot.seated && hit.out !== undefined && hit.outPane !== undefined && paneLevel(car.glass, hit.outPane) !== SHATTERED) {
-        const spot = panePoint(c, hit.outPane, 0.5, 0.5);
-        const p = at(hit.out);
-        const a0 = at(0);
-        const a1 = at(1);
-        const dc: [number, number, number] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+      if (!shot.seated) continue;
+      // Blood over the glass behind someone shot in their seat: the big smear on the pane the round leaves by, smeared
+      // the way it was flying, a few drops beside it, and a fine back-spray on the glass it came in through. In through
+      // the door (under the glass) it's the pane the round's line leaves the glasshouse by from their head.
+      const a0 = at(0);
+      const a1 = at(1);
+      const dc: [number, number, number] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+      const seat = this.seatHit(c, toCarFrame(car, shot.to[0], shot.to[1], shot.to[2]));
+      let outPane: number | undefined;
+      let outAt: [number, number, number] | undefined;
+      if (hit && glassIn && hit.outPane !== undefined && hit.out !== undefined) {
+        outPane = hit.outPane;
+        outAt = at(hit.out);
+      } else {
+        // The spray fans out round the round's line rather than following it down into the door: from their head, level
+        // or a little up, the way it was flying.
+        const flat = Math.hypot(ray.dx, ray.dz) || 1;
+        const exit = cabinExit(c, car, seat, [ray.dx / flat, Math.max(0.05, ray.dy / flat), ray.dz / flat]);
+        if (exit && exit.pane !== null) {
+          const h = cabinHead(c, seat);
+          outPane = exit.pane;
+          const cs = Math.cos(car.yaw);
+          const sn = Math.sin(car.yaw);
+          const fx = ray.dx / flat;
+          const fz = ray.dz / flat;
+          const fy = Math.max(0.05, ray.dy / flat);
+          outAt = [h[0] + (fx * cs - fz * sn) * exit.t, h[1] + fy * exit.t, h[2] + (fx * sn + fz * cs) * exit.t];
+        }
+      }
+      const rng = createRng(shot.shooter * 7 + Math.floor(shot.to[0] * 100));
+      if (outPane !== undefined && outAt && paneLevel(car.glass, outPane) !== SHATTERED) {
+        const spot = panePoint(c, outPane, 0.5, 0.5);
+        const p = outAt;
         const shape = splatShape(spot.n, dc);
-        const rng = createRng(shot.shooter * 7 + Math.floor(shot.to[0] * 100));
         const lift = (q: [number, number, number]): [number, number, number] => [q[0] - spot.n[0] * LIFT, q[1] - spot.n[1] * LIFT, q[2] - spot.n[2] * LIFT];
-        this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift(p), n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: shape.spin, stretch: shape.stretch });
+        this.addMark({ car: car.id, pane: outPane, blood: true, p: lift(p), n: spot.n, size: BLOOD_SIZE * (0.8 + rng.next() * 0.5), spin: shape.spin, stretch: shape.stretch });
         // Drops thrown on past the main splash, along the smear.
         const tx = Math.cos(shape.spin);
         const ty = Math.sin(shape.spin);
@@ -582,15 +725,17 @@ export class CarGlassView {
         const ey = new THREE.Vector3(0, 1, 0).applyQuaternion(q0);
         for (const [along, across, size] of [[0.3, 0.06, 0.16], [-0.22, -0.1, 0.12]] as const) {
           const off = ex.clone().multiplyScalar(tx * along - ty * across).addScaledVector(ey, ty * along + tx * across);
-          this.addMark({ car: car.id, pane: hit.outPane, blood: true, p: lift([p[0] + off.x, p[1] + off.y, p[2] + off.z]), n: spot.n, size: size * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
-        }
-        // The back-spray on the glass it came in through, if that is intact: fine, and small.
-        if (hit.pane !== undefined && hit.pane !== hit.outPane && paneLevel(car.glass, hit.pane) !== SHATTERED) {
-          const inSpot = panePoint(c, hit.pane, 0.5, 0.5);
-          const e = at(hit.t);
-          this.addMark({ car: car.id, pane: hit.pane, blood: true, p: [e[0] - inSpot.n[0] * LIFT, e[1] - inSpot.n[1] * LIFT, e[2] - inSpot.n[2] * LIFT], n: inSpot.n, size: 0.2 * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+          this.addMark({ car: car.id, pane: outPane, blood: true, p: lift([p[0] + off.x, p[1] + off.y, p[2] + off.z]), n: spot.n, size: size * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
         }
       }
+      // The back-spray on the glass it came in through, if that is intact: fine, and small.
+      if (hit && glassIn && hit.pane !== undefined && hit.pane !== outPane && paneLevel(car.glass, hit.pane) !== SHATTERED) {
+        const inSpot = panePoint(c, hit.pane, 0.5, 0.5);
+        const e = at(hit.t);
+        this.addMark({ car: car.id, pane: hit.pane, blood: true, p: [e[0] - inSpot.n[0] * LIFT, e[1] - inSpot.n[1] * LIFT, e[2] - inSpot.n[2] * LIFT], n: inSpot.n, size: 0.2 * (0.8 + rng.next() * 0.5), spin: rng.next() * Math.PI * 2 });
+      }
+      // And inside the cabin: on the headliner over them and the seat behind them, smaller, the way the round flew.
+      this.cabinSpatter(car, c, shot, seat, a0, a1);
     }
     for (const car of cars) {
       const now = car.glass ?? 0;

@@ -361,9 +361,50 @@ const DRIVE_BY_PISTOL: [number, number, number] = [DRIVE_BY_HOLD.right[0] - 0.03
 const DRIVE_BY_PISTOL_LEFT = mirror(DRIVE_BY_PISTOL);
 /** The hand a driver shoots with for an aim `turn` rad from the bonnet (+ to the left): the left out of their own window. */
 export const driveByHand = (turn: number): 1 | -1 => (turn > 0 ? -1 : 1);
+/** How far out the hand is along the aim in DRIVE_BY_HOLD (m from the shoulder). */
+const DRIVE_BY_ARM = -DRIVE_BY_HOLD.right[2];
+/** The most of the arm's own length (shoulder to wrist) the hand reaches out to: nearly straight, never locked. */
+const DRIVE_BY_FULL_STRETCH = 0.96;
+/** How far over the shoulder an aimed window gun is raised, toward the eye line (m, the avatar's frame). */
+const DRIVE_BY_EYE_LINE = 0.14;
+
+/**
+ * How a seated shooter holds the window weapon (#778): aiming (along the aim) or ready (out over their own sill, low),
+ * and which side of the vehicle their seat is on (1 the right, -1 the left), so ready goes out of their own window.
+ */
+export interface DriveByStance {
+  ready: boolean;
+  seatSide: 1 | -1;
+}
+export const DRIVE_BY_AIMING: DriveByStance = { ready: false, seatSide: -1 };
+
+/** The ready stance's direction in the avatar's frame (-Z ahead, +X right): out to the seat's side, down and a little forward. */
+export function driveByReadyDir(seatSide: 1 | -1): [number, number, number] {
+  const x = seatSide * 0.85;
+  const y = -0.06;
+  const z = -0.5;
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}
+
+/**
+ * Hand distance from the shoulder (m) along the aim: full stretch out of their own window, elbow bent forward, back or
+ * across the cabin (the gun stays inside the glass it shoots through), and shorter again held ready on the sill.
+ */
+export function driveByReach(turn: number, stance: DriveByStance): number {
+  // Far enough out that the hand and gun clear the door's sill, the forearm resting on it.
+  if (stance.ready) return 0.58;
+  // + turn is to the left; a left-hand seat's own window is that way.
+  const own = turn > 0 === (stance.seatSide === -1);
+  const out = Math.abs(Math.sin(turn));
+  return own ? 0.45 + 0.15 * out : 0.42;
+}
+
 /** Share of the aim's turn from the bonnet the seated chest twists with (the arm does the rest), and the most it twists (rad). */
 export const DRIVE_BY_TWIST = 0.55;
 export const DRIVE_BY_TWIST_MAX = 0.9;
+/** Held ready the chest turns less toward the window: the arm hangs out of it. */
+const DRIVE_BY_READY_TWIST = 0.25;
 
 const LAUNCHER_OFFSET = new THREE.Matrix4().makeTranslation(0, LAUNCHER_AXIS - 0.026, -0.2);
 /** The model turned about its tube's axis (its +Z end to the front), the tube's middle STINGER_LENGTH / 2 behind the front end. */
@@ -1317,7 +1358,9 @@ export class Weapons {
     (v.lastAt ??= new THREE.Vector3()).copy(tmp.v1);
     const still = !low && speed < STILL_SPEED;
     const body = low ? 'low' : still ? 'still' : 'moving';
-    const gun = def?.kind === 'gun';
+    // A long gun, or a launcher carried on the shoulder (the RPG, the Stinger, the mortar until it's laid): it rides the
+    // shoulder and keeps the chest square to it, or the arms holding it stretch and fold every stride (#719, #1073).
+    const gun = def?.kind === 'gun' || def?.kind === 'launcher';
     // A gun up holds the collarbones where they sit standing: the run clip's shoulder swing is for free arms.
     v.clavicles ??= v.arms.map((a) => (a.upper.parent as THREE.Bone | null)?.name.includes('Clavicle') ? (a.upper.parent as THREE.Bone) : null);
     v.arms.forEach((a, i) => {
@@ -1350,7 +1393,7 @@ export class Weapons {
     v.restShoulder = settleShoulder(v.restShoulder, clipShoulder, body, dt, STANDING_SHOULDER);
     // A bladed stance turns the chest further, and the gun goes with the shooting shoulder (not learnt into the rest).
     // Crouched or on the belly too: about the body's up axis the chest still turns the support shoulder forward.
-    const blade = gun && v.spine ? (hold.blade ?? 0) : 0;
+    const blade = def?.kind === 'gun' && v.spine ? (hold.blade ?? 0) : 0;
     if (blade !== 0) {
       const spine = avatar.worldToLocal(v.spine!.getWorldPosition(tmp.v0));
       clipShoulder.sub(spine).applyAxisAngle(UP, -blade).add(spine);
@@ -1623,7 +1666,7 @@ export class Weapons {
    * up), the chest twisted part of the way toward it. Call after seatAvatar, which put the hands on the wheel; this
    * takes the right one off it.
    */
-  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number, weapon: number = Weapon.Sidearm, reloading = false): void {
+  driveBy(id: number, avatar: THREE.Object3D, yaw: number, pitch: number, dt: number, weapon: number = Weapon.Sidearm, reloading = false, stance: DriveByStance = DRIVE_BY_AIMING): void {
     const v = this.view(id, avatar);
     const throwing = weapon === Weapon.Grenade || weapon === Weapon.Molotov;
     if (v.weapon !== DRIVE_BY_SLOT || v.driveWeapon !== weapon) {
@@ -1636,7 +1679,9 @@ export class Weapons {
     // Which hand: from the aim in the avatar's own frame (it's turned, tipped and scaled with the vehicle).
     avatar.getWorldQuaternion(tmp.pq);
     const cp = Math.cos(pitch);
-    tmp.g.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp).applyQuaternion(tmp.wq.copy(tmp.pq).invert());
+    // Ready (holding it, not aiming): out over their own sill, low and a little ahead, in the avatar's own frame.
+    if (stance.ready) tmp.g.set(...driveByReadyDir(stance.seatSide));
+    else tmp.g.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp).applyQuaternion(tmp.wq.copy(tmp.pq).invert());
     const turn = Math.atan2(-tmp.g.x, -tmp.g.z);
     const side = driveByHand(turn);
     const hold = side === 1 ? DRIVE_BY_HOLD : DRIVE_BY_LEFT;
@@ -1667,11 +1712,21 @@ export class Weapons {
     if (!v.arms) return;
     avatar.updateMatrixWorld(true);
     v.spine ??= (avatar.getObjectByName('Bip01_Spine1') as THREE.Bone | undefined) ?? null;
-    if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), Math.max(-DRIVE_BY_TWIST_MAX, Math.min(DRIVE_BY_TWIST_MAX, turn * DRIVE_BY_TWIST)));
+    if (v.spine) bendBone(v.spine, v.bend, tmp.v0.set(0, 1, 0).applyQuaternion(tmp.pq), Math.max(-DRIVE_BY_TWIST_MAX, Math.min(DRIVE_BY_TWIST_MAX, turn * (stance.ready ? DRIVE_BY_READY_TWIST : DRIVE_BY_TWIST))));
     const arm = v.arms.find((a) => a.side === side);
     if (!arm) return;
-    // The gun pivots on the shooting shoulder, pointing along the aim.
+    // The gun pivots on the shooting shoulder, pointing along the aim: at full stretch out of their own window, the
+    // elbow bent to keep it inside the glasshouse forward, back or across the cabin, and resting on the sill held ready.
+    // Never past the arm's own length, or the hand stops short and the gun floats ahead of it.
+    const armLength = arm.upper.getWorldPosition(tmp.s).distanceTo(arm.fore.getWorldPosition(tmp.e)) + tmp.e.distanceTo(arm.hand.getWorldPosition(tmp.h));
+    // (In the avatar's own frame, where the gun root sits: it's scaled with the character.)
+    const stretch = Math.min(driveByReach(turn, stance), (armLength / avatar.getWorldScale(tmp.t).x) * DRIVE_BY_FULL_STRETCH);
     v.root.position.copy(avatar.worldToLocal(arm.upper.getWorldPosition(tmp.t)));
+    tmp.v0.copy(tmp.g).normalize().multiplyScalar(stretch - DRIVE_BY_ARM);
+    v.root.position.add(tmp.v0);
+    // Aiming, the gun comes up toward the eye line (over the wheel ahead, the seat back behind), so it's in view from
+    // the camera just behind the head; held ready it rests on the sill.
+    if (!stance.ready) v.root.position.y += DRIVE_BY_EYE_LINE;
     driveByMatrix.lookAt(tmp.s.set(0, 0, 0), tmp.g, tmp.h.set(0, 1, 0));
     v.root.quaternion.setFromRotationMatrix(driveByMatrix);
     v.root.updateMatrixWorld(true);

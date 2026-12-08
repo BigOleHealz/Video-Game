@@ -1,5 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import { TICK_DT } from '../constants';
+import { athleteLook } from './athlete-look';
 
 /**
  * Pickup basketball on Harbor Key's beach: three on three on a half court, the street game's rules.
@@ -44,8 +45,8 @@ export const LEAVE_PAD = 2;
 
 /** Each side's three court regulars (pedestrian looks), in slot order. */
 export const SIDES = [
-  { name: 'Tide', regulars: ['Maya', 'Andre', 'Jules'], color: '#6edbd5', looks: [4, 3, 1] },
-  { name: 'Sunset', regulars: ['Nico', 'Lena', 'Rosa'], color: '#ffc17c', looks: [9, 8, 6] },
+  { name: 'Tide', regulars: ['Maya', 'Andre', 'Jules'], color: '#6edbd5', looks: [athleteLook(1), athleteLook(0), athleteLook(3)] },
+  { name: 'Sunset', regulars: ['Nico', 'Lena', 'Rosa'], color: '#ffc17c', looks: [athleteLook(0), athleteLook(2), athleteLook(1)] },
 ] as const;
 
 /** Players a side. */

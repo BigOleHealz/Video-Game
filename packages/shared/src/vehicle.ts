@@ -7,6 +7,7 @@ import { dentPull, dentSpeedScale } from './dents';
 import { axleGrip, FLAT_DRAG, FLAT_PULL, FLAT_DRAG_PACE, FLAT_TOP_SPEED, flatCount, sideFlats } from './tyres';
 import { carTilt, WATER_LEVEL } from './water';
 import { isShowroomCar } from './casino/terrace';
+import { COASTAL_GUN_SHAPE, COASTAL_GUN_SPEC, isCoastalGun } from './coastal-guns';
 import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
 import { HIMARS, HIMARS_SPEC, isHimars } from './himars';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
@@ -410,6 +411,18 @@ export const ARMORED_TRUCK_SHAPE: LandShape = { halfWidth: 1.05, halfLength: 3.0
 /** The truck's axles along the body from its middle (forward negative), measured off its fitted model's hubs. */
 export const ARMORED_TRUCK_AXLES: readonly [number, number] = [-2.2, 1.6];
 
+/** The crew-cab pickup's class (CAR_CLASSES): drawn and collided at its own length, PICKUP_SHAPE. */
+export const PICKUP_CLASS = 4;
+/**
+ * The crew-cab pickup's length, m. Every other car shares the Cheetah's 4.57 m box; a full-size crew cab shrunk that far
+ * leaves no headroom, so it is drawn and collides at its own length and width (client car-styles fits its model to it).
+ */
+export const PICKUP_LENGTH = 5.2;
+export const PICKUP_SHAPE: LandShape = { halfWidth: 0.95, halfLength: PICKUP_LENGTH / 2, halfHeight: 0.9, boardRange: CHEETAH.boardRange, exitSide: CHEETAH.exitSide };
+/** A traffic pickup: a plain car (no model byte, not police, not the cash truck) whose id falls in PICKUP_CLASS. */
+export const isCrewCab = (v: { model?: number; id?: number; police?: boolean }): boolean =>
+  !v.model && !v.police && v.id !== undefined && !isArmoredTruckId(v.id) && carClassIndex(v.id) === PICKUP_CLASS;
+
 /** Which of CAR_CLASSES a car is: stable for a car id, spread so neighbouring ids differ, weighted by TRAFFIC_SHARES. */
 export function carClassIndex(id: number): number {
   // The cash truck (armored-truck.ts) is a pickup underneath: its chassis, cab and seat.
@@ -436,14 +449,16 @@ export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: numbe
     if (isHumvee(v)) return HUMVEE_SPEC;
     if (isTank(v)) return TANK_SPEC;
     if (isHimars(v)) return HIMARS_SPEC;
+    if (isCoastalGun(v)) return COASTAL_GUN_SPEC;
   }
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
 }
 
-/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's or the cash truck's, otherwise the Cheetah footprint every car shares. */
-export function landShape(v: { model?: number; id?: number }): LandShape {
+/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's, a coastal gun's, the cash truck's or the crew-cab pickup's, otherwise the Cheetah footprint every other car shares. */
+export function landShape(v: { model?: number; id?: number; police?: boolean }): LandShape {
   if (v.id !== undefined && isArmoredTruckId(v.id)) return ARMORED_TRUCK_SHAPE;
-  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : CHEETAH;
+  if (isCrewCab(v)) return PICKUP_SHAPE;
+  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : isCoastalGun(v) ? COASTAL_GUN_SHAPE : CHEETAH;
 }
 
 const G = 9.81;
@@ -612,10 +627,10 @@ export function stepVehicle(v: VehicleState, input: DriveInput, dt: number, phys
   return v;
 }
 
-/** The tumble's view of a car's body (every car but the cash truck shares the Cheetah's box). */
+/** The tumble's view of a car's body (the Cheetah's box, or the cash truck's or the pickup's own). */
 export function tumbleBody(v: VehicleState): TumbleBody {
   const spec = carSpec(v);
-  const shape = isArmoredTruckId(v.id) ? ARMORED_TRUCK_SHAPE : CHEETAH;
+  const shape = landShape(v);
   return { mass: spec.mass, halfWidth: shape.halfWidth, halfLength: shape.halfLength, yawInertia: spec.inertia };
 }
 
@@ -1055,16 +1070,27 @@ export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, d
 }
 
 /**
- * How far two car footprints (the Cheetah's box, at x, z, yaw each) overlap, in metres along the axis of least
+ * How far two car footprints (each car's box, the Cheetah's unless given, at x, z, yaw each) overlap, in metres along the axis of least
  * overlap, or 0 when they don't touch. A separating-axis test on the two rectangles: cheap enough to run per pair.
  */
-export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz: number, byaw: number): number {
+export function carOverlap(
+  ax: number,
+  az: number,
+  ayaw: number,
+  bx: number,
+  bz: number,
+  byaw: number,
+  a: Pick<LandShape, 'halfWidth' | 'halfLength'> = CHEETAH,
+  b: Pick<LandShape, 'halfWidth' | 'halfLength'> = CHEETAH,
+): number {
   const dx = bx - ax;
   const dz = bz - az;
-  const hw = CHEETAH.halfWidth;
-  const hl = CHEETAH.halfLength;
+  const hwa = a.halfWidth;
+  const hla = a.halfLength;
+  const hwb = b.halfWidth;
+  const hlb = b.halfLength;
   // Further apart than two corner-to-centre reaches: they can't touch (the common case, so skip the axis tests).
-  const reach = 2 * Math.hypot(hw, hl);
+  const reach = Math.hypot(hwa, hla) + Math.hypot(hwb, hlb);
   if (dx * dx + dz * dz >= reach * reach) return 0;
   const ac = Math.cos(ayaw);
   const as = Math.sin(ayaw);
@@ -1077,8 +1103,8 @@ export function carOverlap(ax: number, az: number, ayaw: number, bx: number, bz:
     const sn = i < 2 ? as : bs;
     const ux = i % 2 === 0 ? c : -sn;
     const uz = i % 2 === 0 ? -sn : -c;
-    const ra = hw * Math.abs(ac * ux - as * uz) + hl * Math.abs(-as * ux - ac * uz);
-    const rb = hw * Math.abs(bc * ux - bs * uz) + hl * Math.abs(-bs * ux - bc * uz);
+    const ra = hwa * Math.abs(ac * ux - as * uz) + hla * Math.abs(-as * ux - ac * uz);
+    const rb = hwb * Math.abs(bc * ux - bs * uz) + hlb * Math.abs(-bs * ux - bc * uz);
     const depth = ra + rb - Math.abs(dx * ux + dz * uz);
     if (depth <= 0) return 0;
     if (depth < least) least = depth;

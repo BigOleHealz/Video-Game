@@ -121,6 +121,26 @@ describe('accounts on the game server', () => {
     expect(server!.room.economy.cash(back.playerId)).toBe(180);
   });
 
+  it('an account with only a look saved from the home screen still starts with the starting cash, in that look', async () => {
+    const { store } = await start(750);
+    const p = await signUp('Look_First');
+    // The home screen saves a new guest's random look to the account on sign-in, before any play.
+    expect((await api('/api/look', p.token, { method: 'POST', body: JSON.stringify({ look: '0300000000000000' }) })).status).toBe(200);
+    expect((await store.progress(p.id)).version).toBeGreaterThan(0);
+    const first = enter(await p.ticket());
+    const { playerId } = await first.hello();
+    expect(server!.room.economy.cash(playerId)).toBe(750);
+    expect(server!.room.looks.get(playerId).body).toBe(3);
+    // Leaving at once (under a second played, cash spent to nothing) still counts as played: no second starting cash.
+    server!.room.economy.pay(playerId, 750, 'test');
+    first.ws.close(CloseCode.Leave);
+    await waitFor(() => server!.sessions!.size === 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await store.progress(p.id)).secondsPlayed).toBeGreaterThan(0);
+    const back = await enter(await p.ticket()).hello();
+    expect(server!.room.economy.cash(back.playerId)).toBe(0);
+  });
+
   it('one session per account: signing in again moves the player, and the old socket is told why', async () => {
     await start();
     const p = await signUp('Two_Tabs');

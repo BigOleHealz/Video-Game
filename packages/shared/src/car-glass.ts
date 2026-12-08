@@ -1,5 +1,5 @@
 import type { Ray } from './combat';
-import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, type VehicleState } from './vehicle';
+import { ARMORED_TRUCK_SHAPE, CAR_CLASSES, carClassIndex, CHEETAH, isArmoredTruckId, PICKUP_SHAPE, type VehicleState } from './vehicle';
 import { DESTROYER_HELM } from './warship';
 
 /**
@@ -71,9 +71,10 @@ const cabin = (belt: number, roof: number, front: [number, number], rear: [numbe
 export const CABINS: readonly CarCabin[] = [
   cabin(0.8, 1.06, [-0.9, -0.3], [0.65, 0.62], 0.8, CHEETAH.halfWidth, [-0.37, 0.29, -0.22], 0.23),
   cabin(0.94, 1.29, [-1.16, -0.41], [1.62, 1.06], 0.76, 0.93, [-0.35, 0.43, -0.14], 0.19, 0.85),
-  cabin(0.82, 1.2, [-0.84, -0.41], [1.89, 1.64], 0.68, 0.85, [-0.31, 0.51, -0.07], 0.65, 0.65),
-  cabin(0.91, 1.39, [-0.98, -0.4], [1.69, 1.13], 0.74, 0.93, [-0.35, 0.55, -0.13], 0.6, 0.7),
-  cabin(1.11, 1.49, [-1.04, -0.83], [0.4, 0.37], 0.7, 0.99, [-0.34, 0.71, -0.29], 0.03),
+  cabin(1.15, 1.6, [-1.05, -0.27], [2.07, 1.7], 0.72, 0.92, [-0.405, 0.69, 0], 0.3, 0.81),
+  cabin(0.92, 1.23, [-0.6, 0.05], [1.94, 1.25], 0.74, 0.95, [-0.43, 0.48, 0.39], 0.95),
+  // The crew-cab pickup is its own 5.2 m box (PICKUP_SHAPE), so rounds meet its body out to its own bumpers.
+  { ...cabin(1.196, 1.594, [-1.446, -0.831], [0.717, 0.683], 0.729, PICKUP_SHAPE.halfWidth, [-0.387, 0.86, -0.569], -0.251), bodyHalfLength: PICKUP_SHAPE.halfLength },
   // The taxi is the police cruiser's car without the push bar: its measurements, scaled 1.017 and 0.037 m forward.
   cabin(0.83, 1.22, [-0.85, -0.25], [1.49, 1.08], 0.7, 0.85, [-0.366, 0.53, -0.144], 0.19, 0.81),
 ];
@@ -394,13 +395,40 @@ export function traceCar(ray: Ray, pose: { x: number; y: number; z: number; yaw:
  * (from the occupant's head). Null when it leaves through the roof or the belt, or the seat is outside the glasshouse.
  */
 export function exitPane(c: CarCabin, pose: { x: number; y: number; z: number; yaw: number }, seat: number, dir: readonly [number, number, number]): Pane | null {
+  return cabinExit(c, pose, seat, dir)?.pane ?? null;
+}
+
+/** The side window beside seat `seat` (0 the driver's, 1 the front passenger's, 2 and 3 the rear row's, seats.ts). */
+export function seatWindow(seat: number): Pane {
+  const right = seat % 2 === 1;
+  if (seat >= 2) return right ? Pane.RearRight : Pane.RearLeft;
+  return right ? Pane.FrontRight : Pane.FrontLeft;
+}
+
+/**
+ * The way out of the glasshouse from the head of whoever sits in seat `seat`, along the world direction `dir`: the
+ * pane it leaves by (null through the roof or down into the doors and dash), how far that is, and who else sitting in
+ * `others` (seat indices) is in the way first. Null when the head is outside the glasshouse.
+ */
+export function cabinExit(
+  c: CarCabin, pose: { yaw: number }, seat: number, dir: readonly [number, number, number], others: readonly number[] = NOBODY,
+): { pane: Pane | null; t: number; blocker?: number } | null {
   const o = cabinHead(c, seat);
   const cs = Math.cos(pose.yaw);
   const sn = Math.sin(pose.yaw);
   const d = [dir[0] * cs - dir[2] * sn, dir[1], dir[0] * sn + dir[2] * cs];
   const g = clip(planesOf(c, false), o, d, 12);
   if (!g || g.leave < 0) return null;
-  return paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1);
+  const out: { pane: Pane | null; t: number; blocker?: number } = { pane: paneOfFace(c, g.leave, o[2]! + d[2]! * g.t1), t: g.t1 };
+  for (const s of others) {
+    if (s === seat) continue;
+    // From a little way off the head, so a seat-mate's sphere touching ours doesn't count.
+    if (occupantT(c, o, d, 0.12, g.t1, s)) {
+      out.blocker = s;
+      break;
+    }
+  }
+  return out;
 }
 
 /**

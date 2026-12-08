@@ -1,4 +1,4 @@
-import { gatorHomes, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, isDead, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
+import { CAMP_GATORS, gatorHomes, wreckGatorHome, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, inMangroveGatorBox, isDead, mangroveGatorBedY, mangroveGatorFenced, mangroveGatorHomes, nearMangroveCore, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
 import type { Animal } from './marine';
 
 /**
@@ -10,8 +10,14 @@ import type { Animal } from './marine';
  * them cost nothing until someone visits the island.
  */
 
-/** Alligators per room (by default): the five domes and thirteen of the holes. */
-export const GATOR_COUNT = 18;
+/** Alligators per room (by default): one at each of the first eighteen homes (the five domes and thirteen holes), then the camp's. */
+const ISLAND_GATORS = 18;
+export const GATOR_COUNT = ISLAND_GATORS + CAMP_GATORS;
+export { ISLAND_GATORS };
+/** Mangrove Key's alligators per room (by default): one for each of its homes (shared/world/mangrove-gators.ts). */
+export const MANGROVE_GATOR_COUNT = 3;
+/** A gator's pod at or past this lives on Mangrove Key: its home is the (pod - MANGROVE_POD)th of the key's. */
+export const MANGROVE_POD = 1000;
 /** Nobody within this far of its home (m): the gator isn't stepped. */
 export const GATOR_WAKE = 250;
 /** A wader or swimmer within this far of a free gator (m) is stalked. */
@@ -68,14 +74,32 @@ export interface GatorWorld {
   hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void };
 }
 
-/** The home of the `k`th alligator in a room. */
+/**
+ * The home of the gator in pod `k`: Sawgrass Island's homes in order, then CAMP_GATORS at the smuggler's camp's wreck
+ * hole; past MANGROVE_POD one of Mangrove Key's.
+ */
 export function gatorHome(k: number): GatorHome {
+  if (k >= MANGROVE_POD) {
+    const keys = mangroveGatorHomes();
+    return keys[(k - MANGROVE_POD) % keys.length]!;
+  }
+  if (k >= ISLAND_GATORS && k < GATOR_COUNT) return wreckGatorHome();
   const homes = gatorHomes();
   return homes[k % homes.length]!;
 }
 
-/** Where a gator can go: the island's wet ground, not up a hammock, through the mangroves or out of the glade. */
+/** The bed under a gator: Mangrove Key's mud and creeks round the key, the glade's elsewhere. */
+function bedY(x: number, z: number): number {
+  return inMangroveGatorBox(x, z) ? mangroveGatorBedY(x, z) : gladesBedY(x, z);
+}
+
+/**
+ * Where a gator can go: the island's wet ground, not up a hammock, through the mangroves or out of the glade; on
+ * Mangrove Key, its creeks, shallows and the mud just out of the water, never through a tree's roots, the overlook or
+ * the jetty (the key itself is a land, so its own outline doesn't fence them out of the bank).
+ */
 export function gatorCanGo(lands: readonly Land[], x: number, z: number): boolean {
+  if (inMangroveGatorBox(x, z)) return mangroveGatorBedY(x, z) <= WATER_LEVEL + CLIMB && !nearMangroveCore(x, z) && !mangroveGatorFenced(x, z);
   if (!inGladeBox(x, z)) return false;
   if (gladesBedY(x, z) > WATER_LEVEL + CLIMB) return false;
   if (gladeZoneAt(x, z) === GladeZone.Mangrove) return false;
@@ -84,13 +108,13 @@ export function gatorCanGo(lands: readonly Land[], x: number, z: number): boolea
 
 /** The height of a gator's middle at (x, z): floating where there's water to swim in, lying on the mud elsewhere. */
 export function gatorRestY(x: number, z: number, scale = 1): number {
-  const bed = gladesBedY(x, z);
+  const bed = bedY(x, z);
   return WATER_LEVEL - bed >= SWIM_DEPTH ? WATER_LEVEL - FLOAT_DEPTH * scale : bed + HAUL_LIFT * scale;
 }
 
-/** A player a gator goes for: alive, on foot, in the island's water (swimming, or wading with their feet under it). */
+/** A player a gator goes for: alive, on foot, in a gator water (swimming, or wading with their feet under it). */
 export function inGatorWater(p: SimPlayer): boolean {
-  if (p.vehicle !== 0 || isDead(p) || !inGladeBox(p.x, p.z)) return false;
+  if (p.vehicle !== 0 || isDead(p) || !(inGladeBox(p.x, p.z) || inMangroveGatorBox(p.x, p.z))) return false;
   return isSwimming(p) || p.y < WATER_LEVEL - 0.1;
 }
 

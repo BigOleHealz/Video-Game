@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
 import { gladeField, gladeZoneAt, GladeZone, GLADES_LANDS, GLADE_BOX, GLADE_STEP, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
-import { GladesFlora, GLADE_REACH, shellReach } from './glades-flora';
+import { gladeTreeTone, GladesFlora, GLADE_REACH, shellReach, treeMaterial } from './glades-flora';
 import { bedTile, canopyTile } from './glades-view';
 
 describe('Sawgrass Island plants', () => {
@@ -133,5 +134,66 @@ describe('Sawgrass Island plants', () => {
     expect(rimGround).toBeGreaterThan(WATER_LEVEL);
     expect(top).toBeGreaterThan(8);
     expect(rim).toBeLessThan(top - 3);
+  });
+
+  it('keeps the prairie under the drawn sawgrass and marks which corners are grass and where tree cards start', () => {
+    // Regression: the shell vanished inside the grass's reach, so from the tower a bare ring of sky-blue water showed
+    // round the camera. Grass corners now carry `grassy` (they stay, lowered to the mat); trees carry `cards`.
+    const land = GLADES_LANDS[0]!;
+    const cx = (land.west + land.east) / 2;
+    const cz = (land.north + land.south) / 2;
+    const i0 = Math.floor((cx - GLADE_BOX.west) / GLADE_STEP / 128) * 128;
+    const j0 = Math.floor((cz - GLADE_BOX.north) / GLADE_STEP / 128) * 128;
+    const reach = shellReach('medium');
+    const g = canopyTile(i0, j0, 128, 2, reach, [land])!;
+    const pos = g.getAttribute('position');
+    const grassy = g.getAttribute('grassy');
+    const cards = g.getAttribute('cards');
+    expect(grassy).toBeDefined();
+    let grass = 0;
+    let trees = 0;
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v);
+      const z = pos.getZ(v);
+      const ground = isleFieldAt(isleField(land), x, z) ?? -9;
+      // A hammock's crowns (a bare corner at its shore, nudged off the grid, takes a neighbour's kind instead).
+      const inBox = x >= land.west && x <= land.east && z >= land.north && z <= land.south;
+      if (inBox && ground > WATER_LEVEL + 0.25 && pos.getY(v) > ground + 1.5) {
+        trees++;
+        expect(grassy.getX(v)).toBe(0);
+        expect(cards.getX(v)).toBe(reach.hammockCards);
+      }
+    }
+    expect(trees).toBeGreaterThan(20);
+    // The prairie by Gumbo Limbo: every corner of a stand standing out of the water is grass.
+    const pg = canopyTile(Math.floor((1600 - 480) / 2 / 128) * 128, Math.floor((-1800 + 3340) / 2 / 128) * 128, 128, 4, shellReach('low'), [])!;
+    const pp = pg.getAttribute('position');
+    const pgrassy = pg.getAttribute('grassy');
+    for (let v = 0; v < pp.count; v++) {
+      if (gladeZoneAt(pp.getX(v), pp.getZ(v)) !== GladeZone.Sawgrass || pp.getY(v) < WATER_LEVEL) continue;
+      grass++;
+      expect(pgrassy.getX(v)).toBe(1);
+    }
+    expect(grass).toBeGreaterThan(100);
+    expect(Object.keys(g.attributes).length).toBeLessThanOrEqual(8);
+  });
+
+  it('tones the trees: moss keeps its dark colour factor, leaves and bark lose the sky sheen', () => {
+    // Regression: the cypress's Spanish moss carries a 0.39 colour factor the cut-out material dropped, so it drew
+    // near-white, and the PBR leaves turned cyan under the blue sky light.
+    const map = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1);
+    const moss = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, color: new THREE.Color(0.39, 0.39, 0.39), name: 'CypresChauve_mousse_D' });
+    const toned = treeMaterial(moss, false, gladeTreeTone);
+    expect(toned).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    expect(gladeTreeTone(moss.name)!.cut).toBeGreaterThan(0.5);
+    const bark = new THREE.MeshStandardMaterial({ map, name: 'cypreschauve_bark_D' });
+    expect(treeMaterial(bark, false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    // Regression: the live oak's trunk material isn't called bark, so it stayed PBR and every hammock trunk frosted blue-white.
+    const oak = new THREE.MeshStandardMaterial({ map, name: 'GraffitiTree3LOW' });
+    expect(treeMaterial(oak, false, gladeTreeTone)).toBeInstanceOf(THREE.MeshLambertNodeMaterial);
+    // Elsewhere (Palm Cay, Isla Larga) without a tone the bark comes back as it was.
+    expect(treeMaterial(bark, false)).toBe(bark);
+    for (const name of ['cypreschauve_needles_D', 'LiveOakLeaves', 'hammock-oak-far']) expect(gladeTreeTone(name)!.tint[2]).toBeLessThan(0.7);
+    map.dispose();
   });
 });

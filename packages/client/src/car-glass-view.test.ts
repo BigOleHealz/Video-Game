@@ -132,6 +132,97 @@ describe('blood on the glass behind someone shot at the wheel (#783)', () => {
     expect(blood.some((m) => m.pane === Pane.FrontLeft || m.pane === Pane.RearLeft)).toBe(true);
   });
 
+  it('a round through the windscreen spatters the rear glass, the headliner over them and the seat behind (#783)', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean; p: [number, number, number]; n: [number, number, number] }[];
+    };
+    const car = { id: 3, x: 0, y: 0, z: 0, yaw: 0, glass: 0 };
+    const [hx, hy, hz] = cabinHead(c);
+    // Straight in from ahead (the car faces -z), through the driver's head and on out of the back.
+    const shot = { shooter: 4, from: [hx, hy + 0.1, hz - 8] as [number, number, number], to: [hx, hy, hz + 0.05] as [number, number, number], target: 0, head: true, car: 3, seated: true };
+    view.sync([car], [shot], true);
+    const blood = view.marks.filter((m) => m.blood);
+    expect(blood.some((m) => m.pane === Pane.Rear)).toBe(true);
+    const cabin = blood.filter((m) => m.pane === -1);
+    // Under the headliner, facing down, behind the head (the way the round went).
+    const roof = cabin.find((m) => m.n[1] < -0.9)!;
+    expect(roof).toBeDefined();
+    expect(roof.p[1]).toBeLessThan(c.roof);
+    expect(roof.p[1]).toBeGreaterThan(hy);
+    expect(roof.p[2]).toBeGreaterThan(hz);
+    // On the seat back behind them, facing forward.
+    const back = cabin.find((m) => m.n[2] < -0.9)!;
+    expect(back).toBeDefined();
+    expect(back.p[2]).toBeGreaterThan(hz);
+    expect(Math.abs(back.p[0] - hx)).toBeLessThan(0.4);
+  });
+
+  it('a round from the side puts no blood on the seat back, and the cabin marks are the hit seat\'s', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean; p: [number, number, number]; n: [number, number, number] }[];
+    };
+    const car = { id: 3, x: 0, y: 0, z: 0, yaw: 0, glass: 0 };
+    // The front passenger (seat 1), shot from off the car's right.
+    const [hx, hy, hz] = cabinHead(c, 1);
+    const shot = { shooter: 4, from: [hx + 6, hy, hz] as [number, number, number], to: [hx, hy, hz] as [number, number, number], target: 0, head: false, car: 3, seated: true };
+    view.sync([car], [shot], true);
+    const cabin = view.marks.filter((m) => m.blood && m.pane === -1);
+    expect(cabin).toHaveLength(1);
+    // Over them, thrown on to their left (the way the round flew).
+    expect(cabin[0]!.p[0]).toBeLessThan(hx);
+    expect(Math.abs(cabin[0]!.p[2] - hz)).toBeLessThan(0.1);
+  });
+
+  it('a round in through the door (under the glass) still spatters the far window', () => {
+    const c = CABINS[1]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean }[];
+    };
+    const [hx, , hz] = cabinHead(c);
+    // From off the car's left at chest height, below the beltline: no glass on the way in.
+    const chest = c.belt - 0.15;
+    const shot = { shooter: 5, from: [hx - 6, chest, hz] as [number, number, number], to: [hx, chest, hz] as [number, number, number], target: 2, head: false, car: 3, seated: true };
+    view.sync([{ id: 3, x: 0, y: 0, z: 0, yaw: 0, glass: 0 }], [shot], true);
+    const blood = view.marks.filter((m) => m.blood);
+    expect(blood.some((m) => m.pane === Pane.FrontRight || m.pane === Pane.RearRight)).toBe(true);
+    expect(blood.some((m) => m.pane === Pane.FrontLeft)).toBe(false);
+  });
+
+  it('a round fired down into them from a standing shooter still spatters the far window, not just the door', () => {
+    const c = CABINS[5]!;
+    const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean }[];
+    };
+    const [hx, hy, hz] = cabinHead(c);
+    // From 2.4 m off the driver's door at a standing eye height, into the chest: in through the window, out low.
+    const shot = { shooter: 2, from: [hx - 2.4, 1.5, hz + 0.15] as [number, number, number], to: [hx, hy - 0.25, hz] as [number, number, number], target: 1, head: false, car: 9, seated: true };
+    view.sync([{ id: 9, x: 0, y: 0, z: 0, yaw: 0, glass: withPane(0, Pane.FrontLeft, SHATTERED) }], [shot], true);
+    expect(view.marks.some((m) => m.blood && (m.pane === Pane.FrontRight || m.pane === Pane.RearRight))).toBe(true);
+  });
+
+  it('caps blood per tier, Low the fewest, the oldest splat going first', () => {
+    expect(CAR_GLASS_FX.low.blood).toBeLessThan(CAR_GLASS_FX.medium.blood);
+    expect(CAR_GLASS_FX.medium.blood).toBeLessThan(CAR_GLASS_FX.high.blood);
+    for (const tier of ['low', 'medium', 'high'] as const) expect(CAR_GLASS_FX[tier].blood).toBeLessThan(CAR_GLASS_FX[tier].marks);
+    const c = CABINS[1]!;
+    const view = new CarGlassView('low', (_car, out) => out.identity(), () => c) as unknown as {
+      sync(cars: unknown[], shots: unknown[], fresh: boolean): unknown;
+      marks: { pane: number; blood: boolean }[];
+    };
+    const [hx, hy, hz] = cabinHead(c);
+    for (let i = 0; i < 12; i++) {
+      const shot = { shooter: i + 1, from: [hx - 6, hy, hz + 3] as [number, number, number], to: [hx + 3, hy, hz - 1.5 + i * 0.01] as [number, number, number], target: 0, head: false, car: 3, seated: true };
+      view.sync([{ id: 3, x: 0, y: 0, z: 0, yaw: 0, glass: 0 }], [shot], true);
+    }
+    expect(view.marks.filter((m) => m.blood).length).toBe(CAR_GLASS_FX.low.blood);
+  });
+
   it('keeps a windscreen a body went through in its frame, torn round a hole on the driver\'s side with blood on the rim', () => {
     const c = CABINS[1]!;
     const view = new CarGlassView('high', (_car, out) => out.identity(), () => c) as unknown as {

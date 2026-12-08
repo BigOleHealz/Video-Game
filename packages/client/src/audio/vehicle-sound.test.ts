@@ -163,3 +163,10 @@ describe('squealOn', () => {
     expect(squealOn('hard', 0, 0, 1)).toBe(1);
   });
 });
+
+describe('destroyer wash', () => {
+  it('sits well under the turbines', async () => {
+    const { SHIP_WASH_LEVEL } = await import('./engines');
+    expect(SHIP_WASH_LEVEL).toBeLessThanOrEqual(0.4 * boatEngine('ship', 0, true).level);
+  });
+});

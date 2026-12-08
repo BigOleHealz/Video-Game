@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { attribute, bumpMap, cameraFar, cameraPosition, color, float, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import {
   moundPathDistance, GLADE_BOX, GLADE_DOMES, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL, openSeabedY,
   type IsleField, type Land,
 } from '@game/shared';
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import { squeezePastFar } from './far-layers';
+import type { AssetLibrary } from './assets';
+import { PalmCayTextures } from './palm-cay-look';
 
 /**
  * Sawgrass Island drawn (shared world/glades.ts and glades-bank.ts): the swamp's bed under its few centimetres of water,
@@ -217,6 +219,14 @@ export interface ShellReach {
   mangrove: number;
   cypress: number;
   hammock: number;
+  /**
+   * Where each kind of tree's full models give way to its far cards (m): between there and its reach above, the shell
+   * stands lowered inside the cards as the crowns' dark mass, seen only from above (from the air the cards are edge-on
+   * and the water showed between them).
+   */
+  mangroveCards: number;
+  cypressCards: number;
+  hammockCards: number;
 }
 
 /** How deep into a cypress dome a point lies (0 rim, 1 middle), or -1 outside them all. */
@@ -275,6 +285,8 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
   const pos: number[] = [];
   const col: number[] = [];
   const far: number[] = [];
+  const cards: number[] = [];
+  const grassy: number[] = [];
   const grows: boolean[] = [];
   for (let b = 0; b < n; b++) {
     for (let a = 0; a < n; a++) {
@@ -290,47 +302,63 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
       let h = WATER_LEVEL - 0.4;
       let c: [number, number, number] = [0, 0, 0];
       let r = 0;
+      let inner = 0;
+      let grass = 0;
       let grow = true;
       const hammock = hammocks.find((l) => x >= l.west && x <= l.east && z >= l.north && z <= l.south && (isleFieldAt(isleField(l), x, z) ?? -9) > WATER_LEVEL + 0.25);
       if (hammock) {
         // A tree island is a dome, not a mesa: low shrubs and saplings at its rim, the tallest crowns in its middle.
         // The same height to the very edge drew every hammock from the air as a flat-topped cliff.
         const inside = hammockDepth(hammock, x, z);
+        // Crowns a few metres across break its top into rounded lumps, with the odd taller tree standing out of it.
+        const crown = noise2(x / 6.5 + 3.1, z / 6.5 - 8.7);
         h =
           (isleFieldAt(isleField(hammock), x, z) ?? WATER_LEVEL) +
           2.2 +
           8 * Math.sqrt(inside) +
           2.2 * n1 * inside +
-          0.8 * n2;
-        c = [0.05 + 0.012 * n2, 0.07 + 0.014 * n2, 0.034];
+          (0.8 + 1.4 * inside) * crown;
+        // Live oak's deep olive, gumbo limbo and the palms' lighter yellow-green in patches, shrubs at the rim.
+        const light = smooth(0.1, 0.7, noise2(x / 13 - 4, z / 13 + 6));
+        const lit = 1 + 0.25 * crown;
+        c = [(0.055 + 0.035 * light) * lit, (0.08 + 0.035 * light) * lit, (0.03 + 0.005 * light) * lit];
         r = reach.hammock;
+        inner = reach.hammockCards;
       } else if (zone === GladeZone.Sawgrass && WATER_LEVEL - bed < 0.6) {
         // Sawgrass thins and drops toward open water and grows tallest on the slightly higher marl: the stand's height
         // follows its depth into the prairie, so its edges slope instead of standing as a trimmed hedge.
         const rim = sawgrassRim(f, gi, gj);
-        h = WATER_LEVEL + 0.55 + 0.75 * rim + 0.3 * n1 * rim + 0.15 * n2;
-        // Not one khaki carpet: tawny dead blades in drifts, greener live stands, darker where the water lies in it.
+        // The prairie's ridges run with the water's slow flow (north to south here, as the creeks do): long stands of
+        // taller, denser, greener grass between lower, thinner, wetter strips. Seen from the air that grain, and the
+        // patches of tawny dead blades across it, are what make it a prairie and not a lawn.
+        const ridge = noise2(x / 34 + 0.6 * noise2(x / 150, z / 150), z / 190 + 11) + 0.5 * noise2(x / 13 + 40, z / 70);
+        const stand = smooth(-0.45, 0.6, ridge);
+        h = WATER_LEVEL + 0.56 + (0.45 + 0.55 * stand) * rim + 0.3 * n1 * rim + 0.15 * n2;
         const big = noise2(x / 61 + 17, z / 61 - 9);
-        const dry = smooth(-0.2, 0.6, n2) * 0.6;
-        const green = smooth(-0.1, 0.7, big) * 0.7;
-        const wet = 1 - rim;
+        const dry = smooth(-0.2, 0.6, n2) * 0.5 + smooth(0.0, 0.7, noise2(x / 140 - 3, z / 95 + 21)) * 0.8;
+        const green = smooth(-0.1, 0.7, big) * 0.6 + stand * 0.6;
+        const wet = (1 - rim) * 0.7 + (1 - stand) * 0.3;
         c = [
-          (0.2 + 0.09 * dry - 0.08 * green) * (1 - 0.35 * wet),
-          (0.18 + 0.06 * dry - 0.03 * green) * (1 - 0.3 * wet),
-          (0.075 + 0.035 * dry - 0.02 * green) * (1 - 0.3 * wet),
+          (0.28 + 0.12 * dry - 0.1 * green) * (1 - 0.35 * wet),
+          (0.25 + 0.07 * dry - 0.025 * green) * (1 - 0.3 * wet),
+          (0.085 + 0.04 * dry - 0.035 * green) * (1 - 0.3 * wet),
         ];
         r = reach.grass;
+        grass = 1;
       } else if (zone === GladeZone.Mangrove && bed > WATER_LEVEL - 1.35) {
         // Prop roots and young trees at the fringe, the crowns rising behind them: a slope, not a clipped wall.
         const rim = zoneRim(f, gi, gj, GladeZone.Mangrove);
         h = WATER_LEVEL + 1.8 + 2.8 * rim + 1.4 * n1 * rim + 0.6 * n2;
         c = [0.04 + 0.008 * n2, 0.06 + 0.01 * n2, 0.028];
         r = reach.mangrove;
+        inner = reach.mangroveCards;
       } else if (zone === GladeZone.Cypress && bed > WATER_LEVEL - 1.0) {
         const dome = domeAt(x, z);
         h = WATER_LEVEL + (dome >= 0 ? 8 + 14 * dome : 8.5 + 2.5 * n1) + 0.8 * n2;
-        c = [0.06 + 0.015 * n2, 0.078 + 0.015 * n2, 0.04];
+        // Bald cypress's soft yellow-green, not the hardwoods' olive.
+        c = [0.07 + 0.015 * n2, 0.085 + 0.015 * n2, 0.03];
         r = reach.cypress;
+        inner = reach.cypressCards;
       } else grow = false;
       // A bare corner (the shell's edge, where it slopes into the water) is nudged off the grid, so the edge of a stand
       // wanders instead of stepping along the grid in straight runs.
@@ -338,6 +366,8 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
       pos.push(x + jitter * noise2(x / 5.3 + 31, z / 5.3), h, z + jitter * noise2(x / 5.3, z / 5.3 - 47));
       col.push(c[0], c[1], c[2]);
       far.push(r);
+      cards.push(inner);
+      grassy.push(grass);
       grows.push(grow);
     }
   }
@@ -370,16 +400,34 @@ export function canopyTile(i0: number, j0: number, cells: number, step: number, 
         if (!grows[q] || far[q]! <= best) continue;
         col.splice(p * 3, 3, col[q * 3]!, col[q * 3 + 1]!, col[q * 3 + 2]!);
         best = far[q]!;
+        cards[p] = cards[q]!;
+        grassy[p] = grassy[q]!;
       }
     }
     far[p] = best;
+    // The stand's foot at the water, in its own shade and wet: darker than its top.
+    for (let k = 0; k < 3; k++) col[p * 3 + k] = col[p * 3 + k]! * 0.5;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('reach', new THREE.Float32BufferAttribute(far, 1));
+  g.setAttribute('cards', new THREE.Float32BufferAttribute(cards, 1));
+  g.setAttribute('grassy', new THREE.Float32BufferAttribute(grassy, 1));
   g.setIndex(index);
   g.computeVertexNormals();
+  // A canopy scatters light from every blade, not off one facet: lean the normals toward up, and all the way at the
+  // shell's edge. Lit as facets, each sloped edge cell along a creek caught the sun as a pale notch, and the banks
+  // read from the air as saw teeth (#912).
+  const nor = g.getAttribute('normal');
+  for (let v = 0; v < nor.count; v++) {
+    const up = grows[v] ? 0.5 : 1;
+    const nx = nor.getX(v) * (1 - up);
+    const ny = nor.getY(v) * (1 - up) + up;
+    const nz = nor.getZ(v) * (1 - up);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nor.setXYZ(v, nx / l, ny / l, nz / l);
+  }
   return compact(g);
 }
 
@@ -599,13 +647,17 @@ export class GladesView {
   private readonly geometries: Part[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
+  /** The sawgrass blade set, fetched once the island's tiles come into reach (never at the spawn). */
+  private readonly tex: PalmCayTextures;
 
   constructor(
     layoutLands: readonly Land[],
     materials: GladeMaterials,
     private readonly tier: Tier,
     private readonly reach: ShellReach,
+    assets: AssetLibrary | null = null,
   ) {
+    this.tex = new PalmCayTextures(assets, tier);
     this.group.name = 'glades';
     this.farGroup.name = 'glades-far';
     this.group.add(this.farGroup);
@@ -659,21 +711,66 @@ export class GladesView {
     // Only past the bed tiles' reach, where the squeeze begins: nearer, the tiles (and soon the plants) are the island.
     this.far.maskNode = trueDist.greaterThan(cameraFar.mul(NEAR_SHARE));
     this.far.name = 'glade-far';
-    // The canopy shell: past where each kind's plants are drawn, its colour mottled at two scales.
+    // The canopy shell: what grows, as one surface. Past where each kind's plants are drawn it stands at their height.
+    // Nearer, it stands lowered inside them: under the drawn sawgrass as the matted litter and water between the clumps
+    // (where it used to vanish, leaving a bare ring of sky-blue water round the camera seen from the tower), and inside
+    // the trees' far cards as their crowns' mass, seen only from above.
     // Lambert: a sheet of grass or leaves has no glossy sheen, and seen edge-on a PBR one turns sky-white.
     this.shell = new THREE.MeshLambertNodeMaterial();
-    const lumps = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21))).mul(0.22).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.12)).add(1);
-    // Up close the shell is the stand seen from above: tussocks with dark water-filled gaps between them, and blades
-    // leaning one way in streaks. Without it the marsh past the plants read as a smooth ochre sheet (#887). Faded out
-    // with distance, where it would shimmer at under a pixel per tussock.
-    const near = smoothstep(float(320), float(70), positionWorld.sub(cameraPosition).length());
+    const reachAttr = attribute<'float'>('reach', 'float');
+    const cardsAttr = attribute<'float'>('cards', 'float');
+    const grassy = attribute<'float'>('grassy', 'float');
+    const flatDist = positionGeometry.xz.sub(cameraPosition.xz).length();
+    const lowered = smoothstep(reachAttr, reachAttr.sub(14), flatDist);
+    const gp = positionGeometry.xz;
+    // Under the clumps: the matted litter a hand's breadth over the water (the pools in it are cut per pixel, below).
+    const matY = float(WATER_LEVEL + 0.1).add(mx_noise_float(vec2(gp.x.mul(0.31), gp.y.mul(0.31))).mul(0.06));
+    const treeY = float(WATER_LEVEL).add(positionGeometry.y.sub(WATER_LEVEL).mul(0.6));
+    // A tree's lowered mass is drawn only from above. Seen from lower, its corners sink to the mat with the grass: the
+    // triangles between a stand of trees and the prairie carry both, and their grass half stood up as a smooth earthen
+    // bank round every dome and hammock.
+    const groundY = matY.min(positionGeometry.y);
+    const aboveV = cameraPosition.y.sub(positionGeometry.y).greaterThan(flatDist.mul(0.25));
+    const sunk = mix(aboveV.select(treeY, groundY), groundY, grassy);
+    this.shell.positionNode = vec3(positionGeometry.x, mix(positionGeometry.y, sunk, lowered), positionGeometry.z);
+    const lumps = mx_noise_float(vec2(p.x.mul(0.21), p.y.mul(0.21)))
+      .mul(0.22)
+      .add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.12))
+      // Seen from the air the prairie is speckled: wetter, darker spots and denser clumps tens of metres across.
+      .add(mx_noise_float(vec2(p.x.mul(0.055).add(3.7), p.y.mul(0.04))).mul(grassy.mul(0.16)))
+      .add(1);
+    // The blades themselves: Poly Haven's Riet 01 (reed tips seen end-on, high-passed to a neutral grey), at two scales
+    // and turned against each other so neither repeats. Mipmapped, it averages to 1 far off instead of shimmering.
+    const bladeA = this.tex.node('sawgrass-mat', vec2(p.x.add(p.y.mul(0.35)), p.y.sub(p.x.mul(0.35))).div(1.9)).r;
+    const bladeB = this.tex.node('sawgrass-mat', vec2(p.y.mul(0.8).sub(p.x.mul(0.6)), p.x.mul(0.8).add(p.y.mul(0.6))).div(5.3)).r;
+    const blades = bladeA.mul(0.6).add(bladeB.mul(0.4)).mul(2).sub(1).mul(1.7).add(1).max(0.15);
+    const seen = positionWorld.sub(cameraPosition).length();
+    const near = smoothstep(float(320), float(70), seen);
+    // Up close the stand from above: tussocks with dark gaps between them and blades leaning one way in streaks (#887).
     const streak = mx_noise_float(vec2(p.x.mul(0.62).add(p.y.mul(0.31)), p.y.mul(2.1).sub(p.x.mul(0.4)))).mul(0.2);
     const tussock = smoothstep(-0.25, 0.45, mx_noise_float(vec2(p.x.mul(0.42), p.y.mul(0.42))));
-    const detail = float(1).add(streak.mul(near)).mul(float(1).sub(float(1).sub(tussock).mul(0.38).mul(near)));
-    this.shell.colorNode = vcol.mul(lumps).mul(detail);
-    const seen = positionWorld.sub(cameraPosition).length();
+    const grassDetail = float(1).add(streak.mul(near)).mul(float(1).sub(float(1).sub(tussock).mul(0.38).mul(near))).mul(mix(float(1), blades, 0.85));
+    // Crowns from above: rounded lumps lit on top, dark between, leaves in the blade texture's grain.
+    const crowns = smoothstep(-0.35, 0.6, mx_noise_float(vec2(p.x.mul(0.19), p.y.mul(0.19))))
+      .mul(0.6)
+      .add(smoothstep(-0.2, 0.7, mx_noise_float(vec2(p.x.mul(0.47).add(7.3), p.y.mul(0.47)))).mul(0.4));
+    const treeDetail = crowns.mul(0.75).add(0.5).mul(mix(float(1), blades, 0.5));
+    // The matted litter and water under the clumps lie in the clumps' shade.
+    const shade = float(1).sub(lowered.mul(grassy).mul(0.22));
+    this.shell.colorNode = vcol.mul(lumps).mul(mix(treeDetail, grassDetail, grassy)).mul(shade);
+    // Blade and crown relief catches the sun; faded with distance, where it would only be noise. Not on Low: a bump map
+    // runs its whole height expression three times a pixel.
+    if (tier !== 'low') this.shell.normalNode = bumpMap(mix(crowns.mul(1.4), blades.mul(0.5), grassy).mul(near.mul(0.7).add(0.3)), float(0.6));
     const dither = mx_noise_float(vec2(p.x.mul(0.5), p.y.mul(0.5))).mul(5);
-    this.shell.maskNode = seen.greaterThan(attribute<'float'>('reach', 'float').add(dither));
+    // Seen steeply enough from above (the camera over it by a quarter of the way along): the crowns' mass shows.
+    const above = cameraPosition.y.sub(positionWorld.y).greaterThan(flatDist.mul(0.25));
+    const inCards = seen.greaterThan(cardsAttr).and(above).and(cardsAttr.greaterThan(0));
+    // Pools of open water between the tussocks, soft-edged and irregular, thinning out smoothly with distance (tied to
+    // the grass's reach they stopped in a line round the camera; kept far off, they speckled the prairie white from the
+    // air, where open water among sawgrass hides under the blades).
+    const pool = mx_noise_float(vec2(p.x.mul(0.23), p.y.mul(0.23))).add(mx_noise_float(vec2(p.x.mul(0.9), p.y.mul(0.9))).mul(0.25));
+    const mat = grassy.greaterThan(0.5).and(pool.greaterThan(mix(float(-0.62), float(-2), smoothstep(float(50), float(240), seen))));
+    this.shell.maskNode = seen.greaterThan(reachAttr.add(dither)).and(grassy.lessThan(0.5)).or(mat).or(inCards);
     this.shell.name = 'glade-shell';
     this.materials.push(this.bed, this.ground, this.far, this.shell);
 
@@ -773,6 +870,7 @@ export class GladesView {
           want = t.shown ?? [...t.meshes.values()].find((m) => m) ?? null;
         }
       }
+      if (want) this.tex.load();
       if (want !== t.shown) {
         if (t.shown) t.shown.visible = false;
         if (want) want.visible = true;
@@ -817,6 +915,7 @@ export class GladesView {
   }
 
   dispose(): void {
+    this.tex.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();

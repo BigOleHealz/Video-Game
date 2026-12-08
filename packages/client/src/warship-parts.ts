@@ -27,12 +27,20 @@ export const PHALANX_PART = 'phalanx';
 /** The Phalanx's base on the hangar roof (hull frame), and the traverse its model was built at (its barrels aft). */
 const PHALANX_BASE: readonly [number, number, number] = [0.45, 10.2, 27.4];
 export const PHALANX_MODEL_TRAVERSE = Math.PI;
+/** The 25 mm Mk 38s on the main deck's edges (their own material in the model): each turns on its base, built pointing outboard. */
+export const MK38_PORT_PART = 'mk38-port';
+export const MK38_STARBOARD_PART = 'mk38-starboard';
+export const MK38_PORT_MODEL_TRAVERSE = Math.PI / 2;
+export const MK38_STARBOARD_MODEL_TRAVERSE = -Math.PI / 2;
 export const DESTROYER_PARTS: readonly CarvedPart[] = [
   // The barrel first: its root sits inside the gunhouse's box.
   { name: MK45_BARREL_PART, parent: MK45_MOUNT_PART, min: [-0.75, 9.0 + KEEL, -53.6], max: [0.05, 10.8 + KEEL, -47.8], pivot: lift(MK45_TRUNNION) },
   { name: MK45_MOUNT_PART, min: [-2.0, 7.25 + KEEL, -48.1], max: [1.3, 10.6 + KEEL, -44.0], pivot: lift(MK45_MOUNT) },
   // The Phalanx on the hangar roof, whole (its own material in the model), turning on its base.
   { name: PHALANX_PART, min: [-0.75, 10.1 + KEEL, 26.1], max: [1.65, 13.9 + KEEL, 30.0], pivot: lift(PHALANX_BASE) },
+  // The 25 mm mounts above their fixed base plates (hull y 5.2 to 5.45), measured from the model.
+  { name: MK38_PORT_PART, min: [-10.8, 5.48 + KEEL, 1.1], max: [-7.35, 6.95 + KEEL, 2.8], pivot: lift([-8.2, 5.45, 2.06]) },
+  { name: MK38_STARBOARD_PART, min: [7.05, 5.48 + KEEL, 2.45], max: [10.2, 6.95 + KEEL, 4.1], pivot: lift([7.75, 5.45, 3.19]) },
 ];
 
 const inside = (p: THREE.Vector3, part: CarvedPart): boolean =>
@@ -135,15 +143,56 @@ export function carveParts(root: THREE.Object3D, parts: readonly CarvedPart[]): 
   return counts;
 }
 
+/** The destroyer's Mk 45 as a model of its own (tools/assets/src/destroyer-mk45.ts: the gun's material, at full detail). */
+export const MK45_ASSET = 'destroyer-mk45';
+/** The gun's own material in her model: the triangles each LOD's carved gun swaps for the full-detail model's. */
+export const MK45_MATERIAL = 'Mat_1';
+/** The two gun parts, to carve the full-detail gun model with. */
+export const MK45_PARTS: readonly CarvedPart[] = DESTROYER_PARTS.filter((p) => p.name === MK45_MOUNT_PART || p.name === MK45_BARREL_PART);
+
+const materialName = (mesh: THREE.Mesh): string => (Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material.name) ?? '';
+
+/**
+ * Swaps the gun-material pieces carved out of one of her LODs for the full-detail gun's (`gun`, carved with MK45_PARTS).
+ * Her simplified LODs keep a few triangles of the barrel or none (Low draws LOD1 even alongside), so each LOD gets
+ * the same gun as LOD0: about 400 triangles. The LOD's own pieces are freed; the gun's geometry is shared.
+ * Returns how many pieces it hung.
+ */
+export function swapInGun(root: THREE.Object3D, gun: THREE.Object3D): number {
+  let hung = 0;
+  for (const name of [MK45_MOUNT_PART, MK45_BARREL_PART]) {
+    const pivot = root.getObjectByName(name);
+    const from = gun.getObjectByName(name);
+    if (!pivot || !from) continue;
+    for (const c of [...pivot.children]) {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh || materialName(mesh) !== MK45_MATERIAL) continue;
+      pivot.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    for (const c of from.children) {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh || materialName(mesh) !== MK45_MATERIAL) continue;
+      const piece = mesh.clone();
+      piece.name = `${name}-gun-${mesh.name}`;
+      pivot.add(piece);
+      hung++;
+    }
+  }
+  return hung;
+}
+
 /** The pivots of a carved model's clone, to turn: the 5-inch's traverse and its barrel's elevation. */
 export interface ShipParts {
   mount: THREE.Object3D | null;
   barrel: THREE.Object3D | null;
   phalanx: THREE.Object3D | null;
+  mk38Port: THREE.Object3D | null;
+  mk38Starboard: THREE.Object3D | null;
 }
 
 export function shipParts(clone: THREE.Object3D): ShipParts {
-  return { mount: clone.getObjectByName(MK45_MOUNT_PART) ?? null, barrel: clone.getObjectByName(MK45_BARREL_PART) ?? null, phalanx: clone.getObjectByName(PHALANX_PART) ?? null };
+  return { mount: clone.getObjectByName(MK45_MOUNT_PART) ?? null, barrel: clone.getObjectByName(MK45_BARREL_PART) ?? null, phalanx: clone.getObjectByName(PHALANX_PART) ?? null, mk38Port: clone.getObjectByName(MK38_PORT_PART) ?? null, mk38Starboard: clone.getObjectByName(MK38_STARBOARD_PART) ?? null };
 }
 
 /** A fire on her deck: metres aft of her middle (negative forward), across from the centreline, and how hard it burns. */

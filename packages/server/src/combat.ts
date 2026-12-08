@@ -1,3 +1,4 @@
+import { COASTAL_GUN_RACK, coastalGunFire, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack, type CoastalGunRack } from '@game/shared';
 import {
   BODY_HEIGHTS,
   isDogId,
@@ -13,7 +14,7 @@ import {
   sightsAtEye,
   driveByRay,
   driveByClear,
-  driveByGlass,
+  driveByExit,
   driveByThrowFrom,
   driveByWeapon,
   type WeaponDef,
@@ -177,7 +178,7 @@ import {
   isDestroyer,
   isDestroyerGunner,
   shipMount,
-  mountAim,
+  mountPose,
   mountRay,
   newPhalanxHeat,
   phalanxTick,
@@ -839,6 +840,14 @@ export class Combat {
       if (!p.down && !flying.wrecked && input.buttons & Buttons.Fire) this.navalGun(id, flying, tick);
       return;
     }
+    // At a Turtle Rocks battery gun the trigger fires it (coastal-guns.ts); the number keys don't switch weapons there.
+    if (flying && isCoastalGun(flying) && flying.driver === id) {
+      arms.driveBy = false;
+      arms.sights = false;
+      arms.lock = null;
+      if (!p.down && input.buttons & Buttons.Fire) this.coastalGun(id, flying, tick);
+      return;
+    }
     // At the Phalanx or a 25 mm mount the trigger is that gun (warship-mounts.ts).
     const mount = flying ? shipMount(flying, p.seat) : null;
     if (flying && mount) {
@@ -964,7 +973,10 @@ export class Combat {
       if (arms.ammo[slot]! <= 0) this.reload(arms, slot, tick);
       return;
     }
-    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
+    // From a seat, only within its arc (drive-by.ts): never through a seat-mate, the seats in front, the dash or the roof.
+    const exit = seat ? driveByExit(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0, this.seatsList(seat)) : null;
+    if (exit?.blocked) return;
+    const ray = seat ? driveByRay(p.x, p.y, p.z, seat, input.yaw, input.pitch ?? 0, p.seat ?? 0) : aimRay(p.x, p.y, p.z, input.yaw, input.pitch ?? 0, aimHeight(p), arms.sights && sightsAtEye(slot));
     if (!seat) this.fromBody(p, ray);
     if (arms.ammo[slot]! <= 0) {
       this.reload(arms, slot, tick);
@@ -972,9 +984,9 @@ export class Combat {
     }
     arms.ammo[slot]!--;
     cool(arms, weapon.interval, tick);
-    // Out through our own windscreen or rear glass: it goes (the side windows are down). Everyone sees it shattered.
-    const outPane = seat ? driveByGlass(seat, p.seat ?? 0, input.yaw, input.pitch ?? 0) : null;
-    if (seat && outPane !== null) seat.glass = hitPane(seat.glass, outPane, HEAVY_ROUND);
+    // Out through our own windscreen, rear glass or a far-side window: it goes (our own side window is down). Everyone
+    // sees it shattered; the car itself takes nothing (fire skips it).
+    if (seat && exit?.pane != null) seat.glass = hitPane(seat.glass, exit.pane, HEAVY_ROUND);
     this.fire(id, input, tick, weapon, ray, seat?.id);
   }
 
@@ -1526,6 +1538,12 @@ export class Combat {
    * The seats of a car someone alive sits in, for a round through its glass: 0 for the driver (a player, or a traffic
    * driver, who is shot at even slumped), the rest for players riding along.
    */
+  /** The seats taken in a car, as seat indices (0 the driver's), for a drive-by's arc. */
+  private seatsList(v: VehicleState): readonly number[] {
+    const taken = this.seatsTaken(v);
+    return taken === true ? [0] : taken === false ? [] : taken;
+  }
+
   private seatsTaken(v: VehicleState): boolean | number[] {
     const driver = v.driver ? this.sim.players.get(v.driver) : undefined;
     const atWheel = (!!driver && !isDead(driver)) || !!v.occupant;
@@ -1946,6 +1964,29 @@ export class Combat {
   private shoulderCache: { tick: number; targets: LockTarget[] } | null = null;
   /** Each destroyer's 5-inch loader drum, by ship id (warship-guns.ts). */
   private readonly mk45 = new Map<number, Mk45Loader>();
+  /** Each battery gun's ready rack, by gun id (coastal-guns.ts). */
+  private readonly coastalRacks = new Map<number, CoastalGunRack>();
+
+  /** Rounds left in a battery gun's ready rack (0 while it refills), for its gunner's HUD. */
+  coastalRounds(gun: number, tick: number): number {
+    const rack = this.coastalRacks.get(gun);
+    if (!rack) return COASTAL_GUN_RACK;
+    coastalGunReady(rack, tick);
+    return rack.rounds;
+  }
+
+  /** A battery gun's trigger: a shell on the 5-inch's arc from its muzzle, if a round's ready (coastal-guns.ts). */
+  private coastalGun(id: number, gun: VehicleState, tick: number): void {
+    let rack = this.coastalRacks.get(gun.id);
+    if (!rack) this.coastalRacks.set(gun.id, (rack = newCoastalGunRack()));
+    if (!coastalGunReady(rack, tick)) return;
+    coastalGunFire(rack, tick);
+    const m = coastalGunMuzzle(gun);
+    this.addRocket({ id: 0, shooter: id, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.NavalShell }, tick);
+    this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 3, tick);
+    if (!this.zombies?.isPlaying(id)) this.peds?.witness(id, gun.x, gun.z, tick);
+    this.birds?.alarm(m.x, m.z, tick);
+  }
 
   /** Whether a seeker at `from` sees `to`: no wall, building or ground in the way (vehicles don't hide it), and no smoke. */
   clearView(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, tick: number): boolean {
@@ -2037,15 +2078,16 @@ export class Combat {
       }
       if (!phalanxTick(heat, true)) return;
       cool(arms, m.weapon.interval, tick);
-      const [traverse, elevation] = ship.mounts ?? [PHALANX.centre, 0];
+      const { traverse, elevation } = mountPose(ship.mounts, m);
       // A Gatling's spread: a seeded scatter, the same for a given ship and tick.
       const a = Math.sin(tick * 12.9898 + ship.id * 78.233) * 43758.5453;
       const b = Math.sin(tick * 39.346 + ship.id * 11.135) * 24634.6345;
-      ray = mountRay(ship, m, traverse! + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation! + ((b - Math.floor(b)) * 2 - 1) * 0.004);
+      ray = mountRay(ship, m, traverse + ((a - Math.floor(a)) * 2 - 1) * 0.004, elevation + ((b - Math.floor(b)) * 2 - 1) * 0.004);
     } else {
       if (!firing || !ready(arms, arms.nextShot, arms.nextShotClock, tick)) return;
       cool(arms, m.weapon.interval, tick);
-      const aim = mountAim(m, ship.yaw, input.yaw, input.pitch ?? 0);
+      // Along where the mount points now (it slews after the gunner's view, warship-mounts.ts).
+      const aim = mountPose(ship.mounts, m);
       ray = mountRay(ship, m, aim.traverse, aim.elevation);
     }
     const round = this.round(id, input, tick, m.weapon, ray, ship.id, true);
@@ -2827,10 +2869,10 @@ export class Combat {
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
     const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
-    if (chunks.length) {
-      this.sim.breakChunks(chunks, attacker);
-      this.buildingFire?.blast(x, y, z, power, tick, attacker);
-    }
+    if (chunks.length) this.sim.breakChunks(chunks, attacker);
+    // A blast heats the room it goes off in (or against) whether or not it broke anything: one only scorches, a few
+    // into the same room may set it alight (building-fire.ts BLAST_FLOOR).
+    this.buildingFire?.blast(x, y, z, power, tick, attacker);
   }
 
   /**
@@ -2981,7 +3023,7 @@ export class Combat {
       const pace = Math.abs(v.speed);
       // Aircraft only run people down rolling on the ground (a jet taxiing); in the air they pass over.
       if (v.wrecked || pace < RUNOVER_SPEED || (isAircraft(v) && airborne(v))) continue;
-      const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : CHEETAH;
+      const shape = isBoat(v) ? boatSpec(v) : isAircraft(v) ? aircraftSpec(v) : landShape(v);
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       const reachAlong = shape.halfLength + 0.35;

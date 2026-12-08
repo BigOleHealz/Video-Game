@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, uv, vec2, vec3 } from 'three/tsl';
 import { boatSpec, type BoatSpec, isDestroyer, isSub, MK45_MODEL_ELEVATION, SUB_DOME, SUB_SCALE, subSubmerged, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { disposeObject, type AssetLibrary } from './assets';
-import { carveParts, DESTROYER_PARTS, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
+import { carveParts, DESTROYER_PARTS, MK38_PORT_MODEL_TRAVERSE, MK45_ASSET, MK45_PARTS, swapInGun, MK38_STARBOARD_MODEL_TRAVERSE, PHALANX_MODEL_TRAVERSE, shipFires, shipParts, type ShipFire, type ShipParts } from './warship-parts';
 import { shadowProxy, SHADOW_ONLY_LAYER, type CasterPart } from './shadow-casters';
 import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
@@ -676,6 +676,8 @@ export class Marine {
   bigLodFloor = 0;
   /** Each big hull's LODs, by `model * 8 + lod`, fetched once one comes within BIG_LOAD of the viewer; null while loading. */
   private bigModels = new Map<number, THREE.Object3D | null>();
+  /** The destroyer's full-detail Mk 45 (warship-parts.ts swapInGun), carved, fetched with her first LOD; null without one. */
+  private mk45: Promise<THREE.Object3D | null> | null = null;
   private assets: AssetLibrary | null;
   private lod: number;
   private shadows: boolean;
@@ -955,19 +957,39 @@ export class Marine {
     if (this.bigModels.has(key) || !this.assets?.has(hull.asset)) return;
     this.bigModels.set(key, null);
     const model = b.model;
-    void this.assets
-      .instantiate(hull.asset, lod)
-      .then((loaded) => {
+    const assets = this.assets;
+    const gun = model === VehicleModel.Destroyer ? (this.mk45 ??= this.loadGun(assets)) : Promise.resolve(null);
+    void Promise.all([assets.instantiate(hull.asset, lod), gun])
+      .then(([loaded, mk45]) => {
         if (this.disposed) return disposeObject(loaded);
         this.place(model, loaded);
-        // Her 5-inch mount and barrel cut out to turn (before the shadow merge reads the meshes).
-        if (model === VehicleModel.Destroyer) carveParts(loaded, DESTROYER_PARTS);
+        // Her 5-inch mount and barrel cut out to turn (before the shadow merge reads the meshes), the gun itself at full
+        // detail whatever the LOD: simplified, her barrel was a few triangles or none.
+        if (model === VehicleModel.Destroyer) {
+          carveParts(loaded, DESTROYER_PARTS);
+          if (mk45) swapInGun(loaded, mk45);
+        }
         // Only the near LOD casts (the sun's shadow box is a few tens of metres: a far hull's shadow is never drawn).
         if (this.shadows && lod === Math.max(lods[0]![1], this.bigLodFloor)) this.mergeHullShadows(loaded);
         else loaded.traverse((o) => (o.castShadow = false));
         this.bigModels.set(key, loaded);
       })
       .catch((e: unknown) => console.warn('big hull LOD failed to load', hull.asset, lod, e));
+  }
+
+  /** The destroyer's full-detail gun, carved into its mount and barrel; null when the build lacks it or it fails. */
+  private loadGun(assets: AssetLibrary): Promise<THREE.Object3D | null> {
+    if (!assets.has(MK45_ASSET)) return Promise.resolve(null);
+    return assets
+      .instantiate(MK45_ASSET, 0)
+      .then((g) => {
+        carveParts(g, MK45_PARTS);
+        return g;
+      })
+      .catch((e: unknown) => {
+        console.warn('destroyer gun failed to load', e);
+        return null;
+      });
   }
 
   /** Whether big hull `id` is drawn with its model this frame (else warship-proxy.ts stands in for it). */
@@ -1120,6 +1142,8 @@ export class Marine {
       if (b.parts?.barrel) b.parts.barrel.rotation.x = (v.gun ?? 0) - MK45_MODEL_ELEVATION;
       // The Phalanx where its gunner has it (the mounts field, warship-mounts.ts).
       if (b.parts?.phalanx) b.parts.phalanx.rotation.y = (v.mounts?.[0] ?? PHALANX_MODEL_TRAVERSE) - PHALANX_MODEL_TRAVERSE;
+      if (b.parts?.mk38Port) b.parts.mk38Port.rotation.y = (v.mounts?.[2] ?? MK38_PORT_MODEL_TRAVERSE) - MK38_PORT_MODEL_TRAVERSE;
+      if (b.parts?.mk38Starboard) b.parts.mk38Starboard.rotation.y = (v.mounts?.[4] ?? MK38_STARBOARD_MODEL_TRAVERSE) - MK38_STARBOARD_MODEL_TRAVERSE;
       b.root.visible = far < (big ? this.bigRange : this.drawDistance) + spec.halfLength;
       if (sink && this.bubbles && b.root.visible && far < WAKE_RANGE) {
         // Air escaping the hull as it floods, rising to the surface, until some time after it has come to rest.
@@ -1371,8 +1395,12 @@ export class Marine {
       disposeObject(m);
     }
     this.farModels.clear();
-    for (const m of this.bigModels.values()) if (m) disposeObject(m);
+    // Carving gave their pieces geometries of their own (freeing a shared one too is harmless: it re-uploads if used again).
+    const freeGeometry = (o: THREE.Object3D): void => (o as THREE.Mesh).geometry?.dispose();
+    for (const m of this.bigModels.values()) m?.traverse(freeGeometry);
     this.bigModels.clear();
+    void this.mk45?.then((g) => g?.traverse(freeGeometry));
+    this.mk45 = null;
     this.decals?.dispose();
   }
 }

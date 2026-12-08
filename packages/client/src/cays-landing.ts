@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { poolEdge } from './cays-pools';
 import type { Node } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, cameraPosition, clamp, dot, float, mix, mx_noise_float, normalize, positionWorld, pow, reflect, smoothstep, time, uniform, vec2, vec3 } from 'three/tsl';
@@ -191,6 +192,8 @@ export class CayLandingView {
     private readonly c: CayDef,
     private readonly field: IsleField,
     private readonly mats: CayLandingMaterials,
+    /** The pools have their sharp-walled basins (cays-pools.ts): the water reaches under their walls. */
+    private readonly basins = false,
   ) {}
 
   build(group: THREE.Group, assets: AssetLibrary | null): void {
@@ -241,7 +244,7 @@ export class CayLandingView {
 
     // The tide pools' water.
     if (this.c.pools.length) {
-      const sheets = this.c.pools.map((p, i) => poolSheet(p, this.c.seed + i));
+      const sheets = this.c.pools.map((p, i) => poolSheet(p, this.c.seed + i, this.basins ? poolEdge(p, this.c.seed + i) : undefined));
       const water = mergeGeometries(sheets, false)!;
       for (const g of sheets) g.dispose();
       const pools = add(water, this.mats.pool, `cay-${id}-tide-pools`, false);
@@ -304,7 +307,7 @@ const POOL_SPOKES = 36;
  * One pool's water: a disc out to just past where the basin's slope rises through the surface (about 0.9 of the pool's
  * radius), its rim wandering by a seeded noise so no two are round. `rim` runs 0 at the middle to 1 at the edge.
  */
-export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
+export function poolSheet(p: CayPool, seed: number, wall?: (a: number) => number): THREE.BufferGeometry {
   const rng = createRng(seed);
   const wobble = Array.from({ length: 5 }, () => [rng.next() * Math.PI * 2, 0.05 + rng.next() * 0.08] as const);
   const pos: number[] = [p.x, p.surface, p.z];
@@ -315,6 +318,8 @@ export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
       const a = (k / POOL_SPOKES) * Math.PI * 2;
       let r = p.r * 0.92;
       wobble.forEach(([ph, amp], n) => (r *= 1 + amp * Math.sin(a * (n + 2) + ph)));
+      // With a basin, out a little under its wall all round, so the water meets the rock with no gap.
+      if (wall) r = wall(a) + 0.12;
       pos.push(p.x + Math.cos(a) * r * t, p.surface, p.z + Math.sin(a) * r * t);
       rim.push(t);
     }
@@ -345,7 +350,7 @@ export function poolSheet(p: CayPool, seed: number): THREE.BufferGeometry {
 export function tidePoolMaterial(night: Node<'float'>): THREE.MeshBasicNodeMaterial {
   const p = positionWorld.xz;
   const t = time.mul(0.25);
-  const ripple = vec2(mx_noise_float(vec2(p.x.mul(1.7).add(t), p.y.mul(1.7))), mx_noise_float(vec2(p.x.mul(1.7), p.y.mul(1.7).sub(t)).add(9))).mul(0.06);
+  const ripple = vec2(mx_noise_float(vec2(p.x.mul(1.7).add(t), p.y.mul(1.7))), mx_noise_float(vec2(p.x.mul(1.7), p.y.mul(1.7).sub(t)).add(9))).mul(0.035);
   const n = normalize(vec3(ripple.x.negate(), float(1), ripple.y.negate()));
   const view = normalize(cameraPosition.sub(positionWorld));
   const facing = clamp(dot(view, n), 0, 1);
@@ -354,11 +359,11 @@ export function tidePoolMaterial(night: Node<'float'>): THREE.MeshBasicNodeMater
   const up = clamp(refl.y, 0, 1);
   const sky = mix(mix(vec3(0.62, 0.72, 0.8), vec3(0.24, 0.4, 0.64), pow(up, 0.6)), mix(vec3(0.06, 0.07, 0.11), vec3(0.01, 0.015, 0.035), pow(up, 0.6)), night);
   const glint = smoothstep(0.988, 1.0, dot(refl, normalize(vec3(-0.35, 0.8, 0.3)))).mul(float(1).sub(night));
-  const tint = mix(vec3(0.018, 0.045, 0.045), vec3(0.006, 0.01, 0.012), night);
+  const tint = mix(vec3(0.012, 0.035, 0.03), vec3(0.006, 0.01, 0.012), night);
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   m.colorNode = mix(tint, sky, fresnel).add(vec3(1, 0.97, 0.9).mul(glint.mul(1.4)));
   const edge = attribute<'float'>('rim', 'float').add(mx_noise_float(vec2(p.x.mul(2.3), p.y.mul(2.3))).mul(0.12));
-  m.opacityNode = mix(float(0.5), float(0.96), fresnel).mul(smoothstep(1.0, 0.95, edge));
+  m.opacityNode = mix(float(0.3), float(0.94), fresnel).mul(smoothstep(1.0, 0.95, edge));
   m.name = 'cay-tide-pool';
   return m;
 }

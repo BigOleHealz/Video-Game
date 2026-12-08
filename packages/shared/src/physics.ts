@@ -35,10 +35,12 @@ import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
 import { turtleStoneBoxes } from './world/turtle-rocks';
 import { GLADE_MOUND_LAND, gladeThickets } from './world/glades';
 import { gladeWorksStand, gladeWorksStatics } from './world/glades-station';
+import { campStand, campStatics } from './world/glades-camp';
 import { nearSunbreak, SUNBREAK_COLLISION_CELL, sunbreakColumn, sunbreakStand, sunbreakTileAt, sunbreakTileBox, sunbreakTileMesh, sunbreakTiles } from './world/sunbreak';
 import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbreak-flood';
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
+import { airportStatics, hasAirport } from './world/airport';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
@@ -341,8 +343,20 @@ export class PhysicsWorld {
   private propByHandle = new Map<number, number>();
   private walls = new Map<number, RAPIER.Collider>();
   private wallByHandle = new Map<number, number>();
+  /** Isles whose ground and standing colliders wait for something to come near (the constructor's `deferIsles`). */
+  private readonly isleBuilds: { land: Land; build: () => void }[] = [];
 
-  constructor(layout: BlockLayout) {
+  /**
+   * With `deferIsles` (the client's prediction world), each outlined isle's ground and the colliders standing on it wait
+   * until something comes near (buildIslesNear): the keys and Sawgrass Island lie 1 to 3 km from the spawn and Isla
+   * Larga 4.6 km, and working out their heightfields was the slowest part of a client's first join (~1.3 s on one core).
+   * The server builds them all at once, as before.
+   */
+  constructor(layout: BlockLayout, options: { deferIsles?: boolean } = {}) {
+    const atIsle = (land: Land, build: () => void): void => {
+      if (options.deferIsles) this.isleBuilds.push({ land, build });
+      else build();
+    };
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     const poserWorld = new RAPIER.World({ x: 0, y: 0, z: 0 });
     this.poser = { world: poserWorld, collider: poserWorld.createCollider(RAPIER.ColliderDesc.ball(0.1)) };
@@ -364,9 +378,11 @@ export class PhysicsWorld {
       if (l.kind === 'bridge') continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
       if (l.outline) {
-        const f = isleField(l);
-        const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
-        this.addGround(collider.handle);
+        atIsle(l, () => {
+          const f = isleField(l);
+          const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
+          this.addGround(collider.handle);
+        });
         continue;
       }
       // The slab, in pieces round every pit inside it (Lantern Point holds two: Palazzo Mare's and Casa Luma's).
@@ -461,7 +477,8 @@ export class PhysicsWorld {
       // Its visitor works (world/glades-station.ts): the boardwalk, the observation tower and the ranger station. Their
       // decks, treads and porch are stood on through slopeAt (gladeWorksStand); the rest stops walkers, boats and shots.
       this.gladeWorks = true;
-      for (const b of gladeWorksStatics()) {
+      // And the smuggler's camp on Gumbo Limbo Hammock (world/glades-camp.ts): the shack, its porch, steps and dock, the wreck's tail.
+      for (const b of [...gladeWorksStatics(), ...campStatics()]) {
         const q = { x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) };
         const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(q));
         if (b.ground) this.addGround(collider.handle);
@@ -487,7 +504,7 @@ export class PhysicsWorld {
       ring(POCKET_ZONE, -1);
     }
     for (const b of layout.buildings) {
-      if (b.open || b.kind === 'base') continue; // walk-in (below), or the base's own solids (BASE_STATICS)
+      if (b.open || b.kind === 'base' || b.kind === 'airport') continue; // walk-in (below), or the base's and airport's own solids
       // A destructible building is built from chunks by addChunk.
       if (b.destructible) continue;
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x, b.h / 2, b.z));
@@ -532,10 +549,12 @@ export class PhysicsWorld {
     for (const c of CAYS) {
       const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
       if (!isle) continue;
-      for (const p of c.palms!) {
-        const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
-        this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
-      }
+      atIsle(isle, () => {
+        for (const p of c.palms!) {
+          const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
+          this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+        }
+      });
     }
     // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
     // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
@@ -551,13 +570,18 @@ export class PhysicsWorld {
     // Palm Cay's hammock trees' trunks (world/palm-cay-hammock.ts; their crowns are drawn only).
     const palmIsle = this.reliefs.find((l) => l.name === PALM_CAY.name);
     if (palmIsle) {
-      for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
+      atIsle(palmIsle, () => {
+        for (const t of hammockTrees(PALM_CAY)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(HAMMOCK_TRUNK.h / 2, HAMMOCK_TRUNK.r).setTranslation(t.x, t.y + HAMMOCK_TRUNK.h / 2 - 0.2, t.z));
+      });
     }
     // Turtle Rocks' shore outcrops and loose boulders (world/turtle-rocks.ts), where the layout has the key.
-    if (layout.lands.some((l) => l.name === TURTLE_ROCKS.name)) {
-      for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
-      // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
-      for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+    const turtle = layout.lands.find((l) => l.name === TURTLE_ROCKS.name);
+    if (turtle) {
+      atIsle(turtle, () => {
+        for (const b of turtleStoneBoxes()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+        // And its coastal battery's walls (world/turtle-battery.ts): its floors are stood on through slopeAt (batteryStand).
+        for (const b of batteryWalls()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.yaw / 2), z: 0, w: Math.cos(b.yaw / 2) }));
+      });
       this.battery = true;
     }
     // The Beach Club's deck, stairs and furniture, where the layout has Harbor Key's beach. (The sunbeds, the
@@ -589,6 +613,14 @@ export class PhysicsWorld {
       }
       // Round tanks get round colliders, so no invisible box corner stands out past the steel.
       for (const t of FUEL_TANKS) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
+    }
+    // The airport's buildings, fence, masts and what stands parked on its apron, where the layout has the island.
+    if (hasAirport(layout)) {
+      for (const b of airportStatics()) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
+        this.world.createCollider(desc);
+      }
     }
     const d = VAULT_DOOR_BOX;
     this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
@@ -788,8 +820,15 @@ export class PhysicsWorld {
     // the sweep's distance less that.
     const at = { x: t.x, y: t.y - (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
     const hit = this.world.castShape(at, IDENTITY, { x: 0, y: -1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
-    if (!hit) return null;
-    return Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET);
+    const gap = hit ? Math.max(0, hit.time_of_impact - CONTROLLER_OFFSET) : null;
+    // What's stood on through slopeAt with no collider of its own (Turtle Rocks' battery, the overlook's and Sawgrass
+    // Island's decks) is ground too: a fall, a jump's drop or a jetpack landing comes down on it, not through it onto
+    // whatever lies underneath (the battery's pad), to be popped back up by the next step's walk.
+    const feet = t.y - CAPSULE_LIFT;
+    const stand = this.slopeAt(t.x, t.z, feet);
+    if (stand === undefined || stand > feet + SLOPE_DROP || feet - stand > reach) return gap;
+    const onStand = Math.max(0, feet - stand);
+    return gap === null ? onStand : Math.min(gap, onStand);
   }
 
   /**
@@ -867,7 +906,7 @@ export class PhysicsWorld {
     if (deck !== undefined) return deck ?? undefined;
     // Sawgrass Island's boardwalk, observation tower and station porch (by storey in the tower: `ref` picks it).
     if (this.gladeWorks) {
-      const works = gladeWorksStand(x, z, ref);
+      const works = gladeWorksStand(x, z, ref) ?? campStand(x, z, ref);
       if (works !== undefined) return works;
     }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
@@ -941,6 +980,33 @@ export class PhysicsWorld {
     const delta = RAPIER.VectorOps.intoRaw({ x: dx, y: 0, z: dz });
     c.raw.computeColliderMovement(c.params.dt, c.broadPhase.raw, c.narrowPhase.raw, c.bodies.raw, c.colliders.raw, this.probe.handle, delta, c._applyImpulsesToDynamicBodies, c._characterMass, undefined, groups, undefined);
     delta.free();
+  }
+
+  /**
+   * Builds the deferred isles (constructor `deferIsles`) whose box comes within `reach` of (x, z): their heightfield and
+   * what stands on it. Returns how many builds ran. Cheap when none is near: a box distance per isle still waiting.
+   */
+  buildIslesNear(x: number, z: number, reach: number): number {
+    let built = 0;
+    for (let i = 0; i < this.isleBuilds.length; ) {
+      const { land, build } = this.isleBuilds[i]!;
+      const dx = Math.max(land.west - x, 0, x - land.east);
+      const dz = Math.max(land.north - z, 0, z - land.south);
+      if (dx * dx + dz * dz > reach * reach) {
+        i++;
+        continue;
+      }
+      this.isleBuilds.splice(i, 1);
+      build();
+      built++;
+    }
+    if (built) this.dirty = true;
+    return built;
+  }
+
+  /** Deferred isle builds still waiting (tests and the debug readout). */
+  get islesPending(): number {
+    return this.isleBuilds.length;
   }
 
   addChunk(chunk: Chunk): void {

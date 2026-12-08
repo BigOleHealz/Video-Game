@@ -34,11 +34,11 @@ const SCRUB = 8;
  * centre sits this far behind the hull's centre and this high over the ground; the trunnions are this far ahead of
  * the ring along the turret's heading and this far over it; the barrel reaches this far past them.
  */
-export const TURRET_RING_BACK = 0.085;
-export const TURRET_RING_HEIGHT = 1.356;
-export const TRUNNION_AHEAD = 1.47;
-export const TRUNNION_UP = 0.376;
-export const BARREL_LENGTH = 3.84;
+export const TURRET_RING_BACK = 0;
+export const TURRET_RING_HEIGHT = 1.545;
+export const TRUNNION_AHEAD = 1.505;
+export const TRUNNION_UP = 0.329;
+export const BARREL_LENGTH = 4.335;
 
 /** The main gun reloads in this many ticks (2.5 s); the coax machine gun fires a round every this many (450 a minute). */
 export const CANNON_RELOAD_TICKS = 75;

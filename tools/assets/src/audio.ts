@@ -125,6 +125,11 @@ export const SOUNDS: Record<string, SoundSource> = {
   /** Alligators (craigsmith and Tmd17, CC0): bellowing growls, and a hiss for a warning. Fetched the first time one is heard. */
   'gator-growl': { files: n('animals', 'gator-growl', 3), gain: 1.4 },
   'gator-hiss': { files: n('animals', 'gator-hiss', 1), gain: 1.4 },
+  /** Whales (CC0, see CREDITS.md): humpback song phrases heard underwater, a blow at the surface, a breach's crash and a sperm whale's clicks (synthesised). Fetched the first time a whale is heard. */
+  'whale-song': { files: n('animals', 'whale-song', 4), gain: 1.2 },
+  'whale-blow': { files: n('animals', 'whale-blow', 2), gain: 1.4 },
+  'whale-breach': { files: n('animals', 'whale-breach', 1), gain: 1.6 },
+  'sperm-clicks': { files: n('animals', 'sperm-clicks', 1), gain: 1 },
   'step/concrete': { files: n('footsteps', 'concrete', 8) },
   'amb/neighborhood': { files: ['ambience/neighborhood'] },
   /** Sawgrass Island by day (kvgarlic's swamp soundscape, CC0): insects, songbirds and a woodpecker, in place of the town's hum out on the marsh. Fetched on the way there. */
@@ -186,7 +191,7 @@ export const SINGLE_FORMAT: Record<string, { file: string; gain?: number }> = {
 };
 
 /** The artist-supplied songs, streamed one at a time (never decoded whole). */
-export const MUSIC = ['greatest-rhymes-ever', 'alligator-chedda', 'leaky-garbage-drip', 'country-healy-trap', 'scoopin-dung'];
+export const MUSIC = ['greatest-rhymes-ever', 'alligator-chedda', 'leaky-garbage-drip', 'country-healy-trap', 'scoopin-dung', 'trojan-magnum-opus'];
 
 export interface SoundFile {
   ogg?: string;

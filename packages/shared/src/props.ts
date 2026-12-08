@@ -498,7 +498,11 @@ export function streetFurniture(layout: BlockLayout): { kind: PropKind; x: numbe
         const p = at(5 * side + s, back);
         out.push({ kind: PropKind.CafeChair, x: p.x, z: p.z, yaw: lamp.yaw + (s < 0 ? -Math.PI / 2 : Math.PI / 2) });
       }
-    } else out.push({ kind, x: c.x, z: c.z, yaw: lamp.yaw });
+    } else {
+      // The bench model faces +z at yaw 0, and (sin yaw, cos yaw) here points away from the road: turned half round,
+      // a bench faces the street with its back to the shopfronts (at lamp.yaw it faced the shop windows).
+      out.push({ kind, x: c.x, z: c.z, yaw: kind === PropKind.Bench ? lamp.yaw + Math.PI : lamp.yaw });
+    }
   });
   return out;
 }

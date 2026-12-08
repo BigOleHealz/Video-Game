@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { openSeabedY, SHELF_BOUNDS, WALL_SHAPED_TO } from '@game/shared';
+import { FLOOR_DEPTH, offshoreDrop, openSeabedY, SHELF_BOUNDS, WALL_SHAPED_TO, WATER_LEVEL } from '@game/shared';
 
 /**
  * Distances out from the plateau's edge (m) where the deep seabed has a ring of vertices: from the reef wall's foot
@@ -16,7 +16,7 @@ const CORNER_SEGMENTS = 8;
  * vertices between the corners: under 1k triangles for the whole open sea. Faces up; its inner ring meets the reef
  * wall's outer edge.
  */
-export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS): THREE.BufferGeometry {
+export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS, yAt: (x: number, z: number, o: number) => number = openSeabedY): THREE.BufferGeometry {
   const { west, east, north, south } = SHELF_BOUNDS;
   // Corner centres in order round the rectangle, with the angle each corner's arc starts at (x right, z south).
   const corners: [number, number, number][] = [
@@ -33,7 +33,7 @@ export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS): THREE.Bu
         const a = a0 + (s / CORNER_SEGMENTS) * (Math.PI / 2);
         const x = cx + Math.cos(a) * o;
         const z = cz + Math.sin(a) * o;
-        positions.push(x, openSeabedY(x, z), z);
+        positions.push(x, yAt(x, z, o), z);
       }
     }
   }
@@ -53,4 +53,25 @@ export function deepBedGeometry(rings: readonly number[] = DEEP_RINGS): THREE.Bu
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** Rings across the reef wall's own strip, from the plateau's edge out to where DEEP_RINGS begins. */
+export const WALL_BAND_RINGS: readonly number[] = [0, 6, 12, 18, 24, 30, 36, 44, 52];
+/** How far (m, out from the edge) the wall's spurs can push its profile: the band runs at the deepest the wall gets. */
+const WALL_SHIFT_MAX = 12;
+
+/**
+ * The seabed past the plateau with the reef wall's strip filled in, for the bed the bay's water refracts. The wall
+ * itself (reef/reef-wall.ts) is drawn only with the underwater group, which is hidden from high up, so from the air the
+ * strip was a hole: the water refracted the sky through it and a dark, straight-edged slab showed along the plateau's
+ * edge (#1069). Across the strip the band runs a metre under the deepest the wall's profile gets, so where the real
+ * wall is drawn too it stays hidden under it.
+ */
+export function refractedDeepBedGeometry(): THREE.BufferGeometry {
+  const floor = WATER_LEVEL - FLOOR_DEPTH;
+  return deepBedGeometry([...WALL_BAND_RINGS, ...DEEP_RINGS], (x, z, o) => {
+    if (o >= WALL_SHAPED_TO) return openSeabedY(x, z);
+    if (o <= 0) return floor - 0.02;
+    return Math.min(openSeabedY(x, z), floor - offshoreDrop(o + WALL_SHIFT_MAX)) - 1;
+  });
 }

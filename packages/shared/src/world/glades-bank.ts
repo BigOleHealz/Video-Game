@@ -1,6 +1,6 @@
 import { bankNoise } from './cay-bank';
 import {
-  GLADE_COAST, GLADE_CREEKS, GLADE_DOMES, GLADE_ENTRY, GLADE_ISLETS, GLADE_LAGOON, GLADE_PONDS, GLADE_SLOUGHS, GLADE_SWAMP_POOLS, GLADE_SWAMPS,
+  GLADE_COAST, GLADE_CREEKS, GLADE_DOMES, GLADE_ENTRY, GLADE_ISLETS, GLADE_LAGOON, GLADE_PONDS, GLADE_SLOUGHS, GLADE_SWAMP_POOLS, GLADE_SWAMPS, GLADE_WRECK_HOLE,
   type GladeChannel,
 } from './glades-data';
 
@@ -408,6 +408,8 @@ function buildField(): GladeField {
   const holes: [readonly number[], number][] = GLADE_PONDS.map((p, n) => [p, 1.0 + 0.5 * ((n * 0.618) % 1)]);
   for (const [cx, cz, r] of GLADE_DOMES) holes.push([circle(cx, cz, r * 0.2, 14), 1.3]);
   for (const [cx, cz, r] of GLADE_SWAMP_POOLS) holes.push([circle(cx, cz, r, 10), 1.1]);
+  // The wreck's hole by the smuggler's camp: deep enough for a plane to stand on its nose.
+  holes.push([circle(GLADE_WRECK_HOLE[0], GLADE_WRECK_HOLE[1], GLADE_WRECK_HOLE[2], 12), 2.6]);
   for (const [poly, deep] of holes) {
     polygonField(poly, 8, (k, x, z, e) => {
       // Only inside the coast (a drawn pool reaching past it stops at the mangroves).

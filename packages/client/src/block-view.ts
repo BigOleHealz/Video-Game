@@ -140,7 +140,8 @@ function deckRect(b: Bridge, x0: number, x1: number, z0: number, z1: number, y: 
  */
 /** Planar UVs in metres (by face direction), so tiled textures keep their scale on long boxes. */
 export function metreUvs(box: THREE.BufferGeometry): THREE.BufferGeometry {
-  const g = box.toNonIndexed();
+  // An extrusion or a merged part may be non-indexed already (toNonIndexed on one only logs a warning).
+  const g = box.index ? box.toNonIndexed() : box.clone();
   box.dispose();
   const pos = g.getAttribute('position');
   const nrm = g.getAttribute('normal');
@@ -315,6 +316,17 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
         // Stop line across the inbound half only.
         const inbound = dir > 0 ? [road.at - half + 0.3, road.at - 0.3] : [road.at + 0.3, road.at + half - 0.3];
         stripe(Math.min(end + dir * 3.3, end + dir * 3.7), Math.max(end + dir * 3.3, end + dir * 3.7), inbound[0]!, inbound[1]!, road.axis, white);
+        // A straight-ahead arrow in the inbound lane, back from the stop line, on runs long enough to have one (not on a deck).
+        if (a1 - a0 >= LANE_ARROW.minRun) {
+          const tip = end + dir * (3.7 + LANE_ARROW.back);
+          const lane = road.at + (dir > 0 ? -1 : 1) * (half / 2);
+          const onDeck = decks.some((k) => {
+            const w = bridgeBounds(k);
+            const [x, z] = road.axis === 'ns' ? [lane, tip] : [tip, lane];
+            return x > w.west - 2 && x < w.east + 2 && z > w.north - 8 && z < w.south + 8;
+          });
+          if (!onDeck) paint.push(laneArrow(road.axis, lane, tip, (-dir as 1 | -1), white));
+        }
       }
     }
   }
@@ -353,6 +365,46 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
 }
 
 type Rect = [west: number, east: number, north: number, south: number];
+
+/**
+ * A straight-ahead lane arrow (US style, stretched along the lane so it reads from a driver's low view): `tip` is where
+ * its head points, `dir` the way traffic runs along the road's axis there.
+ */
+export const LANE_ARROW = { length: 5.4, head: 1.8, headWidth: 0.9, shaft: 0.2, back: 5, minRun: 20 } as const;
+
+export function laneArrow(axis: 'ns' | 'ew', across: number, tip: number, dir: 1 | -1, c: THREE.Color): THREE.BufferGeometry {
+  const A = LANE_ARROW;
+  const base = tip - dir * A.head;
+  const tail = tip - dir * A.length;
+  const hw = A.shaft / 2;
+  // [along, across] outline: shaft quad then head triangle.
+  const pts: [number, number][] = [
+    [tail, across - hw], [base, across - hw], [base, across + hw], [tail, across + hw],
+    [base, across - A.headWidth / 2], [tip, across], [base, across + A.headWidth / 2],
+  ];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (const [a, b] of pts) {
+    const [x, z] = axis === 'ns' ? [b, a] : [a, b];
+    pos.push(x, 0.031, z);
+    uv.push(x, -z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 1, 0]), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(pts.flatMap(() => c.toArray()), 3));
+  // Wind every triangle to face up whichever way the arrow points.
+  const tris = [[0, 1, 2], [0, 2, 3], [4, 5, 6]];
+  const idx: number[] = [];
+  for (const [i, j, k] of tris) {
+    const [ax, , az] = pos.slice(i! * 3, i! * 3 + 3), [bx, , bz] = pos.slice(j! * 3, j! * 3 + 3), [cx, , cz] = pos.slice(k! * 3, k! * 3 + 3);
+    const up = (bz! - az!) * (cx! - ax!) - (bx! - ax!) * (cz! - az!);
+    idx.push(...(up > 0 ? [i!, j!, k!] : [i!, k!, j!]));
+  }
+  g.setIndex(idx);
+  return g;
+}
 
 /** How far the stop line on a highway's mouth stands back from the junction (m): clear of the median's crash cushion. */
 const HIGHWAY_STOP_LINE = 0.8;

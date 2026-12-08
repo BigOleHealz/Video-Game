@@ -38,6 +38,17 @@ describe('car models', () => {
   }
 
   /**
+   * Black trim is plastic. import-model once matched "Sedan_Trim" with its rim rule (/rim/i), so every car's grille,
+   * window surrounds and side vents drew as polished metal, mirroring the sky as pale grey panels.
+   */
+  for (const file of cars) {
+    it(`${file}: trim is not metal`, async () => {
+      const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(join(MODELS, file));
+      for (const m of doc.getRoot().listMaterials()) if (/trim/i.test(m.getName())) expect(m.getMetallicFactor(), m.getName()).toBeLessThan(0.5);
+    });
+  }
+
+  /**
    * A car's hood and front fenders must be there. Simplifying a joined body mesh once tore the sedan's hood open and took its
    * front fenders, so the engine bay and the road showed through. Rays dropped from above over the front of the car,
    * inside the track, must all land on a surface that faces up (a flipped or missing face is culled) at hood height.
@@ -93,11 +104,18 @@ describe('car models', () => {
         }
         return best;
       };
-      const ground = Math.min(...tris.flatMap((t) => [t[1]!, t[4]!, t[7]!]));
+      // A reduce, not Math.min(...): a 40k-triangle model overflows the call stack as spread arguments.
+      const ground = tris.reduce((low, t) => Math.min(low, t[1]!, t[4]!, t[7]!), Infinity);
       const sample: number[] = [];
       for (let x = -0.6; x <= 0.601; x += 0.1) for (let dz = 0.2; dz <= 1.401; dz += 0.1) sample.push(top(x, nose + dz) - ground);
       const lowest = Math.min(...sample);
       expect(lowest, `${file}: the lowest upward-facing surface over the nose is ${lowest.toFixed(2)} m above the road`).toBeGreaterThan(0.4);
     });
   }
+
+  /** The sedan's original has no parcel shelf: through the rear glass the boot's spare wheel showed (patch-sedan-shelf.ts). */
+  it('traffic-sedan.glb has the parcel shelf under its rear glass', async () => {
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(join(MODELS, 'traffic-sedan.glb'));
+    expect(doc.getRoot().listNodes().some((n) => n.getName() === 'Body_shelf')).toBe(true);
+  });
 });
