@@ -1451,11 +1451,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   marine.onLanding = (e) => {
     fx.hullLanding(e);
   };
-  // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid).
-  // Its clock is the renderer's node time, the same one the water shader animates on.
+  // Hulls and wakes ride the swell the water draws (it only lifts the surface on tiers with a grid, and barely on the
+  // marsh's calm water). Its clock is the renderer's node time, the same one the water shader animates on.
   if (bay && profile.water.grid > 0) {
     const nodes = (renderer as unknown as { _nodes?: { nodeFrame?: { time: number } } })._nodes;
-    marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0);
+    marine.surface = (x, z) => heightAt(x, z, nodes?.nodeFrame?.time ?? 0) * (bay?.heaveShare(x, z) ?? 1);
   }
   // Under the surface: a seabed with caustics, and fog that closes in when the camera dives.
   const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction), haveAssets ? assets : null);
