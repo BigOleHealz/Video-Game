@@ -1741,7 +1741,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => mapUi.dispose());
   const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   // 48 frames is 3.2 s at 15 Hz: the kill cam replays the last 2.5 s of them (kill-cam.ts), and interpolation needs only the newest few.
-  const buffer = new SnapshotBuffer(48);
+  // `?buffer=N` keeps N snapshots instead (screenshots replaying a stretch of play in slow time: debug.replay).
+  const buffer = new SnapshotBuffer(Math.max(48, Math.min(20_000, Number(params.get('buffer')) || 48)));
   let predictor: Predictor | null = null;
   const hud = new Hud();
   /** How many smuggled packages a player carries, as the last Smuggle message said. */
@@ -2515,6 +2516,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const jawHeld = new Set<string>();
+  /** Bodies pinned in an alligator's jaws last frame, and where its teeth are this one. */
+  const gripped = new Set<string>();
+  const gripAt = new THREE.Matrix4();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
@@ -2645,6 +2649,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
   };
   seaLife.onGatorCall = (at, kind) => audio.gatorCall(at, kind);
+  seaLife.onGatorWater = (kind, x, y, z, yaw, size, dt) => {
+    if (kind === 'bow') fx.bowWave(x, z, yaw, size, dt);
+    else if (kind === 'surge') fx.whitewater(x, z, 0.8);
+    else if (kind === 'strike') fx.whitewater(x, z, 1.1);
+    else if (kind === 'churn') {
+      fx.whitewater(x, z, Math.min(0.75, size));
+      // Blood clouding up round it as it rolls (a little each time: it builds up).
+      if (goreSetting !== 'off' && Math.random() < 0.3) fx.blood(x, WATER_LEVEL - 0.15, z, 0.25, BAY_CURRENT);
+    } else fx.bubbles(x, y, z, size, 0.8);
+  };
   seaLife.onSnap = (x, y, z) => {
     if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
   };
@@ -4419,6 +4433,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
+    /**
+     * Screenshots: draws the world from this server tick, moving on by each frame's time (with fixedDt, in even steps
+     * however slow the renderer), so a software-rendered page can film a few seconds of play frame by frame. Needs
+     * `?buffer=` big enough to keep the snapshots it lags behind; null draws live again.
+     */
+    replayTick: null as number | null,
+    /** Screenshots: frames left to run before the loop idles (null runs freely). */
+    frameBudget: null as number | null,
     /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
     get framesDrawn() { return renderer.info.frame; },
     /** Errors the frame loop caught and skipped (frame-guard.ts), and a message to throw from every frame (tests). */
@@ -4540,6 +4562,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         connection.connect();
       } else if (connection.started) return;
     }
+    // Screenshots: with a frame budget set, only that many more frames run (a film steps one frame per picture).
+    if (debug.frameBudget !== null) {
+      if (debug.frameBudget <= 0) return;
+      debug.frameBudget--;
+    }
     const now = performance.now();
     // The isles' ground stands well before anyone predicted (or a ragdoll near the camera) can reach it: a jet covers
     // ISLE_REACH in about three seconds, and a key's ground is ready the frame its box comes in reach. Only once we're
@@ -4577,7 +4604,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       killUi.hide();
       killShown = false;
     }
-    const estimatedTick = killFrame ? killFrame.tick + INTERP_DELAY_TICKS : photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    if (debug.replayTick !== null) debug.replayTick += frameDt / TICK_DT;
+    const estimatedTick = debug.replayTick ?? (killFrame ? killFrame.tick + INTERP_DELAY_TICKS : photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT);
     lastEstimatedTick = estimatedTick;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
@@ -5875,8 +5903,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fishingUi.frame({ ready, phase: fishingPhase(), charge: castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null, fight: fs?.fight ?? null, mode: fs?.mode ?? 0, ground: fs && fs.phase === FishingPhase.Out ? groundAt(fs.lureX, fs.lureZ, water) : null, water });
     }
     const jawHolding = new Set<string>();
+    // An alligator's prey is pinned in its jaws and turns with its death roll (ragdolls.grip); a shark's is pulled along.
+    const gripping = new Set<string>();
     for (const a of animals) {
-      if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
+      if (a.species !== Species.Alligator || (a.phase !== MarinePhase.Bite && a.phase !== MarinePhase.Feed) || !a.target || !seaLife.gatorGrip(a.id, gripAt)) continue;
+      const key = `p${a.target}`;
+      gripping.add(key);
+      ragdolls.grip(key, gripAt);
+    }
+    for (const key of gripped) if (!gripping.has(key)) ragdolls.grip(key, null);
+    gripped.clear();
+    for (const key of gripping) gripped.add(key);
+    for (const a of animals) {
+      if (a.phase !== MarinePhase.Feed || a.species === Species.Alligator || !a.target || !seaLife.jaws(a.id, jaw)) continue;
       const key = `p${a.target}`;
       jawHolding.add(key);
       ragdolls.hold(key, jaw);

@@ -541,7 +541,7 @@ export class Room {
     // 'gators' (e2e): only Sawgrass Island's alligators, so a wader there meets nothing else.
     const none = { sharks: 0, pods: 0, manateeGroups: 0, hammerheads: 0 };
     const sea = options.marine === 'gators' ? none : options.marine ? {} : { ...none, alligators: 0 };
-    this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick) });
+    this.marine = new Marine(this.sim, createRng((options.seed ?? 1) + 17), sea, { hurt: (id, amount, tick) => this.combat.hurt(id, amount, tick), wound: (id, tick) => this.combat.wound(id, tick), seize: (id, ticks, tick) => this.combat.passOut(id, ticks, tick) });
     this.combat.marine = this.marine;
     // A dog thrown into the bay is what a frenzy goes for.
     this.marine.prey = () => this.dogs.swimmers();

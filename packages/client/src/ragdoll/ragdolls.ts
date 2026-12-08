@@ -207,9 +207,31 @@ interface Person {
   seenAt: number;
   /** Held by something (a shark): where it pulls the pelvis, from the last frame and to this one. */
   hold: { from: THREE.Vector3; to: THREE.Vector3 } | null;
+  /** In something's jaws (an alligator's): its pelvis pinned there (kinematic), turning with it. See `grip`. */
+  grip: Grip | null;
   /** Parts torn off (a shark kill, a killing shot), scaled away until they're alive again: each bone with its scale as loaded, and the wound on the stump. */
   torn: Torn[];
 }
+
+/**
+ * A body held in jaws: the jaws' world matrix last frame and this one (stepped between), where the pelvis sits in the
+ * jaws' frame, and the pelvis as it was when they shut (eased from over GRIP_EASE so it's yanked in, not teleported).
+ */
+interface Grip {
+  from: THREE.Matrix4;
+  to: THREE.Matrix4;
+  rel: THREE.Matrix4 | null;
+  start: { p: THREE.Vector3; q: THREE.Quaternion };
+  age: number;
+  /** The pelvis's last two kinematic positions, for its speed when let go. */
+  last: THREE.Vector3;
+  velocity: THREE.Vector3;
+}
+
+/** Jaws shutting on a body pull its pelvis in over this long (s). */
+export const GRIP_EASE = 0.12;
+/** The pelvis sits this far (m) to the legs' side of the jaws, so they close round the waist. */
+const GRIP_WAIST = 0.1;
 
 const tmp = {
   m: new THREE.Matrix4(),
@@ -426,13 +448,21 @@ export class Ragdolls {
       }
       for (const p of active) {
         const fell = water(p.limp!.bodies!, RAGDOLL_STEP);
-        if (fell && this.onSplash) this.onSplash(fell.x, fell.z, fell.mass, fell.speed);
+        // (Spun through the surface in jaws, the limbs' every slap would be a column of water: the roll's own churn stands for them.)
+        if (fell && this.onSplash && !p.grip) this.onSplash(fell.x, fell.z, fell.mass, fell.speed);
         if (p.hold) pull(p.limp!.bodies![0]!, p.hold, a, RAGDOLL_STEP);
+        if (p.grip) this.pin(p, p.grip, a, (k + 1) * RAGDOLL_STEP);
       }
       this.world.step();
     }
     for (const c of this.cars.values()) c.from = { ...c.to };
-    for (const p of active) if (p.hold) p.hold.from.copy(p.hold.to);
+    for (const p of active) {
+      if (p.hold) p.hold.from.copy(p.hold.to);
+      if (p.grip) {
+        p.grip.from.copy(p.grip.to);
+        p.grip.age += dt;
+      }
+    }
     for (const p of active) {
       const limp = p.limp!;
       limp.age += dt;
@@ -443,8 +473,8 @@ export class Ragdolls {
       }
       limp.still += dt;
       // Held, it's being dragged about: no settling, no freezing.
-      if (p.hold) limp.still = limp.asleep = 0;
-      const still = !p.hold && settle(limp.bodies!, limp.still);
+      if (p.hold || p.grip) limp.still = limp.asleep = 0;
+      const still = !p.hold && !p.grip && settle(limp.bodies!, limp.still);
       readPoses(limp.bodies!, limp.poses);
       // Still a moment (or flailing far too long): freeze where it lies and give the bodies back.
       if (still || limp.still > FREEZE_AFTER || limp.bodies!.every((b) => b.isSleeping())) limp.asleep += dt;
@@ -462,7 +492,7 @@ export class Ragdolls {
     const fresh = !p;
     if (!p) {
       // Out through a windscreen, first seen on foot as they leave the seat: they were up (seated) a moment ago.
-      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down && !s.launch?.eject, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, predicted: null, seenAt: this.clock, hold: null, torn: [] };
+      p = { key, root, rig: null, rigFor: null, alive: s.alive, down: s.down && !s.launch?.eject, lastX: s.x, lastZ: s.z, vx: 0, vz: 0, mode: 'anim', limp: null, blend: null, tipped: false, risen: false, predicted: null, seenAt: this.clock, hold: null, grip: null, torn: [] };
       this.people.set(key, p);
     }
     // Not drawn on foot for a while (in a car, or out of view): where they were last is stale, so it's no speed.
@@ -868,6 +898,7 @@ export class Ragdolls {
   }
 
   private dropBodies(p: Person): void {
+    p.grip = null;
     const bodies = p.limp?.bodies;
     if (!bodies) return;
     for (const b of bodies) this.world.removeRigidBody(b);
@@ -1001,6 +1032,68 @@ export class Ragdolls {
       loosen(p.limp.bodies!);
       p.hold = { from: at.clone(), to: at.clone() };
     } else p.hold.to.copy(at);
+  }
+
+  /**
+   * Jaws have hold of a limp body (an alligator's death roll): its pelvis is pinned in them, crosswise, and turns with
+   * them, `jaws` being their world matrix this frame (+Z back along the animal, +Y up out of its back); the rest of the
+   * body swings round it on its joints. Null lets go: the pelvis is free again, flung on with the speed it had. Wakes a
+   * frozen body; does nothing until the body is limp (the server's knockdown arrives with the bite).
+   */
+  grip(key: string, jaws: THREE.Matrix4 | null): void {
+    const p = this.people.get(key);
+    if (!p) return;
+    if (!jaws) {
+      if (p.grip) this.letGo(p);
+      return;
+    }
+    if (p.grip) {
+      p.grip.to.copy(jaws);
+      return;
+    }
+    if (!p.limp || !this.thaw(p)) return;
+    loosen(p.limp.bodies!);
+    const pelvis = p.limp.bodies![0]!;
+    const t = pelvis.translation();
+    const r = pelvis.rotation();
+    p.grip = { from: jaws.clone(), to: jaws.clone(), rel: null, start: { p: new THREE.Vector3(t.x, t.y, t.z), q: new THREE.Quaternion(r.x, r.y, r.z, r.w) }, age: 0, last: new THREE.Vector3(t.x, t.y, t.z), velocity: new THREE.Vector3() };
+    pelvis.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  }
+
+  /** Whether `key`'s body is in jaws now. */
+  gripped(key: string): boolean {
+    return !!this.people.get(key)?.grip;
+  }
+
+  private letGo(p: Person): void {
+    const g = p.grip!;
+    p.grip = null;
+    const pelvis = p.limp?.bodies?.[0];
+    if (!pelvis) return;
+    pelvis.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    pelvis.setLinvel({ x: g.velocity.x, y: g.velocity.y, z: g.velocity.z }, true);
+  }
+
+  /**
+   * One step of a gripped pelvis: where it sits in the jaws is worked out once (crosswise, the spine out to the side it
+   * was nearest, belly up or down as it lay), then it rides the jaws stepped between last frame's and this one's.
+   */
+  private pin(p: Person, g: Grip, a: number, since: number): void {
+    const bodies = p.limp!.bodies!;
+    const pelvis = bodies[0]!;
+    const jaws = lerpMatrix(g.from, g.to, a, tmp.m);
+    g.rel ??= gripFrame(bodies, jaws);
+    const at = tmp.inv.multiplyMatrices(jaws, g.rel);
+    at.decompose(tmp.p, tmp.q, tmp.s);
+    const ease = Math.min(1, (g.age + since) / GRIP_EASE);
+    if (ease < 1) {
+      tmp.p.lerpVectors(g.start.p, tmp.p, ease * ease);
+      tmp.q.slerpQuaternions(g.start.q, tmp.q, ease * ease);
+    }
+    g.velocity.subVectors(tmp.p, g.last).divideScalar(RAGDOLL_STEP);
+    g.last.copy(tmp.p);
+    pelvis.setNextKinematicTranslation({ x: tmp.p.x, y: tmp.p.y, z: tmp.p.z });
+    pelvis.setNextKinematicRotation({ x: tmp.q.x, y: tmp.q.y, z: tmp.q.z, w: tmp.q.w });
   }
 
   /** Gives a frozen body its bodies back (it was shot or caught in a blast). False if it can't move. */
@@ -1269,6 +1362,55 @@ function water(bodies: RAPIER.RigidBody[], dt: number): { x: number; z: number; 
 }
 
 /** The holder's pull on the pelvis, its target eased from last frame's to this frame's over the frame's steps. */
+const gripTmp = { a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(), up: new THREE.Vector3(), left: new THREE.Vector3(), fwd: new THREE.Vector3(), now: new THREE.Matrix4(), want: new THREE.Matrix4(), jawQ: new THREE.Quaternion() };
+
+/** Matrix `a` to `b` by `t` (positions lerped, rotations slerped), into `out`. */
+function lerpMatrix(a: THREE.Matrix4, b: THREE.Matrix4, t: number, out: THREE.Matrix4): THREE.Matrix4 {
+  const { a: pa, b: pb, q, s } = gripTmp;
+  const qb = gripTmp.jawQ;
+  a.decompose(pa, q, s);
+  b.decompose(pb, qb, s);
+  return out.compose(pa.lerp(pb, t), q.slerp(qb, t), s.set(1, 1, 1));
+}
+
+/**
+ * Where a pelvis sits in jaws (`jaws` their world matrix): crosswise in them, the spine running out to the side the body
+ * lies nearest and the belly facing up or down (whichever it's nearer to now), the waist between the teeth. Bodies are
+ * the rig's (rig.ts PARTS: pelvis 0, thighs 2 and 4, chest 6). Returns the pelvis's matrix in the jaws' frame.
+ */
+export function gripFrame(bodies: readonly RAPIER.RigidBody[], jaws: THREE.Matrix4): THREE.Matrix4 {
+  const { a, b, q, s, up, left, fwd, now, want, jawQ } = gripTmp;
+  const v = (body: RAPIER.RigidBody, out: THREE.Vector3): THREE.Vector3 => {
+    const t = body.translation();
+    return out.set(t.x, t.y, t.z);
+  };
+  const pelvis = bodies[0]!;
+  const at = v(pelvis, new THREE.Vector3());
+  // The body's own frame now: up the spine, across the hips to its left, and out of the belly.
+  up.subVectors(v(bodies[6]!, a), at).normalize();
+  left.subVectors(v(bodies[2]!, a), v(bodies[4]!, b));
+  left.addScaledVector(up, -left.dot(up)).normalize();
+  fwd.crossVectors(left, up);
+  now.makeBasis(left, up, fwd);
+  // The jaws' frame: right (+X), up (+Y), back along the animal (+Z).
+  jaws.decompose(a, jawQ, s);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(jawQ);
+  const jawUp = new THREE.Vector3(0, 1, 0).applyQuaternion(jawQ);
+  const side = up.dot(right) >= 0 ? 1 : -1;
+  const belly = fwd.dot(jawUp) >= 0 ? 1 : -1;
+  const upT = right.multiplyScalar(side);
+  const fwdT = jawUp.multiplyScalar(belly);
+  const leftT = new THREE.Vector3().crossVectors(upT, fwdT);
+  want.makeBasis(leftT, upT, fwdT);
+  // Turned from how it lies now to that: the pelvis's own rotation carried along.
+  const r = q.setFromRotationMatrix(want.multiply(now.transpose()));
+  const pr = pelvis.rotation();
+  const pelvisQ = new THREE.Quaternion(pr.x, pr.y, pr.z, pr.w).premultiply(r);
+  const place = a.clone().addScaledVector(upT, -GRIP_WAIST);
+  const world = new THREE.Matrix4().compose(place, pelvisQ, s.set(1, 1, 1));
+  return new THREE.Matrix4().copy(jaws).invert().multiply(world);
+}
+
 function pull(pelvis: RAPIER.RigidBody, hold: { from: THREE.Vector3; to: THREE.Vector3 }, a: number, dt: number): void {
   const t = pelvis.translation();
   const v = pelvis.linvel();

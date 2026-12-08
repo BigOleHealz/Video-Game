@@ -2414,6 +2414,35 @@ export class Effects {
   }
 
   /**
+   * The bow wave off an animal surging along at the surface (an alligator's lunge): from its snout at (x, z), heading
+   * `yaw` at `speed` m/s, low sheets of white water peeled off to both sides and a little thrown on ahead. Nothing under
+   * about 2 m/s.
+   */
+  bowWave(x: number, z: number, yaw: number, speed: number, dt: number): void {
+    const pace = Math.min(1, Math.max(0, (speed - 2) / 6));
+    if (pace <= 0) return;
+    const key = -3_000_000;
+    let acc = (this.wet.get(key) ?? 0) + (10 + 34 * pace) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)];
+    for (let i = 0; i < n; i++) {
+      const side = this.r() < 0.5 ? -1 : 1;
+      const out = 1.2 + this.r() * 2.4 * pace;
+      const back = this.r() * 1.2;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x - fx * back + rx * side * (0.15 + this.r() * 0.2), y: WATER_LEVEL + 0.06, z: z - fz * back + rz * side * (0.15 + this.r() * 0.2),
+        vx: fx * speed * 0.5 + rx * side * out, vy: 0.8 + this.r() * 1.8 * pace, vz: fz * speed * 0.5 + rz * side * out,
+        life: 0.35 + this.r() * 0.3, s0: 0.06, s1: 0.2 + this.r() * 0.25 * pace, alpha: 0.9, lift: -9.8, drag: 1.3, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      this.tintSpray(s, 1, 1.7);
+    }
+  }
+
+  /**
    * An airboat's fan wash on the water (`rpm` 0..1): a low mist blown off the surface astern of her, rising and thinning
    * as it drifts back. Heavier with the throttle; under way it trails behind her (she outruns most of it).
    */
@@ -2461,6 +2490,27 @@ export class Effects {
       this.tintSpray(s);
     }
     this.shock.spawn(e.x, WATER_LEVEL + 0.05, e.z, 1, 2 + 2.5 * power, 0.4, 0.4, true, 0, true);
+  }
+
+  /**
+   * Water thrown up by an animal fighting at the surface (an alligator's strike and roll): a burst of small bright
+   * droplets flung up and out that fall straight back, and a ring. Finer than `thrash`, whose big soft puffs read as
+   * cloud at this size.
+   */
+  whitewater(x: number, z: number, size: number): void {
+    for (let i = 0, n = this.count(18 * size + 6); i < n; i++) {
+      const a = this.r() * Math.PI * 2;
+      const out = (0.8 + this.r() * 2.4) * size;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x + Math.cos(a) * 0.25 * size, y: WATER_LEVEL + 0.05, z: z + Math.sin(a) * 0.25 * size,
+        vx: Math.cos(a) * out, vy: (2 + this.r() * 3.5) * Math.sqrt(size), vz: Math.sin(a) * out,
+        life: 0.45 + this.r() * 0.45, s0: 0.05, s1: (0.16 + this.r() * 0.22) * Math.sqrt(size), alpha: 0.95, lift: -9.8, drag: 0.8, spin: (this.r() - 0.5) * 3, floor: WATER_LEVEL - 0.08, e0: 0, e1: 0.55,
+      });
+      this.tintSpray(s, 1, 1.8);
+    }
+    // A ring only for a hard burst (a strike): one from every churn of a roll stacked into a target.
+    if (size >= 0.8) this.shock.spawn(x, WATER_LEVEL + 0.04, z, 0.4 * size, 2.2 * size, 0.5, 0.35, true, this.r() * Math.PI * 2, true);
   }
 
   /** Something big thrashing at the surface (a shark lunging in a frenzy): low white spray thrown out all round and a ring. */
