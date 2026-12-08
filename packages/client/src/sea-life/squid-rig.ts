@@ -1,4 +1,4 @@
-import { GIANT_SQUID, SPERM_WHALE, spermHeadReach, whaleToBody, whaleToWorld, type WhalePose } from '@game/shared';
+import { GIANT_SQUID, SQUID_SCALE, SPERM_WHALE, spermHeadReach, whaleToBody, whaleToWorld, type WhalePose } from '@game/shared';
 
 /**
  * The giant squid's eight arms and two feeding tentacles as bone chains (giant-squid.ts draws a tube along each).
@@ -27,6 +27,7 @@ export interface ArmSpec {
 }
 
 const D = Math.PI / 180;
+const K = SQUID_SCALE;
 /**
  * Arms I (dorsal) to IV (ventral) down each side, the second and third pairs the longest and stoutest; the tentacles
  * leave the crown inside the ring between the third and fourth arms, thin stalks ending in sucker-lined clubs.
@@ -34,26 +35,26 @@ const D = Math.PI / 180;
 export const SQUID_ARMS: readonly ArmSpec[] = (() => {
   const arms: ArmSpec[] = [];
   const pairs = [
-    { a: 67.5, length: 2.5, radius: 0.062 },
-    { a: 22.5, length: 2.95, radius: 0.072 },
-    { a: -22.5, length: 3.05, radius: 0.075 },
-    { a: -67.5, length: 2.8, radius: 0.068 },
+    { a: 67.5, length: 2.5 * K, radius: 0.062 * K },
+    { a: 22.5, length: 2.95 * K, radius: 0.072 * K },
+    { a: -22.5, length: 3.05 * K, radius: 0.075 * K },
+    { a: -67.5, length: 2.8 * K, radius: 0.068 * K },
   ];
   for (const p of pairs) {
-    arms.push({ angle: p.a * D, ring: 0.1, length: p.length, radius: p.radius, tentacle: false, bones: 24 });
-    arms.push({ angle: (180 - p.a) * D, ring: 0.1, length: p.length, radius: p.radius, tentacle: false, bones: 24 });
+    arms.push({ angle: p.a * D, ring: 0.1 * K, length: p.length, radius: p.radius, tentacle: false, bones: 24 });
+    arms.push({ angle: (180 - p.a) * D, ring: 0.1 * K, length: p.length, radius: p.radius, tentacle: false, bones: 24 });
   }
   const reach = GIANT_SQUID.length - GIANT_SQUID.body;
-  arms.push({ angle: -45 * D, ring: 0.055, length: reach, radius: 0.032, tentacle: true, bones: 64 });
-  arms.push({ angle: 225 * D, ring: 0.055, length: reach, radius: 0.032, tentacle: true, bones: 64 });
+  arms.push({ angle: -45 * D, ring: 0.055 * K, length: reach, radius: 0.032 * K, tentacle: true, bones: 64 });
+  arms.push({ angle: 225 * D, ring: 0.055 * K, length: reach, radius: 0.032 * K, tentacle: true, bones: 64 });
   return arms;
 })();
 
 /** Radius (m) of an arm `s` (0 root .. 1 tip) along: arms taper to a fine tip; a tentacle's stalk swells into its club. */
 export function armRadius(arm: ArmSpec, s: number): number {
-  if (!arm.tentacle) return arm.radius * Math.pow(1 - s, 0.85) + 0.004;
+  if (!arm.tentacle) return arm.radius * Math.pow(1 - s, 0.85) + 0.004 * K;
   const club = smooth(0.8, 0.86, s) * (1 - smooth(0.93, 1, s));
-  return arm.radius * (1 - 0.35 * s) * (1 - smooth(0.95, 1, s) * 0.7) + club * 0.026;
+  return arm.radius * (1 - 0.35 * s) * (1 - smooth(0.95, 1, s) * 0.7) + club * 0.026 * K;
 }
 
 /** How a tentacle's club is flattened across its sucker face (1 round). */
@@ -135,6 +136,7 @@ export function poseArms(squid: WhalePose, drive: ArmDrive, out: ArmChain[]): nu
     const chain = out[i]!;
     const n = arm.bones;
     const ds = arm.length / n;
+    const dsb = ds / K; // bend per bone as at base size: the arm keeps its shape, just bigger
     const ca = Math.cos(arm.angle);
     const sa = Math.sin(arm.angle);
     // Root on the crown, heading back and splayed out; n starts pointing out from the axis (the suckers face in).
@@ -142,7 +144,7 @@ export function poseArms(squid: WhalePose, drive: ArmDrive, out: ArmChain[]): nu
     P[0] = ca * arm.ring;
     P[1] = sa * arm.ring;
     // (A little inside the head, so the crown hides where each tube starts.)
-    P[2] = -0.1;
+    P[2] = -0.1 * K;
     T[0] = ca * Math.sin(splay);
     T[1] = sa * Math.sin(splay);
     T[2] = Math.cos(splay);
@@ -154,7 +156,7 @@ export function poseArms(squid: WhalePose, drive: ArmDrive, out: ArmChain[]): nu
     const ph2 = hash(i, 2) * Math.PI * 2;
     const calm = arm.tentacle ? 0.55 : 1;
     const amp = (0.55 + 1.7 * fight) * (1 - 0.65 * swim) * calm;
-    const lambda = arm.tentacle ? 3.4 : 1.3;
+    const lambda = (arm.tentacle ? 3.4 : 1.3) * K;
     const omega = 1.4 + 2.8 * fight;
     const tipCurl = arm.tentacle ? 0.4 : 2.6 * (1 - 0.6 * swim);
     // Drag: the tentacles, long and thin, stream back only when it's really moving.
@@ -180,7 +182,7 @@ export function poseArms(squid: WhalePose, drive: ArmDrive, out: ArmChain[]): nu
       B[0] = T[1] * N[2] - T[2] * N[1];
       B[1] = T[2] * N[0] - T[0] * N[2];
       B[2] = T[0] * N[1] - T[1] * N[0];
-      for (let c = 0; c < 3; c++) T[c] = T[c]! + (-N[c]! * kIn + B[c]! * kSide) * ds + (c === 2 ? drag * ds * (0.3 + s) : 0);
+      for (let c = 0; c < 3; c++) T[c] = T[c]! + (-N[c]! * kIn + B[c]! * kSide) * dsb + (c === 2 ? drag * dsb * (0.3 + s) : 0);
       norm(T);
       const tn = T[0] * N[0] + T[1] * N[1] + T[2] * N[2];
       for (let c = 0; c < 3; c++) N[c] = N[c]! - T[c]! * tn;
