@@ -1712,6 +1712,106 @@ The ruined hunting camp on Gumbo Limbo Hammock is where smugglers work now. It t
 
 Still the owner's call: **when to build.** Nothing is built until the owner says go, and the plan has it start after the keys merge.
 
+### Burmese python hunt on Sawgrass Island (spec only: not built until the owner says go)
+
+Burmese pythons are real in the Everglades, invasive, and a big problem there. Florida pays contractors to remove them (the South Florida Water Management District's Python Elimination Program and the FWC's programs) and runs the yearly Florida Python Challenge. On Sawgrass Island they are **something you hunt, not another monster**: they hide, they mostly try to get away, and they only fight when you grab or corner one. A catch pays a bounty by length, like the real program.
+
+#### What real pythons do (the realism target)
+
+- **Hidden almost all the time.** Their blotched brown pattern disappears in sawgrass, leaf litter and the shade of hammocks. Hunters find most of them crossing or basking on levees, trails and bank edges, often in the cool of morning and evening, not out in the open marsh.
+- **Slow on land.** Big pythons mostly crawl in a straight line (rectilinear: the belly scales ripple backwards and the body glides forward like a caterpillar, about 0.3 to 0.5 m/s). They use side-to-side waves (lateral undulation) when they hurry, in loose grass and when they swim. They swim well, head just above the water.
+- **Not aggressive to people.** A python that's approached flees into water or thick grass. Cornered or grabbed, it rears into an S-coil, hisses and strikes. The bite is painful but not venomous. A big one (4 m and up) can wrap a person, which is why hunters grab the head first and work in pairs for the big ones.
+- **Sizes.** Most removed pythons are 2 to 3.5 m. Females over 5 m are rare and prized. The record is over 5.5 m.
+
+#### Is it worth the server load? Yes. Measured, not guessed.
+
+The gators are the model, so I timed them (2026-12-08, main at 6865421; a throwaway Vitest bench running `Room(CITY, { marine: 'gators' })` for 3,000 ticks after 600 warm-up ticks, three runs, in a 4-vCPU cloud container; `marine.step` timed alone, which is where the gators run):
+
+| Case (24 alligators: 21 on Sawgrass, 3 on Mangrove Key) | `marine.step` per tick | vs no alligators |
+|---|---|---|
+| No alligators, one player at spawn | 0.6 to 1.7 µs | (baseline) |
+| Alligators asleep, one player at spawn | 6 to 11 µs | +5 to 9 µs (about 0.3 µs per sleeping gator, all of it the `awake()` distance loop) |
+| One player over the island (every nearby gator awake, basking and floating) | 22 to 30 µs | +20 to 28 µs (about 1 µs per awake gator) |
+| One player wading at a hole (stalked, bitten, rolled) | 12 to 19 µs | +11 to 18 µs |
+| Six players wading at the same hole | 18 to 33 µs | +17 to 31 µs |
+
+What that means against the budgets:
+- **Tick:** the server tick gate (`pnpm perf:server`) is a 2 ms mean. All 24 gators, fully awake, cost about 1 % of it. Eight pythons cost about a third of the gators: about **2 to 3 µs asleep and 6 to 10 µs awake, 0.1 to 0.5 % of the gate.** Render Starter's 0.5 CPU is a time quota, not a slower core, and the live server has peaked at 0.09 CPU, so CPU isn't the limit.
+- **Memory**, the real limit on Starter (340 to 400 MB of 512 MB under load, see the load test): eight more `Animal` records are a few kilobytes. Nothing measurable.
+- **Bandwidth:** each animal in the snapshot is 17 bytes (`MARINE_BYTES`). Pythons are sent only within 35 m (below), so one or two at a time: under 0.5 KB/s per player on the island at 15 Hz.
+- **Sleeping cost can be zero.** The gators' sleep check is a distance loop per gator per player. The pythons check once per tick whether any player is inside the island's box plus 150 m and skip all of them if not.
+
+**The real cost is on the client, not the server:** a skinned or spine-deformed snake mesh, its textures, and a draw call or two per visible python. That's handled by loading by range (below) and drawing them only up close, so nothing at spawn changes.
+
+**Options weighed:**
+- *Client-only snakes* (like the moray eels and octopus): no server cost at all, but every player would see different snakes, and they can't be shot, grabbed or paid for consistently. That kills the hunt, so no.
+- *Server-authoritative, always stepped:* simple, still cheap (about 8 µs), but wasteful when nobody is there.
+- **Recommended: server-authoritative on the existing sea-life path, asleep unless someone is within 150 m, and sent only within 35 m.** Pythons ride the marine snapshot section like the gators (same shots, death, carcass and respawn), so there's no new message type and only a small protocol bump for the new species and phases.
+
+#### Numbers
+
+- **Count:** 8 per room by default (`pythons` in the room's marine counts, 0 in tests unless asked), sized from the room's options, never a global. Zombie rooms keep them (zombies ignore them).
+- **Size:** 2.0 to 5.6 m from the id (`marineScale`-style hash, skewed: about 70 % between 2 and 3.5 m, about 1 in 12 over 4.5 m). Health 60 for a 2 m snake, scaling to about 160 for a 5.5 m one.
+- **Hiding spots:** about 40 fixed spots in `shared/world/glade-pythons.ts`, so the server and client agree without sending them: hammock edges, the mound's foot, the boardwalk's margins, cypress dome rims, bank cells near gator holes (reusing `bankNear`), the smuggler's camp's shoreline and the trail edges. Each python holds one spot. When one is caught or killed, it comes back after 8 to 12 minutes at a different spot picked by the room's seeded RNG, so players can't memorise them.
+- **Wake range:** 150 m. **Send range:** 35 m while hidden; 80 m while basking in the open or swimming (you can spot one crossing a creek from an airboat).
+
+#### Behaviour (server, `server/src/pythons.ts`, stepped by Marine like `gators.ts`)
+
+Phases are new `MarinePhase` values: Hide, Bask, Crawl, Swim, Flee, Defend, Constrict, then the shared Dead.
+
+1. **Hide (most of the time):** coiled or half-stretched in the grass at its spot. It doesn't move, and it's only sent to clients within 35 m. On the client it's half sunk into the grass, so you see it only when you're close and looking.
+2. **Bask:** for a while every in-game morning-ish stretch (by tick, from its id), it lies stretched out on the nearest bank or trail edge in the open. That's the classic way hunters find them, and the best chance to spot one from an airboat or the boardwalk.
+3. **Crawl / Swim:** every few minutes it moves to a nearby spot (within 30 m): a slow rectilinear crawl on land (0.35 m/s) and lateral undulation across water (0.6 m/s, head up).
+4. **Flee:** anyone on foot within 4 m who isn't crouched (2 m if crouched), or anything louder (a gunshot within 20 m, an airboat within 10 m), sends it away from them into water or thicker grass at about 1 m/s, which is slower than a walk. You can always catch one; the challenge is finding it.
+5. **Defend:** cornered (it can't get further away) or with someone close in front of its head for 2 s, it rears into an S-coil and strikes once every 1.5 to 3 s at anyone within 1.5 m in front: 10 damage (12 for the big ones), a small wound and no venom. It never chases. Once you back off past 3 m it calms down and flees.
+6. **Constrict (only snakes 4 m and up):** if a grab fails (below), it wraps the player. That's 5 damage a second, the player is held (no walking or shooting), and mashing Use breaks free in about 3 s (faster at full health). A second player who grabs it frees the first at once. A dead player is let go. Small pythons never constrict.
+
+Never: a python never starts a fight with someone walking past, never ambushes from the water, and never attacks NPCs or dogs (a follow-up could let a big one take a wading bird).
+
+#### Catching one (the main action)
+
+- **Grab:** walk up, crouched for a better chance, and press Use (`pressHint` on keyboard; ENTER on a phone) within 1.6 m. From behind or beside it, the grab always gets the head. From in front of a Defend snake, it's a 50/50: win and you've got it; lose and it bites (or constricts, if it's a big one).
+- **Bag it:** once held, hold Use for 2 s (3 s for 4 m and up) while it writhes. That's on a phone too: hold ENTER. On release before the end it slips free and flees. A second player in reach halves the time.
+- **Pay:** instant on the catch, like the heists (no drop-off). Paid through the wallet's `give` with reason "Python bounty", with a toast giving the length ("Burmese python, 3.8 m: $700"). The schedule follows the real one (SFWMD: $50 up to 4 ft, $25 for every foot over 4), scaled ×4 to the game's economy (player bounties start at $1,000; the camp stash is $2,500): **$200 up to 1.2 m, plus $100 per 30 cm over.** A 2.5 m snake pays about $630; a 5 m snake about $1,450.
+- **Shooting** kills it but pays half, in a "Python bounty (shot)" toast. Real removal programs require humane killing and restrict guns, so the grab is the way to make full money. Explosives leave nothing to measure and pay nothing.
+- **Session board:** the longest python caught in the room this session gets a line in the bounty notices ("Longest python today: 4.9 m, by <name>"). It's an event message, never text in the snapshot.
+- **Not the player-bounty system.** The existing `Bounties` class (`server/src/bounties.ts`) is player-kill streaks. Pythons only share its wallet hook and notice style; they don't touch the board.
+
+#### Controls
+
+No new keys. Grab, bag and break-free all use Use (`KeyE` / phone ENTER), through `input-hints.ts`. Crouch (C) is the existing control. Add the actions to `controls-data.ts` under the existing Use row's description, and `controls.test.ts` keeps it honest.
+
+#### Look and animation (realistic, not cartoon)
+
+- **Source first.** Candidates checked on Sketchfab (2026-12-08), licence to be confirmed on download and recorded in `CREDITS.md`:
+  - "Black Mamba – Rigged Snake, 6 Science Anims" by animalanimator (CC BY, about 35k triangles, rigged, six reference clips). The best rigged base and clip reference, thickened into a python's body.
+  - "Ultra-Realistic 3D Snake Model" by smirnovv.leon.mrbro (CC BY, about 150k triangles, not rigged). A detailed head and scales to decimate.
+  - "Python molurus bivittatus" by paigewbreault (CC BY, a 5M-triangle scan of the real species). The source for a baked Burmese pattern and normal map.
+  - The only rigged, animated pythons found are paid (CGTrader, TurboSquid) or Fab/Unreal-only, which our rules don't allow.
+- **The slither is a spine, not clips.** The body has to follow the ground, coil and wrap a player, which keyframed clips can't do. The mesh is modelled straight; the server's position and heading drive the head, and the client keeps a trail of the head's last positions (about 32 points along the body's length). A vertex shader bends each vertex onto that trail by its distance from the snout. This is exactly how real lateral undulation works: every part of the body passes through where the head was. Rectilinear crawl adds a belly ripple running backwards. Coiling (Hide, Defend) lays the spine on a spiral; Constrict lays it on a helix round the player's torso. One shader, no bones, no mixer.
+- **Material:** a matte, slightly satin scale (watch for metalness packed into MR maps, as with the gator scan), the Burmese tan with dark brown blotches, and a wet darkening when it has just been in water. Lambert on Low.
+- **Sound:** a hiss on Defend, a body slide in grass and a splash entering water, from CC0 sources (the LAION Freesound mirror works from cloud threads).
+
+#### Performance and streaming (no budget is raised)
+
+- **Download:** the python model (target 6 to 10k triangles, 1k KTX2 albedo plus normal) loads by range with the rest of the glade, at about 900 m. The Medium first download is unchanged.
+- **Draws:** a python is drawn only within its send range, at most a few at once, one draw each (instanced if two or more share a view). Nothing at the perf spawn or the Low sea/air positions changes.
+- **Server:** as measured above. The `room.test` 16-player tick and the server gate must stay where they are; a unit test checks the pythons aren't stepped with nobody within 150 m.
+
+#### Test plan
+
+- **Unit (Vitest):** pythons sleep with nobody near (state byte-identical over 5 s); every spot is on ground a python can be; Hide/Bask/Crawl/Swim keep to the island; an upright walker at 3 m makes it flee and a crouched one at 3 m doesn't; it never attacks someone who isn't close in front of it; a failed grab on a 4 m+ python constricts and mashing frees the player; a small one never constricts; the bounty by length (table test) and half pay for shot snakes; respawn picks a different spot; zero pythons with the option off; a codec round-trip for the new species and phases.
+- **e2e (`full-ci`, one spec, `MARINE=pythons`):** two clients. One crouches up to a python and bags it; both see it held and then gone, and the catcher's cash rises by the expected amount. The other sees no snapback of the snake or the catcher.
+- **Screenshots in the real game** (the quality rule), on Low and Medium: hidden in sawgrass at 10 m, basking on a bank, swimming a creek from an airboat, the S-coil, and a constriction from the third-person camera. Phone shots of the grab and bag prompts.
+
+#### Phases (one PR each)
+
+1. **Server and sim:** species, phases, spots, behaviour, grab/bag/constrict, bounty pay, codec bump, unit tests. Pythons are drawn as a placeholder tube until phase 2.
+2. **Model and spine shader:** sourced mesh and pattern bake, the trail-following deformer, coils, wet look, sounds, screenshots.
+3. **e2e and polish:** the two-client spec, phone prompts, the session's longest-python line, tuning from a playtest.
+
+Follow-ups, not in this spec: python nests ($200 a nest in the real program; eggs on a hammock in spring), a big python taking a wading bird, and a night hunt with a flashlight once the day-night cycle is back on.
+
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
 The owner's brief (2026-12-04): a long fixed highway east from the mainland to a new island, Isla Larga, with a separate exit to an airport island, crossing a cruise-ship channel on a tall bridge. Later features rely on this geography: the Isla Larga city, airport facilities, the Mudshark Tunnel and a drivable cruise ship. Diagram: [`isla-larga-crossing.svg`](isla-larga-crossing.svg) (plan, interchange and road profile, to scale).
