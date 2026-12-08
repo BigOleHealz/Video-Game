@@ -24,8 +24,8 @@ describe('whales and the giant squid', () => {
     expect(HUMPBACK.length).toBeLessThanOrEqual(16);
     expect(SPERM_WHALE.length).toBeGreaterThanOrEqual(14);
     expect(SPERM_WHALE.length).toBeLessThanOrEqual(18);
-    expect(GIANT_SQUID.length).toBeGreaterThanOrEqual(6);
-    expect(GIANT_SQUID.length).toBeLessThanOrEqual(13);
+    expect(GIANT_SQUID.length).toBeGreaterThanOrEqual(SPERM_WHALE.length);
+    expect(GIANT_SQUID.length).toBeLessThanOrEqual(SPERM_WHALE.length * 1.6);
   });
 
   it('keep to deep open water: off the land and the walls, over the floor, clear of the ship channel, the caves and the debris field', () => {

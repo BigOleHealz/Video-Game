@@ -5,7 +5,7 @@ import { armRadius, newChains, poseArms, SQUID_ARMS } from './squid-rig';
 describe('giant squid arms (bone chains)', () => {
   const start = nextFight(20000);
 
-  it('has eight arms and two much longer tentacles, the whole squid about 12 m', () => {
+  it('has eight arms and two much longer tentacles, the whole squid as long as GIANT_SQUID.length', () => {
     const arms = SQUID_ARMS.filter((a) => !a.tentacle);
     const tentacles = SQUID_ARMS.filter((a) => a.tentacle);
     expect(arms).toHaveLength(8);
