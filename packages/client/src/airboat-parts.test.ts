@@ -1,7 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { AIRBOAT_FAN, AIRBOAT_FAN_DISC, AIRBOAT_FINISH, airboatFan, disposeAirboatParts, FAN_HUB, FAN_IDLE, fanTarget, fitAirboat, inFan, spinAirboatFan } from './airboat-parts';
+import { AIRBOAT_CAGE, AIRBOAT_FAN, AIRBOAT_FAN_DISC, inCage, AIRBOAT_FINISH, airboatFan, disposeAirboatParts, FAN_HUB, FAN_IDLE, fanTarget, fitAirboat, inFan, spinAirboatFan } from './airboat-parts';
 import { ROTOR_BLADES_UNTIL } from './aircraft-look';
+import { HULL_WATERLINE } from './marine';
+import { HULL_INSET } from './water/hull-mask';
+import { VehicleModel } from '@game/shared';
 
 /** A triangle (model frame) as a flat position list. */
 const tri = (a: number[], b: number[], c: number[]) => [...a, ...b, ...c];
@@ -75,5 +78,43 @@ describe('airboat fan', () => {
     for (let i = 0; i < 300; i++) spinAirboatFan(f, 0, 20, false, 1 / 30);
     expect(f.blades!.visible).toBe(true);
     expect(f.disc!.visible).toBe(false);
+  });
+});
+
+describe('airboat cage', () => {
+  it('takes the guard cage off the shadow casters, leaving the engine at the shaft', () => {
+    const at = (x: number, y: number, z: number) => ({ x, y, z });
+    // A wire screen panel reaching across the ring, and a strut by the engine.
+    expect(inCage([at(0.9, 1.1, 1.0), at(0.2, 1.5, 1.0), at(0, 0.7, 1.0)])).toBe(true);
+    expect(inCage([at(0.2, 1.1, 1.0), at(0.3, 1.2, 1.0), at(0.1, 1.0, 1.1)])).toBe(false);
+    // The hull's floor and the rudders astern are no part of it.
+    expect(inCage([at(0.9, 0.1, 1.0), at(-0.9, 0.1, 1.0), at(0, 0.1, 1.2)])).toBe(false);
+    expect(inCage([at(0.9, 1.1, 2.1), at(0.9, 0.6, 2.1), at(0.9, 0.6, 1.9)])).toBe(false);
+  });
+
+  it('splits it into its own mesh that casts no shadow', () => {
+    const { m } = model();
+    const mesh = m.children[0] as THREE.Mesh;
+    const pos = mesh.geometry.getAttribute('position').array as Float32Array;
+    const panel = [0.9, 1.1, 1.0, 0.2, 1.5, 1.0, 0, 0.7, 1.0];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...pos, ...panel], 3));
+    mesh.geometry = g;
+    fitAirboat(m);
+    const cage = m.getObjectByName(AIRBOAT_CAGE) as THREE.Mesh;
+    expect(cage.geometry.index!.count).toBe(3);
+    expect(cage.castShadow).toBe(false);
+  });
+});
+
+describe('airboat waterline', () => {
+  // The water's cut-out must stay under her flat bottom (z -1.75 at the waterline forward to the transom at +1.55, 0.87 m
+  // half-beam, measured off the model): past it the missing water showed as a black slab astern of her (#1074).
+  it('keeps the water cut-out inside her hull', () => {
+    const w = HULL_WATERLINE[VehicleModel.Airboat]!;
+    const half = w.halfLength * HULL_INSET;
+    expect(w.centre + half).toBeLessThanOrEqual(1.55);
+    expect(w.centre - half).toBeGreaterThanOrEqual(-1.75);
+    expect(w.halfWidth * HULL_INSET).toBeLessThanOrEqual(0.87);
   });
 });

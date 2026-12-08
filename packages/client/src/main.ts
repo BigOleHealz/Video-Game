@@ -1447,6 +1447,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
   marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
+  marine.onFanWash = (e, dt) => fx.fanWash(e, dt);
   marine.onLanding = (e) => {
     fx.hullLanding(e);
   };
