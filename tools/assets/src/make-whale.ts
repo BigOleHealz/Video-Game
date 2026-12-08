@@ -24,7 +24,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
+import { dedup, prune, simplify, simplifyPrimitive, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { importModel } from './import-model';
 
@@ -38,13 +38,18 @@ interface Species {
   eyes: string[];
   /** Straighten the spine (the centre line of the side view) to a level line. */
   straighten: boolean;
+  /**
+   * Keep the source's painted skin: its texture coordinates, colour map and normal map (the throat's pleats, the
+   * flippers' knobs) come through at `texSize`, and the shader draws on top of them instead of painting from scratch.
+   */
+  keepSkin?: { texSize: number; /** Triangle share kept of these materials' primitives (small parts: barnacles). */ thin: Record<string, number> };
   /** Squid: the arms (past `armsFrom`, a share of the length from the mantle tip) are drawn out by `stretch`. */
   armsFrom?: number;
   stretch?: number;
 }
 
 const SPECIES: Record<string, Species> = {
-  humpback: { rx: 0, ry: -90, tris: 9000, drop: ['hujitubo1'], eyes: ['eye_mat'], straighten: true },
+  humpback: { rx: 0, ry: -90, tris: 22000, drop: [], eyes: ['eye_mat'], straighten: true, keepSkin: { texSize: 1024, thin: { hujitubo1: 0.3 } } },
   'sperm-whale': { rx: 0, ry: 180, tris: 9000, drop: [], eyes: ['Material.003', 'Material.004'], straighten: false },
 };
 
@@ -60,29 +65,54 @@ const smooth = (e0: number, e1: number, x: number): number => {
 
 await MeshoptSimplifier.ready;
 const io = new NodeIO().setLogger(new Logger(Logger.Verbosity.WARN)).registerExtensions(ALL_EXTENSIONS);
-const doc = await io.readBinary(await importModel(readFileSync(source), { tris: 1e9, error: 0, tex: 64, length: 1, rx: spec.rx, ry: spec.ry, rz: 0, ground: false, join: true, drop: spec.drop }));
+const doc = await io.readBinary(await importModel(readFileSync(source), { tris: 1e9, error: 0, tex: spec.keepSkin?.texSize ?? 64, length: 1, rx: spec.rx, ry: spec.ry, rz: 0, ground: false, join: true, drop: spec.drop }));
 const root = doc.getRoot();
 // Which primitives are eyes, by their material, before the materials go.
 const eyePrims = new Set(root.listMeshes().flatMap((m) => m.listPrimitives()).filter((p) => spec.eyes.includes(p.getMaterial()?.getName() ?? '')));
-for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) for (const s of prim.listSemantics()) if (s !== 'POSITION') prim.setAttribute(s, null);
+const skin = spec.keepSkin;
+// The source's skin maps (every material shares one atlas), kept before the materials go.
+const skinMaps = skin ? root.listMaterials().find((m) => m.getBaseColorTexture()) : undefined;
+const baseImage = skinMaps?.getBaseColorTexture();
+const normalImage = skinMaps?.getNormalTexture();
+const keep = new Set(skin ? ['POSITION', 'TEXCOORD_0'] : ['POSITION']);
+for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) for (const s of prim.listSemantics()) if (!keep.has(s)) prim.setAttribute(s, null);
 await doc.transform(weld(), dedup());
 const before = root.listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + p.getIndices()!.getCount() / 3, 0);
-await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, tris / before), error: 0.004 }));
+if (skin) {
+  // The body to the budget (less what the thinned small parts keep), each small part by its own share.
+  const prims = root.listMeshes().flatMap((m) => m.listPrimitives());
+  const share = (p: (typeof prims)[number]): number | undefined => skin.thin[p.getMaterial()?.getName() ?? ''];
+  const count = (p: (typeof prims)[number]): number => p.getIndices()!.getCount() / 3;
+  const small = prims.filter((p) => share(p) !== undefined && !eyePrims.has(p)).reduce((n, p) => n + count(p) * share(p)!, 0);
+  const bodyTris = prims.filter((p) => share(p) === undefined && !eyePrims.has(p)).reduce((n, p) => n + count(p), 0);
+  const ratio = Math.min(1, Math.max(0.05, (tris - small) / bodyTris));
+  for (const p of prims) {
+    if (eyePrims.has(p)) continue;
+    simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: share(p) ?? ratio, error: share(p) !== undefined ? 0.01 : 0.002, lockBorder: true });
+  }
+} else await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, tris / before), error: 0.004 }));
 
 // Merge every primitive into one, flagging the eyes' vertices (the node transforms are already baked by importModel).
 const posList: number[] = [];
 const idxList: number[] = [];
 const eyeList: number[] = [];
+const uvList: number[] = [];
 for (const node of root.listNodes()) {
   const mesh = node.getMesh();
   if (!mesh) continue;
   const m = node.getWorldMatrix();
   for (const prim of mesh.listPrimitives()) {
     const p = prim.getAttribute('POSITION')!;
+    const uv = prim.getAttribute('TEXCOORD_0');
     const base = posList.length / 3;
     const v = [0, 0, 0];
+    const w = [0, 0];
     for (let i = 0; i < p.getCount(); i++) {
       p.getElement(i, v);
+      if (skin) {
+        if (uv) uv.getElement(i, w);
+        uvList.push(uv ? w[0]! : 0, uv ? w[1]! : 0);
+      }
       posList.push(m[0]! * v[0]! + m[4]! * v[1]! + m[8]! * v[2]! + m[12]!, m[1]! * v[0]! + m[5]! * v[1]! + m[9]! * v[2]! + m[13]!, m[2]! * v[0]! + m[6]! * v[1]! + m[10]! * v[2]! + m[14]!);
       eyeList.push(eyePrims.has(prim) ? 1 : 0);
     }
@@ -93,6 +123,7 @@ for (const node of root.listNodes()) {
 const pos = new Float32Array(posList);
 const idx = new Uint32Array(idxList);
 const eye = new Float32Array(eyeList);
+const uvs = new Float32Array(uvList);
 const nv = pos.length / 3;
 const nt = idx.length / 3;
 console.log(`${before} → ${nt} triangles, ${nv} vertices, ${eye.filter((e) => e > 0).length} eye vertices`);
@@ -134,6 +165,66 @@ function centreLine(bins: number, halfWidth: number, passes: number): Float32Arr
 if (spec.straighten) {
   const BINS = 48;
   const c = centreLine(BINS, spec.armsFrom ? 0.08 : 0.05, 6);
+  // Whales: the flippers hang far below the spine, and bent with it they'd shear flat like sheets. So the front, as
+  // far back as the flippers reach, is held rigid and only the body behind is straightened, along a smooth fitted curve
+  // (level where it leaves the front, a cubic behind) with each point moved from its nearest point on that curve:
+  // the binned line's kinks fold the skin into dents.
+  if (!spec.armsFrom) {
+    let reach = -0.5;
+    for (let i = 0; i < nv; i++) if (Math.abs(pos[i * 3]!) > 0.08 && pos[i * 3 + 2]! < 0.3) reach = Math.max(reach, pos[i * 3 + 2]!);
+    const zh = reach + 0.03;
+    const binZ = (b: number): number => (b + 0.5) / BINS - 0.5;
+    // Least squares for y = c0 + a u² + b u³ (u = z - zh) over the bins behind zh, c0 the line where it leaves the front.
+    const h = Math.max(0, Math.min(BINS - 1, Math.round((zh + 0.5) * BINS - 0.5)));
+    const c0 = c[h]!;
+    let s22 = 0, s23 = 0, s33 = 0, r2 = 0, r3 = 0;
+    for (let b = h; b < BINS; b++) {
+      const u = binZ(b) - zh;
+      if (u <= 0) continue;
+      const u2 = u * u, u3 = u2 * u, r = c[b]! - c0;
+      s22 += u2 * u2; s23 += u2 * u3; s33 += u3 * u3; r2 += r * u2; r3 += r * u3;
+    }
+    const det = s22 * s33 - s23 * s23;
+    const qa = det ? (r2 * s33 - r3 * s23) / det : 0;
+    const qb = det ? (s22 * r3 - s23 * r2) / det : 0;
+    const curve = (z: number): number => { const u = Math.max(0, z - zh); return c0 + qa * u * u + qb * u * u * u; };
+    const slopeAt = (z: number): number => { const u = Math.max(0, z - zh); return 2 * qa * u + 3 * qb * u * u; };
+    // Arc length from zh along the curve, tabulated.
+    const STEPS = 400;
+    const arc = new Float32Array(STEPS + 1);
+    for (let k = 0; k < STEPS; k++) {
+      const za = zh + (k + 0.5) * (0.5 - zh + 0.05) / STEPS;
+      arc[k + 1] = arc[k]! + Math.hypot(1, slopeAt(za)) * (0.5 - zh + 0.05) / STEPS;
+    }
+    const arcAt = (z: number): number => {
+      const f = Math.max(0, Math.min(STEPS - 1e-3, ((z - zh) / (0.5 - zh + 0.05)) * STEPS));
+      const k = Math.floor(f);
+      return arc[k]! + (arc[k + 1]! - arc[k]!) * (f - k);
+    };
+    if (process.env.WHALE_DEBUG) console.log(`flippers reach z ${reach.toFixed(3)}; curve behind ${zh.toFixed(3)}: ${c0.toFixed(3)} + ${qa.toFixed(3)}u² + ${qb.toFixed(3)}u³`);
+    for (let i = 0; i < nv; i++) {
+      const z = pos[i * 3 + 2]!;
+      const y = pos[i * 3 + 1]!;
+      if (z <= zh) { pos[i * 3 + 1] = y - c0; continue; }
+      // The nearest point on the curve: Newton on (P - C(t)) . C'(t) = 0.
+      let t = z;
+      for (let it = 0; it < 8; it++) {
+        const m = slopeAt(t);
+        const u = Math.max(0, t - zh);
+        const m2 = 2 * qa + 6 * qb * u;
+        const g = (z - t) + (y - curve(t)) * m;
+        const dg = -1 - m * m + (y - curve(t)) * m2;
+        t = Math.max(zh, t - g / dg);
+      }
+      const m = slopeAt(t);
+      const len = Math.hypot(1, m);
+      // Signed distance along the curve's normal (up is positive).
+      const off = ((y - curve(t)) - m * (z - t)) / len;
+      const along = arcAt(t) + ((z - t) + m * (y - curve(t))) / len;
+      pos[i * 3 + 2] = zh + along;
+      pos[i * 3 + 1] = off;
+    }
+  } else {
   // For the squid only the mantle (and head) set the line; past them the arms follow the last of it.
   const last = spec.armsFrom ? Math.floor(spec.armsFrom * BINS) : BINS - 1;
   for (let b = last + 1; b < BINS; b++) c[b] = c[last]! + (c[last]! - c[last - 1]!) * (b - last);
@@ -155,6 +246,7 @@ if (spec.straighten) {
     const along = s[b]! + (s[b + 1]! - s[b]!) * u;
     pos[i * 3 + 2] = along - off * Math.sin(th);
     pos[i * 3 + 1] = off * Math.cos(th);
+  }
   }
 }
 
@@ -187,6 +279,23 @@ for (let i = 0; i < idx.length; i += 3) {
   const e2 = [pos[c]! - pos[a]!, pos[c + 1]! - pos[a + 1]!, pos[c + 2]! - pos[a + 2]!];
   const n = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
   for (const v of [a, b, c]) for (let k = 0; k < 3; k++) normal[v + k]! += n[k]!;
+}
+// Vertices split only by a texture seam share one position: give them one normal, or the seam shows as a crease.
+{
+  const key = (i: number): string => `${pos[i * 3]!.toFixed(6)},${pos[i * 3 + 1]!.toFixed(6)},${pos[i * 3 + 2]!.toFixed(6)}`;
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < nv; i++) {
+    const k = key(i);
+    const g = groups.get(k);
+    if (g) g.push(i);
+    else groups.set(k, [i]);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const sum = [0, 0, 0];
+    for (const i of g) for (let k = 0; k < 3; k++) sum[k]! += normal[i * 3 + k]!;
+    for (const i of g) for (let k = 0; k < 3; k++) normal[i * 3 + k] = sum[k]!;
+  }
 }
 for (let i = 0; i < nv; i++) {
   const l = Math.hypot(normal[i * 3]!, normal[i * 3 + 1]!, normal[i * 3 + 2]!) || 1;
@@ -337,7 +446,18 @@ const prim = outDoc
   .setAttribute('NORMAL', outDoc.createAccessor().setType('VEC3').setArray(normal).setBuffer(buffer))
   .setAttribute('COLOR_0', outDoc.createAccessor().setType('VEC4').setArray(colour).setBuffer(buffer))
   .setIndices(outDoc.createAccessor().setType('SCALAR').setArray(nv < 65535 ? new Uint16Array(idx) : idx).setBuffer(buffer))
-  .setMaterial(outDoc.createMaterial(`${kind}-skin`).setRoughnessFactor(0.55).setMetallicFactor(0).setBaseColorFactor([0.2, 0.22, 0.24, 1]));
+  .setMaterial(outDoc.createMaterial(`${kind}-skin`).setRoughnessFactor(0.55).setMetallicFactor(0).setBaseColorFactor(skin ? [1, 1, 1, 1] : [0.2, 0.22, 0.24, 1]));
+if (skin) {
+  prim.setAttribute('TEXCOORD_0', outDoc.createAccessor().setType('VEC2').setArray(uvs).setBuffer(buffer));
+  // Only the colour and normal maps: the source's packed metal/roughness map is fully metallic in blue (a sky-blue
+  // sheen if a factor ever let it through), and the game sets its own roughness.
+  const copy = (t: typeof baseImage, name: string) => t && outDoc.createTexture(name).setImage(t.getImage()!).setMimeType(t.getMimeType());
+  const mat = prim.getMaterial()!;
+  const base = copy(baseImage, `${kind}-colour`);
+  const nrm = copy(normalImage, `${kind}-normal`);
+  if (base) mat.setBaseColorTexture(base);
+  if (nrm) mat.setNormalTexture(nrm);
+}
 const mesh = outDoc.createMesh(kind).addPrimitive(prim);
 outDoc.createScene(kind).addChild(outDoc.createNode(kind).setMesh(mesh));
 await outDoc.transform(prune());
