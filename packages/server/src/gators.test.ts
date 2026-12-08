@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CAMP_GATORS, CITY, gatorHomeDepth, gatorHomes, wreckGatorHome, gladesBedY, initPhysics, mangroveGatorBedY, mangroveGatorHomes, overlookLevels, MarinePhase, MAX_HEALTH, MoveMode, Species, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
-import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome, ISLAND_GATORS, MANGROVE_GATOR_COUNT, MANGROVE_POD } from './gators';
+import { GATOR_COUNT, GATOR_SHY, gatorCanGo, gatorHome, gatorJaws, ISLAND_GATORS, MANGROVE_GATOR_COUNT, MANGROVE_POD } from './gators';
 
 beforeAll(() => initPhysics());
 
@@ -103,6 +103,63 @@ describe('alligators', () => {
       room.step();
     }
     expect(room.sim.players.get(id)!.health!).toBeGreaterThanOrEqual(health);
+  });
+
+  it('hold the prey down in its jaws through the bite and the roll, and let a live one get up after', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const g = gatorsOf(room)[5]!;
+    const x = g.x - Math.sin(g.yaw) * 6;
+    const z = g.z - Math.cos(g.yaw) * 6;
+    for (let i = 0; i < ticks(20) && g.phase !== MarinePhase.Bite; i++) {
+      stand(room, id, x, z);
+      room.step();
+    }
+    expect(g.phase).toBe(MarinePhase.Bite);
+    const p = room.sim.players.get(id)!;
+    const reach = (3.4 / 2) * g.scale * 0.92;
+    let held = 0;
+    // Left to themselves now (no more teleports): they can't swim off; the jaws have them.
+    for (let i = 0; i < ticks(10) && (g.phase === MarinePhase.Bite || g.phase === MarinePhase.Feed); i++) {
+      room.step();
+      if (g.phase !== MarinePhase.Feed) continue;
+      held++;
+      expect(p.down).toBe(true);
+      const jaws = gatorJaws(g, reach);
+      expect(Math.hypot(jaws.x - p.x, jaws.z - p.z)).toBeLessThan(0.05);
+    }
+    expect(g.phase).toBe(MarinePhase.Retreat);
+    expect(held).toBeGreaterThan(ticks(1.5));
+    expect(p.health!).toBeGreaterThan(0);
+    // Let go: they lie a moment, then are up again.
+    for (let i = 0; i < ticks(1); i++) room.step();
+    expect(p.down).toBeFalsy();
+  });
+
+  it('roll a kill, then drag it under', () => {
+    const room = new Room(CITY, { marine: true });
+    const id = room.addPlayer().id;
+    const g = gatorsOf(room)[5]!;
+    const x = g.x - Math.sin(g.yaw) * 6;
+    const z = g.z - Math.cos(g.yaw) * 6;
+    for (let i = 0; i < ticks(20) && g.phase !== MarinePhase.Bite; i++) {
+      // Nearly dead already: the bite kills.
+      room.sim.players.get(id)!.health = 10;
+      stand(room, id, x, z);
+      room.step();
+    }
+    expect(room.sim.players.get(id)!.health).toBe(0);
+    const surface = g.y;
+    let deepest = surface;
+    for (let i = 0; i < ticks(10) && (g.phase === MarinePhase.Bite || g.phase === MarinePhase.Feed); i++) {
+      room.step();
+      deepest = Math.min(deepest, g.y);
+    }
+    // Let go (it swims off, or settles if they've respawned far away first).
+    expect([MarinePhase.Retreat, MarinePhase.Cruise]).toContain(g.phase);
+    // Down on the bottom of its hole with it (this one's is shallow: under the surface, the belly on the mud).
+    expect(deepest).toBeLessThan(surface - 0.15);
+    expect(deepest).toBeLessThan(gladesBedY(g.x, g.z) + 0.25);
   });
 
   it('leave anyone out of the water alone, and slide off the bank from someone close by', () => {

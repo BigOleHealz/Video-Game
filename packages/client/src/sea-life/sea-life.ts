@@ -4,6 +4,7 @@ import type { AssetLibrary } from '../assets';
 import { MANATEE_MODEL, Manatees, type ManateePose } from './manatee';
 import { releaseClone } from '../release';
 import { newMount, type Mount } from '../speargun';
+import { gatorPose, rollAngle, rollEffort, type GatorPose } from './gator-pose';
 
 /**
  * Sea life as drawn: the great white shark and common dolphin models with their swim clips, and
@@ -55,7 +56,25 @@ interface GatorBones {
   jaw: THREE.Object3D | null;
   neck: THREE.Object3D | null;
   tail: THREE.Object3D[];
+  /** Front left, front right, hind left, hind right (missing from a model built before they were added). */
+  legs: (THREE.Object3D | null)[];
 }
+
+/** What an alligator's view eases between frames: the roll drawn, the legs' tuck, the tail's bend, the lunge's rise. */
+interface GatorState {
+  spin: number;
+  tuck: number;
+  bend: number;
+  rise: number;
+  pitch: number;
+  /** Seconds to the next burst of white water (or bubbles) while it rolls. */
+  churn: number;
+  pose: GatorPose | null;
+}
+
+/** Where a gator's teeth close on what it holds, in its model's units from the neck joint (1 m model: the hinge is at z -0.344, the snout's tip at -0.5). */
+const GATOR_BITE_AT = new THREE.Vector3(0, -0.012, -0.22);
+const TAU = Math.PI * 2;
 
 export interface SeaLifeOptions {
   /** Most animals drawn at once (manatees aside), and how far from the camera (m). */
@@ -114,8 +133,11 @@ interface View {
   gape: boolean;
   /** Seconds since a shark started tearing at a body (big while it isn't). */
   tear: number;
-  /** An alligator's bones, once its model is in. */
+  /** An alligator's bones, once its model is in, and what its pose eases. */
   gator: GatorBones | null;
+  gs: GatorState;
+  /** Seconds since its phase last changed. */
+  age: number;
 }
 
 /** A chunk torn off a floating body, for the effects (sea-gore drawTear). */
@@ -142,6 +164,7 @@ const GAPE_RANGE = 4;
 const EATEN_LENGTH = 0.38;
 const EATEN_GIRTH = 0.62;
 const UNIT = new THREE.Vector3(1, 1, 1);
+const GRIP = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(), at: new THREE.Vector3() };
 const BODY = new THREE.Matrix4();
 const SIZE = new THREE.Matrix4();
 const POSE: ManateePose = { matrix: new THREE.Matrix4(), stroke: 0, effort: 0, nod: 0, seed: 0 };
@@ -176,6 +199,12 @@ export class SeaLife {
   onBreath?: (x: number, z: number, size: number) => void;
   /** An alligator's call: a growl as it lunges or starts its death roll, a hiss as it slides off its bank. */
   onGatorCall?: (at: { x: number; y: number; z: number }, kind: 'growl' | 'hiss') => void;
+  /**
+   * An alligator in the water: `surge` as it bursts out at someone (white water thrown both ways), `bow` each frame of
+   * the lunge (the bow wave off its snout, `size` its speed in m/s, `dt` the frame), `strike` as its jaws slam shut at
+   * the surface, `bubbles` as it takes a body under.
+   */
+  onGatorWater?: (kind: 'surge' | 'bow' | 'strike' | 'bubbles', x: number, y: number, z: number, yaw: number, size: number, dt: number) => void;
   /** A frenzied shark thrashing at the surface: white water at (x, z), `size` its scale. */
   onChurn?: (x: number, z: number, size: number) => void;
   /** A frenzied shark's jaws snapping through the blood (it takes what floats there). */
@@ -313,7 +342,7 @@ export class SeaLife {
     root.add(body);
     root.rotation.order = 'YXZ';
     this.group.add(root);
-    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount(), bites: -1, lengthK: 1, girthK: 1, gape: false, tear: 99, gator: null };
+    const view: View = { id: a.id, species: a.species, root, body, mixer: null, swim: null, bite: null, herd: false, loading: true, speed: 0, last: null, phase: a.phase, roll: 0, jaw: 0, stroke: a.id, nod: 0, surfaced: false, lunging: false, churn: 0, bleed: -1, bleedNext: 0, flinch: 99, mount: newMount(), bites: -1, lengthK: 1, girthK: 1, gape: false, tear: 99, gator: null, gs: { spin: 0, tuck: 0, bend: 0, rise: 0, pitch: 0, churn: 0, pose: null }, age: 0 };
     this.views.set(a.id, view);
     const length = SPECIES[a.species].length * marineScale(a.id);
     const look = LOOKS[a.species];
@@ -343,7 +372,7 @@ export class SeaLife {
         });
         body.add(model);
         if (a.species === Species.Alligator) {
-          view.gator = { jaw: model.getObjectByName('jaw') ?? null, neck: model.getObjectByName('neck') ?? null, tail: [1, 2, 3, 4].map((k) => model.getObjectByName(`tail${k}`)).filter((b): b is THREE.Object3D => !!b) };
+          view.gator = { jaw: model.getObjectByName('jaw') ?? null, neck: model.getObjectByName('neck') ?? null, tail: [1, 2, 3, 4].map((k) => model.getObjectByName(`tail${k}`)).filter((b): b is THREE.Object3D => !!b), legs: ['legFL', 'legFR', 'legHL', 'legHR'].map((n) => model.getObjectByName(n) ?? null) };
           return;
         }
         view.mixer = new THREE.AnimationMixer(model);
@@ -430,9 +459,14 @@ export class SeaLife {
     } else v.last = p.clone();
     // Blood in the water: a bite, and more when it kills and holds on.
     if (a.phase !== v.phase) {
+      v.age = 0;
       if (a.species === Species.Alligator) {
         if (a.phase === MarinePhase.Charge || a.phase === MarinePhase.Feed) this.onGatorCall?.(a, 'growl');
         else if (a.phase === MarinePhase.Retreat && v.phase === MarinePhase.Bask) this.onGatorCall?.(a, 'hiss');
+        const m = this.mouth(a, FORWARD);
+        // Out of the water at them in a burst of spray; then the jaws slam shut on them in a gout of white water.
+        if (a.phase === MarinePhase.Charge && a.y > WATER_LEVEL - 0.6) this.onGatorWater?.('surge', m.x, WATER_LEVEL, m.z, a.yaw, 1, 0);
+        if (a.phase === MarinePhase.Bite || (a.phase === MarinePhase.Feed && v.phase !== MarinePhase.Bite)) this.onGatorWater?.('strike', m.x, WATER_LEVEL, m.z, a.yaw, 1, 0);
       }
       // A bite, and a bigger bloom when it kills and holds on (a kill's Bite may pass between two frames: then Feed makes both).
       if (a.phase === MarinePhase.Bite) this.bite(a, 1);
@@ -458,6 +492,7 @@ export class SeaLife {
       } else v.bleed = -1;
       v.phase = a.phase;
     }
+    v.age += dt;
     if (v.bleed >= 0 && v.bleed < BLEED_SECONDS) {
       v.bleed += dt;
       v.bleedNext -= dt;
@@ -480,7 +515,7 @@ export class SeaLife {
     // Body: heading, nose up or down, a little bank into turns (from the yaw rate), belly up when dead.
     v.root.rotation.set(a.pitch * (dead ? 0 : 1), a.yaw, v.roll, 'YXZ');
     // A shark that has a kill shakes it hard side to side (the body in its jaws goes with the head); an alligator rolls.
-    if (a.phase === MarinePhase.Feed && a.species === Species.Alligator) v.root.rotation.z += this.time * 7.5;
+    if (a.species === Species.Alligator) this.gatorBody(v, a, dt);
     else if (a.phase === MarinePhase.Feed) {
       v.root.rotation.y += Math.sin(this.time * 13 + a.id) * 0.38;
       v.root.rotation.z += Math.sin(this.time * 9.5 + a.id) * 0.22;
@@ -517,7 +552,7 @@ export class SeaLife {
     const effort = Math.max(0, Math.min(1, v.speed / (pace * 2)));
     const feeding = a.phase === MarinePhase.Feed || a.phase === MarinePhase.Tear || v.lunging;
     const flinching = a.phase === MarinePhase.Flinch;
-    if (v.gator) this.poseGator(v, v.gator, a, dt, effort);
+    if (v.gator) this.poseGator(v, v.gator, dt);
     else if (v.mixer) {
       if (v.swim) {
         // Strokes follow speed; a feeding shark thrashes; a leaping dolphin glides; the dead are still.
@@ -537,31 +572,84 @@ export class SeaLife {
   }
 
   /**
-   * An alligator's tail, jaw and neck from what it's doing: a slow sweep of the tail as it drifts, harder the faster it
-   * goes and hardest in a lunge; still on the bank, mouth agape in the sun; jaws wide through the lunge and clamped
-   * through the bite and the roll; the tail lifted to the surface while it floats.
+   * An alligator's body as a whole (gator-pose.ts): the lunge's rise out of the water, nose up; the death roll, in bursts
+   * that stop on whole turns (and, if the hold ends mid-turn, carried on round to the nearest one rather than snapped
+   * back); and the water it throws about: a bow wave through the lunge, white water and blood as it rolls at the
+   * surface, bubbles as it takes a body down.
    */
-  private poseGator(v: View, bones: GatorBones, a: MarineSnapshot, dt: number, effort: number): void {
-    const dead = a.phase === MarinePhase.Dead;
-    const basking = a.phase === MarinePhase.Bask;
-    const lunging = a.phase === MarinePhase.Charge;
-    const rolling = a.phase === MarinePhase.Feed || a.phase === MarinePhase.Bite;
-    const afloat = !basking && a.y > WATER_LEVEL - 0.4;
-    const sweep = dead || rolling ? 0 : basking ? 0.015 : lunging ? 0.42 : 0.06 + 0.3 * effort;
-    v.stroke += dt * (dead ? 0 : basking ? 0.4 : lunging ? 9 : 1.4 + 3.5 * effort);
-    bones.tail.forEach((b, k) => {
-      b.rotation.y = sweep * Math.sin(v.stroke - k * 0.95) * (0.6 + k * 0.25);
-      // Floating, the tail rides up to lie along the surface; on the mud it rests as modelled.
-      b.rotation.x += ((afloat ? -0.05 : 0) - b.rotation.x) * Math.min(1, dt * 3);
-    });
-    const gape = lunging ? 0.95 : rolling ? 0.08 : basking ? 0.32 + 0.04 * Math.sin(this.time * 0.3 + a.id) : 0;
-    v.jaw += (gape - v.jaw) * Math.min(1, dt * (lunging ? 14 : 3));
-    if (bones.jaw) bones.jaw.rotation.x = -v.jaw;
-    // The head swings a little against the tail's sweep, and is thrown up as it lunges.
-    if (bones.neck) {
-      bones.neck.rotation.y = -sweep * 0.35 * Math.sin(v.stroke + 0.6);
-      bones.neck.rotation.x += ((lunging ? 0.18 : 0) - bones.neck.rotation.x) * Math.min(1, dt * 8);
+  private gatorBody(v: View, a: MarineSnapshot, dt: number): void {
+    const g = v.gs;
+    const side = a.id % 2 ? 1 : -1;
+    const afloat = a.phase !== MarinePhase.Bask && a.y > WATER_LEVEL - 0.4;
+    const pace = LOOKS[Species.Alligator]!.pace;
+    g.pose = gatorPose(a.phase, v.age, Math.max(0, Math.min(1, v.speed / (pace * 2))), side, afloat, this.time, a.id);
+    const length = SPECIES[Species.Alligator].length * marineScale(a.id);
+    const feeding = a.phase === MarinePhase.Feed;
+    if (feeding) g.spin = side * rollAngle(v.age);
+    else if (g.spin !== 0) {
+      // On round to the nearest whole turn, then square.
+      const square = Math.round(g.spin / TAU) * TAU;
+      g.spin += (square - g.spin) * Math.min(1, dt * 6);
+      if (Math.abs(square - g.spin) < 0.01) g.spin = 0;
     }
+    const k = Math.min(1, dt * (a.phase === MarinePhase.Charge ? 14 : 4));
+    g.rise += (g.pose.rise - g.rise) * k;
+    g.pitch += (g.pose.pitch - g.pitch) * k;
+    v.root.position.y += g.rise * length;
+    v.root.rotation.x += g.pitch;
+    v.root.rotation.z += g.spin;
+    const m = this.mouth(a, FORWARD);
+    if (a.phase === MarinePhase.Charge && afloat) this.onGatorWater?.('bow', m.x, WATER_LEVEL, m.z, a.yaw, v.speed, dt);
+    if (!feeding) {
+      g.churn = 0;
+      return;
+    }
+    g.churn -= dt;
+    if (g.churn > 0) return;
+    const effort = rollEffort(v.age);
+    if (a.y < WATER_LEVEL - 0.45) {
+      // Under with it: a stream of bubbles where it went down.
+      g.churn = 0.25;
+      this.onGatorWater?.('bubbles', a.x, a.y, a.z, a.yaw, 3, 0);
+      return;
+    }
+    // Rolling at the surface: bursts of white water, flank and tail breaking it in turn, and the blood with them.
+    g.churn = effort > 0.15 ? 0.1 : 0.4;
+    const along = (Math.random() - 0.3) * length * 0.5;
+    this.onChurn?.(a.x - Math.sin(a.yaw) * along, a.z - Math.cos(a.yaw) * along, 0.35 + 0.55 * effort);
+  }
+
+  /**
+   * An alligator's bones from the pose its body set this frame (gator-pose.ts): the jaws, the neck swung and raised, the
+   * tail's sweep and bend, the legs folded flat along its sides as it swims and rolls.
+   */
+  private poseGator(v: View, bones: GatorBones, dt: number): void {
+    const g = v.gs;
+    const pose = g.pose;
+    if (!pose) return;
+    v.stroke += dt * pose.stroke;
+    const snap = pose.jawRate > 10;
+    g.bend += (pose.tailBend - g.bend) * Math.min(1, dt * 5);
+    g.tuck += (pose.tuck - g.tuck) * Math.min(1, dt * (snap ? 10 : 3));
+    bones.tail.forEach((b, k) => {
+      b.rotation.y = g.bend * (0.8 + 0.2 * k) + pose.sweep * Math.sin(v.stroke - k * 0.95) * (0.6 + k * 0.25);
+      // Floating, the tail rides up to lie along the surface; on the mud it rests as modelled.
+      b.rotation.x += ((pose.tuck > 0 && pose.sweep < 0.5 ? -0.05 : 0) - b.rotation.x) * Math.min(1, dt * 3);
+    });
+    v.jaw += (pose.gape - v.jaw) * Math.min(1, dt * pose.jawRate);
+    if (bones.jaw) bones.jaw.rotation.x = -v.jaw;
+    if (bones.neck) {
+      // The head swings a little against the tail's sweep; struck and rolling, it's flung hard to one side.
+      const yaw = pose.neckYaw - pose.sweep * 0.35 * Math.sin(v.stroke + 0.6);
+      bones.neck.rotation.y += (yaw - bones.neck.rotation.y) * Math.min(1, dt * (snap ? 24 : 6));
+      bones.neck.rotation.x += (pose.neckPitch - bones.neck.rotation.x) * Math.min(1, dt * 8);
+    }
+    // Legs folded back and up against the flanks (left legs turn one way, right the other).
+    bones.legs.forEach((b, k) => {
+      if (!b) return;
+      const s = k % 2 ? -1 : 1;
+      b.rotation.set(0, s * 1.25 * g.tuck, -s * 0.35 * g.tuck);
+    });
   }
 
   /** A manatee (or stand-in) into the herd: its tail stroke, head dip and body frame, and a splash when it breathes. */
@@ -688,6 +776,19 @@ export class SeaLife {
     const reach = (SPECIES[v.species].length / 2) * marineScale(id) * 0.92;
     v.root.updateMatrixWorld();
     return out.set(0, -0.08, -reach).applyMatrix4(v.root.matrixWorld);
+  }
+
+  /**
+   * Where an alligator's teeth hold what it has in its jaws, as a world matrix (no scale; +Z back along its head, +Y up
+   * out of it), turning with its head and its roll; null if it isn't drawn with its bones.
+   */
+  gatorGrip(id: number, out: THREE.Matrix4): THREE.Matrix4 | null {
+    const neck = this.views.get(id)?.gator?.neck;
+    if (!neck) return null;
+    this.views.get(id)!.root.updateMatrixWorld(true);
+    neck.matrixWorld.decompose(GRIP.p, GRIP.q, GRIP.s);
+    GRIP.at.copy(GATOR_BITE_AT).multiply(GRIP.s).applyQuaternion(GRIP.q).add(GRIP.p);
+    return out.compose(GRIP.at, GRIP.q, UNIT);
   }
 
   dispose(): void {

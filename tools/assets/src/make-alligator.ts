@@ -8,7 +8,7 @@
  * - poses it on its own skeleton with the tail laid out straight behind (each tail joint turned about the vertical
  *   until its bone points straight back), and bakes that skin away;
  * - finds the lower jaw (every vertex mostly weighted to the jaw joint's chain) and gives the animal a small skeleton of
- *   its own (`neck`, `jaw` on its hinge, `tail1`..`tail4`) for the client to pose: the mouth opens by turning `jaw`
+ *   its own (`neck`, `jaw` on its hinge, `tail1`..`tail4`, `legFL`..`legHR`) for the client to pose: the mouth opens by turning `jaw`
  *   about x, the tail sweeps by turning the tail joints about y;
  * - turns it nose to -z, scales it to 1 m long, centred, and reduces it to a triangle budget with 1024 px textures
  *   here, with the seams held, then import-model.ts).
@@ -201,9 +201,9 @@ const io2 = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies
 const out = await io2.readBinary(bytes);
 const r = out.getRoot();
 // A skeleton of its own, for the client to pose: a neck, the lower jaw on its hinge, and four joints down the tail
-// (the source's 65 named in Cyrillic, with the legs splayed for a walk, aren't worth keeping). Vertices are weighted by
-// how far along the body they lie, the jaw's wholly to the jaw, and the legs to the body so they don't swing with the
-// neck or the tail.
+// (the source's 65 named in Cyrillic aren't worth keeping), and one at each leg's shoulder or hip. Vertices are weighted
+// by how far along the body they lie, the jaw's wholly to the jaw, and the legs to their own joints (and the trunk) so
+// they fold at the shoulder rather than swing with the neck or the tail.
 const host = r.listNodes().find((n) => n.getMesh()?.listPrimitives().some((p) => p.getMaterial()?.getName() === 'jaw'));
 if (!host) throw new Error('no jaw primitive survived');
 const prims = host.getMesh()!.listPrimitives();
@@ -227,6 +227,12 @@ const spineY = (z: number): number => {
   }
   return n ? sum / n : 0;
 };
+/**
+ * Where the legs are (measured on the reduced model: the trunk is about 0.07 wide each side, the splayed feet reach
+ * 0.10-0.12): the front pair between z -0.34 and -0.18, the hind pair between -0.10 and 0.04. A vertex further out than
+ * `root` blends onto its leg's joint over `blend`, so the leg folds at the shoulder and the flank stays put.
+ */
+const LEGS = { front: { z: -0.27, z0: -0.345, z1: -0.175 }, hind: { z: -0.035, z0: -0.105, z1: 0.045 }, root: 0.058, blend: 0.02 } as const;
 const JOINTS = [
   { name: 'root', z: 0.0, parent: -1 },
   { name: 'neck', z: -0.2, parent: 0 },
@@ -235,8 +241,16 @@ const JOINTS = [
   { name: 'tail2', z: 0.22, parent: 3 },
   { name: 'tail3', z: 0.31, parent: 4 },
   { name: 'tail4', z: 0.4, parent: 5 },
+  // The legs, from the shoulders and hips (on the trunk's flank, at its middle height): the client tucks them flat
+  // along the body as it swims and rolls, as a real one does.
+  { name: 'legFL', z: LEGS.front.z, parent: 0 },
+  { name: 'legFR', z: LEGS.front.z, parent: 0 },
+  { name: 'legHL', z: LEGS.hind.z, parent: 0 },
+  { name: 'legHR', z: LEGS.hind.z, parent: 0 },
 ] as const;
-const at = JOINTS.map((j) => (j.name === 'jaw' ? hingeAt : ([0, spineY(j.z), j.z] as [number, number, number])));
+/** Which side a leg joint is on (-1 left, +1 right), or 0 for the spine's. */
+const legSide = (name: string): number => (name.startsWith('leg') ? (name.endsWith('L') ? -1 : 1) : 0);
+const at = JOINTS.map((j) => (j.name === 'jaw' ? hingeAt : ([legSide(j.name) * LEGS.root, spineY(j.z), j.z] as [number, number, number])));
 const nodes = JOINTS.map((j) => out.createNode(j.name));
 JOINTS.forEach((j, k) => {
   const p = j.parent >= 0 ? at[j.parent]! : [0, 0, 0];
@@ -255,8 +269,6 @@ const buffer = r.listBuffers()[0]!;
 skinOut.setInverseBindMatrices(out.createAccessor('ibmOut').setType('MAT4').setArray(new Float32Array(ibmOut)).setBuffer(buffer));
 // Along the body (z), which joints hold a vertex: between two knots it blends from one to the next.
 const KNOTS: readonly (readonly [number, number])[] = [[-1, 1], [-0.24, 1], [-0.14, 0], [0.08, 0], [0.15, 3], [0.24, 4], [0.33, 5], [0.42, 6], [1, 6]];
-/** Where the legs reach out past the body's flank, near the shoulders and hips: held by the body. */
-const LEG_REACH = 0.075;
 const v = [0, 0, 0];
 for (const p of prims) {
   const a = p.getAttribute('POSITION')!;
@@ -268,12 +280,22 @@ for (const p of prims) {
     let j1: number;
     let t = 0;
     if (p === jawPrim) j0 = j1 = 2;
-    else if (Math.abs(v[0]!) > LEG_REACH && ((v[2]! > -0.32 && v[2]! < -0.12) || (v[2]! > 0 && v[2]! < 0.2))) j0 = j1 = 0;
     else {
       const k = KNOTS.findIndex((knot, n) => n + 1 < KNOTS.length && v[2]! >= knot[0] && v[2]! < KNOTS[n + 1]![0]);
       const [a0, a1] = [KNOTS[Math.max(0, k)]!, KNOTS[Math.max(0, k) + 1]!];
       [j0, j1] = [a0[1], a1[1]];
       t = Math.min(1, Math.max(0, (v[2]! - a0[0]) / (a1[0] - a0[0])));
+    }
+    // Out past the flank by a shoulder or hip: onto that leg (fully once `blend` further out), the rest on the trunk.
+    const front = v[2]! > LEGS.front.z0 && v[2]! < LEGS.front.z1;
+    const hind = v[2]! > LEGS.hind.z0 && v[2]! < LEGS.hind.z1;
+    const spread = p === jawPrim ? 0 : Math.min(1, Math.max(0, (Math.abs(v[0]!) - LEGS.root) / LEGS.blend));
+    if ((front || hind) && spread > 0) {
+      const leg = 7 + (hind ? 2 : 0) + (v[0]! > 0 ? 1 : 0);
+      // The trunk's share stays on the root (a leg doesn't swing with the neck or the tail).
+      joints.set([0, leg, 0, 0], i * 4);
+      weights.set([1 - spread, spread, 0, 0], i * 4);
+      continue;
     }
     joints.set([j0, j1, 0, 0], i * 4);
     weights.set(j0 === j1 ? [1, 0, 0, 0] : [1 - t, t, 0, 0], i * 4);

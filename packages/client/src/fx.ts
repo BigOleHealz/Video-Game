@@ -2414,6 +2414,35 @@ export class Effects {
   }
 
   /**
+   * The bow wave off an animal surging along at the surface (an alligator's lunge): from its snout at (x, z), heading
+   * `yaw` at `speed` m/s, low sheets of white water peeled off to both sides and a little thrown on ahead. Nothing under
+   * about 2 m/s.
+   */
+  bowWave(x: number, z: number, yaw: number, speed: number, dt: number): void {
+    const pace = Math.min(1, Math.max(0, (speed - 2) / 6));
+    if (pace <= 0) return;
+    const key = -3_000_000;
+    let acc = (this.wet.get(key) ?? 0) + (10 + 34 * pace) * this.detail * dt;
+    const n = Math.floor(acc);
+    acc -= n;
+    this.wet.set(key, acc);
+    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)];
+    for (let i = 0; i < n; i++) {
+      const side = this.r() < 0.5 ? -1 : 1;
+      const out = 1.2 + this.r() * 2.4 * pace;
+      const back = this.r() * 1.2;
+      const s = this.smoke.spawn();
+      Object.assign(s, {
+        x: x - fx * back + rx * side * (0.15 + this.r() * 0.2), y: WATER_LEVEL + 0.06, z: z - fz * back + rz * side * (0.15 + this.r() * 0.2),
+        vx: fx * speed * 0.5 + rx * side * out, vy: 0.8 + this.r() * 1.8 * pace, vz: fz * speed * 0.5 + rz * side * out,
+        life: 0.35 + this.r() * 0.3, s0: 0.12, s1: 0.45 + this.r() * 0.35 * pace, alpha: 0.85, lift: -9.8, drag: 1.3, spin: (this.r() - 0.5) * 2, floor: WATER_LEVEL - 0.1, e0: 0, e1: 0.55,
+      });
+      this.tintSpray(s, 1, 1.7);
+    }
+  }
+
+  /**
    * An airboat's fan wash on the water (`rpm` 0..1): a low mist blown off the surface astern of her, rising and thinning
    * as it drifts back. Heavier with the throttle; under way it trails behind her (she outruns most of it).
    */

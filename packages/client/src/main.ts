@@ -2513,6 +2513,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const jawHeld = new Set<string>();
+  /** Bodies pinned in an alligator's jaws last frame, and where its teeth are this one. */
+  const gripped = new Set<string>();
+  const gripAt = new THREE.Matrix4();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
@@ -2643,6 +2646,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
   };
   seaLife.onGatorCall = (at, kind) => audio.gatorCall(at, kind);
+  seaLife.onGatorWater = (kind, x, y, z, yaw, size, dt) => {
+    if (kind === 'bow') fx.bowWave(x, z, yaw, size, dt);
+    else if (kind === 'surge') fx.hullLanding({ x, z, yaw, speed: 6, impact: 2.5 });
+    else if (kind === 'strike') {
+      fx.splash(x, z, 0.9);
+      fx.thrash(x, z, 0.8);
+    } else fx.bubbles(x, y, z, size, 0.8);
+  };
   seaLife.onSnap = (x, y, z) => {
     if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
   };
@@ -5873,8 +5884,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fishingUi.frame({ ready, phase: fishingPhase(), charge: castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null, fight: fs?.fight ?? null, mode: fs?.mode ?? 0, ground: fs && fs.phase === FishingPhase.Out ? groundAt(fs.lureX, fs.lureZ, water) : null, water });
     }
     const jawHolding = new Set<string>();
+    // An alligator's prey is pinned in its jaws and turns with its death roll (ragdolls.grip); a shark's is pulled along.
+    const gripping = new Set<string>();
     for (const a of animals) {
-      if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
+      if (a.species !== Species.Alligator || (a.phase !== MarinePhase.Bite && a.phase !== MarinePhase.Feed) || !a.target || !seaLife.gatorGrip(a.id, gripAt)) continue;
+      const key = `p${a.target}`;
+      gripping.add(key);
+      ragdolls.grip(key, gripAt);
+    }
+    for (const key of gripped) if (!gripping.has(key)) ragdolls.grip(key, null);
+    gripped.clear();
+    for (const key of gripping) gripped.add(key);
+    for (const a of animals) {
+      if (a.phase !== MarinePhase.Feed || a.species === Species.Alligator || !a.target || !seaLife.jaws(a.id, jaw)) continue;
       const key = `p${a.target}`;
       jawHolding.add(key);
       ragdolls.hold(key, jaw);
