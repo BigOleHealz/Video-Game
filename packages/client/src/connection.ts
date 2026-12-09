@@ -54,7 +54,7 @@ export class Connection {
    * can answer at once (the server gives a silent socket `joinTimeoutMs`, and a slow device's first frame can block
    * the page for longer than that while it compiles shaders).
    */
-  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string; ticket?: () => Promise<string>; ownerCode?: string | null } = {}) {}
+  constructor(private readonly url: string, private readonly events: ConnectionEvents, private readonly join: { room?: string; mode?: GameMode; resume?: string; ticket?: () => Promise<string>; ownerCode?: string | null; spot?: string } = {}) {}
 
   /** Opens the socket and joins. Once only. */
   connect(): void {
@@ -68,7 +68,7 @@ export class Connection {
     ws.addEventListener('open', () => {
       void (this.join.ticket?.() ?? Promise.resolve('')).catch(() => '').then((ticket) => {
         if (ws.readyState !== WebSocket.OPEN) return;
-        ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket }));
+        ws.send(encode({ type: MessageType.Join, room: this.join.room ?? '', mode: this.join.mode ?? 'free', resume: this.join.resume ?? '', ticket, spot: this.join.resume ? '' : (this.join.spot ?? '') }));
         // The owner's code, right after the Join so the server can allow the hidden bodies for this room (see looks.ts).
         if (this.join.ownerCode) ws.send(encode({ type: MessageType.OwnerUnlock, code: this.join.ownerCode }));
       });

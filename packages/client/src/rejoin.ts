@@ -53,15 +53,15 @@ export function takeRejoin(now = Date.now()): Rejoin | null {
 
 /**
  * The saved rejoin, unless the link asks for somewhere else: `?room=` another room, or `?play=<mode>` a room of
- * another mode. A link that matches the saved room (a reload of it) still resumes the character. `?military` is free
- * roam (it only picks where a fresh character starts), so a reload of it resumes the character wherever it is.
+ * another mode. A link that matches the saved room (a reload of it) still resumes the character. `?military` and `?at=`
+ * are free roam (they only pick where a fresh character starts), so a reload of it resumes the character wherever it is.
  */
 export function rejoinFor(rejoin: Rejoin | null, params: URLSearchParams): Rejoin | null {
   if (!rejoin) return null;
   const room = params.get('room');
   if (room !== null) return room === rejoin.room ? rejoin : null;
   const play = params.get('play');
-  const mode = params.has('military') ? 'free' : play !== null ? (isGameMode(play) ? play : 'free') : null;
+  const mode = params.has('military') || params.has('at') ? 'free' : play !== null ? (isGameMode(play) ? play : 'free') : null;
   if (mode !== null && (rejoin.room === '' || modeOfRoomId(rejoin.room) !== mode)) return null;
   return rejoin;
 }

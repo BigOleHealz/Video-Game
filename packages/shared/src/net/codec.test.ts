@@ -46,6 +46,11 @@ describe('codec', () => {
     expect(decode(encode(zombies))).toEqual(zombies);
     const named = { type: MessageType.Join, room: 'bay-3', mode: 'free', resume: 'abcdef0123456789abcdef0123456789', ticket: 'eyJhIjoxfQ.sig-_' } as const;
     expect(decode(encode(named))).toEqual(named);
+    // ?at=<spot>: a named place to start (world/spots.ts); an empty spot decodes as none.
+    const spot = { ...quick, spot: 'north-point' } as const;
+    expect(decode(encode(spot))).toEqual(spot);
+    expect(decode(encode({ ...quick, spot: '' }))).toEqual(quick);
+    expect(() => encode({ ...quick, spot: 'x'.repeat(25) })).toThrow();
   });
 
   it('refuses a join with a bad room id, mode, token or a truncated body', () => {

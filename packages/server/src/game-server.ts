@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, spotOf, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { warmUp } from './warmup';
@@ -500,13 +500,15 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     });
   };
 
-  const place = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
+  const place = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode' | 'spot'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const target = message.room ? rooms.named(message.room) : rooms.quick(message.mode);
     if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
     if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
     // `?military` (a quick join in that mode) starts at the base, in a free-roam room like everyone else's, unless the
     // server was given a spawn of its own (SPAWN, for tests).
-    const start = !message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined;
+    // `?at=<spot>` (world/spots.ts) starts a fresh quick join at that named place, for links straight to it.
+    const spot = !message.room && !options.spawn ? spotOf(message.spot) : undefined;
+    const start = spot ?? (!message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined);
     const id = target.room.addPlayer(start).id;
     const net = netOf(target);
     if (signedIn && sessions) {

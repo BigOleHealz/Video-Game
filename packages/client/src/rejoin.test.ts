@@ -14,6 +14,9 @@ describe('rejoinFor', () => {
     expect(rejoinFor(bay, q('?military'))).toBe(bay);
     expect(rejoinFor({ room: '' }, q('?military'))).toBeNull();
     expect(rejoinFor({ room: 'zombies-1' }, q('?military'))).toBeNull();
+    // ?at=<spot> is free roam too: a reload resumes; a zombie rejoin doesn't carry over.
+    expect(rejoinFor(bay, q('?at=north-point'))).toBe(bay);
+    expect(rejoinFor({ room: 'zombies-1' }, q('?at=north-point'))).toBeNull();
   });
 
   it('follows ?room= over a different saved room', () => {

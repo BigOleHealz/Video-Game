@@ -48,6 +48,7 @@ export * from './world/cay-scrub';
 export * from './world/north-point';
 export * from './world/north-point-bank';
 export * from './world/north-point-works';
+export * from './world/spots';
 export * from './world/spur-groove';
 export * from './world/glades-bank';
 export * from './world/glades-data';

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, SPOTS, CloseCode, hasBase, modeOfRoomId, onBase, decode, encode, MessageType, PROTOCOL_VERSION, type GameMode, type HelloMessage, type Message } from '@game/shared';
 import { startGameServer, type GameServer } from './game-server';
 
 let server: GameServer | null = null;
@@ -22,12 +22,12 @@ function connect(url: string, origin?: string) {
 }
 
 /** A browser-style client: opens with `?v=` and sends a Join first. */
-function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION, mode: GameMode = 'free') {
+function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION, mode: GameMode = 'free', spot = '') {
   const ws = new WebSocket(`${url.replace('http', 'ws')}/ws?v=${version}`);
   ws.binaryType = 'arraybuffer';
   const messages: Message[] = [];
   ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
-  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, mode, resume, ticket: '' })));
+  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, mode, resume, ticket: '', spot })));
   const closed = new Promise<{ code: number; reason: string }>((resolve) => ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })));
   const hello = async (): Promise<HelloMessage> => {
     await waitFor(() => messages.some((m) => m.type === MessageType.Hello));
@@ -377,6 +377,19 @@ describe('rooms', () => {
     expect(await z.hello()).toMatchObject({ room: 'zombies-1' });
     expect(hasBase(server.rooms.slots.get('zombies-1')!.room.sim.layout)).toBe(true);
     for (const c of [free, m, old, z]) c.ws.close();
+  });
+
+  it('starts a fresh ?at=<spot> join at that named spot, and ignores a name it does not know', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 0, peds: 0 });
+    const np = enter(server.url, '', '', PROTOCOL_VERSION, 'free', 'north-point');
+    const hello = await np.hello();
+    expect(hello).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const at = server.room.state(hello.playerId)!;
+    expect(Math.hypot(at.x - SPOTS['north-point']!.x, at.z - SPOTS['north-point']!.z)).toBeLessThan(12);
+    const junk = enter(server.url, '', '', PROTOCOL_VERSION, 'free', 'nowhere');
+    const junkAt = server.room.state((await junk.hello()).playerId)!;
+    expect(Math.hypot(junkAt.x - SPOTS['north-point']!.x, junkAt.z - SPOTS['north-point']!.z)).toBeGreaterThan(500);
+    for (const c of [np, junk]) c.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {

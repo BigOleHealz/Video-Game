@@ -8,6 +8,8 @@ import { MAX_PLAYER_NAME } from '../accounts';
 export const HELLO_TYPE = 1;
 /** Far above the feature messages (which count up from 4), so a feature lane adding the next number can't collide. */
 export const JOIN_TYPE = 64;
+/** Longest spot name a Join may carry (world/spots.ts). */
+export const MAX_SPOT = 24;
 
 /** Room ids are short lowercase slugs ("bay-2"); '' in a Join means quick join. */
 export const ROOM_ID_PATTERN = /^[a-z0-9-]{1,32}$/;
@@ -78,6 +80,11 @@ export interface JoinMessage {
   resume: string;
   /** '' for a guest, else a signed join ticket from the directory (POST /api/ticket): who the player is. */
   ticket: string;
+  /**
+   * '' (or absent) for the usual start, else a named spot from world/spots.ts (`?at=north-point`): a fresh quick join
+   * starts there. Unknown names are ignored by the server.
+   */
+  spot?: string;
 }
 
 /**
@@ -166,7 +173,7 @@ export function readHello(view: DataView, start: number): HelloMessage {
 }
 
 export function joinSize(m: JoinMessage): number {
-  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length;
+  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length + 1 + bytesOf(m.spot ?? '', MAX_SPOT, 'spot').length;
 }
 
 export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
@@ -177,6 +184,7 @@ export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
   const ticket = bytesOf(m.ticket, MAX_TICKET, 'ticket');
   view.setUint16(o, ticket.length); o += 2;
   new Uint8Array(view.buffer, view.byteOffset + o, ticket.length).set(ticket);
+  writeBytes(view, o + ticket.length, bytesOf(m.spot ?? '', MAX_SPOT, 'spot'));
 }
 
 export function readJoin(view: DataView, start: number): JoinMessage {
@@ -189,7 +197,8 @@ export function readJoin(view: DataView, start: number): JoinMessage {
   const ticketLength = r.u16();
   if (ticketLength > MAX_TICKET) throw new SessionCodecError('ticket too long');
   const ticket = r.decode(r.raw(ticketLength));
-  return { type: JOIN_TYPE, room, mode, resume: hexOf(token), ticket };
+  const spot = r.text(MAX_SPOT);
+  return { type: JOIN_TYPE, room, mode, resume: hexOf(token), ticket, ...(spot ? { spot } : {}) };
 }
 
 /** A u8 length, then that many bytes. */
