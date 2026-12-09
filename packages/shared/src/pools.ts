@@ -2,6 +2,7 @@ import type { StaticBox } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL, TERRACE_POOL_FLOORS, terracePoolFloor } from './casino/terrace';
 import { MARE_PIT, MARE_POOL, MARE_POOL_FLOORS, marePoolFloor } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS, CASA_POOL_SURFACE, casaPoolFloor } from './estates/casa-luma';
+import { STRIP_POOLS, stripPoolFloor, stripPoolFloors } from './world/strip-pools';
 import { CLUB_PIT, CLUB_POOL_FLOORS, CLUB_POOL_SURFACE, clubPoolFloor, type Pit } from './leisure/beach-club';
 
 /**
@@ -23,6 +24,8 @@ export const SWIM_POOLS: readonly SwimPool[] = [
   { pit: TERRACE_PIT, surface: TERRACE_POOL.surface, floor: (x) => terracePoolFloor(x), floors: TERRACE_POOL_FLOORS },
   { pit: MARE_PIT, surface: MARE_POOL.surface, floor: (x) => marePoolFloor(x), floors: MARE_POOL_FLOORS },
   { pit: CASA_PIT, surface: CASA_POOL_SURFACE, floor: (x) => casaPoolFloor(x), floors: CASA_POOL_FLOORS },
+  // The Strip's hotel and condo pools (world/strip-pools.ts).
+  ...STRIP_POOLS.map((p): SwimPool => ({ pit: p.pit, surface: p.surface, floor: (x) => stripPoolFloor(p, x), floors: stripPoolFloors(p) })),
 ];
 
 /** The pool whose water covers (x, z), if any. */

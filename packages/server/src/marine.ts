@@ -372,7 +372,7 @@ export class Marine {
     const school = counts.hammerheads ?? HAMMERHEAD_SCHOOL;
     HAMMERHEAD_SITES.forEach((site, k) => {
       for (let i = 0; i < school; i++) {
-        const at = this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1);
+        const at = this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1, this.hammerheadClear);
         const h = this.create(id++, Species.Hammerhead, at.x, at.z);
         h.home = { x: site.x, z: site.z };
         h.pod = k;
@@ -477,6 +477,12 @@ export class Marine {
     const { west, east, north, south } = SHELF_BOUNDS;
     return { west: west + 20, east: east - 20, north: north + 20, south: south - 20 };
   }
+
+  /**
+   * Whether a hammerhead set down at (x, z), at its cruising depth, is clear of the Arches' rock, the wreck's steel and
+   * the debris field: one started inside the Arches once and could never swim out.
+   */
+  private readonly hammerheadClear = (x: number, z: number): boolean => !solid(this.lands, x, WATER_LEVEL - this.cruiseDepth(Species.Hammerhead, x, z), z, 1.5);
 
   /** Metres below the surface an animal swims at when nothing else is going on. */
   private cruiseDepth(species: Species, x: number, z: number): number {
@@ -825,11 +831,11 @@ export class Marine {
   }
 
   /** A point in manatee water within `r` of `at` (or `at` itself if none turns up). */
-  private near(at: { x: number; z: number }, r: number, depth: number = SPECIES[Species.Manatee].minDepth): { x: number; z: number } {
+  private near(at: { x: number; z: number }, r: number, depth: number = SPECIES[Species.Manatee].minDepth, clear?: (x: number, z: number) => boolean): { x: number; z: number } {
     for (let i = 0; i < 12; i++) {
       const x = at.x + (this.rng.next() - 0.5) * 2 * r;
       const z = at.z + (this.rng.next() - 0.5) * 2 * r;
-      if (openWater(this.lands, x, z, depth, 3)) return { x, z };
+      if (openWater(this.lands, x, z, depth, 3) && (!clear || clear(x, z))) return { x, z };
     }
     return { x: at.x, z: at.z };
   }
@@ -973,7 +979,7 @@ export class Marine {
       return;
     }
     const site = a.species === Species.Hammerhead ? HAMMERHEAD_SITES[a.pod] : undefined;
-    let home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.near(a.home, 7) : site ? this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1) : a.species === Species.Alligator ? a.home : this.deepPoint(25, 7);
+    let home = mother ? this.calfSlot(mother) : a.species === Species.Manatee ? this.near(a.home, 7) : site ? this.near(site, site.radius, SPECIES[Species.Hammerhead].minDepth + 1, this.hammerheadClear) : a.species === Species.Alligator ? a.home : this.deepPoint(25, 7);
     // A manatee whose group's shore is watched comes back along another, and swims home from there.
     if (a.species === Species.Manatee && !this.unseen(home.x, home.z)) home = this.shorePoint();
     if (!this.unseen(home.x, home.z)) {

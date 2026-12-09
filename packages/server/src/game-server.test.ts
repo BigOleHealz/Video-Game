@@ -22,12 +22,12 @@ function connect(url: string, origin?: string) {
 }
 
 /** A browser-style client: opens with `?v=` and sends a Join first. */
-function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION, mode: GameMode = 'free') {
+function enter(url: string, room = '', resume = '', version = PROTOCOL_VERSION, mode: GameMode = 'free', at = '') {
   const ws = new WebSocket(`${url.replace('http', 'ws')}/ws?v=${version}`);
   ws.binaryType = 'arraybuffer';
   const messages: Message[] = [];
   ws.on('message', (data) => messages.push(decode(data as ArrayBuffer)));
-  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, mode, resume, ticket: '' })));
+  ws.on('open', () => ws.send(encode({ type: MessageType.Join, room, mode, resume, ticket: '', ...(at ? { at } : {}) })));
   const closed = new Promise<{ code: number; reason: string }>((resolve) => ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })));
   const hello = async (): Promise<HelloMessage> => {
     await waitFor(() => messages.some((m) => m.type === MessageType.Hello));
@@ -377,6 +377,35 @@ describe('rooms', () => {
     expect(await z.hello()).toMatchObject({ room: 'zombies-1' });
     expect(hasBase(server.rooms.slots.get('zombies-1')!.room.sim.layout)).toBe(true);
     for (const c of [free, m, old, z]) c.ws.close();
+  });
+
+  it('starts a ?at= place link at the place, and an unknown place or a resume at the usual spot', async () => {
+    server = await startGameServer({ port: 0, host: '127.0.0.1', traffic: 0, peds: 0, reconnectGraceMs: 10_000 });
+    const linked = enter(server.url, '', '', PROTOCOL_VERSION, 'free', 'sawgrass');
+    const hello = await linked.hello();
+    expect(hello).toMatchObject({ room: 'bay-1', mode: 'free' });
+    const at = server.room.state(hello.playerId)!;
+    expect(Math.hypot(at.x - 1810, at.z + 1070)).toBeLessThan(10);
+    expect(at.y).toBeGreaterThan(2);
+    // A place this build doesn't know: the room's own spawn, with a working join.
+    const lost = enter(server.url, '', '', PROTOCOL_VERSION, 'free', 'atlantis');
+    const spawn = server.room.state((await lost.hello()).playerId)!;
+    expect(Math.hypot(spawn.x - at.x, spawn.z - at.z)).toBeGreaterThan(500);
+    // Coordinates: there, facing the yaw asked for.
+    const spot = enter(server.url, '', '', PROTOCOL_VERSION, 'free', '6.5,30,1.25');
+    const there = server.room.state((await spot.hello()).playerId)!;
+    expect(Math.hypot(there.x - 6.5, there.z - 30)).toBeLessThan(0.5);
+    expect(there.yaw).toBeCloseTo(1.25);
+    // A resume keeps the character where it is: the link moves only a fresh one.
+    linked.ws.terminate();
+    let health: { rooms: { away: number }[] } = { rooms: [] };
+    const end = Date.now() + 3000;
+    while (health.rooms[0]?.away !== 1 && Date.now() < end) health = await (await fetch(server.url + '/healthz')).json() as typeof health;
+    const back = enter(server.url, 'bay-1', hello.resume, PROTOCOL_VERSION, 'free', 'casino');
+    const again = await back.hello();
+    expect(again.resumed).toBe(true);
+    expect(Math.hypot(server.room.state(again.playerId)!.x - at.x, server.room.state(again.playerId)!.z - at.z)).toBeLessThan(2);
+    for (const c of [lost, spot, back]) c.ws.close();
   });
 
   it('joins a named room, and says why when it is full, unknown, or the client is another version', async () => {

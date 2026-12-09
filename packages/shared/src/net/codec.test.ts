@@ -48,6 +48,20 @@ describe('codec', () => {
     expect(decode(encode(named))).toEqual(named);
   });
 
+  it('round-trips a join with a place link (?at=), and refuses a bad or overlong one', () => {
+    for (const at of ['sawgrass', 'north-point', '1810,-1070', '-1234.56,-2345.67,3.14']) {
+      const join = { type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '', at } as const;
+      expect(decode(encode(join))).toEqual(join);
+    }
+    // An empty place is the same as none.
+    expect(decode(encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '', at: '' }))).toEqual({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '' });
+    for (const at of ['Sawgrass', 'a b', '<script>', 'x'.repeat(33)]) expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '', at })).toThrow();
+    // A hand-made Join smuggling capitals into the place.
+    const bytes = new Uint8Array(encode({ type: MessageType.Join, room: '', mode: 'free', resume: '', ticket: '', at: 'abc' }));
+    bytes[bytes.length - 1] = 0x43;
+    expect(() => decode(bytes)).toThrow(ProtocolError);
+  });
+
   it('refuses a join with a bad room id, mode, token or a truncated body', () => {
     expect(() => encode({ type: MessageType.Join, room: 'Bay 2', mode: 'free', resume: '', ticket: '' })).toThrow();
     expect(() => encode({ type: MessageType.Join, room: '', mode: 'free', resume: 'xyz', ticket: '' })).toThrow();

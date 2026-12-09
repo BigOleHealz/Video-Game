@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { PLACES, placeStart, resolvePlace } from './places';
+import { mapPois } from './map';
+import { BASE_SPAWN, CITY_WITH_BASE } from './military';
+
+describe('place links', () => {
+  it('resolves every place in the city with the base, and the pinned ones from their map pins', () => {
+    const pois = mapPois(CITY_WITH_BASE);
+    for (const p of PLACES) {
+      const s = placeStart(CITY_WITH_BASE, p.id, pois);
+      expect(s, p.id).not.toBeNull();
+      expect(Number.isFinite(s!.yaw), p.id).toBe(true);
+      if (p.poi) expect(pois.some((q) => q.id === p.poi), p.id).toBe(true);
+    }
+    expect(placeStart(CITY_WITH_BASE, 'military')).toMatchObject({ x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw });
+  });
+
+  it('faces the place: the casino link looks west at its door', () => {
+    const s = placeStart(CITY_WITH_BASE, 'casino')!;
+    // The sim's forward is (-sin yaw, -cos yaw): west is -x.
+    expect(-Math.sin(s.yaw)).toBeCloseTo(-1);
+  });
+
+  it('reads x,z and x,z,yaw, and refuses junk, unknown ids and spots off the map', () => {
+    expect(resolvePlace(CITY_WITH_BASE, '10,20')).toMatchObject({ x: 10, z: 20, yaw: 0, id: '' });
+    expect(resolvePlace(CITY_WITH_BASE, '10,20,7')!.yaw).toBeCloseTo(7 - 2 * Math.PI);
+    expect(resolvePlace(CITY_WITH_BASE, 'sawgrass')!.id).toBe('sawgrass');
+    for (const bad of ['', 'nowhere', '10', '10,', ',10', '1,2,3,4', 'NaN,1', '1e9,1', '99999,0', '0,-4000', '0,160', '1;2', 'x'.repeat(40)]) expect(resolvePlace(CITY_WITH_BASE, bad), bad).toBeNull();
+  });
+});

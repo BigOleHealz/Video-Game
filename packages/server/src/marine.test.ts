@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { aimRay, CAY_ISLES, CAY_LANDS, GLADE_DOCK, GLADES_LANDS, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
+import { aimRay, archTouches, debrisTouches, CAY_ISLES, CAY_LANDS, GLADE_DOCK, GLADES_LANDS, carcassBites, CITY, DEEP_WRECK_SITE, MAIN_DECK, sectionToWorld, shelteredInWreck, TANK_TOP, WRECK_SECTIONS, wreckTouches, isManatee, SPECIES, createRng, initPhysics, MarinePhase, MAX_HEALTH, MoveMode, openWater, seabedY, Species, SWIM_REST_Y, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 import { DEAD_RISE, HAMMERHEAD_SCHOOL, HAMMERHEAD_SHY, HAMMERHEAD_SITES, BURST_SHOWN, FRENZY_BURST, FRENZY_SHARKS, GROUP_ADULTS, GROUP_CALVES, Marine, MANATEE_GROUPS, SHARK_BITE, SHARK_GRACE } from './marine';
 
@@ -51,6 +51,15 @@ describe('sea life', () => {
     // with nobody near their site: tested below.)
     // (Alligators sleep with nobody near: gators.test.ts.)
     room.marine.animals.forEach((a, i) => a.species === Species.Hammerhead || a.species === Species.Alligator || expect(travelled[i]).toBeGreaterThan(isManatee(a.species) ? 8 : 80));
+  });
+
+  it('sets every hammerhead down clear of the Arches, the wrecks and the debris field (one started inside the Arches and never moved)', () => {
+    const room = new Room(CITY, { marine: true });
+    const lands = room.sim.layout.lands;
+    for (const h of room.marine.animals.filter((a) => a.species === Species.Hammerhead)) {
+      expect(archTouches(h.x, h.y, h.z, 1.5) || wreckTouches(h.x, h.y, h.z, 1.5) || debrisTouches(lands, h.x, h.y, h.z, 1.5), `hammerhead ${h.id} of pod ${h.pod}`).toBe(false);
+    }
+    room.dispose();
   });
 
   it('keeps a small school of hammerheads on each dive site: looping it in mid-water, never hunting, shy of a diver', () => {

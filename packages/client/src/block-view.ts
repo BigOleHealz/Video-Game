@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
 import { laneAttribute, roadWearMaterial } from './road-wear';
@@ -167,7 +167,13 @@ export const SEAWALL_FOOT = WATER_LEVEL - 2.6;
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
  * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export function buildStreets(
+  layout: BlockLayout,
+  materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material },
+  /** The lawns and their edging, where the caller has them already (a part of the layout: the Strip's ground is built on its own). */
+  given?: { rects: readonly (readonly [number, number, number, number])[]; edges: { x0: number; z0: number; x1: number; z1: number }[] },
+): { group: THREE.Group; dispose(): void } {
+  const lawnList = given?.rects ?? lawnRects(layout);
   const group = new THREE.Group();
   group.name = 'streets';
   // Over a bridge the road, sidewalks and paint ride its raised deck.
@@ -190,9 +196,22 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
   // The decks on piles (DOCK_LANDS) are dock-view.ts's, not paving.
   // Pools sunk into a land (Palazzo Mare's and Casa Luma's on Lantern Point, the casino terrace's) are cut out of its
   // paving, so the basin under each shows.
+  // Far out on the Strip (x 4.6 km) the paving under a street or a lawn fights it for the depth buffer, so those are
+  // cut out of its paving too.
   const paving = (l: Land): [number, number, number, number][] => {
     let rects: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
-    for (const p of SWIM_POOLS.map((s) => s.pit).filter((k) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south)) {
+    const inside = (k: { west: number; east: number; north: number; south: number }) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south;
+    const holes: { west: number; east: number; north: number; south: number }[] = SWIM_POOLS.map((s) => s.pit).filter(inside);
+    if (STRIP_LANDS.includes(l)) {
+      for (const r of layout.roads) {
+        const [w, e, n, so] = r.axis === 'ns' ? [r.at - r.width / 2, r.at + r.width / 2, Math.min(r.from, r.to), Math.max(r.from, r.to)] : [Math.min(r.from, r.to), Math.max(r.from, r.to), r.at - r.width / 2, r.at + r.width / 2];
+        const [cw, ce, cn, cs] = [Math.max(w, l.west), Math.min(e, l.east), Math.max(n, l.north), Math.min(so, l.south)];
+        if (ce - cw > 1e-3 && cs - cn > 1e-3) holes.push({ west: cw, east: ce, north: cn, south: cs });
+      }
+      // Its lawns too: a few centimetres over paving read as stripes from a few hundred metres off.
+      for (const [w, n, e, so] of lawnList) if (w >= l.west && e <= l.east && n >= l.north && so <= l.south) holes.push({ west: w, east: e, north: n, south: so });
+    }
+    for (const p of holes) {
       rects = rects.flatMap(([w, e, n, s]): [number, number, number, number][] => {
         if (p.east <= w || p.west >= e || p.south <= n || p.north >= s) return [[w, e, n, s]];
         const [pw, pe, pn, ps] = [Math.max(w, p.west), Math.min(e, p.east), Math.max(n, p.north), Math.min(s, p.south)];
@@ -239,9 +258,9 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     ].map((g) => laneAttribute(g, null)),
   ], asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
-  const lawns = lawnRects(layout);
+  const lawns = lawnList;
   if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), grass, 'lawns');
-  const edging = lawnEdges(layout).map((e) =>
+  const edging = (given?.edges ?? lawnEdges(layout)).map((e) =>
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
   // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
