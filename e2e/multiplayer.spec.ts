@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection, createServer, type Server } from 'node:net';
-import { expect, test, type Page } from './fixtures';
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from './fixtures';
 
 interface GameDebug {
   playerId: number;
@@ -23,6 +23,46 @@ async function join(page: Page, server?: string, timeout = 30_000, extra = ''): 
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout }).toBeGreaterThan(2);
   return game(page, (g) => g.playerId);
 }
+
+/**
+ * The second player's page, in a browser of its own, as a second player has a machine of their own. Pages of one browser
+ * share its GPU process, and on CI that is a software renderer: the two players' frames queue behind each other there.
+ * Two players joining together in one browser took 50 s locally (a frame a second each), against 31 s with a browser
+ * each (1.5 frames a second), so joins on CI ran past their 30 s wait and a page's view lagged seconds behind the
+ * server. The fixture closes the browser when the test ends.
+ */
+async function secondPlayer(browser: Browser, options?: BrowserContextOptions): Promise<Page> {
+  const own = await browser.browserType().launch();
+  return (await own.newContext(options)).newPage();
+}
+
+type Placed = { id: number; x: number; z: number };
+type World = { vehicles: Placed[]; peds: (Placed & { health: number })[] };
+/**
+ * What both clients hold of the newest snapshot both have: its vehicles and people, as a frame drawing that tick shows
+ * them. Don't compare what the two pages drew: each drew its last frame at a server tick of its own, and on CI's software
+ * renderer the two were up to 145 ticks apart (a page busy for seconds), in which a car drives 40 m and a person walks 7.
+ * Every player is sent the snapshots of the same ticks, so the newest both have is normally the older page's newest; a
+ * snapshot the server held back from a busy client (backpressure), or one a stalled page has since dropped, means
+ * looking again.
+ */
+async function sameTick(a: Page, b: Page): Promise<{ tick: number; worlds: [World, World] }> {
+  type Debug = { bufferTicks: { latest: number }; worldAt(tick: number): World | null };
+  const latest = (page: Page) => page.evaluate(() => (window as unknown as { __game: Debug }).__game.bufferTicks.latest);
+  const worldAt = (page: Page, tick: number) => page.evaluate((t) => {
+    const w = (window as unknown as { __game: Debug }).__game.worldAt(t);
+    return w && { vehicles: w.vehicles.map((v) => ({ id: v.id, x: v.x, z: v.z })), peds: w.peds.map((p) => ({ id: p.id, x: p.x, z: p.z, health: p.health })) };
+  }, tick);
+  let found: { tick: number; worlds: [World, World] } | null = null;
+  await expect.poll(async () => {
+    const tick = Math.min(await latest(a), await latest(b));
+    const [wa, wb] = await Promise.all([worldAt(a, tick), worldAt(b, tick)]);
+    if (wa && wb) found = { tick, worlds: [wa, wb] };
+    return found !== null;
+  }, { timeout: 10_000 }).toBe(true);
+  return found!;
+}
+const byId = <T extends { id: number }>(list: T[]): T[] => [...list].sort((p, q) => p.id - q.id);
 
 test('two players in a room share one time of day from the room clock', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
@@ -54,7 +94,7 @@ test('two players in a room share one time of day from the room clock', async ({
 
 test('two players see each other move, with no snapback for the mover', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
 
@@ -106,7 +146,7 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
   type Car = { id: number; x: number; z: number; health: number; wrecked: boolean };
   type Debug = GameDebug & { vehicles: Car[]; blasts: number; puffs: number; ammo: number; setYaw(v: number): void; setPitch(v: number): void };
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   // Both load at once: on a slow runner two joins one after the other took most of the 60 s, leaving too little for the
@@ -172,7 +212,7 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
 
 test('a player shoots another: the target loses health and both see the shots', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   const [, idB] = await Promise.all([join(a), join(b)]);
@@ -180,10 +220,15 @@ test('a player shoots another: the target loses health and both see the shots', 
   await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThanOrEqual(1);
   await expect.poll(() => a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.some((r) => r.id === id), idB)).toBe(true);
 
-  // B walks a few metres up the sidewalk, away from A.
-  await game(b, (g) => g.press('KeyW', true));
-  await b.waitForTimeout(1200);
-  await game(b, (g) => g.press('KeyW', false));
+  // B walks along the sidewalk until it stands a few metres from A. Not for a set time: the players start 1.2 m apart
+  // along it in id order (spawnPoint), either way round, and a software-rendered client covers anything from half a metre
+  // to three in the 1.2 s it used to walk (a frame steps at most 0.25 s). B could end inside A, where no round of A's can reach it:
+  // the aim ray leaves over A's shoulder, 0.55 m beside A's middle (on CI, B's health stayed 100 through 20 s of fire).
+  const gapZ = async () => (await game(b, (g) => g.self))!.z - (await game(a, (g) => g.self))!.z;
+  const away = (await gapZ()) < 0 ? 'KeyW' : 'KeyS';
+  await b.evaluate((key) => (window as unknown as { __game: GameDebug }).__game.press(key, true), away);
+  await expect.poll(async () => Math.abs(await gapZ()), { timeout: 15_000, intervals: [100] }).toBeGreaterThan(3);
+  await b.evaluate((key) => (window as unknown as { __game: GameDebug }).__game.press(key, false), away);
   await b.waitForTimeout(600);
 
   // A aims at B's chest as A sees B. The aim ray starts over A's right shoulder, so solve for yaw twice.
@@ -251,7 +296,7 @@ test('at 150 ms round trip the mover never snaps back and the other player still
   const { port, server } = await laggyRelay(75);
   const via = `http://127.0.0.1:${port}`;
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   const [idA] = await Promise.all([join(a, via), join(b, via)]);
@@ -316,7 +361,7 @@ test('at 150 ms round trip the mover never snaps back and the other player still
 test('traffic drives the grid and both players see the same cars', async ({ browser }) => {
   type Car = { id: number; x: number; z: number };
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
@@ -331,10 +376,11 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
       return !was || Math.hypot(v.x - was.x, v.z - was.z) > 3;
     }).length;
   }, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
-  // Both clients draw the same cars in the same places (within interpolation slack).
-  const [ca, cb] = [await traffic(a), await traffic(b)];
-  const shared = ca.filter((v) => cb.some((o) => o.id === v.id && Math.hypot(o.x - v.x, o.z - v.z) < 25));
-  expect(shared.length).toBeGreaterThanOrEqual(Math.min(ca.length, cb.length) - 2);
+  // Both clients have the same cars in exactly the same places at the same server tick.
+  const { worlds } = await sameTick(a, b);
+  const [ca, cb] = worlds.map((w) => byId(w.vehicles.filter((v) => v.id >= 100)));
+  expect(ca!.length).toBeGreaterThanOrEqual(5);
+  expect(cb).toEqual(ca);
   // Somebody is at the wheel of every traffic car, the same person on both screens, and the
   // nearest are drawn seated in their cars.
   const occupants = (page: Page) => game(page, (g) => (g as unknown as { vehicles: (Car & { occupant: number })[] }).vehicles.filter((v) => v.id >= 100).map((v) => [v.id, v.occupant] as const));
@@ -363,7 +409,7 @@ test('traffic drives the grid and both players see the same cars', async ({ brow
 test('pedestrians walk the sidewalks and both players see the same people', async ({ browser }) => {
   type Ped = { id: number; x: number; z: number; health: number };
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
@@ -379,9 +425,11 @@ test('pedestrians walk the sidewalks and both players see the same people', asyn
       return !was || Math.hypot(p.x - was.x, p.z - was.z) > 2;
     }).length;
   }, { timeout: 20_000 }).toBeGreaterThanOrEqual(5);
-  const [pa, pb] = [await peds(a), await peds(b)];
-  const shared = pa.filter((p) => pb.some((o) => o.id === p.id && Math.hypot(o.x - p.x, o.z - p.z) < 6));
-  expect(shared.length).toBeGreaterThanOrEqual(Math.min(pa.length, pb.length) - 2);
+  // Both clients have the same people in exactly the same places at the same server tick.
+  const { worlds } = await sameTick(a, b);
+  const [pa, pb] = worlds.map((w) => byId(w.peds.filter((p) => p.health > 0)));
+  expect(pa!.length).toBeGreaterThanOrEqual(8);
+  expect(pb).toEqual(pa);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
@@ -425,7 +473,7 @@ test('killing a pedestrian brings a wanted star, an officer and a bag of cash bo
   const a = await (await browser.newContext()).newPage();
   // B renders a small window: two full-size software-rendered clients at once slow A's frames enough that its shots
   // arrive more than the server's rewind window after what it aimed at.
-  const b = await (await browser.newContext({ viewport: { width: 320, height: 180 } })).newPage();
+  const b = await secondPlayer(browser, { viewport: { width: 320, height: 180 } });
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   // Both join, and B has finished loading, before A goes hunting. B used to join once the officers were on A, but a
@@ -605,7 +653,7 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   // and a 15 s drive: together they run past the default 60 s.
   test.setTimeout(180_000);
   const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const b = await secondPlayer(browser);
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
