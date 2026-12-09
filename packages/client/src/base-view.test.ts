@@ -88,7 +88,7 @@ describe('far military base', () => {
 });
 
 describe('base vehicle models', () => {
-  it('wait for the camera to follow a player: from the world origin, where it starts, the first Humvee is in range', () => {
+  it('wait for the camera to follow a player: from the world origin, where it starts, the motor pool is in range', () => {
     const humvee = [...MOTOR_POOL_VEHICLES].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]!;
     expect(nearCameraModel(true, 0, 0, humvee.x, humvee.z)).toBe(true);
     expect(nearCameraModel(false, 0, 0, humvee.x, humvee.z)).toBe(false);
