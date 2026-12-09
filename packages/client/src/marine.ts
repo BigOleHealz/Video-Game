@@ -288,6 +288,10 @@ export function waterlineFootprint(v: { x: number; z: number; yaw: number; model
 const LOAD_MARGIN = 120;
 /** How far beyond `farRange` a hull's near model starts loading (m), so it's in before a boat closes to where it's drawn. */
 const NEAR_LEAD = 120;
+/** A hull's near model loads within this of the viewer (m) whether in sight or not (see Marine.inSight). */
+export const SIGHT_FREE = 25;
+/** How far round a hull (m) counts as in sight, so a boat just off the screen's edge is in before it comes into view. */
+const SIGHT_MARGIN = 8;
 /** A big hull's LODs load within this of the viewer (m); past it, only its silhouette is drawn. */
 const BIG_LOAD = 2500;
 /**
@@ -682,6 +686,11 @@ export class Marine {
   surface: ((x: number, z: number) => number) | null = null;
   /** Top of the police boat's light bar in the hull's frame (height above the waterline, place along it): the flashing lenses sit there. */
   readonly roof = { y: POLICE_BAR.y + boatSpec({ model: POLICE_HULL }).keel - WATER_LEVEL, z: POLICE_BAR.z };
+  /**
+   * Whether a sphere at (x, z) of `radius` is in the camera's view (set by the game each frame). Hull models that have a
+   * far LOD fetch the near one only once a boat of the kind is in sight; null fetches it by distance alone.
+   */
+  inSight: ((x: number, z: number, radius: number) => boolean) | null = null;
   /** Hulls further than this from the viewer aren't drawn (the tier's draw distance): a moored marina is six boats. */
   drawDistance = Infinity;
   /** Big hulls (BIG_HULLS) are drawn out to this from the viewer (just inside the camera's far plane); past it warship-proxy.ts draws them. */
@@ -815,8 +824,9 @@ export class Marine {
   /**
    * Starts fetching a hull's models as boats of that kind turn up: its near model once one is within reach of `farRange`
    * (or wrecked: its breakup splits from it), its far model once one is out past `farRange`. Each is ~0.35-0.9 MB for the
-   * cruiser: the two moored by the spawn never need the far one, and one across the bay never needs the near one.
-   * A hull with no far model on this tier always loads its near one.
+   * cruiser: one across the bay never needs the near one. Within reach of `farRange` but out of sight (inSight), the far
+   * one stands in: the two moored behind the spawn wait for the player to turn round. A hull with no far model on this
+   * tier always loads its near one.
    */
   private load(model: number, near: boolean, far: boolean): void {
     const hull = hullOf(model);
@@ -1178,7 +1188,13 @@ export class Marine {
       if (!sink) b.touchedAt = null;
       // A hull's model is fetched once one of its kind comes within sight, not with the first download.
       // The near model once one comes within reach of farRange (NEAR_LEAD on) or is wrecked, the far one once one is past it.
-      if (!big && far < this.drawDistance + LOAD_MARGIN) this.load(b.model, v.wrecked || far < this.farRange * 1.1 + NEAR_LEAD, far > this.farRange * 0.9);
+      if (!big && far < this.drawDistance + LOAD_MARGIN) {
+        // The near model only once one is in sight too (or very close, or wrecked): out of sight the far one stands in
+        // until it is. The two cruisers moored behind the spawn fetched 0.94 MB of near model with the first download.
+        const reach = far < this.farRange * 1.1 + NEAR_LEAD;
+        const sighted = !this.inSight || far < SIGHT_FREE || this.inSight(v.x, v.z, spec.halfLength + SIGHT_MARGIN);
+        this.load(b.model, v.wrecked || (reach && sighted), far > this.farRange * 0.9 || (reach && !sighted));
+      }
       // A big hull's wake and bow wave are seen from further off (her wake is a few hundred metres of white water).
       const near = far - (big ? spec.halfLength + BIG_WAKE_RANGE : 0) < WAKE_RANGE;
       if (near && !under) {

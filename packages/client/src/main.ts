@@ -73,6 +73,7 @@ import { SeaOats } from './sea-oats';
 import { NorthPointWorksView } from './north-point-works-view';
 import { GladesWorksView } from './glades-works-view';
 import { HouseRoofs } from './house-roofs';
+import { WaterSight } from './water/water-sight';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -674,6 +675,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
     sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
+  /**
+   * Whether any of the bay is in sight (water/water-sight.ts): the planar reflection is drawn only then (Medium and High).
+   * Cast as from the air: the sea's invisible edge walls (for boats and swimmers) hide no water.
+   */
+  const waterSight = profile.water.reflection > 0 ? new WaterSight((ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max, undefined, true)?.t ?? null) : null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
   /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */
@@ -1456,6 +1462,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The water's cut-out under a hull waits until the hull has really drawn (its shaders build in the background).
   marine.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   marine.drawDistance = profile.drawDistance;
+  // A hull's near model is fetched once a boat of its kind is in view (the far one stands in till then).
+  const boatSight = new THREE.Frustum();
+  const boatSightMatrix = new THREE.Matrix4();
+  const boatSightSphere = new THREE.Sphere();
+  marine.inSight = (x, z, radius) => boatSight.intersectsSphere(boatSightSphere.set(boatSightSphere.center.set(x, WATER_LEVEL, z), radius));
   marine.bigLodFloor = profile.tier === 'low' ? 1 : 0;
   /** The destroyer's helm readout (the HUD's line where a car's fuel is): seabed probes under her length, a few a frame while at her helm. */
   const helmView = (v: VehicleState): HelmView => ({ notch: telegraphNotch(v), speed: v.speed, rudder: v.steer, keel: WATER_LEVEL - DESTROYER_KEEL - destroyerFloor(layout.lands, v.x, v.z, v.yaw, DESTROYER_BEAM / 2, DESTROYER_LENGTH / 2) });
@@ -4305,6 +4316,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get hour() { return hour; },
     /** Sky bakes into image lighting so far. */
     get envBakes() { return world.envBakes; },
+    /** Whether the bay is in sight and its planar reflection drawn (null on tiers without one). */
+    get waterInSight() { return waterSight ? waterSight.seen : null; },
     get renderer() { return renderer; },
     get dayClock() { return dayClock; },
     /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
@@ -6750,6 +6763,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     armorView.update(armorPoses, frameDt);
     // Big hulls are drawn just inside the far plane; past it their squeezed silhouette takes over.
     marine.bigRange = camera.far * 0.78;
+    camera.updateMatrixWorld();
+    boatSight.setFromProjectionMatrix(boatSightMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
     marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target, camera.position);
     warshipProxy.update(boatPoses.filter(isDestroyer), (id) => marine.bigShown(id), (id) => marine.sunk(id));
     burnBoats(frameDt * debug.fxSpeed);
@@ -6966,6 +6981,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
+    garden.see(camera);
     forecourt.setNight(world.night);
     skydiveView.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
@@ -7043,6 +7059,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     smallCull.update(camera);
     if (bay) bay.holdReflection = !loading.finished && framesSinceSnapshot === 0;
+    if (bay && waterSight) {
+      camera.updateMatrixWorld();
+      bay.reflectionUnseen = !waterSight.update(camera, WATER_LEVEL, camera.far);
+    }
     let spawnReady = false;
     if (loading.finished) render();
     else spawnReady = backgroundPipelines.drawReady(render);

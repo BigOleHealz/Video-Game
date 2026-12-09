@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GLADE_BOX, GLADE_DOCK, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeCoveEdge, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
-import { canopyProxy, canopyTile, GLADE_ISLAND } from './glades-view';
+import { CITY_WITH_BASE, GLADE_BOX, GLADE_DOCK, GLADE_HAMMOCK_LANDS, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeCoveEdge, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
+import { canopyProxy, canopyTile, GLADE_ISLAND, gladeTextureReach } from './glades-view';
 
 describe('Sawgrass Island far proxy', () => {
   it("carries each point's cover so its coast is a contour, not a staircase of whole cells (#912)", () => {
@@ -44,5 +44,23 @@ describe('Sawgrass Island canopy shell round the ranger station', () => {
     // The mangrove belt round the cove is still there.
     expect(trees).toBeGreaterThan(100);
     g.dispose();
+  });
+});
+
+describe('Sawgrass Island textures', () => {
+  it('are fetched only once the marsh is near: not with the first download at the spawn on Low or Medium', () => {
+    // The bed tiles are 256 m squares over the box; the nearest is 733 m from the spawn, inside Medium's tile range.
+    const { x, z } = CITY_WITH_BASE.spawn;
+    let nearest = Infinity;
+    for (let west = GLADE_BOX.west; west < GLADE_BOX.east; west += 256) {
+      for (let north = GLADE_BOX.north; north < GLADE_BOX.south; north += 256) {
+        const dx = Math.max(west - x, 0, x - (west + 256));
+        const dz = Math.max(north - z, 0, z - (north + 256));
+        nearest = Math.min(nearest, Math.hypot(dx, dz));
+      }
+    }
+    for (const tier of ['low', 'medium'] as const) expect(gladeTextureReach(tier), tier).toBeLessThan(nearest - 20);
+    // Close enough that a tile is textured well before its finer steps draw.
+    for (const tier of ['low', 'medium', 'high'] as const) expect(gladeTextureReach(tier)).toBeGreaterThanOrEqual(300);
   });
 });
