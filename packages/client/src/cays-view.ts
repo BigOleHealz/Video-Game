@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, NATURAL_ISLES, NORTH_POINT, NORTH_POINT_BANK_BOUNDS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, isleFieldBuild, ISLE_FIELD_STEP, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, NATURAL_ISLES, NORTH_POINT, NORTH_POINT_BANK_BOUNDS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, inMade, MADE_VOID, isleField, isleFieldAt, isleFieldBuild, ISLE_FIELD_STEP, WATER_LEVEL,
   type CayDef, type Cover, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -69,9 +69,12 @@ const PROXY_LEAD = 400;
  * bridge's crest it's about 3 km off, from the spawn 5.4 km (past it: the far land's squeeze shows nothing that small).
  */
 const POINT_LEAD = 3600;
-const POINT_ROWS_PER_FRAME = 3;
+const POINT_ROWS_PER_FRAME = 1;
 /** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
 const PLANT_SLICES = 3;
+/** How far under street level the isle's ground is drawn where it meets made ground, and where the far proxy fills it. */
+const MADE_UNDER = 0.04;
+const MADE_PROXY_Y = -0.15;
 
 /** The ground's cover (shared world/cay-scrub.ts, which plans the thickets from it too). */
 export { caveRim, coverAt, type Cover };
@@ -86,19 +89,30 @@ interface GroundParts {
  * cell's diagonal as the collider is, the triangles above the water in `land` (with its cover per vertex) and those under
  * it in `seabed`.
  */
-export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSlice = Infinity): Generator<void, GroundParts> {
+export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSlice = Infinity, proxy = false): Generator<void, GroundParts> {
   const [x0, z0] = [f.cx - f.sizeX / 2, f.cz - f.sizeZ / 2];
   const ni = Math.floor((f.rows - 1) / stride) + 1;
   const nj = Math.floor((f.cols - 1) / stride) + 1;
   const step = ISLE_FIELD_STEP * stride;
   const pos = new Float32Array(ni * nj * 3);
   const height = (i: number, j: number) => f.heights[i * stride * f.cols + j * stride]!;
+  // Made ground on the isle (CayDef.made: the Strip's blocks) draws itself. Near, the isle's ground under it is a hole and
+  // the cells straddling its edge sit a few centimetres under its paving, so the two don't fight for the depth buffer. The
+  // far proxy fills it in flat a little under street level instead, so the island reads whole from far off once the
+  // made ground's own drawing stops (main.ts STRIP_SHOW).
+  const made = new Uint8Array(c.made ? ni * nj : 0);
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const k = (i * nj + j) * 3;
       pos[k] = x0 + i * step;
       pos[k + 1] = height(i, j);
       pos[k + 2] = z0 + j * step;
+      if (c.made && inMade(c, pos[k]!, pos[k + 2]!)) {
+        if (pos[k + 1]! <= MADE_VOID + 0.01) {
+          made[i * nj + j] = 1;
+          if (proxy) pos[k + 1] = MADE_PROXY_Y;
+        } else pos[k + 1] = Math.min(pos[k + 1]!, 0) - MADE_UNDER;
+      }
     }
   }
   // Cover: the slope from the neighbours, how far in from the coast (the slow part: a walk round the coast per point).
@@ -126,6 +140,7 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   }
   // Where a cave lies open to the sky (the Sunbreak Caves' cuts and skylight), the cave's own rock is drawn: holes here.
   const hole = new Uint8Array(ni * nj);
+  if (!proxy) for (let k = 0; k < made.length; k++) if (made[k]) hole[k] = 1;
   // Round each tide pool on the 2 m grid, its basin's own finer mesh is drawn instead (cays-pools.ts).
   if (stride === 1 && c.pools.length) {
     for (let k = 0; k < ni * nj; k++) if (inPoolHole(c, pos[k * 3]!, pos[k * 3 + 2]!)) hole[k] = 1;
@@ -289,7 +304,7 @@ export function bankGeometry(
 
 /** The far proxy of one key: its ground above the water on a coarse grid, coloured by its cover. */
 export function proxyGeometry(c: CayDef, f: IsleField, stride: number = PROXY_STRIDE.medium): Part {
-  const parts = groundBuild(c, f, stride);
+  const parts = groundBuild(c, f, stride, Infinity, true);
   let r = parts.next();
   while (!r.done) r = parts.next();
   r.value.seabed.dispose();
@@ -837,7 +852,7 @@ export class CaysView {
 
   /** A slice of key `k`'s proxy; the last one swaps it in for the empty geometry it started with. */
   private buildProxy(k: KeyView): void {
-    k.proxyBuild ??= groundBuild(k.def, k.field, PROXY_STRIDE[this.tier], ROWS_PER_FRAME);
+    k.proxyBuild ??= groundBuild(k.def, k.field, PROXY_STRIDE[this.tier], ROWS_PER_FRAME, true);
     const r = k.proxyBuild.next();
     if (!r.done) return;
     k.proxyBuild = null;

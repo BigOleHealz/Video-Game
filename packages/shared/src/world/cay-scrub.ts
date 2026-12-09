@@ -2,7 +2,7 @@ import { createRng } from '../rng';
 import { ISLE_FIELD_STEP, isleField, isleFieldAt, type IsleField } from '../viaduct-physics';
 import { BEACH_REACH, WATER_LEVEL } from '../water';
 import { bankNoise } from './cay-bank';
-import { cayBeachWeight, cayDrySand, cayInland, cayIsle, cayNaturalHeight, type CayDef } from './cays';
+import { cayBeachWeight, cayDrySand, cayInland, cayIsle, cayNaturalHeight, madeDistance, type CayDef } from './cays';
 import { NATURAL_ISLES } from './north-point';
 import { nearSunbreak, nearSunbreakOpening, sunbreakOpenAt } from './sunbreak';
 import { batteryStand } from './turtle-battery';
@@ -146,6 +146,8 @@ export const cayFloraSeed = (c: CayDef): number => c.seed ^ 0x5eed;
 /** Metres kept clear each side of a trail's centre line, round a landing's root, and round a lookout or pool. */
 export const CAY_TRAIL_CLEAR = 3;
 const LANDING_CLEAR = 14;
+/** Metres kept clear round made ground on an isle (CayDef.made). */
+const MADE_CLEAR = 4;
 const SIGHT_CLEAR = 7;
 /** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
 const CAVE_CLEAR: readonly [number, number][] = [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6], [1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]];
@@ -169,6 +171,8 @@ function polylineDistance(points: readonly (readonly [number, number])[], x: num
  */
 export function cayClearOf(c: CayDef, x: number, z: number, trail: number): boolean {
   if (Math.hypot(x - c.landing.x, z - c.landing.z) < LANDING_CLEAR) return false;
+  // Nothing grows on made ground (the Strip's blocks), nor within a few metres of it: its own gardens are planted there.
+  if (c.made && madeDistance(c, x, z) < MADE_CLEAR) return false;
   for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
   for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
   for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;

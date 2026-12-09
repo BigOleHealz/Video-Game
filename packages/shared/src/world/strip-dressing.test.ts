@@ -18,7 +18,8 @@ describe('the Strip beach dressing', () => {
     expect(d.scrub.length).toBeGreaterThan(150);
     expect(d.grass.length).toBeGreaterThan(400);
     expect(d.palms.length).toBeGreaterThan(70);
-    expect(d.benches.length).toBe(12 + STRIP_POOLS.length * 2);
+    // Two at each access ramp, two on each pool deck, and every other palm's along the cove's promenade.
+    expect(d.benches.length).toBeGreaterThan(12 + STRIP_POOLS.length * 2 + 4);
     expect(d.plants.length).toBeGreaterThan(200);
   });
 

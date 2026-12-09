@@ -360,12 +360,15 @@ function splitHash(seed: number, edge: number, path: number): number {
  * A region's coastline, split until no edge is longer than `spacing` (m). Closed (the last point joins the first),
  * counter-clockwise seen from above with +x east and +z south (so the land is on the left walking along it).
  */
-export function regionCoast(region: FarRegion, spacing: number): [number, number][] {
+export function regionCoast(region: FarRegion, spacing: number, edgeKeys?: readonly number[]): [number, number][] {
   const out: [number, number][] = [];
   const pts = region.outline;
-  for (let e = 0; e < pts.length; e++) {
-    const a = pts[e]!;
-    const b = pts[(e + 1) % pts.length]!;
+  for (let n = 0; n < pts.length; n++) {
+    const a = pts[n]!;
+    const b = pts[(n + 1) % pts.length]!;
+    // Each edge's splits are seeded by its key: its index, unless the caller keys edges itself (so a coast can grow new
+    // edges without moving the wander of the old ones: North Point's when the Strip's shore joined it).
+    const e = edgeKeys?.[n] ?? n;
     const rough = a[2] ?? region.rough;
     const split = (ax: number, az: number, bx: number, bz: number, path: number, depth: number) => {
       const len = Math.hypot(bx - ax, bz - az);
