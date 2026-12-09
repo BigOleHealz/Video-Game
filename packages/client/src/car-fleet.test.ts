@@ -137,20 +137,40 @@ describe('car fleet', () => {
     fleet.dispose();
   });
 
-  it('keeps warming while shader builds wait in the background, since a queued part is not drawn', () => {
+  it('keeps warming until every part has really drawn, since a part whose shader is queued is skipped', () => {
     const model = new THREE.Group();
     model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    model.add(quantizedBox('Cheetah_Glass', 2, 0.5, 1.6, new THREE.Vector3(0, 1.2, 0)));
     const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
-    let pending = 2;
-    fleet.buildsPending = () => pending;
+    const drawn = new Set<THREE.InstancedMesh>();
+    fleet.isDrawn = (mesh) => drawn.has(mesh);
     fleet.setModel(model);
+    const parts = fleet.group.children.filter((c) => !((c as THREE.InstancedMesh).material instanceof THREE.MeshBasicMaterial)) as THREE.InstancedMesh[];
+    expect(parts.length).toBeGreaterThan(1);
     for (let i = 0; i < 10; i++) fleet.update([]);
     expect(fleet.warming).toBe(true);
     expect(fleet.group.visible).toBe(true);
-    pending = 0;
+    // One part on the GPU isn't the style on the GPU.
+    drawn.add(parts[0]!);
+    for (let i = 0; i < 10; i++) fleet.update([]);
+    expect(fleet.warming).toBe(true);
+    for (const part of parts) drawn.add(part);
     for (let i = 0; i < 5; i++) fleet.update([]);
     expect(fleet.warming).toBe(false);
     expect(fleet.group.visible).toBe(false);
+  });
+
+  it("finishes warming once its own parts have drawn, while other shaders still wait in the background (#1129)", () => {
+    // On a slow device the background queue rarely empties: people walk into view, cells stream in. Gated on the queue
+    // being empty, a style whose every part was on the GPU stayed warming past the Low views check's two minutes.
+    const model = new THREE.Group();
+    model.add(quantizedBox('Cheetah_Body', 4.4, 1.1, 1.9, new THREE.Vector3(0, 0.75, 0)));
+    const fleet = new CarFleet(4, new THREE.MeshBasicMaterial());
+    let frames = 0;
+    fleet.isDrawn = () => frames > 1;
+    fleet.setModel(model);
+    for (; frames < 6; frames++) fleet.update([]);
+    expect(fleet.warming).toBe(false);
   });
 
   it('keeps a quantized car whole when baking it into instanced parts', () => {

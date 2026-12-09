@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as THREE from 'three/webgpu';
-import { deferShaderBuilds } from './deferred-builds';
+import { BUILD_BUDGET_MAX_MS, BUILD_BUDGET_MS, buildBudgetMs, deferShaderBuilds } from './deferred-builds';
 
 type Lights = { list: unknown[]; getLights(): unknown[]; setLights(l: unknown[]): unknown };
 type RO = { lightsNode?: Lights; initialCacheKey: unknown; material: { name: string; side: number }; object: { name: string; parent: object | null }; _nodeBuilderState?: unknown; attributes?: unknown };
@@ -440,5 +440,64 @@ describe('deferShaderBuilds', () => {
     // And the node is left as the renderer had it.
     expect(node.getLights()).toEqual([]);
     builds.dispose();
+  });
+
+  it('builds as large a share of a slow frame as of a fast one, not one shader a frame (#1129)', async () => {
+    // A frame's own time (apart from these builds) sets the budget: 4 ms at a playable frame rate, a tenth of the frame on
+    // a slower device. Under SwiftShader at 0.4 fps, a fixed 4 ms built one shader every 2.5 s.
+    const builtPerFrame = async (frameMs: number): Promise<number[]> => {
+      // Frames come every 16 ms of fake time; each one stands for `frameMs` of the device's clock, plus the builds' own time.
+      let built = 0;
+      const start = Date.now();
+      const now = (): number => Math.round((Date.now() - start) / 16) * frameMs + built;
+      vi.spyOn(performance, 'now').mockImplementation(now);
+      const { r, renderer } = fakeRenderer();
+      const build = r._nodes.getForRender;
+      // Each build takes 30 ms of the main thread, as a car part's did under SwiftShader.
+      r._nodes.getForRender = (ro: Parameters<typeof build>[0]) => { built += 30; return build(ro); };
+      const builds = deferShaderBuilds(renderer);
+      builds.enable(SCENE as never);
+      // A few frames first, so the budget has frames to go on.
+      await frames(4);
+      for (let i = 0; i < 80; i++) draw(r, mesh(`m${i}`), { name: `mat${i}`, side: 0 });
+      await frames(1);
+      const counts: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const before = builds.log.length;
+        await frames(1);
+        counts.push(builds.log.length - before);
+      }
+      builds.dispose();
+      vi.restoreAllMocks();
+      return counts;
+    };
+    // 60 fps: one 30 ms build a frame, as before.
+    expect(await builtPerFrame(1000 / 60)).toEqual([1, 1, 1]);
+    // 30 fps (a phone): still one.
+    expect(await builtPerFrame(1000 / 30)).toEqual([1, 1, 1]);
+    // 0.4 fps: a tenth of the frame's own 2.5 s, capped, is several builds a frame.
+    const slow = await builtPerFrame(2500);
+    expect(Math.min(...slow)).toBeGreaterThanOrEqual(Math.floor(BUILD_BUDGET_MAX_MS / 30));
+    expect(Math.max(...slow)).toBeLessThanOrEqual(Math.ceil(BUILD_BUDGET_MAX_MS / 30) + 1);
+  });
+});
+
+describe('buildBudgetMs', () => {
+  it('is BUILD_BUDGET_MS at 25 fps and faster, and before any frame', () => {
+    expect(buildBudgetMs([])).toBe(BUILD_BUDGET_MS);
+    expect(buildBudgetMs([16.7, 16.6, 16.7])).toBe(BUILD_BUDGET_MS);
+    expect(buildBudgetMs([33.3, 33.4, 33.3])).toBe(BUILD_BUDGET_MS);
+    expect(buildBudgetMs([40, 40, 40])).toBe(BUILD_BUDGET_MS);
+  });
+
+  it("is a tenth of a slower frame's own time, capped", () => {
+    expect(buildBudgetMs([100, 100, 100])).toBe(10);
+    expect(buildBudgetMs([1500, 1600, 1400])).toBe(140);
+    expect(buildBudgetMs([3000, 3100, 2900])).toBe(BUILD_BUDGET_MAX_MS);
+  });
+
+  it('goes by the quickest recent frame, so one long frame does not open the budget', () => {
+    expect(buildBudgetMs([16, 3000, 17])).toBe(BUILD_BUDGET_MS);
+    expect(buildBudgetMs([500, 3000, 600])).toBe(50);
   });
 });

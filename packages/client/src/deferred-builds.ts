@@ -43,6 +43,29 @@ export type Hurry = <T>(draw: () => Promise<T>) => Promise<T>;
 /** Main-thread milliseconds a frame may spend on background shader builds before the rest waits for the next frame. */
 export const BUILD_BUDGET_MS = 4;
 /**
+ * The share of a slow frame (its time apart from these builds) that the builds may add, past BUILD_BUDGET_MS. At 25 fps
+ * and faster a tenth of the frame is under BUILD_BUDGET_MS, so a playable frame rate builds as before. A fixed 4 ms is
+ * one build a frame wherever a build takes longer than that (most do on a slow device): under SwiftShader at 0.4 fps,
+ * one build every 2.5 s, so a car style's twenty-odd shaders took most of a minute and the Low views perf check timed
+ * out waiting for its roofs (#1129).
+ */
+export const BUILD_FRAME_SHARE = 0.1;
+/** The most a frame spends on background builds however slow it is, so a single frame is never stretched by seconds. */
+export const BUILD_BUDGET_MAX_MS = 250;
+/**
+ * Milliseconds of background builds a frame may run, given the milliseconds recent frames took apart from these builds:
+ * BUILD_BUDGET_MS at 25 fps and faster, a tenth of the frame on a slower device, capped at BUILD_BUDGET_MAX_MS. Uses the quickest of the recent frames, so one long frame (a hitch, a tab coming back) doesn't
+ * open the budget for the next.
+ */
+export function buildBudgetMs(recentFrameMs: readonly number[]): number {
+  let quickest = Infinity;
+  for (const ms of recentFrameMs) if (ms < quickest) quickest = ms;
+  if (!Number.isFinite(quickest)) return BUILD_BUDGET_MS;
+  return Math.min(BUILD_BUDGET_MAX_MS, Math.max(BUILD_BUDGET_MS, quickest * BUILD_FRAME_SHARE));
+}
+/** Frames {@link buildBudgetMs} looks back over. */
+const BUDGET_FRAMES = 3;
+/**
  * Main-thread milliseconds a frame may spend rebuilding, at once, the shaders of meshes already on screen whose material
  * changed (late textures, a swapped lights node). Past it, the rest wait in the queue like new meshes.
  */
@@ -134,8 +157,8 @@ type DrawFn = (object: THREE.Object3D & { isQuadMesh?: boolean }, material: THRE
  * JavaScript on the main thread, 5 to 15 ms per material on an M2 Pro, and walking over the causeway onto Harbor Key
  * brought dozens at once into view: frames of 0.4 to 1.2 s. Here, a mesh in the world scene whose build isn't cached
  * yet skips drawing while it waits in a budgeted queue. Each shader builds atomically with the originating pass's
- * state installed on the real renderer. The queue yields BETWEEN shaders once BUILD_BUDGET_MS is spent; an individual
- * build can exceed that budget. GPU pipeline compilation remains asynchronous (async-pipelines.ts).
+ * state installed on the real renderer. The queue yields BETWEEN shaders once the frame's budget is spent (BUILD_BUDGET_MS,
+ * or a share of a slow device's frame: buildBudgetMs); an individual build can exceed that budget. GPU pipeline compilation remains asynchronous (async-pipelines.ts).
  *
  * Never give a builder a renderer clone or yield halfway through a build. Backend utilities still read their real
  * renderer, and nodes cache resources by renderer identity. The old partial view could disagree about the pass's
@@ -180,31 +203,45 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
   const rr = renderer as unknown as Internals;
   const unbuilt = (ro: RenderObjectLike): boolean => !ro._nodeBuilderState && nodes.get(ro).nodeBuilderState === undefined;
 
-  /** When this frame's build work started; reset by the first build step after a frame boundary. */
+  /** When this frame's build work started, and how long it may run; reset by the first build step after a frame boundary. */
   let sliceStart = 0;
+  let sliceBudget = BUILD_BUDGET_MS;
   let frame = -1;
   let frameNo = 0;
   let raf = 0;
   /** Inside {@link DeferredBuilds.hurry}: nothing is deferred and queued builds don't wait for frames. */
   let hurried = 0;
-  const tickFrames = (): void => {
+  /** The last frames' main-thread milliseconds apart from the builds here ({@link buildBudgetMs}), and the builds' share of the frame running now. */
+  const frameWork: number[] = [];
+  let lastTick = -1;
+  let builtThisFrame = 0;
+  const tickFrames = (now: number): void => {
     frameNo++;
+    if (lastTick >= 0) {
+      frameWork.push(Math.max(0, now - lastTick - builtThisFrame));
+      if (frameWork.length > BUDGET_FRAMES) frameWork.shift();
+    }
+    lastTick = now;
+    builtThisFrame = 0;
     raf = requestAnimationFrame(tickFrames);
   };
   raf = requestAnimationFrame(tickFrames);
   const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  const startSlice = (): void => {
+    frame = frameNo;
+    sliceStart = performance.now();
+    sliceBudget = buildBudgetMs(frameWork);
+  };
   /** Between complete shaders: carry on while the frame's budget lasts, else wait for the next frame. */
   const yieldFn = async (): Promise<void> => {
     if (hurried > 0) return;
     if (frame !== frameNo) {
-      frame = frameNo;
-      sliceStart = performance.now();
+      startSlice();
       return;
     }
-    if (performance.now() - sliceStart < BUILD_BUDGET_MS) return;
+    if (performance.now() - sliceStart < sliceBudget) return;
     await nextFrame();
-    frame = frameNo;
-    sliceStart = performance.now();
+    startSlice();
   };
 
   /** The pass each queued render object was met in; restored only during its atomic build. */
@@ -237,6 +274,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
     nodes.getForRender(ro);
     const spent = performance.now() - start;
     redrawSpent += spent;
+    builtThisFrame += spent;
     state.redraws++;
     log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });
     if (log.length > 200) log.shift();
@@ -317,6 +355,7 @@ export function deferShaderBuilds(renderer: THREE.WebGPURenderer): DeferredBuild
         if (realLights) lightsNode!.setLights(realLights);
       }
       const spent = performance.now() - start;
+      builtThisFrame += spent;
       passes.delete(ro);
       state.pending--;
       log.push({ material: ro.material.name || ro.material.type || '?', object: ro.object.name || ro.object.parent?.name || '', ms: Math.round(spent * 10) / 10, at: Math.round(performance.now()) });

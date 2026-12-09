@@ -634,11 +634,14 @@ export class CarFleet {
   /** Frames left drawing one copy out of sight after the model loads (see update). */
   private warmFrames = 0;
   /**
-   * Shader builds still waiting in the background (deferred-builds.ts). A part whose shader is queued isn't drawn, so the
-   * warm-up's frames don't count until the queue is empty: three skipped frames left the style to upload with its first
-   * car in view after all (seen as 9 geometries of "growth" in the streaming memory check).
+   * Whether a part has really been drawn: its shader built and its GPU pipeline ready (deferred-builds.ts `drawn`). A part
+   * whose shader waits in the background queue is skipped, so the warm-up's frames count only once every part has drawn:
+   * three skipped frames left the style to upload with its first car in view after all (seen as 9 geometries of "growth"
+   * in the streaming memory check). Asked of this style's own parts, not of the whole queue being empty: on a slow
+   * device the queue rarely empties (people and streamed meshes keep coming into view), and a style that waited on it
+   * stayed warming for minutes after its own parts were on the GPU (the Low views perf check timed out on its roofs).
    */
-  buildsPending: () => number = () => 0;
+  isDrawn: (mesh: THREE.InstancedMesh) => boolean = () => true;
   private placeholder: THREE.InstancedMesh;
   private placeholderGeometry = new THREE.BoxGeometry(CHEETAH.halfWidth * 2, 1.2, CHEETAH.halfLength * 2).translate(0, 0.6, 0);
   private owned: { dispose(): void }[] = [];
@@ -1108,7 +1111,7 @@ export class CarFleet {
     // arrived with the first patrol). Compiling alone uploads nothing.
     let shown = n;
     if (this.warmFrames > 0 && this.parts.length) {
-      if (this.buildsPending() === 0) this.warmFrames--;
+      if (meshes.every((part) => this.isDrawn(part.mesh))) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
         for (const part of meshes) {
