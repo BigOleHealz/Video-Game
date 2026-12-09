@@ -711,6 +711,9 @@ export function carGround(lands: readonly Land[], x: number, z: number): CarGrou
   const slope = beachGround(lands, x, z);
   if (slope !== undefined) return { y: slope, sand: true };
   for (const l of nearLands(lands, x, z)) {
+    // An isle's ground drops out of the way under its made lands (cays.ts MADE_VOID, well under the street): the made
+    // land standing there (the Strip's blocks on North Point) answers, later in the list.
+    if (l.madeAt?.(x, z)) continue;
     if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : 0, sand: l.kind === 'sand' || !!l.relief };
   }
   // Out in the bay (driven off a beach): the seabed.
