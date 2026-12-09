@@ -811,9 +811,9 @@ const local = (x: number, z: number, yaw: number, lx: number, lz: number): [numb
  * Everything solid but the trunks: garden walls and fences, the loungers and umbrella poles, the lifeguard towers'
  * posts and huts, the shelters' posts and tables, the playground's frames, the benches and picnic tables.
  */
-export function islaStatics(d: IslaDressing = islaDressing()): StaticBox[] {
+export function islaStatics(d: IslaDressing = islaDressing(), town = true): StaticBox[] {
   const out: StaticBox[] = [];
-  for (const w of ISLA_WALLS) {
+  for (const w of town ? ISLA_WALLS : []) {
     const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
     out.push(turned((w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2, len / 2 + WALL_THICK / 2, WALL_THICK / 2, -Math.atan2(w.z1 - w.z0, w.x1 - w.x0), w.height));
   }
@@ -832,6 +832,9 @@ export function islaStatics(d: IslaDressing = islaDressing()): StaticBox[] {
     }
     out.push(turned(t.x, t.z, LIFEGUARD_TOWER.hut / 2 + 0.3, LIFEGUARD_TOWER.hut / 2 + 0.3, t.yaw, LIFEGUARD_TOWER.floor + LIFEGUARD_TOWER.hutHeight, LIFEGUARD_TOWER.floor - 0.2));
   }
+  for (const b of d.benches) out.push(turned(b.x, b.z, ISLA_BENCH.length / 2, ISLA_BENCH.depth / 2, b.yaw, ISLA_BENCH.height));
+  for (const t of d.tables) out.push(turned(t.x, t.z, ISLA_PICNIC.length / 2, ISLA_PICNIC.depth / 2, t.yaw, ISLA_PICNIC.height));
+  if (!town) return out;
   for (const s of ISLA_SHELTERS) {
     for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
       const [x, z] = local(s.x, s.z, s.yaw, lx * (s.w / 2 - 0.4), lz * (s.d / 2 - 0.4));
@@ -845,7 +848,5 @@ export function islaStatics(d: IslaDressing = islaDressing()): StaticBox[] {
   for (const lx of [-2.2, 2.2]) for (const lz of [-0.9, 0.9]) out.push(turned(P.x + 2.5 + lx, P.z - 2.5 + lz, 0.08, 0.08, 0, 2.4));
   out.push(turned(P.x + 3, P.z + 3, 1.2, 1.2, 0, 1.8));
   for (const [x, z] of ISLA_LAMPS) out.push(turned(x, z, 0.09, 0.09, 0, PARK_LAMP_HEIGHT));
-  for (const b of d.benches) out.push(turned(b.x, b.z, ISLA_BENCH.length / 2, ISLA_BENCH.depth / 2, b.yaw, ISLA_BENCH.height));
-  for (const t of d.tables) out.push(turned(t.x, t.z, ISLA_PICNIC.length / 2, ISLA_PICNIC.depth / 2, t.yaw, ISLA_PICNIC.height));
   return out;
 }

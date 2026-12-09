@@ -1,3 +1,4 @@
+import { STRIP_POOLS } from './strip-pools';
 import { AIRPORT_LANDS } from './isla-larga';
 import { CASINO_GARDEN } from '../casino/geometry';
 import { MARE_LOT } from '../estates/palazzo-mare';
@@ -64,7 +65,13 @@ export type GroundGroup = 'city' | 'strip';
 const grids = new WeakMap<BlockLayout, Map<GroundGroup, Grid>>();
 
 /** The Strip's own reserved ground: the beachwalk along the dune line, paved for the boardwalk's landings. */
-const STRIP_RESERVED: readonly Rect[] = [[STRIP_X.dune - STRIP_BEACHWALK, STRIP_NORTH, STRIP_X.dune, STRIP_SOUTH]];
+const STRIP_RESERVED: readonly Rect[] = [
+  [STRIP_X.dune - STRIP_BEACHWALK, STRIP_NORTH, STRIP_X.dune, STRIP_SOUTH],
+  // A paved path along the north end, where the Strip's lands meet North Point's dunes (no seawall there).
+  [STRIP_X.bay, STRIP_NORTH, STRIP_X.dune, STRIP_NORTH + SEAWALL_WALK],
+  // The towers' pool decks (strip-pools.ts): paved, not lawn.
+  ...STRIP_POOLS.map((p): Rect => [p.deck.west, p.deck.north, p.deck.east, p.deck.south]),
+];
 
 export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Grid {
   let byGroup = grids.get(layout);

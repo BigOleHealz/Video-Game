@@ -46,10 +46,19 @@ import { PROFILES, type QualityTier } from './quality';
  * draw in rings by distance as the city's and the keys' do: the full palm or oak near, lighter models and cards out.
  */
 
-/** Island's middle and its half size (m). */
-const CX = (ISLA_LARGA.west + ISLA_LARGA.east) / 2;
-const CZ = (ISLA_LARGA.north + ISLA_LARGA.south) / 2;
-const HALF = Math.max(ISLA_LARGA.east - ISLA_LARGA.west, ISLA_LARGA.south - ISLA_LARGA.north) / 2;
+/**
+ * Where a dressing view stands: its plan, the box it covers (for the build and show distances), whether it is the
+ * town (Isla Larga's lots, walks, garden walls, park shelters, playground and lamps come with it) and its group name.
+ * The Strip's beach (shared world/strip-dressing.ts) is drawn by a second view with its own site.
+ */
+export interface DressingSite {
+  name: string;
+  plan: () => IslaDressing;
+  box: { west: number; east: number; north: number; south: number };
+  town: boolean;
+}
+
+export const ISLA_SITE: DressingSite = { name: 'isla-dressing', plan: islaDressing, box: ISLA_LARGA, town: true };
 /** Start building and downloading this far from the island's edge, show it within SHOW_RANGE, small things DETAIL_RANGE. */
 const BUILD_RANGE = 1300;
 const SHOW_RANGE = 1000;
@@ -209,18 +218,21 @@ export class IslaDressingView {
     private readonly assets: AssetLibrary | null,
     private readonly tier: QualityTier,
     private readonly wakeDeck: () => Promise<void>,
+    private readonly site: DressingSite = ISLA_SITE,
   ) {
-    this.group.name = 'isla-dressing';
-    this.detail.name = 'isla-dressing:detail';
+    this.group.name = site.name;
+    this.detail.name = `${site.name}:detail`;
     this.group.add(this.detail);
     this.group.visible = false;
     this.profile = PROFILES[tier];
     this.reach = REACH[tier];
   }
 
-  /** Distance from the camera to the island's box (0 inside it). */
-  private static distance(eye: THREE.Vector3): number {
-    return Math.max(0, Math.hypot(eye.x - CX, eye.z - CZ) - HALF);
+  /** Distance from the camera to the site (0 inside it): the town round its middle as before, other sites to their box. */
+  private distance(eye: THREE.Vector3): number {
+    const b = this.site.box;
+    if (this.site.town) return Math.max(0, Math.hypot(eye.x - (b.west + b.east) / 2, eye.z - (b.north + b.south) / 2) - Math.max(b.east - b.west, b.south - b.north) / 2);
+    return Math.hypot(Math.max(0, b.west - eye.x, eye.x - b.east), Math.max(0, b.north - eye.z, eye.z - b.south));
   }
 
   /** Builds everything now, wherever the camera is (tests and screenshots). */
@@ -231,9 +243,9 @@ export class IslaDressingView {
   private build(): void {
     if (this.built) return;
     this.built = true;
-    const plan = (this.plan = islaDressing());
+    const plan = (this.plan = this.site.plan());
     void this.wakeDeck();
-    this.buildGround();
+    if (this.site.town) this.buildGround();
     this.buildSolids(plan);
     this.buildBeach(plan);
     void this.loadModels(plan).catch((e: unknown) => console.warn('isla dressing models failed to load', e));
@@ -317,7 +329,7 @@ export class IslaDressingView {
     glass.name = 'isla-glass';
 
     // Garden walls (stucco, a concrete coping) and timber fences (boards on posts).
-    for (const w of ISLA_WALLS) {
+    for (const w of this.site.town ? ISLA_WALLS : []) {
       const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
       const yaw = -Math.atan2(w.z1 - w.z0, w.x1 - w.x0);
       const [cx, cz] = [(w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2];
@@ -374,7 +386,7 @@ export class IslaDressingView {
     }
 
     // Park shelters: four timber posts, beams, a hipped metal roof.
-    for (const s of ISLA_SHELTERS) {
+    for (const s of this.site.town ? ISLA_SHELTERS : []) {
       const local = (lx: number, lz: number): [number, number] => [s.x + lx * Math.cos(s.yaw) + lz * Math.sin(s.yaw), s.z - lx * Math.sin(s.yaw) + lz * Math.cos(s.yaw)];
       for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
         const [x, z] = local(lx * (s.w / 2 - 0.4), lz * (s.d / 2 - 0.4));
@@ -406,7 +418,7 @@ export class IslaDressingView {
     }
 
     // The playground: a slide tower (deck on posts, a roof, the slide), a swing frame, a climbing dome's frame.
-    {
+    if (this.site.town) {
       const P = PLAYGROUND;
       const [tx, tz] = [P.x - 4, P.z - 1.5];
       for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]] as const) big.add(steel, metreCylinder(0.06, 0.06, 2.8, 10), 0x2f7ab8, tx + dx, 1.4, tz + dz);
@@ -443,7 +455,7 @@ export class IslaDressingView {
     const glow = this.own(new THREE.MeshStandardNodeMaterial({ color: 0xf3ead2, roughness: 0.3, metalness: 0 }));
     glow.name = 'isla-lamp-glass';
     glow.emissiveNode = vec3(1.0, 0.78, 0.48).mul(this.night.mul(2.2));
-    for (const [x, z] of ISLA_LAMPS) {
+    for (const [x, z] of this.site.town ? ISLA_LAMPS : []) {
       big.add(steel, metreCylinder(0.07, 0.09, PARK_LAMP_HEIGHT - 0.5, 8), 0x2d3b33, x, (PARK_LAMP_HEIGHT - 0.5) / 2, z);
       big.add(steel, metreCylinder(0.16, 0.16, 0.25, 8), 0x2d3b33, x, 0.12, z);
       big.add(glow, metreCylinder(0.17, 0.12, 0.42, 8), 0xffffff, x, PARK_LAMP_HEIGHT - 0.3, z);
@@ -676,7 +688,7 @@ export class IslaDressingView {
   /** Once a frame. */
   update(camera: THREE.Camera): void {
     const eye = camera.getWorldPosition(new THREE.Vector3());
-    const d = IslaDressingView.distance(eye);
+    const d = this.distance(eye);
     if (!this.built && d < BUILD_RANGE) this.build();
     this.group.visible = this.built && d < SHOW_RANGE && !this.hidden;
     this.detail.visible = d < DETAIL_RANGE;

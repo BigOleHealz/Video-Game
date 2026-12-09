@@ -100,5 +100,52 @@ export const STRIP_TOWERS: readonly Footprint[] = TOWERS.map(([z, h, look], i) =
   front: 'w',
 }));
 
+/**
+ * Bay Road's waterfront estates: big Mediterranean and modern villas on the bay side of Bay Road, each facing the road
+ * across a front garden, its back lawn running down to the bay's seawall, as Miami Beach's Bayshore and Sunset Islands
+ * houses do. Each (z, width along the shore, depth, roof height). Solid like the towers (whole streets of walk-in houses
+ * would cost the room's open-time budget too), with the gardens planted by the Strip's dressing.
+ */
+const ESTATES: readonly (readonly [number, number, number, number])[] = [
+  [-1100, 24, 18, 9], [-1152, 20, 16, 8], [-1206, 26, 18, 10], [-1262, 22, 17, 8], [-1318, 28, 19, 10], [-1374, 22, 16, 9],
+  [-1430, 24, 18, 8], [-1488, 26, 17, 10], [-1546, 21, 16, 8], [-1602, 27, 19, 9], [-1658, 23, 17, 10], [-1714, 25, 18, 8],
+  [-1772, 22, 16, 9], [-1828, 28, 19, 10], [-1886, 24, 17, 8], [-1942, 20, 16, 9], [-1998, 26, 18, 10], [-2054, 23, 17, 8],
+  [-2110, 27, 19, 9], [-2166, 22, 16, 8], [-2222, 25, 18, 10], [-2278, 24, 17, 9], [-2332, 21, 16, 8],
+];
+/** The estates' front faces stand this far back from Bay Road's kerb; their backs leave this much lawn to the bay. */
+const ESTATE_X = STRIP_X.bay + 30;
+export const STRIP_ESTATES: readonly Footprint[] = ESTATES.map(([z, w, d, h], i) => ({
+  id: `strip-estate-${i + 1}`,
+  kind: 'house',
+  x: ESTATE_X + d / 2,
+  z,
+  // The footprint's x is across the shore (the house's depth), z along it.
+  w: d,
+  d: w,
+  h,
+  front: 'e',
+}));
+
+/**
+ * Low-rise condos between Bay Road and the canal, a few storeys, their backs to the water: two or three to each block
+ * between the cross streets, clear of the streets by a front yard.
+ */
+const FLATS: readonly (readonly [number, number, number])[] = [
+  [-1110, 30, 15], [-1176, 40, 18], [-1240, 30, 12], [-1340, 34, 21], [-1408, 30, 15], [-1470, 36, 12],
+  [-1572, 32, 18], [-1640, 38, 15], [-1700, 28, 12], [-1802, 34, 15], [-1870, 30, 21], [-1932, 34, 12],
+  [-2030, 32, 18], [-2094, 30, 12], [-2152, 34, 15], [-2250, 30, 15], [-2316, 34, 18],
+];
+const FLATS_X = (BAY_ROAD_X + STREET / 2 + STRIP_X.canalWest) / 2 + 1;
+export const STRIP_FLATS: readonly Footprint[] = FLATS.map(([z, d, h], i) => ({
+  id: `strip-flats-${i + 1}`,
+  kind: 'apartments',
+  x: FLATS_X,
+  z,
+  w: 32,
+  d,
+  h,
+  front: 'w',
+}));
+
 /** Every building the Strip adds (after every other building, so no earlier building's index moves). */
-export const STRIP_BUILDINGS: readonly Footprint[] = [...STRIP_TOWERS];
+export const STRIP_BUILDINGS: readonly Footprint[] = [...STRIP_TOWERS, ...STRIP_ESTATES, ...STRIP_FLATS];
