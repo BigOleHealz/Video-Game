@@ -1,4 +1,4 @@
-import { CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_LANDING, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
+import { CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -84,6 +84,13 @@ function bakeArea(layout: BlockLayout, area: Area, scale: number): BakedMap {
     }
   }
   ctx.setLineDash([]);
+  // North Point's walkovers and fishing pier (north-point-works.ts): timber decks, drawn as the bridges are.
+  if (layout.lands.includes(NORTH_POINT_ISLE)) {
+    ctx.fillStyle = MAP_COLOURS.bridge;
+    for (const w of northPointWalks()) ctx.fillRect(w.west, w.z - walkHalf(w), w.east - w.west, 2 * walkHalf(w));
+    const h = NP_PIER.head;
+    ctx.fillRect(h.west, northPointPier().z - h.half, h.east - h.west, 2 * h.half);
+  }
   ctx.fillStyle = MAP_COLOURS.road;
   for (const r of layout.roads) {
     if (r.axis === 'ns') ctx.fillRect(r.at - r.width / 2, r.from, r.width, r.to - r.from);
@@ -116,6 +123,8 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
   const tiles = isles.map((l) => {
     const jetty = [...CAY_LANDINGS, NORTH_POINT_LANDING].find((j) => j.name === NATURAL_ISLES.find((c) => c.name === l.name)?.landing.name);
     const box = jetty ? landBounds([l, jetty]) : l;
+    // North Point's tile reaches out over its pier's T-head.
+    if (l === NORTH_POINT_ISLE) return bakeArea(layout, { west: box.west, east: Math.max(box.east, NP_PIER.head.east + 4), north: box.north, south: box.south }, scale);
     return bakeArea(layout, { west: box.west, east: box.east, north: box.north, south: box.south }, scale);
   });
   if (layout.lands.includes(GLADE_MOUND_LAND)) tiles.push(bakeGlade(layout));

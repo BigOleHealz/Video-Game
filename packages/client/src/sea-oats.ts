@@ -118,6 +118,11 @@ export class SeaOats {
   private disposed = false;
   private dirty = false;
   private readonly lastEye = new THREE.Vector3(Infinity, 0, 0);
+  private readonly look = new THREE.Vector3();
+  private readonly lastLook = new THREE.Vector3();
+  private readonly frustum = new THREE.Frustum();
+  private readonly viewProj = new THREE.Matrix4();
+  private readonly sphere = new THREE.Sphere();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
@@ -241,9 +246,14 @@ export class SeaOats {
         }
       }
     }
-    if (!this.dirty && this.lastEye.distanceToSquared(eye) < 4) return;
+    camera.getWorldDirection(this.look);
+    if (!this.dirty && this.lastEye.distanceToSquared(eye) < 2.25 && this.look.dot(this.lastLook) > 0.995) return;
     this.dirty = false;
     this.lastEye.copy(eye);
+    this.lastLook.copy(this.look);
+    camera.updateMatrixWorld();
+    this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.viewProj);
     for (const key of this.cells.keys()) {
       const [i, j] = [key % nx, Math.floor(key / nx)];
       if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > span + 2) this.cells.delete(key);
@@ -259,6 +269,10 @@ export class SeaOats {
           let r = 0;
           while (r < this.rings.length && d > this.rings[r]!.reach) r++;
           if (r >= this.rings.length) continue;
+          // Only the clumps in view (they're re-listed whenever the camera moves or turns).
+          this.sphere.center.set(planted[p]!, planted[p + 1]! + 0.6 * planted[p + 4]!, planted[p + 2]!);
+          this.sphere.radius = 1.1 * planted[p + 4]!;
+          if (!this.frustum.intersectsSphere(this.sphere)) continue;
           // Past THIN_PAST every other clump is left out: the ground's green dusting under them carries the stand on.
           if (d > THIN_PAST && (p / 5) % 2 === 1) continue;
           this.rings[r]!.list.push(p, j * nx + i);

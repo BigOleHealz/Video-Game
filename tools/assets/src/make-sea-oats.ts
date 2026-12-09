@@ -106,9 +106,9 @@ function spikelet(out: Built, x: number, y: number, z: number, dx: number, dy: n
   const [ax, ay, az] = [dx / l, dy / l, dz / l];
   // Across: a horizontal direction at right angles to the spikelet's axis, turned a little at random.
   const t = r() * Math.PI;
-  let [cx, cy, cz] = [Math.cos(t), 0, Math.sin(t)];
-  const dot = cx * ax + cz * az;
-  [cx, cy, cz] = [cx - ax * dot, -ay * dot, cz - az * dot];
+  const [hx, hz] = [Math.cos(t), Math.sin(t)];
+  const dot = hx * ax + hz * az;
+  let [cx, cy, cz] = [hx - ax * dot, -ay * dot, hz - az * dot];
   const cl = Math.hypot(cx, cy, cz) || 1;
   [cx, cy, cz] = [(cx / cl) * (wid / 2), (cy / cl) * (wid / 2), (cz / cl) * (wid / 2)];
   const base = out.pos.length / 3;

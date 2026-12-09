@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uniform, vec3 } from 'three/tsl';
 import { headBents, NP_PIER, NP_PILE, NP_WALK, northPointGround, northPointPier, northPointWalks, pierBenches, pierBents, pierLamps, walkHalf, walkPieces, walkSlope, walkTop, WATER_LEVEL, type NpWalk } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { obox, post, signTexture, tidy, type Rgb } from './glades-works-view';
+import { obox, signTexture, tidy, type Rgb } from './glades-works-view';
 import type { QualityTier } from './quality';
 import { releaseClone } from './release';
 

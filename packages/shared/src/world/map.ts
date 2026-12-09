@@ -23,7 +23,8 @@ import { RENTAL_DESK } from './city';
 import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
 import { landingLand, TURTLE_ROCKS } from './cays';
-import { NATURAL_ISLES } from './north-point';
+import { NATURAL_ISLES, NORTH_POINT } from './north-point';
+import { pierMapPoint } from './north-point-works';
 import { TURTLE_BATTERY } from './turtle-battery';
 import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
 import { CAMP_SHACK } from './glades-camp';
@@ -183,6 +184,11 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     // Turtle Rocks' coastal battery (turtle-battery.ts): a place to visit (the Base pin is the military island's), drawn
     // with the base's badge (client map-math.ts BY_ID).
     if (c === TURTLE_ROCKS) out.push({ id: 'turtle-battery', kind: PoiKind.Park, name: 'Turtle Rocks Battery', note: 'old coastal gun battery over the channel', x: TURTLE_BATTERY.x, z: TURTLE_BATTERY.z });
+    // North Point's fishing pier (north-point-works.ts): its T-head out over the surf.
+    if (c === NORTH_POINT) {
+      const head = pierMapPoint();
+      out.push({ id: 'north-point-pier', kind: PoiKind.Jetty, name: 'North Point Pier', note: 'fishing pier: cast a rod off the T-head', x: head.x, z: head.z, sea: true });
+    }
     const j = landingLand(c);
     out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
   }
