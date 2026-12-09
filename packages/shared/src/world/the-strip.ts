@@ -77,14 +77,21 @@ export const STRIP_ROADS: readonly Road[] = [
 const TOWER_X = 4818;
 const TOWER_W = 42;
 const TOWER_D = 22;
-/** Each tower's z and roof height, south to north. */
-const TOWERS: readonly (readonly [number, number])[] = [
-  [-1130, 74], [-1232, 96], [-1330, 66], [-1430, 118], [-1532, 84], [-1640, 130],
-  [-1860, 78], [-1960, 104], [-2060, 70], [-2160, 92], [-2262, 112], [-2340, 64],
+/**
+ * Each tower: its z, roof height and look, south to north. A balcony condo (white or pastel stucco with balconies the
+ * length of each floor), a Deco-revival hotel (named, with its sign) or a glass condo, mixed so neighbours differ.
+ */
+type Look = 'condo' | 'glass' | string;
+const TOWERS: readonly (readonly [number, number, Look])[] = [
+  [-1130, 74, 'Hotel Solmar'], [-1232, 96, 'condo'], [-1330, 66, 'glass'], [-1430, 118, 'condo'], [-1532, 84, 'Hotel Arenal'], [-1640, 130, 'glass'],
+  [-1860, 78, 'condo'], [-1960, 104, 'glass'], [-2060, 70, 'Hotel Coral Reef'], [-2160, 92, 'condo'], [-2262, 112, 'glass'], [-2340, 64, 'condo'],
 ];
-export const STRIP_TOWERS: readonly Footprint[] = TOWERS.map(([z, h], i) => ({
+export const STRIP_TOWERS: readonly Footprint[] = TOWERS.map(([z, h, look], i) => ({
   id: `strip-tower-${i + 1}`,
-  kind: 'tower',
+  // The kit's looks (kit-plan.ts styleFor): 'apartments' is the balcony facade, a 'hero' named Hotel the Deco hotel,
+  // a tall 'tower' glass.
+  kind: look === 'condo' ? 'apartments' : look === 'glass' ? 'tower' : 'hero',
+  ...(look !== 'condo' && look !== 'glass' ? { name: look } : {}),
   x: TOWER_X,
   z,
   w: TOWER_W,
