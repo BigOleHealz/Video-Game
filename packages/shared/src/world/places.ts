@@ -1,0 +1,123 @@
+import { inBay } from '../water';
+import { PLACE_TEXT } from '../net/session-codec';
+import { yawTowards } from '../heli';
+import type { BlockLayout } from './block';
+import { BASE_SPAWN } from './military';
+import { mapPois } from './map';
+import { AIRBOAT_BERTHS } from './city';
+import { GLADE_DOCK } from './glades';
+import { boardwalkLegs, BOARDWALK_SPANS, STATION } from './glades-station';
+import { CAMP_SHACK } from './glades-camp';
+import { MANGROVE_OVERLOOK } from './mangrove-key';
+import { HUMPBACK_ROUTE } from '../whales';
+
+/**
+ * Place links (`?at=<place>`): a URL that quick-joins free roam and starts a fresh character at a named place, facing
+ * what's worth seeing there, so every report of a new feature can carry a link that drops the reader right at it.
+ * `?at=x,z` and `?at=x,z,yaw` start at any spot instead. The server resolves and checks every one (game-server.ts
+ * `place`, room.ts `startAt`); the client only reads the yaw back to point its camera, and lists the places for
+ * `?at=list`. Pure data and pure functions.
+ *
+ * A place is either a showcase spot (its own x/z) or a map pin (map.ts mapPois) stood `from` metres off, so it
+ * follows the world when the pin moves. Either way the player faces `look` (default: the pin itself).
+ */
+export interface PlaceSpec {
+  id: string;
+  name: string;
+  /** A map pin's id (mapPois): the place is that pin, offset by `from`. */
+  poi?: string;
+  /** Offset from the pin (m). */
+  from?: readonly [number, number];
+  /** A showcase spot's own position. */
+  x?: number;
+  z?: number;
+  /** What the player faces (default: the pin, for a pin's place). */
+  look?: { readonly x: number; readonly z: number };
+  /** A fixed heading instead of `look` (radians, the player's yaw). */
+  yaw?: number;
+  /** Starts swimming at the surface: a dive spot or open water. */
+  sea?: boolean;
+}
+
+/** Where a place link starts a player: on foot at (x, z) facing `yaw` (swimming when `sea`). */
+export interface PlaceStart {
+  x: number;
+  z: number;
+  yaw: number;
+  sea: boolean;
+  /** The place's id, or '' for coordinates. */
+  id: string;
+}
+
+
+const leg = boardwalkLegs()[BOARDWALK_SPANS[0]!.leg]!;
+const span = BOARDWALK_SPANS[0]!.along;
+
+/** Every place a link can name, in the order `?at=list` shows them. */
+export const PLACES: readonly PlaceSpec[] = [
+  // Sawgrass Island (glades*.ts).
+  { id: 'sawgrass', name: 'Sawgrass Island: Ranger Station mound', x: 1806, z: -1066, look: STATION },
+  // On the ranger station dock, a few steps back from the west airboat's berth so the camera has her in view.
+  { id: 'airboat', name: 'Sawgrass Island: airboat berth at the ranger dock', x: GLADE_DOCK.east - 1, z: AIRBOAT_BERTHS[0]!.z - 6, look: AIRBOAT_BERTHS[0]! },
+  // Partway up the raised span's first ramp, looking along it up and over the airboats' way.
+  { id: 'boardwalk', name: 'Sawgrass Island: boardwalk span over the airboat way', x: leg.ax + leg.dx * (span - 26), z: leg.az + leg.dz * (span - 26), look: { x: leg.ax + leg.dx * (span + 8), z: leg.az + leg.dz * (span + 8) } },
+  { id: 'hammock', name: 'Gumbo Limbo Hammock', x: 1290, z: -1722, look: { x: 1300, z: -1750 } },
+  { id: 'camp', name: "Smuggler's camp", x: 1334, z: -1756, look: CAMP_SHACK },
+  // Mangrove Key's overlook, over the east creek where its alligators float and bask (mangrove-gators.ts).
+  { id: 'gators', name: 'Mangrove Key: gator creek from the overlook', x: (MANGROVE_OVERLOOK.west + MANGROVE_OVERLOOK.east) / 2, z: (MANGROVE_OVERLOOK.north + MANGROVE_OVERLOOK.south) / 2, look: { x: 1809, z: -370 } },
+  // The tropical keys (cays.ts) and North Point (north-point.ts).
+  { id: 'palm-cay', name: 'Palm Cay', poi: 'palm-cay' },
+  { id: 'mangrove-key', name: 'Mangrove Key', poi: 'mangrove-key' },
+  { id: 'turtle-rocks', name: 'Turtle Rocks and its battery', poi: 'turtle-battery', from: [-30, 2] },
+  // North Point's fishing pier, from over its beach end, looking out along it to the T-head over the surf.
+  { id: 'north-point', name: 'North Point (Isla Larga barrier island) and its pier', poi: 'north-point-pier', from: [-200, 0] },
+  // The city.
+  { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
+  { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },
+  { id: 'casino', name: 'Casino', poi: 'casino', from: [15, 0] },
+  { id: 'bank', name: 'Bank', poi: 'bank', from: [12, 0] },
+  { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
+  { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
+  // Out on the water.
+  { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
+  { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
+];
+
+/** A named place's start in `layout`, or null when there's no such place or the layout lacks it. */
+export function placeStart(layout: BlockLayout, id: string, pois = mapPois(layout)): PlaceStart | null {
+  const spec = PLACES.find((p) => p.id === id);
+  if (!spec) return null;
+  let x = spec.x;
+  let z = spec.z;
+  let look = spec.look;
+  if (spec.poi) {
+    const pin = pois.find((p) => p.id === spec.poi);
+    if (!pin) return null;
+    x = pin.x + (spec.from?.[0] ?? 0);
+    z = pin.z + (spec.from?.[1] ?? 0);
+    look ??= pin;
+  }
+  if (x === undefined || z === undefined) return null;
+  const yaw = spec.yaw ?? (look && Math.hypot(look.x - x, look.z - z) > 0.01 ? yawTowards(x, z, look.x, look.z) : 0);
+  return { x, z, yaw, sea: spec.sea === true, id };
+}
+
+/** How far inside the sea's walls (m) a coordinate start must be. */
+const EDGE = 4;
+
+/**
+ * Reads an `?at=` value: a place id, or `x,z` / `x,z,yaw` (metres, radians). Null for anything else, an unknown
+ * place, or a spot outside the playable world (past the sea's walls, or in the pocket rooms' fenced zone, which holds
+ * the sealed interiors). Whether the spot is clear to stand on is the server's physics question (room.ts startAt).
+ */
+export function resolvePlace(layout: BlockLayout, text: string): PlaceStart | null {
+  if (!PLACE_TEXT.test(text) || text === '') return null;
+  if (/^[a-z]/.test(text)) return placeStart(layout, text);
+  const parts = text.split(',');
+  if (parts.length < 2 || parts.length > 3) return null;
+  const nums = parts.map((p) => (/^-?\d+(\.\d+)?$/.test(p) ? Number(p) : NaN));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  const [x, z, yaw = 0] = nums as [number, number, number?];
+  if (!inBay(x, z, EDGE)) return null;
+  return { x, z, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), sea: false, id: '' };
+}

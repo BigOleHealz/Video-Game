@@ -16,6 +16,13 @@ describe('rejoinFor', () => {
     expect(rejoinFor({ room: 'zombies-1' }, q('?military'))).toBeNull();
   });
 
+  it('never resumes on a place link (?at=): each link starts a fresh character at its place', () => {
+    expect(rejoinFor(bay, q('?at=sawgrass'))).toBeNull();
+    expect(rejoinFor(bay, q('?at=10,20'))).toBeNull();
+    // ?at=list only lists the places.
+    expect(rejoinFor(bay, q('?at=list'))).toBe(bay);
+  });
+
   it('follows ?room= over a different saved room', () => {
     expect(rejoinFor(bay, q('?room=bay-1'))).toBe(bay);
     expect(rejoinFor(bay, q('?room=base-1'))).toBeNull();

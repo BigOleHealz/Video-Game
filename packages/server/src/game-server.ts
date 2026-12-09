@@ -500,13 +500,16 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     });
   };
 
-  const place = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
+  const place = (ws: WebSocket, message: Pick<JoinMessage, 'room' | 'mode' | 'at'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const target = message.room ? rooms.named(message.room) : rooms.quick(message.mode);
     if (target === null || target === CloseCode.Full) return ws.close(CloseCode.Full, 'room full');
     if (target === CloseCode.NoRoom) return ws.close(CloseCode.NoRoom, 'no such room');
     // `?military` (a quick join in that mode) starts at the base, in a free-roam room like everyone else's, unless the
     // server was given a spawn of its own (SPAWN, for tests).
-    const start = !message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined;
+    // A place link (`?at=`, world/places.ts) starts a fresh character there, if the room finds it safe (Room.startAt);
+    // only here, at the join, never mid-game. An unknown place or a bad spot falls back to the room's spawn.
+    const linked = message.at ? target.room.startAt(message.at) : null;
+    const start = linked ?? (!message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined);
     const id = target.room.addPlayer(start).id;
     const net = netOf(target);
     if (signedIn && sessions) {
