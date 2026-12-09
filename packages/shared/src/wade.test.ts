@@ -294,8 +294,9 @@ describe('boats at the beach', () => {
 describe('beach slabs (the ragdolls\' ground on the slope)', () => {
   it('lie with their tops on the slope', () => {
     const slabs = beachSlabs(CITY.lands);
-    // Harbor Key beach's three open sides, and the Strip beach's east and south (its north runs into North Point).
-    expect(slabs).toHaveLength(5);
+    // Harbor Key beach's three open sides. (The Strip's beach lies on North Point's isle, whose own heightfield is the
+    // slope down to the sea there: no slab.)
+    expect(slabs).toHaveLength(3);
     for (const s of slabs) {
       // The slab's local +y (its top face's normal) and a point on the top face, rotated into the world.
       const { x: qx, y: qy, z: qz, w: qw } = s.q;

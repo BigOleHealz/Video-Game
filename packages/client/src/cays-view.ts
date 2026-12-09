@@ -75,6 +75,8 @@ const PLANT_SLICES = 3;
 /** How far under street level the isle's ground is drawn where it meets made ground, and where the far proxy fills it. */
 const MADE_UNDER = 0.04;
 const MADE_PROXY_Y = -0.15;
+/** The far proxy's cover over made ground (sand, scrub, rock, mud): the blocks' lawns, palms and paving averaged. */
+const MADE_PROXY_COVER = [0.15, 0.5, 0.35, 0];
 
 /** The ground's cover (shared world/cay-scrub.ts, which plans the thickets from it too). */
 export { caveRim, coverAt, type Cover };
@@ -121,6 +123,8 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
       const k = i * nj + j;
+      // (Under made ground the cover is set below: the hole near, the blocks' average in the proxy.)
+      if (made.length && made[k]) continue;
       const [x, y, z] = [pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!];
       const hx = (height(Math.min(ni - 1, i + 1), j) - height(Math.max(0, i - 1), j)) / (2 * step);
       const hz = (height(i, Math.min(nj - 1, j + 1)) - height(i, Math.max(0, j - 1))) / (2 * step);
@@ -140,7 +144,12 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   }
   // Where a cave lies open to the sky (the Sunbreak Caves' cuts and skylight), the cave's own rock is drawn: holes here.
   const hole = new Uint8Array(ni * nj);
-  if (!proxy) for (let k = 0; k < made.length; k++) if (made[k]) hole[k] = 1;
+  // (The far proxy's fill over made ground reads as the blocks do from afar, lawns and paving, not as bare sand.)
+  for (let k = 0; k < made.length; k++) {
+    if (!made[k]) continue;
+    if (proxy) cover.set(MADE_PROXY_COVER, k * 4);
+    else hole[k] = 1;
+  }
   // Round each tide pool on the 2 m grid, its basin's own finer mesh is drawn instead (cays-pools.ts).
   if (stride === 1 && c.pools.length) {
     for (let k = 0; k < ni * nj; k++) if (inPoolHole(c, pos[k * 3]!, pos[k * 3 + 2]!)) hole[k] = 1;
