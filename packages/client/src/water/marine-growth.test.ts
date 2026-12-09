@@ -44,3 +44,21 @@ describe('marine growth', () => {
     growth.dispose();
   });
 });
+
+describe('marine growth shaders', () => {
+  // The seawall and the causeway stand on different floors. Baked in as a constant, the floor gave each its own ~35 KB
+  // shader (among the costliest for SwiftShader to build at the spawn); as a uniform they generate the same code.
+  it('takes a numeric floor as a uniform, not a constant baked into the shader', () => {
+    const growth = new MarineGrowth(null);
+    const wall = growth.material(new THREE.MeshStandardNodeMaterial(), 'concrete', -3.25);
+    const found = { uniform: false, constant: false };
+    (wall.colorNode as THREE.Node).traverse((n) => {
+      const v = (n as { value?: unknown }).value;
+      if (v !== -3.25) return;
+      if ((n as { isUniformNode?: boolean }).isUniformNode) found.uniform = true;
+      else if ((n as { isConstNode?: boolean }).isConstNode) found.constant = true;
+    });
+    expect(found).toEqual({ uniform: true, constant: false });
+    growth.dispose();
+  });
+});
