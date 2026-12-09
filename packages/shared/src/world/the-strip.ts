@@ -40,13 +40,14 @@ export const CANAL_CROSSINGS: readonly number[] = [-1062, -1750, -2368];
 /** A causeway's width across the canal (m): the street and its sidewalks. */
 const CROSSING_WIDTH = 18;
 
-export const STRIP_BAYSIDE: Land = { name: 'The Strip bayside', kind: 'land', west: STRIP_X.bay, east: STRIP_X.canalWest, north: STRIP_NORTH, south: STRIP_SOUTH };
-export const STRIP_OCEANSIDE: Land = { name: 'The Strip', kind: 'land', west: STRIP_X.canalEast, east: STRIP_X.dune, north: STRIP_NORTH, south: STRIP_SOUTH };
-export const STRIP_BEACH: Land = { name: 'Strip beach', kind: 'sand', west: STRIP_X.dune, east: STRIP_X.sea, north: STRIP_NORTH, south: STRIP_SOUTH };
+export const STRIP_BAYSIDE: Land = { name: 'The Strip bayside', kind: 'land', far: true, west: STRIP_X.bay, east: STRIP_X.canalWest, north: STRIP_NORTH, south: STRIP_SOUTH };
+export const STRIP_OCEANSIDE: Land = { name: 'The Strip', kind: 'land', far: true, west: STRIP_X.canalEast, east: STRIP_X.dune, north: STRIP_NORTH, south: STRIP_SOUTH };
+export const STRIP_BEACH: Land = { name: 'Strip beach', kind: 'sand', far: true, west: STRIP_X.dune, east: STRIP_X.sea, north: STRIP_NORTH, south: STRIP_SOUTH };
 /** The canal's causeways: made land across it, carrying a cross street. */
 export const STRIP_CROSSINGS: readonly Land[] = CANAL_CROSSINGS.map((z, i) => ({
   name: `Canal causeway ${i + 1}`,
   kind: 'land',
+  far: true,
   west: STRIP_X.canalWest,
   east: STRIP_X.canalEast,
   // The first and last hold to the Strip's ends.
