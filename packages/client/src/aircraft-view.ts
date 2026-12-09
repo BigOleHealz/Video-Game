@@ -662,20 +662,23 @@ export class AircraftView {
     }
     // Draws the burnt look once, too small to see, so its shaders are compiled before the first time it goes up.
     if (!d.charred) {
-      // One per material and vertex layout: a part with the same material but other attributes needs its own shader.
+      // One per material, vertex layout and shadow receiving: a part with the same material but other attributes needs
+      // its own shader.
       const seen = new Set<string>();
       fit.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || d.rotors.some((r) => r.disc === mesh) || (d.exhaust && mesh.parent === d.exhaust.group)) return;
         if ((mesh as unknown as THREE.Sprite).isSprite) return;
         const base = mesh.material as THREE.Material;
-        const key = `${base.uuid}|${vertexLayoutKey(mesh.geometry)}`;
+        const key = `${base.uuid}|${vertexLayoutKey(mesh.geometry)}|${mesh.receiveShadow}`;
         if (seen.has(key)) return;
         seen.add(key);
         const warm = new THREE.Mesh(firstTriangle(mesh.geometry), this.burnt(base));
         warm.scale.setScalar(1e-4);
         warm.frustumCulled = false;
         warm.castShadow = true;
+        // Part of the shader's cache key, like the layout.
+        warm.receiveShadow = mesh.receiveShadow;
         d.warm.push(warm);
         d.root.add(warm);
       });
