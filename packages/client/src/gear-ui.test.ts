@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { GEAR_DESK, GEAR_INFO, GEAR_STATE_TYPE, gearBit, GearActionCode, QUARTERMASTER, type GearStateMessage } from '@game/shared';
-import { deskPanel, gearToggle, scubaToggle } from './gear-ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GEAR, GEAR_DESK, GEAR_INFO, GEAR_STATE_TYPE, gearBit, GearActionCode, QUARTERMASTER, type GearStateMessage } from '@game/shared';
+import { deskPanel, gearToggle, GearUi, scubaToggle } from './gear-ui';
 
 const state = (owned: number, worn: number): GearStateMessage => ({ type: GEAR_STATE_TYPE, owned, worn, notice: 0, noticeSeq: 0 });
 const price = GEAR_INFO.scuba.price;
@@ -55,5 +55,43 @@ describe('gear switches', () => {
   it('switches an owned diver scooter with Y: auto when on, since it only comes out in the water', () => {
     expect(gearToggle(state(SCOOTER, SCOOTER), 'scooter', false)).toEqual({ label: 'Scooter auto (Y)', action: GearActionCode.TakeOff, item: 'scooter' });
     expect(gearToggle(state(SCOOTER, 0), 'scooter', true)).toEqual({ label: 'Scooter off', action: GearActionCode.Wear, item: 'scooter' });
+  });
+});
+
+describe('GearUi keys', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** Just enough DOM for the panel, and the keydown listener it adds. */
+  const keys = (): { press: (code: string) => void } => {
+    const el = (): object => ({ style: {}, append() {}, appendChild() {}, replaceChildren() {}, remove() {}, addEventListener() {} });
+    vi.stubGlobal('document', { createElement: el, head: el(), body: el() });
+    let onKey: ((e: { code: string; repeat: boolean }) => void) | null = null;
+    vi.stubGlobal('window', { addEventListener: (type: string, f: typeof onKey) => { if (type === 'keydown') onKey = f; }, removeEventListener() {} });
+    return { press: (code) => onKey!({ code, repeat: false }) };
+  };
+
+  it('buys what the desk offers now when U comes before the next frame (a purchase just landed)', () => {
+    const { press } = keys();
+    const sent: [number, number][] = [];
+    const ui = new GearUi((action, item) => sent.push([action, item]), false);
+    ui.update(state(0, 0));
+    ui.frame(GEAR_DESK.x, GEAR_DESK.z, true, 1000);
+    press('KeyU');
+    // The scuba set is bought; U is pressed again before a frame has run (one takes seconds on a slow device).
+    ui.update(state(SCUBA, 0));
+    press('KeyU');
+    expect(sent.map(([action, item]) => [action, GEAR[item]])).toEqual([[GearActionCode.Buy, 'scuba'], [GearActionCode.Buy, 'scooter']]);
+    ui.dispose();
+  });
+
+  it('switches a jetpack bought since the last frame with V', () => {
+    const { press } = keys();
+    const sent: [number, number][] = [];
+    const ui = new GearUi((action, item) => sent.push([action, item]), false);
+    ui.update(state(0, 0));
+    ui.frame(QUARTERMASTER.x, QUARTERMASTER.z, true, 100_000);
+    ui.update(state(JET, 0));
+    press('KeyV');
+    expect(sent.map(([action, item]) => [action, GEAR[item]])).toEqual([[GearActionCode.Wear, 'jetpack']]);
+    ui.dispose();
   });
 });

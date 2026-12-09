@@ -77,6 +77,8 @@ export class GearUi {
   private shownToggle = '';
   private panel: ReturnType<typeof deskPanel> = null;
   private switches: GearButton[] = [];
+  /** Where the last frame put the local player (null before the first frame), for a key pressed between frames. */
+  private where: { x: number; z: number; onFoot: boolean; cash: number } | null = null;
 
   constructor(
     private readonly send: (action: number, item: number) => void,
@@ -126,6 +128,7 @@ export class GearUi {
 
   /** Each frame, with the local player's position, whether they are on foot, and their cash. */
   frame(x: number, z: number, onFoot: boolean, cash: number): void {
+    this.where = { x, z, onFoot, cash };
     this.panel = deskPanel(this.state, x, z, onFoot, cash, this.touch, this.base);
     const p = this.panel;
     const key = p ? `${p.title}|${p.button?.label ?? ''}` : '';
@@ -136,7 +139,7 @@ export class GearUi {
       this.row.replaceChildren(...(p?.button ? [this.button(p.button)] : []));
     }
     // On a phone scuba is fully automatic (it goes on in the water), so it has no button; U still switches it on a keyboard.
-    this.switches = GEAR.filter((item) => !(this.touch && item === 'scuba')).map((item) => gearToggle(this.state, item, this.touch)).filter((b): b is GearButton => b !== null);
+    this.switches = this.currentSwitches();
     const t = this.switches.map((b) => b.label).join('|');
     if (t !== this.shownToggle) {
       this.shownToggle = t;
@@ -165,15 +168,23 @@ export class GearUi {
 
   /** Switches an owned item on or off, as its key does (the holster selector's pack). */
   switchItem(item: GearItem): void {
-    const b = this.switches.find((s) => s.item === item);
+    const b = this.currentSwitches().find((s) => s.item === item);
     if (b) this.send(b.action, GEAR.indexOf(b.item));
+  }
+
+  private currentSwitches(): GearButton[] {
+    return GEAR.filter((item) => !(this.touch && item === 'scuba')).map((item) => gearToggle(this.state, item, this.touch)).filter((b): b is GearButton => b !== null);
   }
 
   private onKey = (e: KeyboardEvent): void => {
     const item = KEYS[e.code];
     if (e.repeat || !item) return;
-    // At a desk U buys what it sells; anywhere else U switches the scuba set and V the jetpack.
-    const b = (e.code === 'KeyU' ? this.panel?.button : null) ?? this.switches.find((s) => s.item === item);
+    // At a desk U buys what it sells; anywhere else U switches the scuba set and V the jetpack. Both from the latest gear
+    // state, not the last frame's panel: a frame can take seconds on a slow device, and a press after a purchase landed
+    // but before the next frame bought the item just bought again (nothing) instead of the next one on offer.
+    const w = this.where;
+    const panel = w ? deskPanel(this.state, w.x, w.z, w.onFoot, w.cash, this.touch, this.base) : null;
+    const b = (e.code === 'KeyU' ? panel?.button : null) ?? this.currentSwitches().find((s) => s.item === item);
     if (b) this.send(b.action, GEAR.indexOf(b.item));
   };
 
