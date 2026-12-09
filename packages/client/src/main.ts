@@ -1488,7 +1488,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
   const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low'));
-  for (const fleet of fleets) fleet.buildsPending = () => shaderBuilds.pending;
+  for (const fleet of fleets) fleet.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */
   const policeFleet = fleets[policeFleetIndex(profile.carStyles)]!;
