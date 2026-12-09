@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CAY_ISLES, CAYS, CITY, isleField, isleFieldAt, NORTH_POINT, NORTH_POINT_ISLE, STRIP_BLOCKS, WATER_LEVEL } from '@game/shared';
+import { CAY_ISLES, CAYS, CITY, isleField, isleFieldAt, NORTH_POINT, NORTH_POINT_ISLE, STRIP_BEACH, STRIP_BLOCKS, WATER_LEVEL } from '@game/shared';
 import { bankGeometry, CaysView, coverAt, groundBuild, trailRibbon } from './cays-view';
 
 const run = <T>(g: Generator<void, T>): T => {
@@ -173,5 +173,26 @@ describe('a long isle drawn in bands (North Point with the Strip)', () => {
     for (const c of coarse.filter((m) => m.visible)) for (const m of shown) expect(zOf(c).north >= zOf(m).south - 20 || zOf(c).south <= zOf(m).north + 20).toBe(true);
     expect(coarse.some((m) => m.visible && zOf(m).north < -2800)).toBe(true);
     view.dispose();
+  });
+});
+
+describe("the isle's ground meeting the Strip's made ground", () => {
+  it("leaves no slit between a block's edge and the isle's ground on Low's 4 m grid", () => {
+    const f = isleField(NORTH_POINT_ISLE);
+    const land = run(groundBuild(NORTH_POINT, f, 2)).land;
+    const pos = land.getAttribute('position');
+    const index = land.index!;
+    // Every point just outside the beach's east edge (where the dunes meet it) lies under a drawn triangle.
+    const covered = (x: number, z: number) => {
+      for (let t = 0; t < index.count; t += 3) {
+        const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)].map((v) => [pos.getX(v), pos.getZ(v)] as const);
+        const side = (p: readonly [number, number], q: readonly [number, number]) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const [s1, s2, s3] = [side(a!, b!), side(b!, c!), side(c!, a!)];
+        if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+      }
+      return false;
+    };
+    for (let z = -1500; z > -1560; z -= 7) expect(covered(STRIP_BEACH.east + 0.5, z), `${z}`).toBe(true);
+    land.dispose();
   });
 });

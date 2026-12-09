@@ -112,7 +112,7 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
       if (c.made && inMade(c, pos[k]!, pos[k + 2]!)) {
         if (pos[k + 1]! <= MADE_VOID + 0.01) {
           made[i * nj + j] = 1;
-          if (proxy) pos[k + 1] = MADE_PROXY_Y;
+          pos[k + 1] = MADE_PROXY_Y;
         } else pos[k + 1] = Math.min(pos[k + 1]!, 0) - MADE_UNDER;
       }
     }
@@ -145,11 +145,7 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
   // Where a cave lies open to the sky (the Sunbreak Caves' cuts and skylight), the cave's own rock is drawn: holes here.
   const hole = new Uint8Array(ni * nj);
   // (The far proxy's fill over made ground reads as the blocks do from afar, lawns and paving, not as bare sand.)
-  for (let k = 0; k < made.length; k++) {
-    if (!made[k]) continue;
-    if (proxy) cover.set(MADE_PROXY_COVER, k * 4);
-    else hole[k] = 1;
-  }
+  for (let k = 0; k < made.length; k++) if (made[k]) cover.set(MADE_PROXY_COVER, k * 4);
   // Round each tide pool on the 2 m grid, its basin's own finer mesh is drawn instead (cays-pools.ts).
   if (stride === 1 && c.pools.length) {
     for (let k = 0; k < ni * nj; k++) if (inPoolHole(c, pos[k * 3]!, pos[k * 3 + 2]!)) hole[k] = 1;
@@ -174,6 +170,9 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
       // Split along the diagonal from (i, j) to (i + 1, j + 1), as the collider's cells are; wound to face up.
       for (const [p, q, r] of [[a, d, cc], [a, cc, b]] as const) {
         if (hole[p] || hole[q] || hole[r]) continue;
+        // Near, a triangle wholly under made ground isn't drawn; one straddling its edge is, sloping a few centimetres
+        // under its paving (a hole there on Low's 4 m grid left a slit of water showing along the Strip's beach).
+        if (!proxy && made.length && made[p] && made[q] && made[r]) continue;
         const top = Math.max(pos[p * 3 + 1]!, pos[q * 3 + 1]!, pos[r * 3 + 1]!);
         (top > WATER_LEVEL + 0.02 ? land : sea).push(p, q, r);
       }
