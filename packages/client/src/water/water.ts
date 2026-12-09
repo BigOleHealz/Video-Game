@@ -405,6 +405,13 @@ export class BayWater {
    * still under the loading screen, which waits for its pipelines like any other's.
    */
   holdReflection = false;
+  /**
+   * True while no open water is in sight (water-sight.ts): the reflection isn't drawn, and the planar reflection gives way
+   * to the sky's image lighting until it has been drawn again, so a sliver of water coming into view never shows a stale one.
+   */
+  reflectionUnseen = false;
+  /** 1 while the planar reflection is current, 0 while it's held for want of water in sight (see reflectionUnseen). */
+  private readonly planarFresh = uniform(1);
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
@@ -735,8 +742,8 @@ export class BayWater {
       // Smeared that far, most facets catch the sky rather than the low skyline: lean on the sky's own image lighting,
       // so far towers show as faint streaks instead of a dark copy of themselves.
       material.planarRadiance = streak;
-      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE));
-      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection);
+      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE)).mul(this.planarFresh);
+      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection, () => this.reflectionUnseen, this.planarFresh);
       this.disposables.push(mirror.reflector);
     }
 
@@ -887,13 +894,19 @@ export function reflects(object: THREE.Object3D): boolean {
  * the main view draws instead of drawing them again for its own camera (three.js keys shadow
  * updates per camera), and on tiers that ask for it redraws every other frame.
  */
-function trimReflection(node: unknown, interval: number, held: () => boolean): void {
+function trimReflection(node: unknown, interval: number, held: () => boolean, unseen: () => boolean, fresh: { value: number }): void {
   const reflector = node as ReflectorInternals;
   const draw = reflector.updateBefore.bind(reflector);
   let shadows: THREE.LightShadow[] = [];
   let frame = 0;
   reflector.updateBefore = (state) => {
     if (held()) return undefined;
+    // No water in sight: nothing would show it. Drawn again as soon as some is, that frame, before the water uses it.
+    if (unseen()) {
+      fresh.value = 0;
+      return undefined;
+    }
+    if (fresh.value === 0) frame = 0;
     // Re-sort every half second or so: cells stream in and out, and lights come and go.
     if (frame % 30 === 0) {
       shadows = [];
@@ -916,7 +929,9 @@ function trimReflection(node: unknown, interval: number, held: () => boolean): v
       renderer.setMRT = function (this: THREE.WebGPURenderer, mrt) { return mrt === null ? this : setMRT.call(this, mrt); };
     }
     try {
-      return draw(state);
+      const out = draw(state);
+      fresh.value = 1;
+      return out;
     } finally {
       renderer.setMRT = setMRT;
       shadows.forEach((s, i) => { s.autoUpdate = auto[i]!; });

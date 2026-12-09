@@ -71,6 +71,7 @@ import { GladesCampView } from './glades-camp-view';
 import { GladePads } from './glades-pads';
 import { GladesWorksView } from './glades-works-view';
 import { HouseRoofs } from './house-roofs';
+import { WaterSight } from './water/water-sight';
 import { buildBlockGreybox, buildStreets, SEAWALL_FOOT, SEAWALL_THICKNESS, WATER_LEVEL } from './block-view';
 import { BayWater } from './water/water';
 import { MarineGrowth } from './water/marine-growth';
@@ -672,6 +673,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
     sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
+  /** Whether any of the bay is in sight (water/water-sight.ts): the planar reflection is drawn only then (Medium and High). */
+  const waterSight = profile.water.reflection > 0 ? new WaterSight((ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
   /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */
@@ -4287,6 +4290,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get hour() { return hour; },
     /** Sky bakes into image lighting so far. */
     get envBakes() { return world.envBakes; },
+    /** Whether the bay is in sight and its planar reflection drawn (null on tiers without one). */
+    get waterInSight() { return waterSight ? waterSight.seen : null; },
     get renderer() { return renderer; },
     get dayClock() { return dayClock; },
     /** Screenshots only (with swingSpeed 0): freezes every melee swing at this many seconds in. */
@@ -7022,6 +7027,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     smallCull.update(camera);
     if (bay) bay.holdReflection = !loading.finished && framesSinceSnapshot === 0;
+    if (bay && waterSight) {
+      camera.updateMatrixWorld();
+      bay.reflectionUnseen = !waterSight.update(camera, WATER_LEVEL, camera.far);
+    }
     let spawnReady = false;
     if (loading.finished) render();
     else spawnReady = backgroundPipelines.drawReady(render);

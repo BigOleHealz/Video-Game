@@ -12,7 +12,7 @@ import { paintPalmCard, palmCardGeometry, PALM_CARD_RANGE } from './palm-card';
 export const PALM_MODEL = 'marina-palm';
 /** The same palm with about 40% of its fronds, drawn past the tier's `palmNear`. */
 export const PALM_FAR_MODEL = 'marina-palm-far';
-/** The same palm with about 12% of its fronds (1,073 triangles), drawn past the tier's `palmDistant` (Low only). */
+/** The same palm with about 12% of its fronds (1,073 triangles), drawn past the tier's `palmDistant` (Low and Medium). */
 export const PALM_DISTANT_MODEL = 'marina-palm-distant';
 
 interface PalmPart {
