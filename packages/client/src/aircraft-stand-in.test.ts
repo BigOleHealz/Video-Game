@@ -107,3 +107,44 @@ describe('aircraft stand-in model (#930: the Apache sat undrawn for 30 s while i
     view.dispose();
   });
 });
+
+// The burnt look's warm-up drew each part's whole geometry (with culling off, in the view and the shadow pass) for its
+// first frames: four aircraft swapping their stand-ins for the full models added 88k triangles to a Low frame (#1125).
+describe('aircraft burnt-look warm-up', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('draws one triangle per material, each with the part\'s own attributes, and frees them after its frames', async () => {
+    vi.useFakeTimers();
+    const { assets, release } = slowAssets();
+    release();
+    const view = new AircraftView(assets, new THREE.MeshBasicMaterial());
+    view.near = () => true;
+    view.update([pose], 1 / 60);
+    await vi.advanceTimersByTimeAsync(0);
+    view.update([pose], 1 / 60);
+    const warm = [...(view as unknown as { drawn: Map<number, { warm: THREE.Mesh[] }> }).drawn.get(80)!.warm];
+    let body: THREE.Mesh | null = null;
+    view.root(80)!.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && !warm.includes(mesh) && (mesh.material as THREE.Material).name === 'full') body = mesh;
+    });
+    expect(warm.length).toBeGreaterThan(0);
+    for (const m of warm) {
+      const g = m.geometry;
+      expect(g.index ? g.index.count : g.getAttribute('position').count).toBe(3);
+      expect(Object.keys(g.attributes).sort()).toEqual(Object.keys(body!.geometry.attributes).sort());
+      for (const [name, a] of Object.entries(g.attributes)) expect(a.array.constructor).toBe(body!.geometry.getAttribute(name).array.constructor);
+    }
+    const freed = warm.map((m) => {
+      let n = 0;
+      m.geometry.addEventListener('dispose', () => n++);
+      return () => n;
+    });
+    for (let i = 0; i < 5; i++) view.update([pose], 1 / 60);
+    for (const m of warm) expect(m.parent).toBeNull();
+    for (const n of freed) expect(n()).toBe(1);
+    // The model's own geometry stays.
+    expect(body!.parent).not.toBeNull();
+    view.dispose();
+  });
+});
