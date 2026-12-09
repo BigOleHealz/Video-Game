@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CAY_LANDINGS, CITY, DOCK_LANDS, EAST_QUAY, GLADE_DOCK } from '@game/shared';
+import { CAY_LANDINGS, CITY, DOCK_LANDS, EAST_QUAY, GLADE_DOCK, NORTH_POINT_LANDING } from '@game/shared';
 import { planDock } from './dock-plan';
 import { buildDocks, FITTING_CELL, fittingCells } from './dock-view';
 
@@ -22,7 +22,7 @@ describe('dock fittings', () => {
   // Regression: the keys' jetties were merged into the city's dock mesh, drawing ~25k triangles at the spawn on Low.
   it("builds only the decks it's given, so the keys' jetties can be built and shown with their keys", () => {
     const mats = { deck: new THREE.MeshStandardNodeMaterial(), timber: new THREE.MeshStandardNodeMaterial() };
-    const city = buildDocks(CITY, mats, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l) && l !== GLADE_DOCK));
+    const city = buildDocks(CITY, mats, DOCK_LANDS.filter((l) => !CAY_LANDINGS.includes(l) && l !== GLADE_DOCK && l !== NORTH_POINT_LANDING));
     const box = new THREE.Box3().setFromObject(city.group);
     expect(box.max.x).toBeLessThan(Math.min(...CAY_LANDINGS.map((l) => l.west)));
     const jetty = buildDocks(CITY, mats, [CAY_LANDINGS[0]!]);

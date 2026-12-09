@@ -232,6 +232,7 @@ export class PalazzoCourtyardView {
   private readonly foliage: FoliageView;
   private readonly owned: { dispose(): void }[] = [];
   private statue: THREE.Object3D | null = null;
+  private statueAssets: AssetLibrary | null = null;
   private disposed = false;
 
   constructor(private readonly o: CourtyardOptions) {
@@ -309,8 +310,18 @@ export class PalazzoCourtyardView {
     for (const g of [...stems, ...soil]) g.dispose();
     this.group.add(new THREE.Mesh(woody, bark), new THREE.Mesh(earth, dirt));
     this.owned.push(woody, earth, dirt, bark);
-    if (o.assets?.has('props/casino/statue-marble-amphora')) void this.loadStatue(o.assets);
+    if (o.assets?.has('props/casino/statue-marble-amphora')) this.statueAssets = o.assets;
     else this.finial();
+  }
+
+  /**
+   * Fetches the marble statue (~0.45 MB) once the estate wakes (the camera comes within its wake distance), not with
+   * the first download: Palazzo Mare is 500 m from the spawn.
+   */
+  wake(): void {
+    const assets = this.statueAssets;
+    this.statueAssets = null;
+    if (assets) void this.loadStatue(assets);
   }
 
   /** The marble statue (the casino garden's, credited in CREDITS.md) on the upper bowl, facing the gate. */

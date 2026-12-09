@@ -30,6 +30,17 @@ const LODS: Record<Tier, readonly (readonly [number, number])[]> = {
   medium: [[80, 1], [300, 2], [700, 4], [Infinity, 8]],
   high: [[120, 1], [400, 2], [900, 4], [Infinity, 8]],
 };
+/**
+ * The marsh's texture sets (sawgrass mat, coral grit, leaf litter: ~0.55 MB at 1024) are fetched once a drawn tile or
+ * hammock is within this of the camera: the tier's second-coarsest step's reach. Further out, a tile at the coarsest
+ * step is a few pixels per texture repeat, and the sets' flat average colours (palm-cay-look.ts) stand in for them. The
+ * nearest tile is 733 m from the spawn, inside Medium's 1 km tile range: it fetched the sets with the first download.
+ */
+export function gladeTextureReach(tier: Tier): number {
+  const lods = LODS[tier];
+  return lods[lods.length - 2]![0];
+}
+
 /** The share of the camera's far plane out to which the bed tiles draw: past it the far proxy (squeezed from there on) stands in. */
 const NEAR_SHARE = 0.8;
 /** Tiles whose whole bed lies deeper than this are left to the open sea's bed. */
@@ -969,7 +980,6 @@ export class GladesView {
   private buildLand(l: { land: Land; field: IsleField; mesh: THREE.Mesh | null }): void {
     const g = landGround(l.land, l.field, this.tier === 'low' ? 2 : 1);
     this.geometries.push(g);
-    this.tex.load();
     l.mesh = new THREE.Mesh(g, l.land === GLADE_MOUND_LAND ? this.ground : this.litter);
     l.mesh.name = `glade-ground-${l.land.name}`;
     l.mesh.receiveShadow = true;
@@ -980,6 +990,7 @@ export class GladesView {
   /** Once a frame: each tile at the step its distance wants (built a tile a frame), the proxy past the near range. */
   update(cameraX: number, cameraZ: number, cameraFar: number): void {
     const near = cameraFar * NEAR_SHARE;
+    const textured = gladeTextureReach(this.tier);
     let builds = BUILDS_PER_FRAME;
     for (const t of this.tiles) {
       if (t.empty) continue;
@@ -996,7 +1007,7 @@ export class GladesView {
           want = t.shown ?? [...t.meshes.values()].find((m) => m) ?? null;
         }
       }
-      if (want) this.tex.load();
+      if (want && d < textured) this.tex.load();
       if (want !== t.shown) {
         if (t.shown) t.shown.visible = false;
         if (want) want.visible = true;
@@ -1021,6 +1032,7 @@ export class GladesView {
         this.buildLand(l);
       }
       if (l.mesh) l.mesh.visible = d < near;
+      if (l.mesh && d < Math.min(near, textured)) this.tex.load();
     }
   }
 

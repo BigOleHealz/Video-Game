@@ -929,6 +929,7 @@ export class PalazzoMareView {
     if (!this.woken && lot < WAKE_DISTANCE) {
       this.woken = true;
       this.lib.wake();
+      this.courtyard.wake();
     }
     const near = boxDistance(MARE_MAIN.west - 10, MARE_MAIN.east + 12, MARE_MAIN.north - 18, MARE_MAIN.south + 12, camera.x, camera.z);
     if (near < INTERIOR_NEAR && !this.interior && !this.pending) void this.build();

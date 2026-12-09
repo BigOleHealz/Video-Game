@@ -1,5 +1,6 @@
 import {
   CAY_LANDS,
+  NORTH_POINT_LANDS,
   GLADE_DOCK,
   isBoat,
   isDead,
@@ -438,11 +439,11 @@ export class Marine {
 
   /**
    * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
-   * manatee shores (they graze the bay's sea grass), and leaving them out keeps the groups' homes where they were. Nor is
-   * Sawgrass Island's station dock: a group put there grazed the entry channel's shallows, blocked at every turn, which
+   * manatee shores (they graze the bay's sea grass), nor is North Point, and leaving them out keeps the groups' homes where
+   * they were. Nor is Sawgrass Island's station dock: a group put there grazed the entry channel's shallows, blocked at every turn, which
    * cost four times the bay's whole sea life a tick.
    */
-  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l) && l !== GLADE_DOCK)): { x: number; z: number } {
+  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l) && !NORTH_POINT_LANDS.includes(l) && l !== GLADE_DOCK)): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[this.rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;

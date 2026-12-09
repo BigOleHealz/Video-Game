@@ -22,7 +22,9 @@ import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
-import { CAYS, landingLand, TURTLE_ROCKS } from './cays';
+import { landingLand, TURTLE_ROCKS } from './cays';
+import { NATURAL_ISLES, NORTH_POINT } from './north-point';
+import { pierMapPoint } from './north-point-works';
 import { TURTLE_BATTERY } from './turtle-battery';
 import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
 import { CAMP_SHACK } from './glades-camp';
@@ -174,13 +176,19 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.length) out.push({ id: 'destroyer', kind: PoiKind.Ship, name: 'Destroyer', note: 'Free Roam: swim out and climb aboard; her helipad takes a helicopter', x: DESTROYER_ANCHORAGE.x, z: DESTROYER_ANCHORAGE.z, sea: true });
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
-  // The tropical keys north of the highway (cays.ts): each one, its boat landing and what's there.
-  for (const c of CAYS) {
+  // The tropical keys north of the highway (cays.ts) and North Point (north-point.ts): each one, its boat landing and
+  // what's there.
+  for (const c of NATURAL_ISLES) {
     if (!land(c.name)) continue;
     for (const s of c.sights) out.push({ id: s.id, kind: s.sea ? PoiKind.Reef : PoiKind.Park, name: s.name, note: s.note, x: s.x, z: s.z, ...(s.sea ? { sea: true } : {}) });
     // Turtle Rocks' coastal battery (turtle-battery.ts): a place to visit (the Base pin is the military island's), drawn
     // with the base's badge (client map-math.ts BY_ID).
     if (c === TURTLE_ROCKS) out.push({ id: 'turtle-battery', kind: PoiKind.Park, name: 'Turtle Rocks Battery', note: 'old coastal gun battery over the channel', x: TURTLE_BATTERY.x, z: TURTLE_BATTERY.z });
+    // North Point's fishing pier (north-point-works.ts): its T-head out over the surf.
+    if (c === NORTH_POINT) {
+      const head = pierMapPoint();
+      out.push({ id: 'north-point-pier', kind: PoiKind.Jetty, name: 'North Point Pier', note: 'fishing pier: cast a rod off the T-head', x: head.x, z: head.z, sea: true });
+    }
     const j = landingLand(c);
     out.push({ id: `${c.id}-landing`, kind: PoiKind.Jetty, name: c.landing.name, note: 'moor a boat here', x: j.west + 3, z: (j.north + j.south) / 2 });
   }

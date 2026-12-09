@@ -86,6 +86,34 @@ const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
 const CLEAR_ABSORPTION = new THREE.Vector3(0.42, 0.075, 0.07);
 /** Shore distance field: how far its gradient reaches, and texels per side. */
 const SHORE_RANGE = 40;
+/** Coasts whose boxes lie closer than this (m) share one baked field. */
+const COAST_GROUP_GAP = 800;
+
+type Outline = readonly (readonly [number, number])[];
+
+/** Natural coasts gathered into clusters whose boxes lie within COAST_GROUP_GAP of each other, in the order given. */
+export function coastGroups(outlines: readonly Outline[]): Outline[][] {
+  const boxes = outlines.map((o) => {
+    const xs = o.map((p) => p[0]);
+    const zs = o.map((p) => p[1]);
+    return { w: Math.min(...xs), e: Math.max(...xs), n: Math.min(...zs), s: Math.max(...zs) };
+  });
+  const group = outlines.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let a = 0; a < outlines.length; a++) {
+    for (let b = a + 1; b < outlines.length; b++) {
+      const [p, q] = [boxes[a]!, boxes[b]!];
+      if (Math.max(p.w - q.e, q.w - p.e, p.n - q.s, q.n - p.s) < COAST_GROUP_GAP) group[root(b)] = root(a);
+    }
+  }
+  const out = new Map<number, Outline[]>();
+  outlines.forEach((o, i) => {
+    const r = root(i);
+    if (!out.has(r)) out.set(r, []);
+    out.get(r)!.push(o);
+  });
+  return [...out.values()];
+}
 const SHORE_RES = 512;
 /** Depth of the seabed shelf at the foot of the seawall, and of the bay floor beyond it. */
 const SHELF_DEPTH = 2.4;
@@ -405,6 +433,13 @@ export class BayWater {
    * still under the loading screen, which waits for its pipelines like any other's.
    */
   holdReflection = false;
+  /**
+   * True while no open water is in sight (water-sight.ts): the reflection isn't drawn, and the planar reflection gives way
+   * to the sky's image lighting until it has been drawn again, so a sliver of water coming into view never shows a stale one.
+   */
+  reflectionUnseen = false;
+  /** 1 while the planar reflection is current, 0 while it's held for want of water in sight (see reflectionUnseen). */
+  private readonly planarFresh = uniform(1);
   /** Per masked hull: (x, z, sin yaw, cos yaw) and (half length, half beam); a zero length masks nothing. */
   private readonly hullPose = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector4()));
   private readonly hullSize = Array.from({ length: MAX_HULLS }, () => uniform(new THREE.Vector2()));
@@ -532,8 +567,10 @@ export class BayWater {
     // Shore: distance to the nearest edge, foam along it, a lapping wash just off it, silty water close in.
     const shoreUv = p.xz.sub(vec2(shore.x0, shore.z0)).div(shore.size);
     let toShore: FloatNode = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
-    if (options.coasts?.length) {
-      const coast = bakeOutlineField(options.coasts, SHORE_RES, SHORE_RANGE, BEACH_WATERLINE);
+    // One field per cluster of coasts (the keys together, North Point on its own 3 km east): one square over all of them
+    // would spread its texels over kilometres of open sea between.
+    for (const group of coastGroups(options.coasts ?? [])) {
+      const coast = bakeOutlineField(group, SHORE_RES, SHORE_RANGE, BEACH_WATERLINE);
       const coastTex = new THREE.DataTexture(coast.data, coast.res, coast.res, THREE.RedFormat, THREE.UnsignedByteType);
       coastTex.minFilter = coastTex.magFilter = THREE.LinearFilter;
       coastTex.wrapS = coastTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -735,8 +772,8 @@ export class BayWater {
       // Smeared that far, most facets catch the sky rather than the low skyline: lean on the sky's own image lighting,
       // so far towers show as faint streaks instead of a dark copy of themselves.
       material.planarRadiance = streak;
-      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE));
-      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection);
+      material.planarTrust = float(1).sub(smoothstep(0.01, 0.06, spread).mul(PLANAR_ROUGH_FADE)).mul(this.planarFresh);
+      trimReflection(mirror.reflector, quality.reflectionInterval, () => this.holdReflection, () => this.reflectionUnseen, this.planarFresh);
       this.disposables.push(mirror.reflector);
     }
 
@@ -887,13 +924,19 @@ export function reflects(object: THREE.Object3D): boolean {
  * the main view draws instead of drawing them again for its own camera (three.js keys shadow
  * updates per camera), and on tiers that ask for it redraws every other frame.
  */
-function trimReflection(node: unknown, interval: number, held: () => boolean): void {
+function trimReflection(node: unknown, interval: number, held: () => boolean, unseen: () => boolean, fresh: { value: number }): void {
   const reflector = node as ReflectorInternals;
   const draw = reflector.updateBefore.bind(reflector);
   let shadows: THREE.LightShadow[] = [];
   let frame = 0;
   reflector.updateBefore = (state) => {
     if (held()) return undefined;
+    // No water in sight: nothing would show it. Drawn again as soon as some is, that frame, before the water uses it.
+    if (unseen()) {
+      fresh.value = 0;
+      return undefined;
+    }
+    if (fresh.value === 0) frame = 0;
     // Re-sort every half second or so: cells stream in and out, and lights come and go.
     if (frame % 30 === 0) {
       shadows = [];
@@ -916,7 +959,9 @@ function trimReflection(node: unknown, interval: number, held: () => boolean): v
       renderer.setMRT = function (this: THREE.WebGPURenderer, mrt) { return mrt === null ? this : setMRT.call(this, mrt); };
     }
     try {
-      return draw(state);
+      const out = draw(state);
+      fresh.value = 1;
+      return out;
     } finally {
       renderer.setMRT = setMRT;
       shadows.forEach((s, i) => { s.autoUpdate = auto[i]!; });

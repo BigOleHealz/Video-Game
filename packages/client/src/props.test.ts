@@ -120,6 +120,15 @@ describe('palmSets', () => {
     expect(palmSets(palms, new THREE.Vector3(), Infinity, 70, false, ahead, sets())).toEqual({ near: [0, 1, 2, 3, 4], far: [] });
   });
 
+  it('unlimited range with a shadow reach: a close palm out of view only when its shadow could fall into view', () => {
+    // The view: everything north of z = 0 (ahead), grown spheres included.
+    const view = (p: THREE.Sphere) => p.center.z - p.radius < 0;
+    // 10 m behind (its shadow can reach the view), 50 m behind (it can't), 20 m ahead.
+    const row = [palm(0, 10), palm(0, 50), palm(0, -20)];
+    expect(palmSets(row, new THREE.Vector3(), Infinity, 70, true, view, sets(), Infinity, 25)).toEqual({ near: [0, 2], far: [] });
+    expect(palmSets(row, new THREE.Vector3(), Infinity, 70, true, view, sets())).toEqual({ near: [0, 1, 2], far: [] });
+  });
+
   // From Lantern Point's streets Low saw ~60 lighter palms, mostly past 60 m: 145k triangles.
   it('Low: lighter palms past the distant range are the lightest model', () => {
     const out = { near: [] as number[], far: [] as number[], distant: [] as number[] };

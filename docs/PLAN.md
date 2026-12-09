@@ -1965,6 +1965,129 @@ How it's made, for anyone extending it:
 - **The cache** (`sunbreakCache()`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
+### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point built, the rest not yet)
+
+**Status (2026-12-09).** The owner said go on 2026-12-08 (extend Isla Larga, 3 km, remove both backdrops), building from the north end down, one slice at a time and no next slice without their word. **Slice 1, North Point, is built:**
+
+- The North Beach and South Beach backdrops are gone; the bay's east wall is at x 5360 (not the 5900 below, so the sea's walls keep the 320 m airspace margin `offshore.test.ts` holds them to past the outermost land).
+- North Point is, for now, its own natural isle (`shared/world/north-point.ts`, a `CayDef` drawn and planted by the keys' terrain and flora, x 4601..5036, z -2371..-3001): a sand spit and cove on the north tip, a 60 m Atlantic beach, a fore-dune and back dune, the park's scrub, palms and lawns behind them, a boat landing on the bay side, and its own shallow bank (`north-point-bank.ts`). Its south shore is a plain beach until the next slice joins it to the strip. The client builds its heightfield a few rows a frame as the camera nears it (`isleFieldBuild`), so joining costs nothing.
+- Three dune walkovers and the fishing pier (`north-point-works.ts`: decks stood on through `northPointStand`, skirts, piles and rails as solids; drawn by `client/north-point-works-view.ts` in the kit's deck and piling timber). The pier runs 270 m out from the park walk to a T-head over 9 m of water, with lamp posts that glow at night (no lights), benches and a sign; rod fishing works off it.
+- Sea oats on the dunes (`client/sea-oats.ts`, model `cays/sea-oats` baked by `tools/assets/src/make-sea-oats.ts` from Poly Haven's CC0 grass scan), with a green dusting on the dune sand under them so the dunes read as grown over from further off.
+- Cost: Low reads 470k to 610k triangles at North Point (sea oats under 40k, the works about 30k); Medium's spawn download is unchanged (the island's assets load only near it).
+
+
+The owner asked (2026-12-09) for "a new tall and relatively narrow barrier island north of Isla Larga ... like Miami Beach. Or you can just extend Isla Larga altogether." This is the plan. Diagram: [`docs/barrier-island.svg`](barrier-island.svg) (plan view and a cross-section, to scale). Nothing here touches the airport island, its drawbridge or the trumpet (the owner is using their brother's airport).
+
+#### Recommendation: extend Isla Larga north, don't add a second island
+
+Three ways to get there were compared:
+
+| | A. New island north of Isla, joined by a bridge | **B. Extend Isla Larga north (recommended)** | C. Make the North Beach backdrop playable |
+| --- | --- | --- | --- |
+| Where | x 4550..5050, z -350..-3000, with a cut between it and Isla | Isla's own outline grows north to z -3000 and east to x 5040 | Where the far region already is: x 5260..5725, z -4000..-260 |
+| Road link | A second bascule (`shared/bridge.ts`, 90 m) over a cut, a second traffic link, and the bridge's open schedule closes the only road in | **None new.** The highway already lands on Isla's west shore; its avenues just carry on north | A new 500 to 700 m causeway east from Isla, over open ocean |
+| New lands | Two (island and bridge land) | **One outline edit** to a land that already has a heightfield, beach, map tile and town | One, plus the causeway |
+| Fits the real place | South Beach and Miami Beach are one island; a cut at 5th Street would be wrong | **Matches Miami:** the causeway lands near the south tip (as the MacArthur does), with the deco strip north of it and the towers further up | The island would sit east of Isla's beach and block its ocean view, and its bounds (beyond x 5165) need the sea pushed out anyway |
+| Work | Most | **Least** | Middle, but the backdrop's coast is tuned for a squeezed far view, not for walking |
+
+**B is the easiest and the most Miami-like.** The name fits too: *Isla Larga* means "long island". Keep the name; the new parts get district names (below). A drawbridge-free road keeps the island reachable at 200 mph over the high bridge without ever waiting on a bascule.
+
+Cost of B that A wouldn't have: Isla's east beach and its dressing (umbrellas, loungers, lifeguard towers from `isla-dressing.ts`) move east to the new Atlantic shore, and Isla's coast is re-seeded, so the town's shore tests (buildings 15 m inland, beach unbroken) run against the new outline. Both are small.
+
+#### Clashes with the keys and Sawgrass Island: none
+
+Palm Cay, Mangrove Key, Turtle Rocks (x 925..2197) and Sawgrass Island (envelope x 820..2230, z -990..-2990) all sit **west of the cruise channel** (x 2400..2600). The barrier island's bay shore is at x 4520 or more, so it is 1.9 km east of the channel and 2.3 km east of Sawgrass. The open water between them becomes "the bay" (a Biscayne Bay stand-in). The channel keeps its 200 m width, 80 m clearance and 15 m depth (the existing channel and vessel-sweep tests must still pass), and its north mouth stays open.
+
+What does clash is far scenery: the **North Beach** and **South Beach** backdrop regions (`regions.ts`, carried east of the crossing by `EAST_SHIFT`) stand 220 m east of the new Atlantic beach, so the ocean would look out onto another island. **Remove both** (they were the barrier-island backdrop; the playable island takes that role) and push the sea's east wall out so the Atlantic side is open sea to the horizon, as on a real barrier island.
+
+#### Size, shape and sea bounds
+
+- **Envelope:** about x 4520..5040, z +154..-3000: **3.15 km long**, 380 to 500 m wide (Miami Beach is about 11 km by 0.5 to 1.5 km; this keeps the proportion and the narrowness at a third of the length). Narrowest (about 380 m) at mid-Strip, z -1650.
+- **Atlantic (east) shore:** one long, smooth, slightly convex beach from the south tip to the north tip (x about 5000..5040), as barrier-island ocean shores are. **Bay (west) shore:** ragged, with seawalls and bulkheads, a marina bight at z about -820, and small points.
+- **Today's Isla stays put** as the south end ("South Pointe"): the highway landing at x 4593, z -9, the boulevard, the 20 town buildings and the airport untouched. Its avenues `AV_WEST` (x 4680) and `AV_EAST` (x 4775) carry on north as the island's spine roads.
+- **Sea bounds:** `BAY_BOUNDS.east` 5165 → **5900** (900 m of Atlantic past the beach), and `GLADE_ANNEX` widens to **x 560..5900, z -3300..520**, so the sea north of the old wall is one rectangle from Sawgrass to the Atlantic. `seaWalls()` and `SEA_EXTENT` follow; `AIRSPACE_MARGIN` stays tied to the walls (offshore.test). `BACKDROP_BAY` stays as it is, so reefs, wrecks, sea life and smuggling drops don't spread over the new water.
+- **Seabed:** the open sea out there is about 59 m deep, which is wrong for both sides. A new bank (like `cay-bank.ts`): on the **bay** side a flat 3 to 4 m deep for about 400 m off the bulkheads, then falling to the deep floor; on the **Atlantic** side the beach's slope runs into a sand shelf 6 to 12 m deep about 300 m out, then the drop. Boats moor on the bay side; the surf is on the Atlantic side.
+
+#### Districts, south to north
+
+| District | z | What's there |
+| --- | --- | --- |
+| **South Pointe** (today's Isla town) | +154..-170 | Unchanged town. The beach moves east with the new shore. A short jetty and a park at the south tip are optional polish. |
+| **Deco District** | -170..-1050 | The Ocean Drive stand-in, **Shore Drive**: a single row of about 24 low-rise art deco hotels (3 to 4 storeys, 18 to 30 m frontages) facing east across the drive to a palm park and the beach. Pastel stucco, eyebrow ledges, porthole windows, vertical fin signs with neon, porches with café tables under awnings. Behind them **Atlantic Avenue** (the Collins stand-in, `AV_EAST` carried on) with shops and flats, then **Meridian Avenue** (`AV_WEST` carried on), low flats and **Bay Road** on the bay. A pedestrian-only shopping street (a Lincoln Road stand-in) crosses east-west at about z -760, ending at the bayside **marina**. |
+| **The Strip** | -1050..-2350 | The Collins Avenue towers: **12 to 16 condo and hotel towers**, 60 to 130 m, stucco and glass, along the beach side of Atlantic Avenue, with pools and cabanas on their beach decks. A **canal** (an Indian Creek stand-in, about 25 m wide, boat-deep) runs north-south just west of Atlantic Avenue, with mansions and docks between the canal and Bay Road. |
+| **North Point** | -2350..-3000 | Lower, older North Beach-style blocks thinning into a **dune park** at the tip, with sea grape and sea oats, and a **timber fishing pier** about 250 m out into the Atlantic at z about -2520 (rod fishing, `#711`, reuses it). |
+
+Street grid: the island is long north-south, so the axis-aligned `Road` type fits it as is: three long `ns` avenues (Bay Road, Meridian, Atlantic) plus Shore Drive in the Deco District, and `ew` cross streets every 110 to 160 m. Every end is a T (no dead ends), as in Isla's grid.
+
+#### The beach (whole Atlantic side)
+
+- **One beach the full 3.15 km**, 80 to 110 m from the dune line to the water. Dry sand, a wet swash band and wrack line from the existing shore shader (`#980`), and wave run-up on the shelf. Lifeguard towers every 250 m or so (the existing stands from `#980`, recoloured in Miami pastels), umbrellas and loungers in clusters by the hotels and towers (the Isla dressing set), volleyball nets, and beach access paths through the dunes every block.
+- **Beachgoers:** sunbathers and swimmers are **server NPCs that sleep** (a pose and a position, no per-tick work) until a player is near or something disturbs them, then they become ordinary pedestrians and flee. Never client-only (players shoot them, and every client must agree). A cap per room and per district keeps the tick flat.
+
+#### Boardwalk and beachwalk
+
+Miami Beach has a paved beachwalk in South Beach and a raised timber boardwalk mid-beach. Same here:
+
+- **Beachwalk** (Deco District): a paved path along the palm park's dune edge, z -170..-1050.
+- **Boardwalk** (The Strip): a raised timber boardwalk on piles along the dune line, z -1050..-2350, 4 m wide with rails, ramps down to the beach every 150 m, lamps and benches. Walkers use it as a sidewalk; bikes and the skateboard ride it; cars can't (bollards at every street end). Timber planks from an ambientCG CC0 wood set, with dune grass under it.
+
+#### Bayside
+
+Bulkheads and seawall along the bay with a bayside walk, the marina at the end of the pedestrian street (slips, a fuel dock, a boat rental like the jet-ski rentals, moored boats from the existing fleet), private docks on the Strip's canal and bay frontage, and a sunset bar or two. Bay views look west to the high bridge, the keys and Sawgrass Island.
+
+#### Connections
+
+- **Road:** the existing highway and high bridge only. It lands at South Pointe, and the avenues run north. No new bridge or causeway in this plan.
+- **Boat:** the bay side is reachable from the keys and Sawgrass by crossing the channel; the Atlantic side from the open sea.
+- **Air:** helicopters can land on the tower roofs (the existing roof bulkheads) and the dune park.
+- **Later, optional:** a low causeway west from the Strip to a chain of small residential bay islands (a Venetian Causeway stand-in). Not in this plan; it would need its own spec.
+
+#### Assets (source first)
+
+- **Buildings are code-built in the existing kit** (`client/src/kit/`), as Isla's town is: deco hotels and towers are footprints with new facade styles (pastel stucco, eyebrows, glass-block, porthole and ribbon windows), not downloaded models. No sourced deco hotels: the ones online copy real, named hotels.
+- **Materials:** existing stucco, glass and concrete sets first; any new stucco, terrazzo, plank or sand textures from **Poly Haven** or **ambientCG** (CC0), encoded to KTX2 by the pipeline.
+- **Props:** existing palms, umbrellas, loungers, lifeguard stands, street furniture and cars. Sea grape and sea oats via the card-bake pipeline used for the keys' scrub (`make-cay-scrub.ts`), from a CC0 or CC BY source. Neon is code-built (canvas text on emissive cards, no lights).
+- Record anything new in `CREDITS.md` and run `pnpm assets:credits`.
+
+#### Performance (budgets are never raised)
+
+- **Low at spawn (under 800k triangles; about 719k worst today): no change.** The island is 4.5 km or more from spawn, so it is only ever in the squeezed far layer there. Its far proxy (tower and hotel silhouettes, the beach strip) replaces the North Beach and South Beach backdrop it removes; target **at most 1.5k triangles and 2 draws**, at or under what those two regions cost in `skyline.ts`. Measured at spawn before and after.
+- **Low on the island:** new perf positions on Shore Drive, the Strip, the boardwalk and the bay at the marina, each under 800k triangles and the 270-draw line. That needs: facades merged per material per 300 m cell; windows in the facade shader, not geometry; towers as a lit box with a window texture past 150 m on Low; flora as cards; dressing instanced. **Honest ceiling:** a wall of 40-storey towers at real density isn't reachable on Low, so the Strip has 12 to 16 well-spaced towers that read as a skyline from the bay.
+- **Medium first download (about 14.6 of 15 MB): no change at spawn.** The island's client code is a lazy chunk (`import()`) loaded once the camera is past the high bridge's crest or within 1.5 km of the island; its textures and any props load within range (as the airport's do at 200 m). Shared layout data in the main bundle must stay under **+30 KB compressed**. `perf/slice.spec.ts` gates this as today.
+- **No new scene lights** (neon, lamps and pool lights are emissive or decals; `__game.lightKeyChanges` stays 0) and no more than 8 vertex buffers per mesh.
+
+#### Server load
+
+- **Destruction is the real risk.** Chunk count goes with footprint area times height, and room construction already reads about 110 to 120 ms against the 120 ms `rebuilds.test` gate with Isla's 20 buildings. 24 hotels plus 14 towers plus mansions would break it. So **phase 0** makes destruction tables lazy per district (built the first time a player comes within range or anything hits a building there) or otherwise fits under the gate, measured. Towers stay destructible the way towers are today.
+- **Heightfield:** one isle field at the 2 m step over about 560 x 3,200 m is about 450k samples (about 2 MB, plus Rapier's copy). Building it with today's per-sample outline tests would be slow, so it needs a distance raster or a segment grid first, kept under the room construction gate, and built once per process (as now).
+- **People and traffic:** the island reuses Isla's rule (walkers and cars only within 450 m of a player, cleared past 650 m), per district, inside the existing totals (`TRAFFIC_MAX`). Sleeping beachgoers cost nothing until woken. Police and pursuit routing use the same lanes.
+- **Memory:** target under +10 MB on the server, checked with `pnpm perf:server` before and after each phase. Render Starter's 512 MB (about 340 to 400 MB in use at 3 players) is the limit to watch.
+- No database or network calls in the tick; nothing per-room at module level.
+
+#### Phases (one PR each, each checked in the game with screenshots on Low and Medium, day and night)
+
+0. **Engine groundwork:** lazy destruction tables per district (or a measured fit under the gate), a fast isle heightfield build, seawall stretches on isle coasts (Isla is beach all round today; the bay side needs bulkheads), and the sea bounds change with the North and South Beach backdrops removed. No visible change except open ocean east of Isla.
+1. **Geography:** the new outline, the Atlantic beach and the bay bulkheads, the bank (bay flat and Atlantic shelf), the grid of streets with empty lots, the canal, the map tile and POIs, the far proxy, and Isla's beach dressing moved to the new shore.
+2. **Deco District:** Shore Drive hotels, the palm park and beachwalk, Atlantic and Meridian Avenue blocks, the pedestrian street, neon at night.
+3. **The beach:** dressing along the whole Atlantic side, lifeguard towers, sleeping beachgoers, the boardwalk.
+4. **The Strip:** the towers, their pool decks, the canal mansions and docks.
+5. **Bayside and North Point:** the marina, bay walk, docks, sunset bars, the dune park and the fishing pier.
+6. **Street life and polish:** walkers, traffic and police across the island, the perf positions in the perf check, and a realism pass.
+
+#### Tests
+
+- **Vitest (shared):** the channel test, the vessel sweep and the keys' and Sawgrass's clearance tests still pass; the island is at least 1.5 km from the channel's east edge; every building stands 15 m inland of the coast and clear of every road by its rule; the beach is unbroken along the Atlantic side; every street end is a T and every lane is routable from the highway; the boardwalk is walkable both ways with no step over the walker's limit; `inBay` and `seaWalls()` agree with the new bounds.
+- **Server:** room construction under the rebuilds gate; tick and memory with the island populated (`pnpm perf:server`).
+- **Perf:** Low and Medium at spawn unchanged within noise; the new island positions within budget; Medium's first download still under 15 MB.
+- **Screenshots (the quality rule):** the island from the high bridge's crest, Shore Drive by day and by night, the beach from the water, the boardwalk, the Strip from the bay, the marina, and the map.
+
+#### Open questions for the owner
+
+1. **Extend Isla (recommended) or a separate island?** This plan extends Isla.
+2. **Length.** 3.15 km as drawn. It can grow north later: the sea's north wall moves, nothing else.
+3. **Removing the North Beach and South Beach backdrops** so the Atlantic side is open ocean. Recommended.
+4. **District and street names** (South Pointe, Deco District, The Strip, North Point, Shore Drive, Atlantic Avenue, Meridian Avenue, Bay Road) are working names.
+
 ### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 
 The owner asked on 2026-12-05: "Are we going to be able to add battleships now?" Yes. The sea now runs 4.6 km east to Isla Larga, and the cruise channel under the high bridge (x 2400..2600) is held at least 15 m deep and 80.9 m clear, so a warship has room to sail, turn and pass the bridge.
