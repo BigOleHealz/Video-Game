@@ -34,25 +34,59 @@ const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: 
 export const STAND_IN_WAIT_MS = 1000;
 
 /**
- * A geometry's first triangle as a geometry of its own, with the same attributes (names, array types, sizes): drawn
- * with a material it builds the shader `g` would need, for one triangle. The burnt look's warm-up drew each part's
- * whole geometry, in the view and the shadow pass with culling off, for its first frames: four aircraft swapping their
- * stand-ins for the full models added 88k triangles to Low's frame wherever the camera was (#1125). Pure, for tests.
+ * A geometry's first triangle as a geometry of its own, laid out as `g` is: the same attribute names, array types, item
+ * sizes and normalisation, and interleaved attributes still interleaved, sharing a buffer of the same stride at the same
+ * offsets. Drawn with a material, it builds the shader and the GPU pipeline that `g` would need with it (WebGPU keys a
+ * pipeline on the vertex buffers' strides, offsets and formats), for one triangle. The burnt look's warm-up drew each
+ * part's whole geometry, in the view and the shadow pass with culling off, for its first frames: four aircraft swapping
+ * their stand-ins for the full models added 88k triangles to Low's frame wherever the camera was (#1125). Pure, for tests.
  */
 export function firstTriangle(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   const index = g.index;
   const corners = [0, 1, 2].map((i) => (index ? index.getX(Math.min(i, index.count - 1)) : i));
+  /** Each interleaved buffer of `g`, copied once for its three corners, so attributes that shared one still do. */
+  const buffers = new Map<THREE.InterleavedBuffer, THREE.InterleavedBuffer>();
   for (const [name, a] of Object.entries(g.attributes)) {
+    if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+      const src = (a as THREE.InterleavedBufferAttribute).data;
+      let data = buffers.get(src);
+      if (!data) {
+        const Typed = src.array.constructor as new (n: number) => THREE.TypedArray;
+        const values = new Typed(3 * src.stride);
+        corners.forEach((v, i) => values.set(src.array.subarray(Math.min(v, src.count - 1) * src.stride, (Math.min(v, src.count - 1) + 1) * src.stride), i * src.stride));
+        buffers.set(src, (data = new THREE.InterleavedBuffer(values, src.stride)));
+      }
+      const ia = a as THREE.InterleavedBufferAttribute;
+      out.setAttribute(name, new THREE.InterleavedBufferAttribute(data, ia.itemSize, ia.offset, ia.normalized));
+      continue;
+    }
     const Typed = a.array.constructor as new (n: number) => THREE.TypedArray;
     const values = new Typed(3 * a.itemSize);
     corners.forEach((v, i) => {
       const at = Math.min(v, a.count - 1);
-      for (let c = 0; c < a.itemSize; c++) values[i * a.itemSize + c] = a.getComponent(at, c);
+      for (let c = 0; c < a.itemSize; c++) values[i * a.itemSize + c] = a.array[at * a.itemSize + c]!;
     });
     out.setAttribute(name, new THREE.BufferAttribute(values, a.itemSize, a.normalized));
   }
   return out;
+}
+
+/**
+ * What of a geometry's vertex layout goes into its shader and pipeline: each attribute's name, array type, item size,
+ * normalisation and, when interleaved, its buffer's stride and its offset. Two parts with one material but different
+ * layouts (one with texture coordinates, one without) need a warm-up each.
+ */
+export function vertexLayoutKey(g: THREE.BufferGeometry): string {
+  return Object.keys(g.attributes)
+    .sort()
+    .map((name) => {
+      const a = g.attributes[name]!;
+      const ia = a as THREE.InterleavedBufferAttribute;
+      const layout = ia.isInterleavedBufferAttribute ? `i${ia.data.stride}@${ia.offset}` : '';
+      return `${name}:${a.array.constructor.name}:${a.itemSize}${a.normalized ? 'n' : ''}${layout}`;
+    })
+    .join(',');
 }
 
 /** Seconds the F-35's gear takes to fold away (or come down). */
@@ -628,14 +662,16 @@ export class AircraftView {
     }
     // Draws the burnt look once, too small to see, so its shaders are compiled before the first time it goes up.
     if (!d.charred) {
-      const seen = new Set<THREE.Material>();
+      // One per material and vertex layout: a part with the same material but other attributes needs its own shader.
+      const seen = new Set<string>();
       fit.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || d.rotors.some((r) => r.disc === mesh) || (d.exhaust && mesh.parent === d.exhaust.group)) return;
         if ((mesh as unknown as THREE.Sprite).isSprite) return;
         const base = mesh.material as THREE.Material;
-        if (seen.has(base)) return;
-        seen.add(base);
+        const key = `${base.uuid}|${vertexLayoutKey(mesh.geometry)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
         const warm = new THREE.Mesh(firstTriangle(mesh.geometry), this.burnt(base));
         warm.scale.setScalar(1e-4);
         warm.frustumCulled = false;
