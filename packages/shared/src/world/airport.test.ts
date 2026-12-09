@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StaticBox } from '../casino/geometry';
 import { CITY } from './city';
+import { STRIP_BUILDINGS } from './the-strip';
 import { palmTrees } from './trees';
 import { AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
 import { AIRPORT_BUILDINGS, AIRPORT_FENCE_RUNS, airportStatics, CAR_PARKS, hasAirport, PARKED_AIRCRAFT, PARKED_CARS, turnedBox } from './airport';
@@ -21,10 +22,11 @@ function near(b: StaticBox, x: number, z: number, pad: number): boolean {
 describe('the airport', () => {
   const statics = airportStatics();
 
-  it('is in the city, last among its buildings, so no other building index moves', () => {
+  it('is in the city, after every building before it, so no other building index moves (only the Strip comes after)', () => {
     expect(hasAirport(CITY)).toBe(true);
-    const ids = CITY.buildings.map((b) => b.id);
+    const ids = CITY.buildings.map((b) => b.id).slice(0, CITY.buildings.length - STRIP_BUILDINGS.length);
     expect(ids.slice(-AIRPORT_BUILDINGS.length)).toEqual(AIRPORT_BUILDINGS.map((b) => b.id));
+    expect(CITY.buildings.slice(-STRIP_BUILDINGS.length)).toEqual(STRIP_BUILDINGS);
   });
 
   it('stands everything on the island, inside the fence', () => {

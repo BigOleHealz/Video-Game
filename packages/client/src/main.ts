@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -73,6 +73,8 @@ import { GladesCampView } from './glades-camp-view';
 import { GladePads } from './glades-pads';
 import { SeaOats } from './sea-oats';
 import { NorthPointWorksView } from './north-point-works-view';
+import { StripPoolsView } from './strip-pools-view';
+import { StripWorksView } from './strip-works-view';
 import { GladesWorksView } from './glades-works-view';
 import { HouseRoofs } from './house-roofs';
 import { WaterSight } from './water/water-sight';
@@ -306,6 +308,8 @@ const CAR_SPLASH_WATCH = 6;
 const TOPPLE_CREAK_LATE = 30;
 /** How near (m from an isle's box) the camera or the predicted player brings the isle's ground into the prediction world. */
 const ISLE_REACH = 800;
+/** The Strip's own ground and street lamps are drawn within this of its box (m). */
+const STRIP_SHOW = 1500;
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -560,7 +564,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const world = new World(renderer, profile);
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
-  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS);
+  // The Strip's curb lamps (4.7 km out) are drawn only near it (StreetLights.limit).
+  const inStrip = (l: { x: number; z: number }) => l.x > STRIP_X.bay - 20 && l.x < STRIP_X.sea && l.z > STRIP_NORTH - 20 && l.z < STRIP_SOUTH + 20;
+  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS, inStrip);
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
@@ -693,9 +699,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let gladesFlora: GladesFlora | null = null;
   let marshPress: MarshPress | null = null;
   let islaDressingView: IslaDressingView | null = null;
+  let stripDressingView: IslaDressingView | null = null;
   let gladePads: GladePads | null = null;
   let gladesWorks: GladesWorksView | null = null;
   let northPointWorks: NorthPointWorksView | null = null;
+  let stripWorks: StripWorksView | null = null;
+  let stripPools: StripPoolsView | null = null;
+  /** The Strip's ground, shown near it (see buildStreets below). */
+  let stripStreets: THREE.Group | null = null;
   let seaOats: SeaOats | null = null;
   let gladesCamp: GladesCampView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
@@ -837,7 +848,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const growth = new MarineGrowth(haveAssets ? assets : null, profile.tier === 'low' ? 512 : 1024);
     marineGrowth = growth;
     disposers.push(() => growth.dispose());
-    const streets = buildStreets(layout, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass'), seawall: growth.material(kit.material('concrete'), 'concrete', SEAWALL_FOOT) });
+    const streetMaterials = { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), grass: kit.material('grass'), seawall: growth.material(kit.material('concrete'), 'concrete', SEAWALL_FOOT) };
+    // The Strip's ground (paving, lawns, streets, kerbs, its beach) is built as its own group, drawn only near it: in
+    // the city's merged meshes it was over a hundred thousand triangles drawn from the spawn, 4.7 km off. North Point
+    // stays in its lands so its shore isn't taken for a seawall.
+    const stripRoads = new Set<Road>(STRIP_ROADS);
+    // The whole layout's lawns, split by where they lie (worked out once, not again for each part).
+    const onStrip = (x: number, z: number) => x > STRIP_X.bay - 1 && x < STRIP_X.sea + 1 && z > STRIP_NORTH - 1 && z < STRIP_SOUTH + 1;
+    const allLawns = lawnRects(layout);
+    const allEdges = lawnEdges(layout);
+    const lawnsOf = (strip: boolean) => ({ rects: allLawns.filter(([w, n]) => onStrip(w, n) === strip), edges: allEdges.filter((e) => onStrip(e.x0, e.z0) === strip) });
+    const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false));
+    if (layout.lands.includes(STRIP_BEACH)) {
+      const strip = buildStreets({ ...layout, lands: layout.lands.filter((l) => STRIP_LANDS.includes(l) || l.name === NORTH_POINT_ISLE.name), roads: [...STRIP_ROADS], highways: [] }, streetMaterials, lawnsOf(true));
+      strip.group.name = 'strip-streets';
+      strip.group.visible = false;
+      stripStreets = strip.group;
+      world.scene.add(strip.group);
+      disposers.push(() => strip.dispose());
+    }
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
     const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
@@ -915,6 +944,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         world.scene.add(seaOats.group);
         disposers.push(() => northPointWorks?.dispose(), () => seaOats?.dispose());
       }
+      // The Strip's boardwalk (strip-works.ts), built when near.
+      if (layout.lands.includes(STRIP_BEACH)) {
+        stripWorks = new StripWorksView({ deck: kit.material('deck'), timber: kit.material('piling') }, profile.tier, profile.tier !== 'low', () => {
+          void kit.wake('deck');
+          void kit.wake('piling');
+        });
+        world.scene.add(stripWorks.group);
+        disposers.push(() => stripWorks?.dispose());
+        stripPools = new StripPoolsView();
+        world.scene.add(stripPools.group);
+        disposers.push(() => stripPools?.dispose());
+      }
 
     }
     // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
@@ -961,6 +1002,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         () => kit.wake('deck'),
       );
       islaDressingView = view;
+      world.scene.add(view.group);
+      disposers.push(() => view.dispose());
+    }
+    // The Strip's beach (shared world/strip-dressing.ts): lifeguard towers, umbrella sets, dune planting, palms, seats.
+    if (layout.lands.includes(STRIP_BEACH)) {
+      const view = new IslaDressingView(
+        { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk'), concrete: kit.material('concrete'), sand: kit.material('sand'), stucco: kit.material('stucco'), deck: kit.material('deck') },
+        haveAssets ? assets : null,
+        profile.tier,
+        () => kit.wake('deck'),
+        { name: 'strip-dressing', plan: stripDressing, box: { west: STRIP_X.dune - 4, east: STRIP_X.sea, north: STRIP_NORTH, south: STRIP_SOUTH }, town: false },
+      );
+      stripDressingView = view;
       world.scene.add(view.group);
       disposers.push(() => view.dispose());
     }
@@ -3668,7 +3722,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     cavesNow() { underwater.caves.finish(); },
     /** The tropical keys: which keys' full ground is drawn; cayBuild() builds them all now (screenshots). */
     get cays() { return { near: cays?.nearKeys() ?? [], flora: cays?.flora.counts, mangroves: cays?.mangrove ? { ...cays.mangrove.drawn } : null, creek: cays?.mangrove ? { ...cays.mangrove.creek.drawn } : null, sunbreak: cays?.sunbreak ? { ready: cays.sunbreak.ready, triangles: cays.sunbreak.triangles, tiles: cays.sunbreak.tileCounts, detail: cays.sunbreak.detail?.counts, detailTriangles: cays.sunbreak.detail?.triangles } : null }; },
-    caysNow() { cays?.buildAll(); northPointWorks?.buildNow(); seaOats?.plantNow(camera.position.x, camera.position.z); },
+    caysNow() { cays?.buildAll(); northPointWorks?.buildNow(); stripWorks?.buildNow(); stripDressingView?.buildNow(); stripPools?.buildNow(); seaOats?.plantNow(camera.position.x, camera.position.z); },
     /** Holds Mangrove Key's creek life (leaves, mullet, crabs) at a fixed clock for screenshots, or null for the real one. */
     creekFreeze(t: number | null) { if (cays?.mangrove) cays.mangrove.creek.frozen = t; },
     /** Builds Sawgrass Island's ground round the camera now (screenshots). */
@@ -6952,6 +7006,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     palazzo?.setNight(world.night);
     lanternPark?.setNight(world.night);
     islaDressingView?.setNight(world.night);
+    stripDressingView?.setNight(world.night);
     for (const s of skins) s.setNight(world.night);
     skyline.setNight(world.night);
     skyline.update(camera.position.x, camera.position.z);
@@ -6980,12 +7035,23 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marshPress?.update(withBoatPose(boatPoses), frameDt, camera.position);
     gladesFlora?.update(camera);
     islaDressingView?.update(camera);
+    stripDressingView?.update(camera);
     gladePads?.update(camera);
     gladesWorks?.update(camera.position.x, camera.position.z, camera.far);
     northPointWorks?.update(camera.position.x, camera.position.z, camera.far);
+    stripWorks?.update(camera.position.x, camera.position.z, camera.far);
+    stripPools?.update(camera.position.x, camera.position.z);
+    {
+      // The Strip's ground and street lamps only near it (they'd cost ~120k triangles drawn from the city).
+      const near = Math.hypot(Math.max(0, STRIP_X.bay - camera.position.x, camera.position.x - STRIP_X.sea), Math.max(0, STRIP_NORTH - camera.position.z, camera.position.z - STRIP_SOUTH)) < STRIP_SHOW;
+      if (stripStreets) stripStreets.visible = near;
+      lamps.limit(near);
+    }
     gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);
     northPointWorks?.setNight(world.night);
+    stripWorks?.setNight(world.night);
+    stripPools?.setNight(world.night);
     glades?.setNight(world.night);
     cays?.setNight(world.night);
     signs?.setNight(world.night);

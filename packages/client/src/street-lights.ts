@@ -48,8 +48,20 @@ export class StreetLights {
    * `extra` are lights that have no lamp post of their own but share the pool: the Beach Club's party lighting over its
    * dance floor and pool, so the crowd isn't a row of silhouettes at night.
    */
-  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = []) {
+  /**
+   * Each lamp's instance slot. Lamps `far` picks (the Strip's, 4.7 km out) take the last slots, so `limit` can leave
+   * them out by drawing fewer instances; the rest keep their order.
+   */
+  private readonly slot: number[];
+  /** How many lamps aren't `far`'s: the instances `limit(false)` draws. */
+  readonly nearCount: number;
+
+  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = [], far: (lamp: Pose) => boolean = () => false) {
     this.lamps = lamps;
+    const order = [...lamps.keys()].sort((a, b) => Number(far(lamps[a]!)) - Number(far(lamps[b]!)) || a - b);
+    this.slot = new Array<number>(lamps.length);
+    order.forEach((lamp, k) => (this.slot[lamp] = k));
+    this.nearCount = lamps.filter((l) => !far(l)).length;
     const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, ARM).translate(0, POLE_HEIGHT - 0.1, -ARM / 2);
     const postGeometry = mergeGeometries([pole, arm])!;
@@ -68,8 +80,8 @@ export class StreetLights {
     this.bulbs = lamps.map((lamp, i) => {
       q.setFromAxisAngle(up, lamp.yaw);
       m.compose(new THREE.Vector3(lamp.x, 0, lamp.z), q, one);
-      this.posts.setMatrixAt(i, m);
-      this.heads.setMatrixAt(i, m);
+      this.posts.setMatrixAt(this.slot[i]!, m);
+      this.heads.setMatrixAt(this.slot[i]!, m);
       this.rest.push(m.clone());
       return new THREE.Vector3(0, POLE_HEIGHT - 0.3, -ARM + 0.1).applyQuaternion(q).add(new THREE.Vector3(lamp.x, 0, lamp.z));
     });
@@ -85,7 +97,7 @@ export class StreetLights {
     this.pools.name = 'lamp-pools';
     this.pools.renderOrder = 1;
     // A pool under each lamp post's bulb only (the extra lights hang over the club's deck, not a street).
-    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(i, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
+    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(this.slot[i]!, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
     this.pools.visible = false;
     this.group.add(this.pools);
 
@@ -110,15 +122,27 @@ export class StreetLights {
       m = this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.one);
       this.down.add(i);
     } else this.down.delete(i);
-    this.poolStrength.setX(i, pose ? 0 : 1);
+    this.poolStrength.setX(this.slot[i]!, pose ? 0 : 1);
     this.poolStrength.needsUpdate = true;
-    this.posts.setMatrixAt(i, m);
-    this.heads.setMatrixAt(i, m);
+    this.posts.setMatrixAt(this.slot[i]!, m);
+    this.heads.setMatrixAt(this.slot[i]!, m);
     this.posts.instanceMatrix.needsUpdate = true;
     this.heads.instanceMatrix.needsUpdate = true;
     // A fallen pole can lie outside the instances' old bounds.
     this.posts.boundingSphere = null;
     this.heads.boundingSphere = null;
+  }
+
+  /**
+   * Draws the far lamps (the constructor's `far`) or leaves them out: an instanced mesh draws every instance wherever it
+   * stands, so the Strip's are dropped while the camera is far from it.
+   */
+  limit(withFar: boolean): void {
+    const count = withFar ? this.lamps.length : this.nearCount;
+    if (this.posts.count === count) return;
+    this.posts.count = count;
+    this.heads.count = count;
+    this.pools.count = count;
   }
 
   /** Whether a lamp post is drawn standing upright within `r` of (x, z), read from the instances (for tests). */
@@ -178,16 +202,16 @@ export class StreetLights {
   /** Dims the painted pools of the lamps a real spot light now covers, and restores the rest. */
   private markSpotted(lit: number[]): void {
     // Only lamp posts have painted pools (the club's extra bulbs come after them).
-    const now = new Set(lit.filter((i) => i < this.poolStrength.count));
+    const now = new Set(lit.filter((i) => i < this.lamps.length));
     let changed = false;
     for (const i of this.spotted) {
       if (now.has(i)) continue;
-      this.poolStrength.setX(i, this.down.has(i) ? 0 : 1);
+      this.poolStrength.setX(this.slot[i]!, this.down.has(i) ? 0 : 1);
       changed = true;
     }
     for (const i of now) {
       if (this.spotted.has(i)) continue;
-      this.poolStrength.setX(i, POOL_UNDER_SPOT);
+      this.poolStrength.setX(this.slot[i]!, POOL_UNDER_SPOT);
       changed = true;
     }
     this.spotted = now;
