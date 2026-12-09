@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, initPhysics, isSwimming, MoveMode, PLACES, placeStart, POCKET_ZONE, WATER_LEVEL } from '@game/shared';
+import { CITY_WITH_BASE, initPhysics, onBoardwalk, isSwimming, MoveMode, PLACES, placeStart, POCKET_ZONE, WATER_LEVEL } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -42,11 +42,13 @@ describe('place links (?at=)', () => {
     for (const id of ['sawgrass', 'airboat', 'gators', 'boardwalk', 'hammock', 'camp', 'palazzo', 'casa-luma', 'casino', 'bank', 'marina', 'shipwreck', 'military', 'north-point', 'palm-cay', 'mangrove-key', 'turtle-rocks', 'whales']) expect(ids).toContain(id);
   });
 
-  it('puts the sawgrass link on the ranger station mound and the boardwalk link up on its raised span', () => {
+  it('puts the sawgrass link on the ranger station mound and the boardwalk link out on the boardwalk', () => {
     const mound = room.startAt('sawgrass')!;
     expect(Math.hypot(mound.x - 1810, mound.z + 1070)).toBeLessThan(10);
     expect(mound.y).toBeGreaterThan(2);
-    expect(room.startAt('boardwalk')!.y).toBeGreaterThan(2);
+    const walk = room.startAt('boardwalk')!;
+    expect(onBoardwalk(walk.x, walk.z)).toBe(true);
+    expect(walk.y).toBeGreaterThan(WATER_LEVEL);
   });
 
   it('refuses unknown places and spots off the map or inside the pocket rooms\' fence', () => {

@@ -57,8 +57,10 @@ const span = BOARDWALK_SPANS[0]!.along;
 export const PLACES: readonly PlaceSpec[] = [
   // Sawgrass Island (glades*.ts).
   { id: 'sawgrass', name: 'Sawgrass Island: Ranger Station mound', x: 1806, z: -1066, look: STATION },
-  { id: 'airboat', name: 'Sawgrass Island: airboat berth at the ranger dock', x: (GLADE_DOCK.west + GLADE_DOCK.east) / 2, z: AIRBOAT_BERTHS[0]!.z, look: AIRBOAT_BERTHS[0]! },
-  { id: 'boardwalk', name: 'Sawgrass Island: boardwalk span over the airboat way', x: leg.ax + leg.dx * (span - 4), z: leg.az + leg.dz * (span - 4), look: { x: leg.ax + leg.dx * (span + 30), z: leg.az + leg.dz * (span + 30) } },
+  // On the ranger station dock, a few steps back from the west airboat's berth so the camera has her in view.
+  { id: 'airboat', name: 'Sawgrass Island: airboat berth at the ranger dock', x: GLADE_DOCK.east - 1, z: AIRBOAT_BERTHS[0]!.z - 6, look: AIRBOAT_BERTHS[0]! },
+  // Partway up the raised span's first ramp, looking along it up and over the airboats' way.
+  { id: 'boardwalk', name: 'Sawgrass Island: boardwalk span over the airboat way', x: leg.ax + leg.dx * (span - 26), z: leg.az + leg.dz * (span - 26), look: { x: leg.ax + leg.dx * (span + 8), z: leg.az + leg.dz * (span + 8) } },
   { id: 'hammock', name: 'Gumbo Limbo Hammock', x: 1290, z: -1722, look: { x: 1300, z: -1750 } },
   { id: 'camp', name: "Smuggler's camp", x: 1334, z: -1756, look: CAMP_SHACK },
   // Mangrove Key's overlook, over the east creek where its alligators float and bask (mangrove-gators.ts).
@@ -67,7 +69,8 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'palm-cay', name: 'Palm Cay', poi: 'palm-cay' },
   { id: 'mangrove-key', name: 'Mangrove Key', poi: 'mangrove-key' },
   { id: 'turtle-rocks', name: 'Turtle Rocks and its battery', poi: 'turtle-battery', from: [-30, 2] },
-  { id: 'north-point', name: 'North Point (Isla Larga barrier island)', poi: 'north-point', look: { x: 5228, z: -2545 } },
+  // North Point's fishing pier, from over its beach end, looking out along it to the T-head over the surf.
+  { id: 'north-point', name: 'North Point (Isla Larga barrier island) and its pier', poi: 'north-point-pier', from: [-200, 0] },
   // The city.
   { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
   { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },
