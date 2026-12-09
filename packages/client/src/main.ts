@@ -4529,6 +4529,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
   let completeSpawnFrames = 0;
+  /** WebGL: when the Join goes out even if the spawn's draw isn't complete yet (set on the first frame). */
+  let joinBy = 0;
   // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
@@ -7029,7 +7031,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     let spawnReady = false;
     if (loading.finished) render();
     else spawnReady = backgroundPipelines.drawReady(render);
-    if (!connection.started) {
+    // On WebGL the Join goes out once the spawn has drawn complete: its links ran side by side in the background
+    // (async-pipelines.ts), and the first complete draw is the slow one under SwiftShader. Joining before it would put
+    // that draw after the first snapshots, with the room's clock (a zombie countdown) running behind the loading screen.
+    if (!joinBy) joinBy = now + 20_000;
+    if (!connection.started && (spawnReady || now > joinBy)) {
       loading.step('join');
       connection.connect();
     }
