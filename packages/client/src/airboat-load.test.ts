@@ -53,6 +53,12 @@ describe('airboat engine load (#1074): the roar and the fan follow the throttle,
     // Turning on the spot: only the fan's wash does that.
     expect(airboatLoadFromMotion(0, 0, 0.8)).toBeGreaterThan(0.95);
     expect(airboatLoadFromMotion(0, 0, 0)).toBe(0);
+    // A hard turn at 15 m/s, her scrub holding the speed down: still the fan flat out (not her 75 % pace).
+    expect(airboatLoadFromMotion(-0.5, 15.5, 0.69)).toBeGreaterThan(0.95);
+    // Slowing into a hard turn flat out (the scrub), the turn holding: full.
+    expect(airboatLoadFromMotion(-4, 17, 0.6, 0)).toBeGreaterThan(0.95);
+    // Coasting through a turn off the throttle: slowing and the turn easing, so off, though she's still turning.
+    expect(airboatLoadFromMotion(-3.5, 14.6, 0.5, 1)).toBe(0);
   });
 
   it('estimates from the snapshots alone (no throttle sent) a drive the simulation ran: launch, cruise, cut', () => {
@@ -70,6 +76,13 @@ describe('airboat engine load (#1074): the roar and the fan follow the throttle,
     // Launch then cruise flat out: full load.
     expect(at(1, 1)).toBeGreaterThan(0.9);
     expect(at(6, 1)).toBeGreaterThan(0.8);
+    // A flat-out turn: the estimate stays full while her scrub holds the speed down.
+    expect(at(2, 1, 1)).toBeGreaterThan(0.9);
+    expect(at(1, 1)).toBeGreaterThan(0.9);
+    // Throttle cut in a hard turn: down within about 0.6 s, though she's still turning.
+    at(2, 1, 1);
+    expect(at(0.7, 0, 1)).toBeLessThan(0.2);
+    at(3, 1);
     // Throttle cut at speed: down to idle within about 0.6 s (the speed's smoothed fall has to show first).
     expect(boat.speed).toBeGreaterThan(15);
     expect(at(0.7, 0)).toBeLessThan(0.15);

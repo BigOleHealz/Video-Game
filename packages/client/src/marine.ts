@@ -1026,6 +1026,13 @@ export class Marine {
       });
   }
 
+  /** Each airboat's engine load and fan speed (for tests and the headless check). */
+  get airboatFans(): { id: number; load: number; rpm: number; disc: boolean }[] {
+    const out: { id: number; load: number; rpm: number; disc: boolean }[] = [];
+    for (const [id, b] of this.boats) if (b.spool) out.push({ id, load: b.spool.load, rpm: b.fan?.rpm ?? 0, disc: !!b.fan?.disc?.visible });
+    return out;
+  }
+
   /** Whether big hull `id` is drawn with its model this frame (else warship-proxy.ts stands in for it). */
   bigShown(id: number): boolean {
     const b = this.boats.get(id);
