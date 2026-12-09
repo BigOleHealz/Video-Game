@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isleGroundY } from '../water';
 import { cayHeight, cayNaturalHeight, cayOutline, inMade, MADE_INSET, MADE_VOID, madeDistance } from './cays';
 import { NORTH_POINT, NORTH_POINT_ISLE, stripShoreX } from './north-point';
-import { STRIP_ACCESS, STRIP_BLOCKS, STRIP_LANDS, STRIP_MADE, STRIP_NORTH, STRIP_SAND_EAST, STRIP_SOUTH } from './the-strip';
+import { STRIP_ACCESS, STRIP_BEACH, STRIP_BLOCKS, STRIP_LANDS, STRIP_MADE, STRIP_NORTH, STRIP_SAND_EAST, STRIP_SOUTH } from './the-strip';
 
 /** Metres from (x, z) to a rectangle (0 inside). */
 function rectDistance(r: { west: number; east: number; north: number; south: number }, x: number, z: number): number {
@@ -68,5 +68,18 @@ describe("the Strip's natural shore (North Point's isle runs on south round the 
     // Between the paths the dune stands clear of the flat sand; at a path it's cut down.
     const mid = (STRIP_ACCESS[1]! + STRIP_ACCESS[2]!) / 2;
     expect(crest(mid)).toBeGreaterThan(crest(STRIP_ACCESS[1]!) + 0.3);
+  });
+
+  it("draws the beach's band under the boardwalk as the isle's own ground, flat at street level (one sand, no seam)", () => {
+    // Not made ground (no hole in the isle's ground there): the isle's sand runs on to the blocks. A seam showed where the
+    // band's own paler sand met it.
+    expect(STRIP_MADE).not.toContain(STRIP_BEACH);
+    for (let z = STRIP_SOUTH - 20; z > STRIP_NORTH + 20; z -= 97) {
+      for (const x of [STRIP_BEACH.west + 1, (STRIP_BEACH.west + STRIP_BEACH.east) / 2, STRIP_BEACH.east - 1]) {
+        expect(inMade(NORTH_POINT, x, z)).toBe(false);
+        // Flat at the band's own level, where its slab collides (and the boardwalk stands).
+        expect(isleGroundY(NORTH_POINT_ISLE, x, z)).toBeCloseTo(0, 6);
+      }
+    }
   });
 });

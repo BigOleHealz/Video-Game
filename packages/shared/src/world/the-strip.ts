@@ -74,8 +74,11 @@ export const STRIP_ACCESS: readonly number[] = [-1182, -1355, -1600, -1830, -204
 
 /** Every land the Strip adds to the city (after every other land, so no earlier land's index moves). */
 export const STRIP_LANDS: readonly Land[] = [...STRIP_BLOCKS, STRIP_BEACH];
-/** The made ground the Strip stands on North Point's isle (north-point.ts NORTH_POINT.made). */
-export const STRIP_MADE: readonly Land[] = STRIP_LANDS;
+/**
+ * The made ground the Strip stands on North Point's isle (north-point.ts NORTH_POINT.made). The beach's band is not: the
+ * isle's own ground draws it, flat at street level (NORTH_POINT.made.flat), so the beach is one sand.
+ */
+export const STRIP_MADE: readonly Land[] = STRIP_BLOCKS;
 
 const north = STRIP_STREETS[STRIP_STREETS.length - 1]!;
 const south = STRIP_STREETS[0]!;

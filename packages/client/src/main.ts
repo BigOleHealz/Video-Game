@@ -859,8 +859,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const allEdges = lawnEdges(layout);
     const lawnsOf = (strip: boolean) => ({ rects: allLawns.filter(([w, n]) => onStrip(w, n) === strip), edges: allEdges.filter((e) => onStrip(e.x0, e.z0) === strip) });
     const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false));
+    // (Not the beach's band under the boardwalk: North Point's own ground draws it, flat, the same sand as the rest of
+    // the beach, so no seam shows where the two sands met. cays.ts CayDef.made.flat)
     if (layout.lands.includes(STRIP_BEACH)) {
-      const strip = buildStreets({ ...layout, lands: layout.lands.filter((l) => STRIP_LANDS.includes(l) || l.name === NORTH_POINT_ISLE.name), roads: [...STRIP_ROADS], highways: [] }, streetMaterials, lawnsOf(true));
+      const strip = buildStreets({ ...layout, lands: layout.lands.filter((l) => (STRIP_LANDS.includes(l) && l !== STRIP_BEACH) || l.name === NORTH_POINT_ISLE.name), roads: [...STRIP_ROADS], highways: [] }, streetMaterials, lawnsOf(true));
       strip.group.name = 'strip-streets';
       strip.group.visible = false;
       stripStreets = strip.group;
