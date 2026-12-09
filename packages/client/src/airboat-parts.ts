@@ -6,7 +6,7 @@ import { rotorDiscMaterial, ROTOR_BLADES_UNTIL, ROTOR_DISC_FROM, ROTOR_SMEAR_REV
  * sat still as a dark star in the cage while the boat flew. `fitAirboat` cuts the blades out (by position, in the
  * model's own frame: bow -Z, its flat bottom at y 0) into a group that turns about the fan's shaft, and lays a blur disc
  * in the blades' plane that stands in for them once the fan is turning fast, as the helicopters' rotors do
- * (aircraft-look.ts). `spinAirboatFan` runs them from the boat's speed each frame.
+ * (aircraft-look.ts). `spinAirboatFan` runs them from the engine's load (the throttle) each frame.
  */
 
 /** The fan's hub (model metres), measured off the scan: the shaft runs along z. */
@@ -171,19 +171,20 @@ export function airboatFan(hull: THREE.Object3D): AirboatFan {
 export const FAN_IDLE = 0.3;
 const FAN_SPIN = 40;
 
-/** The fan speed the boat asks for: idling while manned, up with its speed (forward or astern), stopped unmanned. */
-export function fanTarget(speed: number, ahead: number, manned: boolean): number {
+/** The fan speed for an engine `load` (airboat-load.ts, 0 idle .. 1 flat out): idling while manned, stopped unmanned. */
+export function fanTarget(load: number, manned: boolean): number {
   if (!manned) return 0;
-  return Math.min(1, FAN_IDLE + (1 - FAN_IDLE) * Math.min(1, Math.abs(speed) / ahead) * 1.4);
+  return FAN_IDLE + (1 - FAN_IDLE) * Math.min(1, Math.max(0, load));
 }
 
 /**
- * Turns the fan for a boat going `speed` of `ahead` m/s: it spools up and down over about half a second, the blades give
- * way to the blur disc once fast (screen captures strobe real blades into looking still), and the disc drifts slowly.
+ * Turns the fan for an engine `load` (already spooled to the throttle, airboat-load.ts): it follows it closely, winds
+ * down slowly once the engine's off, the blades give way to the blur disc once fast (screen captures strobe real
+ * blades into looking still), and the disc drifts slowly.
  */
-export function spinAirboatFan(f: AirboatFan, speed: number, ahead: number, manned: boolean, dt: number): void {
-  const target = fanTarget(speed, ahead, manned);
-  f.rpm += (target - f.rpm) * (1 - Math.exp(-dt * (target > f.rpm ? 2.5 : 1.2)));
+export function spinAirboatFan(f: AirboatFan, load: number, manned: boolean, dt: number): void {
+  const target = fanTarget(load, manned);
+  f.rpm += (target - f.rpm) * (1 - Math.exp(-dt * (manned ? 20 : 1.2)));
   if (f.blades) {
     // Seen from astern the fan turns clockwise (the disc is mirrored to match).
     f.blades.rotation.z = (f.blades.rotation.z - f.rpm * FAN_SPIN * dt) % (Math.PI * 2);

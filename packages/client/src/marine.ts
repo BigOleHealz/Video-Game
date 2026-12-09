@@ -8,6 +8,7 @@ import { riddenFootprint, type HullFootprint } from './water/hull-mask';
 import { SubBeams } from './sub-beams';
 import { NavLightKit, type ShipNavLights } from './warship-lights';
 import { airboatFan, disposeAirboatParts, fitAirboat, spinAirboatFan, type AirboatFan } from './airboat-parts';
+import { AirboatSpool } from './airboat-load';
 import { disposeSubParts, fitSub, spinSubProps, subProps, type SubProps } from './sub-parts';
 import { chop, chopReach, hopPitch, newHop, stepHop, type Hop } from './jetski-hop';
 import { launchPiece, newFlight, stepPiece, sunk, type PieceFlight, type StepEvent } from './aircraft-breakup';
@@ -621,6 +622,8 @@ interface BoatView {
   props: SubProps | null;
   /** An airboat's fan on its drawn model (airboat-parts.ts), to spin. */
   fan: AirboatFan | null;
+  /** An airboat's engine load (airboat-load.ts), which turns her fan and blows its mist; null on other hulls. */
+  spool: AirboatSpool | null;
   /** Client clock when it was first seen wrecked. */
   wreckedAt: number | null;
   /** Bubbles owed to the sea, and the client clock the hull first touched bottom. */
@@ -714,6 +717,8 @@ export class Marine {
   onSpray: ((e: HullSplash & { air: boolean }, dt: number) => void) | null = null;
   /** Told every frame of each airboat near the viewer with its fan turning (`rpm` 0..1): for the mist its wash throws. */
   onFanWash: ((e: HullSplash & { rpm: number }, dt: number) => void) | null = null;
+  /** The boat we're driving and our throttle on it (-1..1), so our own airboat's fan follows the input, not a guess. */
+  ownThrottle: { id: number; throttle: number } | null = null;
   /** Told once when a boat seen whole goes up: for its fireball and spray. */
   onBreakup: ((e: BoatBlast) => void) | null = null;
   /** A wreck's piece came down on something hard, or into the water: for its clang or splash. */
@@ -1053,7 +1058,7 @@ export class Marine {
     const navLights = isDestroyer(v) ? this.navKit.lights() : null;
     if (navLights) root.add(navLights.group);
     this.group.add(root, wake.mesh);
-    b = { root, hull, wake, bow, beams, navLights, thin: [], props: null, fan: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
+    b = { root, hull, wake, bow, beams, navLights, thin: [], props: null, fan: null, spool: null, wreckedAt: null, bubbles: 0, touchedAt: null, drop: 0, model: hullModel(v), hop: v.model === VehicleModel.JetSki ? newHop() : null, bigLod: -1, parts: null, flood: undefined, lift: 0, bowUp: 0, ready: false, far: false, seenWhole: false, blasted: false, wreck: null, vx: 0, vz: 0, last: null };
     this.dress(b);
     this.boats.set(v.id, b);
     return b;
@@ -1211,8 +1216,14 @@ export class Marine {
       // Her navigation lights at night, while she's afloat and whole (a wreck's power is gone).
       b.navLights?.update(this.navKit.night > 0.05 && b.root.visible && !v.wrecked, v, eye);
       if (b.props && b.root.visible && far < WAKE_RANGE) spinSubProps(b.props, v.speed, spec.ahead, v.spin, v.pitchRate, !v.wrecked && !!v.driver, dt);
+      // The engine's load follows the throttle (ours, or read off her motion), stepped every frame so it's current when she comes into view.
+      const manned = !v.wrecked && !!v.driver;
+      if (v.model === VehicleModel.Airboat) {
+        b.spool ??= new AirboatSpool(spec);
+        b.spool.step(v.speed, v.spin, manned, this.ownThrottle?.id === v.id ? this.ownThrottle.throttle : undefined, dt);
+      }
       if (b.fan && b.root.visible && far < WAKE_RANGE) {
-        spinAirboatFan(b.fan, v.speed, spec.ahead, !v.wrecked && !!v.driver, dt);
+        spinAirboatFan(b.fan, b.spool?.load ?? 0, manned, dt);
         if (this.onFanWash && b.fan.rpm > 0.2 && !sink) this.onFanWash({ id: v.id, x: v.x, y: WATER_LEVEL, z: v.z, yaw: v.yaw, speed: v.speed, impact: 0, rpm: b.fan.rpm }, dt);
       }
       b.bow.position.set(0, 0.04 - sw.heave * calm * 0.5, -spec.halfLength * 0.92);

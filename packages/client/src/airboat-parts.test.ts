@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { AIRBOAT_CAGE, AIRBOAT_FAN, AIRBOAT_FAN_DISC, inCage, AIRBOAT_FINISH, airboatFan, disposeAirboatParts, FAN_HUB, FAN_IDLE, fanTarget, fitAirboat, inFan, spinAirboatFan } from './airboat-parts';
+import { AirboatSpool } from './airboat-load';
 import { ROTOR_BLADES_UNTIL } from './aircraft-look';
 import { HULL_WATERLINE } from './marine';
 import { HULL_INSET } from './water/hull-mask';
@@ -64,19 +65,34 @@ describe('airboat fan', () => {
   });
 
   it('idles manned, stops unmanned, and gives way to the blur disc flat out', () => {
-    expect(fanTarget(0, 20, false)).toBe(0);
-    expect(fanTarget(0, 20, true)).toBe(FAN_IDLE);
-    expect(fanTarget(20, 20, true)).toBe(1);
-    expect(fanTarget(-3, 20, true)).toBeGreaterThan(FAN_IDLE);
+    expect(fanTarget(1, false)).toBe(0);
+    expect(fanTarget(0, true)).toBe(FAN_IDLE);
+    expect(fanTarget(1, true)).toBe(1);
+    expect(fanTarget(0.2, true)).toBeGreaterThan(FAN_IDLE);
     const { m } = model();
     fitAirboat(m);
     const f = airboatFan(m);
-    for (let i = 0; i < 120; i++) spinAirboatFan(f, 20, 20, true, 1 / 30);
+    for (let i = 0; i < 120; i++) spinAirboatFan(f, 1, true, 1 / 30);
     expect(f.rpm).toBeGreaterThan(ROTOR_BLADES_UNTIL);
     expect(f.blades!.visible).toBe(false);
     expect(f.disc!.visible).toBe(true);
-    for (let i = 0; i < 300; i++) spinAirboatFan(f, 0, 20, false, 1 / 30);
+    for (let i = 0; i < 300; i++) spinAirboatFan(f, 0, false, 1 / 30);
     expect(f.blades!.visible).toBe(true);
+    expect(f.disc!.visible).toBe(false);
+  });
+
+  it('shows the blur disc pivoting on full throttle at a standstill, and spools down within 0.6 s of the throttle cut (#1074)', () => {
+    const { m } = model();
+    fitAirboat(m);
+    const f = airboatFan(m);
+    const spool = new AirboatSpool();
+    // Full throttle, not moving (a pivot on the spot): flat out within half a second.
+    for (let i = 0; i < 15; i++) spinAirboatFan(f, spool.step(0, 0.8, true, 1, 1 / 30), true, 1 / 30);
+    expect(f.rpm).toBeGreaterThan(0.9);
+    expect(f.disc!.visible).toBe(true);
+    // Throttle cut at speed, still coasting at 18 m/s: back near idle within 0.6 s.
+    for (let i = 0; i < 18; i++) spinAirboatFan(f, spool.step(18 - i * 0.13, 0, true, 0, 1 / 30), true, 1 / 30);
+    expect(f.rpm).toBeLessThan(FAN_IDLE + 0.1);
     expect(f.disc!.visible).toBe(false);
   });
 });
