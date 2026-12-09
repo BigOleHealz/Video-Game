@@ -4594,10 +4594,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Joining: the first frame has drawn (every shader in view compiled) and the Join is out, but no snapshot has come
     // yet. Nothing changes under the loading screen until one does, so draw nothing: each step of the handshake (the
     // socket opening, the Hello, the first snapshots) waits for the page to be free, and a slow device's frame took
-    // seconds (four on CI's software renderer at Medium), which made the join take three frames longer. Hold for three
-    // snapshots, not one: others are drawn 100 ms in the past, so the first view needs snapshots spanning that (15 Hz),
-    // and they come a few tens of milliseconds apart once the page is free, where a slow first frame put seconds between.
-    if (!loading.finished && snapshotCount < 3) {
+    // seconds (four on CI's software renderer at Medium), which made the join take three frames longer.
+    if (!loading.finished && snapshotCount === 0) {
       if (!connection.started && debug.backend === 'webgpu') {
         loading.step('join');
         connection.connect();
