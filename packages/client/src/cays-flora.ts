@@ -42,6 +42,8 @@ const PALM_SHARE: Record<string, { beach: number; inland: number; maxLean: numbe
   'palm-cay': { beach: 0.5, inland: 0.035, maxLean: 0.38 },
   'mangrove-key': { beach: 0.22, inland: 0.01, maxLean: 0.3 },
   'turtle-rocks': { beach: 0.7, inland: 0.03, maxLean: 0.5 },
+  // North Point's palms stand in the park behind the dunes, in groves and on the lawns, hardly any out on the beach.
+  'north-point': { beach: 0.03, inland: 0.05, maxLean: 0.22 },
 };
 
 /**
@@ -85,6 +87,8 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
       const cv = cover(px, pz, h, inland);
       // Coconuts crowd the back of the beaches (they seeded from the sea), and stand singly further in.
       const beachy = cv.sand > 0.25 && inland < 30;
+      // On a sand island no palm stands out on the open dunes (sea oats and sea grape hold them).
+      if (c.sand && !beachy && cv.sand > 0.5) continue;
       const groves = bankNoise(px / 45, pz / 45, c.seed + 9);
       const chance = beachy ? share.beach * (groves > -0.2 ? 1 : 0.3) : share.inland * (groves > 0.25 ? 3 : 1);
       if (rng.next() > chance) continue;

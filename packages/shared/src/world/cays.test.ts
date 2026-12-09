@@ -235,6 +235,7 @@ describe('isle ground with the beach distance capped', () => {
   it('is exactly the beach profile of the full distance, round every far island and key', async () => {
     const { beachProfile, distanceOut, isleGroundY } = await import('../water');
     const { gladesBedY } = await import('./glades-bank');
+    const { northPointBankY } = await import('./north-point-bank');
     const { CITY_WITH_BASE } = await import('./military');
     const lands = CITY_WITH_BASE.lands.filter((q) => q.outline);
     expect(lands.length).toBeGreaterThan(3);
@@ -242,7 +243,7 @@ describe('isle ground with the beach distance capped', () => {
       for (let x = l.west - 60; x <= l.east + 60; x += 9.1)
         for (let z = l.north - 60; z <= l.south + 60; z += 9.1) {
           const o = distanceOut(l, x, z);
-          const want = o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z)) : l.relief(x, z);
+          const want = o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z), northPointBankY(x, z)) : l.relief(x, z);
           expect(isleGroundY(l, x, z), `${l.name} ${x} ${z}`).toBe(want);
         }
     }

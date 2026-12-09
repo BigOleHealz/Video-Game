@@ -128,13 +128,37 @@ export interface IsleField {
 const ISLE_FIELDS = new WeakMap<Land, IsleField>();
 
 function buildIsleField(l: Land): IsleField {
+  const steps = fieldRows(l, Infinity);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/**
+ * isleField a few rows at a time (it yields every `rowsPerSlice` rows), so a client can work out a big isle's field over
+ * several frames before it's needed (North Point's is about 0.4 s of work at once). The finished field is the one
+ * isleField answers from then on, the same numbers as if built at once.
+ */
+export function* isleFieldBuild(l: Land, rowsPerSlice = 4): Generator<void, IsleField> {
+  const done = ISLE_FIELDS.get(l);
+  if (done) return done;
+  const field = yield* fieldRows(l, rowsPerSlice);
+  // (Another caller may have built it meanwhile, all at once: keep theirs, so every user shares the one array.)
+  const kept = ISLE_FIELDS.get(l) ?? field;
+  ISLE_FIELDS.set(l, kept);
+  return kept;
+}
+
+function* fieldRows(l: Land, rowsPerSlice: number): Generator<void, IsleField> {
   const pad = BEACH_REACH + 2;
   const [x0, z0] = [l.west - pad, l.north - pad];
   const rows = Math.ceil((l.east - l.west + 2 * pad) / ISLE_FIELD_STEP) + 1;
   const cols = Math.ceil((l.south - l.north + 2 * pad) / ISLE_FIELD_STEP) + 1;
   const heights = new Float32Array(rows * cols);
-  for (let i = 0; i < rows; i++)
+  for (let i = 0; i < rows; i++) {
     for (let j = 0; j < cols; j++) heights[i * cols + j] = isleGroundY(l, x0 + i * ISLE_FIELD_STEP, z0 + j * ISLE_FIELD_STEP);
+    if ((i + 1) % rowsPerSlice === 0 && i + 1 < rows) yield;
+  }
   const sizeX = (rows - 1) * ISLE_FIELD_STEP;
   const sizeZ = (cols - 1) * ISLE_FIELD_STEP;
   return { rows, cols, heights, sizeX, sizeZ, cx: x0 + sizeX / 2, cz: z0 + sizeZ / 2 };

@@ -32,7 +32,7 @@ describe('the land across the bay', () => {
     }
     expect(tallest.get('westshore')).toBeGreaterThan(200);
     for (const [id, h] of tallest) expect(h, id).toBeLessThanOrEqual(tallest.get('westshore')!);
-    for (const id of ['northgate', 'north-beach', 'south-beach', 'coral-key', 'palm-isle']) expect(tallest.get(id), id).toBeGreaterThan(20);
+    for (const id of ['northgate', 'coral-key', 'palm-isle']) expect(tallest.get(id), id).toBeGreaterThan(20);
     for (const id of ['bird-key', 'pelican-key', 'heron-key']) expect(tallest.get(id) ?? 0, id).toBe(0);
   });
 
@@ -66,10 +66,11 @@ describe('the land across the bay', () => {
     expect(plan.parts.some((p) => p.style === SkyStyle.Lamp)).toBe(true);
   });
 
-  it('still shows towers in every direction on Low', () => {
+  it('still shows towers west, north and south on Low, and leaves the Atlantic east of Isla Larga open', () => {
     const towers = planSkyline({ rows: 1, fill: false }).parts.filter((p) => p.y0 + p.h > 60);
     expect(towers.some((p) => p.x < BAY_BOUNDS.west)).toBe(true);
-    expect(towers.some((p) => p.x > BAY_BOUNDS.east)).toBe(true);
+    // North and South Beach were taken away for Isla Larga's barrier island: east of it is open ocean.
+    expect(towers.some((p) => p.x > BAY_BOUNDS.east)).toBe(false);
     expect(towers.some((p) => p.z < BAY_BOUNDS.north)).toBe(true);
     expect(towers.some((p) => p.z > BAY_BOUNDS.south)).toBe(true);
   });

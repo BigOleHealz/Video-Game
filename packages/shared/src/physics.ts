@@ -28,7 +28,9 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { NATURAL_ISLES, NORTH_POINT_ISLE } from './world/north-point';
+import { northPointStand, northPointStatics } from './world/north-point-works';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
@@ -332,6 +334,8 @@ export class PhysicsWorld {
   private readonly thickets = new Set<number>();
   /** Whether the layout has Sawgrass Island's visitor works (boardwalk, tower, station), stood on through slopeAt. */
   private gladeWorks = false;
+  /** The layout has North Point, with its dune walkovers and fishing pier (world/north-point-works.ts). */
+  private northPointWorks = false;
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
   private dirty = true;
@@ -547,14 +551,27 @@ export class PhysicsWorld {
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // Hand-placed palms' trunks on the keys (CayDef `palms`; the fronds and the lean overhead are drawn only).
-    for (const c of CAYS) {
+    // Hand-placed palms' trunks on the keys and North Point (CayDef `palms`; the fronds and the lean overhead are drawn only).
+    for (const c of NATURAL_ISLES) {
       const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
       if (!isle) continue;
       atIsle(isle, () => {
         for (const p of c.palms!) {
           const y = isleFieldAt(isleField(isle), p.x, p.z) ?? 0;
           this.world.createCollider(RAPIER.ColliderDesc.cylinder(PALM_TRUNK.h / 2, PALM_TRUNK.r).setTranslation(p.x, y + PALM_TRUNK.h / 2 - 0.2, p.z));
+        }
+      });
+    }
+    // North Point's dune walkovers and fishing pier (world/north-point-works.ts): decks stood on through slopeAt
+    // (northPointStand), the skirts under the low decks, the pier's piles and every rail.
+    if (layout.lands.includes(NORTH_POINT_ISLE)) {
+      this.northPointWorks = true;
+      atIsle(NORTH_POINT_ISLE, () => {
+        for (const b of northPointStatics()) {
+          const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+          if (b.pitch) desc.setRotation({ x: 0, y: 0, z: Math.sin(b.pitch / 2), w: Math.cos(b.pitch / 2) });
+          const collider = this.world.createCollider(desc);
+          if (b.ground) this.addGround(collider.handle);
         }
       });
     }
@@ -910,6 +927,11 @@ export class PhysicsWorld {
     if (this.gladeWorks) {
       const works = gladeWorksStand(x, z, ref) ?? campStand(x, z, ref);
       if (works !== undefined) return works;
+    }
+    // North Point's walkovers and pier (over the dunes, the beach and the surf).
+    if (this.northPointWorks) {
+      const deck = northPointStand(x, z, ref);
+      if (deck !== undefined) return deck;
     }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
     // stand exactly where the collider (and the drawn ground) is.

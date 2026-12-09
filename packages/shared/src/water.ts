@@ -1,6 +1,7 @@
 import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
+import { NORTH_POINT_BANK_BOUNDS, northPointBankY } from './world/north-point-bank';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -34,15 +35,19 @@ export const SHELF_BOUNDS: Bounds = { west: -320, east: 270, north: -580, south:
  */
 // Pulled in from { west: -850, east: 700, north: -1110, south: 690 } so the far land stands half as far off; the north
 // wall still leaves the deep wreck (DEEP_WRECK_SITE) 50 m of open water beyond its rim. Since the Isla Larga crossing
-// the sea runs east past Isla Larga, and south past the airport island (docs/PLAN.md).
-export const BAY_BOUNDS: Bounds = { west: -536, east: 5165, north: -810, south: 520 };
+// the sea runs east past Isla Larga, and south past the airport island (docs/PLAN.md). Since North Point (the north tip
+// of the Isla Larga barrier island, world/north-point.ts) its east wall stands AIRSPACE_MARGIN past that island's
+// Atlantic beach: open ocean east of it, with the North Beach and South Beach backdrops gone.
+export const BAY_BOUNDS: Bounds = { west: -536, east: 5360, north: -810, south: 520 };
 
 /**
- * Sawgrass Island's annex to the sea (docs/PLAN.md, "Sawgrass Island"): the swamp island and its flats north of the keys,
- * and the cruise channel beside it, out to 320 m past the island's north tip. It runs on south to the bay's south wall
- * so the union erodes evenly (inBay's pad) across the seam at the bay's north wall.
+ * The sea's annex north of the bay (docs/PLAN.md, "Sawgrass Island" and "Isla Larga barrier island"): Sawgrass Island and
+ * its flats north of the keys, the cruise channel, the open bay east of it and the barrier island's north end, North
+ * Point, out to about 320 m past both islands' north tips. It runs east as far as the bay's east wall (one rectangle from
+ * Sawgrass to the Atlantic) and south to the bay's south wall so the union erodes evenly (inBay's pad) across the seam at
+ * the bay's north wall.
  */
-export const GLADE_ANNEX: Bounds = { west: 560, east: 2720, north: -3300, south: 520 };
+export const GLADE_ANNEX: Bounds = { west: 560, east: 5360, north: -3300, south: 520 };
 
 /** The swimmable, sailable sea: the bay and the glade's annex (an L-shaped union). */
 export const SEA_BOUNDS: readonly Bounds[] = [BAY_BOUNDS, GLADE_ANNEX];
@@ -61,7 +66,7 @@ export interface SeaWall {
 export function seaWalls(): SeaWall[] {
   const b = BAY_BOUNDS;
   const a = GLADE_ANNEX;
-  return [
+  const walls: SeaWall[] = [
     { x0: b.west, z0: b.south, x1: b.east, z1: b.south, nx: 0, nz: 1 },
     { x0: b.east, z0: b.north, x1: b.east, z1: b.south, nx: 1, nz: 0 },
     { x0: b.west, z0: b.north, x1: b.west, z1: b.south, nx: -1, nz: 0 },
@@ -71,6 +76,8 @@ export function seaWalls(): SeaWall[] {
     { x0: a.east, z0: a.north, x1: a.east, z1: b.north, nx: 1, nz: 0 },
     { x0: a.west, z0: a.north, x1: a.east, z1: a.north, nx: 0, nz: -1 },
   ];
+  // Where the annex runs out to the bay's own east wall, the stretch of north wall between them has no length.
+  return walls.filter((w) => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) > 1e-6);
 }
 
 /** The box round the whole sea. */
@@ -145,7 +152,8 @@ export function openSeabedY(x: number, z: number): number {
   // Under the Arches' spur (sea-arches.ts) the floor is let down to the wall's foot, inside the spur's stone.
   const drop = archFloorDrop(x, z);
   // The tropical keys' shallow bank rises out of the deep north of the highway (world/cay-bank.ts).
-  return Math.max(drop > 0 ? y + (ARCH_FLOOR - y) * drop : y, cayBankY(x, z));
+  // And North Point's flats and Atlantic shelf (world/north-point-bank.ts).
+  return Math.max(drop > 0 ? y + (ARCH_FLOOR - y) * drop : y, cayBankY(x, z), northPointBankY(x, z));
 }
 
 /** Where the Arches (sea-arches.ts) meet the plateau's edge: their frame's origin (u out to sea, west; v along, north). */
@@ -557,7 +565,9 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   if (y <= WATER_LEVEL - FLOOR_DEPTH + 1e-9) return deepSeabedY(x, z);
   const b = CAY_BANK_BOUNDS;
   const g = GLADE_BOX;
-  const raised = (x >= b.west && x <= b.east && z >= b.north && z <= b.south) || (x >= g.west && x <= g.east && z >= g.north && z <= g.south);
+  const n = NORTH_POINT_BANK_BOUNDS;
+  const raised =
+    (x >= b.west && x <= b.east && z >= b.north && z <= b.south) || (x >= g.west && x <= g.east && z >= g.north && z <= g.south) || (x >= n.west && x <= n.east && z >= n.north && z <= n.south);
   return raised ? Math.max(y, deepSeabedY(x, z)) : y;
 }
 
@@ -567,8 +577,9 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
  */
 export function isleGroundY(l: Land, x: number, z: number): number {
   const o = distanceOutWithin(l, x, z, LAND_REACH);
-  // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it.
-  if (o > 0 || !l.relief) return Math.max(beachProfile(o), gladesBedY(x, z));
+  // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it; round North Point onto its
+  // bank (world/north-point-bank.ts).
+  if (o > 0 || !l.relief) return Math.max(beachProfile(o), gladesBedY(x, z), northPointBankY(x, z));
   return l.relief(x, z);
 }
 
