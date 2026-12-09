@@ -101,6 +101,8 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, opt
 interface WebGLBackendLike {
   gl?: WebGL2RenderingContext;
   parallel?: { COMPLETION_STATUS_KHR: number } | null;
+  get?(object: object): { programGPU?: WebGLProgram };
+  _completeCompile?(renderObject: object, pipeline: object): void;
 }
 
 /** Milliseconds a task may spend finishing WebGL links (see {@link linkInParallel}). */
@@ -146,6 +148,16 @@ export function linkInParallel(backend: WebGLBackendLike): boolean {
       return now - budgetFrom <= LINK_BUDGET_MS;
     } as WebGL2RenderingContext['getProgramParameter'];
     linkShims.add(gl);
+    // A pipeline can be released while its link is still pending (a material rebuilt for a new hour or light set
+    // first): three then finishes a pipeline it has already forgotten and throws on its missing program. Skip it.
+    const complete = backend._completeCompile;
+    const lookup = backend.get;
+    if (typeof complete === 'function' && typeof lookup === 'function') {
+      backend._completeCompile = function (this: WebGLBackendLike, renderObject: object, pipeline: object) {
+        if (!lookup.call(this, pipeline).programGPU) return;
+        complete.call(this, renderObject, pipeline);
+      };
+    }
   }
   backend.parallel = { COMPLETION_STATUS_KHR };
   return true;

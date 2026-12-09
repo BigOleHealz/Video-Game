@@ -133,6 +133,27 @@ describe('WebGL links side by side under the loading screen', () => {
     bg.dispose();
   });
 
+  // Regression: the perf check's hour change rebuilt materials while their links were pending, and three then finished
+  // a released pipeline ("parameter 1 is not of type 'WebGLProgram'").
+  it('skips finishing a pipeline released while its link was pending', () => {
+    const gl = { getProgramParameter: () => true } as unknown as WebGL2RenderingContext;
+    const data = new Map<object, { programGPU?: object }>();
+    const finished: object[] = [];
+    const backend = {
+      gl,
+      parallel: null,
+      get: (o: object) => data.get(o) ?? {},
+      _completeCompile: (_ro: object, pipeline: object) => { finished.push(pipeline); },
+    };
+    linkInParallel(backend);
+    const live = {};
+    const released = {};
+    data.set(live, { programGPU: {} });
+    backend._completeCompile({}, released);
+    backend._completeCompile({}, live);
+    expect(finished).toEqual([live]);
+  });
+
   it('leaves WebGL alone without the option', () => {
     const { renderer, sinks } = fakeWebGL();
     const bg = compilePipelinesInBackground(renderer);
