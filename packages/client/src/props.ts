@@ -22,15 +22,27 @@ interface PalmPart {
 }
 
 /**
+ * How far out of view (m) a full palm is still drawn, for its shadow: a 12 m palm's shadow at 14:00 is under 10 m, and
+ * the sun's shadow box is only 80 m across round the player (world.ts). Further off, at the Medium perf spawn, the full
+ * palms behind the camera were ~190k triangles of the view pass and as many again in the water's reflection.
+ */
+export const PALM_SHADOW_REACH = 25;
+/** A palm's sphere grown by the shadow reach (palmSets' scratch). */
+const reach = new THREE.Sphere();
+
+/**
  * Splits the palms (bounding spheres) into those drawn as the full model and as the lighter one, by distance from `eye`
  * on the ground plane: none past `range`; the full model within `near` (or everywhere, with no lighter model), whether in
  * view or not when `range` is unlimited, so its shadow can fall into view; the lighter model only in view, since it casts
  * no shadow. With an `out.distant` list, the lighter palms past `distant` go in it instead of `far` (the lightest model).
+ * With a finite `shadowReach` (m), a full palm out of view is kept only if it stands within that of the view (its sphere
+ * grown by it is in view): one further off can't throw its shadow into view, and was drawn for nothing, in the view pass
+ * and again in the water's reflection.
  * Fills `out` (indices, in order) and returns it.
  */
 export function palmSets<T extends { near: number[]; far: number[]; distant?: number[] }>(
   at: readonly THREE.Sphere[], eye: THREE.Vector3, range: number, near: number, lighter: boolean, inView: (palm: THREE.Sphere) => boolean,
-  out: T, distant = Infinity,
+  out: T, distant = Infinity, shadowReach = Infinity,
 ): T {
   out.near.length = 0;
   out.far.length = 0;
@@ -41,7 +53,7 @@ export function palmSets<T extends { near: number[]; far: number[]; distant?: nu
     const d = Math.hypot(palm.center.x - eye.x, palm.center.z - eye.z);
     if (d > range) continue;
     if (!lighter || d <= near) {
-      if (!limited || inView(palm)) out.near.push(i);
+      if (limited ? inView(palm) : shadowReach === Infinity || inView(reach.set(palm.center, palm.radius + shadowReach))) out.near.push(i);
     } else if (inView(palm)) (out.distant && d > distant ? out.distant : out.far).push(i);
   }
   return out;
@@ -259,7 +271,7 @@ export class StreetProps {
    * Chooses what each palm is drawn as, from the camera: the full model within the tier's `palmNear`, the lighter one
    * beyond it, and (Low) nothing past `palmRange`. Lighter palms out of view are never drawn: they cast no shadow, so
    * off-screen they were all cost (179 of them, 435k triangles, at the spawn). Full palms out of view still are (except
-   * on Low) so their shadows fall into view. Redone when the camera has moved a few metres, a palm was knocked, or the
+   * on Low) within PALM_SHADOW_REACH of the view, so their shadows fall into view. Redone when the camera has moved a few metres, a palm was knocked, or the
    * view turned. Call once a frame.
    */
   cullPalms(camera: THREE.Camera): void {
@@ -276,7 +288,7 @@ export class StreetProps {
     this.lastEye.copy(eye);
     this.lastView.copy(view);
     this.frustum.setFromProjectionMatrix(view, camera.coordinateSystem);
-    const sets = palmSets(this.palms.at, eye, range, this.quality.palmNear, lighter, (palm) => this.frustum.intersectsSphere(palm), this.sets, this.palms.distant.length ? this.quality.palmDistant : Infinity);
+    const sets = palmSets(this.palms.at, eye, range, this.quality.palmNear, lighter, (palm) => this.frustum.intersectsSphere(palm), this.sets, this.palms.distant.length ? this.quality.palmDistant : Infinity, PALM_SHADOW_REACH);
     sets.near.forEach((i, n) => { for (const part of this.palms.near) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
     sets.far.forEach((i, n) => { for (const part of this.palms.far) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
     sets.distant.forEach((i, n) => { for (const part of this.palms.distant) part.mesh.setMatrixAt(n, this.scratch.copy(this.palmBase[i]!).multiply(part.src)); });
