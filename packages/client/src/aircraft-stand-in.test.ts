@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VehicleModel } from '@game/shared';
 import type { AssetLibrary } from './assets';
-import { AircraftView, STAND_IN_WAIT_MS, type AircraftPose } from './aircraft-view';
+import { AircraftView, STAND_IN_WAIT_MS, firstTriangle, vertexLayoutKey, type AircraftPose } from './aircraft-view';
 
 const pose: AircraftPose = { id: 80, model: VehicleModel.Apache, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, shift: 0, siren: false, wrecked: false, health: 250 };
 
@@ -105,5 +105,128 @@ describe('aircraft stand-in model (#930: the Apache sat undrawn for 30 s while i
     view.update([pose], 1 / 60);
     expect(drawnMaterials(view)).toEqual(new Set(['full']));
     view.dispose();
+  });
+});
+
+// The burnt look's warm-up drew each part's whole geometry (with culling off, in the view and the shadow pass) for its
+// first frames: four aircraft swapping their stand-ins for the full models added 88k triangles to a Low frame (#1125).
+describe('aircraft burnt-look warm-up', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('draws one triangle per material, each with the part\'s own attributes, and frees them after its frames', async () => {
+    vi.useFakeTimers();
+    const { assets, release } = slowAssets();
+    release();
+    const view = new AircraftView(assets, new THREE.MeshBasicMaterial());
+    view.near = () => true;
+    view.update([pose], 1 / 60);
+    await vi.advanceTimersByTimeAsync(0);
+    view.update([pose], 1 / 60);
+    const warm = [...(view as unknown as { drawn: Map<number, { warm: THREE.Mesh[] }> }).drawn.get(80)!.warm];
+    let body: THREE.Mesh | null = null;
+    view.root(80)!.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && !warm.includes(mesh) && (mesh.material as THREE.Material).name === 'full') body = mesh;
+    });
+    expect(warm.length).toBeGreaterThan(0);
+    for (const m of warm) {
+      const g = m.geometry;
+      expect(g.index ? g.index.count : g.getAttribute('position').count).toBe(3);
+      expect(Object.keys(g.attributes).sort()).toEqual(Object.keys(body!.geometry.attributes).sort());
+      for (const [name, a] of Object.entries(g.attributes)) expect(a.array.constructor).toBe(body!.geometry.getAttribute(name).array.constructor);
+    }
+    const freed = warm.map((m) => {
+      let n = 0;
+      m.geometry.addEventListener('dispose', () => n++);
+      return () => n;
+    });
+    for (let i = 0; i < 5; i++) view.update([pose], 1 / 60);
+    for (const m of warm) expect(m.parent).toBeNull();
+    for (const n of freed) expect(n()).toBe(1);
+    // The model's own geometry stays.
+    expect(body!.parent).not.toBeNull();
+    view.dispose();
+  });
+});
+
+// The warm-up only saves the hitch if what it draws builds the shader and pipeline the part itself needs: WebGPU keys a
+// pipeline on the vertex buffers' strides, offsets and formats. The model files carry quantised, interleaved positions
+// and normals (int16 x3 at an 8-byte stride); a warm triangle copied out of one must keep that layout, and its values
+// (normalised attributes were written back as floats into integer arrays, so they read 0).
+describe('aircraft burnt-look warm-up layout', () => {
+  /** A quantised part as the built models have it: interleaved int16 positions and normals, plain uint16 UVs, an index. */
+  function quantised(withUv: boolean): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    const n = 5;
+    const pos = new THREE.InterleavedBuffer(new Int16Array(n * 4).map((_, i) => i * 100), 4);
+    const nor = new THREE.InterleavedBuffer(new Int16Array(n * 4).map((_, i) => -i * 50), 4);
+    g.setAttribute('position', new THREE.InterleavedBufferAttribute(pos, 3, 0, true));
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(nor, 3, 0, true));
+    if (withUv) g.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(n * 2).map((_, i) => i * 7), 2, true));
+    g.setIndex([4, 2, 3, 0, 1, 2]);
+    return g;
+  }
+
+  it('keeps interleaved attributes interleaved, at the same stride and offset, with the first triangle\'s values', () => {
+    const g = quantised(true);
+    const t = firstTriangle(g);
+    expect(vertexLayoutKey(t)).toBe(vertexLayoutKey(g));
+    const p = t.getAttribute('position') as THREE.InterleavedBufferAttribute;
+    expect(p.isInterleavedBufferAttribute).toBe(true);
+    expect(p.data.stride).toBe(4);
+    expect(p.count).toBe(3);
+    // Corners 4, 2, 3 of the source, in order.
+    for (const [i, v] of [4, 2, 3].entries()) {
+      for (const name of ['position', 'normal', 'uv']) {
+        const src = g.getAttribute(name);
+        const out = t.getAttribute(name);
+        for (let c = 0; c < src.itemSize; c++) expect(out.getComponent(i, c)).toBe(src.getComponent(v, c));
+      }
+    }
+    expect(t.index).toBeNull();
+  });
+
+  it('shares a copied buffer between attributes that shared one', () => {
+    const g = new THREE.BufferGeometry();
+    const both = new THREE.InterleavedBuffer(new Float32Array(4 * 6).map((_, i) => i), 6);
+    g.setAttribute('position', new THREE.InterleavedBufferAttribute(both, 3, 0));
+    g.setAttribute('normal', new THREE.InterleavedBufferAttribute(both, 3, 3));
+    const t = firstTriangle(g);
+    const p = t.getAttribute('position') as THREE.InterleavedBufferAttribute;
+    const nm = t.getAttribute('normal') as THREE.InterleavedBufferAttribute;
+    expect(p.data).toBe(nm.data);
+    expect(nm.offset).toBe(3);
+    expect(vertexLayoutKey(t)).toBe(vertexLayoutKey(g));
+    expect(nm.getX(2)).toBe(15);
+  });
+
+  it('warms every material and vertex layout the built model draws with, once each', async () => {
+    vi.useFakeTimers();
+    try {
+      const { assets, release } = slowAssets();
+      release();
+      const view = new AircraftView(assets, new THREE.MeshBasicMaterial());
+      view.near = () => true;
+      view.update([pose], 1 / 60);
+      await vi.advanceTimersByTimeAsync(0);
+      view.update([pose], 1 / 60);
+      const warm = (view as unknown as { drawn: Map<number, { warm: THREE.Mesh[] }> }).drawn.get(80)!.warm;
+      const burnt = (view as unknown as { burnt(m: THREE.Material): THREE.Material }).burnt.bind(view);
+      const needed = new Set<string>();
+      view.root(80)!.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || warm.includes(mesh) || (mesh as unknown as THREE.Sprite).isSprite) return;
+        const base = mesh.material as THREE.Material;
+        if (base.name !== 'full') return;
+        needed.add(`${burnt(base).uuid}|${vertexLayoutKey(mesh.geometry)}`);
+      });
+      const warmed = warm.map((m) => `${(m.material as THREE.Material).uuid}|${vertexLayoutKey(m.geometry)}`);
+      expect(needed.size).toBeGreaterThan(0);
+      for (const k of needed) expect(warmed).toContain(k);
+      expect(new Set(warmed).size).toBe(warmed.length);
+      view.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

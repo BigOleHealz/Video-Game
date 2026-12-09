@@ -33,6 +33,62 @@ const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: 
 /** How long (ms) a model's full LOD may take before its simplest LOD is drawn in its place while it finishes (#930). */
 export const STAND_IN_WAIT_MS = 1000;
 
+/**
+ * A geometry's first triangle as a geometry of its own, laid out as `g` is: the same attribute names, array types, item
+ * sizes and normalisation, and interleaved attributes still interleaved, sharing a buffer of the same stride at the same
+ * offsets. Drawn with a material, it builds the shader and the GPU pipeline that `g` would need with it (WebGPU keys a
+ * pipeline on the vertex buffers' strides, offsets and formats), for one triangle. The burnt look's warm-up drew each
+ * part's whole geometry, in the view and the shadow pass with culling off, for its first frames: four aircraft swapping
+ * their stand-ins for the full models added 88k triangles to Low's frame wherever the camera was (#1125). Pure, for tests.
+ */
+export function firstTriangle(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  const index = g.index;
+  const corners = [0, 1, 2].map((i) => (index ? index.getX(Math.min(i, index.count - 1)) : i));
+  /** Each interleaved buffer of `g`, copied once for its three corners, so attributes that shared one still do. */
+  const buffers = new Map<THREE.InterleavedBuffer, THREE.InterleavedBuffer>();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+      const src = (a as THREE.InterleavedBufferAttribute).data;
+      let data = buffers.get(src);
+      if (!data) {
+        const Typed = src.array.constructor as new (n: number) => THREE.TypedArray;
+        const values = new Typed(3 * src.stride);
+        corners.forEach((v, i) => values.set(src.array.subarray(Math.min(v, src.count - 1) * src.stride, (Math.min(v, src.count - 1) + 1) * src.stride), i * src.stride));
+        buffers.set(src, (data = new THREE.InterleavedBuffer(values, src.stride)));
+      }
+      const ia = a as THREE.InterleavedBufferAttribute;
+      out.setAttribute(name, new THREE.InterleavedBufferAttribute(data, ia.itemSize, ia.offset, ia.normalized));
+      continue;
+    }
+    const Typed = a.array.constructor as new (n: number) => THREE.TypedArray;
+    const values = new Typed(3 * a.itemSize);
+    corners.forEach((v, i) => {
+      const at = Math.min(v, a.count - 1);
+      for (let c = 0; c < a.itemSize; c++) values[i * a.itemSize + c] = a.array[at * a.itemSize + c]!;
+    });
+    out.setAttribute(name, new THREE.BufferAttribute(values, a.itemSize, a.normalized));
+  }
+  return out;
+}
+
+/**
+ * What of a geometry's vertex layout goes into its shader and pipeline: each attribute's name, array type, item size,
+ * normalisation and, when interleaved, its buffer's stride and its offset. Two parts with one material but different
+ * layouts (one with texture coordinates, one without) need a warm-up each.
+ */
+export function vertexLayoutKey(g: THREE.BufferGeometry): string {
+  return Object.keys(g.attributes)
+    .sort()
+    .map((name) => {
+      const a = g.attributes[name]!;
+      const ia = a as THREE.InterleavedBufferAttribute;
+      const layout = ia.isInterleavedBufferAttribute ? `i${ia.data.stride}@${ia.offset}` : '';
+      return `${name}:${a.array.constructor.name}:${a.itemSize}${a.normalized ? 'n' : ''}${layout}`;
+    })
+    .join(',');
+}
+
 /** Seconds the F-35's gear takes to fold away (or come down). */
 const GEAR_TIME = 1.6;
 /** The F-35's exhaust: where the nozzle's exit is (built-model metres) and its radius. */
@@ -313,7 +369,7 @@ export class AircraftView {
         const down = nozzle(p);
         this.exhaust.set(d.exhaust, power(p), down, running, down * NOZZLE_DOWN);
       }
-      if (d.warmFrames > 0 && --d.warmFrames === 0) for (const m of d.warm) m.removeFromParent();
+      if (d.warmFrames > 0 && --d.warmFrames === 0) this.dropWarm(d);
       // A wreck: burnt black all over (its own detail still showing), broken up (or its blades snapped off short).
       const charred = !!p.wrecked;
       if (charred !== d.charred && d.built) {
@@ -606,18 +662,23 @@ export class AircraftView {
     }
     // Draws the burnt look once, too small to see, so its shaders are compiled before the first time it goes up.
     if (!d.charred) {
-      const seen = new Set<THREE.Material>();
+      // One per material, vertex layout and shadow receiving: a part with the same material but other attributes needs
+      // its own shader.
+      const seen = new Set<string>();
       fit.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || d.rotors.some((r) => r.disc === mesh) || (d.exhaust && mesh.parent === d.exhaust.group)) return;
         if ((mesh as unknown as THREE.Sprite).isSprite) return;
         const base = mesh.material as THREE.Material;
-        if (seen.has(base)) return;
-        seen.add(base);
-        const warm = new THREE.Mesh(mesh.geometry, this.burnt(base));
+        const key = `${base.uuid}|${vertexLayoutKey(mesh.geometry)}|${mesh.receiveShadow}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const warm = new THREE.Mesh(firstTriangle(mesh.geometry), this.burnt(base));
         warm.scale.setScalar(1e-4);
         warm.frustumCulled = false;
         warm.castShadow = true;
+        // Part of the shader's cache key, like the layout.
+        warm.receiveShadow = mesh.receiveShadow;
         d.warm.push(warm);
         d.root.add(warm);
       });
@@ -764,7 +825,18 @@ export class AircraftView {
     return b;
   }
 
+  /** Takes the burnt look's warm-up triangles away (see build) and frees them. */
+  private dropWarm(d: Drawn): void {
+    for (const m of d.warm) {
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    d.warm.length = 0;
+    d.warmFrames = 0;
+  }
+
   private remove(id: number, d: Drawn): void {
+    this.dropWarm(d);
     this.group.remove(d.root);
     for (const piece of d.pieces) if (piece.group.parent === this.group) this.group.remove(piece.group);
     this.drawn.delete(id);

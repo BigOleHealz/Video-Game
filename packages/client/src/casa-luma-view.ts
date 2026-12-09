@@ -409,6 +409,11 @@ export class CasaLumaView {
     const casterRuns: { runs: KeyedRuns | undefined; indices: number }[] = [];
     const built = b.build(this.group);
     this.geometries.push(...built);
+    // Only the merged meshes cast through the proxy: their positions are in the world already. The fire table's quads,
+    // added before them and placed by their own transform, went in untransformed and put four quads at the world origin
+    // (the mainland spawn): the proxy's bounds reached from there to the house, so its 35k triangles drew into the sun's
+    // shadow map from anywhere between, Palazzo Mare's south street among them (#1125).
+    const merged = new Set<THREE.BufferGeometry>(built);
     if (building) for (const g of built) {
       const runs = b.runs.get(g);
       if (runs) this.keyed.push(new KeyedIndex(g, runs));
@@ -423,7 +428,7 @@ export class CasaLumaView {
       mesh.receiveShadow = mat !== glass && mat !== water;
       mesh.castShadow = false;
       if (mat === glass || mat === water) mesh.renderOrder = 1;
-      if (!thin) {
+      if (!thin && merged.has(g)) {
         casters.push({ position: g.getAttribute('position').array as Float32Array, index: g.index ? (g.index.array as Uint32Array) : [...Array(g.getAttribute('position').count).keys()] });
         casterRuns.push({ runs: b.runs.get(g), indices: g.index ? g.index.count : g.getAttribute('position').count });
       }
