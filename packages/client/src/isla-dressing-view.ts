@@ -703,7 +703,8 @@ export class IslaDressingView {
     for (const k of this.ringed) {
       const lists: number[][] = k.rings.map(() => []);
       if (k.palms) {
-        const range = this.tier === 'low' ? 500 : Infinity;
+        // (Low: 350 m. Looking down the Strip's avenue at 500 m both sides' palms came to some 300k triangles.)
+        const range = this.tier === 'low' ? 350 : Infinity;
         const sets = palmSets(k.at, eye, range, Math.min(this.profile.palmNear, this.reach.palmNear), k.rings.length > 1, (s) => this.frustum.intersectsSphere(s), this.sets, k.rings.length > 2 ? Math.min(this.profile.palmDistant, this.reach.palmDistant) : Infinity);
         lists[0] = sets.near.slice();
         if (lists[1]) lists[1] = sets.far.slice();

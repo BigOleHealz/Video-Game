@@ -144,3 +144,34 @@ describe("the Strip's made ground on North Point's isle", () => {
     proxy.dispose();
   });
 });
+
+describe('a long isle drawn in bands (North Point with the Strip)', () => {
+  it('draws only the bands of ground near the camera, and the coarse proxy just where they are not', () => {
+    const mat = () => new THREE.MeshStandardNodeMaterial();
+    const view = new CaysView(CITY.lands, { sand: mat(), grass: mat() }, 'low');
+    view.buildAll();
+    // On the Strip's avenue, half way down the isle.
+    view.update(4775, -1500);
+    const near: THREE.Mesh[] = [];
+    const coarse: THREE.Mesh[] = [];
+    view.group.traverse((o) => {
+      if (o.name === 'cay-north-point-ground') near.push(o as THREE.Mesh);
+      if (o.name === 'cay-north-point-far-coarse-band') coarse.push(o as THREE.Mesh);
+    });
+    expect(near.length).toBeGreaterThan(8);
+    const zOf = (m: THREE.Mesh) => {
+      m.geometry.computeBoundingBox();
+      const b = m.geometry.boundingBox!;
+      return { north: b.min.z, south: b.max.z };
+    };
+    const shown = near.filter((m) => m.visible);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(near.length / 2);
+    // Every shown band lies near the camera; North Point's own north end (2.5 km off) is the coarse proxy's.
+    for (const m of shown) expect(Math.max(0, zOf(m).north - -1500, -1500 - zOf(m).south)).toBeLessThan(500);
+    // (Triangles straddling a band line go with their centre, so a band reaches a grid cell past it.)
+    for (const c of coarse.filter((m) => m.visible)) for (const m of shown) expect(zOf(c).north >= zOf(m).south - 20 || zOf(c).south <= zOf(m).north + 20).toBe(true);
+    expect(coarse.some((m) => m.visible && zOf(m).north < -2800)).toBe(true);
+    view.dispose();
+  });
+});

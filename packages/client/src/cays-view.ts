@@ -209,6 +209,54 @@ function compact(g: Part): Part {
   return out;
 }
 
+/** How long each band of a long isle's near ground is (m along z). */
+const BAND_LENGTH = 150;
+
+/**
+ * Splits a ground part into bands along z by each triangle's centre, each its own compact geometry (so each can be
+ * hidden and freed on its own). The part itself is freed.
+ */
+export function bandsOf(g: Part, north: number, south: number, length = BAND_LENGTH): { geometry: Part; north: number; south: number }[] {
+  const n = Math.max(1, Math.ceil((south - north) / length));
+  const pos = g.getAttribute('position');
+  const index = g.index!;
+  const lists: number[][] = Array.from({ length: n }, () => []);
+  for (let t = 0; t < index.count; t += 3) {
+    const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+    const z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    lists[Math.min(n - 1, Math.max(0, Math.floor((z - north) / length)))]!.push(a, b, c);
+  }
+  const out: { geometry: Part; north: number; south: number }[] = [];
+  lists.forEach((list, i) => {
+    if (!list.length) return;
+    const sub = new THREE.BufferGeometry();
+    for (const name of Object.keys(g.attributes)) sub.setAttribute(name, g.getAttribute(name));
+    sub.setIndex(list);
+    // (compact copies what the band uses: its geometry shares nothing with the others.)
+    out.push({ geometry: compactShared(sub), north: north + i * length, south: north + (i + 1) * length });
+  });
+  g.dispose();
+  return out;
+}
+
+/** compact() for a geometry whose attributes another still holds: copies without freeing the source's buffers. */
+function compactShared(g: Part): Part {
+  const index = g.index!.array;
+  const map = new Int32Array(g.getAttribute('position').count).fill(-1);
+  let n = 0;
+  for (let k = 0; k < index.length; k++) if (map[index[k]!]! < 0) map[index[k]!] = n++;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) {
+    const src = g.getAttribute(name) as THREE.BufferAttribute;
+    const size = src.itemSize;
+    const arr = new Float32Array(n * size);
+    for (let v = 0; v < map.length; v++) if (map[v]! >= 0) for (let s = 0; s < size; s++) arr[map[v]! * size + s] = src.array[v * size + s]!;
+    out.setAttribute(name, new THREE.Float32BufferAttribute(arr, size));
+  }
+  out.setIndex(Array.from(index, (v) => map[v]!));
+  return out;
+}
+
 /** A worn footpath along a trail: a ribbon on the ground, `width` across, its edges ragged in the shader. */
 export function trailRibbon(t: CayTrail, f: IsleField, width = 1.5): Part {
   const pos: number[] = [];
@@ -454,6 +502,13 @@ interface KeyView {
   build: Generator<void, GroundParts> | null;
   built: boolean;
   under?: THREE.Mesh;
+  /**
+   * A long isle's near ground and seabed in bands along it (North Point with the Strip runs 3 km): each band draws only
+   * within the near range of the camera, the proxy behind standing in for the rest.
+   */
+  bands?: { mesh: THREE.Mesh; north: number; south: number }[];
+  /** Its coarse proxy in the same bands: each drawn while its near band isn't (and the whole coarse proxy isn't). */
+  coarseBands?: { mesh: THREE.Mesh; north: number; south: number }[];
   /** The key's flora being planned, a few slices a frame once its ground is in. */
   planting?: Generator<void, FloraPlan> | null;
 }
@@ -654,6 +709,19 @@ export class CaysView {
     this.group.add(near);
     this.farGroup.add(proxy, coarse);
     const key: KeyView = { def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, proxyBuild: null, proxyBuilt: false, build: null, built: false };
+    if (def.made) {
+      // A long isle's coarse proxy in the near ground's bands too, to stand in for just the bands not drawn: near the
+      // camera the squeeze leaves it where it is, and drawn over a band it fights the band's ground.
+      key.coarseBands = bandsOf(coarseGeom.clone(), land.north, land.south).map((b) => {
+        this.geometries.push(b.geometry);
+        const mesh = new THREE.Mesh(b.geometry, this.far);
+        mesh.name = `cay-${def.id}-far-coarse-band`;
+        mesh.frustumCulled = false;
+        mesh.visible = false;
+        this.farGroup.add(mesh);
+        return { mesh, north: b.north, south: b.south };
+      });
+    }
     this.keys.push(key);
     return key;
   }
@@ -736,10 +804,25 @@ export class CaysView {
       basins.receiveShadow = true;
       k.near.add(basins);
     }
-    const sea = new THREE.Mesh(parts.seabed, bed);
-    sea.name = `cay-${k.def.id}-seabed`;
-    this.geometries.push(parts.land, parts.seabed);
-    k.near.add(land, sea);
+    if (k.def.made) {
+      // A long isle: its ground and seabed in bands, each drawn only near the camera (update).
+      k.bands = [];
+      for (const [part, material, name] of [[parts.land, land.material, 'ground'], [parts.seabed, bed, 'seabed']] as const) {
+        for (const b of bandsOf(part, k.bounds.north, k.bounds.south)) {
+          const mesh = new THREE.Mesh(b.geometry, material);
+          mesh.name = `cay-${k.def.id}-${name}`;
+          mesh.receiveShadow = true;
+          this.geometries.push(b.geometry);
+          k.near.add(mesh);
+          k.bands.push({ mesh, north: b.north, south: b.south });
+        }
+      }
+    } else {
+      const sea = new THREE.Mesh(parts.seabed, bed);
+      sea.name = `cay-${k.def.id}-seabed`;
+      this.geometries.push(parts.land, parts.seabed);
+      k.near.add(land, sea);
+    }
     for (const t of k.def.trails) {
       const ribbon = trailRibbon(t, k.field);
       this.geometries.push(ribbon);
@@ -839,6 +922,14 @@ export class CaysView {
       if (k.def.carve && this.sunbreak && d < near + BUILD_LEAD) this.sunbreak.update(cameraX, cameraZ, cameraY);
       const show = k.built && d < near;
       k.near.visible = show;
+      // A long isle's bands: each within the near range of the camera, the coarse proxy's same band standing in for each
+      // one not drawn (not the finer proxy: a hundred thousand triangles over 3 km).
+      if (k.bands && k.coarseBands) {
+        // (The two are cut on the same lines from the key's north edge, so a band's reach is the same in both.)
+        const drawn = (b: { north: number; south: number }) => Math.hypot(dx, cameraZ < b.north ? b.north - cameraZ : cameraZ > b.south ? cameraZ - b.south : 0) < near;
+        for (const b of k.bands) b.mesh.visible = drawn(b);
+        for (const c of k.coarseBands) c.mesh.visible = show && !drawn(c);
+      }
       const far = d >= COARSE[this.tier].from;
       if (!k.proxyBuilt && d < COARSE[this.tier].from + PROXY_LEAD) this.buildProxy(k);
       k.proxy.visible = !show && !far && k.proxyBuilt;

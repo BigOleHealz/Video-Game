@@ -181,11 +181,19 @@ interface KeyFlora {
   far: PalmPart[];
   distant: PalmPart[];
   lastEye: THREE.Vector3;
+  /** How far from the camera its palms draw (m): every one while the key shows, but a long isle's only near the camera. */
+  palmRange: number;
   /** The hammock's trees (Palm Cay): the full tree near, its crossed cards further off. */
   trees: { at: THREE.Sphere[]; base: THREE.Matrix4[]; near: PalmPart[]; far: PalmPart[]; lastEye: THREE.Vector3 };
   /** The thickets, by kind, and where the camera was when they were last split into near and far. */
   scrub: { kinds: ScrubKind[]; lastEye: THREE.Vector3 };
 }
+
+/**
+ * How far off a long isle's palms draw (m), by tier: North Point with the Strip runs 3 km, and its near ground shows
+ * from anywhere along it, so all its palms (several hundred thousand triangles on Low) drew from the Strip's streets.
+ */
+const LONG_ISLE_PALMS: Record<QualityTier, number> = { low: 320, medium: 900, high: 1300 };
 
 /** The hammock trees' full tree out to the first distance (m), their cards out to the second, by tier. */
 const TREE_REACH: Record<QualityTier, [number, number]> = { low: [22, 160], medium: [50, 260], high: [85, 340] };
@@ -227,7 +235,7 @@ export class CayFlora {
 
   /** Plants a key into `group` (its near group, shown and hidden with its ground). */
   add(c: CayDef, plan: FloraPlan, group: THREE.Group): void {
-    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0), trees: { at: [], base: [], near: [], far: [], lastEye: new THREE.Vector3(Infinity, 0, 0) }, scrub: { kinds: [], lastEye: new THREE.Vector3(Infinity, 0, 0) } };
+    const flora: KeyFlora = { group, palmAt: [], palmBase: [], near: [], far: [], distant: [], lastEye: new THREE.Vector3(Infinity, 0, 0), palmRange: c.made ? LONG_ISLE_PALMS[this.tier] : Infinity, trees: { at: [], base: [], near: [], far: [], lastEye: new THREE.Vector3(Infinity, 0, 0) }, scrub: { kinds: [], lastEye: new THREE.Vector3(Infinity, 0, 0) } };
     this.keys.push(flora);
     this.counts.scrub += plan.scrub.length;
     this.counts.palms += plan.palms.length;
@@ -291,18 +299,23 @@ export class CayFlora {
   /** Splits a key's thickets into the near model's (within SCRUB_NEAR of the camera) and the cards' (the rest). */
   private splitScrub(k: KeyFlora, eye: THREE.Vector3): void {
     const reach2 = SCRUB_NEAR[this.tier] ** 2;
+    // (A long isle's thickets draw only within its palms' range of the camera, as its palms do.)
+    const range2 = k.palmRange ** 2;
     for (const kind of k.scrub.kinds) {
-      if (!kind.near) continue;
+      if (!kind.near && !Number.isFinite(range2)) continue;
       let [nf, nn] = [0, 0];
       for (let i = 0; i < kind.base.length; i++) {
         const dx = kind.at[i * 2]! - eye.x;
         const dz = kind.at[i * 2 + 1]! - eye.z;
-        const part: PalmPart = dx * dx + dz * dz < reach2 ? kind.near : kind.far;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > range2) continue;
+        const part: PalmPart = kind.near && d2 < reach2 ? kind.near : kind.far;
         const n = part === kind.near ? nn++ : nf++;
         part.mesh.setMatrixAt(n, this.scratch.copy(kind.base[i]!).multiply(part.src));
         part.mesh.setColorAt(n, kind.colour[i]!);
       }
       for (const [part, n] of [[kind.far, nf], [kind.near, nn]] as const) {
+        if (!part) continue;
         part.mesh.count = n;
         part.mesh.instanceMatrix.needsUpdate = true;
         if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
@@ -503,7 +516,7 @@ export class CayFlora {
         this.writeParts(sets.near, t.near, t.base);
         this.writeParts(sets.far, t.far, t.base);
       }
-      if (k.group.visible && k.scrub.kinds.some((kd) => kd.near) && k.scrub.lastEye.distanceToSquared(eye) >= 4) {
+      if (k.group.visible && (k.scrub.kinds.some((kd) => kd.near) || Number.isFinite(k.palmRange)) && k.scrub.lastEye.distanceToSquared(eye) >= 4) {
         k.scrub.lastEye.copy(eye);
         this.splitScrub(k, eye);
       }
@@ -511,7 +524,7 @@ export class CayFlora {
       if (k.lastEye.distanceToSquared(eye) < 16) continue;
       k.lastEye.copy(eye);
       const lighter = k.far.length > 0;
-      const sets = palmSets(k.palmAt, eye, Infinity, this.profile.palmNear, lighter, () => true, this.sets, k.distant.length ? this.profile.palmDistant : Infinity);
+      const sets = palmSets(k.palmAt, eye, k.palmRange, this.profile.palmNear, lighter, () => true, this.sets, k.distant.length ? this.profile.palmDistant : Infinity);
       const write = (list: number[], parts: PalmPart[]) => {
         list.forEach((i, n) => {
           for (const part of parts) part.mesh.setMatrixAt(n, this.scratch.copy(k.palmBase[i]!).multiply(part.src));
