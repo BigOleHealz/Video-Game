@@ -124,28 +124,27 @@ export function stripDressing(): IslaDressing {
     const cz = (n + s) / 2;
     const cx = (decks[i]!.deck.west + decks[i]!.deck.east) / 2;
     for (const [dx, dz] of [[-12, -8], [-6, 6], [3, -4], [10, 9], [14, -10]] as const) palm(cx + dx + (rng.next() - 0.5) * 3, cz + dz + (rng.next() - 0.5) * 3, 1.05);
-    // Live oaks and more palms scattered over the rest of the lawn, thinning toward the beachwalk.
+    // More palms scattered over the rest of the lawn, thinning toward the beachwalk.
     const [w, e] = [decks[i]!.deck.west, decks[i]!.deck.east];
     for (let x = w + 4; x < e - 2; x += 9) {
       for (let z = n + 6; z < s - 5; z += 9) {
         if (Math.abs(z - cz) < 13 && Math.abs(x - cx) < 18) continue;
         const r = rng.next();
         const [jx, jz] = [x + (rng.next() - 0.5) * 6, z + (rng.next() - 0.5) * 6];
-        if (r < 0.28) out.trees.push({ x: jx, z: jz, yaw: rng.next() * Math.PI * 2, scale: 0.6 + rng.next() * 0.35 });
-        else if (r < 0.5) palm(jx, jz);
-        else if (r < 0.62) for (let k = 0; k < 3; k++) bed(['ixora', 'hibiscus', 'bromeliad'][k] as PlantKind, jx + k * 1.4, jz, 1);
+        if (r < 0.4) palm(jx, jz);
+        else if (r < 0.55) for (let k = 0; k < 3; k++) bed(['ixora', 'hibiscus', 'bromeliad'][k] as PlantKind, jx + k * 1.4, jz, 1);
       }
     }
     for (let k = 0; k < 9; k++) bed(k % 3 ? 'elephant-ear' : 'hibiscus', cx - 2 + (k % 3) * 1.6, cz - 1.6 + Math.floor(k / 3) * 1.6, 1);
   }
 
-  // Bay Road's estates: a clipped hedge along the road with a gap for the drive, a live oak either side of the front
+  // Bay Road's estates: a clipped hedge along the road with a gap for the drive, a tall palm either side of the front
   // garden, palms along the back lawn's seawall and beds against the house.
   const kerb = BAY_ROAD_X - 5 - 1.2;
   for (const e of STRIP_ESTATES) {
     const [n, s] = [e.z - e.d / 2 - 6, e.z + e.d / 2 + 6];
     for (let z = n; z < s; z += 1.6) if (Math.abs(z - e.z) > 3) bed('sago', kerb, z, 1.1);
-    for (const side of [-1, 1]) out.trees.push({ x: (e.x + e.w / 2 + kerb) / 2 + (rng.next() - 0.5) * 4, z: e.z + side * (e.d / 2 - 1 + rng.next() * 3), yaw: rng.next() * Math.PI * 2, scale: 0.7 + rng.next() * 0.3 });
+    for (const side of [-1, 1]) palm((e.x + e.w / 2 + kerb) / 2 + (rng.next() - 0.5) * 4, e.z + side * (e.d / 2 - 1 + rng.next() * 3), 1.15);
     for (let z = n + 2; z < s - 1; z += 7 + rng.next() * 4) palm(STRIP_X.bay + 4 + rng.next() * 3, z, 1.1);
     for (let z = e.z - e.d / 2 + 1; z < e.z + e.d / 2 - 0.5; z += 1.8) bed(rng.next() < 0.5 ? 'hibiscus' : 'ixora', e.x + e.w / 2 + 1, z, 0.9);
   }

@@ -184,7 +184,8 @@ describe('houses', () => {
       const pieces = new Set(planBuilding(b, CITY).map((q) => q.piece));
       for (const shop of ['ground-storefront', 'ground-storefront-door', 'ground-storefront-door-open', 'awning']) expect(pieces.has(shop), `${b.id} ${shop}`).toBe(false);
       expect(pieces.has('ground-window-house'), b.id).toBe(true);
-      expect(pieces.has('ground-door-open'), b.id).toBe(true);
+      // A walk-in house's door stands open; a solid one (the Strip's Bay Road estates) shows a shut front door.
+      expect(pieces.has(b.destructible ? 'ground-door-open' : 'ground-door'), b.id).toBe(true);
     }
   });
 });
