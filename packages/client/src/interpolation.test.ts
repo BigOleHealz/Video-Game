@@ -20,6 +20,15 @@ describe('SnapshotBuffer', () => {
     expect(buffer.sample(39, 1 / 30)[0]?.x).toBeCloseTo(39);
   });
 
+  it('knows which snapshot ticks it holds, and samples one of them exactly as sent', () => {
+    const buffer = new SnapshotBuffer(2);
+    buffer.push(10, [p(0)]);
+    buffer.push(12, [p(2)]);
+    buffer.push(14, [p(5)]);
+    expect([10, 11, 12, 14].map((t) => buffer.hasTick(t))).toEqual([false, false, true, true]);
+    expect(buffer.sample(12, 1 / 30)[0]?.x).toBe(2);
+  });
+
   it('interpolates between snapshots', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(10, [p(0)]);
