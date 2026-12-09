@@ -523,10 +523,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const scale = renderScale(profile, (params.get('resolution') as ResolutionSetting | null) ?? loadResolutionSetting(), devicePixelRatio);
   // The canvas' MSAA and the scene pass' (which inherits the renderer's samples) follow the drawn pixel ratio; SMAA follows the tier (post.ts).
   const renderer = new THREE.WebGPURenderer({ antialias: scale.msaa, forceWebGL: params.has('webgl') });
-  await renderer.init(); (window as unknown as { __renderer: unknown }).__renderer = renderer; // PROBE-TEMP
+  await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
-  // On WebGL only under the loading screen, where the spawn's program links then run side by side.
-  const backgroundPipelines = compilePipelinesInBackground(renderer, { webglWhileLoading: true });
+  const backgroundPipelines = compilePipelinesInBackground(renderer);
   // Warm-ups call compileAsync side by side; three keeps one precompile state, so they take turns (compile-queue.ts, #918).
   const compileQueue = serializeCompileAsync(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
@@ -4560,8 +4559,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let framesSinceSnapshot = 0;
   let firstSnapshotAt = 0;
   let completeSpawnFrames = 0;
-  /** WebGL: when the Join goes out even if the spawn's draw isn't complete yet (set on the first frame). */
-  let joinBy = 0;
   // A subsystem that throws is logged and skipped for that frame; the frame is still drawn (frame-guard.ts).
   const frameGuard = new FrameGuard();
   debug.frameErrors = frameGuard.errors;
@@ -4606,9 +4603,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         connection.connect();
       } else if (connection.started) return;
     }
-    // WebGL under the loading screen: the view's programs are linking side by side (async-pipelines.ts). A frame drawn
-    // now would draw part of it at the cost of a whole one (seconds under SwiftShader), and keep the page from the socket.
-    if (!loading.finished && backgroundPipelines.linking) return;
     // Screenshots: with a frame budget set, only that many more frames run (a film steps one frame per picture).
     if (debug.frameBudget !== null) {
       if (debug.frameBudget <= 0) return;
@@ -7074,11 +7068,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     let spawnReady = false;
     if (loading.finished) render();
     else spawnReady = backgroundPipelines.drawReady(render);
-    // On WebGL the Join goes out once the spawn has drawn complete: its links ran side by side in the background
-    // (async-pipelines.ts), and the first complete draw is the slow one under SwiftShader. Joining before it would put
-    // that draw after the first snapshots, with the room's clock (a zombie countdown) running behind the loading screen.
-    if (!joinBy) joinBy = now + 20_000;
-    if (!connection.started && (spawnReady || now > joinBy)) {
+    if (!connection.started) {
       loading.step('join');
       connection.connect();
     }
@@ -7096,10 +7086,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Reflections alternate frames. Require two consecutive complete draws so a skipped reflection frame alone
       // cannot uncover a partial view. Compiles only needed by an earlier view may finish in the background.
       completeSpawnFrames = spawnReady ? completeSpawnFrames + 1 : 0;
-      if ((framesSinceSnapshot > 3 && completeSpawnFrames >= 2) || now - firstSnapshotAt > 30_000) {
-        loading.done();
-        backgroundPipelines.loaded();
-      }
+      if ((framesSinceSnapshot > 3 && completeSpawnFrames >= 2) || now - firstSnapshotAt > 30_000) loading.done();
     }
   }
 
