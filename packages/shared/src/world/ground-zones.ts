@@ -103,7 +103,8 @@ export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Gr
   // Only what reaches the grid's box can touch a cell (the Strip's grid would otherwise test the whole city's roads).
   const [gx1, gz1] = [x0 + cols * CELL, z0 + rows * CELL];
   const reaches = (w: number, e: number, n: number, so: number, pad: number) => e + pad >= x0 && w - pad <= gx1 && so + pad >= z0 && n - pad <= gz1;
-  const others = layout.lands.filter((l) => !lands.includes(l) && reaches(l.west, l.east, l.north, l.south, 0));
+  // (Not the isle the Strip's blocks stand on, North Point's: its box takes in the whole Strip.)
+  const others = layout.lands.filter((l) => !lands.includes(l) && !l.madeAt && reaches(l.west, l.east, l.north, l.south, 0));
   const streets = [...layout.roads, ...(layout.highways ?? [])].filter((r) => {
     const reach = r.width / 2 + layout.sidewalk + CUL_DE_SAC_RADIUS;
     return r.axis === 'ns' ? reaches(r.at, r.at, Math.min(r.from, r.to), Math.max(r.from, r.to), reach) : reaches(Math.min(r.from, r.to), Math.max(r.from, r.to), r.at, r.at, reach);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { color, uniform } from 'three/tsl';
-import { STRIP_NORTH, STRIP_POOLS, STRIP_SOUTH, stripPoolBands, STRIP_X } from '@game/shared';
+import { ATLANTIC_AVE_X, STRIP_NORTH, STRIP_POOLS, STRIP_SOUTH, stripPoolBands, STRIP_X } from '@game/shared';
 import { obox, tidy, type Rgb } from './glades-works-view';
 
 /**
@@ -100,7 +100,7 @@ export class StripPoolsView {
   }
 
   update(camX: number, camZ: number): void {
-    const d = Math.hypot(Math.max(0, STRIP_X.canalEast - camX, camX - STRIP_X.dune), Math.max(0, STRIP_NORTH - camZ, camZ - STRIP_SOUTH));
+    const d = Math.hypot(Math.max(0, ATLANTIC_AVE_X - camX, camX - STRIP_X.dune), Math.max(0, STRIP_NORTH - camZ, camZ - STRIP_SOUTH));
     if (!this.built && d < BUILD_RANGE) this.build();
     this.group.visible = this.built && d < SHOW_RANGE;
   }
