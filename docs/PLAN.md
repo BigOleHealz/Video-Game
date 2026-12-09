@@ -1814,6 +1814,8 @@ Follow-ups, not in this spec: python nests ($200 a nest in the real program; egg
 
 ### Isla Larga fixed highway, high bridge and airport interchange (built)
 
+**Planned change (2026-12-09, spec only):** the trumpet interchange, the airport landing and the deck's profile over its first kilometre are to change for Cayo Pilar and a diamond interchange; see "Port the brother's airport, Mudshark Tunnel, Cayo Pilar and Fort Boomer" below.
+
 The owner's brief (2026-12-04): a long fixed highway east from the mainland to a new island, Isla Larga, with a separate exit to an airport island, crossing a cruise-ship channel on a tall bridge. Later features rely on this geography: the Isla Larga city, airport facilities, the Mudshark Tunnel and a drivable cruise ship. Diagram: [`isla-larga-crossing.svg`](isla-larga-crossing.svg) (plan, interchange and road profile, to scale).
 
 **Owner changes to the brief:** the crossing is 0.75 mi (1,207 m) shorter than the first drawing, so Isla Larga moves west by that much. The airport interchange in the first drawing is dropped and redesigned below. The work starts from `main`, not from the earlier local branch.
@@ -2097,6 +2099,136 @@ Bulkheads and seawall along the bay with a bayside walk, the marina at the end o
 2. **Length.** 3.15 km as drawn. It can grow north later: the sea's north wall moves, nothing else.
 3. **Removing the North Beach and South Beach backdrops** so the Atlantic side is open ocean. Recommended.
 4. **District and street names** (South Pointe, Deco District, The Strip, North Point, Shore Drive, Atlantic Avenue, Meridian Avenue, Bay Road) are working names.
+
+### Port the brother's airport, Mudshark Tunnel, Cayo Pilar and Fort Boomer (spec only: not built until the owner says go)
+
+The owner's ask (2026-12-09): take everything the brother built at the airport and put it on our airport island, add his Mudshark Tunnel to the airport, and change our bridge so his homeless camp under the underpass, his bank, the protests and the fort fit. Then: "you can also include the whole island just north of the airport". The owner will polish these pieces afterwards. Diagram: [`docs/brother-port.svg`](brother-port.svg).
+
+**Source.** The brother's fork is `github.com/Nobyar/Video-Game`. Its `main` was reset to ours at #758 (2026-12-05, the crossing's phase 5) and has 228 commits since; ours has 305. Pin the port to his commit `fca96018` (2026-12-08) so later work on his side doesn't move the target. His own write-up is `docs/FORK-ROADMAP.md` in the fork (lines B, E and F are the parts asked for here). His code is read and re-applied by hand, file by file, with the brother's OK (neither repo has a licence file): no `git merge` of the fork (his highway, Isla Larga and CI changes conflict with ours throughout, see "Not ported").
+
+#### What he built that we port
+
+| Piece | His files (shared / server / client) | What it is |
+| --- | --- | --- |
+| Airport origin | `world/isla-larga.ts` (`AIRPORT_ORIGIN`) | Every airport feature placed from one point (x 160, z 240). Port this first; it is what makes the rest drop in. |
+| Control tower | `world/airport-tower.ts`, `airport-tower-view.ts` | 8 m concrete shaft on a 20 x 14 m base, glazed eight-sided cab at 30 m, mast to 44 m. A stair inside the shaft climbs to the cab. |
+| Airline hangars | `world/airport-hangars.ts`, `airport-hangars-view.ts`, `world/building-ladders.ts`, `shared/ledge.ts` | Four 64 x 36 m sheds sized for a 737 (doors 44 x 13.5 m): Shiett Airlines, Deport Air, Divided Airlines, Unamerican Airlines, each with an invented mark. Ladders onto walkable roofs. |
+| Terminal | `world/airport-terminal.ts`, `airport-terminal-view.ts`, `airport-terminal-boards.ts` | Passenger hall with sliding glass doors, check-in desks and kiosks, shops (Bayside Coffee, News & Gifts), seat rows, lit departures and check-in boards, airside doors to a gate stand, a ladder up the north wall onto the roof. |
+| Airfield lights | `airport-lights-view.ts` | Runway edge and taxiway lights, PAPIs, windsock, taxiway paint. Emissive meshes only (no real lights, so the light pool is safe). |
+| Car park and planting | `world/airport-car-park.ts`, `airport-car-park-view.ts` | Bays with five parked real cars, a bus lane, a hedged bed and planters. |
+| Shuttle buses | `shared/bus.ts`, `bus-model.ts`, `armor-view.ts` | Two drivable buses (`VehicleModel.Bus`), eleven passenger seats. |
+| Baggage trucks | `shared/baggage-truck.ts`, `server/baggage.ts`, `baggage-truck-model.ts`, `baggage-drops-view.ts` | Drivable tugs whose suitcases fall off on hard swerves, crashes or tipping, lie where they land, and reload at the stand. |
+| Ground service vehicles | `world/airport-ground-vehicles.ts`, `airport-ground-vehicles-view.ts` | Parked at the gate stand and a hangar. |
+| Apron road underpass | `APRON_UNDERPASS` in `world/mudshark-tunnel.ts` | The apron road dips under the apron in front of the hangars so aircraft taxi over it. Built from the tunnel's bore kit, so it lands with or after the tunnel. |
+| Private jet centre | `world/private-aviation.ts` | Bayside Jet Center apron, five stands and a taxiway link, south of the runway, north of z 420. |
+| Mudshark Tunnel | `world/mudshark-tunnel.ts`, `tunnel-view.ts`, `server/traffic.ts` (`tunnelTraffic`), `shared/physics.ts` (`tunnelDryAt`) | Twin one-lane bores from street 61 at avenue 32 (x 37), east onto a made portal island, down a 7 % cut, under the bay along x 182 with the road 15 m under the water, under the airport's west end, and up a cut on the island's south side (z 435) onto a kerb road. Green "Mudshark Tunnel" signs over both portals, a dry volume inside (no swimming or underwater view), 45 mph, traffic made under the roof only for a player near a portal. |
+| Cayo Pilar | `world/cayo-pilar.ts`, `world/pilar-ramps.ts`, `world/isla-highway.ts` (deck over it), `block-view.ts` | The island under the middle of the highway, about 25 ha (x 305..985, z -250..320), a 9-avenue grid; the end streets and the middle avenue (x 646) pass under the deck as `underpass` roads; a diamond interchange at x 646; the airport drawbridge leaves from its south shore. |
+| The camp under the highway | `world/pilar-camp.ts`, `world/pilar-camp-people.ts`, `server/pilar-camp-people.ts`, `server/marked-crowd.ts`, `pilar-camp-view.ts`, `worn.ts` | About 75 tents and tarp lean-tos round burning oil drums, mattresses, sofas, carts, pallets, trash, abandoned cars (traffic models, glass gone, flat tyres) between the piers; about forty residents in faded, dirt-marked clothes and nine tied dogs. Sent only to players within 150 m; anyone killed is replaced out of sight. |
+| Ephue Bank | `shared/bank/sites.ts`, `server/bank.ts`, `net/bank-codec.ts`, `bank-building.ts` | A second robbable branch of the same walk-in bank and heist, on avenue 500 west of the middle. Bank messages gain a `site` byte. Its walls are solid (not destructible) for now. |
+| Bank protest | `world/ephue-protest.ts`, `server/protest.ts`, `protest-placards.ts` | Sixteen protesters in two rows either side of the bank doors with anti-bank placards ("BANKS ROB US FIRST", "CANCEL THE DEBT"). Posted pedestrians: they cower and can be hurt like anyone. |
+| March | `world/pilar-march.ts`, `server/pilar-march.ts`, `pilar-march-view.ts` | A column of 30 marchers walking the roadway round the block between avenues 715 and 790, stopping traffic. See open question 4 before porting. |
+| Boomer Key and Fort Boomer | `world/fort-island.ts`, `world/fort-boomer.ts`, `world/fort-furniture.ts`, `world/fort-guns.ts`, `server/fort-guns.ts`, `net/fort-gun-codec.ts`, `fort-view.ts`, `fort-gun-prompt.ts` | An island just east of the mainland's north street (x 133..221, z -24..-152) on a 90 m bascule. A five-sided brick star fort with a swimmable moat, two floors of casemates with stairs to the gun deck, furnished (guns, bunks, powder, lanterns), and 20 cannons a player can man, aim and fire (`RocketKind.Cannonball`). |
+
+#### Recommendation for "the whole island north of the airport": yes, all of Cayo Pilar, trimmed at one corner
+
+The island just north of the airport is Cayo Pilar. The camp, Ephue Bank and both protests stand on it, so they can't come without it. Two ways to have it:
+
+| | **A. All of Cayo Pilar (recommended)** | B. Only a strip under the highway |
+| --- | --- | --- |
+| Size | About 25 ha, his grid, trimmed back about 60 m at its north-east corner | About 8 ha: the camp's strip, the bank block and the diamond |
+| Airport link | The drawbridge leaves from Pilar's south shore street, as in his fork; the stub landing goes | Our landing stub stays and a road must join it to the strip |
+| Cost | More ground, streets and buildings in the spawn view (see Performance) | Cheaper, but the march's block and his south-east lobe go |
+| Looks | Needs buildings, or it is empty streets round a camp: port his unmerged `pilar-buildings` branch (houses, shops, towers) with it | Less to fill |
+
+**It doesn't touch North Point or The Strip.** Cayo Pilar is at x 305..985, by the mainland; North Point and The Strip are on Isla Larga's north extension, 3.6 km east (x 4520..5040). The only neighbours it meets are ours from the same corner of the bay:
+
+- **Palm Cay** (x 925..1368, z -161..-465): Pilar's north-east corner, as drawn, comes within about 50 m of Palm Cay's south-west point and onto its shallows. Pull the north shore east of x 760 back so the two coasts keep 100 m of water (the diagram's yellow line). A test checks the gap.
+- **Our trumpet interchange and the airport landing**: removed (next section).
+- **The debris-field dive site**: his outline already keeps 48 m off it, unchanged on our side.
+
+His Isla Larga city (resorts, boardwalk casinos, marina, stage, storm drain and more, FORK-ROADMAP line A) is **not** part of this port: he built it on his own moved island, which would land on our town and the barrier island. If the owner later wants pieces of it for our south slices (the Deco District and South Pointe), each is re-fitted there as its own job.
+
+#### What changes on our bridge
+
+The brother cut his crossing to a quarter and put Isla Larga 1.1 km out. **We keep ours**: the 4.55 km crossing, the cable-stayed span over the cruise channel, Isla Larga at x 4593 and everything on it. What changes is only the first kilometre east of the mainland.
+
+1. **The trumpet goes.** The four airport ramps, the loop (centre x 615, z -110), the outer connector, the junctions and EXIT signs for them, and the landing stub (`AIRPORT_LANDING`). Cayo Pilar's streets now reach the drawbridge. The carriageway and junction code in `airport-interchange.ts` that the new ramps reuse stays.
+2. **The deck held low over Cayo Pilar.** Today the road climbs 2.9 % from the mainland, so over Pilar's end streets it is at +8.6 (x 362) and +26 (x 930), with the soffit at +6 and +24: a sloping roof that is too low at one end for a street and too high at the other for the ramps (the east ramps would be 9 to 11 %). Instead the road rises to about +12 by Pilar's west shore and stays there to its east shore (x 340..985), a 9.4 m soffit over the whole camp, close to the brother's +10.
+3. **Then a steeper climb to the high bridge.** From about x 1000 the road has 1,400 m to reach the channel (x 2400) instead of 2,300 m. Two ways (open question 1):
+   - **B2, recommended: lower the crest from +85 to +75** and climb about 4.8 %, close to today's 4.5 %. The soffit over the channel drops from 80.9 m to about 71 m, still over nearly every cruise ship's air draft. The pylons, stays and anchor piers move down 10 m with the deck; nothing moves sideways.
+   - B1: keep +85 and climb about 5.8 %, the steepest a freeway gets in mountains.
+4. **A diamond at x 646 in place of the trumpet**, his layout but built with our parallel-type `RampJunction`s from #805 (taper, auxiliary lane, gore, nose, crash cushion, EXIT signs) instead of his openings in the barrier. One-lane ramps on their own girders beside the deck, down about 12 m at under 7 % to two short ramp streets across the middle avenue. All four movements (on and off, both ways), so Pilar, the airport and Isla Larga all reach each other.
+5. **Piers on ground.** Our approach piers stand every 60 m (x 310, 400..640, 730, 790..970) with the 90 m span (640..730) now over the middle avenue. Where a pier stands on Pilar's ground it gets its footing and collider (`pierBoxes` from #770 already gives them collision). His camp's tents and cars are laid out against his own pier spacing and are re-fitted to ours.
+6. **Our two carriageways stay as they are** (24.2 m, a closed 1.2 m median, 1.1 m parapets). His one 30.1 m deck with sidewalks and jumpable 0.8 m barriers is not ported.
+7. **Map, routes and signs**: the route graph loses the trumpet and gains the diamond, Pilar's grid and the tunnel; the airport's map note becomes "Exit 1 to Cayo Pilar, then the drawbridge" or "the Mudshark Tunnel from street 61".
+8. **Boomer Key's beach shelf runs under the highway at x 157..204.** His fix ("standing on the deck over Boomer Key's shelf dropped people into the water", `physics.slopeAt` yielding to a viaduct under the feet) comes with the fort.
+
+#### Clashes to resolve in code (both forks changed the same lists)
+
+- **Protocol**: ours is 134, his 126. Each phase bumps ours once.
+- **Message types**: his `FortGuns` is type 70. Free on our `main` today; reserve it in phase 0 so no other PR takes it.
+- **Vehicle models**: his `Bus` 14 and `BaggageTruck` 15 collide with our `CoastalGun` 14. Ours become `Bus` 15 and `BaggageTruck` 16.
+- **Rocket kinds**: his `Cannonball` follows `Himars`; ours has `NavalShell`, `LandMissile`, `AirMissile`, `Torpedo` there. `Cannonball` goes after `Torpedo`.
+- **Vehicle ids**: his airport cars take ids 30 to 34. Check against our Isla parked cars (#990) and the airport's own vehicles (#1000) and give them a free block.
+- **Pedestrian ids**: Ephue's people are at `BANK_PED_ID_BASE - 16` (0xefe0), inside our zombie allies' range (0xef00..0xf000). Move them to a block of their own.
+- **Look ranges**: his march 64..79, protest 80..95 and camp 96..111 sit under `LUCERO_LOOK` (112). Check the street cast's indices still fit below 64 (we added civilian-36..39 to the cast).
+- **Assets**: his `civilian-36.glb` (Rocketbox business-female-01) collides with our `civilian-36.glb` (female-adult-10). Ours stays; his becomes the next free number, with its `CREDITS.md` and `SOURCES.txt` lines and `pnpm assets:credits`.
+- **The mainland at street 61**: the Harbor race's route passes the tunnel's mouth at (32, 61), and the promenade cruiser is moored at (36, 78.4). Both stay; the tunnel's portal island is east of x 43.
+- **The casino pocket-room zone** (x -112..112, z 125..212): the tunnel runs at x 172..192, 60 m clear.
+- **Sea life seeds**: a new land reshuffles manatee groups and seabed outcrops. Port his rule that Pilar and Boomer Key stay out of sea life's seeding lands (`server/marine.ts`), so every animal stays where it is.
+- **Zombie spawns**: port his rule that zombie rooms don't spawn waves on Pilar.
+
+#### Not ported
+
+His short bridge and single deck, his moved Isla Larga and its city, Cayo Sereno (his private island), the six-seat sub, his `highway-view.ts` rewrite, map-UI and CI-flake changes (ours has its own). Still unmerged on his side and left for a later go: the jet centre's lounge and private hangar, flyable private jets (marked wip), and a flyable 737-sized airliner in each hangar.
+
+#### Our own airport (#1000)
+
+"Take his airport" replaces ours: the terminal, tower, three hangars, apron vehicles, airfield lights and `client/airport-view.ts` built in #1000 go, with their colliders in `shared/world/airport.ts`. **Recommended exception** (open question 3): keep our parked aircraft, the real CC BY models (ATR 72, business jets, Cessnas) that load within 200 m, on his stands and the jet centre. His side has no parked aircraft except the unmerged code-built airliner.
+
+#### Performance (no budget is raised)
+
+Unlike the barrier island, all of this is close to the spawn: Boomer Key is 130 to 220 m away, Cayo Pilar 300 m to 1 km, the airport 250 to 800 m. It is in the spawn view, the budget that is already tight (Low under 800k triangles and 300 draws, main kept under 270; Medium's first download 15 MB with little headroom).
+
+- **Measure first.** Phase 0 records Low triangles and draws at the perf spawn and Medium's first download on `main`, and every phase reports against them in its PR.
+- **Distance ranges on everything.** His views already draw one mesh per 120 m stretch of camp and hide each airport building, the car park and the fort past the draw distance. Keep that, and on Low add one coarse proxy per site (a few hundred triangles each for the fort's star, the hangar row, the terminal, the camp strip) for beyond it, like the airport's flat mesh past 150 m in #1000.
+- **Pilar's ground and streets in their own group** with a range, never merged into the city's meshes (his own lesson, and ours from the Strip).
+- **Lazy code.** Every new view (airport, tunnel, Pilar, camp, march, fort) is a dynamic `import()` loaded when the camera nears the site, so none of it is in the first download. The new character model loads only near the march.
+- **Server.** Camp people, protesters, marchers and tunnel traffic exist only while a player is near (his gates: 150 m for the camp, a portal for the tunnel), like Isla's street life (#990). No per-tick allocation. `perf:server` and `perf:rooms` before and after the people phases; memory is the limit on the 512 MB box.
+- **If Low goes over** at spawn, cut on the new sites first (shorter ranges, coarser proxies), never by raising the budget.
+
+#### What looks rough (from reading the code: not run)
+
+The fork wasn't run for this spec. These are what the polish pass should expect, judged from the code:
+
+- **Almost everything is built in code, not from models**: the hangars, terminal, tower, buses, baggage tugs, ground vehicles, tents, the fort, its cannons. Expect the kit look. Under the SOURCE FIRST rule, the buses, tugs, ground vehicles, cannons and the camp's clutter should be swapped for CC0 or CC BY models during polish.
+- **Nobody works at the airport**: no travellers, staff, ground crew or planes moving. The terminal's shops and desks are empty.
+- **Cayo Pilar has no buildings on his `main`** (his `pilar-buildings` branch adds them): without it the island is a grid of empty streets round the camp.
+- **The tunnel's lighting at night** isn't described; check for a black tube.
+- **Fort cannonballs burst where they land**, like shells: a muzzle-loader's solid shot doesn't. Fine for play, odd for realism.
+- **His Shoreline Stage, casinos and resorts are facades or solid boxes**, which is one more reason not to bring the Isla city as is.
+
+#### Phases (each a PR on CI, a link to the spot, and screenshots at Low and Medium)
+
+0. **Groundwork, nothing visible.** `AIRPORT_ORIGIN` on our airport constants; reserve message type 70, vehicle models 15/16, the rocket kind, id and look blocks; a lands test (100 m of water between coasts, nothing in the pocket-room zone); Low and download baselines.
+1. **Airport swap.** Remove #1000's buildings (keeping the parked aircraft if the owner says so); port the tower with its stair, the four hangars with ladders and roofs, the terminal with its boards and roof ladder, airfield lights, car park and planting with the parked cars, the jet centre's apron. `?at=airport-terminal`.
+2. **Mudshark Tunnel.** Route, road, cuts and dry volume; portal island; tube, signs and lighting; traffic through it. Then the apron road underpass on the same kit. `?at=mudshark`.
+3. **Airport vehicles.** Drivable shuttle buses, baggage tugs with falling suitcases, parked ground service vehicles.
+4. **Bridge and Cayo Pilar.** Remove the trumpet and landing; the new profile (held at +12 over Pilar, then the climb and crest the owner picks); Pilar's trimmed outline, beaches and grid; underpass roads; the diamond on #805 junctions; pier footings; map, routes and signs; Palm Cay gap test. With option A, his `pilar-buildings` houses, shops and towers. `?at=cayo-pilar`.
+5. **The camp.** Scenery between our piers, then residents and dogs in worn clothes. `?at=pilar-camp`.
+6. **Ephue Bank and its protest.** The second bank site and `site` byte, then the sixteen protesters. `?at=ephue-bank`.
+7. **The march**, as the owner decides (open question 4).
+8. **Boomer Key and Fort Boomer.** The island and bridge (with the viaduct-under-feet fix), the fort and moat, casemates and stairs, furniture, then the manned cannons. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
+
+Later, each on its own go: the jet centre's lounge and hangar, flyable private jets, flyable airliners, airport staff and travellers.
+
+#### Open questions for the owner
+
+1. **Bridge climb**: lower the crest to +75 and keep a 4.8 % climb (recommended), or keep +85 and climb about 5.8 %?
+2. **Cayo Pilar**: all of it, trimmed for Palm Cay, with his buildings branch (recommended), or only the strip under the highway?
+3. **Our airport's parked aircraft**: keep the real ATR 72, business jets and Cessnas on his stands (recommended), or remove everything from #1000?
+4. **The march**: as built it is a column of only Black marchers under a "BLACK LIVES MATTER" banner, walking a street where players can shoot and run them over. In a game with this title that reads as an invitation to kill a real movement's marchers, and it is the piece most likely to get the game reported, delisted or pulled from hosting. Recommended: port the bank protest as it is (a mixed crowd against the bank) and either skip the march or make it a mixed local march with no real movement's name, for example tenants marching for Cayo Pilar. Porting it unchanged is the owner's call.
+5. **Brother's ongoing work**: port from the pinned commit `fca96018` (recommended) and treat anything newer as a separate request, or follow his `main` as it moves?
 
 ### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 
