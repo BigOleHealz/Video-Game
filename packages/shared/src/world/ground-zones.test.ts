@@ -23,13 +23,26 @@ describe('open ground', () => {
     for (const [w, n, e, s] of lawns) {
       expect(e - w).toBeGreaterThan(0);
       expect(s - n).toBeGreaterThan(0);
+      // The same checks as solid/onRoad/inBuilding, against only what comes near this lawn (the Strip's lawns cover
+      // a few hundred thousand square metres, checked a metre at a time).
+      const pad = SEAWALL_WALK + 1;
+      const near = { w: w - pad, e: e + pad, n: n - pad, s: s + pad };
+      const lands = CITY.lands.filter((l) => l.kind === 'land' && l.east > near.w && l.west < near.e && l.south > near.n && l.north < near.s);
+      const roads = CITY.roads.filter((r) => (r.axis === 'ns' ? Math.abs(r.at - (w + e) / 2) < (e - w) / 2 + r.width / 2 + CITY.sidewalk + 1 : Math.abs(r.at - (n + s) / 2) < (s - n) / 2 + r.width / 2 + CITY.sidewalk + 1));
+      const blocks = CITY.buildings.filter((b) => b.x + b.w / 2 > near.w && b.x - b.w / 2 < near.e && b.z + b.d / 2 > near.n && b.z - b.d / 2 < near.s);
+      const solidNear = (x: number, z: number) => lands.some((l) => x > l.west && x < l.east && z > l.north && z < l.south);
+      const onRoadNear = (x: number, z: number) => roads.some((r) => Math.abs((r.axis === 'ns' ? x : z) - r.at) < r.width / 2 + CITY.sidewalk && (r.axis === 'ns' ? z : x) >= r.from && (r.axis === 'ns' ? z : x) <= r.to);
+      const inBuildingNear = (x: number, z: number) => blocks.some((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
       for (let x = w + 0.5; x < e; x += 1) {
         for (let z = n + 0.5; z < s; z += 1) {
-          expect(solid(x, z), `${x},${z}`).toBe(true);
-          expect(onRoad(x, z), `${x},${z}`).toBe(false);
-          expect(inBuilding(x, z), `${x},${z}`).toBe(false);
-          // The promenade along the water stays paved.
-          expect(solid(x + SEAWALL_WALK - 0.6, z) && solid(x - SEAWALL_WALK + 0.6, z) && solid(x, z + SEAWALL_WALK - 0.6) && solid(x, z - SEAWALL_WALK + 0.6), `${x},${z}`).toBe(true);
+          const ok =
+            solidNear(x, z) &&
+            !onRoadNear(x, z) &&
+            !inBuildingNear(x, z) &&
+            // The promenade along the water stays paved.
+            solidNear(x + SEAWALL_WALK - 0.6, z) && solidNear(x - SEAWALL_WALK + 0.6, z) && solidNear(x, z + SEAWALL_WALK - 0.6) && solidNear(x, z - SEAWALL_WALK + 0.6);
+          // (On a failure, the full checks say which.)
+          if (!ok) expect([solid(x, z), onRoad(x, z), inBuilding(x, z), solid(x + SEAWALL_WALK - 0.6, z) && solid(x - SEAWALL_WALK + 0.6, z) && solid(x, z + SEAWALL_WALK - 0.6) && solid(x, z - SEAWALL_WALK + 0.6)], `${x},${z}`).toEqual([true, false, false, true]);
         }
       }
     }

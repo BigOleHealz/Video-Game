@@ -1,3 +1,4 @@
+import { STRIP_POOLS } from './strip-pools';
 import { AIRPORT_LANDS } from './isla-larga';
 import { CASINO_GARDEN } from '../casino/geometry';
 import { MARE_LOT } from '../estates/palazzo-mare';
@@ -11,6 +12,7 @@ import { BASE_LANDS } from './military';
 import { PALMA_QUAY } from './resort';
 import type { Rect } from './estates';
 import { CASA_LOT } from '../estates/casa-luma';
+import { STRIP_BEACHWALK, STRIP_LANDS, STRIP_NORTH, STRIP_SOUTH, STRIP_X } from './the-strip';
 
 
 /** The paved band along every seawall, kept clear for the waterfront walk. */
@@ -58,33 +60,65 @@ const inRect = (r: Rect, x: number, z: number, pad = 0) => x > r[0] - pad && x <
  * docks or the casino's quay (casino-forecourt.ts dresses that).
  */
 type Grid = { x0: number; z0: number; cols: number; rows: number; open: Uint8Array };
-const grids = new WeakMap<BlockLayout, Grid>();
+/** Which open-ground grid: the city's, or the Strip's (the-strip.ts), which is 5 km east and would stretch one grid over the bay. */
+export type GroundGroup = 'city' | 'strip';
+const grids = new WeakMap<BlockLayout, Map<GroundGroup, Grid>>();
 
-export function openGround(layout: BlockLayout): Grid {
-  const cached = grids.get(layout);
+/** The Strip's own reserved ground: the beachwalk along the dune line, paved for the boardwalk's landings. */
+const STRIP_RESERVED: readonly Rect[] = [
+  [STRIP_X.dune - STRIP_BEACHWALK, STRIP_NORTH, STRIP_X.dune, STRIP_SOUTH],
+  // A paved path along the north end, where the Strip's lands meet North Point's dunes (no seawall there).
+  [STRIP_X.bay, STRIP_NORTH, STRIP_X.dune, STRIP_NORTH + SEAWALL_WALK],
+  // The towers' pool decks (strip-pools.ts): paved, not lawn.
+  ...STRIP_POOLS.map((p): Rect => [p.deck.west, p.deck.north, p.deck.east, p.deck.south]),
+];
+
+export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Grid {
+  let byGroup = grids.get(layout);
+  if (!byGroup) grids.set(layout, (byGroup = new Map()));
+  const cached = byGroup.get(group);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const all = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const lands = all.filter((l) => STRIP_LANDS.includes(l) === (group === 'strip'));
+  const reserved = group === 'strip' ? STRIP_RESERVED : RESERVED;
+  if (lands.length === 0) {
+    const empty = { x0: 0, z0: 0, cols: 0, rows: 0, open: new Uint8Array(0) };
+    byGroup.set(group, empty);
+    return empty;
+  }
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
   const rows = Math.ceil(Math.max(...lands.map((l) => l.south)) - z0) / CELL;
   const open = new Uint8Array(cols * rows);
-  const shores = shoreEdges(layout.lands);
+  const box = { west: x0, east: x0 + cols * CELL, north: z0, south: z0 + rows * CELL };
+  const shores = shoreEdges(layout.lands).filter((e) =>
+    e.axis === 'x' ? e.to + SEAWALL_WALK >= box.west && e.from - SEAWALL_WALK <= box.east && e.at + SEAWALL_WALK >= box.north && e.at - SEAWALL_WALK <= box.south : e.to + SEAWALL_WALK >= box.north && e.from - SEAWALL_WALK <= box.south && e.at + SEAWALL_WALK >= box.west && e.at - SEAWALL_WALK <= box.east,
+  );
   const nearShore = (x: number, z: number) =>
     shores.some((e) => {
       const [along, across] = e.axis === 'x' ? [x, z] : [z, x];
       return along > e.from - SEAWALL_WALK && along < e.to + SEAWALL_WALK && Math.abs(across - e.at) < SEAWALL_WALK;
     });
+  // Only what reaches the grid's box can touch a cell (the Strip's grid would otherwise test the whole city's roads).
+  const [gx1, gz1] = [x0 + cols * CELL, z0 + rows * CELL];
+  const reaches = (w: number, e: number, n: number, so: number, pad: number) => e + pad >= x0 && w - pad <= gx1 && so + pad >= z0 && n - pad <= gz1;
+  const others = layout.lands.filter((l) => !lands.includes(l) && reaches(l.west, l.east, l.north, l.south, 0));
+  const streets = [...layout.roads, ...(layout.highways ?? [])].filter((r) => {
+    const reach = r.width / 2 + layout.sidewalk + CUL_DE_SAC_RADIUS;
+    return r.axis === 'ns' ? reaches(r.at, r.at, Math.min(r.from, r.to), Math.max(r.from, r.to), reach) : reaches(Math.min(r.from, r.to), Math.max(r.from, r.to), r.at, r.at, reach);
+  });
+  const blocks = layout.buildings.filter((b) => reaches(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2, 8));
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const x = x0 + (i + 0.5) * CELL;
       const z = z0 + (j + 0.5) * CELL;
       if (!lands.some((l) => x > l.west && x < l.east && z > l.north && z < l.south)) continue;
       // Not where another land (a beach, a bridge, a dock, the quay) overlaps.
-      if (layout.lands.some((l) => !lands.includes(l) && x > l.west && x < l.east && z > l.north && z < l.south)) continue;
-      if ([...layout.roads, ...(layout.highways ?? [])].some((r) => inRoadZone(r, x, z, layout.sidewalk))) continue;
-      if (layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + (PLAZA_APRON[b.id] ?? APRON) && Math.abs(z - b.z) < b.d / 2 + (PLAZA_APRON[b.id] ?? APRON))) continue;
-      if (RESERVED.some((r) => inRect(r, x, z))) continue;
+      if (others.some((l) => x > l.west && x < l.east && z > l.north && z < l.south)) continue;
+      if (streets.some((r) => inRoadZone(r, x, z, layout.sidewalk))) continue;
+      if (blocks.some((b) => Math.abs(x - b.x) < b.w / 2 + (PLAZA_APRON[b.id] ?? APRON) && Math.abs(z - b.z) < b.d / 2 + (PLAZA_APRON[b.id] ?? APRON))) continue;
+      if (reserved.some((r) => inRect(r, x, z))) continue;
       if (nearShore(x, z)) continue;
       open[j * cols + i] = 1;
     }
@@ -100,13 +134,16 @@ export function openGround(layout: BlockLayout): Grid {
     }
   }
   const grid = { x0, z0, cols, rows, open: keep };
-  grids.set(layout, grid);
+  byGroup.set(group, grid);
   return grid;
 }
 
 /** The open cells merged into rectangles: runs along each row, stacked where the next row's run matches. */
 export function lawnRects(layout: BlockLayout): Rect[] {
-  const { x0, z0, cols, rows, open } = openGround(layout);
+  return [...rectsOf(openGround(layout)), ...rectsOf(openGround(layout, 'strip'))];
+}
+
+function rectsOf({ x0, z0, cols, rows, open }: Grid): Rect[] {
   const rects: Rect[] = [];
   let live = new Map<string, { i0: number; i1: number; j0: number }>();
   for (let j = 0; j <= rows; j++) {
@@ -131,7 +168,10 @@ export function lawnRects(layout: BlockLayout): Rect[] {
  * row and column, with `out` the side the paving is on (for the edging strip).
  */
 export function lawnEdges(layout: BlockLayout): { x0: number; z0: number; x1: number; z1: number }[] {
-  const g = openGround(layout);
+  return [...edgesOf(openGround(layout)), ...edgesOf(openGround(layout, 'strip'))];
+}
+
+function edgesOf(g: Grid): { x0: number; z0: number; x1: number; z1: number }[] {
   const at = (i: number, j: number) => i >= 0 && j >= 0 && i < g.cols && j < g.rows && g.open[j * g.cols + i] === 1;
   const out: { x0: number; z0: number; x1: number; z1: number }[] = [];
   // Horizontal edges: between row j-1 and j.
@@ -173,7 +213,8 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
     const scale = 1.05 + rng.next() * 0.4;
     if (clear(x, z)) out.push({ x, z, yaw, scale });
   };
-  for (const [w, n, e, s] of lawnRects(layout)) {
+  // The city's lawns (the Strip plants its own gardens: strip-grounds.ts).
+  for (const [w, n, e, s] of rectsOf(openGround(layout))) {
     if (e - w < 5 || s - n < 5) continue;
     const nx = Math.max(1, Math.floor((e - w) / spacing));
     const nz = Math.max(1, Math.floor((s - n) / spacing));

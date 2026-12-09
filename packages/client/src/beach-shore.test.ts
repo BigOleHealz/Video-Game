@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_WATERLINE, beachProfile, CITY, HARBOR_BEACH, ISLA_LARGA, edgeOf, polygonDistance, shoreEdges, WATER_LEVEL } from '@game/shared';
+import { BEACH_WATERLINE, beachProfile, CITY, HARBOR_BEACH, STRIP_BEACH, ISLA_LARGA, edgeOf, polygonDistance, shoreEdges, WATER_LEVEL } from '@game/shared';
 import { coastNormals, isleParts, ISLE_DRY_SAND, sandParts, SHORE_PROFILE } from './beach-shore';
 import { bayLands } from './water/lands';
 
@@ -30,9 +30,11 @@ describe('beach shore', () => {
     const edges = shoreEdges(CITY.lands).filter((e) => edgeOf(e, HARBOR_BEACH));
     expect(edges).toHaveLength(3);
     // The ground (four pieces round the Beach Club's pool), three edges, two rounded corners and two quarters
-    // wrapping onto Harbor Key's side.
+    // wrapping onto Harbor Key's side; then the Strip's beach on Isla Larga: its ground, its sea and south edges (North
+    // Point's dunes cover its north end), the corner between them and a quarter at each end.
     const parts = sandParts(CITY.lands);
-    expect(parts).toHaveLength(4 + 3 + 2 + 2);
+    expect(parts).toHaveLength(4 + 3 + 2 + 2 + (1 + 2 + 1 + 2));
+    expect(sandParts(CITY.lands.filter((l) => l !== STRIP_BEACH))).toHaveLength(4 + 3 + 2 + 2);
     for (const p of parts) {
       expect(p.getAttribute('color')).toBeDefined();
       expect(p.getAttribute('wet')).toBeDefined();

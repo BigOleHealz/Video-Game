@@ -9,9 +9,10 @@ export type TyreSurface = 'hard' | 'sand' | 'grass';
 export function tyreSurface(layout: BlockLayout, x: number, z: number): TyreSurface {
   if (layout.lands.some((l) => l.kind === 'sand' && x >= l.west && x <= l.east && z >= l.north && z <= l.south)) return 'sand';
   if (beachGround(layout.lands, x, z) !== undefined) return 'sand';
-  const g = openGround(layout);
-  const i = Math.floor(x - g.x0);
-  const j = Math.floor(z - g.z0);
-  if (i >= 0 && j >= 0 && i < g.cols && j < g.rows && g.open[j * g.cols + i] === 1) return 'grass';
+  for (const g of [openGround(layout), openGround(layout, 'strip')]) {
+    const i = Math.floor(x - g.x0);
+    const j = Math.floor(z - g.z0);
+    if (i >= 0 && j >= 0 && i < g.cols && j < g.rows && g.open[j * g.cols + i] === 1) return 'grass';
+  }
   return 'hard';
 }

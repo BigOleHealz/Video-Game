@@ -91,6 +91,11 @@ export interface Land extends Bounds {
   kind: 'land' | 'sand' | 'bridge' | 'isle';
   /** An isle's shoreline: a closed polygon, counter-clockwise in x/z. Inside it the ground is at street level. */
   outline?: readonly (readonly [number, number])[];
+  /**
+   * Out on a far island though it's a plain rectangle (the Strip's lands on Isla Larga, 4.7 km out): city traffic and
+   * pedestrians stay off it, and the far islands' own cars and walkers come there with a player (onFarIsland).
+   */
+  far?: boolean;
   /** A timber deck on piles (the marina's piers): walkable land, but the water runs under it, so no surf foams along it. */
   piled?: boolean;
   /**
@@ -496,7 +501,7 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
  * people are counted and spawned for the city; out there they appear only round a player who goes (docs/PLAN.md).
  */
 export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
-  return layout.lands.some((l) => l.outline && insideLand(l, x, z));
+  return layout.lands.some((l) => (l.outline || l.far) && insideLand(l, x, z));
 }
 
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */

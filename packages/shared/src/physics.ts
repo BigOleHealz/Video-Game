@@ -31,6 +31,9 @@ import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
 import { NATURAL_ISLES, NORTH_POINT_ISLE } from './world/north-point';
 import { northPointStand, northPointStatics } from './world/north-point-works';
+import { stripWorksStand, stripWorksStatics } from './world/strip-works';
+import { STRIP_BEACH, STRIP_OCEANSIDE } from './world/the-strip';
+import { STRIP_POOLS, stripPoolFloors, stripPoolWalls } from './world/strip-pools';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
@@ -49,6 +52,7 @@ import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { ISLA_LARGA } from './world/isla-larga';
 import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
+import { stripDressing } from './world/strip-dressing';
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
@@ -336,6 +340,7 @@ export class PhysicsWorld {
   private gladeWorks = false;
   /** The layout has North Point, with its dune walkovers and fishing pier (world/north-point-works.ts). */
   private northPointWorks = false;
+  private stripWorks = false;
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
   private dirty = true;
@@ -378,6 +383,9 @@ export class PhysicsWorld {
     // And the casino terrace's pool in the resort quay.
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
+    // And the Strip's hotel pools in its oceanside land (world/strip-pools.ts).
+    const strip = layout.lands.includes(STRIP_OCEANSIDE);
+    if (strip) for (const p of STRIP_POOLS) this.pits.push(p.pit);
     for (const l of layout.lands) {
       if (l.kind === 'bridge') continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
@@ -548,6 +556,12 @@ export class PhysicsWorld {
     // Palazzo Mare's pool floor and steps: swimmers float over them.
     if (palazzo) for (const b of MARE_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
     if (casa) for (const b of CASA_POOL_FLOORS) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+    if (strip) {
+      for (const p of STRIP_POOLS) {
+        for (const b of stripPoolFloors(p)) this.poolFloors.add(this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z)).handle);
+        for (const b of stripPoolWalls(p)) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+      }
+    }
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -575,12 +589,30 @@ export class PhysicsWorld {
         }
       });
     }
+    // The Strip's boardwalk (world/strip-works.ts): its decks stood on through slopeAt (stripWorksStand), the closed space
+    // under them and its rails.
+    if (layout.lands.includes(STRIP_BEACH)) {
+      this.stripWorks = true;
+      for (const b of stripWorksStatics()) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.tilt) {
+          const [sn, c] = [Math.sin(b.tilt.angle / 2), Math.cos(b.tilt.angle / 2)];
+          desc.setRotation(b.tilt.axis === 'x' ? { x: sn, y: 0, z: 0, w: c } : { x: 0, y: 0, z: sn, w: c });
+        }
+        const collider = this.world.createCollider(desc);
+        if (b.ground) this.addGround(collider.handle);
+      }
+    }
     // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
     // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
-    if (layout.lands.includes(ISLA_LARGA)) {
-      const dressing = islaDressing();
+    // The Strip's beach dressing (world/strip-dressing.ts) the same way: its palms, loungers, towers and seats.
+    const dressings = [
+      ...(layout.lands.includes(ISLA_LARGA) ? [{ dressing: islaDressing(), town: true }] : []),
+      ...(layout.lands.includes(STRIP_BEACH) ? [{ dressing: stripDressing(), town: false }] : []),
+    ];
+    for (const { dressing, town } of dressings) {
       for (const t of islaTrunks(dressing)) this.world.createCollider(RAPIER.ColliderDesc.cylinder(t.h / 2, t.r).setTranslation(t.x, t.h / 2, t.z));
-      for (const b of islaStatics(dressing)) {
+      for (const b of islaStatics(dressing, town)) {
         const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
         if (b.ry) desc.setRotation({ x: 0, y: Math.sin(b.ry / 2), z: 0, w: Math.cos(b.ry / 2) });
         this.world.createCollider(desc);
@@ -931,6 +963,11 @@ export class PhysicsWorld {
     // North Point's walkovers and pier (over the dunes, the beach and the surf).
     if (this.northPointWorks) {
       const deck = northPointStand(x, z, ref);
+      if (deck !== undefined) return deck;
+    }
+    // The Strip's boardwalk.
+    if (this.stripWorks) {
+      const deck = stripWorksStand(x, z, ref);
       if (deck !== undefined) return deck;
     }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and

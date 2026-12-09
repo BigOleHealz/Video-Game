@@ -1965,7 +1965,7 @@ How it's made, for anyone extending it:
 - **The cache** (`sunbreakCache()`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
-### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point built, the rest not yet)
+### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point and The Strip built, the Deco District and South Pointe not yet)
 
 **Status (2026-12-09).** The owner said go on 2026-12-08 (extend Isla Larga, 3 km, remove both backdrops), building from the north end down, one slice at a time and no next slice without their word. **Slice 1, North Point, is built:**
 
@@ -1974,6 +1974,15 @@ How it's made, for anyone extending it:
 - Three dune walkovers and the fishing pier (`north-point-works.ts`: decks stood on through `northPointStand`, skirts, piles and rails as solids; drawn by `client/north-point-works-view.ts` in the kit's deck and piling timber). The pier runs 270 m out from the park walk to a T-head over 9 m of water, with lamp posts that glow at night (no lights), benches and a sign; rod fishing works off it.
 - Sea oats on the dunes (`client/sea-oats.ts`, model `cays/sea-oats` baked by `tools/assets/src/make-sea-oats.ts` from Poly Haven's CC0 grass scan), with a green dusting on the dune sand under them so the dunes read as grown over from further off.
 - Cost: Low reads 470k to 610k triangles at North Point (sea oats under 40k, the works about 30k); Medium's spawn download is unchanged (the island's assets load only near it).
+
+**Slice 2, The Strip (z -1050..-2380), is built:**
+
+- Lands (`shared/world/the-strip.ts`): the bayside (Bay Road), the canal (x 4735..4760, crossed at three streets), the oceanside (Atlantic Avenue and the towers) and the beach (x 4905..5035), joined to North Point's south shore, which now rises gently out of the Strip's sand. The Strip's lawns get their own grid (`ground-zones.ts` `openGround(layout, 'strip')`) so the city's grid doesn't span 5 km.
+- Twelve towers, 64 to 130 m (balcony condos, three named Deco-revival hotels, glass condos), 23 Bay Road waterfront estates and 17 canal-side low-rise condos. **All solid, not destructible:** the towers alone would be some 65,000 chunks (the city is about 10,500), past the 16-bit chunk ids and far over `rebuilds.test`'s open-time gate. They stay solid until destruction can load buildings lazily.
+- Every tower has a swimmable pool deck on its ocean side (`strip-pools.ts`: a pit in the land's slab, entry treads, a waist-deep shallow end, a 2.2 m deep end, all in `SWIM_POOLS`; drawn by `client/strip-pools-view.ts`, the water glowing after dark), loungers, palms and beds round it.
+- A 1.3 km timber boardwalk on the dune line (`strip-works.ts`, `client/strip-works-view.ts`): ramps at both ends and six access crossings, rails, lamps that glow at night.
+- The beach and gardens (`strip-dressing.ts`, drawn by the town's `IslaDressingView` with a site of its own): six lifeguard towers, four rows of umbrella sets in front of each tower, sea grape and dune grass on the dune, palms along the beachwalk and in the gardens, hedges and beds on Bay Road.
+- Cost: Low reads 670k to 720k triangles on the Strip (palms are most of the dressing's); Medium's spawn download is unchanged. Next: private docks for the estates and the far skyline proxy from the mainland.
 
 
 The owner asked (2026-12-09) for "a new tall and relatively narrow barrier island north of Isla Larga ... like Miami Beach. Or you can just extend Isla Larga altogether." This is the plan. Diagram: [`docs/barrier-island.svg`](barrier-island.svg) (plan view and a cross-section, to scale). Nothing here touches the airport island, its drawbridge or the trumpet (the owner is using their brother's airport).
