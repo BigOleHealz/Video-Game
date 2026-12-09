@@ -220,10 +220,15 @@ test('a player shoots another: the target loses health and both see the shots', 
   await expect.poll(() => game(a, (g) => g.remotes.length)).toBeGreaterThanOrEqual(1);
   await expect.poll(() => a.evaluate((id) => (window as unknown as { __game: GameDebug }).__game.remotes.some((r) => r.id === id), idB)).toBe(true);
 
-  // B walks a few metres up the sidewalk, away from A.
-  await game(b, (g) => g.press('KeyW', true));
-  await b.waitForTimeout(1200);
-  await game(b, (g) => g.press('KeyW', false));
+  // B walks along the sidewalk until it stands a few metres from A. Not for a set time: the players start 1.2 m apart
+  // along it in id order (spawnPoint), either way round, and a software-rendered client covers anything from half a metre
+  // to three in the 1.2 s it used to walk (a frame steps at most 0.25 s). B could end inside A, where no round of A's can reach it:
+  // the aim ray leaves over A's shoulder, 0.55 m beside A's middle (on CI, B's health stayed 100 through 20 s of fire).
+  const gapZ = async () => (await game(b, (g) => g.self))!.z - (await game(a, (g) => g.self))!.z;
+  const away = (await gapZ()) < 0 ? 'KeyW' : 'KeyS';
+  await b.evaluate((key) => (window as unknown as { __game: GameDebug }).__game.press(key, true), away);
+  await expect.poll(async () => Math.abs(await gapZ()), { timeout: 15_000, intervals: [100] }).toBeGreaterThan(3);
+  await b.evaluate((key) => (window as unknown as { __game: GameDebug }).__game.press(key, false), away);
   await b.waitForTimeout(600);
 
   // A aims at B's chest as A sees B. The aim ray starts over A's right shoulder, so solve for yaw twice.
