@@ -10,6 +10,7 @@ import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR }
 import { squeezePastFar } from './far-layers';
 import { sandMaterial } from './underwater';
 import { CayFlora, floraBuild, type FloraPlan } from './cays-flora';
+import { seaOatsCover } from './sea-oats';
 import { CayLandingMaterials, CayLandingView } from './cays-landing';
 import { inPoolHole, poolBasin } from './cays-pools';
 import { caveCrystalMaterial, caveFormationMaterial, caveRockMaterial, caveRootMaterial, SunbreakView } from './cays-cave';
@@ -112,6 +113,13 @@ export function* groundBuild(c: CayDef, f: IsleField, stride: number, rowsPerSli
       const slope = Math.atan(Math.hypot(hx, hz));
       const inland = y > WATER_LEVEL - 0.5 ? cayInland(c, x, z) : -BEACH_REACH;
       const cv = coverAt(c, x, z, y, inland, slope, caveRim(stride));
+      // North Point's dunes: the ground under the sea oats takes a dusting of their green (sea-oats.ts), so a dune reads
+      // as grown over from further off than the clumps are drawn.
+      if (c === NORTH_POINT && inland > 10) {
+        const stain = 0.7 * seaOatsCover(x, z, y);
+        cv.scrub += cv.sand * stain;
+        cv.sand -= cv.sand * stain;
+      }
       cover.set([cv.sand, cv.scrub, cv.rock, cv.mud], k * 4);
     }
     if (++done % rowsPerSlice === 0) yield;
@@ -851,6 +859,11 @@ export class CaysView {
   /** The group shown only near key `id` (its full ground, flora and landing): for things built elsewhere, like its jetty. */
   nearGroup(id: string): THREE.Group | null {
     return this.keys.find((k) => k.def.id === id)?.near ?? null;
+  }
+
+  /** Key `id`'s heightfield once the key is in the view (North Point's waits until the camera nears it), else null. */
+  fieldOf(id: string): IsleField | null {
+    return this.keys.find((k) => k.def.id === id)?.field ?? null;
   }
 
   nearKeys(): string[] {

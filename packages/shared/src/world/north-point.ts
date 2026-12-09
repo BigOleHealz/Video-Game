@@ -117,6 +117,11 @@ export const NORTH_POINT: CayDef = {
       kind: 'spur',
       points: [[4672, -2598], [4690, -2560], [4720, -2510], [4760, -2470], [4810, -2440], [4860, -2430], [4908, -2428]],
     },
+    // Under the dune walkovers and the pier's walk (north-point-works.ts): the sand worn bare and kept clear of plants.
+    { id: 'north-point-walk-south', name: 'South walkover', kind: 'spur', points: [[4908, -2428], [5014, -2428]] },
+    { id: 'north-point-pier-walk', name: 'Pier walk', kind: 'spur', points: [[4910, -2545], [5030, -2545]] },
+    { id: 'north-point-walk-dune', name: 'Dune walkover', kind: 'spur', points: [[4870, -2680], [5014, -2680]] },
+    { id: 'north-point-walk-north', name: 'North walkover', kind: 'spur', points: [[4900, -2790], [5014, -2790]] },
   ],
   sights: [
     { id: 'north-point', name: 'North Point', note: 'dune park at the north tip of Isla Larga: boat landing on the bay side, beach and walkovers', x: 4800, z: -2620 },

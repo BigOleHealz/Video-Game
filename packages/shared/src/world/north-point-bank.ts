@@ -20,13 +20,15 @@ const WOBBLE = 26;
 const REACH = { bay: 380, sea: 320, south: 150 } as const;
 /** Metres over which the bank falls to the deep. */
 const FALL = 150;
+/** The drop-off's line wanders this far (m) in and out over a few hundred metres, so no stretch of it runs straight. */
+const LOBE = 90;
 
 /** The box the bank and its fall stay inside (quick rejection, and the client's bank mesh). */
 export const NORTH_POINT_BANK_BOUNDS = {
-  west: NORTH_POINT_BANK.x - NORTH_POINT_BANK.hx - REACH.bay - FALL - WOBBLE,
-  east: NORTH_POINT_BANK.x + NORTH_POINT_BANK.hx + REACH.sea + FALL + WOBBLE,
-  north: NORTH_POINT_BANK.z - NORTH_POINT_BANK.hz - REACH.sea - FALL - WOBBLE,
-  south: NORTH_POINT_BANK.z + NORTH_POINT_BANK.hz + REACH.bay + FALL + WOBBLE,
+  west: NORTH_POINT_BANK.x - NORTH_POINT_BANK.hx - REACH.bay - FALL - WOBBLE - LOBE,
+  east: NORTH_POINT_BANK.x + NORTH_POINT_BANK.hx + REACH.sea + FALL + WOBBLE + LOBE,
+  north: NORTH_POINT_BANK.z - NORTH_POINT_BANK.hz - REACH.sea - FALL - WOBBLE - LOBE,
+  south: NORTH_POINT_BANK.z + NORTH_POINT_BANK.hz + REACH.bay + FALL + WOBBLE + LOBE,
 } as const;
 
 function hash(i: number, j: number, seed: number): number {
@@ -82,6 +84,6 @@ export function northPointBankY(x: number, z: number): number {
   const bars = 0.45 * Math.sin(e / 23 + noise(x / 90, z / 90, 63) * 2.2) * smooth(30, 90, e) * (1 - smooth(200, 300, e));
   const swell = 0.5 * (noise(x / 70, z / 70, 64) * 0.7 + noise(x / 19, z / 19, 65) * 0.3);
   const top = bayTop + (seaTop - bayTop) * sea + sea * bars + (1 - sea) * swell;
-  const reach = REACH.bay + (REACH.sea - REACH.bay) * sea + (REACH.south - REACH.bay) * south;
+  const reach = REACH.bay + (REACH.sea - REACH.bay) * sea + (REACH.south - REACH.bay) * south + LOBE * (noise(x / 380, z / 380, 66) * 0.75 + noise(x / 140, z / 140, 67) * 0.25);
   return top - 60 * smooth(reach, reach + FALL, e);
 }
