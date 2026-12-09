@@ -1,4 +1,4 @@
-import { STRIP_BEACHWALK, STRIP_NORTH, STRIP_SOUTH, STRIP_X } from './the-strip';
+import { STRIP_ACCESS, STRIP_BEACHWALK, STRIP_NORTH, STRIP_SOUTH, STRIP_X } from './the-strip';
 
 /**
  * The Strip's boardwalk (docs/PLAN.md, "Isla Larga barrier island": the timber boardwalk along the dune line mid-beach,
@@ -9,7 +9,8 @@ import { STRIP_BEACHWALK, STRIP_NORTH, STRIP_SOUTH, STRIP_X } from './the-strip'
  *
  * Pure data and pure functions: the physics stands walkers on it through `stripWorksStand` (the controller doesn't snap
  * downhill) and builds the solids from `stripWorksStatics`; the client (strip-works-view.ts) draws the same decks, posts
- * and rails. The Strip's beach is flat sand at street level (y 0), so the deck's height over the ground is its top.
+ * and rails. It stands on the boardwalk's band of made sand (the-strip.ts STRIP_BEACH), flat at street level (y 0), so
+ * the deck's height over the ground is its top; the isle's dunes rise east of the band.
  */
 
 /** How high a walker steps up without a jump (as on the other decks). */
@@ -37,9 +38,9 @@ export const BOARDWALK_NORTH = STRIP_NORTH + 6 + STRIP_BOARDWALK.endRamp;
 
 /**
  * Where the access ramps meet the boardwalk (z), south to north: in the gaps between the towers (the-strip.ts
- * STRIP_TOWERS), about every 200 m.
+ * STRIP_TOWERS), every 150 to 250 m.
  */
-export const BOARDWALK_ACCESS: readonly number[] = [-1181, -1380, -1586, -1750, -2010, -2211];
+export const BOARDWALK_ACCESS: readonly number[] = STRIP_ACCESS;
 
 const half = STRIP_BOARDWALK.width / 2;
 const west = STRIP_BOARDWALK.x - half;

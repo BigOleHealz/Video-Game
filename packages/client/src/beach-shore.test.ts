@@ -30,10 +30,10 @@ describe('beach shore', () => {
     const edges = shoreEdges(CITY.lands).filter((e) => edgeOf(e, HARBOR_BEACH));
     expect(edges).toHaveLength(3);
     // The ground (four pieces round the Beach Club's pool), three edges, two rounded corners and two quarters
-    // wrapping onto Harbor Key's side; then the Strip's beach on Isla Larga: its ground, its sea and south edges (North
-    // Point's dunes cover its north end), the corner between them and a quarter at each end.
+    // wrapping onto Harbor Key's side; then the Strip's beach on Isla Larga: only its ground (it lies on North Point's
+    // isle, whose natural shore draws the waterline round it, so it has no water edges of its own).
     const parts = sandParts(CITY.lands);
-    expect(parts).toHaveLength(4 + 3 + 2 + 2 + (1 + 2 + 1 + 2));
+    expect(parts).toHaveLength(4 + 3 + 2 + 2 + 1);
     expect(sandParts(CITY.lands.filter((l) => l !== STRIP_BEACH))).toHaveLength(4 + 3 + 2 + 2);
     for (const p of parts) {
       expect(p.getAttribute('color')).toBeDefined();

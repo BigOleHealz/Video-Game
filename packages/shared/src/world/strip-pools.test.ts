@@ -7,19 +7,19 @@ import { poolAt, poolFloorAt, poolSurfaceAt } from '../pools';
 import { SWIM_DRAFT } from '../swim';
 import { CITY } from './city';
 import { STRIP_POOLS, stripPoolBands, stripPoolFloors } from './strip-pools';
-import { STRIP_BEACHWALK, STRIP_OCEANSIDE, STRIP_X } from './the-strip';
+import { STRIP_BEACHWALK, STRIP_BLOCKS, STRIP_TOWERS, STRIP_X, towerEast } from './the-strip';
 
 beforeAll(() => initPhysics());
 
 describe('the Strip pool decks', () => {
-  it('gives every tower a pool on its ocean side, inside the land, clear of the beachwalk and the tower', () => {
-    expect(STRIP_POOLS.length).toBe(12);
+  it('gives every tower a pool on its ocean side, inside one block, clear of the beachwalk and the tower and its podium', () => {
+    expect(STRIP_POOLS.length).toBe(STRIP_TOWERS.length);
     for (const p of STRIP_POOLS) {
       const t = CITY.buildings.find((b) => b.id === p.tower)!;
-      expect(p.deck.west).toBeGreaterThan(t.x + t.w / 2);
+      expect(p.deck.west).toBeGreaterThan(towerEast(t));
       expect(p.deck.east).toBeLessThan(STRIP_X.dune - STRIP_BEACHWALK);
-      expect(p.deck.north).toBeGreaterThan(STRIP_OCEANSIDE.north);
-      expect(p.deck.south).toBeLessThan(STRIP_OCEANSIDE.south);
+      // In one block (the pit is cut from that block's slab).
+      expect(STRIP_BLOCKS.some((l) => p.deck.north > l.north && p.deck.south < l.south)).toBe(true);
       expect(p.pit.west).toBeGreaterThan(p.deck.west + 3);
       expect(p.pit.east).toBeLessThan(p.deck.east - 3);
       expect(p.pit.north).toBeGreaterThan(p.deck.north + 5);

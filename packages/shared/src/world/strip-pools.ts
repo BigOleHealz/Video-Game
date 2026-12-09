@@ -1,6 +1,6 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pit } from '../leisure/beach-club';
-import { STRIP_BEACHWALK, STRIP_TOWERS, STRIP_X } from './the-strip';
+import { STRIP_BEACHWALK, STRIP_TOWERS, STRIP_X, towerEast } from './the-strip';
 
 /**
  * The Strip's pool decks (docs/PLAN.md, "Isla Larga barrier island"): every tower has its pool on the ocean side, as
@@ -39,17 +39,17 @@ const POOL_SIZES: readonly (readonly [number, number, number])[] = [
   [23, 10, -1], [27, 11, 3], [29, 12, -2], [24, 9, 0], [26, 11, 2], [22, 10, -3],
 ];
 
-const TOWER_EAST = Math.max(...STRIP_TOWERS.map((t) => t.x + t.w / 2));
-const DECK_WEST = TOWER_EAST + 5;
 const DECK_EAST = STRIP_X.dune - STRIP_BEACHWALK - 4;
 
 export const STRIP_POOLS: readonly StripPool[] = STRIP_TOWERS.map((t, i) => {
   const [len, wid, dz] = POOL_SIZES[i % POOL_SIZES.length]!;
-  const cx = (DECK_WEST + DECK_EAST) / 2;
+  // Each deck from its own tower's (or podium's) terrace to the beachwalk's planting, the pool in the middle of it.
+  const deckWest = towerEast(t) + 5;
+  const cx = (deckWest + DECK_EAST) / 2;
   const cz = t.z + dz;
   return {
     tower: t.id,
-    deck: { west: DECK_WEST, east: DECK_EAST, north: cz - wid / 2 - 9, south: cz + wid / 2 + 9 },
+    deck: { west: deckWest, east: DECK_EAST, north: cz - wid / 2 - 9, south: cz + wid / 2 + 9 },
     pit: { west: cx - len / 2, east: cx + len / 2, north: cz - wid / 2, south: cz + wid / 2, floor: DEEP },
     surface: SURFACE,
   };

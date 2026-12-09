@@ -576,12 +576,27 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
  * without one), outside the beach's profile down into the water.
  */
 export function isleGroundY(l: Land, x: number, z: number): number {
+  if (l.madeAt?.(x, z)) return l.relief!(x, z);
+  // A key's ground and its beach from one measure of the coast (signed: inland is negative), not an inside test, a
+  // distance out and then the relief's own distance in.
+  if (l.outline && l.reliefIn) {
+    const bx = Math.max(l.west - x, 0, x - l.east);
+    const bz = Math.max(l.north - z, 0, z - l.south);
+    let d = bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH ? Math.hypot(bx, bz) : polygonDistanceWithin(l.outline, x, z, ISLE_INLAND_EXACT);
+    // Out over the water past that, the beach's profile wants the distance on to the open shelf (LAND_REACH).
+    if (d >= ISLE_INLAND_EXACT && ISLE_INLAND_EXACT < LAND_REACH && bx <= BEACH_REACH + LAND_REACH && bz <= BEACH_REACH + LAND_REACH) d = polygonDistanceWithin(l.outline, x, z, LAND_REACH);
+    if (d > 0) return Math.max(beachProfile(d), gladesBedY(x, z), northPointBankY(x, z));
+    return l.reliefIn(x, z, -d);
+  }
   const o = distanceOutWithin(l, x, z, LAND_REACH);
   // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it; round North Point onto its
   // bank (world/north-point-bank.ts).
   if (o > 0 || !l.relief) return Math.max(beachProfile(o), gladesBedY(x, z), northPointBankY(x, z));
   return l.relief(x, z);
 }
+
+/** How far inland a key's relief needs the coast's distance exact (cays.ts INLAND_CAP). */
+const ISLE_INLAND_EXACT = 32;
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {

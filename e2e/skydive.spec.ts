@@ -32,9 +32,11 @@ test('a player falls through the first ring, opens the canopy and lands: the run
   await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 120_000 }).toBeGreaterThan(2);
   // The fall starts at once; the ring is 6 m below the start, so the run is on within a second or two.
-  await expect.poll(() => game(page, (g) => g.skydive.you?.phase ?? ''), { timeout: 120_000 }).toBe('running');
+  // The HUD says "ring N of 3" only while the run is between the first ring and the last one's height, and on a slow client the
+  // server steps the fall itself, so that is a few seconds of wall time. Read the phase and the text in the same evaluate: separate
+  // round trips (a poll, a key press, a second poll) can each take a second or two and let the window pass.
+  await expect.poll(() => game(page, (g) => (g.skydive.you?.phase === 'running' ? g.skydive.text : '')), { timeout: 120_000 }).toContain('ring');
   await game(page, (g) => g.press('Space', true));
-  await expect.poll(() => game(page, (g) => g.skydive.text)).toContain('ring');
   await game(page, (g) => g.press('Space', false));
   await expect.poll(() => game(page, (g) => g.skydive.you?.phase ?? ''), { timeout: 120_000 }).not.toBe('running');
   const you = await game(page, (g) => g.skydive.you);

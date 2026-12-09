@@ -123,6 +123,11 @@ export interface CayDef {
   drawn: readonly OutlinePoint[];
   rough: number;
   seed: number;
+  /**
+   * The key each drawn edge's seeded wander comes from, by edge (optional; each edge's own index otherwise): so a coast can
+   * take new edges without the wander of its old ones moving (North Point's, when the Strip's shore joined it).
+   */
+  edgeKeys?: readonly number[];
   /** The shore that isn't beach: limestone ironshore, or a mangrove fringe. */
   fringe: 'rock' | 'mangrove';
   /**
@@ -152,10 +157,56 @@ export interface CayDef {
   /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
   palms?: readonly CayPalm[];
   landing: CayLanding;
+  /**
+   * How much of the interior's base height (and its bumps) is levelled down to street level at (x, z), 0 to 1 (none if
+   * left out): the Strip's shores on North Point's isle, where the island is built on and its beach is a groomed flat at
+   * the level of the streets behind it, while the park's dunes and hammock keep their height. Ridges and dips still apply.
+   */
+  level?: (x: number, z: number) => number;
+  /**
+   * Made ground standing on the isle (optional): flat rectangular lands of the layout (the Strip's built blocks on North
+   * Point's isle) that draw and collide as themselves. The isle's ground comes down to street level over `ramp` metres
+   * round each, and inside them (MADE_INSET in from their edges) it drops out of the way (MADE_VOID): no terrain is drawn
+   * there, nothing grows there, and the walk stands on the made land instead.
+   */
+  made?: { rects: readonly MadeRect[]; ramp: number };
   /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
   carve?: (x: number, z: number, ground: number) => number;
   trails: readonly CayTrail[];
   sights: readonly CaySight[];
+}
+
+/** A made land's rectangle on an isle (CayDef.made). */
+export interface MadeRect {
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+}
+
+/**
+ * How far in from a made land's edge (m) the isle's ground drops out of the way: more than the heightfield's 2 m cell
+ * (plus a margin), so every cell straddling the edge stays at street level and only cells wholly under the made land drop.
+ */
+export const MADE_INSET = 2.6;
+/** The isle's ground under its made lands (world y): well under the water and under every pool's floor. */
+export const MADE_VOID = -4;
+
+/** Metres from (x, z) to the nearest made rectangle (0 inside one; Infinity when the key has none). */
+export function madeDistance(c: CayDef, x: number, z: number): number {
+  if (!c.made) return Infinity;
+  let best = Infinity;
+  for (const r of c.made.rects) {
+    const dx = Math.max(r.west - x, 0, x - r.east);
+    const dz = Math.max(r.north - z, 0, z - r.south);
+    best = Math.min(best, Math.hypot(dx, dz));
+  }
+  return best;
+}
+
+/** Whether (x, z) is under one of the isle's made lands, `inset` metres in from its edges (0: anywhere on it). */
+export function inMade(c: CayDef, x: number, z: number, inset = 0): boolean {
+  return !!c.made?.rects.some((r) => x > r.west + inset && x < r.east - inset && z > r.north + inset && z < r.south - inset);
 }
 
 /** The highest any key's ground may stand (m). */
@@ -408,7 +459,7 @@ const COAST_SPACING = 4;
 /** Each key's coast, closed, counter-clockwise in x/z. */
 export function cayOutline(c: CayDef): readonly (readonly [number, number])[] {
   let o = OUTLINES.get(c);
-  if (!o) OUTLINES.set(c, (o = regionCoast({ outline: c.drawn, rough: c.rough, seed: c.seed } as unknown as FarRegion, COAST_SPACING)));
+  if (!o) OUTLINES.set(c, (o = regionCoast({ outline: c.drawn, rough: c.rough, seed: c.seed } as unknown as FarRegion, COAST_SPACING, c.edgeKeys)));
   return o;
 }
 const OUTLINES = new WeakMap<CayDef, readonly (readonly [number, number])[]>();
@@ -468,12 +519,14 @@ export function cayGround(c: CayDef, x: number, z: number, inland: number): numb
 /** The key's ground before anything (a cave's open cuts) carves it. */
 function naturalGround(c: CayDef, x: number, z: number, inland: number): number {
   if (inland <= 0) return 0;
+  if (c.made && inMade(c, x, z, MADE_INSET)) return MADE_VOID;
   const sand = cayBeachWeight(c, x, z);
   const shore = c.fringe === 'mangrove' ? MANGROVE_RISE : (c.ironshore?.rise ?? ROCK_RISE);
   const rise = smooth(0, shore + (SAND_RISE - shore) * sand, inland);
   // Ironshore: jagged, pitted rock along the water (not on the beaches).
   const jag = c.ironshore ? c.ironshore.jag * (1 - sand) * (1 - smooth(1, 5, inland)) * (bankNoise(x / 6, z / 6, c.seed + 2) * 0.6 + bankNoise(x / 3, z / 3, c.seed + 3) * 0.4 + 0.3) : 0;
   let h = c.base + c.bumps * (bankNoise(x / 19, z / 19, c.seed) * 0.7 + bankNoise(x / 6, z / 6, c.seed + 1) * 0.3);
+  if (c.level) h *= 1 - c.level(x, z);
   for (const r of c.ridges) {
     const reach = r.w * 2.5;
     if (x < Math.min(r.a[0], r.b[0]) - reach || x > Math.max(r.a[0], r.b[0]) + reach || z < Math.min(r.a[1], r.b[1]) - reach || z > Math.max(r.a[1], r.b[1]) + reach) continue;
@@ -496,6 +549,11 @@ function naturalGround(c: CayDef, x: number, z: number, inland: number): number 
     const w = 1 - smooth(p.r * 0.55, p.r, d);
     if (w > 0) h += (p.floor - h) * w;
   }
+  // Round made ground (the Strip's blocks) the isle comes down to street level, to meet it flush.
+  if (c.made) {
+    const d = madeDistance(c, x, z);
+    if (d < c.made.ramp) h *= smooth(0, c.made.ramp, d);
+  }
   return Math.min(CAY_MAX_HEIGHT, Math.max(0, h));
 }
 
@@ -517,11 +575,14 @@ function groundInland(c: CayDef, x: number, z: number): number {
 
 /** The key's ground at (x, z) before a cave carves it (a cave's roof stands at this height over the void). */
 export function cayNaturalHeight(c: CayDef, x: number, z: number): number {
+  // (Under made ground first: it's inside the coast, and the coast's distance is the slow part.)
+  if (c.made && inMade(c, x, z, MADE_INSET)) return MADE_VOID;
   return naturalGround(c, x, z, groundInland(c, x, z));
 }
 
 /** The key's ground at (x, z): its height inland, 0 out over the water (the beach is water.ts's). */
 export function cayHeight(c: CayDef, x: number, z: number): number {
+  if (c.made && inMade(c, x, z, MADE_INSET)) return MADE_VOID;
   return cayGround(c, x, z, groundInland(c, x, z));
 }
 
@@ -561,6 +622,8 @@ function cayLand(c: CayDef): Land {
     south: Math.max(...zs),
     outline,
     relief: (x, z) => cayHeight(c, x, z),
+    reliefIn: (x, z, inland) => (c.made && inMade(c, x, z, MADE_INSET) ? MADE_VOID : cayGround(c, x, z, Math.min(inland, INLAND_CAP))),
+    ...(c.made ? { madeAt: (x: number, z: number) => inMade(c, x, z, MADE_INSET) } : {}),
   };
 }
 

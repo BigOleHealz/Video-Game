@@ -63,6 +63,10 @@ export const ISLA_SITE: DressingSite = { name: 'isla-dressing', plan: islaDressi
 const BUILD_RANGE = 1300;
 const SHOW_RANGE = 1000;
 const DETAIL_RANGE = 260;
+/** The beach's loungers are built in tiles this size (m), each drawn on Low only within LOW_BEACH_REACH of the camera. */
+const BEACH_TILE = 120;
+/** On Low, how near (m) a tile of loungers draws: the frames, and the canopies and cushions. */
+const LOW_BEACH_REACH = { frames: 90, fabric: 220 };
 
 /**
  * Ring reaches per tier (m): oaks full then cards; dune grass full then light; small things (plants, seats);
@@ -192,6 +196,9 @@ export class IslaDressingView {
   readonly group = new THREE.Group();
   /** The small things, hidden past DETAIL_RANGE. */
   private readonly detail = new THREE.Group();
+  /** Low: the beach's lounger tiles, each shown only near the camera. */
+  private readonly tileEye = new THREE.Vector3();
+  private readonly beachTiles: { mesh: THREE.Mesh; box: THREE.Box3; reach: number }[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly instances: THREE.Object3D[] = [];
@@ -470,12 +477,36 @@ export class IslaDressingView {
 
   private buildBeach(plan: IslaDressing): void {
     if (!plan.sunbeds.length) return;
+    // In tiles along the beach, each drawn on Low only near the camera (LOW_BEACH_REACH): a beach a kilometre long of
+    // loungers was some 240k triangles drawn from anywhere on the Strip.
+    const tiles = new Map<string, IslaDressing['sunbeds'][number][]>();
+    for (const b of plan.sunbeds) {
+      // (One tile on the other tiers, which draw them all: no more draws there.)
+      const key = this.tier === 'low' ? `${Math.floor(b.x / BEACH_TILE)},${Math.floor(b.z / BEACH_TILE)}` : 'all';
+      let list = tiles.get(key);
+      if (!list) tiles.set(key, (list = []));
+      list.push(b);
+    }
+    const frameMat = this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2 }));
+    frameMat.name = 'isla-sunbed-frames';
+    const fabricMat = this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    fabricMat.name = 'isla-sunbed-fabric';
+    const unit = simpleLounger();
+    const pole = new THREE.CylinderGeometry(0.025, 0.025, 2.4, 6, 1, true).translate(0, 1.2, 0);
+    for (const beds of tiles.values()) this.buildBeachTile(beds, unit, pole, frameMat, fabricMat);
+    pole.dispose();
+    for (const g of [...unit.frame, ...unit.cushion, ...unit.piping]) g.dispose();
+  }
+
+  private buildBeachTile(
+    beds: IslaDressing['sunbeds'], unit: ReturnType<typeof simpleLounger>, pole: THREE.BufferGeometry,
+    frameMat: THREE.Material, fabricMat: THREE.Material,
+  ): void {
     const frames: THREE.BufferGeometry[] = [];
     const fabric: THREE.BufferGeometry[] = [];
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
-    const unit = simpleLounger();
     const colour = (g: THREE.BufferGeometry, c: THREE.Color) => {
       const h = g.index ? g.toNonIndexed() : g.clone();
       const n = h.getAttribute('position').count;
@@ -486,8 +517,9 @@ export class IslaDressingView {
       return h;
     };
     const frameColour = new THREE.Color(0xe6e2d8);
-    const pole = new THREE.CylinderGeometry(0.025, 0.025, 2.4, 6, 1, true).translate(0, 1.2, 0);
-    for (const b of plan.sunbeds) {
+    const box = new THREE.Box3();
+    for (const b of beds) {
+      box.expandByPoint(new THREE.Vector3(b.x, 0, b.z));
       const tint = new THREE.Color(CANOPIES[b.colour % CANOPIES.length]!);
       const shade = canopy(tint);
       shade.applyMatrix4(m.makeRotationY(b.yaw).setPosition(b.x, 0, b.z));
@@ -501,12 +533,6 @@ export class IslaDressingView {
         for (const f of unit.piping) fabric.push(colour(f, new THREE.Color(0xefebe2)).applyMatrix4(m));
       }
     }
-    pole.dispose();
-    for (const g of [...unit.frame, ...unit.cushion, ...unit.piping]) g.dispose();
-    const frameMat = this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.2 }));
-    frameMat.name = 'isla-sunbed-frames';
-    const fabricMat = this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
-    fabricMat.name = 'isla-sunbed-fabric';
     for (const [parts, mat, name] of [[frames, frameMat, 'isla-sunbed-frames'], [fabric, fabricMat, 'isla-sunbed-fabric']] as const) {
       for (const g of parts) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
       const merged = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false);
@@ -520,6 +546,7 @@ export class IslaDressingView {
       mesh.receiveShadow = true;
       // The canopies show from across the water; the loungers' frames are small.
       (name === 'isla-sunbed-fabric' ? this.group : this.detail).add(mesh);
+      if (this.tier === 'low') this.beachTiles.push({ mesh, box: box.clone(), reach: LOW_BEACH_REACH[name === 'isla-sunbed-fabric' ? 'fabric' : 'frames'] });
     }
   }
 
@@ -692,6 +719,7 @@ export class IslaDressingView {
     if (!this.built && d < BUILD_RANGE) this.build();
     this.group.visible = this.built && d < SHOW_RANGE && !this.hidden;
     this.detail.visible = d < DETAIL_RANGE;
+    for (const t of this.beachTiles) t.mesh.visible = t.box.distanceToPoint(this.tileEye.set(eye.x, 0, eye.z)) < t.reach;
     if (!this.group.visible || !this.ringed.length) return;
     camera.updateMatrixWorld();
     const view = this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -703,7 +731,8 @@ export class IslaDressingView {
     for (const k of this.ringed) {
       const lists: number[][] = k.rings.map(() => []);
       if (k.palms) {
-        const range = this.tier === 'low' ? 500 : Infinity;
+        // (Low: 350 m. Looking down the Strip's avenue at 500 m both sides' palms came to some 300k triangles.)
+        const range = this.tier === 'low' ? 350 : Infinity;
         const sets = palmSets(k.at, eye, range, Math.min(this.profile.palmNear, this.reach.palmNear), k.rings.length > 1, (s) => this.frustum.intersectsSphere(s), this.sets, k.rings.length > 2 ? Math.min(this.profile.palmDistant, this.reach.palmDistant) : Infinity);
         lists[0] = sets.near.slice();
         if (lists[1]) lists[1] = sets.far.slice();

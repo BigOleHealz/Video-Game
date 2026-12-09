@@ -2,18 +2,22 @@
  * The shallows round North Point (docs/PLAN.md, "Isla Larga barrier island"): the sea out there is open deep water
  * (about 59 m), which is wrong for a barrier island. On its bay (west) side a flat of sand 3 to 4 m deep runs out about
  * 380 m before falling to the deep, as Biscayne Bay's flats do behind Miami Beach; on its Atlantic (east) side and off
- * its north tip the beach runs out onto a sand shelf that deepens from about 3 m to 12 m over 300 m, then drops. Off
- * its south end (open water today, where the rest of the island will come) it falls sooner.
+ * its north tip the beach runs out onto a sand shelf that deepens from about 3 m to 12 m over 300 m, then drops. It runs
+ * on south the length of the Strip (the-strip.ts), whose shore is the same isle's. Off the Strip's south end (open water
+ * today, where the Deco District will come) it falls sooner.
  *
  * Import-free, as cay-bank.ts is (water.ts asks it for the seabed, and everything imports water.ts), with the few
- * numbers it shares written here. A later slice of the island grows this south with the land.
+ * numbers it shares written here. Each later slice of the island grows this south with the land.
  */
 
 /** The water's surface (water.ts WATER_LEVEL, repeated here to keep this module import-free). */
 const SURFACE = -0.9;
 
-/** The island's box the bank is measured from: a rounded box round North Point's coast (centre, half sizes, corner). */
-export const NORTH_POINT_BANK = { x: 4818, z: -2688, hx: 216, hz: 316, round: 150 } as const;
+/**
+ * The island's box the bank is measured from: a rounded box round North Point's coast and, south of it, the Strip's
+ * (centre, half sizes, corner). Its north edge is the park's; it runs south to the Strip's south end (z -1010).
+ */
+export const NORTH_POINT_BANK = { x: 4818, z: -2007, hx: 216, hz: 997, round: 150 } as const;
 /** How far the bank's edge wanders (m). */
 const WOBBLE = 26;
 /** How far out (m from the box) the flats reach before falling: the bay side, the Atlantic and north, the south end. */
