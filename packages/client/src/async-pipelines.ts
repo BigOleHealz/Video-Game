@@ -51,6 +51,7 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, opt
   const original = pipelines?.getForRender;
   if (!pipelines || typeof original !== 'function') {
     console.warn('async pipelines: renderer internals changed, pipelines compile synchronously');
+    if (webgl) backend.parallel = nativeParallel;
     return none;
   }
   /** The backend pushes its compile into this list; each one is counted until it settles, then the list is dropped. */
