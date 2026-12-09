@@ -167,9 +167,11 @@ export interface CayDef {
    * Made ground standing on the isle (optional): flat rectangular lands of the layout (the Strip's built blocks on North
    * Point's isle) that draw and collide as themselves. The isle's ground comes down to street level over `ramp` metres
    * round each, and inside them (MADE_INSET in from their edges) it drops out of the way (MADE_VOID): no terrain is drawn
-   * there, nothing grows there, and the walk stands on the made land instead.
+   * there, nothing grows there, and the walk stands on the made land instead. `flat` lands (the Strip's beach under its
+   * boardwalk) are the other way about: the isle's own ground is drawn over them, flat at street level, its natural sand
+   * running on without a seam, and the land only collides.
    */
-  made?: { rects: readonly MadeRect[]; ramp: number };
+  made?: { rects: readonly MadeRect[]; flat?: readonly MadeRect[]; ramp: number };
   /** A cave under the key: carves its ground down to the cave's floor where the cave lies open to the sky. */
   carve?: (x: number, z: number, ground: number) => number;
   trails: readonly CayTrail[];
@@ -192,11 +194,11 @@ export const MADE_INSET = 2.6;
 /** The isle's ground under its made lands (world y): well under the water and under every pool's floor. */
 export const MADE_VOID = -4;
 
-/** Metres from (x, z) to the nearest made rectangle (0 inside one; Infinity when the key has none). */
+/** Metres from (x, z) to the nearest made or flat rectangle (0 inside one; Infinity when the key has none). */
 export function madeDistance(c: CayDef, x: number, z: number): number {
   if (!c.made) return Infinity;
   let best = Infinity;
-  for (const r of c.made.rects) {
+  for (const r of c.made.flat ? [...c.made.rects, ...c.made.flat] : c.made.rects) {
     const dx = Math.max(r.west - x, 0, x - r.east);
     const dz = Math.max(r.north - z, 0, z - r.south);
     best = Math.min(best, Math.hypot(dx, dz));

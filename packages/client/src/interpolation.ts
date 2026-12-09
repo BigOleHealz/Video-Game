@@ -64,6 +64,11 @@ export class SnapshotBuffer {
     return this.live.at(-1)?.tick ?? 0;
   }
 
+  /** Whether a snapshot of exactly this tick is sampled (two clients sampling it draw the world the server sent, not a blend). */
+  hasTick(tick: number): boolean {
+    return this.frames.some((f) => f.tick === tick);
+  }
+
   /** Player poses at a fractional server tick. Extrapolates briefly (max ~0.25 s) when the next snapshot is late. */
   sample(renderTick: number, tickDt: number): PlayerSnapshot[] {
     const out = this.sampleOf('players', renderTick, tickDt, (p) => ({ x: p.vx, z: p.vz }));

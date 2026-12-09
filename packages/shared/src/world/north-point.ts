@@ -1,7 +1,7 @@
 import { CAYS, cayIsle, landingLand, type CayDef, type CayRidge } from './cays';
 import type { Land } from './block';
 import type { OutlinePoint } from './regions';
-import { STRIP_ACCESS, STRIP_MADE, STRIP_SAND_EAST } from './the-strip';
+import { STRIP_ACCESS, STRIP_BEACH, STRIP_MADE, STRIP_SAND_EAST } from './the-strip';
 
 /**
  * North Point (docs/PLAN.md, "Isla Larga barrier island"): the north tip of the barrier island that Isla Larga becomes,
@@ -164,7 +164,7 @@ export const NORTH_POINT: CayDef = {
   pools: [],
   // The Strip's shores (south of the park) are levelled to its streets: a groomed beach, low bay shores.
   level: (_x, z) => smoothLevel(z),
-  made: { rects: STRIP_MADE, ramp: 14 },
+  made: { rects: STRIP_MADE, flat: [STRIP_BEACH], ramp: 14 },
   lawns: [
     // The picnic lawn up from the landing, and the open ground in the middle of the park.
     { x: 4690, z: -2610, r: 46 },

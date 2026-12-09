@@ -859,8 +859,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const allEdges = lawnEdges(layout);
     const lawnsOf = (strip: boolean) => ({ rects: allLawns.filter(([w, n]) => onStrip(w, n) === strip), edges: allEdges.filter((e) => onStrip(e.x0, e.z0) === strip) });
     const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false));
+    // (Not the beach's band under the boardwalk: North Point's own ground draws it, flat, the same sand as the rest of
+    // the beach, so no seam shows where the two sands met. cays.ts CayDef.made.flat)
     if (layout.lands.includes(STRIP_BEACH)) {
-      const strip = buildStreets({ ...layout, lands: layout.lands.filter((l) => STRIP_LANDS.includes(l) || l.name === NORTH_POINT_ISLE.name), roads: [...STRIP_ROADS], highways: [] }, streetMaterials, lawnsOf(true));
+      const strip = buildStreets({ ...layout, lands: layout.lands.filter((l) => (STRIP_LANDS.includes(l) && l !== STRIP_BEACH) || l.name === NORTH_POINT_ISLE.name), roads: [...STRIP_ROADS], highways: [] }, streetMaterials, lawnsOf(true));
       strip.group.name = 'strip-streets';
       strip.group.visible = false;
       stripStreets = strip.group;
@@ -4151,8 +4153,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         fx.update(1 / 60, camera, 0.35 + 0.65 * (1 - world.night), world.night);
       }
     },
+    /** The vehicles and people the last frame drew, sampled at viewTick (a frame's worth old when read between frames). */
     vehicles: [] as VehicleSnapshot[],
     peds: [] as PedSnapshot[],
+    /** The server tick the last frame drew the world at (interpolated, INTERP_DELAY_TICKS behind the estimated server tick). */
+    viewTick: 0,
+    /** The server ticks the snapshot buffer spans. */
+    get bufferTicks() { return { oldest: buffer.oldestTick, latest: buffer.latestTick }; },
+    /**
+     * The vehicles and people of the snapshot of this server tick, as a frame drawing that tick shows them (null if the
+     * buffer doesn't hold it). Tests compare two clients here: each page's last drawn frame is at a tick of its own.
+     */
+    worldAt: (tick: number) => (buffer.hasTick(tick) ? { vehicles: buffer.sampleVehicles(tick, TICK_DT), peds: buffer.samplePeds(tick, TICK_DT) } : null),
     get pedsDrawn() { return pedView.drawn; },
     dogs: [] as DogSnapshot[],
     get dogsDrawn() { return dogView.drawn; },
@@ -4713,6 +4725,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (debug.replayTick !== null) debug.replayTick += frameDt / TICK_DT;
     const estimatedTick = debug.replayTick ?? (killFrame ? killFrame.tick + INTERP_DELAY_TICKS : photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT);
     lastEstimatedTick = estimatedTick;
+    debug.viewTick = estimatedTick - INTERP_DELAY_TICKS;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
     // A door gunner looks out of their door: the view turns only as far as the gun does (so the camera never swings
