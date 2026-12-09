@@ -3,7 +3,8 @@ import type { SoundBank } from './sound-bank';
 import { closingSpeed, dopplerFactor, PROFILES, placement, type Listener } from './spatial';
 import { boatSpec, isAircraft, isBoat, subSubmerged, VehicleModel } from '@game/shared';
 import { SubVoice } from './sub-hum';
-import { boatEngine, jetskiEngine, jetskiRev, hullWash, tankEngine, tankLayers, squealOn, type BoatEngine } from './vehicle-sound';
+import { AirboatSpool } from '../airboat-load';
+import { airboatEngine, boatEngine, jetskiEngine, jetskiRev, hullWash, tankEngine, tankLayers, squealOn, type BoatEngine } from './vehicle-sound';
 import { engineVoiceFor, Gearbox, loadFromAccel, topSpeedFor, voiceMix, voiceSounds, VOICES, type EngineVoice } from './car-voices';
 
 export interface CarSound {
@@ -136,11 +137,16 @@ class Voice {
   private carLayers: (Layer | null)[] = [];
   /** The tank, on its own recording (engine-tank). */
   private readonly tank: boolean;
+  /** The airboat's engine load, following the throttle (airboat-load.ts); null on anything else. */
+  private readonly spool: AirboatSpool | null;
+  /** The airboat's load, playback rate and level last set (for `?audio` and the headless check). */
+  boatLast: { load: number; rate: number; level: number } | null = null;
   /** Traffic heard far off on Low: one loop, no idle layer, no tyre roll. */
   readonly layered: boolean;
 
   constructor(private bus: Bus, bank: SoundBank, readonly id: number, car: EngineVoice | null, boat: BoatEngine | null = null, model?: number, layered = true, top = 50) {
     this.tank = model === VehicleModel.Tank;
+    this.spool = boat === 'airboat' ? new AirboatSpool() : null;
     this.car = boat || this.tank ? null : car;
     this.boat = boat;
     this.layered = layered;
@@ -230,7 +236,15 @@ class Voice {
       idle!.gain.gain.setTargetAtTime(e.idle * level * 0.9, t, 0.08);
     } else if (this.boat) {
       this.chain.place(p, edge, 0.06);
-      const e = boatEngine(this.boat, c.speed / boatSpec(c).ahead, c.driver !== 0);
+      const pace = c.speed / boatSpec(c).ahead;
+      let e: { rate: number; level: number };
+      if (this.spool) {
+        // The airboat's roar follows her throttle (ours, or read off her motion), not her speed (#1074).
+        const dt = this.readAccel(c, t);
+        const load = this.spool.step(c.speed, c.spin ?? 0, c.driver !== 0, own ? c.throttle : undefined, dt);
+        e = airboatEngine(load, pace, c.driver !== 0);
+        this.boatLast = { load, rate: e.rate, level: e.level };
+      } else e = boatEngine(this.boat, pace, c.driver !== 0);
       const [engine, wash] = this.loops;
       engine!.src.playbackRate.setTargetAtTime(e.rate * doppler, t, 0.08);
       engine!.gain.gain.setTargetAtTime(e.level, t, 0.08);
@@ -341,6 +355,17 @@ export class EngineSounds {
   }
 
   /** What each car voice is playing (for `?audio` and the headless check): its model's voice, gear, revs and load. */
+  /** What each airboat's engine is playing (for `?audio` and the headless check): its load, playback rate and level. */
+  get airboats(): { id: number; load: number; rate: number; level: number }[] {
+    const out: { id: number; load: number; rate: number; level: number }[] = [];
+    for (const v of this.voices.values()) {
+      if (v instanceof SubVoice || !v.boatLast) continue;
+      const r = (x: number): number => Math.round(x * 1000) / 1000;
+      out.push({ id: v.id, load: r(v.boatLast.load), rate: r(v.boatLast.rate), level: r(v.boatLast.level) });
+    }
+    return out;
+  }
+
   get playing(): { id: number; voice: string; gear: number; rpm: number; load: number; complete: boolean }[] {
     const out: { id: number; voice: string; gear: number; rpm: number; load: number; complete: boolean }[] = [];
     for (const v of this.voices.values()) {

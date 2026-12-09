@@ -71,6 +71,19 @@ export function boatEngine(kind: BoatEngine, pace: number, occupied: boolean): {
 }
 
 /**
+ * The airboat's engine from its `load` (airboat-load.ts: 0 idle .. 1 flat out, following the throttle) and pace (speed over
+ * top speed): an aircraft engine and propeller roar with the throttle, so a pivot on the spot at full throttle is near
+ * full roar and a coast with the throttle cut is idle. Speed adds only a touch (the air through the prop unloading it).
+ * Unmanned, the engine is off.
+ */
+export function airboatEngine(load: number, pace: number, occupied: boolean): { rate: number; level: number } {
+  if (!occupied) return { rate: 1, level: 0 };
+  const l = Math.min(1, Math.max(0, load));
+  const p = Math.min(1, Math.max(0, Math.abs(pace)));
+  return { rate: 0.8 + 0.5 * l + 0.1 * p, level: 0.55 + 0.4 * l + 0.05 * p };
+}
+
+/**
  * The jet ski's two-stroke, as three layers of one recording (an idle, a steady run and a harder, brighter run)
  * crossfaded by the revs. `rev` is how hard the engine works, 0..1: the jet follows the throttle, so a launch jumps
  * the revs ahead of the speed, coasting drops them straight to idle, and a hull in the air (the jet pump sucking air)

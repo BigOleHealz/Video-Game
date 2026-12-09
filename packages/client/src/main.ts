@@ -3663,6 +3663,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Builds Sawgrass Island's ground round the camera now (screenshots). */
     gladesNow() { glades?.buildAll(camera.position.x, camera.position.z, camera.far); gladesFlora?.plantNow(camera.position.x, camera.position.z); gladesWorks?.buildNow(); },
     get glades() { return glades ? { ...glades.drawn(), flora: gladesFlora?.drawn, pads: gladePads?.drawn ?? 0, works: gladesWorks?.triangles } : null; },
+    /** Each airboat's engine load (the throttle, spooled) and her fan's speed. */
+    get airboatFans() { return marine.airboatFans; },
     /** The destroyers in view: their pose, and whether her model (marine.ts) or her far silhouette (warship-proxy.ts) draws her. */
     get warships() { return [...sim.vehicles.values()].filter(isDestroyer).map((v) => ({ id: v.id, x: v.x, y: v.y, z: v.z, yaw: v.yaw, speed: v.speed, health: v.health, wrecked: !!v.wrecked, pitch: v.pitch, roll: v.roll, dents: v.dents, model: marine.bigShown(v.id), far: warshipProxy.shown().includes(v.id) })); },
     /** The Sunbreak labyrinth's plan (nodes, edges, ways in, the cache), for pilots walking it. */
@@ -6765,6 +6767,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     marine.bigRange = camera.far * 0.78;
     camera.updateMatrixWorld();
     boatSight.setFromProjectionMatrix(boatSightMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+    marine.ownThrottle = driving ? { id: driving, throttle: driveThrottle } : null;
     marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target, camera.position);
     warshipProxy.update(boatPoses.filter(isDestroyer), (id) => marine.bigShown(id), (id) => marine.sunk(id));
     burnBoats(frameDt * debug.fxSpeed);

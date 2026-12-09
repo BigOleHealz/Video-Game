@@ -1485,13 +1485,14 @@ export class GameAudio {
     for (const id of this.health.keys()) if (!seen.has(id)) this.health.delete(id);
   }
 
-  get stats(): { state: string; loaded: string[]; voices: number; engines: number; cars: { id: number; voice: string; gear: number; rpm: number; load: number; complete: boolean }[]; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean; wild: number } {
+  get stats(): { state: string; loaded: string[]; voices: number; engines: number; cars: { id: number; voice: string; gear: number; rpm: number; load: number; complete: boolean }[]; airboats: { id: number; load: number; rate: number; level: number }[]; fires: number; rotors: number; jets: number; rockets: number; flames: number; burning: number; screams: number; sirens: number; horns: number; played: Record<string, number>; muted: boolean; radio: boolean; club: string; keepAlive: boolean | null; indoors: boolean; wild: number } {
     return {
       state: this.ctx?.state ?? 'none',
       loaded: this.bank?.loaded ?? [],
       voices: this.active,
       engines: this.engines?.active ?? 0,
       cars: this.engines?.playing ?? [],
+      airboats: this.engines?.airboats ?? [],
       fires: this.fires?.active ?? 0,
       rotors: this.rotors?.active ?? 0,
       jets: this.jets?.active ?? 0,

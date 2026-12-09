@@ -2475,13 +2475,16 @@ export class Effects {
   /**
    * An airboat running over the sawgrass prairie (a hand of water over marl, blades standing through it): her flat bottom
    * throws sheets of spray off both chines and the fan blows a low haze of wet chaff and spray out astern, more the faster
-   * she goes. Fed from the same hook as fanWash, only where she's over the grass (#1074).
+   * she goes, and the chaff kicks up as soon as the fan loads (`rpm`, which follows the throttle), even pivoting on the
+   * spot. Fed from the same hook as fanWash, only where she's over the grass (#1074).
    */
   marshSpray(e: { id: number; x: number; y: number; z: number; yaw: number; speed: number; rpm: number }, dt: number): void {
     const pace = Math.min(1, Math.abs(e.speed) / 18);
-    if (pace < 0.1) return;
+    const load = Math.max(0, (e.rpm - 0.2) / 0.8);
+    const kick = Math.max(pace, load * load);
+    if (kick < 0.1) return;
     const key = -3_000_000 - e.id;
-    let acc = (this.wet.get(key) ?? 0) + (4 + 22 * pace * pace) * this.detail * dt;
+    let acc = (this.wet.get(key) ?? 0) + (4 + 22 * kick * kick) * this.detail * dt;
     const n = Math.floor(acc);
     acc -= n;
     this.wet.set(key, acc);
@@ -2489,7 +2492,8 @@ export class Effects {
     const [rx, rz] = [Math.cos(e.yaw), -Math.sin(e.yaw)];
     for (let i = 0; i < n; i++) {
       const s = this.smoke.spawn();
-      if (i % 3 !== 2) {
+      // Chine spray needs way on her; standing still, it's all the fan's chaff.
+      if (i % 3 !== 2 && pace >= 0.1) {
         // Off a chine, from amidships aft: out to the side, up a little, left behind as she runs on.
         const side = i % 2 ? 1 : -1;
         const along = (this.r() - 0.6) * 3;
@@ -2504,10 +2508,11 @@ export class Effects {
         // Wet chaff and fine spray in the fan's blast astern: low, straw-coloured, thinning as it drifts.
         const across = (this.r() - 0.5) * 2.2;
         const back = 2.2 + this.r();
+        const blast = Math.max(pace, load);
         Object.assign(s, {
           x: e.x - fx * back + rx * across, y: e.y + 0.12, z: e.z - fz * back + rz * across,
-          vx: fx * e.speed * 0.5 - fx * (3 + this.r() * 5 * pace) + rx * (this.r() - 0.5) * 2, vy: 0.3 + this.r() * 0.8 * pace, vz: fz * e.speed * 0.5 - fz * (3 + this.r() * 5 * pace) + rz * (this.r() - 0.5) * 2,
-          life: 0.6 + this.r() * 0.6, s0: 0.25, s1: 0.9 + this.r() * 0.9 * pace, alpha: 0.18 + 0.14 * pace, lift: -2, drag: 1.8, spin: (this.r() - 0.5) * 1.2, floor: WATER_LEVEL - 0.1, e0: 0.1, e1: 0.5,
+          vx: fx * e.speed * 0.5 - fx * (3 + this.r() * 5 * blast) + rx * (this.r() - 0.5) * 2, vy: 0.3 + this.r() * 0.8 * blast, vz: fz * e.speed * 0.5 - fz * (3 + this.r() * 5 * blast) + rz * (this.r() - 0.5) * 2,
+          life: 0.6 + this.r() * 0.6, s0: 0.25, s1: 0.9 + this.r() * 0.9 * blast, alpha: 0.18 + 0.14 * blast, lift: -2, drag: 1.8, spin: (this.r() - 0.5) * 1.2, floor: WATER_LEVEL - 0.1, e0: 0.1, e1: 0.5,
         });
         const lit = 1 - 0.8 * this.night;
         s.c0.setRGB(0.52 * lit, 0.48 * lit, 0.3 * lit);
