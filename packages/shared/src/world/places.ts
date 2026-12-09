@@ -10,6 +10,8 @@ import { boardwalkLegs, BOARDWALK_SPANS, STATION } from './glades-station';
 import { CAMP_SHACK } from './glades-camp';
 import { MANGROVE_OVERLOOK } from './mangrove-key';
 import { HUMPBACK_ROUTE } from '../whales';
+import { STRIP_BOARDWALK } from './strip-works';
+import { STRIP_X } from './the-strip';
 
 /**
  * Place links (`?at=<place>`): a URL that quick-joins free roam and starts a fresh character at a named place, facing
@@ -71,6 +73,8 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'turtle-rocks', name: 'Turtle Rocks and its battery', poi: 'turtle-battery', from: [-30, 2] },
   // North Point's fishing pier, from over its beach end, looking out along it to the T-head over the surf.
   { id: 'north-point', name: 'North Point (Isla Larga barrier island) and its pier', poi: 'north-point-pier', from: [-200, 0] },
+  // The Strip (the-strip.ts): on its boardwalk off Hotel Arenal, looking north up the beach past the towers.
+  { id: 'the-strip', name: 'The Strip (Isla Larga): boardwalk and beach towers', x: STRIP_BOARDWALK.x, z: -1560, look: { x: STRIP_X.dune - 20, z: -1760 } },
   // The city.
   { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
   { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },
