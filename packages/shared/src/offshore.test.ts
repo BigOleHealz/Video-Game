@@ -33,6 +33,7 @@ import {
   WATER_LEVEL,
 } from './water';
 import { CITY_WITH_BASE } from './world/military';
+import { STRIP_LANDS } from './world/the-strip';
 
 beforeAll(() => initPhysics());
 
@@ -43,8 +44,8 @@ describe('the open sea past the islands', () => {
   it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
     // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below. The tropical
     // keys stand on their own bank, cay-bank.ts, Sawgrass Island's hammocks on its marsh, glades-bank.ts, and North Point
-    // on its flats, north-point-bank.ts.)
-    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(k))) {
+    // on its flats, north-point-bank.ts, with the Strip south of it on the same island's shelf.)
+    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(k) && !STRIP_LANDS.includes(k))) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
     }
@@ -72,7 +73,7 @@ describe('the open sea past the islands', () => {
 
   it('runs out to about the airspace edge on every side', () => {
     // (Sawgrass Island and North Point have their own annex to the sea: below. North Point sets the east wall.)
-    const bay = lands.filter((l) => !GLADES_LANDS.includes(l) && l !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(l));
+    const bay = lands.filter((l) => !GLADES_LANDS.includes(l) && l !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(l) && !STRIP_LANDS.includes(l));
     const [w, e, n, s] = [Math.min(...bay.map((l) => l.west)), Math.max(...bay.map((l) => l.east)), Math.min(...bay.map((l) => l.north)), Math.max(...lands.map((l) => l.south))];
     const east = Math.max(e, ...NORTH_POINT_LANDS.map((l) => l.east));
     for (const [edge, land] of [[BAY_BOUNDS.west, w], [BAY_BOUNDS.east, east], [BAY_BOUNDS.north, n]] as const) {

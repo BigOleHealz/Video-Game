@@ -1,4 +1,4 @@
-import { CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
+import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -118,7 +118,8 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
   // Sawgrass Island's hammocks are drawn on the island's own image (bakeGlade), with its marsh and creeks.
   const isles = layout.lands.filter((l) => l.outline && !GLADES_LANDS.includes(l));
   // A key's landing jetty (cays.ts) is drawn on its key's tile, not stretching the city's image out to it.
-  const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l) && l !== NORTH_POINT_LANDING);
+  // The Strip (the-strip.ts) has its own tile, like an isle's.
+  const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l) && l !== NORTH_POINT_LANDING && !STRIP_LANDS.includes(l));
   const area = core.length ? landBounds(core) : layout.bounds;
   const tiles = isles.map((l) => {
     const jetty = [...CAY_LANDINGS, NORTH_POINT_LANDING].find((j) => j.name === NATURAL_ISLES.find((c) => c.name === l.name)?.landing.name);
@@ -128,6 +129,8 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
     return bakeArea(layout, { west: box.west, east: box.east, north: box.north, south: box.south }, scale);
   });
   if (layout.lands.includes(GLADE_MOUND_LAND)) tiles.push(bakeGlade(layout));
+  const strip = layout.lands.filter((l) => STRIP_LANDS.includes(l));
+  if (strip.length) tiles.push(bakeArea(layout, landBounds(strip), scale));
   return { ...bakeArea(layout, area, scale), tiles };
 }
 

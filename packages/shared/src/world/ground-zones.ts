@@ -11,6 +11,7 @@ import { BASE_LANDS } from './military';
 import { PALMA_QUAY } from './resort';
 import type { Rect } from './estates';
 import { CASA_LOT } from '../estates/casa-luma';
+import { STRIP_LANDS } from './the-strip';
 
 
 /** The paved band along every seawall, kept clear for the waterfront walk. */
@@ -60,10 +61,11 @@ const inRect = (r: Rect, x: number, z: number, pad = 0) => x > r[0] - pad && x <
 type Grid = { x0: number; z0: number; cols: number; rows: number; open: Uint8Array };
 const grids = new WeakMap<BlockLayout, Grid>();
 
+/** (The Strip's lands lay their own grounds, strip-grounds.ts; past the airport they would also stretch the grid 5 km.) */
 export function openGround(layout: BlockLayout): Grid {
   const cached = grids.get(layout);
   if (cached) return cached;
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l) && !STRIP_LANDS.includes(l));
   const x0 = Math.floor(Math.min(...lands.map((l) => l.west)));
   const z0 = Math.floor(Math.min(...lands.map((l) => l.north)));
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
