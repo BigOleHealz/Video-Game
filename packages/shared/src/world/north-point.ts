@@ -27,9 +27,9 @@ export const NORTH_POINT: CayDef = {
     [4996, -2958], [5021, -2914],
     [5031, -2850, 0.012], [5035, -2760, 0.012], [5036, -2660, 0.012], [5035, -2560, 0.012], [5032, -2470, 0.012],
     [5039, -2400, 0.004],
-    // The south shore runs under the Strip's north edge (the-strip.ts STRIP_NORTH, -2380), 6 m past it, straight, so
+    // The south shore runs under the Strip's north edge (the-strip.ts STRIP_NORTH, -2380), half a metre past it, straight, so
     // the park's ground meets the Strip's at street level and no seawall stands between them.
-    [5039, -2374, 0.004], [4940, -2374, 0.004], [4860, -2374, 0.004], [4780, -2374, 0.004], [4700, -2374, 0.004], [4600, -2374, 0.004],
+    [5039, -2379.5, 0.004], [4940, -2379.5, 0.004], [4860, -2379.5, 0.004], [4780, -2379.5, 0.004], [4700, -2379.5, 0.004], [4600, -2379.5, 0.004],
     [4600, -2402], [4604, -2446], [4620, -2494], [4601, -2548], [4609, -2604], [4630, -2640], [4612, -2690],
     [4622, -2748], [4646, -2800], [4690, -2843],
     [4744, -2862, 0.03], [4782, -2892, 0.03], [4778, -2928, 0.03], [4744, -2950, 0.03], [4702, -2950, 0.03],
@@ -57,6 +57,8 @@ export const NORTH_POINT: CayDef = {
     { x: 4776, z: -2905, r: 30 },
     // Where the park's Atlantic beach meets the Strip's (the-strip.ts STRIP_BEACH).
     { x: 5034, z: -2380, r: 62, band: BEACH + 22 },
+    // Along the join with the Strip: sand, so the park's ground comes down gently to the Strip's street level.
+    ...[4960, 4880, 4800, 4720, 4640].map((x) => ({ x, z: -2380, r: 58, band: 40 })),
   ],
   ridges: [
     // The fore-dune: a hummocky line of knolls 2 to 3 m high behind the dry sand, curving round the north tip onto the spit.

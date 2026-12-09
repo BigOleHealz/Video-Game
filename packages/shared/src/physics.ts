@@ -31,6 +31,8 @@ import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
 import { cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
 import { NATURAL_ISLES, NORTH_POINT_ISLE } from './world/north-point';
 import { northPointStand, northPointStatics } from './world/north-point-works';
+import { stripWorksStand, stripWorksStatics } from './world/strip-works';
+import { STRIP_BEACH } from './world/the-strip';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
@@ -336,6 +338,7 @@ export class PhysicsWorld {
   private gladeWorks = false;
   /** The layout has North Point, with its dune walkovers and fishing pier (world/north-point-works.ts). */
   private northPointWorks = false;
+  private stripWorks = false;
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
   private dirty = true;
@@ -574,6 +577,20 @@ export class PhysicsWorld {
           if (b.ground) this.addGround(collider.handle);
         }
       });
+    }
+    // The Strip's boardwalk (world/strip-works.ts): its decks stood on through slopeAt (stripWorksStand), the closed space
+    // under them and its rails.
+    if (layout.lands.includes(STRIP_BEACH)) {
+      this.stripWorks = true;
+      for (const b of stripWorksStatics()) {
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z);
+        if (b.tilt) {
+          const [sn, c] = [Math.sin(b.tilt.angle / 2), Math.cos(b.tilt.angle / 2)];
+          desc.setRotation(b.tilt.axis === 'x' ? { x: sn, y: 0, z: 0, w: c } : { x: 0, y: 0, z: sn, w: c });
+        }
+        const collider = this.world.createCollider(desc);
+        if (b.ground) this.addGround(collider.handle);
+      }
     }
     // Isla Larga's dressing (world/isla-dressing.ts), where the layout has the island: its palms' and oaks' trunks, the
     // garden walls, the beach's loungers, umbrella poles and lifeguard towers, the park's shelters, playground and seats.
@@ -931,6 +948,11 @@ export class PhysicsWorld {
     // North Point's walkovers and pier (over the dunes, the beach and the surf).
     if (this.northPointWorks) {
       const deck = northPointStand(x, z, ref);
+      if (deck !== undefined) return deck;
+    }
+    // The Strip's boardwalk.
+    if (this.stripWorks) {
+      const deck = stripWorksStand(x, z, ref);
       if (deck !== undefined) return deck;
     }
     // On a key's hills and its beaches: the heightfield's own surface, so walkers go up and down its slopes smoothly and
