@@ -11,7 +11,7 @@ import { CAMP_SHACK } from './glades-camp';
 import { MANGROVE_OVERLOOK } from './mangrove-key';
 import { HUMPBACK_ROUTE } from '../whales';
 import { STRIP_BOARDWALK } from './strip-works';
-import { STRIP_X } from './the-strip';
+import { ATLANTIC_AVE_X, STRIP_STREETS, STRIP_X } from './the-strip';
 
 /**
  * Place links (`?at=<place>`): a URL that quick-joins free roam and starts a fresh character at a named place, facing
@@ -75,6 +75,8 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'north-point', name: 'North Point (Isla Larga barrier island) and its pier', poi: 'north-point-pier', from: [-200, 0] },
   // The Strip (the-strip.ts): on its boardwalk off Hotel Arenal, looking north up the beach past the towers.
   { id: 'the-strip', name: 'The Strip (Isla Larga): boardwalk and beach towers', x: STRIP_BOARDWALK.x, z: -1560, look: { x: STRIP_X.dune - 20, z: -1760 } },
+  // A Strip crossroads: on the corner of Atlantic Avenue and a cross street, looking up the avenue where traffic runs.
+  { id: 'strip-avenue', name: 'The Strip (Isla Larga): Atlantic Avenue crossroads', x: ATLANTIC_AVE_X - 8, z: STRIP_STREETS[3]! + 8, look: { x: ATLANTIC_AVE_X, z: STRIP_STREETS[3]! - 60 } },
   // The city.
   { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
   { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },

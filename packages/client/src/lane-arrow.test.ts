@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { LANE_ARROW, inboundSide, laneArrow } from './block-view';
-import { buildLanes, MAINLAND } from '@game/shared';
+import { buildLanes, CITY, MAINLAND, STRIP_ROADS } from '@game/shared';
 
 function faceNormals(g: THREE.BufferGeometry): number[] {
   const p = g.getAttribute('position');
@@ -35,8 +35,8 @@ describe('laneArrow', () => {
 
 describe('inboundSide', () => {
   it('puts arrows and stop lines in the lane traffic really uses to approach each end', () => {
-    const lanes = buildLanes(MAINLAND);
-    for (const road of MAINLAND.roads) {
+    // The mainland's grid, and the Strip's on Isla Larga's north end (drawn by the same buildStreets).
+    for (const [lanes, roads] of [[buildLanes(MAINLAND), MAINLAND.roads], [buildLanes(CITY), STRIP_ROADS]] as const) for (const road of roads) {
       for (const dir of [1, -1] as const) {
         const side = inboundSide(road.axis, dir);
         const offset = road.laneOffset ?? road.width / 4;
