@@ -83,7 +83,7 @@ import { VenueProps } from './venue-props';
 import { buildCity, ChunkSkin, INTERIOR_RANGE, Kit } from './kit/kit-view';
 import { FarCity } from './kit/far-city';
 import { SkinStore } from './kit/skin-store';
-import { BaseView, nearBase, nearCameraModel } from './base-view';
+import { BASE_MODEL_RANGE, BaseView, nearBase } from './base-view';
 import { AirportView } from './airport-view';
 import { GlassView, paneWallChunks } from './glass-view';
 import { CarGlassView } from './car-glass-view';
@@ -1660,7 +1660,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const inSea = (x: number, y: number, z: number): boolean => y <= WATER_LEVEL + 0.05 && !onLandOrWall(layout.lands, x, z);
   aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
   // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
-  const nearCamera = (x: number, z: number): boolean => nearCameraModel(predictor !== null, camera.position.x, camera.position.z, x, z);
+  const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
   aircraftView.near = nearCamera;
   // A stand-in model swapped for the full one is already on screen: its shaders build at once, or it would blink out
   // while they waited in the background queue (deferred-builds.ts, #930).

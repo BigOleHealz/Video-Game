@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CITY, FENCE_RUNS, MILITARY_ISLAND } from '@game/shared';
-import { baseDistance, farBaseGeometry, nearCameraModel, RAZOR_STRETCH, razorChunks, segmentDistance } from './base-view';
-import { MOTOR_POOL_VEHICLES } from '@game/shared';
+import { baseDistance, farBaseGeometry, RAZOR_STRETCH, razorChunks, segmentDistance } from './base-view';
 import { PROFILES } from './quality';
 
 describe('base razor wire', () => {
@@ -84,15 +83,5 @@ describe('far military base', () => {
     const g = farBaseGeometry({ metal: [post, tank], fence: [rail], stucco: [wall] })!;
     const n = (x: THREE.BufferGeometry) => (x.index ? x.index.count : x.getAttribute('position').count);
     expect(g.getAttribute('position').count).toBe(n(tank) + n(wall));
-  });
-});
-
-describe('base vehicle models', () => {
-  it('wait for the camera to follow a player: from the world origin, where it starts, the motor pool is in range', () => {
-    const humvee = [...MOTOR_POOL_VEHICLES].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]!;
-    expect(nearCameraModel(true, 0, 0, humvee.x, humvee.z)).toBe(true);
-    expect(nearCameraModel(false, 0, 0, humvee.x, humvee.z)).toBe(false);
-    // From the mainland spawn's camera the motor pool is out of range either way.
-    expect(nearCameraModel(true, 7, 40.8, humvee.x, humvee.z)).toBe(false);
   });
 });
