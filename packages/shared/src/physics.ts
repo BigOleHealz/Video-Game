@@ -388,7 +388,12 @@ export class PhysicsWorld {
     // And the Strip's hotel pools in its oceanside land (world/strip-pools.ts).
     const strip = layout.lands.includes(STRIP_OCEANSIDE);
     if (strip) for (const p of STRIP_POOLS) this.pits.push(p.pit);
-    for (const l of layout.lands) {
+    // The far lands' slabs first (the Strip's: Land.far), then the rest. Rapier builds its broad phase's tree by
+    // inserting colliders in the order they're made, and the Strip's long, thin slabs made in the middle of the list
+    // stretched the boxes of the city's branches: every moved car or walker then cost the broad phase about twice as
+    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own.
+    const slabOrder = [...layout.lands.filter((l) => l.far && !l.outline), ...layout.lands.filter((l) => !l.far || l.outline)];
+    for (const l of slabOrder) {
       if (l.kind === 'bridge') continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
       if (l.outline) {
