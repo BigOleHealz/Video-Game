@@ -147,6 +147,45 @@ describe('detail ranges', () => {
     expect(drawn(wall)).toBe(true);
   });
 
+  // A mansion's interior or its chairs land between sweeps (built as the camera nears): at CI's 0.7 fps the next sweep
+  // was seconds away, and Palazzo Mare's rooms and chairs drew from the street into the Low views count (#1129).
+  it('hides what is added under a registered root at once, not at the next sweep', () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const cull = new SmallFeatureCull(scene, 0, 4);
+    const house = new THREE.Group();
+    scene.add(house);
+    cull.addRange(house, 10);
+    cull.update(camera);
+    // Mid-way between sweeps, far from the camera: hidden as it lands, its subtree included.
+    cull.update(camera);
+    const interior = new THREE.Group();
+    const room = at(-40);
+    interior.add(room);
+    house.add(interior);
+    expect(drawn(room)).toBe(false);
+    expect(cull.hidden).toBe(1);
+    // Within range: drawn as it lands.
+    const near = new THREE.Group();
+    const chair = at(-5);
+    near.add(chair);
+    house.add(near);
+    expect(drawn(chair)).toBe(true);
+    // Measured where the group is placed, though no frame has updated its world matrix yet.
+    const moved = new THREE.Group();
+    moved.position.z = -60;
+    const lamp = at(0);
+    moved.add(lamp);
+    house.add(moved);
+    expect(drawn(lamp)).toBe(false);
+    // Unregistered roots and removed ranges are left to the sweep.
+    cull.removeRange(house);
+    const late = at(-40);
+    house.add(late);
+    expect(drawn(late)).toBe(true);
+    cull.dispose();
+  });
+
   it('scales ranges by the tier, and is off where the scale is Infinity', () => {
     const scaled = setup(0, 2);
     const bed = at(-100);

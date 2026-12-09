@@ -40,6 +40,11 @@ interface Nearest {
  * It works through layers, not `visible`, so it never fights the views that show and hide their
  * own meshes. It only touches what three would frustum-cull anyway (`frustumCulled`, not skinned:
  * those bounds are trusted), and checks a slice of the scene each frame to stay cheap.
+ *
+ * What lands under a registered root (a mansion's interior, Palazzo Mare's chairs, built as the camera nears) is checked
+ * the moment it's added, from where the camera last stood, not at the next sweep: until then it drew in full, and at
+ * SwiftShader's 0.7 fps on CI the sweep is 4 frames, about 7 s, away. The Low views check counted Palazzo Mare's rooms
+ * and chairs from the street (895k triangles against 720k, #1129; its 802k reds were the chairs alone).
  */
 export class SmallFeatureCull {
   private culled = new Map<THREE.Object3D, Culled>();
@@ -48,6 +53,10 @@ export class SmallFeatureCull {
   private frame = 0;
   private ranges = new Map<THREE.Object3D, Range>();
   private nearest = new WeakMap<THREE.Object3D, Nearest>();
+  /** Each registered root's `childadded` listener ({@link admit}). */
+  private listeners = new Map<THREE.Object3D, (e: { child: THREE.Object3D | null }) => void>();
+  /** Whether the camera has been seen yet: until then `camPos` is the origin, not where anyone stands. */
+  private placed = false;
   private instanceMatrix = new THREE.Matrix4();
   private point = new THREE.Vector3();
   /** Meshes hidden after the last full sweep, for profiling. */
@@ -65,7 +74,23 @@ export class SmallFeatureCull {
    */
   addRange(object: THREE.Object3D, range: number, only?: (mesh: THREE.Mesh) => boolean): void {
     const r = range * this.rangeScale;
-    if (Number.isFinite(r)) this.ranges.set(object, { range: r, only });
+    if (!Number.isFinite(r)) return;
+    this.ranges.set(object, { range: r, only });
+    if (this.listeners.has(object)) return;
+    const listener = (e: { child: THREE.Object3D | null }): void => {
+      if (e.child) this.admit(e.child, object);
+    };
+    this.listeners.set(object, listener);
+    object.addEventListener('childadded', listener);
+  }
+
+  /** Checks what was just added under a registered root at once, so it never draws in full before the next sweep. */
+  private admit(child: THREE.Object3D, root: THREE.Object3D): void {
+    const rule = this.ranges.get(root);
+    if (!rule || !this.placed || !this.inScene(root)) return;
+    child.updateWorldMatrix(true, true);
+    this.visit(child, rule);
+    this.hidden = this.culled.size;
   }
 
   /** Changes a registered range (metres, before the tier's scale), e.g. as the camera goes in or out of a building. */
@@ -74,8 +99,9 @@ export class SmallFeatureCull {
     if (rule) rule.range = range * this.rangeScale;
   }
 
-    removeRange(object: THREE.Object3D): void {
+  removeRange(object: THREE.Object3D): void {
     this.ranges.delete(object);
+    this.unlisten(object);
     for (const [o, c] of this.culled) {
       if (this.isUnder(o, object)) {
         o.layers.mask = c.mask;
@@ -86,8 +112,10 @@ export class SmallFeatureCull {
 
   update(camera: THREE.Camera): void {
     if (this.ratio <= 0 && !this.ranges.size) return;
-    if (this.frame++ % this.every !== 0) return;
+    // Every frame, so what is added between sweeps is measured from where the camera is now.
     camera.getWorldPosition(this.camPos);
+    this.placed = true;
+    if (this.frame++ % this.every !== 0) return;
     if (this.ratio > 0) this.visit(this.root, null);
     // Without the size test only the detail ranges' subtrees need a visit.
     else for (const [o, rule] of this.ranges) if (this.inScene(o)) this.visit(o, rule);
@@ -112,6 +140,14 @@ export class SmallFeatureCull {
   dispose(): void {
     this.reset(0);
     this.ranges.clear();
+    for (const o of [...this.listeners.keys()]) this.unlisten(o);
+  }
+
+  private unlisten(object: THREE.Object3D): void {
+    const listener = this.listeners.get(object);
+    if (!listener) return;
+    object.removeEventListener('childadded', listener);
+    this.listeners.delete(object);
   }
 
   private visit(o: THREE.Object3D, rule: Range | null): void {
