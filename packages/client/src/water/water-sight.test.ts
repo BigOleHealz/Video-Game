@@ -42,7 +42,8 @@ describe('water sight', () => {
     for (let i = 0; i < SIGHT_HOLD + sweep + 1; i++) sight.update(cam, LEVEL);
     expect(sight.seen).toBe(false);
     blocked = false;
-    for (let i = 0; i < sweep; i++) sight.update(cam, LEVEL);
+    // Out of sight it casts the whole grid each frame: back in sight the first frame, not a sweep later.
+    sight.update(cam, LEVEL);
     expect(sight.seen).toBe(true);
   });
 

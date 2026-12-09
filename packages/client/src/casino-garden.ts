@@ -19,12 +19,6 @@ const TOPIARY: readonly { x: number; z: number }[] = [
   { x: -68, z: 37.3 }, { x: -54, z: 37.3 }, { x: -68, z: 50.7 }, { x: -54, z: 50.7 }, { x: -61, z: 37.3 }, { x: -61, z: 50.7 },
 ];
 
-/**
- * The casino gardens: the old arcade's block, east of the forecourt, as a formal garden. Cream travertine with gold inlay,
- * white marble walks either side of a long reflecting pool with geysers and laminar arcs (casino-garden-fountain.ts), boxwood parterres edged in roses,
- * brass lamps, and (from the asset library, once loaded) two marble statues, and garden urns.
- * Palms are added to the street palms' instanced draw (props.ts). Primitives merge per material into six draws, plus the fountain's.
- */
 /** Metres round the garden's bounds that count as in view, so its statues are in before it is. */
 const DRESS_MARGIN = 6;
 /** Within this of its bounds (m) the garden's statues load whether it's in view or not. */
@@ -45,6 +39,12 @@ export function gardenSeen(camera: THREE.Camera): boolean {
   return seenFrustum.intersectsSphere(GARDEN_BOUNDS);
 }
 
+/**
+ * The casino gardens: the old arcade's block, east of the forecourt, as a formal garden. Cream travertine with gold inlay,
+ * white marble walks either side of a long reflecting pool with geysers and laminar arcs (casino-garden-fountain.ts), boxwood parterres edged in roses,
+ * brass lamps, and (from the asset library, once loaded) two marble statues, and garden urns.
+ * Palms are added to the street palms' instanced draw (props.ts). Primitives merge per material into six draws, plus the fountain's.
+ */
 export class CasinoGardenView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
@@ -201,6 +201,7 @@ export class CasinoGardenView {
 
   dispose(): void {
     this.disposed = true;
+    this.pending = null;
     this.foliage.dispose();
     // The library's models share their geometry and textures with it: leave those to the library.
     for (const p of this.props) this.group.remove(p);

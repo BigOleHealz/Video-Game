@@ -673,8 +673,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let towerState = (): { id: string; index: number; down: number; chunked: boolean }[] =>
     sim.destruction.buildings.filter((b) => b.plan.tower).map((b) => ({ id: b.id, index: b.index, down: sim.destruction.downIn(b), chunked: false }));
   let bay: BayWater | null = null;
-  /** Whether any of the bay is in sight (water/water-sight.ts): the planar reflection is drawn only then (Medium and High). */
-  const waterSight = profile.water.reflection > 0 ? new WaterSight((ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max)?.t ?? null) : null;
+  /**
+   * Whether any of the bay is in sight (water/water-sight.ts): the planar reflection is drawn only then (Medium and High).
+   * Cast as from the air: the sea's invisible edge walls (for boats and swimmers) hide no water.
+   */
+  const waterSight = profile.water.reflection > 0 ? new WaterSight((ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max, undefined, true)?.t ?? null) : null;
   let causeway: Causeway | null = null;
   let highway: HighwayView | null = null;
   /** Barnacles, algae and the splash band on everything standing in the sea; its detail texture loads on the first dive. */

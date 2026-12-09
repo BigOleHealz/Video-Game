@@ -55,7 +55,10 @@ export class WaterSight {
     }
     const { cols, rows } = this.grid;
     const total = cols * rows;
-    for (let n = 0; n < this.perFrame; n++) {
+    // While no water is in sight, the whole grid every frame: water coming into view gets its reflection the frame it
+    // shows, not up to a sweep later. Cheap next to the reflection pass it saves, and in sight the first hit ends it.
+    const rays = this.seen ? this.perFrame : total;
+    for (let n = 0; n < rays; n++) {
       const cell = this.cursor;
       this.cursor = (this.cursor + 1) % total;
       const i = cell % cols;
