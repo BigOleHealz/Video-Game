@@ -167,7 +167,13 @@ export const SEAWALL_FOOT = WATER_LEVEL - 2.6;
  * The mainland's ground: sidewalk paving over the land, asphalt along each road's own span, paint,
  * and a concrete seawall round the edge. The bay itself is water/water.ts.
  */
-export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material }): { group: THREE.Group; dispose(): void } {
+export function buildStreets(
+  layout: BlockLayout,
+  materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material },
+  /** The lawns and their edging, where the caller has them already (a part of the layout: the Strip's ground is built on its own). */
+  given?: { rects: readonly (readonly [number, number, number, number])[]; edges: { x0: number; z0: number; x1: number; z1: number }[] },
+): { group: THREE.Group; dispose(): void } {
+  const lawnList = given?.rects ?? lawnRects(layout);
   const group = new THREE.Group();
   group.name = 'streets';
   // Over a bridge the road, sidewalks and paint ride its raised deck.
@@ -203,7 +209,7 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
         if (ce - cw > 1e-3 && cs - cn > 1e-3) holes.push({ west: cw, east: ce, north: cn, south: cs });
       }
       // Its lawns too: a few centimetres over paving read as stripes from a few hundred metres off.
-      for (const [w, n, e, so] of lawnRects(layout)) if (w >= l.west && e <= l.east && n >= l.north && so <= l.south) holes.push({ west: w, east: e, north: n, south: so });
+      for (const [w, n, e, so] of lawnList) if (w >= l.west && e <= l.east && n >= l.north && so <= l.south) holes.push({ west: w, east: e, north: n, south: so });
     }
     for (const p of holes) {
       rects = rects.flatMap(([w, e, n, s]): [number, number, number, number][] => {
@@ -252,9 +258,9 @@ export function buildStreets(layout: BlockLayout, materials: { asphalt: THREE.Ma
     ].map((g) => laneAttribute(g, null)),
   ], asphalt, 'roads');
   // Lawns on the open ground (ground-zones.ts), a few centimetres proud of the paving, inside a low concrete edging.
-  const lawns = lawnRects(layout);
+  const lawns = lawnList;
   if (lawns.length) add(lawns.map(([w, n, e, so]) => rect(w, e, n, so, LAWN_TOP)), grass, 'lawns');
-  const edging = lawnEdges(layout).map((e) =>
+  const edging = (given?.edges ?? lawnEdges(layout)).map((e) =>
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
   // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
