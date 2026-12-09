@@ -592,6 +592,13 @@ const BASE_MIDDLE = { x: -195, z: -205 } as const;
 /** Whether the camera at (x, z) is near enough to the base to load its models. */
 export const nearBase = (x: number, z: number): boolean => Math.hypot(x - BASE_MIDDLE.x, z - BASE_MIDDLE.z) < BASE_MODEL_RANGE;
 
+/**
+ * Whether a base vehicle or aircraft at (x, z) is near enough to the camera at (cx, cz) to load its model. Never before
+ * the camera follows a player (`placed`): until the first snapshot places one it waits at the world origin, 247 m from
+ * the motor pool's first Humvee, and fetched its model (0.48 MB) with the first download at the spawn.
+ */
+export const nearCameraModel = (placed: boolean, cx: number, cz: number, x: number, z: number): boolean => placed && Math.hypot(x - cx, z - cz) < BASE_MODEL_RANGE;
+
 /** The longest stretch of razor wire drawn as one mesh (m): short enough that only the fence near the camera draws. */
 export const RAZOR_STRETCH = 40;
 
