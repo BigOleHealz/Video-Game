@@ -1965,7 +1965,16 @@ How it's made, for anyone extending it:
 - **The cache** (`sunbreakCache()`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
-### Isla Larga barrier island, a Miami Beach-style strip north of the highway (spec only: not built until the owner says go)
+### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point built, the rest not yet)
+
+**Status (2026-12-09).** The owner said go on 2026-12-08 (extend Isla Larga, 3 km, remove both backdrops), building from the north end down, one slice at a time and no next slice without their word. **Slice 1, North Point, is built:**
+
+- The North Beach and South Beach backdrops are gone; the bay's east wall is at x 5360 (not the 5900 below, so the sea's walls keep the 320 m airspace margin `offshore.test.ts` holds them to past the outermost land).
+- North Point is, for now, its own natural isle (`shared/world/north-point.ts`, a `CayDef` drawn and planted by the keys' terrain and flora, x 4601..5036, z -2371..-3001): a sand spit and cove on the north tip, a 60 m Atlantic beach, a fore-dune and back dune, the park's scrub, palms and lawns behind them, a boat landing on the bay side, and its own shallow bank (`north-point-bank.ts`). Its south shore is a plain beach until the next slice joins it to the strip. The client builds its heightfield a few rows a frame as the camera nears it (`isleFieldBuild`), so joining costs nothing.
+- Three dune walkovers and the fishing pier (`north-point-works.ts`: decks stood on through `northPointStand`, skirts, piles and rails as solids; drawn by `client/north-point-works-view.ts` in the kit's deck and piling timber). The pier runs 270 m out from the park walk to a T-head over 9 m of water, with lamp posts that glow at night (no lights), benches and a sign; rod fishing works off it.
+- Sea oats on the dunes (`client/sea-oats.ts`, model `cays/sea-oats` baked by `tools/assets/src/make-sea-oats.ts` from Poly Haven's CC0 grass scan), with a green dusting on the dune sand under them so the dunes read as grown over from further off.
+- Cost: Low reads 470k to 610k triangles at North Point (sea oats under 40k, the works about 30k); Medium's spawn download is unchanged (the island's assets load only near it).
+
 
 The owner asked (2026-12-09) for "a new tall and relatively narrow barrier island north of Isla Larga ... like Miami Beach. Or you can just extend Isla Larga altogether." This is the plan. Diagram: [`docs/barrier-island.svg`](barrier-island.svg) (plan view and a cross-section, to scale). Nothing here touches the airport island, its drawbridge or the trumpet (the owner is using their brother's airport).
 

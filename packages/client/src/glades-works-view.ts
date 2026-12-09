@@ -20,7 +20,7 @@ const CENTRE = { x: 1800, z: -1350 } as const;
 /** How far the works reach from CENTRE (the loop's far end, the dayboards at the channel's mouth). */
 const SPAN = 640;
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 
 /** A shade per material: weathered boards, darker structure, dark wet piles; painted siding; galvanised roofing. */
 const SHADE = {
@@ -34,7 +34,7 @@ const SHADE = {
 } as const satisfies Record<string, Rgb>;
 
 /** Only position, normal, uv and color: every merged part must agree on its attributes. */
-function tidy(g: THREE.BufferGeometry, c: Rgb): THREE.BufferGeometry {
+export function tidy(g: THREE.BufferGeometry, c: Rgb): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
   for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') n.deleteAttribute(k);
   const count = n.getAttribute('position').count;
@@ -51,7 +51,7 @@ function tidy(g: THREE.BufferGeometry, c: Rgb): THREE.BufferGeometry {
  * about its own z (a stair's stringer); uv in metres, the grain along its length (`across`: the top's grain across it,
  * as a boardwalk's boards).
  */
-function obox(x: number, y: number, z: number, lx: number, ly: number, lz: number, yaw = 0, pitch = 0, across = false): THREE.BufferGeometry {
+export function obox(x: number, y: number, z: number, lx: number, ly: number, lz: number, yaw = 0, pitch = 0, across = false): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(lx, ly, lz);
   const uvs = g.getAttribute('uv') as THREE.BufferAttribute;
   // Faces in order +x, -x, +y, -y, +z, -z, four vertices each: their (u, v) extents in metres.
@@ -73,7 +73,7 @@ function obox(x: number, y: number, z: number, lx: number, ly: number, lz: numbe
 }
 
 /** A round post from y0 to y1 at (x, z). */
-function post(x: number, z: number, y0: number, y1: number, r: number, sides = 6): THREE.BufferGeometry {
+export function post(x: number, z: number, y0: number, y1: number, r: number, sides = 6): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r * 0.92, r, y1 - y0, sides, 1, true);
   const uvs = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getY(i) * (y1 - y0), uvs.getX(i) * r * 6.3);
@@ -554,7 +554,7 @@ function dayboardTexture(boards: ReturnType<typeof dayboards>): THREE.Texture | 
 }
 
 /** A park sign's face: brown board, routed cream lettering, a border. */
-function signTexture(lines: readonly (readonly [string, number])[], w = 1024, h = 384): THREE.Texture | null {
+export function signTexture(lines: readonly (readonly [string, number])[], w = 1024, h = 384): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = w;

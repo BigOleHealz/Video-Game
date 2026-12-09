@@ -86,6 +86,34 @@ const ABSORPTION = new THREE.Vector3(0.75, 0.34, 0.4);
 const CLEAR_ABSORPTION = new THREE.Vector3(0.42, 0.075, 0.07);
 /** Shore distance field: how far its gradient reaches, and texels per side. */
 const SHORE_RANGE = 40;
+/** Coasts whose boxes lie closer than this (m) share one baked field. */
+const COAST_GROUP_GAP = 800;
+
+type Outline = readonly (readonly [number, number])[];
+
+/** Natural coasts gathered into clusters whose boxes lie within COAST_GROUP_GAP of each other, in the order given. */
+export function coastGroups(outlines: readonly Outline[]): Outline[][] {
+  const boxes = outlines.map((o) => {
+    const xs = o.map((p) => p[0]);
+    const zs = o.map((p) => p[1]);
+    return { w: Math.min(...xs), e: Math.max(...xs), n: Math.min(...zs), s: Math.max(...zs) };
+  });
+  const group = outlines.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let a = 0; a < outlines.length; a++) {
+    for (let b = a + 1; b < outlines.length; b++) {
+      const [p, q] = [boxes[a]!, boxes[b]!];
+      if (Math.max(p.w - q.e, q.w - p.e, p.n - q.s, q.n - p.s) < COAST_GROUP_GAP) group[root(b)] = root(a);
+    }
+  }
+  const out = new Map<number, Outline[]>();
+  outlines.forEach((o, i) => {
+    const r = root(i);
+    if (!out.has(r)) out.set(r, []);
+    out.get(r)!.push(o);
+  });
+  return [...out.values()];
+}
 const SHORE_RES = 512;
 /** Depth of the seabed shelf at the foot of the seawall, and of the bay floor beyond it. */
 const SHELF_DEPTH = 2.4;
@@ -539,8 +567,10 @@ export class BayWater {
     // Shore: distance to the nearest edge, foam along it, a lapping wash just off it, silty water close in.
     const shoreUv = p.xz.sub(vec2(shore.x0, shore.z0)).div(shore.size);
     let toShore: FloatNode = texture(shoreTex, shoreUv).r.mul(SHORE_RANGE);
-    if (options.coasts?.length) {
-      const coast = bakeOutlineField(options.coasts, SHORE_RES, SHORE_RANGE, BEACH_WATERLINE);
+    // One field per cluster of coasts (the keys together, North Point on its own 3 km east): one square over all of them
+    // would spread its texels over kilometres of open sea between.
+    for (const group of coastGroups(options.coasts ?? [])) {
+      const coast = bakeOutlineField(group, SHORE_RES, SHORE_RANGE, BEACH_WATERLINE);
       const coastTex = new THREE.DataTexture(coast.data, coast.res, coast.res, THREE.RedFormat, THREE.UnsignedByteType);
       coastTex.minFilter = coastTex.magFilter = THREE.LinearFilter;
       coastTex.wrapS = coastTex.wrapT = THREE.ClampToEdgeWrapping;

@@ -2057,6 +2057,15 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The sawgrass on Sawgrass Island (packages/client/src/glades-flora.ts). The scan's single blades, green and dry sets side by side in one atlas, bent into clumps of blade strips: a full clump for near and a light one for the middle distance (tools/assets/src/make-sawgrass.ts).
 
+## cays/sea-oats
+
+"Grass Medium 02" from Poly Haven
+https://polyhaven.com/a/grass_medium_02
+Licensed under CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The sea oats on North Point's dunes (packages/client/src/sea-oats.ts). The scan's single blades bent into narrow arching sea oats leaves, with seed stalks and drooping panicles of spikelets cut from its stubby dry blade: a full clump for near and a light one for the middle distance (tools/assets/src/make-sea-oats.ts).
+
 ## glades/bald-cypress
 
 "Bald Cypress" by BaptisteBerard
