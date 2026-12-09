@@ -133,6 +133,22 @@ describe('WebGL links side by side under the loading screen', () => {
     bg.dispose();
   });
 
+  // A real KHR_parallel_shader_compile stays for compileAsync's warm-ups once the loading screen is gone.
+  it("keeps a context's own parallel compile after loading", () => {
+    const { renderer, backend, queries } = fakeWebGL();
+    const ext = { COMPLETION_STATUS_KHR: 0x91b1 };
+    backend.parallel = ext;
+    const bg = compilePipelinesInBackground(renderer, { webglWhileLoading: true });
+    expect(backend.parallel).toBe(ext);
+    // No stand-in status: the context's own answers.
+    expect(backend.gl.getProgramParameter({} as WebGLProgram, 0x91b1)).toBe(true);
+    expect(queries).toEqual([0x91b1]);
+    bg.loaded();
+    expect(backend.parallel).toBe(ext);
+    bg.dispose();
+    expect(backend.parallel).toBe(ext);
+  });
+
   // Regression: the perf check's hour change rebuilt materials while their links were pending, and three then finished
   // a released pipeline ("parameter 1 is not of type 'WebGLProgram'").
   it('skips finishing a pipeline released while its link was pending', () => {

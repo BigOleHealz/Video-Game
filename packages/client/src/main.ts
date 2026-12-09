@@ -1,6 +1,5 @@
 import { COASTAL_GUN_ID_BASE, COASTAL_GUN_INTERVAL_TICKS, COASTAL_GUN_TRUNNION, coastalGunFire, coastalGunnerAt, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack } from '@game/shared';
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
-import { cheapShadowAlpha } from './shadow-alpha';
 import { serializeCompileAsync } from './compile-queue';
 import { LoadScreen } from './load-screen';
 import * as THREE from 'three/webgpu';
@@ -523,9 +522,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const renderer = new THREE.WebGPURenderer({ antialias: scale.msaa, forceWebGL: params.has('webgl') });
   await renderer.init();
   // New shaders met mid-game compile in the background instead of freezing the GPU for seconds (async-pipelines.ts).
-  // On WebGL only under the loading screen, where the spawn's program links then run side by side; `?links=serial` keeps
-  // the old one-at-a-time links (to compare).
-  const backgroundPipelines = compilePipelinesInBackground(renderer, { webglWhileLoading: params.get('links') !== 'serial' });
+  // On WebGL only under the loading screen, where the spawn's program links then run side by side.
+  const backgroundPipelines = compilePipelinesInBackground(renderer, { webglWhileLoading: true });
   // Warm-ups call compileAsync side by side; three keeps one precompile state, so they take turns (compile-queue.ts, #918).
   const compileQueue = serializeCompileAsync(renderer);
   // And their node builds (the JavaScript half) run a few ms a frame once the world is up (deferred-builds.ts).
@@ -638,8 +636,6 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   loading.step('build');
   const disposers: (() => void)[] = [];
   disposers.push(() => loading.dispose(), () => backgroundPipelines.dispose(), () => compileQueue.dispose());
-  // Opaque colours stay out of shadow-pass shaders (fewer, smaller shadow programs at the spawn).
-  disposers.push(cheapShadowAlpha(renderer));
   const fade = new ScreenFade();
   disposers.push(() => fade.dispose());
   const interiorLight = new InteriorLight(renderer, world.pmrem, haveAssets ? assets : null);

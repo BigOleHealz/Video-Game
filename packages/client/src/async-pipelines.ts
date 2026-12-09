@@ -44,6 +44,8 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, opt
   const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, linking: false, reset: () => {}, drawReady: (draw) => { draw(); return true; }, loaded: () => {}, dispose: () => {} };
   const backend = renderer.backend as WebGLBackendLike & { isWebGPUBackend?: boolean };
   const webgl = !backend.isWebGPUBackend;
+  // A context with KHR_parallel_shader_compile keeps it after loading (compileAsync's warm-ups use it).
+  const nativeParallel = backend.parallel ?? null;
   if (webgl && !(options.webglWhileLoading && linkInParallel(backend))) return none;
   const pipelines = (renderer as unknown as { _pipelines?: { isReady?: (renderObject: unknown) => boolean; getForRender?: (renderObject: unknown, promises?: Promise<unknown>[] | null) => unknown } })._pipelines;
   const original = pipelines?.getForRender;
@@ -87,11 +89,11 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, opt
       // Mid-game the WebGL renderer builds as before (deferred-builds.ts takes over): only the links already issued
       // finish in the background.
       state.off = true;
-      backend.parallel = null;
+      backend.parallel = nativeParallel;
     },
     dispose: () => {
       pipelines.getForRender = original;
-      if (webgl) backend.parallel = null;
+      if (webgl) backend.parallel = nativeParallel;
       syncState.delete(renderer);
     },
   };
