@@ -90,7 +90,9 @@ export function* floraBuild(c: CayDef, f: IsleField, cover: CoverFn, thin = fals
       // On a sand island no palm stands out on the open dunes (sea oats and sea grape hold them).
       if (c.sand && !beachy && cv.sand > 0.5) continue;
       const groves = bankNoise(px / 45, pz / 45, c.seed + 9);
-      const chance = beachy ? share.beach * (groves > -0.2 ? 1 : 0.3) : share.inland * (groves > 0.25 ? 3 : 1);
+      // (None on a levelled shore, the Strip's: its own gardens and promenades plant the palms there, strip-dressing.ts.)
+      const wild = c.level ? 1 - c.level(px, pz) : 1;
+      const chance = (beachy ? share.beach * (groves > -0.2 ? 1 : 0.3) : share.inland * (groves > 0.25 ? 3 : 1)) * wild;
       if (rng.next() > chance) continue;
       if (!clearOf(px, pz, 3.2)) continue;
       if (palms.some((p) => Math.hypot(p.x - px, p.z - pz) < 4.5)) continue;
