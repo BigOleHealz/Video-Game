@@ -222,7 +222,9 @@ export function* cayScrubBuild(c: CayDef): Generator<void, CayScrubPlan> {
       const cv = coverAt(c, px, pz, h, inland, 0);
       const glade = bankNoise(px / 38, pz / 38, c.seed + 5) * 0.7 + bankNoise(px / 13, pz / 13, c.seed + 6) * 0.3;
       const lawn = c.lawns?.some((l) => Math.hypot(px - l.x, pz - l.z) < l.r * (1 + 0.15 * glade)) ?? false;
-      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (lawn ? 0.03 : glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97) * (c.sand?.scrub ?? 1);
+      // Levelled shores (the Strip's, behind its gardens and its groomed beach) keep only a few clumps by the water.
+      const kept = c.level ? 1 - 0.8 * c.level(px, pz) : 1;
+      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (lawn ? 0.03 : glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97) * (c.sand?.scrub ?? 1) * kept;
       if (next() > chance) continue;
       if (!cayClearOf(c, px, pz, CAY_TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
