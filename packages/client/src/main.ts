@@ -7,7 +7,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
@@ -67,6 +67,7 @@ import { HighwayView, NEAR_RANGE } from './highway-view';
 import { CaysView } from './cays-view';
 import { GladesView } from './glades-view';
 import { GladesFlora, shellReach } from './glades-flora';
+import { MarshPress } from './marsh-press';
 import { GladesCampView } from './glades-camp-view';
 import { GladePads } from './glades-pads';
 import { GladesWorksView } from './glades-works-view';
@@ -683,6 +684,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let cays: CaysView | null = null;
   let glades: GladesView | null = null;
   let gladesFlora: GladesFlora | null = null;
+  let marshPress: MarshPress | null = null;
   let islaDressingView: IslaDressingView | null = null;
   let gladePads: GladePads | null = null;
   let gladesWorks: GladesWorksView | null = null;
@@ -895,10 +897,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Sawgrass Island north of the keys (glades.ts): its bed in tiles near the camera, its hammocks' ground, a canopy
     // proxy far off.
     if (layout.lands.includes(GLADE_MOUND_LAND)) {
-      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier), haveAssets ? assets : null);
+      // The sawgrass laid down under and behind the airboats, shared by the blades and the litter under them.
+      marshPress = new MarshPress();
+      glades = new GladesView(layout.lands, { sand: kit.material('sand'), grass: kit.material('grass') }, profile.tier, shellReach(profile.tier), haveAssets ? assets : null, marshPress);
       world.scene.add(glades.group);
       farLayers.add(glades.farGroup);
-      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier);
+      gladesFlora = new GladesFlora(haveAssets ? assets : null, profile.tier, marshPress);
       world.scene.add(gladesFlora.group);
       // Lily and spatterdock pads on the still water.
       gladePads = new GladePads(profile.tier, GLADE_BOX);
@@ -922,7 +926,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       gladesCamp = camp;
       world.scene.add(camp.group);
       disposers.push(() => camp.dispose());
-      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => gladePads?.dispose(), () => gladesWorks?.dispose());
+      disposers.push(() => glades?.dispose(), () => gladesFlora?.dispose(), () => marshPress?.dispose(), () => gladePads?.dispose(), () => gladesWorks?.dispose());
     }
     // Isla Larga's beach, park, lots, gardens and planting (shared world/isla-dressing.ts): built and downloaded only once
     // the camera nears the island, 4.6 km from the spawn.
@@ -1454,7 +1458,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   marine.seabed = (x, z) => seabedY(layout.lands, x, z);
   marine.bubbles = (x, y, z, n, width) => fx.bubbles(x, y, z, n, width);
   marine.onSpray = (e, dt) => fx.jetSpray(e, dt);
-  marine.onFanWash = (e, dt) => fx.fanWash(e, dt);
+  marine.onFanWash = (e, dt) => {
+    fx.fanWash(e, dt);
+    // Over the sawgrass prairie she throws spray off her chines and blows chaff astern.
+    if (gladeZoneAt(e.x, e.z) === GladeZone.Sawgrass) fx.marshSpray(e, dt);
+  };
   marine.onLanding = (e) => {
     fx.hullLanding(e);
   };
@@ -1746,7 +1754,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => mapUi.dispose());
   const unmountTouch = touchUi ? mountTouchControls(input.touch) : null;
   // 48 frames is 3.2 s at 15 Hz: the kill cam replays the last 2.5 s of them (kill-cam.ts), and interpolation needs only the newest few.
-  const buffer = new SnapshotBuffer(48);
+  // `?buffer=N` keeps N snapshots instead (screenshots replaying a stretch of play in slow time: debug.replay).
+  const buffer = new SnapshotBuffer(Math.max(48, Math.min(20_000, Number(params.get('buffer')) || 48)));
   let predictor: Predictor | null = null;
   const hud = new Hud();
   /** How many smuggled packages a player carries, as the last Smuggle message said. */
@@ -2520,6 +2529,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   /** Bodies a shark has hold of, by ragdoll key, so they're let go when it does. */
   const jawHeld = new Set<string>();
+  /** Bodies pinned in an alligator's jaws last frame, and where its teeth are this one. */
+  const gripped = new Set<string>();
+  const gripAt = new THREE.Matrix4();
   const jaw = new THREE.Vector3();
   world.scene.add(fx.group);
   // Blood: splats where shots hit people and pools under bodies, client-only, per tier (?gore=reduced|off).
@@ -2650,6 +2662,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (goreSetting !== 'off') fx.blood(x, WATER_LEVEL - 0.12, z, size, BAY_CURRENT);
   };
   seaLife.onGatorCall = (at, kind) => audio.gatorCall(at, kind);
+  seaLife.onGatorWater = (kind, x, y, z, yaw, size, dt) => {
+    if (kind === 'bow') fx.bowWave(x, z, yaw, size, dt);
+    else if (kind === 'surge') fx.whitewater(x, z, 0.8);
+    else if (kind === 'strike') fx.whitewater(x, z, 1.1);
+    else if (kind === 'churn') {
+      fx.whitewater(x, z, Math.min(0.75, size));
+      // Blood clouding up round it as it rolls (a little each time: it builds up).
+      if (goreSetting !== 'off' && Math.random() < 0.3) fx.blood(x, WATER_LEVEL - 0.15, z, 0.25, BAY_CURRENT);
+    } else fx.bubbles(x, y, z, size, 0.8);
+  };
   seaLife.onSnap = (x, y, z) => {
     if (gibs && gibs.eat(x, y, z, 1.3) > 0) fx.blood(x, y, z, 0.6, BAY_CURRENT);
   };
@@ -4424,6 +4446,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
+    /**
+     * Screenshots: draws the world from this server tick, moving on by each frame's time (with fixedDt, in even steps
+     * however slow the renderer), so a software-rendered page can film a few seconds of play frame by frame. Needs
+     * `?buffer=` big enough to keep the snapshots it lags behind; null draws live again.
+     */
+    replayTick: null as number | null,
+    /** Screenshots: frames left to run before the loop idles (null runs freely). */
+    frameBudget: null as number | null,
     /** Frames the renderer has drawn (moves only while the loop reaches its draw). */
     get framesDrawn() { return renderer.info.frame; },
     /** Errors the frame loop caught and skipped (frame-guard.ts), and a message to throw from every frame (tests). */
@@ -4548,6 +4578,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // WebGL under the loading screen: the view's programs are linking side by side (async-pipelines.ts). A frame drawn
     // now would draw part of it at the cost of a whole one (seconds under SwiftShader), and keep the page from the socket.
     if (!loading.finished && backgroundPipelines.linking) return;
+    // Screenshots: with a frame budget set, only that many more frames run (a film steps one frame per picture).
+    if (debug.frameBudget !== null) {
+      if (debug.frameBudget <= 0) return;
+      debug.frameBudget--;
+    }
     const now = performance.now();
     // The isles' ground stands well before anyone predicted (or a ragdoll near the camera) can reach it: a jet covers
     // ISLE_REACH in about three seconds, and a key's ground is ready the frame its box comes in reach. Only once we're
@@ -4585,7 +4620,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       killUi.hide();
       killShown = false;
     }
-    const estimatedTick = killFrame ? killFrame.tick + INTERP_DELAY_TICKS : photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT;
+    if (debug.replayTick !== null) debug.replayTick += frameDt / TICK_DT;
+    const estimatedTick = debug.replayTick ?? (killFrame ? killFrame.tick + INTERP_DELAY_TICKS : photo.active ? photoTick : buffer.latestTick + (now - lastSnapshotAt) / 1000 / TICK_DT);
     lastEstimatedTick = estimatedTick;
     input.viewTick = Math.max(0, Math.round(estimatedTick - INTERP_DELAY_TICKS));
 
@@ -5439,7 +5475,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const atMissiles = onBoat && isMissileStation(predictor?.vehicle, predictor?.state?.seat);
     const navalGunner = onBoat && (isDestroyerGunner(predictor?.vehicle, predictor?.state?.seat) || atMissiles);
     const atHelmOfShip = onBoat && !!predictor?.vehicle && isDestroyer(predictor.vehicle) && !navalGunner;
-    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (navalGunner ? 'naval' : atHelmOfShip ? 'ship' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
+    const zoomMode: ZoomMode | null = seatedNow ? null : gunning ? 'gunner' : flying ? (isHelicopter(predictor!.vehicle!) ? 'heli' : 'jet') : onBoat ? (navalGunner ? 'naval' : atHelmOfShip ? 'ship' : isAirboat(predictor!.vehicle!) ? 'airboat' : 'boat') : inTank ? 'tank' : inArmor ? 'armor' : inside ? 'car' : caveCam ? 'cave' : casino || indoors || sunbreakRoof !== null ? 'indoor' : 'foot';
     // With the mortar laid the wheel or a pinch zooms the spotter's view instead.
     if (mortarAimer.laid) mortarAimer.zoomBy(zoomAsked);
     else if (zoomMode && !mapUi.isOpen) cameraZoom.zoom(zoomMode, zoomAsked);
@@ -5883,8 +5919,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       fishingUi.frame({ ready, phase: fishingPhase(), charge: castFrom >= 0 ? Math.min(1, (localTick - castFrom) / (CAST_CHARGE_SECONDS * TICK_HZ)) : null, fight: fs?.fight ?? null, mode: fs?.mode ?? 0, ground: fs && fs.phase === FishingPhase.Out ? groundAt(fs.lureX, fs.lureZ, water) : null, water });
     }
     const jawHolding = new Set<string>();
+    // An alligator's prey is pinned in its jaws and turns with its death roll (ragdolls.grip); a shark's is pulled along.
+    const gripping = new Set<string>();
     for (const a of animals) {
-      if (a.phase !== MarinePhase.Feed || !a.target || !seaLife.jaws(a.id, jaw)) continue;
+      if (a.species !== Species.Alligator || (a.phase !== MarinePhase.Bite && a.phase !== MarinePhase.Feed) || !a.target || !seaLife.gatorGrip(a.id, gripAt)) continue;
+      const key = `p${a.target}`;
+      gripping.add(key);
+      ragdolls.grip(key, gripAt);
+    }
+    for (const key of gripped) if (!gripping.has(key)) ragdolls.grip(key, null);
+    gripped.clear();
+    for (const key of gripping) gripped.add(key);
+    for (const a of animals) {
+      if (a.phase !== MarinePhase.Feed || a.species === Species.Alligator || !a.target || !seaLife.jaws(a.id, jaw)) continue;
       const key = `p${a.target}`;
       jawHolding.add(key);
       ragdolls.hold(key, jaw);
@@ -6890,6 +6937,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     highway?.update(camera.position.x, camera.position.z);
     cays?.update(camera.position.x, camera.position.z, underwater.submerged, camera);
     glades?.update(camera.position.x, camera.position.z, camera.far);
+    marshPress?.update(withBoatPose(boatPoses), frameDt, camera.position);
     gladesFlora?.update(camera);
     islaDressingView?.update(camera);
     gladePads?.update(camera);

@@ -374,6 +374,46 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it("an alligator's jaws pin a knocked-down swimmer crosswise at the waist and spin them with its roll, then let go", () => {
+    const r = new Ragdolls(new PhysicsWorld(CITY), 8);
+    const { root, bones } = avatar(5);
+    const swimmer = person({ x: 150, z: 0, y: WATER_LEVEL - 1.25 });
+    run(r, root, swimmer, 0.1);
+    expect(run(r, root, { ...swimmer, down: true }, 0.3)).toBe('limp');
+    // Its head points down -Z at the surface; the roll turns it about its own length.
+    const jaws = new THREE.Matrix4();
+    const place = new THREE.Vector3(150, WATER_LEVEL - 0.1, -0.5);
+    const spin = (angle: number) => jaws.compose(place, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle), new THREE.Vector3(1, 1, 1));
+    const pelvis = () => at(bones.get('Pelvis')!);
+    const chest = () => at(bones.get('Spine1')!);
+    let angle = 0;
+    for (let t = 0; t < 0.5; t += 1 / 60) {
+      r.grip('p7', spin(angle));
+      run(r, root, { ...swimmer, down: true }, 1 / 60);
+    }
+    expect(r.gripped('p7')).toBe(true);
+    // In the jaws, across them: the spine runs out sideways (along X), not along the animal.
+    expect(pelvis().distanceTo(place)).toBeLessThan(0.3);
+    const across = chest().sub(pelvis()).normalize();
+    expect(Math.abs(across.x)).toBeGreaterThan(0.8);
+    // Rolled half a turn: the body goes round with it, the chest now out the other side.
+    const before = Math.sign(across.x);
+    for (let t = 0; t < 0.6; t += 1 / 60) {
+      angle += Math.PI / 36;
+      r.grip('p7', spin(angle));
+      run(r, root, { ...swimmer, down: true }, 1 / 60);
+    }
+    const after = chest().sub(pelvis()).normalize();
+    expect(Math.sign(after.x)).toBe(-before);
+    for (const b of bones.values()) expect(Number.isFinite(at(b).x + at(b).y + at(b).z)).toBe(true);
+    // Let go: free again, it floats off rather than staying stuck where the jaws were.
+    r.grip('p7', null);
+    expect(r.gripped('p7')).toBe(false);
+    run(r, root, { ...swimmer, down: true }, 1);
+    expect(pelvis().y).toBeGreaterThan(WATER_LEVEL - 0.8);
+    r.dispose();
+  });
+
   it('on a beach\'s slope a body lies on the sand, not sunk into it', () => {
     const r = new Ragdolls(new PhysicsWorld(CITY), 8);
     const { root, bones } = avatar(6);

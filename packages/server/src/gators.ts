@@ -42,6 +42,15 @@ const ROLL_HURT = 8;
 const ROLL_EVERY = 0.5;
 /** A kill is held this long (s): rolled and dragged off. */
 const HOLD_SECONDS = 4;
+/**
+ * Held in the jaws, the prey is kept down (limp, no control) this long past each tick (s), so they lie a moment once let
+ * go before getting up. The client pins their body in the jaws (ragdolls.grip) and turns it with the roll.
+ */
+const SEIZE_SECONDS = 0.6;
+/** Dragging a kill under: how far down it takes it (m, its middle, never into the mud), how fast (m/s), and on along its way (m/s). */
+const DRAG_DEPTH = 1.2;
+const DRAG_SINK = 0.45;
+const DRAG_SPEED = 0.6;
 /** After an attack it backs off this long (s) before it will go again, and swims home this long first. */
 export const GATOR_COOLDOWN = 15;
 const RETREAT_SECONDS = 4;
@@ -71,7 +80,7 @@ const toTicks = (s: number): number => Math.round(s / TICK_DT);
 export interface GatorWorld {
   sim: Simulation;
   lands: readonly Land[];
-  hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void };
+  hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void; seize?(id: number, ticks: number, tick: number): void };
 }
 
 /**
@@ -160,13 +169,21 @@ function retreat(a: Animal, tick: number, cooldown: number): void {
   a.phase = MarinePhase.Retreat;
   a.target = 0;
   a.bitten = false;
+  a.killed = false;
   a.until = tick + toTicks(RETREAT_SECONDS);
   a.next = tick + toTicks(cooldown);
 }
 
 /** One tick of an alligator (alive: Marine steps the dead). */
 export function stepGator(w: GatorWorld, a: Animal, tick: number): void {
-  if (!awake(w, a)) return;
+  if (!awake(w, a)) {
+    // Left mid-attack (its prey respawned far off, or went): it doesn't sleep holding nothing, but settles as it was.
+    if (a.phase !== MarinePhase.Cruise && a.phase !== MarinePhase.Bask) {
+      retreat(a, tick, 6);
+      a.phase = MarinePhase.Cruise;
+    }
+    return;
+  }
   const home = gatorHome(a.pod);
   const p = a.target ? w.sim.players.get(a.target) : undefined;
   const free = a.phase === MarinePhase.Cruise || a.phase === MarinePhase.Bask;
@@ -260,9 +277,19 @@ export function stepGator(w: GatorWorld, a: Animal, tick: number): void {
     } else if (tick >= a.until) retreat(a, tick, 6);
     return;
   }
-  // Jaws shut on them: a moment, then the roll, which keeps hurting (and the wound open) until it lets go.
+  // Jaws shut on them: a moment, then the roll, which keeps hurting (and the wound open) until it lets go. All the while
+  // they're down and held where its jaws are (their body is drawn in them, turning with it).
+  // Dead in its jaws and then seen alive: they've respawned somewhere else, and it has nothing.
+  if (a.killed && !isDead(prey)) {
+    retreat(a, tick, GATOR_COOLDOWN);
+    a.goalX = home.x;
+    a.goalZ = home.z;
+    return;
+  }
+  if (isDead(prey)) a.killed = true;
   w.hooks.wound(a.target, tick);
   a.speed = 0;
+  holdInJaws(w, a, prey, reach, tick);
   if (a.phase === MarinePhase.Bite) {
     if (tick >= a.until) {
       a.phase = MarinePhase.Feed;
@@ -271,24 +298,45 @@ export function stepGator(w: GatorWorld, a: Animal, tick: number): void {
     }
     return;
   }
-  // Rolling (Feed): its head stays on them; a live one is hurt every so often, a dead one held and dragged a little.
+  // Rolling (Feed): its head stays on them; a live one is hurt every so often, a dead one rolled, then dragged under.
   if (!isDead(prey) && tick - a.leapAt >= toTicks(ROLL_EVERY)) {
     w.hooks.hurt(a.target, ROLL_HURT, tick);
     a.leapAt = tick;
     if (isDead(prey)) a.until = tick + toTicks(HOLD_SECONDS);
   }
-  if (isDead(prey)) {
-    const step = 0.4 * TICK_DT;
+  if (isDead(prey) && a.until - tick < toTicks(HOLD_SECONDS - ROLL_SECONDS)) {
+    // The roll done: off with it along its way and down, as deep as the water lets it go.
+    const step = DRAG_SPEED * TICK_DT;
     const nx = a.x - Math.sin(a.goalX) * step;
     const nz = a.z - Math.cos(a.goalX) * step;
     if (gatorCanGo(w.lands, nx, nz)) {
       a.x = nx;
       a.z = nz;
     }
+    const floor = Math.max(bedY(a.x, a.z) + HAUL_LIFT * a.scale, WATER_LEVEL - DRAG_DEPTH);
+    a.y += clamp(floor - a.y, -DRAG_SINK * TICK_DT, DRAG_SINK * TICK_DT);
   }
   if (tick >= a.until) {
     retreat(a, tick, GATOR_COOLDOWN);
     a.goalX = home.x;
     a.goalZ = home.z;
   }
+}
+
+/** Where a gator's jaws are (its snout, `reach` ahead of its middle along its heading). */
+export function gatorJaws(a: { x: number; y: number; z: number; yaw: number }, reach: number): { x: number; y: number; z: number } {
+  return { x: a.x - Math.sin(a.yaw) * reach, y: a.y, z: a.z - Math.cos(a.yaw) * reach };
+}
+
+/** Live prey in the jaws: kept down and moved to where the jaws are, so they're there when it lets go. */
+function holdInJaws(w: GatorWorld, a: Animal, prey: SimPlayer, reach: number, tick: number): void {
+  // (A dead body is the client's to draw in the jaws: the server leaves where it died to the respawn.)
+  if (isDead(prey)) return;
+  w.hooks.seize?.(a.target, toTicks(SEIZE_SECONDS), tick);
+  const jaws = gatorJaws(a, reach * 0.92);
+  if (Math.hypot(jaws.x - prey.x, jaws.z - prey.z) < 0.01) return;
+  prey.vx = prey.vz = 0;
+  prey.x = jaws.x;
+  prey.z = jaws.z;
+  w.sim.physics.placeCharacter(a.target, prey.x, prey.y, prey.z);
 }

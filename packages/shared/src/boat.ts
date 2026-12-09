@@ -3,6 +3,7 @@ import { clearanceAt, type Bridge } from './bridge';
 import type { DriveInput, VehicleHooks, VehicleState } from './vehicle';
 import { seabedY, WATER_LEVEL } from './water';
 import type { Land } from './world/block';
+import { gladeZoneAt, GladeZone } from './world/glades-bank';
 import { DESTROYER_AIR_DRAFT, DESTROYER_BEAM, DESTROYER_HULL_TOP, DESTROYER_KEEL, DESTROYER_LENGTH, destroyerActive, stepDestroyerHelm } from './warship';
 import { SUB_DIVE_ACCEL, SUB_DIVE_SPEED, SUB_KEEL, SUB_PLANE, SUB_SCALE, SUB_STEP, SUB_TOP, SUB_TURN, subFloor, subLowest } from './sub';
 
@@ -73,6 +74,15 @@ export interface BoatSpec {
   fan?: number;
   glide?: number;
   asternThrust?: number;
+  /**
+   * A flat, keelless hull's slide: `maxSkid`, the most angle (rad) her track runs outside her heading (in place of the
+   * keeled hulls' MAX_SKID, whatever the throttle); `slide`, how quickly that skid builds and dies away (1/s, in place
+   * of `grip`, and the same on or off the throttle: the water holds the hull, not the fan); `scrub`, the share of her
+   * speed a full sideways skid takes off (a hull skating sideways ploughs, so a hard turn bleeds speed).
+   */
+  maxSkid?: number;
+  slide?: number;
+  scrub?: number;
 }
 
 /**
@@ -214,23 +224,26 @@ export const AIRBOAT: BoatSpec = {
   astern: 3.5,
   thrust: 5.2,
   brake: 3.2,
-  drag: 1.6,
-  dragSpeed: 0.09,
-  rudder: 1.5,
+  drag: 2.4,
+  dragSpeed: 0.1,
+  rudder: 0.55,
   flow: 2,
-  response: 3,
-  grip: 2.2,
+  response: 2.2,
+  grip: 1.3,
   trim: 0.03,
-  heel: 0.012,
-  maxHeel: 0.12,
-  coast: 0.25,
+  heel: -0.004,
+  maxHeel: 0.05,
+  coast: 0.1,
   attitude: 3,
   airDraft: 2.3,
   boardRange: 1.8,
   exitSide: 1.1,
-  fan: 0.55,
+  fan: 1.6,
   glide: 0.3,
   asternThrust: 0.25,
+  maxSkid: 0.4,
+  slide: 1.5,
+  scrub: 0.6,
 };
 
 /**
@@ -310,6 +323,11 @@ export const isAirboat = (v: Pick<VehicleState, 'model'>): boolean => v.model ==
 
 /** An airboat skimming a marsh: drag (m/s²) from the grass and mud under her, at a full `glide` of it. */
 const GLIDE_DRAG = 1.4;
+/**
+ * Standing sawgrass under an airboat that floats (the prairie: a hand of water over the marl): the blades drag at her
+ * flat bottom like this share of a full glide, so she runs about a fifth slower there and coasts shorter than on open water.
+ */
+const SAWGRASS_GLIDE = 0.6;
 
 /**
  * How aground a hull is (0 afloat, 1 held): for most, the grounding's own measure; an airboat skims whatever stands
@@ -397,12 +415,16 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const aground = grounded ? heldBy(spec, grounded) : 0;
   const bite = 1 - aground;
   // An airboat over the marsh: the grass and mud under her drag at her (she still has her fan's bite), taking off up
-  // to a third of her speed and some of her pull.
-  const share = spec.glide !== undefined && grounded && grounded.y > WATER_LEVEL ? Math.min(1, (grounded.y - WATER_LEVEL) / spec.glide) : 0;
+  // to a third of her speed and some of her pull, and a fifth in standing sawgrass she floats over.
+  const bank = spec.glide !== undefined && grounded && grounded.y > WATER_LEVEL ? Math.min(1, (grounded.y - WATER_LEVEL) / spec.glide) : 0;
+  const grass = spec.glide !== undefined && physics && gladeZoneAt(v.x, v.z) === GladeZone.Sawgrass ? SAWGRASS_GLIDE : 0;
+  const share = Math.max(bank, grass);
   const skim = GLIDE_DRAG * share;
-  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead) * bite * (1 - share / 3);
+  // A flat hull skating sideways ploughs: the skid takes speed off her, driven or coasting.
+  const skate = spec.scrub === undefined ? 0 : spec.scrub * Math.min(1, Math.abs(v.lateral) / Math.max(1, Math.abs(v.speed)));
+  const target = throttle * (throttle < 0 ? spec.astern : spec.ahead) * bite * (1 - share / 3) * (1 - skate);
   const thrust = spec.thrust * (throttle < 0 ? (spec.asternThrust ?? 1) : 1);
-  const rate = !throttle || !bite ? spec.drag + spec.dragSpeed * Math.abs(v.speed) + skim : target * v.speed < 0 ? spec.brake : Math.max(0.1, thrust * bite - skim);
+  const rate = !throttle || !bite ? spec.drag + spec.dragSpeed * Math.abs(v.speed) + skim + skate * spec.thrust : target * v.speed < 0 ? spec.brake : Math.max(0.1, thrust * bite - skim);
   v.speed = grid(v.speed + clamp(target - v.speed, -rate * dt, rate * dt), SPEED_GRID);
   // The sand's drag grows with the square of how far aground: a hull just touching slides, one a draft up is held.
   // Ploughing up the slope takes all of it; sliding back down toward deep water (her weight helping) a quarter.
@@ -417,10 +439,12 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
   const wash = spec.fan === undefined ? 0 : spec.fan * Math.abs(throttle) * Math.max(0, 1 - Math.abs(v.speed) / spec.ahead);
   const targetSpin = v.steer * spec.rudder * bite * ((power * v.speed) / (spec.flow + Math.abs(v.speed)) + wash);
   v.spin = approach(v.spin, targetSpin, 1 - Math.exp(-spec.response * dt), SPIN_GRID);
-  // The stern swings out: the hull's track points outside its heading.
-  const grip = spec.grip * power;
-  const skid = clamp(-v.spin / grip, -MAX_SKID * (spec.coast === undefined ? 1 : 1 + 1.5 * (1 - power)), MAX_SKID * (spec.coast === undefined ? 1 : 1 + 1.5 * (1 - power)));
-  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-grip * dt), SPEED_GRID);
+  // The stern swings out: the hull's track points outside its heading. A keelless hull (`slide`) skids the same
+  // whatever the throttle; a jet ski's grip goes with its thrust.
+  const grip = spec.grip * (spec.slide === undefined ? power : 1);
+  const most = spec.maxSkid ?? MAX_SKID * (spec.coast === undefined ? 1 : 1 + 1.5 * (1 - power));
+  const skid = clamp(-v.spin / grip, -most, most);
+  v.lateral = approach(v.lateral, v.speed * Math.sin(skid), 1 - Math.exp(-(spec.slide ?? grip) * dt), SPEED_GRID);
 
   const yaw0 = v.yaw;
   v.yaw = wrap(v.yaw - v.spin * dt);
@@ -432,7 +456,8 @@ export function stepBoat(v: VehicleState, input: DriveInput, dt: number, physics
     v.z += vz * dt;
   }
 
-  // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn.
+  // Trim and heel: bow up as she gets going (a dip when she slows hard), leaning into the turn (a flat hull with a
+  // negative `heel` tips a little out of it instead, her outer chine dug in by the skid).
   // A sport hull also squats and lifts its bow while she's pulling hard, easing off as she planes out.
   const pull = spec.nose === undefined ? 0 : clamp((target - v.speed) / spec.ahead, 0, 0.4) / 0.4;
   const pitchTarget = -spec.trim * clamp(v.speed / spec.ahead, -0.4, 1) - (spec.nose ?? 0) * pull * (v.speed > 0 ? 1 : 0);

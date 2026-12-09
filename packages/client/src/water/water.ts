@@ -49,6 +49,7 @@ import { bakeOutlineField, bakeShoreField, type LandRect } from './shore';
 import { bakeWaveFrames } from './spectrum';
 import { CALM_HEAVE, calmHeave, SWELLS, swellTerms } from './waves';
 import { HULL_BOW, HULL_INSET, MAX_HULLS, nearestHulls, type HullFootprint } from './hull-mask';
+import { MARSH_ABSORPTION, MARSH_BODY, MARSH_SHEEN_RISE, MARSH_SHEEN_STEEP, marshBedSeen } from './marsh-water';
 
 type FloatNode = THREE.Node<'float'>;
 type Vec2Node = THREE.Node<'vec2'>;
@@ -554,6 +555,13 @@ export class BayWater {
       body = mix(body, vec3(0.05, 0.075, 0.055), glade.x.mul(0.6));
       body = mix(body, vec3(0.018, 0.013, 0.006), glade.y);
     }
+    /**
+     * Inside Sawgrass Island's coast (its own map's B: not the flats, not Mangrove Key): the marsh's tannin-stained water
+     * (marsh-water.ts). Without it the prairie's pools and creeks read milky olive, or as the pale lit bed seen through
+     * barely any absorption under a full sky sheen: a grey-blue sheet like spilled paint from a boat or the air.
+     */
+    const marsh = gladeOnly ? gladeOnly.z.min(1) : null;
+    if (marsh) body = mix(body, vec3(...MARSH_BODY), marsh);
 
     // Periphyton: the Everglades' golden-brown algal mats, floating in drifts on the island's still sloughs, ponds and
     // creek margins, thickest in the shallows. Matte and opaque: no sky in them, nothing seen through them (#802).
@@ -619,6 +627,7 @@ export class BayWater {
       let absorb: Vec3Node = mix(vec3(ABSORPTION.x, ABSORPTION.y, ABSORPTION.z), vec3(CLEAR_ABSORPTION.x, CLEAR_ABSORPTION.y, CLEAR_ABSORPTION.z), clarity());
       // The marsh's water is clear but tannin-stained: blue goes first, then green, so the bed shows golden-brown.
       if (glade) absorb = mix(mix(absorb, vec3(0.35, 0.5, 0.9), glade.x), vec3(0.9, 1.5, 2.6), glade.y);
+      if (marsh) absorb = mix(absorb, vec3(...MARSH_ABSORPTION), marsh);
       const transmit = exp(absorb.mul(thickness.add(thickness.mul(view.y))).negate());
       const seen = viewportSharedTexture(uv).rgb;
       const clear = peri ? float(1).sub(foam).mul(float(1).sub(peri)) : float(1).sub(foam);
@@ -630,7 +639,9 @@ export class BayWater {
     } else {
       // Without refraction the bed can't be seen through the surface: on Sawgrass Island's shallows the water takes its
       // colour (the golden marl and periphyton of the prairie, the flats' pale marl, peat under the trees) instead.
-      const seen = glade ? mix(body, mix(vec3(0.2, 0.18, 0.1), vec3(0.03, 0.022, 0.012), glade.y), glade.x.mul(0.85)) : body;
+      let seen = glade ? mix(body, mix(vec3(0.2, 0.18, 0.1), vec3(0.03, 0.022, 0.012), glade.y), glade.x.mul(0.85)) : body;
+      // In the marsh, that bed seen through its tea as the refracting tiers show it.
+      if (marsh) seen = mix(seen, mix(body, mix(vec3(...marshBedSeen([0.2, 0.18, 0.1])), vec3(0.03, 0.022, 0.012), glade!.y), glade!.x.mul(0.85)), marsh);
       const surface = mix(seen, vec3(0.75, 0.76, 0.74), foam);
       material.colorNode = peri ? mix(surface, PERI, peri) : surface;
     }
@@ -644,8 +655,12 @@ export class BayWater {
     // midday's. A rougher sheen at night spreads its one directional light (a peak about 1/alpha^2 as bright).
     const rough = max(smooth, this.night.mul(NIGHT_ROUGHNESS));
     material.roughnessNode = mix(peri ? mix(rough, float(0.95), peri) : rough, float(0.75), foam);
+    // The marsh's dark water mirrors the sky fully only at grazing angles; seen from above, its litter, stems and film
+    // dull the sheen and the tea-brown water shows (marshSheen is the CPU twin).
+    const sheen = marsh ? mix(float(1), mix(float(MARSH_SHEEN_STEEP), float(1), smoothstep(MARSH_SHEEN_RISE[0], MARSH_SHEEN_RISE[1], view.y)), marsh) : null;
     // A mat of algae is no mirror: neither the sky nor the planar reflection shows in it.
-    if (peri) material.specularIntensityNode = float(1).sub(peri.mul(0.95));
+    const matte = peri ? float(1).sub(peri.mul(0.95)) : null;
+    if (matte || sheen) material.specularIntensityNode = matte && sheen ? matte.mul(sheen) : (matte ?? sheen)!;
 
     // Flat water needs no vertices but the corners.
     // No water inside a hull (see hull-mask.ts): the same test as hullCovers, for each slot.

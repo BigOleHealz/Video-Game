@@ -252,6 +252,8 @@ export interface Animal {
   lunging: boolean;
   /** A shark has bitten its current target. */
   bitten: boolean;
+  /** An alligator: the prey in its jaws has died there (if they're seen alive again, they've respawned: it lets go). */
+  killed: boolean;
   /** A floating body: chunks the sharks have torn off it. A frenzied shark: its run at the body (Feed). */
   bites: number;
   feed: Feed;
@@ -323,7 +325,8 @@ export class Marine {
     private rng: Rng,
     counts: { sharks?: number; pods?: number; manateeGroups?: number; hammerheads?: number; alligators?: number; mangroveGators?: number } = {},
     /** Damage to a player (the shark reads their health after), and keeping a bitten swimmer's wounds open (no regeneration while the shark is still on them). */
-    private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
+    /** And a gator's prey held in its jaws: kept down (limp, no control) for `ticks` more. */
+    private hooks: { hurt(id: number, amount: number, tick: number): void; wound(id: number, tick: number): void; seize?(id: number, ticks: number, tick: number): void } = { hurt: () => {}, wound: () => {} },
   ) {
     let id = 1;
     for (let i = 0; i < (counts.sharks ?? SHARK_COUNT); i++) {
@@ -414,7 +417,7 @@ export class Marine {
     const y = species === Species.Alligator ? gatorRestY(x, z, marineScale(id)) : WATER_LEVEL - this.cruiseDepth(species, x, z);
     return {
       id, species, phase: MarinePhase.Cruise, x, y, z, yaw: this.rng.next() * TAU, pitch: 0, speed: spec.speed, health: spec.health,
-      scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, gone: 0, bloodX: x, bloodY: y, bloodZ: z, lunging: false, bitten: false, bites: 0, feed: Feed.Circle, pod: -1, slotX: 0, slotZ: 0, mother: 0, diedAt: 0,
+      scale: marineScale(id), home: { x, z }, target: 0, until: 0, next: 0, goalX: x, goalZ: z, leapAt: 0, leapY: 0, hidden: false, gone: 0, bloodX: x, bloodY: y, bloodZ: z, lunging: false, bitten: false, killed: false, bites: 0, feed: Feed.Circle, pod: -1, slotX: 0, slotZ: 0, mother: 0, diedAt: 0,
     };
   }
 
