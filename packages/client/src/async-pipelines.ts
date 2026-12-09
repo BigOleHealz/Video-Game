@@ -32,31 +32,32 @@ export interface BackgroundPipelines {
  * (Renderer._renderObjectDirect checks Pipelines.isReady), so a new mesh appears a few frames later instead of the whole
  * game freezing. `Renderer.compileAsync` passes its own list and is unaffected.
  *
- * On WebGL2 only with `webglWhileLoading`, and only until {@link BackgroundPipelines.loaded}: the loading screen's first
- * frame issues every link of the spawn at once and draws nothing, the links run side by side ({@link linkInParallel}), and
- * frames aren't drawn while they are `linking`. Mid-game WebGL builds stay synchronous (deferred-builds.ts budgets them).
+ * On WebGL2 only with `webglWhileLoading`, only inside {@link BackgroundPipelines.drawReady} and only until
+ * {@link BackgroundPipelines.loaded}: the loading screen's first frame issues every link of the spawn at once and draws
+ * nothing, the links run side by side ({@link linkInParallel}), and frames aren't drawn while they are `linking`. Other
+ * WebGL builds (compileAsync's warm-ups, mid-game builds, which deferred-builds.ts budgets) stay as they were.
  *
  * This reaches into the renderer's private `_pipelines` (three r187). If a three.js upgrade renames it, it does nothing
  * and logs once, and drawing stays as it was (with nothing pending, so the loading screen doesn't wait on it).
  */
 export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, options: { webglWhileLoading?: boolean } = {}): BackgroundPipelines {
-  const state = { pending: 0, started: 0, sync: 0, off: false };
+  const state = { pending: 0, started: 0, sync: 0, off: false, drawing: false };
   const none: BackgroundPipelines = { get pending() { return 0; }, get started() { return 0; }, linking: false, reset: () => {}, drawReady: (draw) => { draw(); return true; }, loaded: () => {}, dispose: () => {} };
   const backend = renderer.backend as WebGLBackendLike & { isWebGPUBackend?: boolean };
   const webgl = !backend.isWebGPUBackend;
-  // A context with KHR_parallel_shader_compile keeps it after loading (compileAsync's warm-ups use it).
+  // The context's own KHR_parallel_shader_compile (null under SwiftShader), which the backend keeps outside the spawn draw.
   const nativeParallel = backend.parallel ?? null;
-  if (webgl && !(options.webglWhileLoading && linkInParallel(backend))) return none;
+  const parallel = webgl && options.webglWhileLoading ? linkInParallel(backend) : null;
+  if (webgl && !parallel) return none;
   const pipelines = (renderer as unknown as { _pipelines?: { isReady?: (renderObject: unknown) => boolean; getForRender?: (renderObject: unknown, promises?: Promise<unknown>[] | null) => unknown } })._pipelines;
   const original = pipelines?.getForRender;
   if (!pipelines || typeof original !== 'function') {
     console.warn('async pipelines: renderer internals changed, pipelines compile synchronously');
-    if (webgl) backend.parallel = nativeParallel;
     return none;
   }
   /** The backend pushes its compile into this list; each one is counted until it settles, then the list is dropped. */
   pipelines.getForRender = function (this: unknown, renderObject: unknown, promises: Promise<unknown>[] | null = null) {
-    if (promises !== null || state.sync > 0 || state.off) return original.call(this, renderObject, promises);
+    if (promises !== null || state.sync > 0 || state.off || (webgl && !state.drawing)) return original.call(this, renderObject, promises);
     const sink: Promise<unknown>[] = [];
     const result = original.call(this, renderObject, sink);
     for (const p of sink) {
@@ -67,34 +68,43 @@ export function compilePipelinesInBackground(renderer: THREE.WebGPURenderer, opt
     return result;
   };
   syncState.set(renderer, state);
+  /** Draws, and reports whether every pipeline the draw needed was ready. */
+  const drawAndCheck = (draw: () => void): boolean => {
+    const isReady = pipelines.isReady;
+    if (!isReady) { draw(); return state.pending === 0; }
+    let complete = true;
+    // isReady also sees cached pipelines still compiling, including ones shared with another object.
+    pipelines.isReady = function (object) {
+      const ready = isReady.call(this, object);
+      if (!ready) complete = false;
+      return ready;
+    };
+    try { draw(); } finally { pipelines.isReady = isReady; }
+    return complete;
+  };
   return {
     get pending() { return state.pending; },
     get started() { return state.started; },
     get linking() { return webgl && !state.off && state.pending > 0; },
     reset: () => { state.started = state.pending; },
     drawReady: (draw) => {
-      const isReady = pipelines.isReady;
-      if (!isReady) { draw(); return state.pending === 0; }
-      let complete = true;
-      // isReady also sees cached pipelines still compiling, including ones shared with another object.
-      pipelines.isReady = function (object) {
-        const ready = isReady.call(this, object);
-        if (!ready) complete = false;
-        return ready;
-      };
-      try { draw(); } finally { pipelines.isReady = isReady; }
-      return complete;
+      if (!webgl) return drawAndCheck(draw);
+      // WebGL: the backend links side by side for this draw only.
+      state.drawing = !state.off;
+      if (state.drawing) backend.parallel = parallel;
+      try { return drawAndCheck(draw); } finally {
+        state.drawing = false;
+        backend.parallel = nativeParallel;
+      }
     },
     loaded: () => {
       if (!webgl) return;
       // Mid-game the WebGL renderer builds as before (deferred-builds.ts takes over): only the links already issued
       // finish in the background.
       state.off = true;
-      backend.parallel = nativeParallel;
     },
     dispose: () => {
       pipelines.getForRender = original;
-      if (webgl) backend.parallel = nativeParallel;
       syncState.delete(renderer);
     },
   };
@@ -124,12 +134,13 @@ const COMPLETION_STATUS_KHR = 0x91b1;
  * reports a link as not yet complete in the task that issued it and complete from the next frame on, so three takes its
  * async path (the mesh waits a frame, Pipelines.isReady) and the links run side by side on the GPU process's workers.
  * The status query that then follows still waits for the real link, so nothing draws with an unlinked program.
- * Returns false if the backend's internals changed (then nothing is patched).
+ * Returns what to set as the backend's `parallel` for such a draw: the context's own extension if it has one, else the
+ * stand-in. Null if the backend's internals changed (then nothing is patched).
  */
-export function linkInParallel(backend: WebGLBackendLike): boolean {
+export function linkInParallel(backend: WebGLBackendLike): { COMPLETION_STATUS_KHR: number } | null {
   const gl = backend.gl;
-  if (!gl || !('parallel' in backend)) return false;
-  if (backend.parallel) return true;
+  if (!gl || !('parallel' in backend)) return null;
+  if (backend.parallel) return backend.parallel;
   if (!linkShims.has(gl)) {
     const query = gl.getProgramParameter.bind(gl);
     const polled = new WeakSet<WebGLProgram>();
@@ -162,9 +173,11 @@ export function linkInParallel(backend: WebGLBackendLike): boolean {
       };
     }
   }
-  backend.parallel = { COMPLETION_STATUS_KHR };
-  return true;
+  return STAND_IN;
 }
+
+/** The stand-in extension three reads the status enum from. */
+const STAND_IN = Object.freeze({ COMPLETION_STATUS_KHR });
 
 /** Contexts whose link status query {@link linkInParallel} has wrapped (a lookup, not world state). */
 const linkShims = new WeakSet<object>();

@@ -81,24 +81,28 @@ describe('WebGL links side by side under the loading screen', () => {
     const queries: number[] = [];
     const gl = { getProgramParameter: (_p: object, pname: number) => { queries.push(pname); return true; } } as unknown as WebGL2RenderingContext;
     const backend: { gl: WebGL2RenderingContext; parallel: { COMPLETION_STATUS_KHR: number } | null } = { gl, parallel: null };
-    const sinks: (unknown[] | null)[] = [];
+    /** Each lookup's compile list, and the backend's parallel path when it was made. */
+    const calls: { sink: unknown[] | null; parallel: unknown }[] = [];
     const renderer = {
       backend,
       _pipelines: {
         getForRender(_renderObject: unknown, promises: Promise<unknown>[] | null = null) {
-          sinks.push(promises);
+          calls.push({ sink: promises, parallel: backend.parallel });
           promises?.push(new Promise(() => {}));
           return {};
         },
       },
     } as unknown as THREE.WebGPURenderer;
-    return { gl, backend, renderer, sinks, queries };
+    const lookup = () => (renderer as unknown as Lookup)._pipelines.getForRender({});
+    return { gl, backend, renderer, calls, queries, lookup };
   }
 
   it('reports a link pending in the task that issued it, then complete (within a budget) from the next one', async () => {
     const { gl, backend } = fakeWebGL();
-    expect(linkInParallel(backend)).toBe(true);
-    expect(backend.parallel?.COMPLETION_STATUS_KHR).toBe(0x91b1);
+    const ext = linkInParallel(backend);
+    expect(ext?.COMPLETION_STATUS_KHR).toBe(0x91b1);
+    // Handed back for the spawn draw, not left on the backend.
+    expect(backend.parallel).toBeNull();
     const a = {} as WebGLProgram;
     const b = {} as WebGLProgram;
     // The poll straight after each link: pending, so every link of the frame goes out before any wait.
@@ -116,35 +120,42 @@ describe('WebGL links side by side under the loading screen', () => {
     expect(gl.getProgramParameter(b, 0x91b1)).toBe(true);
   });
 
-  it('compiles in the background only while loading, and holds frames while links are running', () => {
-    const { renderer, backend, sinks } = fakeWebGL();
+  it('links side by side only in the spawn draw while loading, and holds frames while links are running', () => {
+    const { renderer, backend, calls, lookup } = fakeWebGL();
     const bg = compilePipelinesInBackground(renderer, { webglWhileLoading: true });
-    const lookup = (renderer as unknown as Lookup)._pipelines;
     expect(bg.linking).toBe(false);
-    lookup.getForRender({});
-    expect(sinks.at(-1)).not.toBeNull();
+    // Outside the spawn draw (compileAsync's warm-ups, a one-off render): synchronous, as before.
+    lookup();
+    expect(calls.at(-1)).toEqual({ sink: null, parallel: null });
+    // In it: in the background, with the stand-in extension, which is gone again after the draw.
+    // Not complete: the link it issued is still pending.
+    expect(bg.drawReady(lookup)).toBe(false);
+    expect(calls.at(-1)!.sink).not.toBeNull();
+    expect(calls.at(-1)!.parallel).toEqual({ COMPLETION_STATUS_KHR: 0x91b1 });
+    expect(backend.parallel).toBeNull();
     expect(bg.linking).toBe(true);
-    // The loading screen is gone: mid-game builds are synchronous again, and the backend has no parallel path.
+    // The loading screen is gone: every build is synchronous again.
     bg.loaded();
     expect(bg.linking).toBe(false);
-    lookup.getForRender({});
-    expect(sinks.at(-1)).toBeNull();
-    expect(backend.parallel).toBeNull();
+    bg.drawReady(lookup);
+    expect(calls.at(-1)).toEqual({ sink: null, parallel: null });
     bg.dispose();
   });
 
-  // A real KHR_parallel_shader_compile stays for compileAsync's warm-ups once the loading screen is gone.
-  it("keeps a context's own parallel compile after loading", () => {
-    const { renderer, backend, queries } = fakeWebGL();
+  // A real KHR_parallel_shader_compile is used for the spawn draw and stays on the backend throughout.
+  it("uses a context's own parallel compile, and leaves it in place", () => {
+    const { renderer, backend, queries, calls, lookup } = fakeWebGL();
     const ext = { COMPLETION_STATUS_KHR: 0x91b1 };
     backend.parallel = ext;
     const bg = compilePipelinesInBackground(renderer, { webglWhileLoading: true });
+    bg.drawReady(lookup);
+    expect(calls.at(-1)!.parallel).toBe(ext);
+    expect(calls.at(-1)!.sink).not.toBeNull();
     expect(backend.parallel).toBe(ext);
     // No stand-in status: the context's own answers.
     expect(backend.gl.getProgramParameter({} as WebGLProgram, 0x91b1)).toBe(true);
     expect(queries).toEqual([0x91b1]);
     bg.loaded();
-    expect(backend.parallel).toBe(ext);
     bg.dispose();
     expect(backend.parallel).toBe(ext);
   });
@@ -171,10 +182,10 @@ describe('WebGL links side by side under the loading screen', () => {
   });
 
   it('leaves WebGL alone without the option', () => {
-    const { renderer, sinks } = fakeWebGL();
+    const { renderer, calls, lookup } = fakeWebGL();
     const bg = compilePipelinesInBackground(renderer);
-    (renderer as unknown as Lookup)._pipelines.getForRender({});
-    expect(sinks[0]).toBeNull();
+    bg.drawReady(lookup);
+    expect(calls[0]!.sink).toBeNull();
     expect(bg.linking).toBe(false);
   });
 });
