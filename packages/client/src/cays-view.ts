@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bumpMap, cameraPosition, color, float, max, mix, mx_noise_float, positionGeometry, positionWorld, smoothstep, texture, time, uniform, vec2, vec3, attribute } from 'three/tsl';
 import {
-  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, CAYS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, ISLE_FIELD_STEP, WATER_LEVEL,
+  BEACH_REACH, PALM_CAY, palmShallowStones, CAY_BANK_BOUNDS, NATURAL_ISLES, NORTH_POINT, NORTH_POINT_BANK_BOUNDS, TURTLE_ROCKS, caveRim, cayNaturalHeight, coverAt, nearSunbreak, cayInland, isleField, isleFieldAt, isleFieldBuild, ISLE_FIELD_STEP, WATER_LEVEL,
   type CayDef, type Cover, type CayTrail, type IsleField, type Land,
 } from '@game/shared';
 import type { AssetLibrary } from './assets';
@@ -63,6 +63,12 @@ const BANK_SEEN = { low: 400, medium: 1200, high: 1600 } as const;
 const ROWS_PER_FRAME = 24;
 /** How far ahead of the proxy's range (m past COARSE.from) its ground starts building. */
 const PROXY_LEAD = 400;
+/**
+ * How near (m from its box) North Point's field starts being worked out, and how many of its rows a frame: from the high
+ * bridge's crest it's about 3 km off, from the spawn 5.4 km (past it: the far land's squeeze shows nothing that small).
+ */
+const POINT_LEAD = 3600;
+const POINT_ROWS_PER_FRAME = 3;
 /** Slices of a key's flora plan worked through per frame (each a column or so of its scan: a few milliseconds). */
 const PLANT_SLICES = 3;
 
@@ -223,8 +229,9 @@ export function trailRibbon(t: CayTrail, f: IsleField, width = 1.5): Part {
  * The sandy bank under the water round the keys, on a coarse grid: `open` leaves out what each key's own ground covers,
  * and `under[k]` is that part for key k, drawn while its own ground isn't (it's far, and only its proxy draws).
  */
-export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[], step: number): { open: Part; under: Part[] } {
-  const b = CAY_BANK_BOUNDS;
+export function bankGeometry(
+  lands: readonly Land[], fields: readonly IsleField[], step: number, b: { west: number; east: number; north: number; south: number } = CAY_BANK_BOUNDS, reef = true,
+): { open: Part; under: Part[] } {
   const ni = Math.ceil((b.east - b.west) / step) + 1;
   const nj = Math.ceil((b.south - b.north) / step) + 1;
   const pos = new Float32Array(ni * nj * 3);
@@ -240,7 +247,7 @@ export function bankGeometry(lands: readonly Land[], fields: readonly IsleField[
   }
   const open: number[] = [];
   const under: number[][] = fields.map(() => []);
-  const spurKey = spurGroundKey(fields);
+  const spurKey = reef ? spurGroundKey(fields) : -1;
   // Which key's skirt a grid point is well inside (its ground, or its skirt's sand, is there instead), or -1.
   const inside = (i: number, j: number) => {
     const k = (i * nj + j) * 3;
@@ -464,6 +471,10 @@ export class CaysView {
   private readonly seabed: THREE.MeshStandardNodeMaterial;
   private readonly far: THREE.MeshStandardNodeMaterial;
   private readonly bank: THREE.Mesh;
+  /** North Point's bank (its flats and Atlantic shelf), seen the same way as the keys'. */
+  private pointBank: THREE.Mesh | null = null;
+  /** North Point, until its field is worked out (a few rows a frame within POINT_LEAD). */
+  private pointPending: { def: CayDef; land: Land; build: Generator<void, IsleField> | null } | null = null;
   private readonly rockNode: THREE.TextureNode;
   private readonly mangroveGround: THREE.MeshStandardNodeMaterial;
   private readonly mangroveRock: THREE.TextureNode;
@@ -531,30 +542,13 @@ export class CaysView {
     this.far.name = 'cay-far';
     this.materials.push(this.ground, this.mangroveGround, this.palmGround, this.palmTrail, this.trail, this.gritTrail, this.seabed, this.far);
 
-    const fields = this.fields;
-    for (const def of CAYS) {
+    for (const def of NATURAL_ISLES) {
       const land = lands.find((l) => l.name === def.name && l.relief);
       if (!land) continue;
-      const field = isleField(land);
-      fields.push(field);
-      const near = new THREE.Group();
-      near.name = `cay-${def.id}`;
-      near.visible = false;
-      // The proxy is built a slice a frame once the camera nears the coarse proxy's range (update): from the spawn,
-      // 1 to 2 km off, most keys are past it, and building every key's at the start cost the first join ~0.4 s.
-      const proxy = new THREE.Mesh(new THREE.BufferGeometry(), this.far);
-      proxy.name = `cay-${def.id}-far`;
-      proxy.frustumCulled = false;
-      proxy.visible = false;
-      const coarseGeom = proxyGeometry(def, field, COARSE[tier].stride);
-      this.geometries.push(coarseGeom);
-      const coarse = new THREE.Mesh(coarseGeom, this.far);
-      coarse.name = `cay-${def.id}-far-coarse`;
-      coarse.frustumCulled = false;
-      coarse.visible = false;
-      this.group.add(near);
-      this.farGroup.add(proxy, coarse);
-      this.keys.push({ def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, proxyBuild: null, proxyBuilt: false, build: null, built: false });
+      // North Point's field is a big one (about 0.4 s of work): worked out a few rows a frame once the camera is within
+      // POINT_LEAD of it (update), not at the start. The keys' come at once, as they always have.
+      if (def === NORTH_POINT) this.pointPending = { def, land, build: null };
+      else this.addKey(def, land, isleField(land));
     }
     const palm = this.keys.find((k) => k.def.carve);
     if (palm) {
@@ -589,7 +583,9 @@ export class CaysView {
       this.sunbreak = new SunbreakView(cave, pool, CAVE_CELL[tier], caveRim(groundStride(palm.def, tier)), assets, tier === 'low', { materials: detail, daylight: this.daylight });
       palm.near.add(this.sunbreak.group);
     }
-    const bankGeom = bankGeometry(lands, fields, BANK_STEP[tier]);
+    // The keys' bank, and North Point's own (shared world/north-point-bank.ts), each under its own islands.
+    const keys = this.keys.filter((k) => k.def !== NORTH_POINT);
+    const bankGeom = bankGeometry(lands, keys.map((k) => k.field), BANK_STEP[tier]);
     this.geometries.push(bankGeom.open, ...bankGeom.under);
     this.bank = new THREE.Mesh(bankGeom.open, this.seabed);
     this.bank.name = 'cay-bank';
@@ -597,12 +593,53 @@ export class CaysView {
     this.bank.visible = false;
     this.group.add(this.bank);
     // Under each key's skirt, the bank stands in for it while only the proxy draws.
-    this.keys.forEach((k, i) => {
+    keys.forEach((k, i) => {
       k.under = new THREE.Mesh(bankGeom.under[i]!, this.seabed);
       k.under.name = `cay-${k.def.id}-bank`;
       k.under.visible = false;
       this.bank.add(k.under);
     });
+  }
+
+  /** Adds a key's view: its near group (empty till built) and its proxies. */
+  private addKey(def: CayDef, land: Land, field: IsleField): KeyView {
+    this.fields.push(field);
+    const near = new THREE.Group();
+    near.name = `cay-${def.id}`;
+    near.visible = false;
+    // The proxy is built a slice a frame once the camera nears the coarse proxy's range (update): from the spawn,
+    // 1 to 2 km off, most keys are past it, and building every key's at the start cost the first join ~0.4 s.
+    const proxy = new THREE.Mesh(new THREE.BufferGeometry(), this.far);
+    proxy.name = `cay-${def.id}-far`;
+    proxy.frustumCulled = false;
+    proxy.visible = false;
+    const coarseGeom = proxyGeometry(def, field, COARSE[this.tier].stride);
+    this.geometries.push(coarseGeom);
+    const coarse = new THREE.Mesh(coarseGeom, this.far);
+    coarse.name = `cay-${def.id}-far-coarse`;
+    coarse.frustumCulled = false;
+    coarse.visible = false;
+    this.group.add(near);
+    this.farGroup.add(proxy, coarse);
+    const key: KeyView = { def, land, field, bounds: { west: land.west, east: land.east, north: land.north, south: land.south }, near, proxy, coarse, proxyBuild: null, proxyBuilt: false, build: null, built: false };
+    this.keys.push(key);
+    return key;
+  }
+
+  /** North Point's view, once its field is in: the key itself and its own bank under the water. */
+  private addPoint(def: CayDef, land: Land, field: IsleField): void {
+    const point = this.addKey(def, land, field);
+    const g = bankGeometry(this.lands, [field], BANK_STEP[this.tier], NORTH_POINT_BANK_BOUNDS, false);
+    this.geometries.push(g.open, ...g.under);
+    this.pointBank = new THREE.Mesh(g.open, this.seabed);
+    this.pointBank.name = 'north-point-bank';
+    this.pointBank.receiveShadow = false;
+    this.pointBank.visible = false;
+    this.group.add(this.pointBank);
+    point.under = new THREE.Mesh(g.under[0]!, this.seabed);
+    point.under.name = 'cay-north-point-bank';
+    point.under.visible = false;
+    this.pointBank.add(point.under);
   }
 
   /** The reef-rock set for the limestone (once, when a key first comes near). */
@@ -711,6 +748,11 @@ export class CaysView {
 
   /** Builds every key's full ground now (tests and screenshots). */
   buildAll(): void {
+    if (this.pointPending) {
+      const p = this.pointPending;
+      this.pointPending = null;
+      this.addPoint(p.def, p.land, isleField(p.land));
+    }
     for (const k of this.keys) {
       if (k.built) continue;
       const gen = k.build ?? groundBuild(k.def, k.field, groundStride(k.def, this.tier));
@@ -729,6 +771,19 @@ export class CaysView {
    */
   update(cameraX: number, cameraZ: number, submerged = false, camera?: THREE.Camera): void {
     const cameraY = camera?.position.y ?? 0;
+    const pending = this.pointPending;
+    if (pending) {
+      const b = pending.land;
+      const d = Math.hypot(Math.max(b.west - cameraX, 0, cameraX - b.east), Math.max(b.north - cameraZ, 0, cameraZ - b.south));
+      if (d < POINT_LEAD) {
+        pending.build ??= isleFieldBuild(pending.land, POINT_ROWS_PER_FRAME);
+        const r = pending.build.next();
+        if (r.done) {
+          this.pointPending = null;
+          this.addPoint(pending.def, pending.land, r.value);
+        }
+      }
+    }
     const near = CAY_NEAR[this.tier];
     const bb = CAY_BANK_BOUNDS;
     const bdx = cameraX < bb.west ? bb.west - cameraX : cameraX > bb.east ? cameraX - bb.east : 0;
@@ -760,6 +815,12 @@ export class CaysView {
     }
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
+    if (this.pointBank) {
+      const nb = NORTH_POINT_BANK_BOUNDS;
+      const ndx = cameraX < nb.west ? nb.west - cameraX : cameraX > nb.east ? cameraX - nb.east : 0;
+      const ndz = cameraZ < nb.north ? nb.north - cameraZ : cameraZ > nb.south ? cameraZ - nb.south : 0;
+      this.pointBank.visible = Math.hypot(ndx, ndz) < BANK_SEEN[this.tier] && (submerged || this.tier !== 'low');
+    }
     if (this.spurGround) this.spurGround.mesh.visible = this.bank.visible;
     this.flora.update(this.eye.set(cameraX, 0, cameraZ));
     if (camera) this.mangrove?.update(camera);

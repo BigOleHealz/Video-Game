@@ -294,6 +294,14 @@ export function polygonDistanceWithin(poly: readonly (readonly [number, number])
     let ix = COAST_INDEXES.get(poly);
     if (!ix) COAST_INDEXES.set(poly, (ix = coastIndex(poly)));
     if (x >= ix.x0 && z >= ix.z0 && x < ix.x0 + ix.nx * COAST_CELL && z < ix.z0 + ix.nz * COAST_CELL) {
+      // Where the point's cell's centre is further than `cap` plus the cell's half diagonal from the coast, so is the
+      // point (distance is 1-Lipschitz), on the same side: the answer is ±cap without a search. Deep inside a big island
+      // (a heightfield's interior) that is most points.
+      const [a, b] = [Math.floor((x - ix.x0) / COAST_CELL), Math.floor((z - ix.z0) / COAST_CELL)];
+      const cell = a * ix.nz + b;
+      let dc = ix.centre[cell]!;
+      if (Number.isNaN(dc)) dc = ix.centre[cell] = indexedDistance(poly, ix, ix.x0 + (a + 0.5) * COAST_CELL, ix.z0 + (b + 0.5) * COAST_CELL);
+      if (Math.abs(dc) - COAST_CELL * Math.SQRT1_2 >= cap) return dc < 0 ? -cap : cap;
       const d = indexedDistance(poly, ix, x, z, cap);
       return Math.max(-cap, Math.min(cap, d));
     }
@@ -390,6 +398,8 @@ interface CoastIndex {
    * every edge for every point, and heightfields ask for thousands of points per cell.
    */
   far: (Uint32Array | undefined)[];
+  /** Per cell, filled the first time it's asked: the signed coast distance of the cell's centre (NaN until then). */
+  centre: Float64Array;
 }
 const COAST_INDEX_MIN = 64;
 const COAST_CELL = 16;
@@ -418,7 +428,7 @@ function coastIndex(poly: readonly (readonly [number, number])[]): CoastIndex {
     for (let cx = ca; cx <= cb; cx++) for (let cz = ra; cz <= rb; cz++) cells[cx * nz + cz]!.push(i);
     for (let cz = ra; cz <= rb; cz++) bands[cz]!.push(i);
   }
-  return { x0, z0, nx, nz, cells, bands, far: new Array<Uint32Array | undefined>(nx * nz) };
+  return { x0, z0, nx, nz, cells, bands, far: new Array<Uint32Array | undefined>(nx * nz), centre: new Float64Array(nx * nz).fill(Number.NaN) };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { CAY_LANDINGS, CAYS, cayOf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
+import { CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_LANDING, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -73,7 +73,7 @@ function bakeArea(layout: BlockLayout, area: Area, scale: number): BakedMap {
   ctx.strokeStyle = MAP_COLOURS.trail;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const c of CAYS) {
+  for (const c of NATURAL_ISLES) {
     if (!layout.lands.some((l) => l.name === c.name)) continue;
     for (const t of c.trails) {
       ctx.lineWidth = t.kind === 'loop' ? 2.2 : 1.6;
@@ -111,10 +111,10 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
   // Sawgrass Island's hammocks are drawn on the island's own image (bakeGlade), with its marsh and creeks.
   const isles = layout.lands.filter((l) => l.outline && !GLADES_LANDS.includes(l));
   // A key's landing jetty (cays.ts) is drawn on its key's tile, not stretching the city's image out to it.
-  const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l));
+  const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l) && l !== NORTH_POINT_LANDING);
   const area = core.length ? landBounds(core) : layout.bounds;
   const tiles = isles.map((l) => {
-    const jetty = CAY_LANDINGS.find((j) => j.name === cayOf(l)?.landing.name);
+    const jetty = [...CAY_LANDINGS, NORTH_POINT_LANDING].find((j) => j.name === NATURAL_ISLES.find((c) => c.name === l.name)?.landing.name);
     const box = jetty ? landBounds([l, jetty]) : l;
     return bakeArea(layout, { west: box.west, east: box.east, north: box.north, south: box.south }, scale);
   });

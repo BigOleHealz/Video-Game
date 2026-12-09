@@ -17,12 +17,16 @@ import { regionCoast, type FarRegion, type OutlinePoint } from './regions';
  * ground, the ground underfoot and the map agree. Pure data and pure functions: every room and client builds the same.
  */
 
-/** A ridge: a long low rise along a segment, `h` metres at its crest, falling off over about `w` metres either side. */
+/**
+ * A ridge: a long low rise along a segment, `h` metres at its crest, falling off over about `w` metres either side.
+ * `hummock` (0 to about 0.6) breaks its crest into the knolls and saddles of a dune line instead of one even bank.
+ */
 export interface CayRidge {
   a: readonly [number, number];
   b: readonly [number, number];
   h: number;
   w: number;
+  hummock?: number;
 }
 
 /**
@@ -37,8 +41,19 @@ export interface CayDip {
   edge: number;
 }
 
-/** A beach: where the shore within `r` of (x, z) is sand, with the ground rising gently behind it. */
+/**
+ * A beach: where the shore within `r` of (x, z) is sand, with the ground rising gently behind it. `band` is how far in
+ * from the coast its dry sand reaches (m; about 18 when left out): a wide ocean beach and its fore-dune run 80 m and more.
+ */
 export interface CayBeach {
+  x: number;
+  z: number;
+  r: number;
+  band?: number;
+}
+
+/** An open lawn (a picnic ground, a park's clearing): grass with only the odd thicket, centre and radius (m). */
+export interface CayLawn {
   x: number;
   z: number;
   r: number;
@@ -127,6 +142,13 @@ export interface CayDef {
    * rock key like Turtle Rocks is mostly bare rock, the scrub in its hollows.
    */
   barren?: number;
+  /**
+   * A sand island (a barrier island's dunes and hammock) rather than a limestone key: no bare rock outcrops on its high
+   * ground or its steep dune faces, only the rock armouring its rocky shore. And how thick its thickets grow (0 to 1).
+   */
+  sand?: { scrub: number };
+  /** Open lawns kept mostly clear of thickets (a park's picnic grounds). */
+  lawns?: readonly CayLawn[];
   /** Palms placed by hand, with trunk colliders, instead of the flora's seeded scatter of drawn-only ones. */
   palms?: readonly CayPalm[];
   landing: CayLanding;
@@ -404,10 +426,29 @@ function segmentDistance(x: number, z: number, a: readonly [number, number], b: 
   return Math.hypot(x - (a[0] + ex * t), z - (a[1] + ez * t));
 }
 
+/**
+ * How far in from the coast (m) the dry sand reaches near (x, z): 2 m of grit on a rocky shore, about 18 m behind a
+ * beach, or a beach's own `band` where it has one.
+ */
+export function cayDrySand(c: CayDef, x: number, z: number): number {
+  let band = 2 + 16 * cayBeachWeight(c, x, z);
+  for (const b of c.beaches) {
+    if (b.band === undefined) continue;
+    // Measured from the beach's own stretch of coast: a point up the beach's band lies that much further from its centre.
+    const w = 1 - smooth(b.r * 0.6 + b.band, b.r + b.band, Math.hypot(x - b.x, z - b.z));
+    if (w > 0) band = Math.max(band, 2 + (b.band - 2) * w);
+  }
+  return band;
+}
+
 /** How much of the shore near (x, z) is beach: 1 at a beach, 0 on rock or mangrove. */
 export function cayBeachWeight(c: CayDef, x: number, z: number): number {
   let w = 0;
-  for (const b of c.beaches) w = Math.max(w, 1 - smooth(b.r * 0.6, b.r, Math.hypot(x - b.x, z - b.z)));
+  for (const b of c.beaches) {
+    // (Most beaches are far from most points: a box test first.)
+    if (Math.abs(x - b.x) >= b.r || Math.abs(z - b.z) >= b.r) continue;
+    w = Math.max(w, 1 - smooth(b.r * 0.6, b.r, Math.hypot(x - b.x, z - b.z)));
+  }
   // Every landing comes ashore on sand, rising gently, so the jetty's root sits level with the ground.
   const l = c.landing;
   w = Math.max(w, 1 - smooth(8, 16, Math.hypot(x - l.x, z - l.z)));
@@ -434,8 +475,10 @@ function naturalGround(c: CayDef, x: number, z: number, inland: number): number 
   const jag = c.ironshore ? c.ironshore.jag * (1 - sand) * (1 - smooth(1, 5, inland)) * (bankNoise(x / 6, z / 6, c.seed + 2) * 0.6 + bankNoise(x / 3, z / 3, c.seed + 3) * 0.4 + 0.3) : 0;
   let h = c.base + c.bumps * (bankNoise(x / 19, z / 19, c.seed) * 0.7 + bankNoise(x / 6, z / 6, c.seed + 1) * 0.3);
   for (const r of c.ridges) {
+    const reach = r.w * 2.5;
+    if (x < Math.min(r.a[0], r.b[0]) - reach || x > Math.max(r.a[0], r.b[0]) + reach || z < Math.min(r.a[1], r.b[1]) - reach || z > Math.max(r.a[1], r.b[1]) + reach) continue;
     const d = segmentDistance(x, z, r.a, r.b);
-    if (d < r.w * 2.5) h += r.h * Math.exp(-((d / r.w) ** 2));
+    if (d < r.w * 2.5) h += r.h * (r.hummock ? Math.max(0.25, 1 + r.hummock * (bankNoise(x / 11, z / 11, c.seed + 11) * 0.75 + bankNoise(x / 4, z / 4, c.seed + 12) * 0.25)) : 1) * Math.exp(-((d / r.w) ** 2));
   }
   // Bare karst: the pavement weathered into low knobs and runnels a few metres apart.
   if (c.barren) h += c.barren * 0.45 * (0.5 - Math.abs(bankNoise(x / 4.5, z / 4.5, c.seed + 3)));
@@ -497,7 +540,14 @@ export function landingLand(c: CayDef): Land {
   return { name: l.name, kind: 'land', piled: true, ...box };
 }
 
-/** The key as a land: an isle with its outline, its relief its ground. */
+/** The key as a land (one per key, the same object every time): an isle with its outline, its relief its ground. */
+export function cayIsle(c: CayDef): Land {
+  let l = ISLES.get(c);
+  if (!l) ISLES.set(c, (l = cayLand(c)));
+  return l;
+}
+const ISLES = new WeakMap<CayDef, Land>();
+
 function cayLand(c: CayDef): Land {
   const outline = cayOutline(c);
   const xs = outline.map((p) => p[0]);
@@ -514,7 +564,7 @@ function cayLand(c: CayDef): Land {
   };
 }
 
-export const CAY_ISLES: readonly Land[] = CAYS.map(cayLand);
+export const CAY_ISLES: readonly Land[] = CAYS.map(cayIsle);
 export const CAY_LANDINGS: readonly Land[] = CAYS.map(landingLand);
 /** Every land the keys add to the city (after everything else, so nothing earlier moves its index). */
 export const CAY_LANDS: readonly Land[] = [...CAY_ISLES, ...CAY_LANDINGS];

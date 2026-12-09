@@ -28,7 +28,8 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { CAYS, cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { NATURAL_ISLES } from './world/north-point';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
 import { HAMMOCK_TRUNK, hammockTrees } from './world/palm-cay-hammock';
@@ -547,8 +548,8 @@ export class PhysicsWorld {
     // Lantern Point's estate grounds (hedges, gate piers, pools, topiary pots) and Lantern Park (the fountain, seat
     // walls, benches, pergola, masts, cart and the overlook's furniture), where the layout has Lantern Point.
     if (layout.lands.some((l) => l.name === LANTERN_POINT.name)) for (const b of [...GROUNDS_STATICS, ...PARK_STATICS]) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
-    // Hand-placed palms' trunks on the keys (CayDef `palms`; the fronds and the lean overhead are drawn only).
-    for (const c of CAYS) {
+    // Hand-placed palms' trunks on the keys and North Point (CayDef `palms`; the fronds and the lean overhead are drawn only).
+    for (const c of NATURAL_ISLES) {
       const isle = c.palms && this.reliefs.find((l) => l.name === c.name);
       if (!isle) continue;
       atIsle(isle, () => {

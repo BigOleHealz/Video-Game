@@ -1,7 +1,7 @@
-import { BACKDROP_BAY, BAY_BOUNDS } from '../water';
+import { BACKDROP_BAY } from '../water';
 
 /**
- * The land beyond the bay: a mainland west and north, a barrier island chain east, a key south, small isles and
+ * The land beyond the bay: a mainland west and north, a key south, small isles and
  * mangrove keys between. Today they are scenery (the client draws them with towns and cities, skyline.ts); none is
  * reachable, since the bay's walls stand short of every coast.
  *
@@ -70,7 +70,7 @@ export interface FarBridge {
  * user wanted the far land half as far off), and `moveIn` carries the drawing across: see MOVED_IN below.
  */
 const ORIGINAL_BAY = { west: -850, east: 700, north: -1110, south: 690 } as const;
-const { west: W, east: E, north: N, south: S } = ORIGINAL_BAY;
+const { west: W, north: N, south: S } = ORIGINAL_BAY;
 
 const AUTHORED_REGIONS: readonly FarRegion[] = [
   {
@@ -201,63 +201,8 @@ const AUTHORED_REGIONS: readonly FarRegion[] = [
     shore: 'beach',
     playable: false,
   },
-  {
-    id: 'north-beach',
-    name: 'North Beach',
-    kind: 'island',
-    // A barrier island: the bay on one side, the open ocean on the other, cut from South Beach by an inlet.
-    outline: [
-      [E + 95, -4300],
-      [E + 90, -2300],
-      [E + 85, -1800],
-      [E + 95, -1300],
-      [E + 85, -900],
-      [E + 95, -600],
-      [E + 120, -365],
-      [E + 330, -345],
-      [E + 400, -620],
-      [E + 440, -1200],
-      [E + 470, -2000],
-      [E + 520, -2700],
-      [E + 560, -4300],
-    ],
-    seed: 0x4b,
-    rough: 0.12,
-    urban: 0.4,
-    districts: [{ x: E + 260, z: -720, radius: 300, peak: 0.42 }],
-    glass: 0.2,
-    stucco: true,
-    grid: 0.03,
-    hills: 0,
-    shore: 'beach',
-    playable: false,
-  },
-  {
-    id: 'south-beach',
-    name: 'South Beach',
-    kind: 'island',
-    outline: [
-      [E + 95, -250],
-      [E + 330, -240],
-      [E + 400, 200],
-      [E + 430, 700],
-      [E + 380, 1020],
-      [E + 210, 1080],
-      [E + 105, 800],
-      [E + 95, 400],
-      [E + 85, 0],
-    ],
-    seed: 0x5b,
-    rough: 0.12,
-    urban: 0.45,
-    districts: [{ x: E + 250, z: 260, radius: 280, peak: 0.5 }],
-    glass: 0.25,
-    stucco: true,
-    grid: 0.03,
-    hills: 0,
-    shore: 'beach',
-    playable: false,
-  },
+  // (North Beach and South Beach, the barrier islands east of Isla Larga, went when the playable barrier island took
+  // their place: Isla Larga's north end, world/north-point.ts. The Atlantic east of it is open sea to the horizon.)
   {
     id: 'coral-key',
     name: 'Coral Key',
@@ -381,32 +326,20 @@ function moveIn(x: number, z: number): [number, number] {
   return [axisMoveIn(x, o.west, o.east, b.west, b.east), axisMoveIn(z, o.north, o.south, b.north, b.south)];
 }
 
-/**
- * The barrier islands east of the bay stood across the line the Isla Larga highway now takes. They were carried out
- * east, past Isla Larga and the sea's east wall, keeping their shape; the sea north and south of the crossing is open
- * ocean, so the cruise channel under the high bridge reaches open water both ways.
- */
-const EAST_OF_CROSSING = new Set(['north-beach', 'south-beach']);
-const EAST_SHIFT = BAY_BOUNDS.east - BACKDROP_BAY.east;
-const placed = (id: string, x: number, z: number): [number, number] => {
-  const [mx, mz] = moveIn(x, z);
-  return [mx + (EAST_OF_CROSSING.has(id) ? EAST_SHIFT : 0), mz];
-};
-
 /** The far land as it stands round today's bay. */
 export const FAR_REGIONS: readonly FarRegion[] = AUTHORED_REGIONS.map((r) => ({
   ...r,
   outline: r.outline.map((p): OutlinePoint => {
-    const [x, z] = placed(r.id, p[0], p[1]);
+    const [x, z] = moveIn(p[0], p[1]);
     return p[2] === undefined ? [x, z] : [x, z, p[2]];
   }),
   districts: r.districts.map((d) => {
-    const [x, z] = placed(r.id, d.x, d.z);
+    const [x, z] = moveIn(d.x, d.z);
     return { ...d, x, z };
   }),
   ...(r.landmarks && {
     landmarks: r.landmarks.map((l) => {
-      const [x, z] = placed(r.id, l.x, l.z);
+      const [x, z] = moveIn(l.x, l.z);
       return { ...l, x, z };
     }),
   }),

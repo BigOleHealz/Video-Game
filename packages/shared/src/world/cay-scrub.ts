@@ -2,7 +2,8 @@ import { createRng } from '../rng';
 import { ISLE_FIELD_STEP, isleField, isleFieldAt, type IsleField } from '../viaduct-physics';
 import { BEACH_REACH, WATER_LEVEL } from '../water';
 import { bankNoise } from './cay-bank';
-import { CAY_ISLES, CAYS, cayBeachWeight, cayInland, cayNaturalHeight, type CayDef } from './cays';
+import { cayBeachWeight, cayDrySand, cayInland, cayIsle, cayNaturalHeight, type CayDef } from './cays';
+import { NATURAL_ISLES } from './north-point';
 import { nearSunbreak, nearSunbreakOpening, sunbreakOpenAt } from './sunbreak';
 import { batteryStand } from './turtle-battery';
 
@@ -62,7 +63,7 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
   const beach = cayBeachWeight(c, x, z);
   const fringe = 1 - beach;
   // The dry sand reaches further back behind a wide beach; on a rocky shore only a thin strip of grit.
-  const band = 2 + 16 * beach;
+  const band = cayDrySand(c, x, z);
   let sand = 1 - smooth(band * 0.55, band, inland + noise2(x / 5, z / 5) * 2.5);
   let rock = 0;
   let mud = 0;
@@ -81,8 +82,11 @@ export function coverAt(c: CayDef, x: number, z: number, h: number, inland: numb
   // Steep faces and outcrops on the high ground are bare rock.
   // (Not on a mangrove key: its low ridge is a hammock's leaf litter, and a bare limestone patch there read from the air
   // as a pale concrete slab.)
-  const outcrop = c.fringe === 'mangrove' ? 0 : smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h);
-  rock = Math.max(rock, smooth(0.42, 0.7, slope), outcrop);
+  const outcrop = c.fringe === 'mangrove' || c.sand ? 0 : smooth(0.45, 0.75, noise2(x / 11, z / 11)) * smooth(1.2, 2.4, h);
+  // (A sand island's steep dune faces are bare sand, not rock.)
+  if (c.sand) sand = Math.max(sand, smooth(0.42, 0.7, slope) * (1 - rock));
+  else rock = Math.max(rock, smooth(0.42, 0.7, slope));
+  rock = Math.max(rock, outcrop);
   // A wind-scoured rock key: bare limestone pavement over most of the interior, scrub in patches and the hollows.
   if (c.barren) {
     const patch = noise2(x / 13, z / 13) * 0.65 + noise2(x / 4.5, z / 4.5) * 0.35;
@@ -179,9 +183,7 @@ export function cayClearOf(c: CayDef, x: number, z: number, trail: number): bool
 
 /** The ground field a key's thickets stand on (the physics' own). */
 function cayField(c: CayDef): IsleField {
-  const k = CAYS.indexOf(c);
-  if (k < 0) throw new Error(`not a key: ${c.id}`);
-  return isleField(CAY_ISLES[k]!);
+  return isleField(cayIsle(c));
 }
 
 /** Each key's plan, worked out once per process (a pure function of the key, a constant of the layout). */
@@ -215,7 +217,8 @@ export function* cayScrubBuild(c: CayDef): Generator<void, CayScrubPlan> {
       if (inland < 2.5) continue;
       const cv = coverAt(c, px, pz, h, inland, 0);
       const glade = bankNoise(px / 38, pz / 38, c.seed + 5) * 0.7 + bankNoise(px / 13, pz / 13, c.seed + 6) * 0.3;
-      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97);
+      const lawn = c.lawns?.some((l) => Math.hypot(px - l.x, pz - l.z) < l.r * (1 + 0.15 * glade)) ?? false;
+      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (lawn ? 0.03 : glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97) * (c.sand?.scrub ?? 1);
       if (next() > chance) continue;
       if (!cayClearOf(c, px, pz, CAY_TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
@@ -332,14 +335,18 @@ function buildGrid(c: CayDef): ScrubGrid {
 }
 
 /** Each key's field box (m), where its thickets can stand: the cheap test that most of the world fails. */
-const BOXES = CAY_ISLES.map((l) => {
+const BOXES = NATURAL_ISLES.map((c) => {
+  const l = cayIsle(c);
   const pad = BEACH_REACH + 2;
   return { west: l.west - pad, east: l.east + pad, north: l.north - pad, south: l.south + pad };
 });
 
-/** Builds the keys' thicket grids now (the server's warm-up), so the first walker onto a key doesn't pay for it in a tick. */
+/**
+ * Builds the keys' (and North Point's) thicket grids now (the server's warm-up), so the first walker onto one doesn't pay
+ * for it in a tick.
+ */
 export function prepareCayScrub(): void {
-  for (const c of CAYS) if (!GRIDS.has(c)) GRIDS.set(c, buildGrid(c));
+  for (const c of NATURAL_ISLES) if (!GRIDS.has(c)) GRIDS.set(c, buildGrid(c));
 }
 
 /**
@@ -351,7 +358,7 @@ export function cayScrubDrag(x: number, z: number, y: number): number {
   for (let k = 0; k < BOXES.length; k++) {
     const b = BOXES[k]!;
     if (x < b.west || x > b.east || z < b.north || z > b.south) continue;
-    const c = CAYS[k]!;
+    const c = NATURAL_ISLES[k]!;
     let g = GRIDS.get(c);
     if (!g) GRIDS.set(c, (g = buildGrid(c)));
     const i = Math.floor((x - g.x0) / CELL);
