@@ -25,6 +25,26 @@ const TOPIARY: readonly { x: number; z: number }[] = [
  * brass lamps, and (from the asset library, once loaded) two marble statues, and garden urns.
  * Palms are added to the street palms' instanced draw (props.ts). Primitives merge per material into six draws, plus the fountain's.
  */
+/** Metres round the garden's bounds that count as in view, so its statues are in before it is. */
+const DRESS_MARGIN = 6;
+/** Within this of its bounds (m) the garden's statues load whether it's in view or not. */
+const DRESS_NEAR = 30;
+
+const G0 = CASINO_GARDEN;
+const GARDEN_BOUNDS = new THREE.Sphere(new THREE.Vector3((G0.west + G0.east) / 2, 1.5, (G0.north + G0.south) / 2), Math.hypot(G0.east - G0.west, G0.south - G0.north) / 2 + DRESS_MARGIN);
+const seenFrustum = new THREE.Frustum();
+const seenMatrix = new THREE.Matrix4();
+const seenEye = new THREE.Vector3();
+
+/** Whether the garden is in `camera`'s view or near it: when its library props are fetched. */
+export function gardenSeen(camera: THREE.Camera): boolean {
+  const eye = camera.getWorldPosition(seenEye);
+  if (eye.distanceTo(GARDEN_BOUNDS.center) < GARDEN_BOUNDS.radius + DRESS_NEAR) return true;
+  camera.updateMatrixWorld();
+  seenFrustum.setFromProjectionMatrix(seenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+  return seenFrustum.intersectsSphere(GARDEN_BOUNDS);
+}
+
 export class CasinoGardenView {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
@@ -32,6 +52,7 @@ export class CasinoGardenView {
   private props: THREE.Object3D[] = [];
   private readonly foliage: FoliageView;
   private disposed = false;
+  private pending: (() => void) | null = null;
 
   constructor(shadows: boolean, assets: AssetLibrary | null = null, lod = 0, lean = !shadows) {
     this.group.name = 'palma-garden';
@@ -124,7 +145,23 @@ export class CasinoGardenView {
     foliage.build();
     this.group.add(foliage.group);
 
-    if (assets) this.dress(assets, shadows, lod);
+    if (assets) this.pending = () => this.dress(assets, shadows, lod);
+  }
+
+  /**
+   * Fetches the statues and urns (~0.7 MB) once the garden is in view or near, not with the first download: from the
+   * spawn it lies behind the buildings to the west. Call once a frame; free once they're asked for.
+   */
+  see(camera: THREE.Camera): void {
+    if (!this.pending || !gardenSeen(camera)) return;
+    const dress = this.pending;
+    this.pending = null;
+    dress();
+  }
+
+  /** Whether the library props are still waiting for the garden to come into view (tests). */
+  get waiting(): boolean {
+    return this.pending !== null;
   }
 
   /** The library props, placed once they load. */

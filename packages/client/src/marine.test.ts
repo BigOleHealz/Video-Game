@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { boatSpec, SUB_DOME, SUB_SCALE, VehicleModel, WATER_LEVEL, type VehicleSnapshot } from '@game/shared';
 import { hullCovers } from './water/hull-mask';
-import { HULL_WATERLINE, Marine, POLICE_HULL, SUB_DOME_WATERLINE, waterlineFootprint, wreckPose } from './marine';
+import { HULL_WATERLINE, Marine, POLICE_HULL, SIGHT_FREE, SUB_DOME_WATERLINE, waterlineFootprint, wreckPose } from './marine';
 import { sinkingHull } from './boat-wreck';
 
 describe('the water mask follows each hull drawing’s waterline', () => {
@@ -168,6 +168,31 @@ describe('Marine model loading', () => {
     const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
     marine.drawDistance = 320;
     marine.update([cruiser(45)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([2]);
+    marine.dispose();
+  });
+
+  it('fetches only the far LOD for cruisers moored close by but out of sight, and the near one once in sight', () => {
+    const { asked, assets } = library();
+    const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
+    marine.drawDistance = 320;
+    let looking = false;
+    marine.inSight = () => looking;
+    // Behind the camera at the spawn: the far LOD stands in.
+    marine.update([cruiser(45)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([3]);
+    looking = true;
+    marine.update([cruiser(45)], 1 / 60, { x: 0, z: 0 });
+    expect(asked).toEqual([3, 2]);
+    marine.dispose();
+  });
+
+  it('fetches the near LOD for a cruiser right by the viewer, in sight or not', () => {
+    const { asked, assets } = library();
+    const marine = new Marine(assets, 2, new THREE.MeshBasicNodeMaterial(), undefined, false, 70);
+    marine.drawDistance = 320;
+    marine.inSight = () => false;
+    marine.update([cruiser(SIGHT_FREE - 5)], 1 / 60, { x: 0, z: 0 });
     expect(asked).toEqual([2]);
     marine.dispose();
   });

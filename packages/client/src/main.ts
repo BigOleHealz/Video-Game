@@ -1441,6 +1441,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // The water's cut-out under a hull waits until the hull has really drawn (its shaders build in the background).
   marine.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   marine.drawDistance = profile.drawDistance;
+  // A hull's near model is fetched once a boat of its kind is in view (the far one stands in till then).
+  const boatSight = new THREE.Frustum();
+  const boatSightMatrix = new THREE.Matrix4();
+  const boatSightSphere = new THREE.Sphere();
+  marine.inSight = (x, z, radius) => boatSight.intersectsSphere(boatSightSphere.set(boatSightSphere.center.set(x, WATER_LEVEL, z), radius));
   marine.bigLodFloor = profile.tier === 'low' ? 1 : 0;
   /** The destroyer's helm readout (the HUD's line where a car's fuel is): seabed probes under her length, a few a frame while at her helm. */
   const helmView = (v: VehicleState): HelmView => ({ notch: telegraphNotch(v), speed: v.speed, rudder: v.steer, keel: WATER_LEVEL - DESTROYER_KEEL - destroyerFloor(layout.lands, v.x, v.z, v.yaw, DESTROYER_BEAM / 2, DESTROYER_LENGTH / 2) });
@@ -6737,6 +6742,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     armorView.update(armorPoses, frameDt);
     // Big hulls are drawn just inside the far plane; past it their squeezed silhouette takes over.
     marine.bigRange = camera.far * 0.78;
+    camera.updateMatrixWorld();
+    boatSight.setFromProjectionMatrix(boatSightMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
     marine.update(withBoatPose(boatPoses), frameDt * debug.fxSpeed, debug.view ? { x: debug.view[3]!, z: debug.view[5]! } : target, camera.position);
     warshipProxy.update(boatPoses.filter(isDestroyer), (id) => marine.bigShown(id), (id) => marine.sunk(id));
     burnBoats(frameDt * debug.fxSpeed);
@@ -6950,6 +6957,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     resortTower?.setNight(world.night);
     terrace.setNight(world.night);
     garden.setNight(world.night);
+    garden.see(camera);
     forecourt.setNight(world.night);
     skydiveView.setNight(world.night);
     // The tower's glass mirrors the scene round it, captured from the tower: a few seconds into the session, on each new
