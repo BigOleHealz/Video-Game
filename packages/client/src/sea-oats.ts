@@ -22,8 +22,8 @@ const SPACING = 1.15;
 const THIN_PAST = 28;
 /** Cells planted per frame (nearest first). */
 const CELLS_PER_FRAME = 4;
-/** Where sea oats can grow: North Point's box. */
-const BOX = { west: 4590, east: 5050, north: -3010, south: -2360 } as const;
+/** Where sea oats can grow: North Point's box, and the Strip's beach south of it (the same isle's dunes). */
+const BOX = { west: 4590, east: 5085, north: -3010, south: -1035 } as const;
 
 /** Ring reaches (m): the full clump, then the light one; Low draws only the light one, nearer. */
 const RINGS: Record<QualityTier, { tuft: number; lite: number }> = {

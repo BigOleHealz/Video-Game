@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CAY_ISLES, CAYS, CITY, isleField, isleFieldAt, WATER_LEVEL } from '@game/shared';
+import { CAY_ISLES, CAYS, CITY, isleField, isleFieldAt, NORTH_POINT, NORTH_POINT_ISLE, STRIP_BEACH, STRIP_BLOCKS, WATER_LEVEL } from '@game/shared';
 import { bankGeometry, CaysView, coverAt, groundBuild, trailRibbon } from './cays-view';
 
 const run = <T>(g: Generator<void, T>): T => {
@@ -108,5 +108,91 @@ describe('the keys drawn', () => {
     expect(view.nearKeys()).not.toContain('turtle-rocks');
     view.dispose();
     expect(view.group.parent).toBeNull();
+  });
+});
+
+describe("the Strip's made ground on North Point's isle", () => {
+  it('leaves a hole in the near ground under each block, and fills it flat under street level, lawn-coloured, in the proxy', () => {
+    const land = NORTH_POINT_ISLE;
+    const f = isleField(land);
+    const b = STRIP_BLOCKS[3]!;
+    const inside = (x: number, z: number) => x > b.west + 6 && x < b.east - 6 && z > b.north + 6 && z < b.south - 6;
+    const t0 = performance.now();
+    const near = run(groundBuild(NORTH_POINT, f, 2)).land;
+    // (A slip once ran the proxy's fill loop once per ground point here: tens of seconds for this one isle.)
+    expect(performance.now() - t0).toBeLessThan(8000);
+    const pos = near.getAttribute('position');
+    const index = near.index!;
+    let holed = 0;
+    for (let t = 0; t < index.count; t += 3) {
+      const [x, z] = [0, 1, 2].reduce(([sx, sz], k) => [sx + pos.getX(index.getX(t + k)) / 3, sz + pos.getZ(index.getX(t + k)) / 3], [0, 0]);
+      if (inside(x!, z!)) holed++;
+    }
+    expect(holed).toBe(0);
+    const proxy = run(groundBuild(NORTH_POINT, f, 2, Infinity, true)).land;
+    const pp = proxy.getAttribute('position');
+    const cover = proxy.getAttribute('cover');
+    let filled = 0;
+    for (let v = 0; v < pp.count; v++) {
+      if (!inside(pp.getX(v), pp.getZ(v))) continue;
+      filled++;
+      expect(pp.getY(v)).toBeCloseTo(-0.15, 5);
+      expect(cover.getY(v)).toBeGreaterThan(cover.getX(v));
+    }
+    expect(filled).toBeGreaterThan(100);
+    near.dispose();
+    proxy.dispose();
+  });
+});
+
+describe('a long isle drawn in bands (North Point with the Strip)', () => {
+  it('draws only the bands of ground near the camera, and the coarse proxy just where they are not', () => {
+    const mat = () => new THREE.MeshStandardNodeMaterial();
+    const view = new CaysView(CITY.lands, { sand: mat(), grass: mat() }, 'low');
+    view.buildAll();
+    // On the Strip's avenue, half way down the isle.
+    view.update(4775, -1500);
+    const near: THREE.Mesh[] = [];
+    const coarse: THREE.Mesh[] = [];
+    view.group.traverse((o) => {
+      if (o.name === 'cay-north-point-ground') near.push(o as THREE.Mesh);
+      if (o.name === 'cay-north-point-far-coarse-band') coarse.push(o as THREE.Mesh);
+    });
+    expect(near.length).toBeGreaterThan(8);
+    const zOf = (m: THREE.Mesh) => {
+      m.geometry.computeBoundingBox();
+      const b = m.geometry.boundingBox!;
+      return { north: b.min.z, south: b.max.z };
+    };
+    const shown = near.filter((m) => m.visible);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(near.length / 2);
+    // Every shown band lies near the camera; North Point's own north end (2.5 km off) is the coarse proxy's.
+    for (const m of shown) expect(Math.max(0, zOf(m).north - -1500, -1500 - zOf(m).south)).toBeLessThan(500);
+    // (Triangles straddling a band line go with their centre, so a band reaches a grid cell past it.)
+    for (const c of coarse.filter((m) => m.visible)) for (const m of shown) expect(zOf(c).north >= zOf(m).south - 20 || zOf(c).south <= zOf(m).north + 20).toBe(true);
+    expect(coarse.some((m) => m.visible && zOf(m).north < -2800)).toBe(true);
+    view.dispose();
+  });
+});
+
+describe("the isle's ground meeting the Strip's made ground", () => {
+  it("leaves no slit between a block's edge and the isle's ground on Low's 4 m grid", () => {
+    const f = isleField(NORTH_POINT_ISLE);
+    const land = run(groundBuild(NORTH_POINT, f, 2)).land;
+    const pos = land.getAttribute('position');
+    const index = land.index!;
+    // Every point just outside the beach's east edge (where the dunes meet it) lies under a drawn triangle.
+    const covered = (x: number, z: number) => {
+      for (let t = 0; t < index.count; t += 3) {
+        const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)].map((v) => [pos.getX(v), pos.getZ(v)] as const);
+        const side = (p: readonly [number, number], q: readonly [number, number]) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const [s1, s2, s3] = [side(a!, b!), side(b!, c!), side(c!, a!)];
+        if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+      }
+      return false;
+    };
+    for (let z = -1500; z > -1560; z -= 7) expect(covered(STRIP_BEACH.east + 0.5, z), `${z}`).toBe(true);
+    land.dispose();
   });
 });

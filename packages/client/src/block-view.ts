@@ -185,6 +185,8 @@ export function buildStreets(
   const streets = [...layout.roads, ...mouths];
   const geometries: THREE.BufferGeometry[] = [];
   const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
+    // (The Strip's streets have no seawall: its blocks stand on North Point's isle, whose natural shore is cays-view.ts's.)
+    if (!parts.length) return;
     const merged = mergeGeometries(parts);
     for (const p of parts) p.dispose();
     geometries.push(merged);

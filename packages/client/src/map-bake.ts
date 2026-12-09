@@ -118,7 +118,7 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
   // Sawgrass Island's hammocks are drawn on the island's own image (bakeGlade), with its marsh and creeks.
   const isles = layout.lands.filter((l) => l.outline && !GLADES_LANDS.includes(l));
   // A key's landing jetty (cays.ts) is drawn on its key's tile, not stretching the city's image out to it.
-  // The Strip (the-strip.ts) has its own tile, like an isle's.
+  // The Strip (the-strip.ts) stands on North Point's isle: drawn on its tile.
   const core = layout.lands.filter((l) => !l.outline && !CAY_LANDINGS.includes(l) && l !== NORTH_POINT_LANDING && !STRIP_LANDS.includes(l));
   const area = core.length ? landBounds(core) : layout.bounds;
   const tiles = isles.map((l) => {
@@ -129,8 +129,6 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
     return bakeArea(layout, { west: box.west, east: box.east, north: box.north, south: box.south }, scale);
   });
   if (layout.lands.includes(GLADE_MOUND_LAND)) tiles.push(bakeGlade(layout));
-  const strip = layout.lands.filter((l) => STRIP_LANDS.includes(l));
-  if (strip.length) tiles.push(bakeArea(layout, landBounds(strip), scale));
   return { ...bakeArea(layout, area, scale), tiles };
 }
 

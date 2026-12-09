@@ -28,11 +28,11 @@ import { PARK_STATICS } from './world/lantern-park';
 import { PLACED_WRECK_BOXES } from './shipwreck';
 import { ARCH_COLLISION_CELL, archMesh, nearArches } from './sea-arches';
 import { CAVE_COLLISION_CELL, caveMesh, nearCaves } from './sea-caves';
-import { cayNaturalHeight, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS } from './world/cays';
+import { cayNaturalHeight, inMade, MANGROVE_KEY, PALM_CAY, PALM_TRUNK, TURTLE_ROCKS, type CayDef } from './world/cays';
 import { NATURAL_ISLES, NORTH_POINT_ISLE } from './world/north-point';
 import { northPointStand, northPointStatics } from './world/north-point-works';
 import { stripWorksStand, stripWorksStatics } from './world/strip-works';
-import { STRIP_BEACH, STRIP_OCEANSIDE } from './world/the-strip';
+import { STRIP_BEACH } from './world/the-strip';
 import { STRIP_POOLS, stripPoolFloors, stripPoolWalls } from './world/strip-pools';
 import { batteryStand, batteryWalls } from './world/turtle-battery';
 import { mangroveCores, overlookStand, overlookStatics } from './world/mangrove-key';
@@ -343,6 +343,8 @@ export class PhysicsWorld {
   /** The layout has North Point, with its dune walkovers and fishing pier (world/north-point-works.ts). */
   private northPointWorks = false;
   private stripWorks = false;
+  /** Isles with made ground on them (CayDef.made: North Point's, under the Strip's blocks), by land. */
+  private readonly madeOn = new Map<Land, CayDef>();
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
   private dirty = true;
@@ -386,9 +388,14 @@ export class PhysicsWorld {
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
     // And the Strip's hotel pools in its oceanside land (world/strip-pools.ts).
-    const strip = layout.lands.includes(STRIP_OCEANSIDE);
+    const strip = layout.lands.includes(STRIP_BEACH);
     if (strip) for (const p of STRIP_POOLS) this.pits.push(p.pit);
-    for (const l of layout.lands) {
+    // The far lands' slabs first (the Strip's: Land.far), then the rest. Rapier builds its broad phase's tree by
+    // inserting colliders in the order they're made, and the Strip's long, thin slabs made in the middle of the list
+    // stretched the boxes of the city's branches: every moved car or walker then cost the broad phase about twice as
+    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own.
+    const slabOrder = [...layout.lands.filter((l) => l.far && !l.outline), ...layout.lands.filter((l) => !l.far || l.outline)];
+    for (const l of slabOrder) {
       if (l.kind === 'bridge') continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
       if (l.outline) {
@@ -470,6 +477,10 @@ export class PhysicsWorld {
     this.lands = layout.lands;
     this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
+    for (const l of this.reliefs) {
+      const def = NATURAL_ISLES.find((c) => c.name === l.name && c.made);
+      if (def) this.madeOn.set(l, def);
+    }
     this.sunbreakLand = this.reliefs.find((l) => l.name === PALM_CAY.name);
     // Mangrove Key's red mangroves (a cylinder round each trunk and its roots' heart: walkers, swimmers and boats go
     // round them), and its overlook's deck, stair and rails (world/mangrove-key.ts), where the layout has the key.
@@ -976,6 +987,9 @@ export class PhysicsWorld {
     // stand exactly where the collider (and the drawn ground) is.
     for (const l of this.reliefs) {
       if (x < l.west - BEACH_REACH || x > l.east + BEACH_REACH || z < l.north - BEACH_REACH || z > l.south + BEACH_REACH) continue;
+      // On made ground standing on the isle (the Strip's blocks), the made land is the ground, not the isle's field under it.
+      const made = this.madeOn.get(l);
+      if (made && inMade(made, x, z)) continue;
       if (polygonDistance(l.outline!, x, z) > BEACH_REACH) continue;
       if (l === this.sunbreakLand) {
         // Down in the caves' flooded level the floor is its rock's (the tiles' floor colliders), not the key's top.

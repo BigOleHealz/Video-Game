@@ -103,6 +103,16 @@ export interface Land extends Bounds {
    * ground inside an outline is at street level.
    */
   relief?: (x: number, z: number) => number;
+  /**
+   * Where made ground stands on an isle (the Strip's blocks on North Point's: cays.ts CayDef.made), well inside its coast:
+   * there its relief is the whole answer, with no need to measure the coast.
+   */
+  madeAt?: (x: number, z: number) => boolean;
+  /**
+   * The relief given how far inland (x, z) is (m from the coast, at least the first 32 exact): for a caller that has
+   * already measured the coast (water.ts isleGroundY), so it isn't measured twice.
+   */
+  reliefIn?: (x: number, z: number, inland: number) => number;
 }
 
 export interface Pose {

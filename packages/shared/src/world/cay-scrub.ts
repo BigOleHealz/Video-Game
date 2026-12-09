@@ -2,7 +2,7 @@ import { createRng } from '../rng';
 import { ISLE_FIELD_STEP, isleField, isleFieldAt, type IsleField } from '../viaduct-physics';
 import { BEACH_REACH, WATER_LEVEL } from '../water';
 import { bankNoise } from './cay-bank';
-import { cayBeachWeight, cayDrySand, cayInland, cayIsle, cayNaturalHeight, type CayDef } from './cays';
+import { cayBeachWeight, cayDrySand, cayInland, cayIsle, cayNaturalHeight, madeDistance, type CayDef } from './cays';
 import { NATURAL_ISLES } from './north-point';
 import { nearSunbreak, nearSunbreakOpening, sunbreakOpenAt } from './sunbreak';
 import { batteryStand } from './turtle-battery';
@@ -146,6 +146,8 @@ export const cayFloraSeed = (c: CayDef): number => c.seed ^ 0x5eed;
 /** Metres kept clear each side of a trail's centre line, round a landing's root, and round a lookout or pool. */
 export const CAY_TRAIL_CLEAR = 3;
 const LANDING_CLEAR = 14;
+/** Metres kept clear round made ground on an isle (CayDef.made). */
+const MADE_CLEAR = 4;
 const SIGHT_CLEAR = 7;
 /** Offsets checked round a plant for a cave's opening: kept this far off its edge. */
 const CAVE_CLEAR: readonly [number, number][] = [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6], [1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]];
@@ -169,6 +171,8 @@ function polylineDistance(points: readonly (readonly [number, number])[], x: num
  */
 export function cayClearOf(c: CayDef, x: number, z: number, trail: number): boolean {
   if (Math.hypot(x - c.landing.x, z - c.landing.z) < LANDING_CLEAR) return false;
+  // Nothing grows on made ground (the Strip's blocks), nor within a few metres of it: its own gardens are planted there.
+  if (c.made && madeDistance(c, x, z) < MADE_CLEAR) return false;
   for (const t of c.trails) if (polylineDistance(t.points, x, z) < trail) return false;
   for (const s of c.sights) if (!s.sea && Math.hypot(x - s.x, z - s.z) < SIGHT_CLEAR) return false;
   for (const p of c.pools) if (Math.hypot(x - p.x, z - p.z) < p.r * 2.6) return false;
@@ -218,7 +222,9 @@ export function* cayScrubBuild(c: CayDef): Generator<void, CayScrubPlan> {
       const cv = coverAt(c, px, pz, h, inland, 0);
       const glade = bankNoise(px / 38, pz / 38, c.seed + 5) * 0.7 + bankNoise(px / 13, pz / 13, c.seed + 6) * 0.3;
       const lawn = c.lawns?.some((l) => Math.hypot(px - l.x, pz - l.z) < l.r * (1 + 0.15 * glade)) ?? false;
-      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (lawn ? 0.03 : glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97) * (c.sand?.scrub ?? 1);
+      // Levelled shores (the Strip's, behind its gardens and its groomed beach) keep only a few clumps by the water.
+      const kept = c.level ? 1 - 0.8 * c.level(px, pz) : 1;
+      const chance = Math.min(1, Math.max(0, (cv.scrub - 0.3) * 2)) * (lawn ? 0.03 : glade < -0.35 ? 0.1 : glade < -0.15 ? 0.5 : 0.97) * (c.sand?.scrub ?? 1) * kept;
       if (next() > chance) continue;
       if (!cayClearOf(c, px, pz, CAY_TRAIL_CLEAR)) continue;
       // Lower and smaller toward the windward shore and on the rock; bigger in the hollows.
