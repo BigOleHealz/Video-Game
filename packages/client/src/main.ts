@@ -1,4 +1,6 @@
 import { COASTAL_GUN_ID_BASE, COASTAL_GUN_INTERVAL_TICKS, COASTAL_GUN_TRUNNION, coastalGunFire, coastalGunnerAt, coastalGunMuzzle, coastalGunReady, isCoastalGun, newCoastalGunRack } from '@game/shared';
+import { resolvePlace } from '@game/shared';
+import { showPlaceList } from './place-list';
 import { compilePipelinesInBackground, withSyncPipelines } from './async-pipelines';
 import { serializeCompileAsync } from './compile-queue';
 import { LoadScreen } from './load-screen';
@@ -484,6 +486,8 @@ export interface WorldJoin {
   room: string;
   mode: GameMode;
   resume?: string;
+  /** A place link (`?at=`, shared world/places.ts): where a fresh character starts. The server checks it. */
+  at?: string;
   /** The world ended without a page reload: back to the home screen, saying why (a full room, a stale build), or on to `next` (a friend's room). */
   onExit(notice?: HomeNotice, next?: string): void;
 }
@@ -3133,6 +3137,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (!zombieRoom) zombieUi.update(null);
       // ?military starts a fresh character at the base: look the way it faces, across the motor pool to the helipads.
       if (join.mode === 'military' && !hello.resumed) input.yaw = BASE_SPAWN.yaw;
+      // A place link (?at=) starts a fresh character facing what's there: look the same way.
+      if (join.at && !hello.resumed) {
+        const place = resolvePlace(layout, join.at);
+        if (place) input.yaw = place.yaw;
+        else console.warn(`?at=${join.at}: no such place (try ?at=list); starting at the usual spot`);
+      }
       // Remembered for this tab only, so a reload (or iOS discarding the tab) comes back to the same player.
       saveRejoin({ room: hello.room, resume: hello.resume });
       try { sessionStorage.removeItem('reloadedForVersion'); } catch { /* storage off */ }
@@ -3631,7 +3641,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
   };
   // Opened after the first frame (below).
-  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ticket: joinTicket, ownerCode: loadOwnerCode() });
+  // A place link (?at=) rides only on this first Join: a reconnect resumes the character wherever it got to.
+  let connection = new Connection(serverUrl(), events, { room: roomId, mode: join.mode, resume, ...(join.at ? { at: join.at } : {}), ticket: joinTicket, ownerCode: loadOwnerCode() });
   /** Leaves the room for the home screen, saying why (nothing when the player chose to). */
   const end = (notice?: HomeNotice, next?: string): void => {
     if (ended) return;
@@ -7280,9 +7291,13 @@ function boot(): void {
   const offline = setupOfflineCache();
   let session: WorldSession | null = null;
   let starting = false;
-  const enter = (room: string, mode: GameMode, resume?: string): void => {
+  /** `?at=list`'s panel of place links, gone once a world starts. */
+  let hidePlaces: (() => void) | null = null;
+  const enter = (room: string, mode: GameMode, resume?: string, at?: string): void => {
     if (starting || session) return;
     starting = true;
+    hidePlaces?.();
+    hidePlaces = null;
     prefetchTicket();
     hideHome?.();
     hideHome = null;
@@ -7290,6 +7305,7 @@ function boot(): void {
       room,
       mode,
       ...(resume ? { resume } : {}),
+      ...(at ? { at } : {}),
       // The world has already torn itself down.
       onExit: (notice, next) => {
         session = null;
@@ -7316,12 +7332,19 @@ function boot(): void {
   // A named room (a rejoin, ?room=) has its own mode, read from its id. `?military` quick-joins free roam and starts
   // at the military base.
   const playMode = params.get('play');
+  const placeLink = params.get('at')?.trim().toLowerCase() ?? null;
   const rejoin = rejoinFor(takeRejoin(), params);
   // /preview: the lobby and its music for anyone, with no way into the game (a link to show friends).
   if (isPreviewPath(location.pathname)) hideHome = showHome({ preview: true, onPlay: () => {} });
   else if (rejoin) enter(rejoin.room, modeOfRoomId(rejoin.room), rejoin.resume);
   else if (params.has('room')) enter(params.get('room')!, modeOfRoomId(params.get('room')!));
   else if (params.has('military')) enter('', 'military');
+  // ?at=<place> (or x,z[,yaw]) quick-joins free roam and starts there; ?at=list lists the places as links.
+  else if (placeLink !== null && placeLink !== 'list') enter('', 'free', undefined, placeLink);
+  else if (placeLink === 'list') {
+    home();
+    hidePlaces = showPlaceList();
+  }
   else if (params.has('play')) enter('', isGameMode(playMode) ? playMode : 'free');
   else home();
 }

@@ -1,4 +1,4 @@
-import { isCoastalGun } from '@game/shared';
+import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { ShopClerks } from './shop-clerks';
 import {
   severs,
@@ -198,6 +198,19 @@ const DOG_KILL_FRENZY = 30;
 const K9_PULL = 1.6;
 /** A K9 comes out with an officer within this of their suspect (m). */
 const K9_HANDLER_RANGE = 70;
+
+/** A place link's start (Room.startAt): feet height, and whether they start swimming. */
+export interface PlaceSpawn {
+  x: number;
+  z: number;
+  yaw: number;
+  y: number;
+  sea: boolean;
+  exact: true;
+}
+
+/** Where startAt looks for a clear spot: the spot itself, then rings 1.5 to 6 m out, eight ways round. */
+const PLACE_SEARCH: readonly (readonly [number, number])[] = [[0, 0], ...[1.5, 3, 4.5, 6].flatMap((r) => Array.from({ length: 8 }, (_, k) => [Math.round(Math.cos((k * Math.PI) / 4) * r * 100) / 100, Math.round(Math.sin((k * Math.PI) / 4) * r * 100) / 100] as const))];
 
 export class Room {
   readonly players = new Map<number, RoomPlayer>();
@@ -772,11 +785,39 @@ export class Room {
     return { x: spawn.x, z: spawn.z + ((id - 1) % 8) * 1.2, yaw: spawn.yaw };
   }
 
-  /** A new player, at the room's spawn or at `start` (`?military` starts at the base), spread the same way. */
-  addPlayer(start?: { x: number; z: number; yaw: number }): RoomPlayer {
+  /**
+   * Where a place link (`?at=`, world/places.ts) starts a fresh player in this room: the place or spot, on top of what
+   * stands there (ground, a deck, a roof: never under anything) and clear of every solid, else the nearest clear spot
+   * a few metres round it; swimming over water. Null (the room's own spawn) for an unknown place, a spot off the map or
+   * in the pocket rooms' fence, or nowhere clear near it. Asked once per join, never in the tick.
+   */
+  startAt(text: string): PlaceSpawn | null {
+    const at = resolvePlace(this.sim.layout, text);
+    if (!at) return null;
+    for (const [dx, dz] of PLACE_SEARCH) {
+      const [x, z] = [at.x + dx, at.z + dz];
+      if (!inBay(x, z, 2)) continue;
+      const stand = this.sim.physics.standingAt(x, z);
+      if (stand.feet === null || stand.feet < SWIM_REST_Y) return { x, z, yaw: at.yaw, y: SWIM_REST_Y, sea: true, exact: true };
+      if (stand.clear) return { x, z, yaw: at.yaw, y: stand.feet, sea: false, exact: true };
+    }
+    return null;
+  }
+
+  /**
+   * A new player, at the room's spawn or at `start` (`?military` starts at the base), spread the same way, or exactly
+   * there for a place link's start (startAt), swimming when it's over water.
+   */
+  addPlayer(start?: { x: number; z: number; yaw: number } | PlaceSpawn): RoomPlayer {
     const id = this.nextId++;
-    const at = start ? { x: start.x, z: start.z + ((id - 1) % 8) * 1.2, yaw: start.yaw } : this.spawnPoint(id);
-    this.sim.setPlayer(id, { x: at.x, y: (!start && this.spawn?.y) || 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
+    const exact = start && 'exact' in start ? start : undefined;
+    const at = exact ? exact : start ? { x: start.x, z: start.z + ((id - 1) % 8) * 1.2, yaw: start.yaw } : this.spawnPoint(id);
+    this.sim.setPlayer(id, { x: at.x, y: exact ? exact.y : (!start && this.spawn?.y) || 0, z: at.z, vx: 0, vz: 0, yaw: at.yaw, vehicle: 0 });
+    if (exact?.sea) {
+      const p = this.sim.players.get(id)!;
+      startSwimming(p, exact.x, exact.z);
+      this.sim.physics.placeCharacter(id, p.x, p.y, p.z);
+    }
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);

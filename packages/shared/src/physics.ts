@@ -282,6 +282,8 @@ export class PhysicsWorld {
   /** Whether the layout has Palma de Sal's quay (the casino terrace's pool and turntables). */
   private quay = false;
   private feeler = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, FEELER_RADIUS);
+  /** A standing player's capsule, for standingAt. */
+  private standBody = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
@@ -1834,6 +1836,27 @@ export class PhysicsWorld {
 
   /** Ball shapes for sphereCast, by radius (made once). */
   private balls = new Map<number, RAPIER.Ball>();
+
+  /**
+   * Where a place link (world/places.ts) could start someone at (x, z): `feet` on top of whatever stands there (the
+   * ground, a deck stood on through slopeAt, a roof: never under anything, so never in a sealed room or under the map),
+   * null over open water with nothing under it in reach; and whether a standing capsule there is `clear` of every
+   * solid (walls, trunks, thickets, railings, vehicles). Builds the lazily built rock near the spot first.
+   */
+  standingAt(x: number, z: number): { feet: number | null; clear: boolean } {
+    this.flush();
+    if (nearArches(x, z, ARCH_REACH)) this.ensureArches();
+    if (nearCaves(x, z, ARCH_REACH)) this.ensureCaves();
+    this.ensureSunbreak(x, z);
+    const top = 400;
+    const hit = this.world.castRay(new RAPIER.Ray({ x, y: top, z }, { x: 0, y: -1, z: 0 }), top + 200, true, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.vehicleWalls.has(c.handle) && !this.bayWalls.has(c.handle));
+    const ray = hit ? top - hit.timeOfImpact : undefined;
+    const slope = this.slopeAt(x, z, ray);
+    const feet = ray === undefined ? slope ?? null : Math.max(ray, slope ?? -Infinity);
+    if (feet === null) return { feet, clear: true };
+    const touching = this.world.intersectionWithShape({ x, y: feet + CAPSULE_LIFT + 0.05, z }, IDENTITY, this.standBody, undefined, undefined, undefined, undefined, (c) => !this.isCharacter(c) && !this.vehicleWalls.has(c.handle));
+    return { feet, clear: touching === null };
+  }
 
   /**
    * The first fixed surface along a unit ray, with its outward normal: ground, buildings, walls, props and rubble, but

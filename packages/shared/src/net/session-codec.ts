@@ -14,6 +14,10 @@ export const ROOM_ID_PATTERN = /^[a-z0-9-]{1,32}$/;
 export const MAX_ROOM_NAME = 48;
 /** Room for a signed join ticket (O2), which is a few hundred bytes of base64. */
 export const MAX_TICKET = 2048;
+/** The longest place link (`?at=`, world/places.ts) a Join carries: "-1234.56,-2345.67,3.14" fits with room to spare. */
+export const MAX_PLACE_TEXT = 32;
+/** What a place link may hold on the wire: a place id, or numbers and commas. */
+export const PLACE_TEXT = /^[a-z0-9,.-]{0,32}$/;
 /** A resume token is 16 random bytes, carried as 32 lowercase hex digits. */
 export const RESUME_BYTES = 16;
 
@@ -78,6 +82,11 @@ export interface JoinMessage {
   resume: string;
   /** '' for a guest, else a signed join ticket from the directory (POST /api/ticket): who the player is. */
   ticket: string;
+  /**
+   * A place link (`?at=`, world/places.ts): a place id or `x,z[,yaw]` where a fresh character starts. Left out (or '')
+   * for the room's spawn. The server checks it and ignores it on a resume.
+   */
+  at?: string;
 }
 
 /**
@@ -166,7 +175,12 @@ export function readHello(view: DataView, start: number): HelloMessage {
 }
 
 export function joinSize(m: JoinMessage): number {
-  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length;
+  return 1 + bytesOf(m.room, 32, 'room id').length + 1 + 1 + tokenBytes(m.resume).length + 2 + bytesOf(m.ticket, MAX_TICKET, 'ticket').length + 1 + placeBytes(m.at ?? '').length;
+}
+
+function placeBytes(at: string): Uint8Array {
+  if (!PLACE_TEXT.test(at)) throw new SessionCodecError('bad place');
+  return bytesOf(at, MAX_PLACE_TEXT, 'place');
 }
 
 export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
@@ -177,6 +191,8 @@ export function writeJoin(m: JoinMessage, view: DataView, start: number): void {
   const ticket = bytesOf(m.ticket, MAX_TICKET, 'ticket');
   view.setUint16(o, ticket.length); o += 2;
   new Uint8Array(view.buffer, view.byteOffset + o, ticket.length).set(ticket);
+  o += ticket.length;
+  writeBytes(view, o, placeBytes(m.at ?? ''));
 }
 
 export function readJoin(view: DataView, start: number): JoinMessage {
@@ -189,7 +205,9 @@ export function readJoin(view: DataView, start: number): JoinMessage {
   const ticketLength = r.u16();
   if (ticketLength > MAX_TICKET) throw new SessionCodecError('ticket too long');
   const ticket = r.decode(r.raw(ticketLength));
-  return { type: JOIN_TYPE, room, mode, resume: hexOf(token), ticket };
+  const at = r.text(MAX_PLACE_TEXT);
+  if (!PLACE_TEXT.test(at)) throw new SessionCodecError('bad place');
+  return { type: JOIN_TYPE, room, mode, resume: hexOf(token), ticket, ...(at ? { at } : {}) };
 }
 
 /** A u8 length, then that many bytes. */
