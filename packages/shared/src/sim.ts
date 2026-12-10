@@ -4,7 +4,7 @@ import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './mo
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
 import { isDestroyerGunner, stepMk45 } from './warship-guns';
 import { hasAirport } from './world/airport';
-import { AIRPORT_PARKED_CARS } from './world/airport-car-park';
+import { AIRPORT_BUSES, AIRPORT_PARKED_CARS } from './world/airport-car-park';
 import { COASTAL_GUN_ID_BASE, coastalGunnerAt, isCoastalGun, stepCoastalGun } from './coastal-guns';
 import { batteryGuns } from './world/turtle-battery';
 import { TURTLE_ROCKS } from './world/cays';
@@ -43,7 +43,10 @@ import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, ty
 import { skateParkFloor } from './leisure/skate-park';
 import { SHOWROOM_CARS, TURNTABLE, turnOnTable, turntableAt } from './casino/terrace';
 import { PALMA_QUAY } from './world/resort';
-import { isArmor, isTank } from './armor';
+import { isTank } from './armor';
+import { AIRPORT_BAGGAGE_TRUCKS } from './world/airport-ground-vehicles';
+import { BAGGAGE_LOAD, isBaggageTruck } from './baggage-truck';
+import { isLandModel } from './bus';
 import { himarsElevation, isHimars, podUp, stepPod } from './himars';
 import { stepTank } from './tank';
 import type { SlamHandler } from './tumble';
@@ -111,7 +114,7 @@ export function tankPush(kind: PropKind, cvx: number, cvz: number, nx: number, n
 /** The least push (m/s) the tank gives a loose prop (a bin, a bench, a chair). */
 const TANK_SHOVE = 3;
 
-/** A land vehicle parked at a pose: a car, or the Humvee or tank its pose names. */
+/** A land vehicle parked at a pose: a car, or the Humvee, tank, HIMARS, coastal gun or bus its pose names. */
 /** The floor of the battery gun pit nearest (x, z) (world/turtle-battery.ts). */
 function coastalGunFloor(x: number, z: number): number {
   let best = { d: Infinity, y: 0 };
@@ -124,7 +127,9 @@ function coastalGunFloor(x: number, z: number): number {
 
 function createLand(id: number, pose: Pose & { model?: number }): VehicleState {
   const v = createVehicle(id, pose.x, pose.z, pose.yaw);
-  if (pose.model && (isArmor(pose) || isCoastalGun(pose))) v.model = pose.model;
+  if (pose.model && (isLandModel(pose) || isCoastalGun(pose))) v.model = pose.model;
+  // A baggage truck comes loaded.
+  if (isBaggageTruck(v)) v.bags = BAGGAGE_LOAD;
   if (isTank(v) || isHimars(v) || isCoastalGun(v)) {
     v.turret = 0;
     v.gun = 0;
@@ -623,6 +628,11 @@ export class Simulation {
         this.spawns.set(c.id, pose);
         this.setVehicle(createLand(c.id, pose));
       }
+      for (const b of [...AIRPORT_BUSES, ...AIRPORT_BAGGAGE_TRUCKS]) {
+        const pose = { x: b.x, z: b.z, yaw: b.yaw, model: b.model };
+        this.spawns.set(b.id, pose);
+        this.setVehicle(createLand(b.id, pose));
+      }
     }
     // The casino terrace's turntable supercars, where the layout has the resort quay.
     if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
@@ -675,7 +685,7 @@ export class Simulation {
     const at = this.spawns.get(id);
     if (!at) return undefined;
     if (at.model && isAircraft(at)) return createAircraft(id, at.x, at.z, at.yaw, at.model, this.physics.carGround(at.x, at.z).y, at.runway);
-    return at.model && !isArmor(at) && !isCoastalGun(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
+    return at.model && !isLandModel(at) && !isCoastalGun(at) ? createBoat(id, at.x, at.z, at.yaw, at.model) : createLand(id, at);
   }
 
   /** Adds or overwrites a vehicle (spawn, or a snapshot on the client). */
