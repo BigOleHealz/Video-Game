@@ -361,6 +361,12 @@ export class PhysicsWorld {
    * now, so a leaf the broad phase hasn't moved yet only matters to a query that overlaps where the collider went.
    */
   private readonly moved: number[] = [];
+  /**
+   * Vehicle boxes moved since their collider was last set (`pending`; not aircraft hulls or ships with decks): most cars
+   * move every tick where no query looks, and each collider Rapier sees move costs its broad phase a couple of
+   * microseconds at the next refresh. flushNear sets those a query could meet; flush sets them all.
+   */
+  private readonly lazy: Box[] = [];
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
   private hasBank = false;
@@ -890,7 +896,7 @@ export class PhysicsWorld {
    * vehicles (which move differently on the server and in prediction).
    */
   groundBelow(id: number, reach: number): number | null {
-    this.flush();
+    this.flushStatics();
     const t = this.character(id);
     this.ensureSunbreak(t.x, t.z);
     // The feeler's bottom sits where the character's does, CONTROLLER_OFFSET above the feet: the gap to the ground is
@@ -913,7 +919,7 @@ export class PhysicsWorld {
    * is that close: groundBelow's feeler swept upward (a jetpack flyer under a roof or a balcony).
    */
   headroom(id: number, reach: number): number | null {
-    this.flush();
+    this.flushStatics();
     const t = this.character(id);
     const at = { x: t.x, y: t.y + (PLAYER_RADIUS - FEELER_RADIUS), z: t.z };
     const hit = this.world.castShape(at, IDENTITY, { x: 0, y: 1, z: 0 }, this.feeler, 0, reach + CONTROLLER_OFFSET, false, undefined, undefined, this.probe, undefined, (c) => !this.isCharacter(c) && !this.vehicleNotDeck(c.handle) && !this.thickets.has(c.handle));
@@ -1281,7 +1287,7 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, hull?: readonly (readonly number[])[]): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false, reach: Math.hypot(shape.halfWidth, shape.halfHeight, shape.halfLength) });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false, reach: Math.hypot(shape.halfWidth, shape.halfHeight, shape.halfLength), id, pending: false, ax: 0, ay: 0, az: 0 });
     this.boxByHandle.set(collider.handle, id);
     if (hull) {
       const lift = centre ?? shape.halfHeight;
@@ -1304,6 +1310,8 @@ export class PhysicsWorld {
       collider.setEnabled(false);
     }
     this.placeBox(id, x, z, yaw);
+    // Made at the origin: set where it stands now, not left there for whatever queries the spawn next.
+    this.applyNow(this.boxes.get(id)!);
   }
 
   /**
@@ -1410,11 +1418,44 @@ export class PhysicsWorld {
     }
     box.held = false;
     if (hull) this.placeHull(hull, x, y, z, q);
-    else {
+    else if (!this.decks.has(id)) {
+      // A plain box's collider is set only once a query might meet it, where it was or where it is (lazy).
+      if (!box.pending) {
+        box.pending = true;
+        this.lazy.push(box);
+      }
+      return;
+    } else {
       collider.setTranslation({ x, y, z });
       collider.setRotation(q);
     }
     this.placeDeck(id, x, y, z, q);
+  }
+
+  /** Sets a pending box's collider where the box stands (lazy), for the next refresh near it to take in (moved). */
+  private apply(box: Box): void {
+    box.pending = false;
+    box.collider.setTranslation({ x: box.x, y: box.y, z: box.z });
+    box.collider.setRotation(box.q);
+    box.ax = box.x;
+    box.ay = box.y;
+    box.az = box.z;
+    const r = box.reach + MOVED_SLACK;
+    this.moved.push(box.x - r, box.y - r, box.z - r, box.x + r, box.y + r, box.z + r, box.id);
+  }
+
+  /** apply() for one box, out of the lazy list. */
+  private applyNow(box: Box): void {
+    if (!box.pending) return;
+    this.lazy.splice(this.lazy.indexOf(box), 1);
+    this.apply(box);
+  }
+
+  /** Sets every pending box's collider (lazy). */
+  private applyAll(): void {
+    const l = this.lazy;
+    for (let i = 0; i < l.length; i++) this.apply(l[i]!);
+    l.length = 0;
   }
 
   /** A vehicle's collider other than a ship's deck: walkers in the air pass vehicles but land on a deck. */
@@ -1461,6 +1502,8 @@ export class PhysicsWorld {
     this.boxByHandle.set(collider.handle, id);
     const box = this.boxes.get(id);
     if (box) {
+      // A ship's box is set as it moves from now on (pose), so first where it stands.
+      this.applyNow(box);
       collider.setEnabled(box.collider.isEnabled() || box.held);
       this.placeDeck(id, box.x, box.y, box.z, box.q);
     }
@@ -1592,6 +1635,10 @@ export class PhysicsWorld {
   removeBox(id: number): void {
     const box = this.boxes.get(id);
     if (!box) return;
+    if (box.pending) {
+      box.pending = false;
+      this.lazy.splice(this.lazy.indexOf(box), 1);
+    }
     this.boxByHandle.delete(box.collider.handle);
     const hull = this.hulls.get(id);
     if (hull) {
@@ -1636,6 +1683,15 @@ export class PhysicsWorld {
     if (!collider || collider.isEnabled() === enabled) return;
     // Back in collision where it stands now (moves while it was out were held back: pose).
     if (enabled) this.unhold(id);
+    else {
+      // A move not set yet waits, as one made while out would (held), so Rapier never sees a disabled collider move.
+      const box = this.boxes.get(id)!;
+      if (box.pending) {
+        box.pending = false;
+        this.lazy.splice(this.lazy.indexOf(box), 1);
+        box.held = true;
+      }
+    }
     collider.setEnabled(enabled);
     this.decks.get(id)?.collider.setEnabled(enabled);
     this.dirty = true;
@@ -1659,7 +1715,7 @@ export class PhysicsWorld {
 
   /** After pose(): box `id` moved, for the next query near it to refresh first (moved). A ship's deck is a hard change. */
   private markMoved(id: number, box: Box): void {
-    if (box.held) return;
+    if (box.held || box.pending) return;
     if (this.decks.has(id)) {
       this.dirty = true;
       return;
@@ -2024,7 +2080,16 @@ export class PhysicsWorld {
     this.moved.length = 0;
   }
 
+  /**
+   * flush() for a query that passes every vehicle but a ship's deck (whose moves are hard changes, `dirty`): the boxes
+   * moved since the last refresh, set or not yet (lazy), are nothing to it.
+   */
+  private flushStatics(): void {
+    if (this.dirty) this.refresh();
+  }
+
   private flush(): void {
+    if (this.lazy.length) this.applyAll();
     if (this.dirty || this.moved.length) this.refresh();
   }
 
@@ -2033,6 +2098,17 @@ export class PhysicsWorld {
    * colliders: a box moved since the last refresh that it can't touch needs no refresh yet (moved).
    */
   private flushNear(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, skip = -1): void {
+    // Pending boxes the query could meet, where Rapier holds them or where they now stand, are set first (lazy). One
+    // set only where it was (moved away from the query) needs no refresh: Rapier tests a collider where it stands.
+    const l = this.lazy;
+    let kept = 0;
+    for (let i = 0; i < l.length; i++) {
+      const b = l[i]!;
+      const r = b.reach + MOVED_SLACK;
+      if (b.id !== skip && ((b.x - r <= x1 && b.x + r >= x0 && b.y - r <= y1 && b.y + r >= y0 && b.z - r <= z1 && b.z + r >= z0) || (b.ax - r <= x1 && b.ax + r >= x0 && b.ay - r <= y1 && b.ay + r >= y0 && b.az - r <= z1 && b.az + r >= z0))) this.apply(b);
+      else l[kept++] = b;
+    }
+    l.length = kept;
     if (this.dirty) return this.refresh();
     const m = this.moved;
     for (let i = 0; i < m.length; i += 7) {
@@ -2277,6 +2353,13 @@ interface Box {
   held: boolean;
   /** A sphere round its centre holding its collider (or its hull) at any attitude (m): what a move can touch (moved). */
   reach: number;
+  /** Its vehicle id (a query's `skip`). */
+  id: number;
+  /** Moved since its collider was last set (`lazy`): Rapier still holds it at (ax, ay, az). */
+  pending: boolean;
+  ax: number;
+  ay: number;
+  az: number;
 }
 
 /** An aircraft's body (see `hulls`), and where it stands while enabled (float32, as Rapier holds it). */
