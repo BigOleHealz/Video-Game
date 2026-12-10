@@ -17,9 +17,13 @@ RUN pnpm assets && pnpm --filter @game/client build && pnpm --filter @game/serve
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production STATIC_DIR=/app/public
+# MALLOC_TRIM_THRESHOLD_: glibc hands freed memory back to the system past 128 KB instead of keeping it. V8's compiles
+# of Rapier's WebAssembly free about 180 MB of scratch each start; kept, it took start-up to the 512 MB limit (2026-12-10).
+ENV NODE_ENV=production STATIC_DIR=/app/public MALLOC_TRIM_THRESHOLD_=131072
 COPY --from=build /app/packages/server/dist/server.mjs ./server.mjs
 COPY --from=build /app/packages/client/dist ./public
 USER node
 EXPOSE 8787
-CMD ["node", "server.mjs"]
+# One V8 helper thread: the plan has half a CPU, and the default pool (one per host core) only queued GC and compile
+# threads behind its quota (start-up 2026-12-10: peak 364 MB against 382, and quicker).
+CMD ["node", "--v8-pool-size=1", "server.mjs"]
