@@ -2127,7 +2127,7 @@ The owner's ask (2026-12-09): take everything the brother built at the airport a
 | Ephue Bank | `shared/bank/sites.ts`, `server/bank.ts`, `net/bank-codec.ts`, `bank-building.ts` | A second robbable branch of the same walk-in bank and heist, on avenue 500 west of the middle. Bank messages gain a `site` byte. Its walls are solid (not destructible) for now. |
 | Bank protest | `world/ephue-protest.ts`, `server/protest.ts`, `protest-placards.ts` | Sixteen protesters in two rows either side of the bank doors with anti-bank placards ("BANKS ROB US FIRST", "CANCEL THE DEBT"). Posted pedestrians: they cower and can be hurt like anyone. |
 | March | `world/pilar-march.ts`, `server/pilar-march.ts`, `pilar-march-view.ts` | A column of 30 marchers walking the roadway round the block between avenues 715 and 790, stopping traffic. Not ported as built (owner decision 4). |
-| Boomer Key and Fort Boomer | `world/fort-island.ts`, `world/fort-boomer.ts`, `world/fort-furniture.ts`, `world/fort-guns.ts`, `server/fort-guns.ts`, `net/fort-gun-codec.ts`, `fort-view.ts`, `fort-gun-prompt.ts` | On his side an island just east of the mainland's north street on a 90 m bascule; here it moves north-west of Lantern Point (below). A five-sided brick star fort with a swimmable moat, two floors of casemates with stairs to the gun deck, furnished (guns, bunks, powder, lanterns), and 20 cannons a player can man, aim and fire (`RocketKind.Cannonball`). |
+| Boomer Key and Fort Boomer | `world/fort-island.ts`, `world/fort-boomer.ts`, `world/fort-furniture.ts`, `world/fort-guns.ts`, `server/fort-guns.ts`, `net/fort-gun-codec.ts`, `fort-view.ts`, `fort-gun-prompt.ts` | On his side an island just east of the mainland's north street on a 90 m bascule; here the fort moves onto a headland on Cayo Pilar's north-west side and Boomer Key is dropped (below). A five-sided brick star fort with a swimmable moat, two floors of casemates with stairs to the gun deck, furnished (guns, bunks, powder, lanterns), and 20 cannons a player can man, aim and fire (`RocketKind.Cannonball`). |
 
 #### The whole island north of the airport: all of Cayo Pilar, trimmed at one corner (owner's choice)
 
@@ -2161,37 +2161,37 @@ The brother cut his crossing to a quarter and put Isla Larga 1.1 km out. **We ke
 5. **Piers on ground.** Our approach piers stand every 60 m (x 310, 400..640, 730, 790..970) with the 90 m span (640..730) now over the middle avenue. Where a pier stands on Pilar's ground it gets its footing and collider (`pierBoxes` from #770 already gives them collision). His camp's tents and cars are laid out against his own pier spacing and are re-fitted to ours.
 6. **Our two carriageways stay as they are** (24.2 m, a closed 1.2 m median, 1.1 m parapets). His one 30.1 m deck with sidewalks and jumpable 0.8 m barriers is not ported.
 7. **Map, routes and signs**: the route graph loses the trumpet and gains the diamond, Pilar's grid and the tunnel; the airport's map note becomes "Exit 1 to Cayo Pilar, then the drawbridge" or "the Mudshark Tunnel from street 61".
-8. **Boomer Key moves north-west of Lantern Point** (see "Where Fort Boomer goes"), so its beach shelf no longer runs under the highway at x 157..204, and his `physics.slopeAt` fix for that isn't needed.
+8. **Boomer Key goes; the fort moves onto Cayo Pilar** (see "Where Fort Boomer goes"), so no island's shelf runs under the highway at x 157..204, and his `physics.slopeAt` fix for that isn't needed.
 
-#### Where Fort Boomer goes: north-west of Lantern Point (owner's choice, 2026-12-10)
+#### Where Fort Boomer goes: Cayo Pilar's north-west headland (owner's choice, 2026-12-10)
 
-The owner asked to move Boomer Key off the mainland's north street, with the cannons still in range of something worth blowing up, and chose **north-west of Lantern Point**. His fort is built from its own island's centre, so it moves as a unit; its bascule from the north street is dropped. His cannonballs reach about 400 m at full elevation (`CANNONBALL_SPEED` 85 m/s). Real smoothbore fort guns reached well over a kilometre, so **raise it to about 105 m/s, about 600 m**.
+The owner asked to move Boomer Key off the mainland's north street, with the cannons still in range of something worth blowing up, and settled on **the north-west side of Cayo Pilar** (after first picking north-west of Lantern Point). His fort is built from its own centre, so it moves as a unit; his Boomer Key island and its bascule from the north street are dropped. His cannonballs reach about 400 m at full elevation (`CANNONBALL_SPEED` 85 m/s). Real smoothbore fort guns reached well over a kilometre, so **raise it to about 105 m/s, about 600 m**: from here that puts the city's skyline in range.
 
-**Where.** Boomer Key's centre at about **(-240, -600)**, about 130 m across, on the shelf's north-west corner (`SHELF_BOUNDS` west -320, north -580), so the moat and beach sit in shallow water and the outer bastions face the drop-off. It keeps clear of:
+**Where.** Pilar's north-west shore is too narrow for a 130 m star fort with its moat, so Pilar's coast grows a **headland north-west of its far north street, with the fort's centre at about (460, -250)** (the fort spans about x 395..525, z -315..-185). The headland replaces the bulge at the start of his north shore (his corners (455, -170), (490, -235), (540, -250)), and a road comes north to the fort's gate on avenue 500's line from the far north street (z -165), so the fort is reachable by car, unlike his Boomer Key's single bascule. It fits:
 
-- the Arches dive site (`ARCH_SITE`, about (-356, -408), 62 m radius): about 220 m;
-- the deep shipwreck (`DEEP_WRECK_SITE`, (-60, -680)): about 200 m;
-- the runway's north end (`RUNWAY` z -382): about 220 m, so jets climb out over the fort rather than into it;
-- the bay's west wall (-536) and north wall (-810): about 300 m and 210 m;
-- Lantern Point's north lawn and the Palazzo Mare dock (z about -510): about 250 m.
+- **The camp and the bridge:** the highway deck's north edge is at z -21, about 165 m south of the fort's outer works; the camp, the diamond and the frontage streets are untouched.
+- **Pilar's streets:** the far north street (z -165) stays; the fort keeps 20 m of moat and glacis clear of it.
+- **The debris-field dive site** (`DEBRIS_SITE`, about (292, -205), 70 m radius): about 40 m between its edge and the fort's west bastion. His outline kept 48 m off it; the build keeps at least that, by nudging the fort north-east if needed.
+- **Palm Cay** (west point about (925, -418)): about 490 m away, nowhere near.
+- **The airport approach:** the drawbridge and the airport are on Pilar's south side, 400+ m away.
+- **Sea life:** Pilar is already left out of sea life's seeding lands, and the headland is part of it.
 
-The build thread checks these in the lands test and moves the key a few tens of metres if a coast, the sea's walls or a dive site's sightlines need it.
-
-**What the cannons reach from there (at about 600 m):**
+**What the cannons reach (at about 600 m):**
 
 | Target | Distance | What happens |
 | --- | --- | --- |
-| The military base's runway, north end to centre | 220 to 370 m | Jets and helicopters taking off climb straight over the fort; parked aircraft, tanks, Humvees and the HIMARS blow up. The base's buildings stay intact, as they are today. |
-| Casa Luma | about 280 m | A destructible mansion: rounds knock holes in it and can bring it down (docs/DESTRUCTION.md, "Mansions as built"). It rebuilds 10 minutes later. |
-| Palazzo Mare | about 300 m | The same, the larger of the two mansions. |
-| Caffè Lanterna and Lantern Point's streets | about 320 m | Walk-ins and street traffic. |
-| The Lantern Bridge to Harbor Key | about 365 m | Traffic on it; the bridge itself doesn't break. |
-| Harbor Key's north end, the runway's south end | 450 to 530 m | Near the edge of range. |
-| Boats in the bay north of Lantern Point and over the shipwreck | 0 to 600 m | Police boats, rentals, players' jet skis. |
+| The highway, the diamond ramps and Pilar's own streets | 180 to 400 m | Traffic wrecks; the deck itself doesn't break. Cayo Pilar's camp and Ephue Bank (about 290 m) are in range too: Ephue's walls are solid for now, so rounds only burst on them. |
+| Harbor Key: the Deco hotels, the market, Biscayne Mutual bank | 445 to 485 m | Destructible: holes, fires and collapses, the bank included. |
+| Lantern Point: the service building, Caffè Lanterna, Palazzo Mare, Casa Luma | 430 to 525 m | Destructible, the two mansions included. |
+| The mainland's bayfront towers: 810 Brickell, Hotel Maravela, towers C1, C2, W1, W2, Biscayne Tower | 500 to 575 m | Destructible towers that lose storeys and can topple into their neighbours (docs/DESTRUCTION.md). The fort can bring down a skyline. |
+| The airport's tower, terminal and hangars | 515 to 575 m | At the edge of range (their destructibility depends on what the airport port builds). |
+| The debris-field dive site, the bay and the channel to Palm Cay | 0 to 600 m | Police boats, rentals, players' jet skis. |
 
-**Getting there.** No road: boat, swimming from Lantern Point's north lawn (about 250 m), a helicopter from the base next door, or a parachute. A small boat landing on its south shore faces Lantern Point; optionally a rental there later.
+Everything destructible rebuilds 10 minutes after its last damage, as today. The base (695 m) and the destroyer are out of range.
 
-**Cost.** About 600 m from the spawn, behind Lantern Point and Harbor Key, so it is far easier on Low's spawn view than the old spot 130 m away. Its view still gets a range and a coarse proxy, as below. Being on the shelf, it joins the lands that sea life's seeding leaves out, so no animal moves.
+**Cost.** About 520 m from the spawn, so it is in the spawn view, like the rest of Pilar. Its view gets a range and a coarse Low proxy (the star's walls as one low mesh), and the cannons' barrels stay one instanced mesh, as on his side.
+
+**Gameplay check.** From here one player can reach a lot of the city. If that turns out to be too much in play, the knobs are the range (600 m) and the reload (4 s on his side), not the location.
 
 #### Clashes to resolve in code (both forks changed the same lists)
 
@@ -2248,7 +2248,7 @@ The fork wasn't run for this spec. These are what the polish pass should expect,
 5. **The camp.** Scenery between our piers, then residents and dogs in worn clothes. `?at=pilar-camp`.
 6. **Ephue Bank and its protest.** The second bank site and `site` byte, then the sixteen protesters. `?at=ephue-bank`.
 7. **A local march** on his march code: a mixed crowd, no real movement's name (owner decision 4).
-8. **Boomer Key and Fort Boomer**, north-west of Lantern Point ("Where Fort Boomer goes"). The island, the fort and moat, casemates and stairs, furniture, then the manned cannons at about 600 m range. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
+8. **Fort Boomer on Cayo Pilar's north-west headland** ("Where Fort Boomer goes"), after phase 4 (it needs Pilar's land). The headland and its road, the fort and moat, casemates and stairs, furniture, then the manned cannons at about 600 m range. It can run beside phases 5 to 7. `?at=fort-boomer`.
 
 Later, each on its own go: the jet centre's lounge and hangar, flyable private jets, flyable airliners, airport staff and travellers.
 
@@ -2259,7 +2259,7 @@ Later, each on its own go: the jet centre's lounge and hangar, flyable private j
 3. **Our airport's parked aircraft (2026-12-10): kept.** The real ATR 72, business jets and Cessnas from #1000 stand on his stands and the jet centre; everything else from #1000 goes.
 4. **The march (2026-12-10): not ported as built.** Phase 7 reuses his march code for a mixed crowd of local people with no real movement's name or banner (tenants marching for Cayo Pilar). The bank protest is ported as built.
 5. **Source (2026-12-10): pinned to his commit `fca96018`** (2026-12-08). Anything newer on his side is a separate request.
-6. **Fort Boomer's place (2026-12-10): north-west of Lantern Point** at about (-240, -600), cannons raised to about 600 m (see "Where Fort Boomer goes").
+6. **Fort Boomer's place (2026-12-10): a headland on Cayo Pilar's north-west side**, centre about (460, -250), reached by road, cannons raised to about 600 m (see "Where Fort Boomer goes"). It replaces the owner's first pick, north-west of Lantern Point.
 
 Still spec only: nothing is built until the owner says go.
 
