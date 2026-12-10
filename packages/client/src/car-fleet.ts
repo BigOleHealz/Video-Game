@@ -58,9 +58,9 @@ export interface CarPose {
 const HEAD_LAMP = new THREE.Color(1.0, 0.93, 0.8);
 const HEAD_LAMP_LIT = 7;
 const TAIL_LAMP = new THREE.Color(1.0, 0.03, 0.015);
-const TAIL_LAMP_LIT = 1.0;
+const TAIL_LAMP_LIT = 0.15;
 /** A brake lamp on top of the running tail lamp: far brighter, and it lights by day too. */
-const BRAKE_LAMP_LIT = 4.5;
+const BRAKE_LAMP_LIT = 3;
 /** Lamps lie in the end tenth of the car: the glow starts this far along the half length from the middle. */
 const LAMP_FROM = 0.7;
 const LAMP_FULL = 0.74;
