@@ -1,0 +1,271 @@
+# Real Miami: a separate 1:1 area south of the map (spec)
+
+Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic and phase issues are linked at the end once filed. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
+
+Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
+
+## 1. What the owner asked for
+
+1. A real Miami recreation built from the research packet: South Beach from 5th to 17th Street, and the Brickell/Downtown riverfront, at **1:1 metre scale**.
+2. As a **brand-new separate area**, not mixed into the existing map. Location is ours to choose ("completely south of the current one, or maybe north, or whatever you think is better").
+3. Reuse existing assets where it makes sense.
+4. A spec detailed enough that later agents and sessions don't lose context.
+
+The owner's draft build brief (2026-12-10), kept verbatim because every phase answers to it:
+
+> Build the first playable Miami map pass in BigOleHealz/Video-Game. Use the research packet pinned to commit 7bc65fbefd09a31fcc61c169542a20e946df730a.
+>
+> https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data
+>
+> Read README.md, requirements.md, visual-specifications.md, and measurement-notes.md before editing. Inspect the existing map and work in an isolated branch. Preserve unrelated work and existing gameplay.
+>
+> Start with South Beach from 5th to 17th Street and the Brickell/Downtown riverfront. Use the packet's 1:1 metre scale and shared origin at Ocean Drive and 5th Street. Prioritize the Ocean Drive–Lummus Park–beach sequence, the Miami River mouth and Brickell Key, the major crossings, and the skyline visible from the bay. Use the Clevelander, Breakwater, and Miami Tower spot checks to catch scale and placement errors early.
+>
+> Use the proposed game skyline. Show Waldorf Astoria, Cipriani, and Baccarat completed. Show visible cranes and exposed unfinished floors at Okan Tower, 1428 Brickell, and Mercedes-Benz Places. Keep those appearance choices separate from factual 2026 status and measured roof heights.
+>
+> Keep estimated dimensions and unresolved locations traceable. Use county data as research reference and keep county-derived assets out of shipping builds until commercial reuse is cleared. See rights.md.
+>
+> Build and verify the pilot before expanding. Capture comparison views from Ocean Drive, Lummus Park, the Miami River, and Biscayne Bay. Report what you built, checked, and approximated. Leave merge and deployment for my review.
+
+**Merge rule for this area:** build PRs are **not merged without the owner's word** (the brief says so, and main auto-deploys to the live site). Doc and spec PRs merge on `CI passed` with `[skip render]`.
+
+## 2. The research packet (what we have)
+
+Pinned at commit `7bc65fbefd09a31fcc61c169542a20e946df730a` (branch `codex/miami-data-handoff`, not on main), folder `docs/miami-recreation/data/`. Read it with `git fetch origin 7bc65fbefd09a31fcc61c169542a20e946df730a && git show 7bc65fb:docs/miami-recreation/data/<file>`. **Don't merge the packet into main** (county-derived vectors; see Rights). Tools read it from the pinned commit or a local checkout path.
+
+| File | Records | Use |
+| --- | ---: | --- |
+| `buildings-southbeach.geojson` | 1,637 | Roof-part polygons, West Ave to the Atlantic, ~5th–17th St. 1,536 county-model heights, 5 NOAA LiDAR, 96 estimates. Local x −1059..395, z −1955..18. |
+| `buildings-brickell.geojson` | 2,005 | Rickenbacker to I-395, bay to I-95. 891 county heights, 2 LiDAR, **1,112 estimates**. Local x −7524..−4950, z −1912..2945. |
+| `streets.geojson` | 1,559 | Centrelines with lanes, one-way and measured pavement widths (1,215 measured, 344 lane estimates). |
+| `landmarks-southbeach.csv` | 20 | Ocean Drive / Collins hotels with heights, styles, colours, Commons photos. Park Central, Delano and Congress heights unresolved. |
+| `landmarks-brickell.csv` | 70 | Every tower ≥150 m plus named landmarks: published/planned heights, LiDAR roofs, `observed_2026_status`, `game_appearance_proposal`, crown and night-lighting notes. 42 rows lack a verified photo. |
+| `nightlife-southbeach.csv` | 10 | Mango's, M2, Twist, Palace, Kill Your Idol, Lost Weekend, Clevelander, Club Deuce, Abbey, Bodega. No Brickell nightlife. |
+| `parks-beach.geojson` | 8 | Lummus and Flamingo parks, beach area, Beachwalk, dune reach, Española Way. |
+| `shoreline-cusp.geojson` | 226 | NOAA CUSP shoreline: bay, river mouth, Brickell Key, Watson/Star/Palm/Hibiscus, Dodge (PortMiami), Fisher, Virginia Key. |
+| `coastal-section-controls.csv` | 3 | Visible-sand widths ~103, 134, 112 m with DEM elevations. |
+| `bridge-deck-controls.csv` | 76 | LiDAR deck elevations on MacArthur (both carriageways, 6.9–22.3 m NAVD88), South Miami Ave pair, Brickell Key Dr, Brickell Ave bridge. |
+| `rail-*` | 108 + 49 | Metrorail/Metromover/MIA Mover GTFS shapes and stops, guideway heights at the river. |
+| `tower-roof-controls.csv` | 7 | LiDAR roof samples (Rise, EAST, Reach, Flatiron, Echo, 1450 Brickell, Jade). |
+
+Frame: origin **Ocean Drive and 5th Street** (WGS84 −80.1319218, 25.7746580), UTM 17N. Local `x = E − 587042.398`, `z = 2851015.762 − N`, metres; x east, z south, y up (same handedness as the game). NAVD88 elevations are absolute.
+
+Gaps the packet itself lists: no continuous terrain or water surface, no seawall geometry, no surveyed dune line, partial bridge approaches and undersides, no station envelopes, no distinct shaft footprints for new towers, South Beach south of 5th St (South Pointe) not covered.
+
+**Scale check (correcting earlier rough numbers):** South Beach 5th–17th is about **1.95 km** north–south and 1.45 km from West Avenue to the sand. Brickell/Downtown is **2.6 km × 4.9 km**. Brickell's bay shore to South Beach's West Avenue is about **4.6 km of open bay**. With the bay, the islands between and a margin, the new area is about **9 km × 5.6 km**: bigger than the whole current world (about 5.9 × 3.8 km), though most of it is water.
+
+## 3. Where it goes: south, lined up under the barrier island
+
+**Choice: south of the current world, with Ocean Drive and 5th Street at world `(4500, 4100)`** (`MIAMI_ORIGIN`). Every packet coordinate maps to the world by `world = local + MIAMI_ORIGIN`; nothing is rotated or scaled.
+
+Where that puts things (world metres):
+
+| Part | World x | World z |
+| --- | --- | --- |
+| South Beach detail area (West Ave to the Atlantic, 5th–17th) | 3441..4895 (sand to ~5000) | 2145..4118 |
+| Brickell/Downtown detail area | −3024..−450 | 2188..7045 |
+| Proposed Miami sea (`MIAMI_SEA`) | −3600..5400 | 1900..7500 |
+| Channel joining it to today's sea (`MIAMI_CHANNEL`) | 600..5400 | 520..1900 |
+
+Why south:
+
+- **Nothing to collide with.** The south edge of today's world is the bay wall at z 520. South of it there are only four small backdrop keys (Coral Key, Star Island, Pelican Key, Heron Key, x −621..446, z 590..1130), which stay as scenery west of the channel. North is crowded (the tropical keys, Sawgrass Island to z −2990, North Point to z −3000) and further from spawn.
+- **Closer.** Spawn is at the origin. Miami's nearest shore is about 2 km from spawn to the south; the same gap to the north would put it 5 km away.
+- **It reads like real geography.** With x 4500, South Beach's Atlantic beach (world x ~4950–5000) lines up with Isla Larga's Atlantic beach (~5015) to the north, so the barrier-island chain runs on south the way Miami Beach does, and the real Biscayne Bay, Brickell and Downtown fall south-west of the city, past the airport. Planes from the airport head south straight into the Miami skyline.
+- **Still separate.** About **1.6 km of open sea** lies between Isla Larga's south tip (z 154) and the north edge of the Miami detail area, with **no road link**. Nothing of Miami's streets, NPC routes or data mixes with the existing map; it is its own set of lands, roads and districts under `shared/world/miami/`.
+- **Rules kept:** the airport island (x 160..750, z 240..445) is untouched (the channel starts at z 520 and x 600); the brother's Cayo Pilar (x 305..985, z −250..320) and the casino pocket rooms (z 125..212) are north of the new walls; the barrier island and the Strip are unchanged.
+
+Rejected alternatives: north (crowded, 5 km out); a separate world per room (every system reads the world from module constants today, so making the world a room parameter is a refactor of most of `shared/world`, and players couldn't fly or sail over); east past the Atlantic (puts the mainland Brickell east of an ocean beach, which is backwards).
+
+**The 1.6 km gap and the edges.** Real Miami Beach carries on north of 17th Street and the mainland carries on west of I-95 and north of I-395. Those parts are **backdrop land**, drawn by the far-region system (`shared/world/regions.ts`) and not playable: Mid-Beach north of the Collins Canal (Dade Boulevard) ending about 600 m short of Isla Larga so the inlet stays open water, Little Havana and the Roads west and south-west of Brickell, Edgewater north of Downtown (meeting the existing Westshore backdrop, which ends at z 1780, as one continuous mainland coast). Roads at the playable edge end in closed freeway ramps or dead ends, with the backdrop beyond.
+
+**What's in the new area besides the two detail districts** (lower detail): the MacArthur Causeway (driveable, it links South Beach to Downtown), Watson Island, Star, Palm and Hibiscus Islands (backdrop with real outlines), Dodge Island (PortMiami: cranes, cruise ships, backdrop), Fisher Island (backdrop), the Venetian Causeway and the Rickenbacker Causeway as short driveable stubs that end at the edge, and South Pointe (south of 5th St, not in the packet: a simplified park and the Government Cut jetty from Overture/OSM).
+
+## 4. Getting there
+
+No road connects the two areas (the owner's "don't mix"). Ways in:
+
+1. **Lobby spawn choice:** Free Roam rooms get "Start in Miami" next to the usual spawn, and `?at=` places (below) drop you straight in. Respawn after death is near where you died, so Miami players stay in Miami.
+2. **Ferry (fast travel):** a water-taxi dock at Isla Larga town and one at the city's waterfront, each with a "Ferry to Miami Beach / Downtown Miami" prompt (`pressHint`, plus a phone button). The server moves the player (and only on foot) to the matching Miami dock (Miami Beach Marina on the bay side by 5th St, Bayside on Downtown's waterfront) after a short fade; the reverse trip from the Miami docks. Server-authoritative: it validates the dock and the cooldown, like `?at=`.
+3. **Drive a boat or fly.** The channel joins the seas, so jet skis (36 m/s: about 2.5 minutes from the city to South Beach), boats, helicopters and jets can make the trip; the Miami skyline stands on the horizon from the city as a target.
+
+A long causeway (a Rickenbacker-style road link) is a possible later add if the owner wants driving between the two; it is not in this plan.
+
+## 5. Rights: what may ship
+
+The packet's `rights.md` (read it): county GIS layers (footprints, 2015 3D heights, streets, pavement edges, parks, beach areas, bridges) are public downloads, but **commercial reuse of derived geometry in a paid game is not confirmed**. NOAA LiDAR, DEM, orthophoto (CC0) and CUSP shoreline (no constraints, credit NOAA NGS) are clear. Commons photos carry per-file licences. The repo is public and main deploys to the live site, so **anything on any branch is published**: there is no "private prototype branch" here.
+
+So the shipping data is built from clean sources from day one:
+
+| Layer | Shipping source | Notes |
+| --- | --- | --- |
+| Footprints | **Overture Maps buildings, OSM-sourced features only** (ODbL), read straight from `overturemaps-us-west-2.s3.amazonaws.com` GeoParquet with a bbox filter (DuckDB with range reads). Reachable from cloud threads (checked 2026-12-10). | Miami-Dade's footprints were imported into OSM in 2016 (the Large Building Import) and topped up in 2018, so OSM shapes should match the county's closely; MI0 measures the match. Overpass (overpass-api.de) still resets connections from cloud threads. Attribution "© OpenStreetMap contributors" in `CREDITS.md`; the derived footprint file in the repo is ODbL. |
+| Heights | **Our own measurement from NOAA 2021 LiDAR** (CC0), per footprint: class-6 roof P90 minus class-2 ground P50 in a ring, the packet's own method. COPC tiles on `noaa-nos-coastal-lidar-pds.s3.amazonaws.com` (reachable), read by range. Fallbacks in order: OSM `height`, OSM `building:levels` × 3.2 m, published heights (CVU and developer pages are facts), area-based estimate. | Every value carries its source. For towers finished or changed after 2021, use the published height. |
+| Streets, widths, one-way | Overture transportation segments (OSM-sourced). Widths: OSM `width`/`lanes`, else lanes × 3.3 m plus parking. | County widths may be used as a cross-check in a local report only. |
+| Shoreline, river, islands | NOAA CUSP (the packet's file is CUSP: usable), simplified. | |
+| Parks, beach, paths | OSM/Overture land use and paths. | |
+| Bridge decks | NOAA LiDAR samples (the packet's deck table is LiDAR: usable) + FHWA public inventory lengths and widths. | |
+| Landmark facts | Heights, years, styles, statuses from the packet's CSVs are facts with public sources: usable. | Photos stay links (in the issue), never in the repo. |
+
+**County data's role:** an offline cross-check only (a tool that prints how far each shipping footprint and height is from the county's), never an input to built files. If the owner gets written permission from the county (`gis@miamidade.gov`), MI0's importer can switch source with one flag.
+
+## 6. Data model and traceability (owner rule: estimates and unresolved locations stay traceable)
+
+MI0 writes `assets/miami/` (built into compact binary by the asset pipeline) and the shared code reads it by manifest id. Each building record:
+
+```ts
+interface MiamiBuilding {
+  id: string;                    // stable: 'sb-<osm way id>' or 'bk-<osm way id>'
+  district: 'south-beach' | 'brickell' | 'downtown' | 'south-pointe' | ...;
+  outline: [number, number][];   // world metres, after MIAMI_ORIGIN
+  roofM: number;                 // the height we build to
+  roofSource: 'lidar-2021' | 'osm-height' | 'osm-levels' | 'published' | 'planned' | 'estimate';
+  roofConfidence: 'measured' | 'published' | 'estimated';
+  landmark?: string;             // key into the landmark table
+}
+interface MiamiLandmark {
+  key: string;                   // e.g. 'clevelander'
+  realName: string; realAddress: string;
+  gameName: string;              // parody name shown in game
+  status2026: string;            // FACT, copied from the packet's observed_2026_status
+  statusEvidenceDate: string;
+  appearance: 'existing' | 'future-complete' | 'construction' | 'cleared-lot' | 'omit';  // GAME CHOICE
+  measuredRoofM?: number; publishedHeightM?: number; plannedHeightM?: number;  // kept apart, never merged
+  sources: string[];             // URLs
+}
+```
+
+- **Appearance is never the status.** The three completed-in-game towers keep `status2026: 'under_construction'` (Waldorf, Baccarat) or `'structurally_topped_out'` (Cipriani) beside `appearance: 'future-complete'`. A test fails if any landmark's appearance is set without its status, or if a status is edited to match an appearance.
+- **The approximations register:** `docs/miami/approximations.md`, generated by MI0's tool and updated by each phase: every estimated height, every footprint that didn't match, every landmark placed from a point rather than a footprint, every appearance choice, and every visual approximation a phase made (shaft footprints guessed from photos, invented storefronts, vegetation density). A unit test fails if a building with `roofConfidence: 'estimated'` is missing from it.
+- **Unresolved items carried in from the packet:** Park Central, Delano main tower and Congress roof heights; Raleigh outside the footprint pilot; 42 Brickell towers without a photo; Brickell City Centre's three shafts share one podium polygon (use the three LiDAR roof samples as shaft centres); North Squared is **omitted** (proposed only); the Mandarin Oriental on Brickell Key was demolished in April 2026: **cleared, fenced lot** (the two replacement towers stay undecided); 1,112 estimated Brickell heights (MI0's LiDAR pass should replace most).
+
+### Spot checks (run in MI0 as tests, and in MI3 in the game)
+
+| Check | Value | Where (local → world) |
+| --- | --- | --- |
+| Clevelander main roof | 20.53 m above ground (LiDAR) | (98.37, −673.52) → (4598.37, 3426.48) |
+| Breakwater main roof | 15.78 m (separate lower part 11.33 m; the sign tower is separate from the roof) | (84.30, −589.34) → (4584.30, 3510.66) |
+| Miami Tower | county model roof part 184.10 m; architectural top 190.5 m | (−5959.72, 313.20) → (−1459.72, 4413.20) |
+| Carlyle | 16.07 m | 1250 Ocean Dr |
+| Brickell City Centre | Rise 158.28, EAST 156.06, Reach 158.36 m roofs | three separate shafts |
+| Four Seasons, Panorama | 236.7, 252.0 m roofs | |
+
+Tolerances: position within 3 m of the packet's centroid (shoreline within 5 m: CUSP's own uncertainty), roof within 0.5 m of a measured value, crowns and signs may exceed the roof. A failure blocks the phase.
+
+## 7. Game heights and ground
+
+- Game sea level is y 0. The game's y for a NAVD88 value is `NAVD88 − MSL_NAVD88`, with `MSL_NAVD88` from NOAA's Virginia Key tide station datums (looked up in MI0; I believe it is within a few decimetres of zero, but that is from memory, so measure it). One constant in `shared/world/miami/frame.ts`.
+- Land is mostly flat (Miami Beach and Brickell streets sit about 1–2.5 m NAVD88). Ground is a coarse heightfield (4 m step) only where it slopes: the beach (graded from the three coastal sections: dune line, about 103–134 m of sand, waterline), bridge approaches and the Brickell Key and river edges. Everything else is flat slabs per land polygon (cheap on the server).
+- Hard quays along the Miami River and Brickell Key (river south-bank top ~1.08 m NAVD88; wall height and material are open in the packet: approximated and listed), sandy or riprap shores elsewhere per the orthophoto look.
+- Seabed: the bay is shallow (about 2–4 m, from NOAA charts, approximated), the river and Government Cut deeper channels, the Atlantic shelf as today's offshore drop. Water shader and shore foam as elsewhere.
+
+## 8. Engineering plan
+
+### World frame and sea
+
+- `shared/world/miami/frame.ts`: `MIAMI_ORIGIN`, `toWorld`, `toLocal`, `MSL_NAVD88`, the detail-area bounds.
+- `water.ts`: `SEA_BOUNDS` grows by `MIAMI_SEA` and `MIAMI_CHANNEL`. `seaWalls()` is hand-written for two rectangles today; it becomes a general union-of-rectangles outline (with a test that no wall stands inside another rectangle). `AIRSPACE_MARGIN` stays tied to the walls (offshore.test).
+- Miami's lands carry `Land.far` (the Strip's trap: without it `onFarIsland` misses them and city traffic and pedestrians spawn there).
+- Audit every codec in `shared/net` for coordinates squeezed into narrow integers (positions are mostly float32; check the int16 fields such as the bounty cell `cx/cz`) so z up to 7,500 and x down to −3,600 round-trip; one round-trip test per codec touched.
+
+### Lazy server zone (the memory risk)
+
+Every room holds the whole world, Render's starter box is 512 MB with two rooms a process, and start-up already peaks near 370 MB. Thousands of extra static colliders and street graphs in every room, used or not, is the biggest risk in this plan. So:
+
+- A `MiamiZone` owned by the `Room` (online-ready rule 1 and 2) builds Miami's colliders, street graph, NPCs and destruction tables **the first time a player comes within 1.5 km of the Miami sea**, and disposes all of it 60 s after the last player leaves. Until then the room carries only the static data tables (shared, loaded once).
+- Measure with `pnpm perf:server` and the memory harness: idle room unchanged within noise; active zone cost recorded per phase in the epic. Rough guess before measuring: 5–15 MB of colliders for ~3,600 footprints (cuboids and convex parts); unverified.
+- Start-up warm-up (`server/src/warmup.ts`) does not activate the zone (keeps the start-up peak).
+- If an active zone can't fit with two rooms in 512 MB, the fallback is a per-room cap (only one room per process may activate Miami at a time; others show it as backdrop) rather than raising any budget.
+
+### Client streaming
+
+- Miami's geometry, textures and props are a lazy chunk (dynamic import), loaded only within `MIAMI_RANGE` (about 2 km from the Miami detail areas), like `BASE_MODEL_RANGE` for the military base. **Medium's first download (15 MB, ~0.65 MB headroom) must not change.**
+- Inside the zone: content per 64 m cell (`shared/world/cells.ts`), each cell's `dispose()` frees everything. Facades merged per material per block, windows in the facade shader, flora as cards, dressing instanced.
+- Distance tiers for buildings: near (< 150 m Low / 300 m Medium) full kit facades; mid: the kit's far shell; far: one merged massing mesh per district with baked window texture; past the far plane, the Miami skyline proxy (below).
+- **Skyline proxy from the main map:** the 70 towers as prisms with crowns (reuse `skyline-towers.ts` types and their night window lighting), drawn through `squeezePastFar()` and registered with `farLayers.add()` so it hides under water. Waldorf at 317 m is visible from spawn 4–5 km away: that's the point. Low spawn triangles stay under 800k: the proxy is budgeted against a matching cut.
+- Repo traps that apply: no new real lights (neon and tower windows are emissive; `__game.lightKeyChanges` stays 0); at most 8 vertex buffers per mesh; one-off bakes inside `withSyncPipelines`; dropped clones call `releaseClone()`; heavy node builds deferred; nothing heavy near the origin on frame 1.
+
+### Buildings: hand-built where you look, kit-built from real footprints elsewhere
+
+- **Landmarks** (the 20 South Beach hotels, the nightlife venues, the Brickell/Downtown towers in the hero lists) are hand-written facade records: massing, setbacks, crowns, bays storey by storey, signs (parody text), colours, from their footprint and the packet's visual specs and photos. This follows the Deco District spec's method (below).
+- **Everything else** is the real footprint at its real height, dressed by the kit by type and era (Deco low-rise, MiMo, 1950s–70s condo slab, modern glass tower, parking deck, house), seeded by id. Not "generated filler": real shapes, real heights, generic skins.
+- **Towers:** a tower kit grown from `client/src/skyline-towers.ts` (13 Miami-like types with floor lighting and interior mapping) to street-level detail: podiums, balcony bands, fins, crowns, lobby glazing. Each hero tower overrides the generic type.
+- **Construction stages:** a construction kit: exposed slab edges and columns, formwork, safety netting, hoist, work lights at night (emissive), and a tower crane model (CC0/CC BY source first; code-built only if none fits). Partial glazing by floor range.
+- **Destruction:** Ocean Drive and Collins hotels, the clubs and Washington Avenue heroes destructible through **lazy destruction tables per district** (Deco spec D0; this plan's MI2). Towers and kit buildings solid (65k-chunk lesson from the Strip). If MI2 can't meet the `rebuilds.test` gate, heroes ship solid and switch on later.
+
+### Names
+
+- **Real:** streets, neighbourhoods, parks, beaches, bridges, causeways, rivers, islands and public buildings (Freedom Tower, Stephen P. Clark Center, Government Center).
+- **Parody:** every hotel, club, restaurant, shop, developer brand and branded tower. The South Beach list is already decided in the Deco spec (the Clevelander is the Brooklyner, the Colony is the Coloni, the Breakwater is the Breakwaiter, and so on; carry the whole table over). The Deco table already uses "Wallsdorf Towers" for the small Waldorf Towers hotel on Ocean Drive, so Brickell's Waldorf Astoria needs a different parody. Branded towers (Four Seasons, Waldorf Astoria, Baccarat, Cipriani, Mercedes-Benz Places, Aston Martin, Paramount, SLS, W, E11EVEN, Okan, Brickell City Centre) get parody names chosen in their landmark ticket and listed in the landmark table; the owner can veto any at review.
+- Code identifiers use `miami` (a place, not the game's name): `shared/world/miami/`, `client/src/miami/`, `tools/miami/`.
+
+### Reuse (owner: "reuse assets where it makes sense")
+
+Palms, cars, traffic, pedestrians (Rocketbox), beach loungers and umbrellas, lifeguard-stand logic, café furniture (Caffè Lanterna), Beach Club party system, Club Lucero interiors and drinks, the drawbridge system (Brickell Avenue bridge), the Isla highway viaduct and ramps code (MacArthur, I-395), marine growth on piles and seawalls, the beach swash/wrack shader, Strip pools (`SWIM_POOLS`), `signs.ts` canvas text for neon, skyline tower types, the existing stucco/glass/concrete material sets. New assets source-first (ambientCG / Poly Haven CC0, then CC BY Sketchfab), each in `CREDITS.md` with `pnpm assets:credits`. No Megascans or Fab. No stylised low-poly packs.
+
+## 9. What this supersedes
+
+- **The Deco District slice of the Isla Larga barrier island** (docs/PLAN.md "Slice 3, the Deco District", issue #1170, PRs #1171/#1172/#1175): its **location and its "what gets cut" compression** are superseded: real South Beach is built here at 1:1, nothing cut or reordered. **Everything else in it carries over** and is the spec for MI5–MI7 and MI13–MI14: the iconic-building list and parody names, the Deco kit pieces, neon rules, the nightlife table and the four enterable clubs, drunk people, the instanced crowd tier, anchored crowds, lazy destruction (D0), and the owner's decisions of 2026-12-10 (Night lobby choice at 22:00, destructible heroes, crowd tier, real street names, parody building names, every recognisable building at true size).
+- **The gap on Isla Larga** between the town (z −150) and the Strip (z −1050) that the Deco slice was to fill: left as is for now; filling it (e.g. a generic mid-beach district) is a separate owner decision.
+- **#1184 (rename the Strip's streets to Collins Ave and Pine Tree Dr):** recommend closing it. With the real Collins Avenue in Miami, a second one on Isla Larga would confuse the map.
+- **#1169 (Strip towers rework):** unaffected.
+- **The distant skyline thread** (PR #1188 merged; "real Brickell from OSM" for the Westshore backdrop in progress): real Brickell now lives in Miami. The Westshore backdrop should stay generic Miami-*like* towers and not reproduce named real towers, so the same tower doesn't stand in two places.
+- **The miami-map-data brief** (`/mnt/project-files/miami-map-data-brief.md`): the packet delivered most of it; the remaining asks (OSM-clean footprints, heights) are MI0.
+
+## 10. Phases
+
+One agent per phase, one PR per phase (landmark phases fan out further, see Process). Each phase lists its `?at=` places: add them to `PLACES` in `shared/world/places.ts` in the phase that makes them worth visiting.
+
+| Phase | What | Places | Gate |
+| --- | --- | --- | --- |
+| **MI0** Data pipeline and provenance | `tools/miami/`: Overture/OSM footprints, streets and parks for both areas; CUSP shoreline; LiDAR roof heights per footprint (COPC range reads); landmark table from the packet CSVs; `assets/miami/` output with provenance; `docs/miami/approximations.md`; county cross-check report (local only); spot-check tests. No game change. | none | Spot checks pass on clean data; OSM-vs-county footprint match reported |
+| **MI1** World frame, sea and lazy zone | `frame.ts`; sea rectangles and general `seaWalls()`; airspace; backdrop edges (Mid-Beach, Little Havana, Edgewater); codec audit; server `MiamiZone` (activate/dispose, memory harness); client lazy chunk and `MIAMI_RANGE`; empty land slabs to stand on. | `?at=miami` | Idle-room memory and tick unchanged; zone frees everything (test) |
+| **MI2** Lazy destruction per district | Deco spec D0: destruction tables built on first approach or hit, freed when empty, chunk ids per district. Benefits the Strip (#1169) too. Can run in parallel with MI3. | none | `rebuilds.test` gate unchanged; same chunks either way |
+| **MI3** Geography and blockout pilot | Land from CUSP, beach grade, dunes, quays, river, Brickell Key, Watson Island; seabed; streets and sidewalks driveable; Lummus Park lawn and Beachwalk; **every building as plain solid massing at its height**; map tile, POIs. Spot checks in game; the four comparison views. | `ocean-drive`, `lummus-park`, `miami-river`, `brickell-key`, `bay-skyline`, `brickell-ave`, `south-beach` | **Owner review 1: scale and placement** before anything is dressed |
+| **MI4** Crossings | MacArthur (paired high carriageways from the LiDAR profile, 752/748 m structures, repeated thin piers, lamps), South Miami Avenue pair, Brickell Avenue drawbridge (drawbridge system), Brickell Key Drive bridge, Venetian and Rickenbacker stubs, I-395/I-95 viaducts as solid scenery at the edge. | `macarthur` | Decks within 0.3 m of LiDAR samples |
+| **MI5** Deco kit and four hero hotels | New Deco kit pieces and materials (Deco spec list); the Brooklyner (Clevelander), the Breakwaiter (Breakwater), the Coloni (Colony), the Carlysle (Carlyle): one subagent each, names from the Deco spec's table. | `brooklyner`, `breakwaiter` | **Owner review 2** |
+| **MI6** Ocean Drive and Collins Avenue | The rest of the Deco spec's iconic list (Ocean Drive buildings 1–21, the Collins hotels from the Tiffeny to the Rally) plus any packet landmark it lacks (Kent, Essex House...): one subagent per landmark. Ocean Drive nightlife fronts (Mangle's, the Palais). | `delano`, `ocean-drive-night` (with `&time=22`) | Every landmark in real order (test) |
+| **MI7** South Beach fabric | Kit facades on every other footprint; the Deco spec's Washington Avenue heroes (the Wolfsonia, the diner, post office...); Washington Avenue, Española Way (pedestrian), Lincoln Road, Flamingo Park, Lummus palms, cafés, lifeguard towers (our own designs), neon, parking. | `espanola-way`, `lincoln-road`, `washington-ave` | Low under 800k / 270 draws at the new perf positions |
+| **MI8** Tower kit and hero towers | Tower kit to street detail; Miami Tower (setback tiers, programmable night lighting), Southeast Financial Center, Four Seasons, Panorama, Brickell City Centre (three shafts, low retail ribbon, canopy), Icon Brickell trio: one subagent each. | `miami-tower`, `brickell-city-centre` | **Owner review 3** |
+| **MI9** Skyline stages | Waldorf Astoria (nine offset reflective cubes, finished cap), Cipriani (cascading glass, stepped crown), Baccarat (curved river-mouth shaft on low podium) **completed**; Okan (late stage, open upper slabs, crane, no tulip crown), 1428 Brickell (October 2026 stage, two outboard cranes, east vs west faces), Mercedes-Benz Places (crane site, partial orthogonal volumes) **under construction**. One subagent each. | `crane-sites` | A view showing all three crane sites with cranes and open floors |
+| **MI10** Brickell and Downtown fabric | Remaining towers ≥150 m (generic-plus-override), all other footprints, Riverwalk and quays, Brickell Key, Bayfront Park, Freedom Tower, Metromover and Metrorail guideways and stations as static structures. | `downtown`, `freedom-tower` | Low budgets at Brickell street positions |
+| **MI11** Horizon | Miami skyline proxy seen from the main map; backdrop lands and PortMiami, Fisher, Virginia Key, cruise ships; the main map's proxy seen from Miami; night skyline. | `bay-night` | Spawn Low triangles unchanged within the matching cut |
+| **MI12** Getting there and city life | Lobby "Start in Miami"; ferries (both ways, phone button); traffic, pedestrians (island rule: walkers within 450 m of a player), police, parked cars, marinas and boats inside the zone. | `miami-ferry` | Tick within the 2 ms gate with the zone active |
+| **MI13** Nightlife and crowds | Deco spec D5: the four enterable clubs, the Brooklyner pool deck party, café seating, drunk people, the instanced crowd tier, anchored crowds. | `club-m3` (parody name), `brooklyner-pool` | Crowd tier within Low draws |
+| **MI14** Beach life, destruction on, polish | Deco spec D6: volleyball, muscle beach, sunbathers, banner plane; destructible heroes switched on (needs MI2); every Miami perf position in the perf check; a realism pass hunting ugliness. | | Full suite green |
+
+Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 → review 2 → MI6, MI7, MI8 → review 3 → MI9, MI10 → MI11, MI12 → MI13, MI14. This follows the brief's priority: the Ocean Drive–Lummus–beach sequence, river mouth and Brickell Key, crossings and the bay skyline come first (MI3 blockout shows all of them at true scale), then the detail.
+
+## 11. Process every phase follows
+
+- **Branch and PR:** descriptive branch names (`miami-data-pipeline`, `miami-blockout`, `miami-crossings`...). PR body with the attribution header. **Not merged without the owner's word.** Label `full-ci` when the phase touches netcode, a perf spec or the tick's hot path.
+- **One subagent per landmark or ticket** (fresh context each, so quality doesn't drop). The phase agent integrates and checks.
+- **First landmarks to the owner for review** (reviews 1–3 above) before the rest of the phase's kind is built.
+- **Screenshots in the real game** are required before calling anything done: Low and Medium, day and `&time=22` night, saved to `/mnt/project-files/miami-island/<phase>/`. Unit tests alone don't count. Hunt for and fix ugliness without being asked. Cloud headless browsers only, never the owner's computer.
+- **Comparison views** for every hero: the in-game view beside the reference photo (linked, not committed), from the same spot as the photo where possible.
+- **A link per feature:** every report includes `https://goytheftauto.live/?at=<place>` (works once merged; until then the local URL with the same flag).
+- **WIP pushed about every 30 minutes**; a **handoff comment on the phase issue** at each milestone (what's done, what's next, traps found, how to resume) so a fresh agent can pick it up from the issue alone.
+- **Budgets are never raised.** Lazy-load and compress instead. Every phase measures: Low triangles and draws at its new perf positions, Medium first download, server tick and memory with the zone active and idle.
+- **Report shape** at the end of each phase: what was built, what was checked (spot checks, budgets, screenshots), what was approximated (and the approximations register updated).
+- **Tests** per phase: Vitest for shared data (spot checks, landmark order, footprints match their source within 0.5 m and are never scaled, appearance/status separation, roads reachable, every street end valid), server tests for the zone lifecycle and room construction gate, Playwright for anything synced (ferry, zone activation with two clients).
+
+## 12. Risks
+
+1. **Server memory** (section 8). Mitigation: lazy zone; fallback one active zone per process.
+2. **Client frame time and draws in Brickell.** Hundreds of towers in view from the bay. Mitigation: per-district merged far massing, shader windows, strict distance tiers; Low may show fewer far towers as massing only. Honest ceiling: Low will not show every Brickell balcony from the bay.
+3. **LiDAR height pipeline effort.** ~3,600 footprints over a few dozen COPC tiles. Mitigation: range reads of coarse octree levels; fall back to OSM/published/estimates, all flagged. If it stalls, MI3 can start from OSM heights and estimates and MI0's LiDAR pass lands later.
+4. **Overture/OSM coverage gaps** for new towers (shafts missing or merged into podiums). Mitigation: shaft centres from LiDAR roof samples and CVU points; listed in the register.
+5. **Destruction gate** (section 8). Mitigation: MI2 first; heroes solid if it doesn't fit.
+6. **Scope.** This is bigger than the current world. The phases are sized so the pilot (MI0, MI1, MI3) gives a true-scale, walkable Miami for the first review, and each later phase stands on its own.
+7. **Trademarks.** Parody names for all brands; real names only for public places. Not legal advice.
+
+## 13. Owner decisions (defaults chosen; say if you want any changed)
+
+1. **Location:** south, Ocean Drive and 5th at world (4500, 4100), 1.6 km of sea from Isla Larga. *(Alternative: north of Sawgrass, ~5 km from spawn.)*
+2. **Travel:** no road link; lobby spawn choice, ferries (fast travel), and boats or aircraft. *(Alternative: a long causeway later.)*
+3. **Isla Larga's Deco gap:** leave it; decide later what fills it. Close #1184.
+4. **Names:** real public names, parody brands (Deco spec table carried over).
+5. **Shipping data:** Overture/OSM footprints and streets + NOAA LiDAR heights and CUSP shoreline; county data only as an offline cross-check unless the county grants permission.
+6. **Destruction:** Ocean Drive/Collins hotels, clubs and Washington heroes destructible (after MI2); towers and fabric solid.
+7. **The packet stays on its pinned commit**, not merged into main.
+8. **Merges:** Miami build PRs wait for the owner; docs merge on CI with `[skip render]`.
