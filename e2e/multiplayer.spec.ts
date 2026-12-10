@@ -44,9 +44,20 @@ type World = { vehicles: Placed[]; peds: (Placed & { health: number })[] };
  * renderer the two were up to 145 ticks apart (a page busy for seconds), in which a car drives 40 m and a person walks 7.
  * Every player is sent the snapshots of the same ticks, so the newest both have is normally the older page's newest; a
  * snapshot the server held back from a busy client (backpressure), or one a stalled page has since dropped, means
- * looking again.
+ * looking again. Both pages hold their frames meanwhile (`__game.holdFrames`): a page seconds into a software-rendered
+ * frame reads no snapshots, and once it lagged the other by more than the buffer's 3.2 s no tick was in both (#1154).
+ * Held, both read their sockets at once and catch up to the same newest tick.
  */
 async function sameTick(a: Page, b: Page): Promise<{ tick: number; worlds: [World, World] }> {
+  const hold = (on: boolean) => Promise.all([a, b].map((p) => p.evaluate((h) => { (window as unknown as { __game: { holdFrames: boolean } }).__game.holdFrames = h; }, on)));
+  await hold(true);
+  try {
+    return await newestShared(a, b);
+  } finally {
+    await hold(false);
+  }
+}
+async function newestShared(a: Page, b: Page): Promise<{ tick: number; worlds: [World, World] }> {
   type Debug = { bufferTicks: { latest: number }; worldAt(tick: number): World | null };
   const latest = (page: Page) => page.evaluate(() => (window as unknown as { __game: Debug }).__game.bufferTicks.latest);
   const worldAt = (page: Page, tick: number) => page.evaluate((t) => {
