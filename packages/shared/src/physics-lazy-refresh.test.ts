@@ -69,6 +69,46 @@ describe('refreshes a query cannot see (flushNear)', () => {
   });
 });
 
+describe('cars set only when a query could meet them, inside fattened leaves', () => {
+  let physics: PhysicsWorld;
+  afterEach(() => physics.dispose());
+
+  it('meets a car creeping along at every step, refreshing only once it leaves its leaf', () => {
+    physics = new PhysicsWorld(CITY);
+    const a = CITY.vehicles[0]!;
+    const street = down(physics, a.x, a.z)!;
+    physics.addBox(1, CAR, a.x, a.z, 0);
+    expect(down(physics, a.x, a.z)!).toBeLessThan(street - 1);
+    const refreshes = counted(physics);
+    // 10 cm a step, turning a little: its nose is under the ray straight down in front of it every time.
+    for (let i = 1; i <= 40; i++) {
+      const x = a.x + i * 0.1;
+      physics.placeBox(1, x, a.z, i * 0.002);
+      expect(down(physics, x, a.z - CAR.halfLength + 0.15)!).toBeLessThan(street - 1);
+      // And not where it stood a step back: the street beside its tail as it pulls away.
+      expect(down(physics, x - CAR.halfWidth - 0.15, a.z)).toBe(street);
+    }
+    // 4 m in all: past the leaf's 2 m of slack once, so a refresh or two, not one a step.
+    expect(refreshes.n).toBeGreaterThan(0);
+    expect(refreshes.n).toBeLessThan(5);
+  });
+
+  it('sets a car that went out of collision only when it comes back, where it then is', () => {
+    physics = new PhysicsWorld(CITY);
+    const [a, b] = [CITY.vehicles[0]!, CITY.vehicles.find((v) => Math.hypot(v.x - CITY.vehicles[0]!.x, v.z - CITY.vehicles[0]!.z) > 30)!];
+    const street = { a: down(physics, a.x, a.z)!, b: down(physics, b.x, b.z)! };
+    physics.addBox(1, CAR, a.x, a.z, 0);
+    down(physics, a.x, a.z);
+    physics.placeBox(1, b.x, b.z, 0);
+    physics.setBoxEnabled(1, false);
+    expect(down(physics, a.x, a.z)).toBe(street.a);
+    expect(down(physics, b.x, b.z)).toBe(street.b);
+    physics.setBoxEnabled(1, true);
+    expect(down(physics, b.x, b.z)!).toBeLessThan(street.b - 1);
+    expect(down(physics, a.x, a.z)).toBe(street.a);
+  });
+});
+
 describe("carGround's cache", () => {
   it('answers as an uncached world does, through a drawbridge rising under the spot', () => {
     // A spot on a leaf: its ground changes as the bridge opens.
