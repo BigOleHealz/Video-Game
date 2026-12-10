@@ -153,7 +153,7 @@ import {
   RocketKind,
   armorFactor,
   isTank,
-  isArmor,
+  isLandModel,
   TANK,
   stampCrush,
   crushedTyres,
@@ -496,7 +496,7 @@ const RIDER_REACH = 4;
 /** At most this many cars a round passes through before it's spent. */
 const MAX_CARS_THROUGH = 3;
 /** Cars (not boats, nor the armour), which are met by their glass and cabin (car-glass.ts) rather than a physics box. */
-const hasGlass = (v: VehicleState): boolean => !isBoat(v) && !isArmor(v) && !isAircraft(v);
+const hasGlass = (v: VehicleState): boolean => !isBoat(v) && !isLandModel(v) && !isAircraft(v);
 
 /** A car's pose at a tick, for rewinding shots at it. */
 interface CarPose {
@@ -2539,7 +2539,7 @@ export class Combat {
    * (armour, a boat, or crushed already). The tank keeps crushing it as it rolls on (crushUnderTanks).
    */
   crush(v: VehicleState, tick: number, attacker = 0, tank?: VehicleState): boolean {
-    if (v.crushed || isArmor(v) || isBoat(v) || isAircraft(v)) return false;
+    if (v.crushed || isLandModel(v) || isBoat(v) || isAircraft(v)) return false;
     const whole = !v.wrecked;
     v.crushed = true;
     v.crush = 0;
@@ -2570,7 +2570,7 @@ export class Combat {
   shootTyre(id: number, at: readonly [number, number, number]): number {
     const v = this.sim.vehicles.get(id);
     // Run-flat inserts on the Humvee; the tank has none.
-    if (v && isArmor(v)) return 0;
+    if (v && isLandModel(v)) return 0;
     if (!v || v.wrecked || isBoat(v) || isAircraft(v)) return 0;
     const dx = at[0] - v.x;
     const dz = at[2] - v.z;

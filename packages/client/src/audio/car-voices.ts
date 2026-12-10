@@ -56,7 +56,7 @@ const CLASS_VOICES: readonly EngineVoice[] = ['supercar', 'sedan', 'suv', 'coupe
 
 /** The engine voice of a land vehicle: from its model, its police paint, the cash truck's id or its traffic class. */
 export function engineVoiceFor(c: { id: number; model?: number; police?: boolean }): EngineVoice {
-  if (c.model === VehicleModel.Humvee || c.model === VehicleModel.Himars) return 'diesel';
+  if (c.model === VehicleModel.Humvee || c.model === VehicleModel.Himars || c.model === VehicleModel.Bus) return 'diesel';
   if (isArmoredTruckId(c.id)) return 'diesel';
   if (c.police) return 'police';
   return CLASS_VOICES[carClassIndex(c.id)] ?? 'sedan';

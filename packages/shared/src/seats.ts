@@ -2,6 +2,8 @@ import { aircraftSpec, isAircraft } from './aircraft';
 import { doorGun } from './door-guns';
 import { isHumvee, isTank } from './armor';
 import { isCoastalGun } from './coastal-guns';
+import { BUS_SEATS, isBus } from './bus';
+import { BAGGAGE_TRUCK_SEATS, isBaggageTruck } from './baggage-truck';
 import { isHimars } from './himars';
 import { boatSpec, isBoat, VehicleModel } from './boat';
 import { carCabin, carSeatHip, fromCarFrame, type HullCover } from './car-glass';
@@ -150,6 +152,10 @@ export function seatCount(v: Pick<VehicleState, 'id' | 'model' | 'police'>): num
   if (isHumvee(v)) return 4;
   // The HIMARS's two-seat cab: the driver and the commander beside them.
   if (isHimars(v)) return 2;
+  // The airport bus: its driver and eleven passengers.
+  if (isBus(v)) return BUS_SEATS.length;
+  // The baggage truck's bench: the driver and one more.
+  if (isBaggageTruck(v)) return BAGGAGE_TRUCK_SEATS.length;
   return CAR_SEATS[carClassIndex(v.id)] ?? 2;
 }
 
@@ -162,6 +168,8 @@ export function seatPoint(v: Pick<VehicleState, 'id' | 'model' | 'police'>, seat
   if (isAircraft(v)) return BLACK_HAWK_SEATS[Math.min(seat, BLACK_HAWK_SEATS.length - 1)]!;
   if (isHumvee(v)) return { kind: 'seat', at: carSeatHip(HUMVEE_DRIVER, seat, HUMVEE_REAR_ROW) };
   if (isHimars(v)) return { kind: 'seat', at: carSeatHip(HIMARS_DRIVER, Math.min(seat, 1), 0) };
+  if (isBus(v)) return { kind: 'seat', at: BUS_SEATS[Math.min(seat, BUS_SEATS.length - 1)]! };
+  if (isBaggageTruck(v)) return { kind: 'seat', at: BAGGAGE_TRUCK_SEATS[Math.min(seat, BAGGAGE_TRUCK_SEATS.length - 1)]! };
   return { kind: 'seat', at: carSeatHip(carCabin(v).seat, seat, carCabin(v).rearRow) };
 }
 
