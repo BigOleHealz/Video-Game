@@ -2010,7 +2010,7 @@ The owner then asked for it to look **as close to real South Beach as we can get
 | --- | --- | --- |
 | Bay shore and bayside walk | about 4550..4610 | Seawall and bulkheads, the marina at Lincoln Road's west end |
 | West Avenue | 4615 | Low flats and small apartment blocks: **filler** |
-| Washington Avenue | 4680 (`AV_WEST`, the Strip's Bay Road under another name) | The club strip: Manshun, bars, the Wolfsonia, the diner, the post office rotunda, police headquarters, tattoo, pizza and liquor stores |
+| Washington Avenue | 4680 (`AV_WEST`, the Strip's Bay Road under another name) | The club strip: M3, Twirl, bars, the Wolfsonia, the diner, the post office rotunda, police headquarters, tattoo, pizza and liquor stores |
 | Collins Avenue | 4775 (`AV_EAST`) | The Tiffeny, Essix House, the Marlon, the Wobster, then the Nationale, Delayno and Rally at the north end |
 | Hotel row | 4782..4846 | Two rows back to back: Collins hotels facing west, Ocean Drive hotels facing east |
 | Café terraces | 4846..4851 | Tables, umbrellas and hostess stands on the pavement in front of every Ocean Drive hotel |
@@ -2052,7 +2052,7 @@ The owner's rule (2026-12-10): **every South Beach building people recognise is 
 
 **Collins Avenue:** Tiffany / The Hotel (801, the spire with the neon name) as **The Tiffeny**; Essex House (1001, porthole corner, neon spire) as **Essix House**; Marlin (1200) as **The Marlon**; The Webster (1220, the deco store) as **The Wobster**; and at the north end, where Ocean Drive has stopped and the big hotels run straight to the beach, the National (1677, dome tower and the long pool) as **The Nationale**, the Delano (1685, white stepped finned tower) as **The Delayno** and the Raleigh (1775, the famous curved pool) as **The Rally**.
 
-**Washington Avenue and beyond:** the Wolfsonian (1001, Mediterranean tower with the ornate portal) as **The Wolfsonia**; the 11th Street Diner (the steel railcar diner) as **Eleventh Hour Diner**; the police headquarters (1100); Mansion (the club in the old Deco theatre, 1235) as **Manshun**, an **enterable club**; the post office (1300, Streamline rotunda); **Española Way** (the pink Mediterranean lane with string lights); **Lincoln Road** (the pedestrian mall, with the Colony Theatre as **Colonie Theatre**). On the beach: the Ocean Rescue headquarters (Streamline, at 10th Street) as the beach rescue HQ.
+**Washington Avenue and beyond:** the Wolfsonian (1001, Mediterranean tower with the ornate portal) as **The Wolfsonia**; the 11th Street Diner (the steel railcar diner) as **Eleventh Hour Diner**; the police headquarters (1100); M2 (the club in the old Mansion theatre, 1235) as **M3**, Twist (1057) as **Twirl**, both **enterable clubs**; the post office (1300, Streamline rotunda); **Española Way** (the pink Mediterranean lane with string lights, Kill Your Idle and Lost Weakend); **Lincoln Road** (the pedestrian mall, with the Colony Theatre as **Colonie Theatre**). On the beach: the Ocean Rescue headquarters (Streamline, at 10th Street) as the beach rescue HQ.
 
 About 37 buildings in all. Non-iconic lots (modern infill, plainer small hotels, most of Collins between the landmarks, everything west of Washington) are either dropped or filled with kit filler in the district's palettes, solid. The Fontainebleau and the other mid-beach towers are not South Beach: they belong to the Strip (#1169).
 
@@ -2065,9 +2065,31 @@ About 37 buildings in all. Non-iconic lots (modern infill, plainer small hotels,
 - **Neon is emissive, never lights.** Sign letters and tube outlines are code-built on emissive cards and strips (`signs.ts`'s canvas text), one merged mesh per block, with a slow flicker uniform on a few old signs. Nothing joins the fixed light pool: `__game.lightKeyChanges` stays 0. Medium and High get their glow from bloom; Low has no bloom, so each sign gets an additive halo card. Porch ceilings and terraces glow from emissive cove strips, and the Brooklyner's pool from its water shader, as the Strip's pools do.
 - **The catch: rooms are held at 14:00.** The day-night cycle is off by default (it cost frame time), so today nobody would see the neon at night except with `?time=22`. Open question 1 below. Whatever the answer, neon is visible by day as coloured tubes, and the district is busy by day (cafés, beach) as well as by night (clubs).
 
+##### The real nightlife (checked 2026-12-10)
+
+The owner asked whether this really has South Beach's clubs. The first draft had only Mango's, Mansion and the Clevelander, so here is the real scene, checked against current guides (December 2026). Statuses come from web listings, not visits, so D5 checks them again before building. South Beach's late-night scene is quieter than it was: guides say several big rooms closed and the city tightened late-night alcohol rules, so Washington Avenue now leans to dance bars and smaller clubs.
+
+| Real venue | Where | Status | Parody | In the game |
+| --- | --- | --- | --- | --- |
+| Mango's Tropical Café | 900 Ocean Dr | Open: Latin music, salsa, dancers, show and club in one | Mangle's Tropical Café | **Enterable**: stage, dancers on the bar, salsa floor |
+| Clevelander | 1020 Ocean Dr | Open: pool bar and DJ | The Brooklyner | **Open-air**: street-level pool deck party (Beach Club system) |
+| Palace | 1052 Ocean Dr (Congress Hotel's ground floor) | Open: LGBTQ+ bar since 1988, famous for drag shows that spill onto the pavement | The Palais | **Facade plus street show**: drag performers on the sidewalk and in the road outside, crowd watching (anchored NPCs, no interior) |
+| M2 (in the old Mansion, a 1930s theatre) | 1235 Washington Ave | Open: the big room of South Beach, festival-style production. Mansion itself closed years ago | **M3** (in the old theatre) | **Enterable**: the big club: dance floor, DJ booth, VIP balcony, queue and bouncer |
+| Twist | 1057 Washington Ave | Open: LGBTQ+ club, two floors, seven bars, three dance floors, drag, no cover | Twirl | **Enterable**: smaller, several bars, two floors |
+| Kill Your Idol | 222 Española Way | Open: dive bar, late | Kill Your Idle | **Enterable**: one-room dive bar (bar drinks), the cheap drunk |
+| Lost Weekend | 218 Española Way | Open: dive bar with pool tables, very late | Lost Weakend | Facade (pool tables seen through the door) |
+| Do Not Sit On The Furniture | 423 16th St | Open: small underground house club | Do Not Sit On The Sofa | Facade |
+| News Café | 800 Ocean Dr | Open: the 24-hour sidewalk café | Views Café | Café seating (sit and order) |
+| Story | 136 Collins Ave | Closed (shut when a 2 a.m. liquor cutoff came in; property sold) | | Not here: south of 5th, outside the district anyway |
+| Mynt Lounge | 1921 Collins Ave | Open Thursday to Saturday (relaunched 2026) | Mint Condition | North of Lincoln Road: goes on the Strip's south end later, not this slice |
+| Basement (Miami EDITION), Wall (W South Beach) | 2901 and 2201 Collins Ave | Not checked (no current listing found) | | Mid-beach: the Strip's, not this slice |
+| LIV (Fontainebleau) | 4441 Collins Ave | Open | | Mid-beach: the Strip's (#1169), not this slice |
+
+**Enterable: four** (Mangle's, M3, Twirl, Kill Your Idle) plus the Brooklyner's open-air pool deck; every other venue is a lit facade with its crowd outside. Each interior costs a hand-laid room, its crowd and its draws, so four is the most that keeps D5 a single phase.
+
 ##### Nightlife and things to do
 
-- **Clubs (3 enterable): Manshun, Mangle's Tropical Café and a lounge bar on Washington.** They reuse Club Lucero's walk-in interior system (`club-interior.ts`, the dancers' `PartyAct` and the crowd allowance in `people-rank.ts`) and the bars' drinks (`drink.ts`, drunkenness and passing out, `drunk-fx.ts`). Each interior is laid out by hand: Manshun a big dance floor in an old theatre with a DJ booth and VIP balcony; the lounge a dim bar; Mangle's a restaurant with a stage and dancers on the bar. A bouncer and a queue outside; paying (wallet) skips the queue, starting a fight gets you thrown out.
+- **Clubs (4 enterable, table above): M3, Mangle's, Twirl and Kill Your Idle.** They reuse Club Lucero's walk-in interior system (`club-interior.ts`, the dancers' `PartyAct` and the crowd allowance in `people-rank.ts`) and the bars' drinks (`drink.ts`, drunkenness and passing out, `drunk-fx.ts`). Each interior is laid out by hand: M3 a big dance floor in an old theatre with a DJ booth and VIP balcony; Twirl two floors of bars and dance floors; Kill Your Idle a cramped dive bar; Mangle's a restaurant with a stage and dancers on the bar. A bouncer and a queue outside; paying (wallet) skips the queue, starting a fight gets you thrown out.
 - **The Brooklyner's pool deck:** the Beach Club party system (`beach-club.ts`, 34 partiers, sleep without players) on a street-level pool deck, swimmable (`SWIM_POOLS`).
 - **Sidewalk cafés:** sit at a terrace table and order (the bar's drink flow, served at the table), with giant cocktail glasses. Hostesses with menus call to passers-by (barks, not text).
 - **On the beach and the park:** the 2v2 volleyball game on one court (the other two with posed players), a muscle-beach gym (pull-up bars and benches with workout loops), lifeguard towers you can climb, rollerbladers and skateboarders on the beachwalk, and a banner plane flying the beach (shared and deterministic from the tick, like the gulls).
@@ -2099,7 +2121,7 @@ Chunk count goes with footprint area times height. A rough count from the destru
 ##### Performance (budgets are never raised)
 
 - **Spawn: no change.** The district is about 4.7 km from spawn; it is in the far proxy only. Medium's first download is unchanged: the district's code is a lazy chunk with the island's and its materials and props load within range.
-- **On the island:** new perf positions on Ocean Drive (day and night), Washington Avenue at the clubs, inside Manshun and on the beach at the volleyball courts, each under Low's 800k triangles and the 270-draw line. Facades merged per material per block, windows in the facade shader, neon one merged mesh per block, flora as cards, dressing instanced, the far side of the district drawn as the kit's far shell past 150 m on Low.
+- **On the island:** new perf positions on Ocean Drive (day and night), Washington Avenue at the clubs, inside M3 and on the beach at the volleyball courts, each under Low's 800k triangles and the 270-draw line. Facades merged per material per block, windows in the facade shader, neon one merged mesh per block, flora as cards, dressing instanced, the far side of the district drawn as the kit's far shell past 150 m on Low.
 - **Server:** tick and memory checked with `pnpm perf:server` before and after each phase (memory target under +10 MB); no database or network calls in the tick.
 
 ##### Phases (one PR each, each checked in the game with screenshots on Low and Medium, day and night)
@@ -2127,7 +2149,7 @@ The owner took every recommended pick ("Yeah, that's fine"). Still spec only: no
 2. **Destruction:** the Ocean Drive hotels, the clubs and the Washington Avenue heroes are destructible through lazy destruction tables per district (D0); filler is solid.
 3. **Crowds:** build the instanced crowd tier (about 120 people in view on Medium, 50 on Low).
 4. **The brother's south side:** the Deco District is ours; if he supplies South Pointe, it meets this slice at z -170.
-5. **Names:** real street names, parody building names (the owner's "different names are fine", e.g. the Clevelander as the Brooklyner).
+5. **Names:** real street names (the Strip's renamed to match), parody building names (the owner's "different names are fine", e.g. the Clevelander as the Brooklyner).
 6. **Real South Beach (revision):** laid out from OpenStreetMap; every recognisable building in, at true size; only non-iconic lots trimmed.
 
 ##### Open questions as asked (recommended picks first)
