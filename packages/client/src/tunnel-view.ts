@@ -18,6 +18,10 @@ const LINE = 0xe9e6dc;
 const LINE_LEFT = 0xd8a63c;
 const CONCRETE = 0xc9c7c0;
 const ROOF = 0xa7a6a1;
+/** The wall panels under the roof: pale enamel. */
+const CLADDING = 0xe4e0d2;
+/** How high the panels reach over the road (m). */
+const CLADDING_TOP = 3.8;
 const LIGHT = 0xfff0cf;
 const SIGN_GREEN = 0x0b6b3a;
 /** How much of the daylight is left under the roof. */
@@ -131,6 +135,26 @@ export function barrier(v: Viaduct, i: number, side: 1 | -1, color: number): THR
   return paint(g, color);
 }
 
+/** One step of the wall panels on `side`, from the barrier's top to CLADDING_TOP, a couple of centimetres off the wall. */
+export function cladding(v: Viaduct, i: number, side: 1 | -1, color: number): THREE.BufferGeometry {
+  const [a, b] = [v.points[i]!, v.points[i + 1]!];
+  const [ra, rb] = [across(v, i), across(v, i + 1)];
+  const l = side * (v.width / 2 - 0.02);
+  const at = (p: { x: number; z: number; h: number }, r: [number, number], y: number): number[] => [p.x + r[0] * l, p.h + y, p.z + r[1] * l];
+  const [a0, a1, b1, b0] = [at(a, ra, VIADUCT_BARRIER), at(a, ra, CLADDING_TOP), at(b, rb, CLADDING_TOP), at(b, rb, VIADUCT_BARRIER)];
+  // Facing the road: its normal points against `side` across the bore.
+  const e1 = [a1[0]! - a0[0]!, a1[1]! - a0[1]!, a1[2]! - a0[2]!];
+  const e2 = [b1[0]! - a0[0]!, b1[1]! - a0[1]!, b1[2]! - a0[2]!];
+  const [nx, nz] = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+  const out = (nx * ra[0] + nz * ra[1]) * -side;
+  const tris = out >= 0 ? [a0, a1, b1, a0, b1, b0] : [a0, b1, a1, a0, b0, b1];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(), 3));
+  g.computeVertexNormals();
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(12).fill(0), 2));
+  return paint(g, color);
+}
+
 /** Whether a bore's segment i..i+1 is part of the tunnel (in a cut or covered), not the street it starts on. */
 function drawn(v: Viaduct, i: number): 'cut' | 'covered' | undefined {
   const [a, b] = [v.points[i]!, v.points[i + 1]!];
@@ -147,7 +171,9 @@ export function tunnelParts(bores: readonly Viaduct[] = TUNNEL_BORES, cuts: type
       const section = drawn(v, i);
       if (!section) continue;
       const shade = section === 'covered' ? SHADE : 1;
-      for (const l of [-w + 0.35, w - 0.35]) out.push(strip(v, i, l - 0.08, l + 0.08, 0.03, dim(l < 0 ? LINE_LEFT : LINE, shade)));
+      // Edge lines a hand's width in from each barrier's toe.
+      const edge = w - VIADUCT_BARRIER_WIDTH - 0.3;
+      for (const l of [-edge, edge]) out.push(strip(v, i, l - 0.08, l + 0.08, 0.03, dim(l < 0 ? LINE_LEFT : LINE, shade)));
     }
   }
   // The concrete safety barriers along each bore's edges, where its colliders have them (viaduct-physics.ts): the
@@ -159,6 +185,9 @@ export function tunnelParts(bores: readonly Viaduct[] = TUNNEL_BORES, cuts: type
       const shade = section === 'covered' ? SHADE : 1;
       const mid = (v.s[i]! + v.s[i + 1]!) / 2;
       for (const side of [-1, 1] as const) if (hasBarrier(v, side, mid)) out.push(barrier(v, i, side, dim(CONCRETE, shade)));
+      // Under the roof the walls are clad over the barriers to about lorry height in pale enamelled panels, as road
+      // tunnels are (they reflect the lights and wash clean), with the bare concrete above.
+      if (section === 'covered') for (const side of [-1, 1] as const) out.push(cladding(v, i, side, dim(CLADDING, shade)));
     }
   }
   // The edge lines carried down the merge tapers past the airport cut's end.
