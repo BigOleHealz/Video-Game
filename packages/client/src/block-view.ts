@@ -173,10 +173,18 @@ export function buildStreets(
   materials: { asphalt: THREE.Material; sidewalk: THREE.Material; concrete: THREE.Material; sand: THREE.Material; grass: THREE.Material; seawall?: THREE.Material },
   /** The lawns and their edging, where the caller has them already (a part of the layout: the Strip's ground is built on its own). */
   given?: { rects: readonly (readonly [number, number, number, number])[]; edges: { x0: number; z0: number; x1: number; z1: number }[] },
-): { group: THREE.Group; dispose(): void } {
+  /**
+   * Roads whose kerbs and paint go in `detail`, a group of their own, so the caller can draw them only near (Cayo
+   * Pilar's: thousands of kerb stones and stripes cost their triangles from the spawn). Their paving stays in `group`.
+   */
+  detailOf?: (road: Road) => boolean,
+): { group: THREE.Group; detail: THREE.Group; dispose(): void } {
   const lawnList = given?.rects ?? lawnRects(layout);
   const group = new THREE.Group();
   group.name = 'streets';
+  const detail = new THREE.Group();
+  detail.name = 'street-detail';
+  const inDetail = detailOf ?? (() => false);
   // Over a bridge the road, sidewalks and paint ride its raised deck.
   const decks = bridgesOf(layout.lands);
   const rect = (x0: number, x1: number, z0: number, z1: number, y: number) => groundRect(x0, x1, z0, z1, y, decks);
@@ -185,7 +193,7 @@ export function buildStreets(
   const mouths = (layout.highways ?? []).map(highwayMouth);
   const streets = [...layout.roads, ...mouths];
   const geometries: THREE.BufferGeometry[] = [];
-  const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string) => {
+  const add = (parts: THREE.BufferGeometry[], material: THREE.Material, name: string, into = group) => {
     // (The Strip's streets have no seawall: its blocks stand on North Point's isle, whose natural shore is cays-view.ts's.)
     if (!parts.length) return;
     const merged = mergeGeometries(parts);
@@ -194,7 +202,7 @@ export function buildStreets(
     const mesh = new THREE.Mesh(merged, material);
     mesh.name = name;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    into.add(mesh);
   };
   // The decks on piles (DOCK_LANDS) are dock-view.ts's, not paving.
   // Pools sunk into a land (Palazzo Mare's and Casa Luma's on Lantern Point, the casino terrace's) are cut out of its
@@ -272,7 +280,10 @@ export function buildStreets(
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
   // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
-  add([...kerbParts(streets, layout.lands.filter((l) => l.kind === 'bridge'), cuts.length ? [TUNNEL_MOUTH] : []), ...edging], materials.concrete, 'kerbs');
+  const kerbBridges = layout.lands.filter((l) => l.kind === 'bridge');
+  const openings = cuts.length ? [TUNNEL_MOUTH] : [];
+  add([...kerbParts(streets, kerbBridges, openings, (r) => !inDetail(r)), ...edging], materials.concrete, 'kerbs');
+  add(kerbParts(streets, kerbBridges, openings, inDetail), materials.concrete, 'kerbs', detail);
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
@@ -295,7 +306,9 @@ export function buildStreets(
   add([...walls.map(metreUvs), ...coping], materials.seawall ?? materials.concrete, 'seawall');
 
   // Paint: per-vertex colour so white and yellow share one draw call.
-  const paint: THREE.BufferGeometry[] = [];
+  const mainPaint: THREE.BufferGeometry[] = [];
+  const detailPaint: THREE.BufferGeometry[] = [];
+  let paint = mainPaint;
   const white = new THREE.Color(0xe8e6df);
   const yellow = new THREE.Color(0xe0b13a);
   const stripe = (a0: number, a1: number, b0: number, b1: number, axis: 'ns' | 'ew', c: THREE.Color) => {
@@ -304,6 +317,7 @@ export function buildStreets(
     paint.push(g);
   };
   for (const road of layout.roads) {
+    paint = inDetail(road) ? detailPaint : mainPaint;
     // Crossing roads' spans, overlapping ones merged (the highway's mouth is wider than the street on its line).
     const cross = streets
       .filter((r) => r.axis !== road.axis && road.at >= r.from - 0.01 && road.at <= r.to + 0.01)
@@ -359,6 +373,7 @@ export function buildStreets(
       }
     }
   }
+  paint = mainPaint;
   // A highway's mouth: its lines (highway-view.ts paints them on the viaduct) carried back from the seawall to the
   // junction, and a stop line across the inbound carriageway short of the median's crash cushion.
   for (const h of mouths) {
@@ -380,10 +395,12 @@ export function buildStreets(
   if (airport) for (const [w, e, n, so] of jetStandMarkings()) stripe(w, e, n, so, 'ew', yellow);
   // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
-  add(paint, paintMaterial, 'road-paint');
+  add(mainPaint, paintMaterial, 'road-paint');
+  add(detailPaint, paintMaterial, 'road-paint', detail);
 
   return {
     group,
+    detail,
     dispose() {
       for (const g of geometries) g.dispose();
       paintMaterial.dispose();
@@ -631,10 +648,12 @@ function subtract(from: number, to: number, gaps: readonly (readonly [number, nu
  * far side runs on unbroken), dropped to a low lip for the crosswalk at each crossing, round the back of each
  * cul-de-sac, and not over a bridge (water/causeway.ts draws its parapets). Exported for tests.
  */
-export function kerbParts(roads: readonly Road[], bridges: readonly Land[], openings: readonly { west: number; east: number; north: number; south: number }[] = []): THREE.BufferGeometry[] {
+export function kerbParts(roads: readonly Road[], bridges: readonly Land[], openings: readonly { west: number; east: number; north: number; south: number }[] = [], kerbed: (road: Road) => boolean = () => true): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const R = CUL_DE_SAC_RADIUS;
+  // (Every road still drops the others' kerbs where it crosses them, kerbed or not.)
   for (const road of roads) {
+    if (!kerbed(road)) continue;
     const half = road.width / 2;
     const mouth = Math.sqrt(R * R - half * half);
     const overBridge = bridges

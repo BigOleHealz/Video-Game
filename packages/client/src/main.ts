@@ -8,6 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
+import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
@@ -314,6 +315,16 @@ const TOPPLE_CREAK_LATE = 30;
 const ISLE_REACH = 800;
 /** The Strip's own ground and street lamps are drawn within this of its box (m). */
 const STRIP_SHOW = 1500;
+/**
+ * Cayo Pilar's kerbs, road paint, signals and street lamps are drawn within this of its box (m): from the spawn (300 m
+ * off) they were ~125k triangles a few pixels across, in the city's instanced and merged meshes.
+ */
+const PILAR_SHOW = 250;
+/** Far places whose street furniture is drawn only near (region-slots.ts): their region numbers. */
+const FAR_STRIP = 1;
+const FAR_PILAR = 2;
+/** How far (m, in the plane) a point lies outside a box; 0 inside. */
+const boxGap = (x: number, z: number, b: { west: number; east: number; north: number; south: number }) => Math.hypot(Math.max(0, b.west - x, x - b.east), Math.max(0, b.north - z, z - b.south));
 
 /**
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
@@ -569,8 +580,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // Not over a bridge: its own lamp posts stand on its parapets (water/causeway.ts). The same list the knockable
   // lamp props come from, so lamp prop ids index these instances.
   // The Strip's curb lamps (4.7 km out) are drawn only near it (StreetLights.limit).
-  const inStrip = (l: { x: number; z: number }) => l.x > STRIP_X.bay - 20 && l.x < STRIP_X.sea && l.z > STRIP_NORTH - 20 && l.z < STRIP_SOUTH + 20;
-  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS, inStrip);
+  // Cayo Pilar's likewise, from the spawn's side of the bay.
+  const inStrip = (x: number, z: number) => x > STRIP_X.bay - 20 && x < STRIP_X.sea && z > STRIP_NORTH - 20 && z < STRIP_SOUTH + 20;
+  const pilar = layout.lands.includes(CAYO_PILAR);
+  const farRegion = (x: number, z: number) => (inStrip(x, z) ? FAR_STRIP : pilar && boxGap(x, z, CAYO_PILAR) < 2 ? FAR_PILAR : 0);
+  const lamps = new StreetLights(streetLamps(layout), profile.streetLights, profile.shadowsSoft, CLUB_LAMPS, (l) => farRegion(l.x, l.z));
   lamps.group.name = 'street-lamps';
   world.scene.add(lamps.group);
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
@@ -711,6 +725,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let stripPools: StripPoolsView | null = null;
   /** The Strip's ground, shown near it (see buildStreets below). */
   let stripStreets: THREE.Group | null = null;
+  /** Cayo Pilar's kerbs and road paint (buildStreets' detail), drawn only near it. */
+  let pilarDetail: THREE.Group | null = null;
   let seaOats: SeaOats | null = null;
   let gladesCamp: GladesCampView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
@@ -862,7 +878,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const allLawns = lawnRects(layout);
     const allEdges = lawnEdges(layout);
     const lawnsOf = (strip: boolean) => ({ rects: allLawns.filter(([w, n]) => onStrip(w, n) === strip), edges: allEdges.filter((e) => onStrip(e.x0, e.z0) === strip) });
-    const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false));
+    // Cayo Pilar's kerbs and paint are a group of their own, drawn only near it (its paving and beaches always are).
+    const pilarRoads = new Set<Road>([...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS]);
+    const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false), (r) => pilarRoads.has(r));
+    streets.detail.name = 'pilar-street-detail';
+    streets.detail.visible = false;
+    pilarDetail = streets.detail;
+    world.scene.add(streets.detail);
     // (Not the beach's band under the boardwalk: North Point's own ground draws it, flat, the same sand as the rest of
     // the beach, so no seam shows where the two sands met. cays.ts CayDef.made.flat)
     if (layout.lands.includes(STRIP_BEACH)) {
@@ -1027,7 +1049,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       world.scene.add(view.group);
       disposers.push(() => view.dispose());
     }
-    props = new StreetProps(kit, layout, profile);
+    props = new StreetProps(kit, layout, profile, farRegion);
     world.scene.add(props.group);
     signs = new Signs(signPoses(layout));
     world.scene.add(signs.group);
@@ -7101,10 +7123,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     stripWorks?.update(camera.position.x, camera.position.z, camera.far);
     stripPools?.update(camera.position.x, camera.position.z);
     {
-      // The Strip's ground and street lamps only near it (they'd cost ~120k triangles drawn from the city).
-      const near = Math.hypot(Math.max(0, STRIP_X.bay - camera.position.x, camera.position.x - STRIP_X.sea), Math.max(0, STRIP_NORTH - camera.position.z, camera.position.z - STRIP_SOUTH)) < STRIP_SHOW;
+      // The Strip's ground and street lamps only near it (they'd cost ~120k triangles drawn from the city), and Cayo
+      // Pilar's kerbs, paint, signals and lamps only near it (~125k from the spawn).
+      const { x, z } = camera.position;
+      const near = boxGap(x, z, { west: STRIP_X.bay, east: STRIP_X.sea, north: STRIP_NORTH, south: STRIP_SOUTH }) < STRIP_SHOW;
+      const nearPilar = pilar && boxGap(x, z, CAYO_PILAR) < PILAR_SHOW;
       if (stripStreets) stripStreets.visible = near;
-      lamps.limit(near);
+      if (pilarDetail) pilarDetail.visible = nearPilar;
+      const mask = (near ? 1 << FAR_STRIP : 0) | (nearPilar ? 1 << FAR_PILAR : 0);
+      lamps.limit(mask);
+      props?.limitSignals(mask);
     }
     gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);
