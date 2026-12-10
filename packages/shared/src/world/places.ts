@@ -15,7 +15,8 @@ import { AIRLINER_SPOT } from './airport';
 import { AIRLINE_HANGAR, AIRPORT_HANGARS } from './airport-hangars';
 import { AIRPORT_TOWER } from './airport-tower';
 import { TERMINAL, TERMINAL_ENTRANCE_Z } from './airport-terminal';
-import { AIRPORT_APRON_Z } from './isla-larga';
+import { AIRPORT_APRON_Z, AIRPORT_UNDERPASS_EAST } from './isla-larga';
+import { TUNNEL_SHORE_END, TUNNEL_SHORE_Z } from './mudshark-tunnel';
 import { AIRPORT_BUSES } from './airport-car-park';
 import { AIRPORT_BAGGAGE_TRUCKS } from './airport-ground-vehicles';
 import { ATLANTIC_AVE_X, STRIP_STREETS, STRIP_X } from './the-strip';
@@ -93,6 +94,10 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
   { id: 'hangar-ladder', name: 'Airport: ladder up a hangar onto its roof (walk into it)', x: AIRPORT_HANGARS[0]!.x + AIRLINE_HANGAR.width / 2 + 1.2, z: AIRLINE_HANGAR.south - 3, yaw: -Math.PI / 2 },
   { id: 'jet-center', name: 'Airport: Bayside Jet Center', poi: 'jet-center', from: [0, 34], look: { x: AIRLINER_SPOT.x + 40, z: AIRLINER_SPOT.z } },
+  // The Mudshark Tunnel (mudshark-tunnel.ts): its mainland mouth off street 61, its airport cut, and the apron underpass.
+  { id: 'mudshark', name: 'Mudshark Tunnel: mainland mouth on street 61', x: 30, z: 68, look: { x: 120, z: 61 } },
+  { id: 'mudshark-airport', name: 'Mudshark Tunnel: airport cut on the south shore', x: TUNNEL_SHORE_END + 20, z: TUNNEL_SHORE_Z - 8, look: { x: TUNNEL_SHORE_END - 60, z: TUNNEL_SHORE_Z } },
+  { id: 'apron-underpass', name: 'Airport: apron road underpass', x: AIRPORT_UNDERPASS_EAST + 14, z: AIRPORT_APRON_Z + 8, look: { x: AIRPORT_UNDERPASS_EAST - 60, z: AIRPORT_APRON_Z } },
   { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
   { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },
   { id: 'casino', name: 'Casino', poi: 'casino', from: [15, 0] },

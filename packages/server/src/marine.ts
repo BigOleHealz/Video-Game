@@ -1,6 +1,8 @@
 import {
   hypotLess,
   CAY_LANDS,
+  TUNNEL_PORTAL_LANDS,
+  createRng,
   NORTH_POINT_LANDS,
   GLADE_DOCK,
   isBoat,
@@ -414,6 +416,18 @@ export class Marine {
     return this.sim.layout.lands;
   }
 
+  /**
+   * The lands the bay's sea life was first rolled against: every land but the Mudshark Tunnel's portal island, which came
+   * later. Homes are drawn against these, in the same draws as before; one the island now covers is drawn again on a side
+   * generator (`reroll`), so every other animal stays where the same seed always put it.
+   */
+  private get seedLands(): readonly Land[] {
+    if (this.seedCache?.of !== this.lands) this.seedCache = { of: this.lands, lands: this.lands.filter((l) => !TUNNEL_PORTAL_LANDS.includes(l)) };
+    return this.seedCache.lands;
+  }
+  private seedCache: { of: readonly Land[]; lands: readonly Land[] } | undefined;
+  private readonly reroll: Rng = createRng(0xf0_57);
+
   private create(id: number, species: Species, x: number, z: number): Animal {
     const spec = SPECIES[species];
     const y = species === Species.Alligator ? gatorRestY(x, z, marineScale(id)) : WATER_LEVEL - this.cruiseDepth(species, x, z);
@@ -428,12 +442,14 @@ export class Marine {
   }
 
   /** A random point in open water at least `depth` deep and `clear` metres from any shore. */
-  private deepPoint(clear: number, depth: number): { x: number; z: number } {
+  private deepPoint(clear: number, depth: number, rng: Rng = this.rng): { x: number; z: number } {
     const b = this.bay;
     for (let i = 0; i < 200; i++) {
-      const x = b.west + (b.east - b.west) * this.rng.next();
-      const z = b.north + (b.south - b.north) * this.rng.next();
-      if (openWater(this.lands, x, z, depth, clear)) return { x, z };
+      const x = b.west + (b.east - b.west) * rng.next();
+      const z = b.north + (b.south - b.north) * rng.next();
+      if (!openWater(rng === this.rng ? this.seedLands : this.lands, x, z, depth, clear)) continue;
+      if (rng === this.rng && !openWater(this.lands, x, z, depth, clear)) return this.deepPoint(clear, depth, this.reroll);
+      return { x, z };
     }
     return { x: (b.west + b.east) / 2, z: b.north + 10 };
   }
@@ -444,16 +460,20 @@ export class Marine {
    * they were. Nor is Sawgrass Island's station dock: a group put there grazed the entry channel's shallows, blocked at every turn, which
    * cost four times the bay's whole sea life a tick.
    */
-  private shorePoint(among: readonly Land[] = this.lands.filter((l) => !CAY_LANDS.includes(l) && !NORTH_POINT_LANDS.includes(l) && l !== GLADE_DOCK)): { x: number; z: number } {
+  private shorePoint(among: readonly Land[] = this.seedLands.filter((l) => !CAY_LANDS.includes(l) && !NORTH_POINT_LANDS.includes(l) && l !== GLADE_DOCK), rng: Rng = this.rng): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
-      const land = among[this.rng.int(0, among.length)];
+      const land = among[rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;
-      const side = this.rng.int(0, 4);
-      const off = 6 + this.rng.next() * 6;
-      const t = 0.15 + this.rng.next() * 0.7;
+      const side = rng.int(0, 4);
+      const off = 6 + rng.next() * 6;
+      const t = 0.15 + rng.next() * 0.7;
       const x = side === 2 ? land.west - off : side === 3 ? land.east + off : land.west + (land.east - land.west) * t;
       const z = side === 0 ? land.north - off : side === 1 ? land.south + off : land.north + (land.south - land.north) * t;
-      if (openWater(this.lands, x, z, SPECIES[Species.Manatee].minDepth, 4)) return { x, z };
+      const minDepth = SPECIES[Species.Manatee].minDepth;
+      if (!openWater(rng === this.rng ? this.seedLands : this.lands, x, z, minDepth, 4)) continue;
+      // Open water once, but the portal island covers it now: drawn again on the side generator.
+      if (rng === this.rng && !openWater(this.lands, x, z, minDepth, 4)) return this.shorePoint(among, this.reroll);
+      return { x, z };
     }
     return this.deepPoint(4, 2);
   }
@@ -462,7 +482,7 @@ export class Marine {
   private shorePointNear(at: { x: number; z: number }): { x: number; z: number } {
     // Off the land the spawn is on (or the nearest one), so how many other islands and piers the bay has doesn't matter.
     const away = (l: Land) => Math.hypot(Math.max(l.west - at.x, 0, at.x - l.east), Math.max(l.north - at.z, 0, at.z - l.south));
-    const ground = this.lands.filter((l) => l.kind !== 'bridge' && !l.piled);
+    const ground = this.seedLands.filter((l) => l.kind !== 'bridge' && !l.piled);
     const home = ground.reduce<Land | undefined>((a, l) => (!a || away(l) < away(a) ? l : a), undefined);
     const among = home ? [home] : this.lands;
     let best = this.shorePoint(among);

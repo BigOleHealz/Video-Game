@@ -7,6 +7,7 @@ import { GLADE_DOCK, GLADES_LANDS } from './glades';
 import { NORTH_POINT_LANDING, NORTH_POINT_LANDS } from './north-point';
 import { STRIP_BUILDINGS, STRIP_LANDS, STRIP_ROADS } from './the-strip';
 import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
+import { nearTunnelTaper, TUNNEL_BORES, TUNNEL_PORTAL_LANDS, TUNNEL_RAMPS } from './mudshark-tunnel';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -217,7 +218,7 @@ const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP
 const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
 const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS, ...STRIP_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS, ...TUNNEL_PORTAL_LANDS];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
@@ -225,9 +226,11 @@ export const CITY: BlockLayout = {
   lands: LANDS,
   roads: ROADS,
   // The Isla Larga highway: two carriageways on structure, and the road traffic follows along them.
-  viaducts: [...HIGHWAY_VIADUCTS, ...AIRPORT_RAMP_VIADUCTS],
+  // ...and the Mudshark Tunnel's two bores, under the bay to the airport (mudshark-tunnel.ts).
+  viaducts: [...HIGHWAY_VIADUCTS, ...AIRPORT_RAMP_VIADUCTS, ...TUNNEL_BORES],
   highways: [HIGHWAY_ROAD],
-  ramps: [...AIRPORT_RAMPS],
+  // ...and the Mudshark Tunnel's bores as one-lane ramps, for traffic (mudshark-tunnel.ts).
+  ramps: [...AIRPORT_RAMPS, ...TUNNEL_RAMPS],
   sidewalk: SIDEWALK,
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
@@ -254,5 +257,5 @@ export const CITY: BlockLayout = {
   ],
   // The crossing's islands light their own streets, after the city's (whose lamps, and the street furniture rolled
   // beside them, keep their places).
-  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS], []), ...curbLamps([...STRIP_ROADS], [])],
+  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS], []).filter((l) => !nearTunnelTaper(l.x, l.z)), ...curbLamps([...STRIP_ROADS], [])],
 };

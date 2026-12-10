@@ -10,6 +10,7 @@ import { MARE_PALMS } from '../estates/palazzo-mare';
 import { groundPalmPoses } from './ground-zones';
 import { onBase } from './military';
 import { highwayMouth } from './isla-highway';
+import { hasTunnel, nearTunnelTaper } from './mudshark-tunnel';
 import { CASA_PALMS } from '../estates/casa-luma';
 
 /**
@@ -81,6 +82,7 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (StandPose & { sca
   const out: (StandPose & { scale: number })[] = [];
   const rng = createRng(0x9a1e);
   const bridges = bridgesOf(layout.lands);
+  const tunnel = hasTunnel(layout.lands);
   for (const road of layout.roads) {
     const crossings = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 5, r.at + r.width / 2 + 5] as const);
     for (const side of [-1, 1]) {
@@ -94,7 +96,8 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (StandPose & { sca
         const scale = 1.1 + rng.next() * 0.45;
         // No palms on a bridge's deck (drawn after the dice, so every other palm keeps its looks).
         // Nor on the military island, which base-view.ts dresses.
-        if (bridges.some((b) => overBridge(b, x, z)) || onBase(x, z)) continue;
+        // Nor where the Mudshark Tunnel's bores taper into the airport's kerb road (cars come out of it there).
+        if (bridges.some((b) => overBridge(b, x, z)) || onBase(x, z) || (tunnel && nearTunnelTaper(x, z))) continue;
         out.push({ x, z, yaw, scale });
       }
     }

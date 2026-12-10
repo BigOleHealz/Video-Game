@@ -56,6 +56,8 @@ export interface Viaduct {
    * the deck, not the sea under the gap.
    */
   backing?: { side: -1 | 1; width: number };
+  /** A tunnel's bore (world/mudshark-tunnel.ts): under the ground and the sea, with no piers and nothing to sail under. */
+  tunnel?: true;
 }
 
 /** A road under the wheels: which viaduct, where along it, its height and the slope along it. */

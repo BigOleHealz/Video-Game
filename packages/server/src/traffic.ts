@@ -36,6 +36,8 @@ import {
   CROSSING_Z,
   HIGHWAY_EAST,
   HIGHWAY_WEST,
+  viaductPose,
+  tunnelSigns,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -68,6 +70,27 @@ function peopleBucket(cx: number, cz: number): number {
 
 /** Not the city's: a far island's streets, or the highway's network (its carriageways, ramps and the airport island). */
 const farLane = (layout: BlockLayout, l: Lane): boolean => l.highway === true || onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
+
+/**
+ * Each tunnel bore's first lane piece under the roof (its road below the sea), and the mouth of the portal where its
+ * cars come out. A layout without the tunnel has none.
+ */
+function tunnelStarts(layout: BlockLayout, lanes: readonly Lane[]): { lane: Lane; x: number; z: number }[] {
+  const out: { lane: Lane; x: number; z: number }[] = [];
+  for (const ramp of layout.ramps ?? []) {
+    if (!ramp.viaduct.tunnel) continue;
+    const a = viaductPose(ramp.viaduct, ramp.laneFrom);
+    const head = lanes.find((l) => l.highway && Math.abs(l.ax - a.x) < 1e-6 && Math.abs(l.az - a.z) < 1e-6);
+    if (!head) continue;
+    let lane: Lane | undefined = head;
+    while (lane && (lane.ya ?? 0) > -8) lane = lane.turns.length === 1 ? lanes[lane.turns[0]!.to] : undefined;
+    // The portal it comes out at: that portal's mouth (where the other bore goes in under its sign).
+    const end = viaductPose(ramp.viaduct, ramp.laneTo);
+    const mouth = tunnelSigns().reduce((m, s) => (Math.hypot(s.x - end.x, s.z - end.z) < Math.hypot(m.x - end.x, m.z - end.z) ? s : m));
+    if (lane) out.push({ lane, x: mouth.x, z: mouth.z });
+  }
+  return out;
+}
 
 /** Traffic cars for a layout: one per TRAFFIC_SPACING metres of lane a driver can keep going on, up to TRAFFIC_MAX. */
 export function trafficFor(layout: BlockLayout): number {
@@ -162,6 +185,16 @@ const PARKED_MOVED = 2;
 /** A bay gets its car back only with nothing standing in it (m), and only out of every player's sight (m). */
 const PARKED_CLEAR = 3.5;
 const PARKED_OUT_OF_VIEW = 60;
+/**
+* The Mudshark Tunnel's cars (tunnelTraffic): a player at a portal (within TUNNEL_NEAR of its mouth, down in its cut or
+ * by it, which is well out of the city's streets) brings them, made under the roof in the bore heading out towards them, at least
+ * TUNNEL_HIDDEN from every player, with a chance each check so they come out spaced, not in a train. Round the streets
+ * further off they would only drive into the city to be retired (churn the 0.5 CPU tick can't afford). They are the
+ * highway's own cars and count towards HIGHWAY_CARS.
+ */
+const TUNNEL_NEAR = 60;
+const TUNNEL_HIDDEN = 150;
+const TUNNEL_CHANCE = 0.3;
 /** Police patrol cars among the traffic when the police are on. */
 export const PATROL_COUNT = 2;
 /** A siren closing in within this range makes drivers pull over to the kerb and stop. */
@@ -332,6 +365,8 @@ export class Traffic {
   private spawnLanes: Lane[];
   /** The highway's long lanes, where its own cars appear round players (highwayTraffic). */
   private highwayLanes: Lane[];
+  /** Each tunnel bore's first lane piece under its roof, and the portal its traffic comes out of (tunnelTraffic). */
+  private tunnelStarts: { lane: Lane; x: number; z: number }[];
   private rng: Rng;
   /** The highway's own picks (where its cars appear), apart from the city's: its checks round players out of reach of the
    * crossing must leave the city's traffic exactly as it is without the highway. */
@@ -382,6 +417,7 @@ export class Traffic {
     // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
     const reached = new Set(this.lanes.flatMap((l) => (this.routable[l.id] ? l.turns.map((t) => t.to) : [])));
     this.highwayLanes = this.lanes.filter((l) => l.highway && this.routable[l.id] && l.length > 400 && l.ya === undefined);
+    this.tunnelStarts = tunnelStarts(sim.layout, this.lanes);
     this.spawnLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && l.length >= 10 && !farLane(sim.layout, l));
     this.rng = createRng(seed);
     this.highwayRng = createRng(seed ^ 0x5bd1e995);
@@ -509,6 +545,7 @@ export class Traffic {
     }
     this.highwayCars = count;
     if (count >= HIGHWAY_CARS) return;
+    if (this.tunnelTraffic()) return;
     for (const p of this.sim.players.values()) {
       // Out on the crossing: past its ends (the towns there) and within reach of it.
       if (isDead(p) || p.x < HIGHWAY_WEST + HIGHWAY_SHORE || p.x > HIGHWAY_EAST - HIGHWAY_SHORE || Math.abs(p.z - CROSSING_Z) > HIGHWAY_NEAR) continue;
@@ -527,6 +564,20 @@ export class Traffic {
         return;
       }
     }
+  }
+
+  /** One car into the Mudshark Tunnel for a player near a portal, heading out of it towards them. Whether one was made. */
+  private tunnelTraffic(): boolean {
+    for (const t of this.tunnelStarts) {
+      if (this.nearestPlayer(t.x, t.z) > TUNNEL_NEAR || this.highwayRng.next() > TUNNEL_CHANCE) continue;
+      const s = 1;
+      if (this.nearestPlayer(t.lane.ax + t.lane.dx * s, t.lane.az + t.lane.dz * s) < TUNNEL_HIDDEN) continue;
+      if (this.spawn(t.lane, s, false, TUNNEL_HIDDEN)) {
+        this.highwayCars++;
+        return true;
+      }
+    }
+    return false;
   }
 
   private nearestPlayer(x: number, z: number): number {
