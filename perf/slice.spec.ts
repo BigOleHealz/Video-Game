@@ -260,13 +260,16 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
  * to be in view at a reading moved the counts by a body or two (3 geometries and 3 textures each); people come and go
  * all through the laps, so a body that isn't freed still shows.
  */
-async function gpuWithoutPeople(page: Page): Promise<RenderInfo> {
+async function gpuWithoutPeople(page: Page): Promise<RenderInfo & { scene: Record<string, string[]> }> {
   await game(page, 'g.holdPeople = true');
   await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
   await game(page, 'return g.drawAll()');
   const info = await worstFrame(page, 300);
+  // What the scene holds at the same moment, without the people: read with them in view, the diff named whichever
+  // bodies happened to be walking by, which pointed at the cast rather than at what had grown.
+  const scene = await sceneResources(page);
   await game(page, 'g.holdPeople = false');
-  return info;
+  return { ...info, scene };
 }
 
 async function heapMb(cdp: CDPSession): Promise<number> {
@@ -521,6 +524,10 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The cash truck's guards (and its driver) wear their own two bodies, loaded when the first truck sets out (three
   // minutes into the room, so during the laps): +2 geometries on CI when they weren't warmed before counting.
   await game<void>(page, 'return g.warmGuards()');
+  // What people wear is shared too, cached per kind and per body (accessories.ts), and goes on the GPU when someone first
+  // wears it in view: a watch first seen on a body in lap 3 read as +3 geometries (855 -> 858 on #1151's run), and main's
+  // green runs only came out even by luck. Draw every accessory of every body in the cast once, before counting.
+  await game<void>(page, 'return g.warmAccessories()');
   mark('people warm');
   // Every car style (loading since the page joined, above) is on the GPU before counting.
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
@@ -571,7 +578,6 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const before = await gpuWithoutPeople(page);
   // Home furniture loads only round a camera at a building's door, so where the walk stands at a reading moves the counts.
   const homesBefore = await game<string[] | null>(page, 'return g.homeModels');
-  const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
   await lap();
@@ -583,7 +589,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const homesAfter = await game<string[] | null>(page, 'return g.homeModels');
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
-  const sceneGained = gained(sceneBefore, await sceneResources(page));
+  const sceneGained = gained(before.scene, after.scene);
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
   results.soak = {

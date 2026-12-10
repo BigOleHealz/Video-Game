@@ -4262,6 +4262,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
     warmGuards: () => warmGuards(),
+    /** Draws every accessory the street cast can wear once, so it is on the GPU (tests that count GPU resources; a game uploads each on first sight). */
+    warmAccessories: () => pedsWarmed.then(() => (haveAssets ? pedView.warmAccessories(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
