@@ -123,6 +123,11 @@ export function sides(b: Footprint, layout: BlockLayout): Side[] {
   const [x0, x1, z0, z1] = [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
   const faces = (nx: number, nz: number): boolean =>
     b.front ? b.front === (nz < 0 ? 'n' : nz > 0 ? 's' : nx > 0 ? 'e' : 'w') : layout.roads.some((r) => {
+      // A road that fronts only what it runs past (Cayo Pilar's streets) doesn't turn faces far along its line into fronts.
+      if (r.frontsAlong) {
+        const [lo, hi] = r.axis === 'ns' ? [z0, z1] : [x0, x1];
+        if (Math.max(r.from, r.to) < lo - 16 || Math.min(r.from, r.to) > hi + 16) return false;
+      }
       if (nx !== 0 && r.axis === 'ns') return nx > 0 ? r.at > x1 && r.at - x1 < 16 : r.at < x0 && x0 - r.at < 16;
       if (nz !== 0 && r.axis === 'ew') return nz > 0 ? r.at > z1 && r.at - z1 < 16 : r.at < z0 && z0 - r.at < 16;
       return false;

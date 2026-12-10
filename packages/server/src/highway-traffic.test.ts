@@ -114,7 +114,9 @@ describe('traffic on the Isla Larga highway', () => {
       const room = new Room(layout, { traffic: TRAFFIC_COUNT, seed: 7 });
       room.addPlayer();
       run(room, 30 * 30);
-      const out = [...room.traffic.drivers.keys()].sort((a, b) => a - b).map((id) => {
+      // (Cayo Pilar's own cars come round the spawn too, and its streets meet the highway's ramps: they're left out.)
+      const isle = new Set(room.traffic.isleCarIds());
+      const out = [...room.traffic.drivers.keys()].filter((id) => !isle.has(id)).sort((a, b) => a - b).map((id) => {
         const v = room.sim.vehicles.get(id)!;
         return `${id} ${v.x.toFixed(2)} ${v.z.toFixed(2)} ${v.occupant}`;
       });

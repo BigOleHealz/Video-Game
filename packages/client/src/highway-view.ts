@@ -14,7 +14,7 @@ import { litPoolMaterial } from './lit-pool';
 /**
  * The Isla Larga highway's structure (docs/PLAN.md, "Isla Larga fixed highway"): two carriageways on a concrete box
  * girder over hammerhead piers, F-shape parapets with a rail, median lamps, the cable-stayed main span (inverted-Y pylons
- * 185 m tall, a single plane of stays) and the signs. All code-built from the shared profile, no downloads.
+ * 175 m tall, a single plane of stays) and the signs. All code-built from the shared profile, no downloads.
  *
  * Near the camera it's drawn in 600 m cells, each one mesh for the road and one for the concrete and steel, shown within
  * the tier's near range. Past that a low-detail proxy of the whole crossing (about 2k triangles) takes over, squeezed in

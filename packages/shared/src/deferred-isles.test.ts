@@ -13,8 +13,10 @@ describe('deferred isles (the client prediction world)', () => {
     const pending = client.islesPending;
     // Every outlined isle (the keys, Sawgrass Island's hammocks, Isla Larga), and what stands on the keys.
     expect(pending).toBeGreaterThanOrEqual(CITY_WITH_BASE.lands.filter((l) => l.outline).length);
-    // From the spawn none is in reach.
-    expect(client.buildIslesNear(6.5, 36, 900)).toBe(0);
+    // From the spawn only Cayo Pilar, in plain sight of it across the water, is in reach.
+    expect(client.buildIslesNear(6.5, 36, 900)).toBe(1);
+    const left = client.islesPending;
+    expect(left).toBe(pending - 1);
     const palm = CAY_ISLES[0]!;
     const [x, z] = [(palm.west + palm.east) / 2, (palm.north + palm.south) / 2];
     const down = (w: PhysicsWorld) => w.raycast(x, 60, z, 0, -1, 0, 100)?.t ?? null;
@@ -23,7 +25,7 @@ describe('deferred isles (the client prediction world)', () => {
     // Palm Cay's ground, its palms and its hammock trees come in at once; nothing else does.
     const built = client.buildIslesNear(x, z, 10);
     expect(built).toBeGreaterThanOrEqual(2);
-    expect(client.islesPending).toBe(pending - built);
+    expect(client.islesPending).toBe(left - built);
     expect(down(client)).toBe(down(server));
     // A palm trunk stops a ray across the key as it does on the server.
     for (let k = -20; k <= 20; k += 4) {

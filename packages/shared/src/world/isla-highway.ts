@@ -47,14 +47,14 @@ export const CREST = 75;
 /** The deck's height held over Cayo Pilar (cayo-pilar.ts), shore to shore: its streets and the camp pass under it. */
 export const PILAR_DECK = 12;
 /** Where the deck is up at PILAR_DECK (the climb off the mainland's point of intersection) and where it starts the climb to the crest (x). */
-const PILAR_UP = 330;
-const PILAR_LEAVE = 1050;
+const PILAR_UP = 340;
+const PILAR_LEAVE = 1010;
 /** The climb from Cayo Pilar to the crest. */
 const CREST_CLIMB = 0.048;
 
 /**
  * The road profile through its points of intersection (x, height). Level at street height off the mainland, up about
- * 4.9 % to +12 by Cayo Pilar's west shore, held there over the island to x 1050, then 4.8 % up to the crest over the
+ * 4.7 % to +12 by Cayo Pilar's west shore, held there over the island to x 1010, then 4.8 % up to the crest over the
  * channel, 4.4 % down, and level onto Isla Larga's boulevard. Vertical curves of 8.2 km (under 0.1 g at 89 m/s) where
  * there's room; each is held to half the tangents either side of it (viaduct.ts verticalProfile), so the short climb
  * off the mainland rounds over tighter curves. The landing on Isla Larga is a 3 km sag (0.27 g at top speed).

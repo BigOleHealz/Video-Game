@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTERCHANGE_RAMP_VIADUCTS, ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PIER_XS, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
+import { INTERCHANGE_RAMP_VIADUCTS, ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PIER_XS, PYLON_TOP, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
 import { aviationLightParts, deckParts, HighwayView, lampXs, proxyParts, pylonParts, roadParts } from './highway-view';
 import * as THREE from 'three/webgpu';
 
@@ -68,7 +68,7 @@ describe('highway view', () => {
     // A light on each pylon's top, over the stays, and one each side where its legs join.
     const tops = aviationLightParts().map((g) => (g.computeBoundingBox(), g.boundingBox!.max.y));
     expect(tops.length).toBe(PYLONS.length * 3);
-    expect(tops.filter((y) => y > 185).length).toBe(PYLONS.length);
+    expect(tops.filter((y) => y > PYLON_TOP).length).toBe(PYLONS.length);
     view.dispose();
   });
 

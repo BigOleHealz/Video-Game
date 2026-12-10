@@ -357,6 +357,8 @@ export class Traffic {
   private highwayRng: Rng;
   /** The far islands' streets, where their own cars appear (isleTraffic), the box round them, and their own picks. */
   private isleLanes: Lane[];
+  /** isleTraffic's pick list, kept between checks. */
+  private readonly isleNear: Lane[] = [];
   private readonly isleBox = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
   private isleRng: Rng;
   /** The far islands' own cars on the road now. */
@@ -457,7 +459,13 @@ export class Traffic {
     this.isleCars = count;
     this.parkedCars();
     if (count >= ISLE_CARS || !this.isleLanes.length || !this.nearIsles(ISLE_CAR_NEAR)) return;
-    const lane = this.isleLanes[this.isleRng.int(0, this.isleLanes.length)]!;
+    // Picked among the streets near a player, so one island's streets don't thin out another's (Cayo Pilar's many
+    // streets, by the city, against Isla Larga's town 4 km out).
+    const near = this.isleNear;
+    near.length = 0;
+    for (const l of this.isleLanes) if (this.nearestPlayer((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
+    if (!near.length) return;
+    const lane = near[this.isleRng.int(0, near.length)]!;
     const s = 4 + this.isleRng.next() * (lane.length - 8);
     if (this.nearestPlayer(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
     if (this.spawn(lane, s, false, SPAWN_OUT_OF_VIEW, this.isleRng)) this.isleCars++;
@@ -611,7 +619,7 @@ export class Traffic {
     const ref = lane.ya !== undefined ? lane.ya + ((lane.yb ?? lane.ya) - lane.ya) * (s / lane.length) + 0.2 : undefined;
     const start = lane.highway ? { y: this.sim.physics.roadAt(x, z, ref), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), ...start, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true, isle: rng === this.isleRng,
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, undefined, rng === this.isleRng ? rng : this.rng), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true, isle: rng === this.isleRng,
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
@@ -623,7 +631,7 @@ export class Traffic {
    * The turn to take at the end of `lane`: never into a dead end (a road that runs off into the
    * bay), and mostly straight on, like real traffic. -1 only on a lane that already dead-ends.
    */
-  private pickTurn(lane: Lane, goal?: number): number {
+  private pickTurn(lane: Lane, goal?: number, rng = this.rng): number {
     if (goal !== undefined) {
       const turn = this.turnToward(lane, goal);
       if (turn >= 0) return turn;
@@ -636,8 +644,8 @@ export class Traffic {
     if (!options.length) lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
     if (!options.length) return -1;
     const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
-    if (straight !== undefined && this.rng.next() < 0.55) return straight;
-    return options[this.rng.int(0, options.length)]!;
+    if (straight !== undefined && rng.next() < 0.55) return straight;
+    return options[rng.int(0, options.length)]!;
   }
 
   /** Swaps the driver's planned turn for another when a stopped car nobody's driving sits near the start of its exit. */
@@ -646,7 +654,15 @@ export class Traffic {
     if (!planned || !this.exitObstructed(planned)) return;
     const options: number[] = [];
     lane.turns.forEach((t, i) => { if (i !== d.next && this.routable[t.to] && !this.exitObstructed(t)) options.push(i); });
-    if (options.length) d.next = options[this.rng.int(0, options.length)]!;
+    if (options.length) d.next = options[this.turnRng(d).int(0, options.length)]!;
+  }
+
+  /**
+   * The stream a driver's turns draw from: a far island's own cars have theirs, so the city's traffic runs exactly as
+   * it would without them (Cayo Pilar's cars come round players at the mainland's spawn).
+   */
+  private turnRng(d: Driver): Rng {
+    return d.isle ? this.isleRng : this.rng;
   }
 
   /** A stopped car with no traffic driver within OBSTRUCTED_REACH of the start of the turn's exit lane, in the lane. */
@@ -1381,7 +1397,7 @@ export class Traffic {
       d.offset = 0;
       d.tilt = 0;
       d.rerouted = undefined;
-      d.next = this.pickTurn(this.lanes[u.to]!, d.goal);
+      d.next = this.pickTurn(this.lanes[u.to]!, d.goal, this.turnRng(d));
     }
     for (let guard = 0; guard < 3; guard++) {
       const lane = this.lanes[d.lane]!;
@@ -1401,7 +1417,7 @@ export class Traffic {
       d.s -= turn.length;
       d.lane = turn.to;
       d.turn = -1;
-      d.next = this.pickTurn(this.lanes[d.lane]!, d.goal);
+      d.next = this.pickTurn(this.lanes[d.lane]!, d.goal, this.turnRng(d));
     }
     const lane = this.lanes[d.lane]!;
     if (d.turn >= 0) {

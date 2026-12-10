@@ -34,6 +34,7 @@ import {
 } from './water';
 import { CITY_WITH_BASE } from './world/military';
 import { STRIP_LANDS } from './world/the-strip';
+import { CAYO_PILAR_LANDS } from './world/cayo-pilar';
 
 beforeAll(() => initPhysics());
 
@@ -42,10 +43,10 @@ const inside = (b: { west: number; east: number; north: number; south: number },
 
 describe('the open sea past the islands', () => {
   it('keeps every land well inside the plateau, so past it no shore shapes the seabed', () => {
-    // (The crossing's islands, the airport and Isla Larga, stand out in the deep on their own shelves: below. The tropical
+    // (The crossing's islands, the airport, Cayo Pilar and Isla Larga, stand out in the deep on their own shelves: below. The tropical
     // keys stand on their own bank, cay-bank.ts, Sawgrass Island's hammocks on its marsh, glades-bank.ts, and North Point
     // on its flats, north-point-bank.ts, with the Strip south of it on the same island's shelf.)
-    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(k) && !STRIP_LANDS.includes(k))) {
+    for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAYO_PILAR_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(k) && !STRIP_LANDS.includes(k))) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
     }
@@ -67,8 +68,9 @@ describe('the open sea past the islands', () => {
     expect(WATER_LEVEL - last).toBeCloseTo(DEEP_DEPTH, 3);
     // seabedY carries on into it: on the plateau's open floor it's the bay floor, out at sea the deep.
     expect(seabedY(lands, 230, -560)).toBeCloseTo(WATER_LEVEL - FLOOR_DEPTH, 9);
-    expect(seabedY(lands, 500, -200)).toBe(deepSeabedY(500, -200));
-    expect(seabedY(lands, 500, -200)).toBeLessThan(WATER_LEVEL - 45);
+    // (North of Cayo Pilar, clear of its beach and the headland Fort Boomer will stand on.)
+    expect(seabedY(lands, 600, -330)).toBe(deepSeabedY(600, -330));
+    expect(seabedY(lands, 600, -330)).toBeLessThan(WATER_LEVEL - 45);
   });
 
   it('runs out to about the airspace edge on every side', () => {

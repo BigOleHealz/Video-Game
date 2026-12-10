@@ -40,7 +40,7 @@ const DRAWN: readonly (readonly [number, number] | readonly [number, number, num
   // The east shore and the south-east lobe east of the airport.
   [930, -125], [960, -90], [985, -60], [985, 40], [978, 120], [970, 200], [955, 280], [915, 320], [860, 315], [838, 270], [835, 200],
   // The south shore along the airport's channel, the drawbridge's landing straight.
-  [815, 170], [722, 158, 0], [648, 158], [560, 152], [470, 146], [400, 140],
+  [815, 163], [722, 158, 0], [648, 158], [560, 152], [470, 146], [400, 140],
   // The west shore, facing the mainland.
   [345, 125], [310, 80], [305, 20], [318, -45],
 ];
@@ -101,7 +101,7 @@ const NORTH_END: Record<number, number> = { 425: PILAR_ST_NORTH, 500: PILAR_ST_F
 const SOUTH_END: Record<number, number> = { 425: PILAR_ST_SOUTH, 500: PILAR_ST_SHORE, 580: PILAR_ST_SHORE, 715: PILAR_ST_SHORE, 790: PILAR_ST_SHORE, 860: PILAR_LOBE_STREETS[1]! };
 const [LOBE_N, LOBE_S] = PILAR_LOBE_STREETS as [number, number];
 
-export const CAYO_PILAR_ROADS: readonly Road[] = [
+const STREETS: readonly Road[] = [
   // The frontage streets, the island's spine either side of the highway, from end street to end street.
   { axis: 'ew', at: PILAR_FRONTAGE_NORTH, width: W, from: PILAR_END_WEST - H, to: PILAR_END_EAST + H },
   { axis: 'ew', at: PILAR_FRONTAGE_SOUTH, width: W, from: PILAR_END_WEST - H, to: PILAR_END_EAST + H },
@@ -124,6 +124,8 @@ export const CAYO_PILAR_ROADS: readonly Road[] = [
     { axis: 'ns', at: x, width: W, from: PILAR_FRONTAGE_SOUTH - H, to: SOUTH_END[x]! + H },
   ]),
 ];
+/** The island's streets; each fronts only the buildings it runs past (block.ts `frontsAlong`). */
+export const CAYO_PILAR_ROADS: readonly Road[] = STREETS.map((r) => ({ ...r, frontsAlong: true }));
 
 /** The strip under the highway's deck (z), edge to edge (its 24.2 m: isla-highway.ts HIGHWAY_WIDTH): the streets cross it, and the camp lives in it. */
 export const UNDER_DECK = { north: CROSSING - 12.1, south: CROSSING + 12.1 } as const;

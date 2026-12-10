@@ -309,8 +309,8 @@ const WB_ON = entryRamp(WB_ENTRY);
  * eastbound lane on the south ramps' line, the north street's westbound lane on the north ramps'.
  */
 export const PILAR_RAMP_ROADS: readonly Road[] = [
-  { axis: 'ew', at: RAMP_SOUTH_Z - STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST },
-  { axis: 'ew', at: RAMP_NORTH_Z + STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST },
+  { axis: 'ew', at: RAMP_SOUTH_Z - STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST, frontsAlong: true },
+  { axis: 'ew', at: RAMP_NORTH_Z + STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST, frontsAlong: true },
 ];
 
 export const INTERCHANGE_RAMPS: readonly Ramp[] = [WB_OFF, EB_OFF, WB_ON, EB_ON];

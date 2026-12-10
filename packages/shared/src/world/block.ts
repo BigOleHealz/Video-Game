@@ -60,6 +60,12 @@ export interface Road {
   highway?: boolean;
   /** Passes under the highways on structure (Cayo Pilar's streets under the deck): no crossing with them for traffic. */
   underpass?: boolean;
+  /**
+   * Fronts only the buildings it runs past (kit-plan.ts `sides`). Older roads count as a street for any face within
+   * 16 m of their line, however far along it they end; a new island's streets set this so they don't turn the walls of
+   * buildings on other islands on the same line into street fronts.
+   */
+  frontsAlong?: boolean;
 }
 
 /**

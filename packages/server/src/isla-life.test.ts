@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildLanes, CITY, isCoastalGun, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, ISLA_BUILDINGS, ISLA_PARKING, ISLA_ROADS, onFarIsland } from '@game/shared';
+import { buildLanes, CITY, isCoastalGun, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, insideLand, ISLA_BUILDINGS, ISLA_LARGA, ISLA_PARKING, ISLA_ROADS, onFarIsland } from '@game/shared';
 import { Room } from './room';
 import { ISLE_CAR_FORGET, ISLE_CARS, TRAFFIC_COUNT } from './traffic';
 import { ISLE_FORGET, ISLE_PEDS, PED_COUNT } from './pedestrians';
@@ -13,9 +13,14 @@ const run = (room: Room, ticks: number, each?: () => void) => {
   }
 };
 
-/** Cars standing on a far island (traffic, parked or otherwise); Turtle Rocks' emplaced guns (#949) are fixtures, not street life. */
-const carsOnIsla = (room: Room) => [...room.sim.vehicles.values()].filter((v) => !isCoastalGun(v) && onFarIsland(CITY, v.x, v.z));
-const islePeds = (room: Room) => room.peds.isleIds([]).map((id) => room.peds.peds.get(id)!);
+/**
+ * Cars standing on Isla Larga (traffic, parked or otherwise); Turtle Rocks' emplaced guns (#949) are fixtures, not street
+ * life. (Cayo Pilar, an isle too, is in reach of the city's spawn: its own cars and walkers are about whenever anyone is.)
+ */
+const onIsla = (x: number, z: number) => insideLand(ISLA_LARGA, x, z);
+const carsOnIsla = (room: Room) => [...room.sim.vehicles.values()].filter((v) => !isCoastalGun(v) && onIsla(v.x, v.z));
+const islePeds = (room: Room) => room.peds.isleIds([]).map((id) => room.peds.peds.get(id)!).filter((q) => onIsla(q.x, q.z));
+const isleCars = (room: Room) => room.traffic.isleCarIds().filter((id) => { const v = room.sim.vehicles.get(id)!; return onIsla(v.x, v.z); });
 
 describe("Isla Larga's street life (#914)", () => {
   it('has walkers, traffic and parked cars only while a player is near, and none left once they go', () => {
@@ -42,13 +47,13 @@ describe("Isla Larga's street life (#914)", () => {
     run(room, 30 * 30, () => {
       at(4720, -4)();
       worstPeds = Math.max(worstPeds, islePeds(room).length);
-      worstCars = Math.max(worstCars, room.traffic.isleCarIds().length);
+      worstCars = Math.max(worstCars, isleCars(room).length);
     });
     const people = islePeds(room);
     expect(people.length).toBeGreaterThanOrEqual(8);
     expect(worstPeds).toBeLessThanOrEqual(Math.min(ISLE_PEDS, room.peds.isleMax));
     for (const q of people) expect(onFarIsland(CITY, q.x, q.z), `walker at ${q.x}, ${q.z}`).toBe(true);
-    const cars = room.traffic.isleCarIds();
+    const cars = isleCars(room);
     expect(cars.length).toBeGreaterThanOrEqual(3);
     expect(worstCars).toBeLessThanOrEqual(ISLE_CARS);
     for (const id of cars) {
@@ -64,7 +69,7 @@ describe("Isla Larga's street life (#914)", () => {
     expect(Math.min(ISLE_FORGET, ISLE_CAR_FORGET)).toBeGreaterThan(450);
     run(room, 30 * 5, at(0, 30));
     expect(islePeds(room)).toHaveLength(0);
-    expect(room.traffic.isleCarIds()).toHaveLength(0);
+    expect(isleCars(room)).toHaveLength(0);
     expect(carsOnIsla(room)).toHaveLength(0);
     run(room, 30 * 10, at(0, 30));
     expect(carsOnIsla(room)).toHaveLength(0);
@@ -100,7 +105,9 @@ describe("Isla Larga's street life (#914)", () => {
 
   it('shows the island walkers only to players near enough to see them', () => {
     const room = new Room(CITY, { traffic: 0, peds: PED_COUNT, seed: 2 });
-    expect(room.peds.seesIsles(0, 30)).toBe(false);
+    // Out at sea north of the city, far from every isle; from the spawn, Cayo Pilar is in sight.
+    expect(room.peds.seesIsles(-400, -600)).toBe(false);
+    expect(room.peds.seesIsles(0, 30)).toBe(true);
     expect(room.peds.seesIsles(4720, -4)).toBe(true);
     expect(room.peds.seesIsles(4300, CROSSING_Z)).toBe(true);
     room.dispose();
