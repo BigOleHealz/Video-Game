@@ -1,4 +1,5 @@
 import { TICK_HZ } from '../constants';
+import { isMarchLook, MARCH_LOOK, MARCHER_LOOKS } from '../world/pilar-march';
 import { KNOCKDOWN_TICKS } from '../combat';
 import { CAMP_LOOK, isCampLook, LUCERO_LOOK, officerBody, POLICE_LOOK } from '../net/codec';
 
@@ -38,7 +39,7 @@ export const zombieLook = (body: number): number => ZOMBIE_LOOK + Math.max(0, Ma
 export const zombieBody = (look: number): number => look - ZOMBIE_LOOK;
 /** The infected body for someone who wore `look` (a pedestrian's street body, or POLICE_LOOK and up for an officer). */
 export const bodyFromLook = (look: number): number =>
-  look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + officerBody(look) : look >= LUCERO_LOOK ? look - LUCERO_LOOK : isCampLook(look) ? look - CAMP_LOOK : look;
+  look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + officerBody(look) : look >= LUCERO_LOOK ? look - LUCERO_LOOK : isCampLook(look) ? look - CAMP_LOOK : isMarchLook(look) ? MARCHER_LOOKS[look - MARCH_LOOK]!.body : look;
 
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;

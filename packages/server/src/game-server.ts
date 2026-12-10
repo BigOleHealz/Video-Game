@@ -9,6 +9,7 @@ import { warmUp } from './warmup';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
 import { LuceroCrowd } from './club-lucero';
+import { PilarMarch } from './pilar-march';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
 import type { AccountService } from './accounts/service';
@@ -226,6 +227,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const camp = new Set(room.campCrowd.present());
     // ...and the protest outside Ephue Bank.
     const protest = new Set(room.protest?.present() ?? []);
+    // ...and the march round a block on Cayo Pilar.
+    const march = new Set(room.march.present());
     const pedsAway: Record<string, PedSnapshot[]> = {};
     const pedsFor = (id: number): PedSnapshot[] => {
       const p = room.sim.players.get(id);
@@ -235,9 +238,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       const noIsle = isle.size > 0 && !room.peds.seesIsles(p.x, p.z);
       const noCamp = camp.size > 0 && !seesCamp(p.x, p.z);
       const noProtest = protest.size > 0 && !seesProtest(p.x, p.z);
-      if (!noParty && !noLucero && !noIsle && !noCamp && !noProtest) return peds;
-      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}${noIsle ? 1 : 0}${noCamp ? 1 : 0}${noProtest ? 1 : 0}`;
-      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id)) && !(noIsle && isle.has(q.id)) && !(noCamp && camp.has(q.id)) && !(noProtest && protest.has(q.id))));
+      const noMarch = march.size > 0 && !PilarMarch.sees(p.x, p.z);
+      if (!noParty && !noLucero && !noIsle && !noCamp && !noProtest && !noMarch) return peds;
+      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}${noIsle ? 1 : 0}${noCamp ? 1 : 0}${noProtest ? 1 : 0}${noMarch ? 1 : 0}`;
+      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id)) && !(noIsle && isle.has(q.id)) && !(noCamp && camp.has(q.id)) && !(noProtest && protest.has(q.id)) && !(noMarch && march.has(q.id))));
     };
     // The camp's dogs likewise.
     const campDogs = new Set(room.campCrowd.dogIds().filter((d) => d));
