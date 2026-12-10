@@ -1967,7 +1967,7 @@ How it's made, for anyone extending it:
 - **The cache** (`sunbreakCache()`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
-### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point and The Strip built; the Deco District specced, not built; South Pointe not yet)
+### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point and The Strip built; the Deco District specced with the owner's decisions, not built; South Pointe not yet)
 
 **Status (2026-12-09).** The owner said go on 2026-12-08 (extend Isla Larga, 3 km, remove both backdrops), building from the north end down, one slice at a time and no next slice without their word. **Slice 1, North Point, is built:**
 
@@ -1988,7 +1988,7 @@ How it's made, for anyone extending it:
 - Cost: Low reads 525k to 745k triangles at six player views on the Strip (the beach's loungers draw in 120 m tiles near the camera on Low: frames within 90 m, canopies within 220 m); Medium's spawn download is unchanged. The facades are still the city kit's balcony, glass and Deco hotel looks. Next: private docks for the estates and the far skyline proxy from the mainland.
 
 
-#### Slice 3, the Deco District (spec only, 2026-12-10: not built until the owner says go)
+#### Slice 3, the Deco District (spec only, 2026-12-10, owner decisions recorded: not built until the owner says go)
 
 The owner's ask (2026-12-10): "spec out the Deco District next", meaning real South Beach: Ocean Drive's Art Deco hotels with neon, sidewalk cafés, clubs and things to do, drunk people and dense crowds. They also said the Strip's towers are "all boxes" (issue #1169) and the Strip still looks generated. So this slice is held to a stricter rule than the first two: **the buildings you see from the street are hand-designed, one at a time, from real Ocean Drive, Collins Avenue and Washington Avenue references. Procedural generation is only for filler you don't look at.** Plan image: [`docs/deco-district.svg`](deco-district.svg) (to scale, numbered buildings).
 
@@ -2102,7 +2102,17 @@ Chunk count goes with footprint area times height. A rough count from the destru
 - **Perf:** spawn unchanged; the new positions within budget; Medium's first download under 15 MB.
 - **Screenshots:** Shore Drive by day and night from the pavement and from the park, each hero next to its reference, the club interiors, the beach, the mall, and the district from the high bridge.
 
-##### Open questions for the owner (recommended picks first)
+##### Owner decisions (2026-12-10)
+
+The owner took every recommended pick ("Yeah, that's fine"). Still spec only: nothing is built until they say go.
+
+1. **Night:** a "Free Roam: Night" choice in the lobby, its rooms held at 22:00. Other rooms stay at 14:00.
+2. **Destruction:** the Shore Drive hotels, the clubs and the Washington Avenue heroes are destructible through lazy destruction tables per district (D0); filler is solid.
+3. **Crowds:** build the instanced crowd tier (about 120 people in view on Medium, 50 on Low).
+4. **The brother's south side:** the Deco District is ours; if he supplies South Pointe, it meets this slice at z -170.
+5. **Names** stay working names.
+
+##### Open questions as asked (recommended picks first)
 
 1. **How do players see it at night?** (a) **Recommended:** a "Free Roam: Night" choice in the lobby, rooms held at 22:00, so night costs only those rooms; (b) turn the day-night cycle back on everywhere (costs frame time); (c) leave every room at 14:00 and only show neon by day.
 2. **Destructible hotels?** **Recommended:** yes for the Shore Drive hotels, clubs and Washington heroes, through lazy destruction (D0); filler solid. Or keep it all solid like the Strip.
