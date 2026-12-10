@@ -17,7 +17,9 @@ RUN pnpm assets && pnpm --filter @game/client build && pnpm --filter @game/serve
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production STATIC_DIR=/app/public
+# MALLOC_TRIM_THRESHOLD_: glibc hands freed memory back to the system past 128 KB instead of keeping it. V8's compiles
+# of Rapier's WebAssembly free about 180 MB of scratch each start; kept, it took start-up to the 512 MB limit (2026-12-10).
+ENV NODE_ENV=production STATIC_DIR=/app/public MALLOC_TRIM_THRESHOLD_=131072
 COPY --from=build /app/packages/server/dist/server.mjs ./server.mjs
 COPY --from=build /app/packages/client/dist ./public
 USER node
