@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
+import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
@@ -111,6 +111,7 @@ import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
 import { RentalShackView } from './rental-shack-view';
+import { PilarCampView } from './pilar-camp-view';
 import { TunnelView } from './tunnel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -1123,6 +1124,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }
   // The East Quay high-dive, and its climb and jump prompt.
   const tunnelView = hasTunnel(layout.lands) ? new TunnelView(profile.tier !== 'low', profile.drawDistance, kit?.material('asphalt')) : null;
+  // The camp under the highway on Cayo Pilar (shared world/pilar-camp.ts); its abandoned cars download once it is near.
+  const campView = layout.lands.some((l) => l.name === CAYO_PILAR_NAME) ? new PilarCampView(profile.drawDistance) : null;
+  if (campView) {
+    world.scene.add(campView.group);
+    disposers.push(() => campView.dispose());
+    campView.onNear = () => {
+      if (haveAssets) void campView.addCars(assets, stylesFor(profile.carStyles), profile.carLod).catch((e: unknown) => console.warn('camp cars failed to load', e));
+    };
+  }
   if (tunnelView) {
     world.scene.add(tunnelView.group);
     disposers.push(() => tunnelView.dispose());
@@ -2498,7 +2508,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   throwablesView.onBreak = (x, y, z) => audio.carGlass({ x, y: y + 0.3, z }, true);
   world.scene.add(throwablesView.group);
   // Burning buildings' rooms burn with the same flame sheets as the Molotovs' fuel (one draw for both).
-  throwablesView.moreFires = (add) => buildingFireView?.flames(add);
+  throwablesView.moreFires = (add) => {
+    buildingFireView?.flames(add);
+    // ...and the fires in the oil drums under the highway on Cayo Pilar.
+    campView?.flames(add);
+  };
   // F takes out a throw weapon: the grenade, then the Molotov, then round again.
   input.nextThrowable = () => {
     const owned = selfSnap?.owned ?? 0;
@@ -7224,6 +7238,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
+    campView?.update(camera.position);
     tunnelView?.update(camera.position);
     if (palazzo && palazzoEstate) {
       const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);

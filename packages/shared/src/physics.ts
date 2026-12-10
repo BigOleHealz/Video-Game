@@ -6,6 +6,8 @@ import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
 import { rentalShackStatics } from './world/rental-shack';
 import { hasTunnel, TUNNEL_CUTS, tunnelRoadAt, tunnelSeawallGaps, tunnelStatics } from './world/mudshark-tunnel';
+import { CAYO_PILAR_NAME } from './world/cayo-pilar';
+import { pilarCampStatics } from './world/pilar-camp';
 import { fishStallStatics } from './world/fish-stall';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
@@ -468,6 +470,13 @@ export class PhysicsWorld {
       }
       // The median's crash cushions and the parapets' sloped ends: cars meet the shapes that are drawn.
       for (const hull of highwayTerminalHulls()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
+    }
+    // The camp under the highway on Cayo Pilar (world/pilar-camp.ts): its tents, drums, cars and the bigger things people keep.
+    if (layout.lands.some((l) => l.name === CAYO_PILAR_NAME)) {
+      for (const b of pilarCampStatics()) {
+        const half = Math.sin(b.yaw / 2);
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: half, z: 0, w: Math.cos(b.yaw / 2) }));
+      }
     }
     // The Mudshark Tunnel's walls, its roof and its cuts' retaining walls (world/mudshark-tunnel.ts).
     if (this.tunnel) for (const c of tunnelStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
