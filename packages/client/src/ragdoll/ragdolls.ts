@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three/webgpu';
 import { Axle, axlesCrossed, beachSlabs, BLAST_RADIUS, BODY_BUMP_MIN_SPEED, CHEETAH, KNOCKDOWN_TICKS, TICK_DT, WATER_LEVEL, type PhysicsWorld } from '@game/shared';
 import { buildRig, GROUP, groups, type Rig } from './rig';
