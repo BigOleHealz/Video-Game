@@ -42,6 +42,8 @@ export class AssetLibrary {
   private ktx2: KTX2Loader;
   private manifest: AssetManifest | null = null;
   private cache = new Map<string, Promise<GLTF>>();
+  /** The models loaded so far (what `cache` has resolved to). */
+  private loaded: GLTF[] = [];
   /** Model textures by picture and sampling (`shareTextures`), so a picture in several files uploads once. */
   private pictures = new Map<string, THREE.Texture>();
   /** Texture-set maps by file and sampling, with how many holders each has (`setTexture` / `releaseTexture`). */
@@ -181,11 +183,30 @@ export class AssetLibrary {
       gltf = this.loader.loadAsync(BASE + file).then((g) => {
         frontFaceCards(g.scene);
         shareTextures(g.scene, this.pictures);
+        this.loaded.push(g);
         return g;
       });
       this.cache.set(file, gltf);
     }
     return gltf;
+  }
+
+  /**
+   * Every geometry and texture of the models loaded so far. Each model file loads once and its clones share these, so
+   * they are bounded by the manifest and freed only with the library: the perf soak counts them apart from the rest,
+   * since which ones a walk happens to draw first (a body, a stool, a fish) is not a leak.
+   */
+  modelResources(): { geometries: Set<THREE.BufferGeometry>; textures: Set<THREE.Texture> } {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const textures = new Set<THREE.Texture>();
+    for (const g of this.loaded) g.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      for (const m of (Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : []) as unknown as Record<string, unknown>[]) {
+        for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) textures.add(v as THREE.Texture);
+      }
+    });
+    return { geometries, textures };
   }
 
   /** Loads a model's chosen LOD once and returns a fresh clone of its scene. */
@@ -217,6 +238,7 @@ export class AssetLibrary {
       gltf?.scene.traverse((object) => disposeObject(object));
     }
     this.cache.clear();
+    this.loaded = [];
     this.pictures.clear();
     for (const { texture } of this.shared.values()) void texture.then((t) => t.dispose(), () => {});
     this.shared.clear();

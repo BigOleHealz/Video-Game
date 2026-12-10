@@ -19,7 +19,7 @@ import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { CASINO_CAST } from './casino-cast';
-import { disposeAccessories, dressBody } from './accessories';
+import { accessoryGeometries, disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
@@ -3825,6 +3825,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     set hideTraffic(on: boolean) { hideTraffic = on; },
     /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
     set holdPeople(on: boolean) { holdPeople = on; },
+    /** Drops home furniture and shows none while on (the perf soak counts GPU resources without it: see VenueProps.holdHomes). */
+    set holdHomes(on: boolean) { if (venueProps) venueProps.holdHomes = on; },
     /** People drawn and driver bodies held for reuse: all 0 a frame after holdPeople is set. */
     get peopleHeld() { return pedView.drawn + drivers.drawn + drivers.spares + boatCrewView.drawn + boatCrewView.spares; },
     /**
@@ -4295,11 +4297,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     drawnPeople: () => pedView.drawnIds(),
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
-    warmSea: () => warmSea(),
+    warmSea: () => warmSea().then(() => (haveAssets ? seaLife.upload(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     /** Where each sea-life warm-up's time went (load, compile, herd), for the perf soak's log. */
     get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
     warmGuards: () => warmGuards(),
+    /** Draws every accessory the street cast can wear once, so it is on the GPU (tests that count GPU resources; a game uploads each on first sight). */
+    warmAccessories: () => pedsWarmed.then(() => (haveAssets ? pedView.warmAccessories(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -4406,6 +4410,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The vehicle a Use press would get into now (0 for none). */
     get boardable() { return predictor?.state ? sim.boardableVehicle(predictor.state)?.id ?? 0 : -1; },
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /**
+     * Of renderInfo()'s geometries and textures, how many are shared, load-once resources on the GPU: the loaded models'
+     * (AssetLibrary.modelResources) and the accessories' cache. Both are bounded, so the perf soak takes them out of its
+     * growth check: which of them the laps happened to draw first moved the totals with no leak.
+     */
+    sharedOnGpu: () => {
+      const r = renderer as unknown as { _geometries?: { has(g: object): boolean }; info: { memoryMap?: WeakMap<object, unknown> } };
+      const { geometries, textures } = haveAssets ? assets.modelResources() : { geometries: new Set<THREE.BufferGeometry>(), textures: new Set<THREE.Texture>() };
+      for (const g of accessoryGeometries()) geometries.add(g);
+      let geo = 0;
+      let tex = 0;
+      for (const g of geometries) if (r._geometries?.has(g)) geo++;
+      for (const t of textures) if (r.info.memoryMap?.has(t)) tex++;
+      return { geometries: geo, textures: tex };
+    },
     /** Isla Larga's dressing: triangles drawn per mesh (visible meshes only) and the draws. */
     islaDressing: () => islaDressingView?.stats() ?? null,
     /** Hides Isla Larga's dressing (A/B measurements). */
