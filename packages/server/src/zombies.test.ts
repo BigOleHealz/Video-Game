@@ -421,6 +421,10 @@ describe('Zombie Survival in a Room', () => {
     for (let i = 0; i < 30 * 15 && z.health > 0; i++) {
       Object.assign(z, { x: officer.x, z: officer.z + 6, nextBite: room.tick + 99 });
       mine().health = MAX_HEALTH;
+      // The allies hold their fire all the way: their replacements walk in from a random street corner, and one that
+      // arrived early could drop the infected before the officer has turned (where they come in from moves whenever the
+      // city's streets do).
+      for (const a of room.zombies.allies.values()) a.nextShot = room.tick + 999;
       room.step();
       for (const s of room.combat.takeShots()) if (s.shooter === id) shots.push(s.target);
     }
