@@ -24,4 +24,6 @@ COPY --from=build /app/packages/server/dist/server.mjs ./server.mjs
 COPY --from=build /app/packages/client/dist ./public
 USER node
 EXPOSE 8787
-CMD ["node", "server.mjs"]
+# One V8 helper thread: the plan has half a CPU, and the default pool (one per host core) only queued GC and compile
+# threads behind its quota (start-up 2026-12-10: peak 364 MB against 382, and quicker).
+CMD ["node", "--v8-pool-size=1", "server.mjs"]

@@ -1,4 +1,5 @@
-// Start-up memory probe: memory and time at each stage of what main.ts does before it listens.
+// Start-up memory probe: memory and time at each stage of building rooms (MODE=stages) or of the warm-up (MODE=warm).
+//   esbuild-bundle it like the server (see package.json build) and run with node --expose-gc; prints VmHWM last.
 import { performance } from 'node:perf_hooks';
 const t0 = performance.now();
 const mb = (n: number) => Math.round(n / 1048576);
@@ -18,7 +19,6 @@ const mode = process.env.MODE ?? 'stages';
 if (mode === 'stages') {
   const a = new Room(shared.CITY_WITH_BASE, { ...opts, mode: 'free' } as never);
   mark('room 1');
-  if (process.env.SMAPS) { const fs = await import('node:fs'); const txt = fs.readFileSync('/proc/self/smaps','utf8'); const blocks = txt.split(/\n(?=[0-9a-f]+-[0-9a-f]+ )/); const rows = blocks.map((b) => { const head = b.split('\n')[0]; const rss = Number(/\nRss:\s+(\d+)/.exec(b)?.[1] ?? 0); return { head, rss }; }).sort((x, y) => y.rss - x.rss).slice(0, 12); for (const r of rows) console.log(Math.round(r.rss/1024)+'MB', r.head); console.log(fs.readFileSync('/proc/self/status','utf8').match(/VmHWM.*|VmRSS.*/g)); }
   const b = new Room(shared.CITY_WITH_BASE, { ...opts, mode: 'free' } as never);
   mark('room 2');
   a.dispose(); b.dispose();
