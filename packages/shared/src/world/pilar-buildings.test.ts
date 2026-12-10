@@ -5,6 +5,7 @@ import { CITY } from './city';
 import { sides } from './kit-plan';
 import { SIDEWALK } from './mainland';
 import { PILAR_BUILDINGS, PILAR_RESERVED } from './pilar-buildings';
+import { EPHUE_BANK_FOOTPRINT } from '../bank/sites';
 
 const rect = (b: { x: number; z: number; w: number; d: number }) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.z - b.d / 2, z1: b.z + b.d / 2 });
 
@@ -20,7 +21,8 @@ describe("Cayo Pilar's buildings", () => {
 
   it('are in the game, after every other building, with ids of their own', () => {
     const at = CITY.buildings.findIndex((b) => b.id === PILAR_BUILDINGS[0]!.id);
-    expect(CITY.buildings.slice(at)).toEqual(PILAR_BUILDINGS);
+    // ...then Ephue Bank, the last of all (its interior is the bank's, bank/sites.ts).
+    expect(CITY.buildings.slice(at)).toEqual([...PILAR_BUILDINGS, EPHUE_BANK_FOOTPRINT]);
     expect(new Set(CITY.buildings.map((b) => b.id)).size).toBe(CITY.buildings.length);
   });
 

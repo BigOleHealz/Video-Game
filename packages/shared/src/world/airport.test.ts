@@ -3,6 +3,7 @@ import type { StaticBox } from '../casino/geometry';
 import { CITY } from './city';
 import { STRIP_BUILDINGS } from './the-strip';
 import { PILAR_BUILDINGS } from './pilar-buildings';
+import { EPHUE_BANK_FOOTPRINT } from '../bank/sites';
 import { palmTrees } from './trees';
 import { AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
 import { AIRPORT_FENCE_RUNS, airportStatics, hasAirport, PARKED_AIRCRAFT, PARKED_GSE, turnedBox } from './airport';
@@ -27,10 +28,10 @@ describe('the airport', () => {
   it('is in the city, its buildings its own solids rather than footprints, so the Strip keeps its building indices', () => {
     expect(hasAirport(CITY)).toBe(true);
     expect(CITY.buildings.some((b) => b.kind === 'airport')).toBe(false);
-    // The Strip's, then Cayo Pilar's town after them (pilar-buildings.ts).
-    const end = CITY.buildings.length - PILAR_BUILDINGS.length;
+    // The Strip's, then Cayo Pilar's town after them (pilar-buildings.ts), then Ephue Bank.
+    const end = CITY.buildings.length - PILAR_BUILDINGS.length - 1;
     expect(CITY.buildings.slice(end - STRIP_BUILDINGS.length, end)).toEqual(STRIP_BUILDINGS);
-    expect(CITY.buildings.slice(end)).toEqual(PILAR_BUILDINGS);
+    expect(CITY.buildings.slice(end)).toEqual([...PILAR_BUILDINGS, EPHUE_BANK_FOOTPRINT]);
   });
 
   it('stands everything on the island, inside the fence', () => {
