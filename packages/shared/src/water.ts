@@ -495,8 +495,56 @@ function distanceOutWithin(l: Land, x: number, z: number, cap: number): number {
   const bx = Math.max(l.west - x, 0, x - l.east);
   const bz = Math.max(l.north - z, 0, z - l.south);
   if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+  const far = farFromCoast(l, x, z);
+  if (far > 0) return far;
   if (polygonInside(l.outline, x, z)) return 0;
   return Math.max(0, polygonDistanceWithin(l.outline, x, z, cap));
+}
+
+/**
+ * An isle's coast distance on a coarse grid over its box and the reach round it (worked out once per isle, a pure
+ * lookup): at each cell's centre, the distance out (0 inside). For distanceOut, which is only exact up to the reach
+ * anyway (past it, at least the reach): a point whose cell says the coast is further than the reach, by more than the
+ * cell's half diagonal, is answered without walking the coast. On a big irregular isle by the city (Cayo Pilar, whose
+ * box reaches the mainland's manatees) that walk was most of sea life's tick.
+ */
+const COAST_CELL = 16;
+const COAST_SLACK = COAST_CELL * Math.SQRT1_2;
+interface CoastGrid {
+  x0: number;
+  z0: number;
+  cols: number;
+  rows: number;
+  d: Float32Array;
+}
+const coastGrids = new WeakMap<Land, CoastGrid>();
+function coastGrid(l: Land): CoastGrid {
+  let g = coastGrids.get(l);
+  if (g) return g;
+  const reach = BEACH_REACH + LAND_REACH + COAST_CELL;
+  const x0 = l.west - reach;
+  const z0 = l.north - reach;
+  const cols = Math.ceil((l.east - l.west + 2 * reach) / COAST_CELL);
+  const rows = Math.ceil((l.south - l.north + 2 * reach) / COAST_CELL);
+  const d = new Float32Array(cols * rows);
+  for (let i = 0; i < cols; i++)
+    for (let j = 0; j < rows; j++) {
+      const x = x0 + (i + 0.5) * COAST_CELL;
+      const z = z0 + (j + 0.5) * COAST_CELL;
+      d[i * rows + j] = polygonInside(l.outline!, x, z) ? 0 : Math.max(0, polygonDistance(l.outline!, x, z));
+    }
+  g = { x0, z0, cols, rows, d };
+  coastGrids.set(l, g);
+  return g;
+}
+/** At least the reach, and a lower bound of the distance out, where the grid can tell (x, z) is past the reach; else 0. */
+function farFromCoast(l: Land, x: number, z: number): number {
+  const g = coastGrid(l);
+  const i = Math.floor((x - g.x0) / COAST_CELL);
+  const j = Math.floor((z - g.z0) / COAST_CELL);
+  if (i < 0 || j < 0 || i >= g.cols || j >= g.rows) return 0;
+  const lower = g.d[i * g.rows + j]! - COAST_SLACK;
+  return lower > BEACH_REACH + LAND_REACH ? lower : 0;
 }
 
 /** Metres from (x, z) out to the nearest point of `l` (0 inside it). */
@@ -506,6 +554,8 @@ export function distanceOut(l: Land, x: number, z: number): number {
     const bx = Math.max(l.west - x, 0, x - l.east);
     const bz = Math.max(l.north - z, 0, z - l.south);
     if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+    const far = farFromCoast(l, x, z);
+    if (far > 0) return far;
     // Inside, the answer is 0 whatever the distance: the inside test alone is far cheaper than finding the nearest edge.
     if (polygonInside(l.outline, x, z)) return 0;
     return Math.max(0, polygonDistance(l.outline, x, z));

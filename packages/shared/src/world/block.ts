@@ -529,6 +529,14 @@ export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: nu
   return layout.lands.some((l) => (l.outline || l.far) && insideLand(l, x, z));
 }
 
+/**
+ * Whether (x, z) stands on the city's own ground (a land that is neither a far island nor a bridge): a player there
+ * is in town, and doesn't bring a far island's own cars and walkers (Cayo Pilar is in sight of the mainland's spawn).
+ */
+export function onTownLand(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
+  return layout.lands.some((l) => !l.outline && !l.far && l.kind !== 'bridge' && x >= l.west && x <= l.east && z >= l.north && z <= l.south);
+}
+
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
 export function insideLand(l: Land, x: number, z: number): boolean {
   if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
