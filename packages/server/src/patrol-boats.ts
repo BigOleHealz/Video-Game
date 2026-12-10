@@ -418,7 +418,8 @@ export class PatrolBoats {
     if (physics.viaducts.empty) return false;
     for (const [ox, oz] of [[0, 0], [clear, 0], [-clear, 0], [0, clear], [0, -clear]] as const) {
       const v = physics.viaducts.surfaceAt(x + ox, z + oz);
-      if (v && v.h - physics.viaducts.viaducts[v.viaduct]!.depth < WATER_LEVEL + DECK_CLEARANCE) return true;
+      // (A tunnel's bore runs under the seabed or on it, under their keels.)
+      if (v && !physics.viaducts.viaducts[v.viaduct]!.tunnel && v.h - physics.viaducts.viaducts[v.viaduct]!.depth < WATER_LEVEL + DECK_CLEARANCE) return true;
     }
     return false;
   }

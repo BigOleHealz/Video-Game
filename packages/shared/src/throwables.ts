@@ -1,6 +1,7 @@
 import { TICK_DT, TICK_HZ } from './constants';
 import { aimRay } from './combat';
 import { WATER_LEVEL } from './water';
+import { tunnelDryAt } from './world/mudshark-tunnel';
 import { unset } from './shape';
 
 /**
@@ -215,7 +216,7 @@ export function stepThrown(t: Thrown, w: ThrowWorld, dt = TICK_DT): ThrownHit | 
       const under = w.raycast(t.x, t.y, t.z, 0, -1, 0, spec.radius);
       if (under && under.vehicle === undefined) t.y += spec.radius - under.t;
     }
-    if (t.y < WATER_LEVEL && w.seabed(t.x, t.z) < WATER_LEVEL - 0.05) {
+    if (t.y < WATER_LEVEL && w.seabed(t.x, t.z) < WATER_LEVEL - 0.05 && !tunnelDryAt(t.x, t.y, t.z)) {
       t.wet = true;
       if (!first) first = { kind: 'water', x: t.x, y: WATER_LEVEL, z: t.z, speed: Math.hypot(t.vx, t.vy, t.vz) };
       if (t.kind === ThrownKind.Molotov) return first;

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY, reserveFull, reserveStart, Weapon, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, zombieTurnBudget, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
+import { Buttons, CITY, reserveFull, reserveStart, Weapon, POLICE_LOOK, ZOMBIE_ALLIES, ZOMBIE_CAP, zombieTurnBudget, ZOMBIE_DESPAWN_FAR, ZOMBIE_PLAYER_RISE_TICKS, ZOMBIE_TURN_TICKS, ZOMBIE_ALLY_HEALTH, ZOMBIE_ALLY_RESPAWN_TICKS, initPhysics, MAX_HEALTH, HitZone, severs, type ShotEvent, ZOMBIE_POLICE_BODY, zombieBody, ZOMBIE_DAMAGE, ZOMBIE_LUNGE_TICKS, MessageType, ZOMBIE_COUNTDOWN_TICKS, ZOMBIE_LOOK, ZOMBIE_SPAWN_NEAR, ZOMBIE_RUNNER_HEALTH, ZOMBIE_WALKER_HEALTH, ZOMBIE_ZONE, type ZombieStateMessage } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -37,7 +37,9 @@ describe('Zombie Survival in a Room', () => {
     for (const z of room.zombies.zombies.values()) expect(Math.hypot(z.x - mine().x, z.z - mine().z)).toBeGreaterThanOrEqual(ZOMBIE_SPAWN_NEAR - 1);
     const seen = room.snapshotPeds().filter((p) => p.look >= ZOMBIE_LOOK);
     expect(seen.length).toBe(room.zombies.zombies.size);
-    expect(seen.every((p) => p.health === ZOMBIE_WALKER_HEALTH)).toBe(true);
+    // Each at its own full health, walker or runner (which one a wave's first draws depends on the seeded rolls).
+    expect(seen.every((p) => p.health === room.zombies.zombies.get(p.id)?.maxHealth)).toBe(true);
+    expect(seen.every((p) => p.health === ZOMBIE_WALKER_HEALTH || p.health === ZOMBIE_RUNNER_HEALTH)).toBe(true);
   });
 
   it('they come for the player and bite, and a player who stays put goes down', () => {
@@ -419,6 +421,10 @@ describe('Zombie Survival in a Room', () => {
     for (let i = 0; i < 30 * 15 && z.health > 0; i++) {
       Object.assign(z, { x: officer.x, z: officer.z + 6, nextBite: room.tick + 99 });
       mine().health = MAX_HEALTH;
+      // The allies hold their fire all the way: their replacements walk in from a random street corner, and one that
+      // arrived early could drop the infected before the officer has turned (where they come in from moves whenever the
+      // city's streets do).
+      for (const a of room.zombies.allies.values()) a.nextShot = room.tick + 999;
       room.step();
       for (const s of room.combat.takeShots()) if (s.shooter === id) shots.push(s.target);
     }

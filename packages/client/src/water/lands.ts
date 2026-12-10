@@ -17,17 +17,23 @@ export function bayLands(world: readonly Land[], seawall: number, structures: re
     const pad = l.kind === 'sand' ? Math.max(seawall, BEACH_WATERLINE) : seawall;
     return { x0: l.west - pad, x1: l.east + pad, z0: l.north - pad, z1: l.south + pad };
   });
+  // A land with its own shelf (the Mudshark portal island) merges only with others like it, so its bounding box with
+  // the mainland's doesn't lay a shelf over the open water between them.
   const shelves: LandRect[] = [];
-  for (const r of solid) {
+  const own: boolean[] = [];
+  solid.forEach((r, k) => {
+    const mine = !!ground[k]!.ownShelf;
     let merged = { ...r };
     for (let i = shelves.length - 1; i >= 0; i--) {
       const s = shelves[i]!;
-      if (s.x0 <= merged.x1 && merged.x0 <= s.x1 && s.z0 <= merged.z1 && merged.z0 <= s.z1) {
+      if (own[i] === mine && s.x0 <= merged.x1 && merged.x0 <= s.x1 && s.z0 <= merged.z1 && merged.z0 <= s.z1) {
         merged = { x0: Math.min(s.x0, merged.x0), x1: Math.max(s.x1, merged.x1), z0: Math.min(s.z0, merged.z0), z1: Math.max(s.z1, merged.z1) };
         shelves.splice(i, 1);
+        own.splice(i, 1);
       }
     }
     shelves.push(merged);
-  }
+    own.push(mine);
+  });
   return { lands: [...solid.filter((_, i) => !ground[i]!.piled), ...structures], shelves };
 }

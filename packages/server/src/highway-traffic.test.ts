@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, EB_Z, HIGHWAY_PROFILE, initPhysics, WATER_LEVEL, WB_Z } from '@game/shared';
+import { CITY, EB_Z, HIGHWAY_PROFILE, initPhysics, tunnelUnder, WATER_LEVEL, WB_Z } from '@game/shared';
 import { Room } from './room';
 import { HIGHWAY_CARS, TRAFFIC_COUNT, trafficFor } from './traffic';
 
@@ -130,7 +130,8 @@ describe('traffic on the Isla Larga highway', () => {
     probe.dispose();
     // Each ramp's first piece: a ramp lane no other ramp lane turns into.
     const fed = new Set(lanes.filter((l) => l.ya !== undefined).flatMap((l) => l.turns.map((t) => t.to)));
-    const heads = lanes.filter((l) => l.ya !== undefined && !fed.has(l.id));
+    // (Not the Mudshark Tunnel's bores, ramps for the traffic too: tunnel-traffic.test.ts drives those.)
+    const heads = lanes.filter((l) => l.ya !== undefined && !fed.has(l.id) && tunnelUnder(l.ax, l.az) === undefined);
     expect(heads.length).toBe(4);
     for (const head of heads) {
       const room = new Room(CITY, { traffic: 0, seed: 3 });

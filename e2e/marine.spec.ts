@@ -55,16 +55,18 @@ test('walks off the promenade into the bay, swims to a cruiser, boards it and sa
   const boat = (await game(page, (g) => g.vehicles.find((v) => v.model === 1)))!;
   expect(boat).toBeTruthy();
 
-  // Down the spawn's sidewalk to the last cross street (z 61), along it to the bayfront promenade (east of x 37),
-  // then over the seawall: pushing against the parapet vaults it.
+  // Down the spawn's sidewalk past the last cross street (z 61) to the south promenade, then on over the south seawall
+  // west of the moorings: pushing against the parapet vaults it. (East of x 43, street 61 runs on onto the Mudshark
+  // Tunnel's portal island, so the bay is to the south here.)
   await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   await expect.poll(() => steer(page, 6.5, 61), { timeout: 60_000, intervals: [100] }).toBeLessThan(2);
-  await expect.poll(() => steer(page, 40, 61), { timeout: 60_000, intervals: [100] }).toBeLessThan(2);
-  await expect.poll(async () => { await steer(page, 60, 70); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
+  await expect.poll(async () => { await steer(page, 6.5, 95); return (await game(page, (g) => g.self))!.mode ?? 0; }, { timeout: 90_000, intervals: [100] }).toBe(MODE_SWIM);
+  // Out clear of both moored cruisers' sterns before turning east along them.
+  await expect.poll(() => steer(page, 6.5, 90), { timeout: 60_000, intervals: [100] }).toBeLessThan(2);
   await game(page, (g) => g.press('ShiftLeft', false));
 
-  // Round the corner clear of her bow, alongside her starboard (open water) side, then climb aboard.
+  // East past them, round clear of her bow, alongside her starboard (open water) side, then climb aboard.
   await expect.poll(() => steer(page, boat.x + 9, boat.z + 4), { timeout: 60_000, intervals: [100] }).toBeLessThan(1.5);
   await expect.poll(() => steer(page, boat.x + 2, boat.z + 3), { timeout: 60_000, intervals: [100] }).toBeLessThan(1.5);
   await game(page, (g) => g.press('KeyW', false));

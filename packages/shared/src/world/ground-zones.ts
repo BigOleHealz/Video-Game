@@ -1,5 +1,6 @@
 import { STRIP_POOLS } from './strip-pools';
 import { AIRPORT_LANDS } from './isla-larga';
+import { TUNNEL_PORTAL_LANDS, tunnelUnder } from './mudshark-tunnel';
 import { CASINO_GARDEN } from '../casino/geometry';
 import { MARE_LOT } from '../estates/palazzo-mare';
 import { PELICAN_PUMPS } from '../fuel';
@@ -78,7 +79,7 @@ export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Gr
   if (!byGroup) grids.set(layout, (byGroup = new Map()));
   const cached = byGroup.get(group);
   if (cached) return cached;
-  const all = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const all = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l) && !TUNNEL_PORTAL_LANDS.includes(l));
   const lands = all.filter((l) => STRIP_LANDS.includes(l) === (group === 'strip'));
   const reserved = group === 'strip' ? STRIP_RESERVED : RESERVED;
   if (lands.length === 0) {
@@ -91,6 +92,7 @@ export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Gr
   const cols = Math.ceil(Math.max(...lands.map((l) => l.east)) - x0) / CELL;
   const rows = Math.ceil(Math.max(...lands.map((l) => l.south)) - z0) / CELL;
   const open = new Uint8Array(cols * rows);
+  const hasPortal = layout.lands.some((l) => TUNNEL_PORTAL_LANDS.includes(l));
   const box = { west: x0, east: x0 + cols * CELL, north: z0, south: z0 + rows * CELL };
   const shores = shoreEdges(layout.lands).filter((e) =>
     e.axis === 'x' ? e.to + SEAWALL_WALK >= box.west && e.from - SEAWALL_WALK <= box.east && e.at + SEAWALL_WALK >= box.north && e.at - SEAWALL_WALK <= box.south : e.to + SEAWALL_WALK >= box.north && e.from - SEAWALL_WALK <= box.south && e.at + SEAWALL_WALK >= box.west && e.at - SEAWALL_WALK <= box.east,
@@ -121,6 +123,8 @@ export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Gr
       if (blocks.some((b) => Math.abs(x - b.x) < b.w / 2 + (PLAZA_APRON[b.id] ?? APRON) && Math.abs(z - b.z) < b.d / 2 + (PLAZA_APRON[b.id] ?? APRON))) continue;
       if (reserved.some((r) => inRect(r, x, z))) continue;
       if (nearShore(x, z)) continue;
+      // The Mudshark Tunnel's mouth across the mainland's promenade is road (tunnel-view.ts), not lawn.
+      if (hasPortal && tunnelUnder(x, z) !== undefined) continue;
       open[j * cols + i] = 1;
     }
   }

@@ -425,9 +425,12 @@ export class Pursuit {
     return !!v && Math.hypot(v.x - x, v.z - z) < r;
   }
 
-  /** The nearest point on the road network to (x, z), or null when there are no roads. */
+  /**
+   * The nearest point on the street network to (x, z), or null when there are no roads: a street, not a ramp's deck or
+   * the Mudshark Tunnel's road down in its cut, where a cruiser can't stop by the water.
+   */
   private roadPoint(x: number, z: number): { x: number; z: number } | null {
-    const id = this.nearestLane(x, z, null);
+    const id = this.nearestLane(x, z, null, false, true);
     if (id < 0) return null;
     const l = this.lanes[id]!;
     const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
@@ -788,11 +791,11 @@ export class Pursuit {
     return CRUISER_ID_BASE;
   }
 
-  private nearestLane(x: number, z: number, yaw: number | null, open = false): number {
+  private nearestLane(x: number, z: number, yaw: number | null, open = false, ground = false): number {
     let best = -1;
     let bd = Infinity;
     for (const l of this.lanes) {
-      if (!this.routable[l.id] || (open && this.rubble?.any && this.rubble.closed(l.id))) continue;
+      if (!this.routable[l.id] || (open && this.rubble?.any && this.rubble.closed(l.id)) || (ground && l.ya !== undefined)) continue;
       const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
       let d = Math.hypot(l.ax + l.dx * t - x, l.az + l.dz * t - z);
       if (yaw !== null) {

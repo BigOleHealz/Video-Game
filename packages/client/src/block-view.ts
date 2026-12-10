@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { hasTunnel, TUNNEL_CUTS, TUNNEL_MOUTH, APRON_CUT_LENGTH, AIRPORT_UNDERPASS_EAST } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
 import { laneAttribute, roadWearMaterial } from './road-wear';
@@ -198,12 +199,15 @@ export function buildStreets(
   // The decks on piles (DOCK_LANDS) are dock-view.ts's, not paving.
   // Pools sunk into a land (Palazzo Mare's and Casa Luma's on Lantern Point, the casino terrace's) are cut out of its
   // paving, so the basin under each shows.
+  // The Mudshark Tunnel's open cuts (shared world/mudshark-tunnel.ts) are taken out of the ground the same way: its
+  // trough and road (tunnel-view.ts) are down in them.
+  const cuts = hasTunnel(layout.lands) ? TUNNEL_CUTS : [];
   // Far out on the Strip (x 4.6 km) the paving under a street or a lawn fights it for the depth buffer, so those are
   // cut out of its paving too.
   const paving = (l: Land): [number, number, number, number][] => {
     let rects: [number, number, number, number][] = [[l.west, l.east, l.north, l.south]];
     const inside = (k: { west: number; east: number; north: number; south: number }) => k.west >= l.west && k.east <= l.east && k.north >= l.north && k.south <= l.south;
-    const holes: { west: number; east: number; north: number; south: number }[] = SWIM_POOLS.map((s) => s.pit).filter(inside);
+    const holes: { west: number; east: number; north: number; south: number }[] = [...SWIM_POOLS.map((s) => s.pit).filter(inside), ...cuts];
     if (STRIP_LANDS.includes(l)) {
       for (const r of layout.roads) {
         const [w, e, n, so] = r.axis === 'ns' ? [r.at - r.width / 2, r.at + r.width / 2, Math.min(r.from, r.to), Math.max(r.from, r.to)] : [Math.min(r.from, r.to), Math.max(r.from, r.to), r.at - r.width / 2, r.at + r.width / 2];
@@ -229,7 +233,7 @@ export function buildStreets(
   const paved = layout.lands.filter((l) => l.kind !== 'sand' && !l.outline && l !== AIRPORT_ISLAND && !DOCK_LANDS.includes(l));
   const grass = variedGrass(materials.grass);
   const apron = airport ? apronConcrete(materials.concrete) : null;
-  if (apron) add(airportApron().map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), apron, 'airport-apron');
+  if (apron) add(cutOut(airportApron(), cuts).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)), apron, 'airport-apron');
   add([
     ...paved.flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)),
     // Isla Larga's sidewalks: a strip each side of its streets, over the grass.
@@ -240,7 +244,7 @@ export function buildStreets(
   const isleGround = isles.map(isleParts);
   const shore = sands.length || isles.length ? shoreMaterial(materials.sand) : null;
   if (shore) add([...sandParts(layout.lands), ...isleGround.flatMap((g) => g.sand)], shore, 'sand');
-  const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? airportGrass().map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
+  const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? cutOut(airportGrass(), cuts).map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
   if (wild.length) add(wild, grass, 'island-grass');
   // Straight runs carry their lane coordinates for the wear (road-wear.ts); fills, circles and aprons don't.
   const asphalt = roadWearMaterial(materials.asphalt);
@@ -266,7 +270,7 @@ export function buildStreets(
     e.z0 === e.z1 ? slab(e.x0 - EDGING / 2, e.x1 + EDGING / 2, e.z0 - EDGING / 2, e.z0 + EDGING / 2, -0.02, LAWN_TOP + 0.04) : slab(e.x0 - EDGING / 2, e.x0 + EDGING / 2, e.z0 - EDGING / 2, e.z1 + EDGING / 2, -0.02, LAWN_TOP + 0.04),
   );
   // Kerb stones along every road edge (dropped at the crossings), a concrete gutter at their foot, and the lawn edging.
-  add([...kerbParts(streets, layout.lands.filter((l) => l.kind === 'bridge')), ...edging], materials.concrete, 'kerbs');
+  add([...kerbParts(streets, layout.lands.filter((l) => l.kind === 'bridge'), cuts.length ? [TUNNEL_MOUTH] : []), ...edging], materials.concrete, 'kerbs');
   // Seawall: a concrete wall just outside the land's edge, from below the water up to a low parapet.
   const t = SEAWALL_THICKNESS;
   const wall = (x0: number, x1: number, z0: number, z1: number) => new THREE.BoxGeometry(x1 - x0, SEAWALL_TOP - SEAWALL_FOOT, z1 - z0).translate((x0 + x1) / 2, (SEAWALL_TOP + SEAWALL_FOOT) / 2, (z0 + z1) / 2);
@@ -458,9 +462,21 @@ export function airportPavement(): Rect[] {
 /** The taxiways' centre lines (x) and width (m), for the lights along their edges (airport-view.ts). */
 export const AIRPORT_TAXIWAYS = { xs: TAXIWAYS, width: TAXI_WIDTH } as const;
 
-/** The apron: concrete between the island's north edge and the apron road, under the terminal and the hangars' floors. */
+/**
+ * The apron: concrete between the island's north edge and the apron road, under the terminal and the hangars. West of
+ * the apron road's underpass (shared mudshark-tunnel.ts APRON_UNDERPASS), where the road now runs underground, it
+ * carries on south over the road's old line to the runway's edge, so aircraft taxi from the hangars on concrete.
+ */
 export function airportApron(): Rect[] {
-  return [[AIRPORT_ISLAND.west + 20, AIRPORT_ISLAND.east - 10, AIRPORT_ISLAND.north + 3, AIRPORT_APRON_Z - 5]];
+  const split = AIRPORT_UNDERPASS_EAST - APRON_CUT_LENGTH;
+  const [w, e, n] = [AIRPORT_ISLAND.west + 20, AIRPORT_ISLAND.east - 10, AIRPORT_ISLAND.north + 3];
+  return [[w, split, n, AIRPORT_RUNWAY.z - AIRPORT_RUNWAY.width / 2], [split, e, n, AIRPORT_APRON_Z - 5]];
+}
+
+/** The airport island's grass: all of it but the apron (side by side, not overlapping, so they can't flicker). */
+export function airportGrass(): Rect[] {
+  const L = AIRPORT_ISLAND;
+  return cutOut([[L.west, L.east, L.north, L.south]], airportApron().map(([west, east, north, south]) => ({ west, east, north, south })));
 }
 
 /** The zebra crossing from the terminal's airside doors over the apron road to the gate stand: bars along the road. */
@@ -472,12 +488,6 @@ export function gateCrossingStripes(): Rect[] {
 }
 
 /** The airport island's grass: all of it but the apron (side by side, not overlapping, so they can't flicker). */
-export function airportGrass(): Rect[] {
-  const L = AIRPORT_ISLAND;
-  const [aw, ae, an, as] = airportApron()[0]!;
-  return [[L.west, L.east, L.north, an], [L.west, L.east, as, L.south], [L.west, aw, an, as], [ae, L.east, an, as]];
-}
-
 /** Runway paint (ICAO): edge lines, a dashed centre line, and threshold "piano keys" at both ends. */
 export function airportMarkings(): Rect[] {
   const R = AIRPORT_RUNWAY;
@@ -619,7 +629,7 @@ function subtract(from: number, to: number, gaps: readonly (readonly [number, nu
  * far side runs on unbroken), dropped to a low lip for the crosswalk at each crossing, round the back of each
  * cul-de-sac, and not over a bridge (water/causeway.ts draws its parapets). Exported for tests.
  */
-export function kerbParts(roads: readonly Road[], bridges: readonly Land[]): THREE.BufferGeometry[] {
+export function kerbParts(roads: readonly Road[], bridges: readonly Land[], openings: readonly { west: number; east: number; north: number; south: number }[] = []): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   const R = CUL_DE_SAC_RADIUS;
   for (const road of roads) {
@@ -637,7 +647,11 @@ export function kerbParts(roads: readonly Road[], bridges: readonly Land[]): THR
         .map((o) => [o.at - o.width / 2, o.at + o.width / 2] as const);
       const from = road.culDeSac === 'from' ? road.from + R + mouth : road.from;
       const to = road.culDeSac === 'to' ? road.to - R - mouth : road.to;
-      for (const [s0, e0] of subtract(from, to, [...crossings, ...overBridge])) {
+      // Nor across an opening that this edge runs through (the Mudshark Tunnel's mouth off avenue 32).
+      const opened = openings
+        .filter((o) => (road.axis === 'ns' ? edge >= o.west && edge <= o.east : edge >= o.north && edge <= o.south))
+        .map((o) => (road.axis === 'ns' ? [o.north, o.south] as const : [o.west, o.east] as const));
+      for (const [s0, e0] of subtract(from, to, [...crossings, ...overBridge, ...opened])) {
         // Dropped where the span starts or ends at a crossing, and rounded into the crossing road's kerb there.
         const dropS = crossings.some(([, b]) => Math.abs(b - s0) < 1e-6);
         const dropE = crossings.some(([a]) => Math.abs(a - e0) < 1e-6);
@@ -685,4 +699,17 @@ export function kerbParts(roads: readonly Road[], bridges: readonly Land[]): THR
     }
   }
   return parts;
+}
+
+/** Rectangles [west, east, north, south] with holes taken out of them, as rectangles side by side. */
+export function cutOut(rects: readonly [number, number, number, number][], holes: readonly { west: number; east: number; north: number; south: number }[]): [number, number, number, number][] {
+  let out = [...rects];
+  for (const p of holes) {
+    out = out.flatMap(([w, e, n, s]): [number, number, number, number][] => {
+      if (p.east <= w || p.west >= e || p.south <= n || p.north >= s) return [[w, e, n, s]];
+      const [pw, pe, pn, ps] = [Math.max(w, p.west), Math.min(e, p.east), Math.max(n, p.north), Math.min(s, p.south)];
+      return ([[w, pw, n, s], [pe, e, n, s], [pw, pe, n, pn], [pw, pe, ps, s]] as [number, number, number, number][]).filter(([a, b, c, d]) => b - a > 1e-3 && d - c > 1e-3);
+    });
+  }
+  return out;
 }

@@ -13,6 +13,7 @@ import { GLADE_BOX } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
 import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
+import { hasTunnel, TUNNEL_CUTS, TUNNEL_HEADROOM, tunnelCutAt, tunnelRoadAt } from '@game/shared';
 import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type SmuggleStateMessage } from '@game/shared';
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
@@ -109,6 +110,7 @@ import { deferShaderBuilds } from './deferred-builds';
 import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
 import { RentalShackView } from './rental-shack-view';
+import { TunnelView } from './tunnel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
 import { PromptLine } from './prompt-line';
@@ -897,7 +899,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
     // (Not Sawgrass Island's hammocks: they stand in a calm marsh behind the mangroves, with no surf.)
     const coasts = layout.lands.filter((l) => l.relief && l.outline && !GLADES_LANDS.includes(l)).map((l) => l.outline!);
-    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, glade: layout.lands.includes(GLADE_MOUND_LAND), mangroves: layout.lands.some((l) => cayOf(l)?.fringe === 'mangrove') ? CAYS.flatMap((c) => mangroveStands(c)) : [] });
+    // No water drawn over the Mudshark Tunnel's open cuts, whose road is below it.
+    const dry = hasTunnel(layout.lands) ? TUNNEL_CUTS.map((c) => ({ x0: c.west, x1: c.east, z0: c.north, z1: c.south })) : [];
+    bay = new BayWater({ level: WATER_LEVEL, lands, shelves, coasts, quality: profile.water, dry, glade: layout.lands.includes(GLADE_MOUND_LAND), mangroves: layout.lands.some((l) => cayOf(l)?.fringe === 'mangrove') ? CAYS.flatMap((c) => mangroveStands(c)) : [] });
     world.scene.add(bay.group);
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
@@ -905,12 +909,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     disposers.push(() => causeway?.dispose());
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
     if (layout.highways?.length) {
-      const roadsAt = new ViaductIndex(layout.viaducts ?? []);
+      const roadsAt = new ViaductIndex((layout.viaducts ?? []).filter((v) => !v.tunnel));
       highway = new HighwayView(
         { asphalt: kit.material('asphalt'), concrete: kit.material('concrete') },
         (x, z) => seabedY(layout.lands, x, z),
         NEAR_RANGE[profile.tier],
-        (layout.ramps ?? []).map((r) => r.viaduct),
+        // (Not the Mudshark Tunnel's bores: tunnel-view.ts draws their barriers, with no lamps, columns or far proxy.)
+        (layout.ramps ?? []).filter((r) => !r.viaduct.tunnel).map((r) => r.viaduct),
         (x, z, h) => roadsAt.surfacesAt(x, z).some((r) => r.h < h - 2),
         profile.tier !== 'low',
         growth,
@@ -1095,6 +1100,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     disposers.push(() => rentalShack.dispose());
   }
   // The East Quay high-dive, and its climb and jump prompt.
+  const tunnelView = hasTunnel(layout.lands) ? new TunnelView(profile.tier !== 'low', profile.drawDistance, kit?.material('asphalt')) : null;
+  if (tunnelView) {
+    world.scene.add(tunnelView.group);
+    disposers.push(() => tunnelView.dispose());
+  }
   const diveView = new DiveView(profile.tier !== 'low', profile.drawDistance);
   world.scene.add(diveView.group);
   disposers.push(() => diveView.dispose());
@@ -1563,40 +1573,46 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const underwater = new Underwater(layout.lands, underwaterQuality(profile.tier, profile.water.refraction), haveAssets ? assets : null);
   world.scene.add(underwater.group);
   world.scene.fog = underwater.fog;
+  // Everything growing or living on the seabed, under one group: hidden while the camera is inside the Mudshark Tunnel,
+  // whose roof lies on the seabed (sea grass and critters planted round it would show through the ceiling).
+  const seabedGroup = new THREE.Group();
+  seabedGroup.name = 'seabed life';
+  disposers.push(() => seabedGroup.removeFromParent());
+  world.scene.add(seabedGroup);
   // The reefs (coral heads, sea fans, sponges, the wreck) and the sea grass meadows: drawn only under water or low over it.
   const reefs = new ReefView(haveAssets ? assets : null, layout.lands, reefQuality(profile.tier, profile.water.refraction));
-  world.scene.add(reefs.group);
+  seabedGroup.add(reefs.group);
   const seagrass = new Seagrass(layout.lands, grassQuality(profile.tier, profile.water.refraction));
-  world.scene.add(seagrass.group);
+  seabedGroup.add(seagrass.group);
   // Sea fans, rods and sponges on the rock outcrops across the open floor between the reefs, and along the reef wall's ledges.
   const outcropLife = new SeabedGrowth([...seabedOutcrops(layout.lands).growth, ...wallGrowth(), ...archGrowth(), ...debrisGrowth(layout.lands)], growthQuality(profile.tier, profile.water.refraction));
-  world.scene.add(outcropLife.group);
+  seabedGroup.add(outcropLife.group);
   // The anemone and sponge gardens along the swims out to the dive sites.
   const gardens = new GardensView(layout.lands, haveAssets ? assets : null, gardensQuality(profile.tier));
-  world.scene.add(gardens.group);
+  seabedGroup.add(gardens.group);
   // The big shipwreck on the deep floor north of Lantern Point (built and loaded only once the camera nears it).
   const shipwreck = new ShipwreckView(haveAssets ? assets : null, wreckQuality(profile.tier, profile.water.refraction), profile.tier);
-  world.scene.add(shipwreck.group);
+  seabedGroup.add(shipwreck.group);
   const reefLife = new AmbientFish(layout.lands, profile.tier === 'low' ? 0.5 : 1, profile.tier === 'low' ? 30 : 45, wreckSchools());
-  world.scene.add(reefLife.group);
+  seabedGroup.add(reefLife.group);
   // Crabs, lobsters, hermit crabs, stars, urchins, sea cucumbers and loggerhead turtles on and round the wreck and the reefs.
   const seabedLife = new SeabedLife(haveAssets ? assets : null, layout.lands, critterQuality(profile.tier, profile.water.refraction));
-  world.scene.add(seabedLife.group);
+  seabedGroup.add(seabedLife.group);
   const morays = new MorayView(layout.lands, morayQuality(profile.tier, profile.water.refraction));
-  world.scene.add(morays.group);
+  seabedGroup.add(morays.group);
   const octos = new OctopusView(layout.lands, octoQuality(profile.tier, profile.water.refraction));
-  world.scene.add(octos.group);
+  seabedGroup.add(octos.group);
   const groupers = new GoliathView(layout.lands, goliathQuality(profile.tier, profile.water.refraction));
-  world.scene.add(groupers.group);
+  seabedGroup.add(groupers.group);
   // Giant mantas, spotted eagle rays and southern stingrays (built in code, nothing to download).
   const seaRays = new SeaRays(layout.lands, rayQuality(profile.tier, profile.water.refraction));
-  world.scene.add(seaRays.group);
+  seabedGroup.add(seaRays.group);
   // Moon jelly blooms and sea nettles (built in code, nothing to download).
   const seaJellies = new SeaJellies(layout.lands, jellyQuality(profile.tier, profile.water.refraction));
-  world.scene.add(seaJellies.group);
+  seabedGroup.add(seaJellies.group);
   // The whale shark on its long circuit through the deep (drawn only when a diver is near it; the sculpted body downloads then).
   const whaleShark = new WhaleSharkView(whaleSharkRange(profile.tier), assets);
-  world.scene.add(whaleShark.group);
+  seabedGroup.add(whaleShark.group);
   // Humpbacks, the sperm whale and the giant squid he fights about once an hour (shared/whales.ts, on the room's clock).
   const whales = new WhalesView(whaleQuality(profile.tier), assets);
   world.scene.add(whales.group);
@@ -5646,10 +5662,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // In the caves the seabed is the roof over the diver: the tunnels' walls (the sweeps below) hold the camera instead.
     const subCave = subUnder && inCave(target.x, target.y, target.z, 1);
     // (Wading the caves' shallow galleries, the camera keeps over the water lying in them.)
-    const lowest = caveCam || subCave ? -Infinity : sunbreakRoof !== null ? Math.max(feetY + 0.3, WATER_LEVEL + 0.35) : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
+    // In the Mudshark Tunnel the camera stays between its road and its ceiling (in a cut, over the road with the sky above).
+    const tunnelRoad = tunnelRoadAt(target.x, target.z, target.y);
+    const tunnelCam = tunnelRoad !== undefined && hasTunnel(layout.lands);
+    const lowest = tunnelCam ? tunnelRoad + 0.3 : caveCam || subCave ? -Infinity : sunbreakRoof !== null ? Math.max(feetY + 0.3, WATER_LEVEL + 0.35) : swimmer || subUnder ? (inPool ? poolFloorAt(target.x, target.z) : swimFloor(layout.lands, target.x, target.z)) + 0.4 : 0.3;
     // Indoors the camera stays under the ceiling; it pulls in along the view (as it does over the ground) so the aim stays true.
     // Under the water in a sub the camera stays under the surface with it (looking up at the waves from below).
-    const ceiling = driveByCamK > 0.05 && driveByRoof < Infinity ? driveByRoof : casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : Infinity;
+    const ceiling = driveByCamK > 0.05 && driveByRoof < Infinity ? driveByRoof : casino ? CASINO_ROOM.height - 0.4 : indoors ? roomCeiling(indoors.room, target.x, target.z) - 0.35 : subUnder ? WATER_LEVEL - 0.4 : sunbreakRoof !== null ? sunbreakRoof - 0.35 : tunnelCam && tunnelCutAt(target.x, target.z) < 0 ? tunnelRoad + TUNNEL_HEADROOM - 0.35 : Infinity;
     // At the helm the camera rides a few metres higher, looking down over the stern so the wake shows.
     // Shooting out of the window the helm camera drops its lift, so the crosshair is on the shot's line.
     const aimingOut = drivingBy();
@@ -5948,6 +5967,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const fill = mine && self ? { x: mine.x + (camera.position.x - mine.x) * 0.45, y: mine.y + 0.25, z: mine.z + (camera.position.z - mine.z) * 0.45 } : null;
       diveLights.update(mine, lit, fill);
     }
+    seabedGroup.visible = !underwater.inTunnel;
     reefs.update(camera);
     shipwreck.update(camera);
     seagrass.update(camera);
@@ -5990,7 +6010,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // over from the plain one the water refracts; that one drops just under ours to fill in beyond the bay's bounds.
     const refracted = bay?.group.getObjectByName('seabed');
     if (refracted) {
-      refracted.visible = !underwater.submerged;
+      refracted.visible = !underwater.submerged && !underwater.inTunnel;
       refracted.position.y = underwater.group.visible ? -0.6 : 0;
     }
     // The screenshot camera stands in for a player where it looks: the sun's shadow box follows that, as the cells do.
@@ -7195,6 +7215,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     lamps.update(target);
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
+    tunnelView?.update(camera.position);
     if (palazzo && palazzoEstate) {
       const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);
       smallCull.setRange(palazzo.group, range);
