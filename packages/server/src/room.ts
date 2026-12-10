@@ -109,6 +109,7 @@ import { Casino, type CasinoOptions } from './casino';
 import { Rebuilds } from './rebuilds';
 import { BuildingFire } from './building-fire';
 import { Towers } from './towers';
+import { FortGuns } from './fort-guns';
 import { Estates } from './estates';
 import { Skydive } from './skydive';
 import { Stunts } from './stunts';
@@ -121,7 +122,7 @@ import { Props } from './props';
 import { Walls } from './walls';
 import { Looks } from './looks';
 import { Bounties } from './bounties';
-import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST, gladeInland } from '@game/shared';
+import { GUN_STORE_BUILDING, gunStoreCounter, BOUNTY_MIN_PLAYERS, DeathCause, lookFromHex, lookToHex, NO_WEAPON, warmRocks, type DeathMessage, type Mag, MessageType, type GearItem, MAX_TREASURES_PER_SNAPSHOT, SWIM_DRAFT, MOUNTS_AT_REST, gladeInland, FORT_MOAT } from '@game/shared';
 import { Gear } from './gear';
 import { GunStore } from './gun-store';
 import { Drinks } from './drinks';
@@ -268,6 +269,8 @@ export class Room {
   readonly skatePark: SkatePark | null;
   /** The hero towers' doors and lifts. */
   readonly towers: Towers;
+  /** Fort Boomer's guns, where the layout has the fort (fort-guns.ts). */
+  readonly fortGuns: FortGuns | null;
   /** Lantern Point's estate safes. */
   readonly estates: Estates;
   /** Skydiving ring courses: this room's runs and leaderboards. */
@@ -591,6 +594,7 @@ export class Room {
     this.casino = new Casino(this.sim, this.wallet, options.casino);
     this.races = new Races(this.sim, this.wallet, routesIn(layout.lands));
     this.towers = new Towers(this.sim);
+    this.fortGuns = layout.lands.some((l) => l.basin === FORT_MOAT) ? new FortGuns(this.sim, (shooter, muzzle, tick) => this.combat.fireCannonball(shooter, muzzle, tick)) : null;
     this.estates = new Estates(this.sim, { record: (id, crime, tick) => this.police.record(id, crime, tick), give: (id, amount, reason) => this.economy.give(id, amount, reason) });
     this.skydive = new Skydive(this.sim, this.wallet);
     this.stunts = new Stunts(this.sim, this.wallet);
@@ -883,6 +887,7 @@ export class Room {
     this.economy.join(id);
     for (const bank of this.banks) bank.join(id);
     this.truck?.join(id);
+    this.fortGuns?.join(id);
     this.market.join(id);
     this.estates.join(id);
     this.skydive.join(id);
@@ -956,6 +961,7 @@ export class Room {
     this.skatePark?.remove(id);
     for (const bank of this.banks) bank.remove(id, this.tick);
     this.truck?.remove(id);
+    this.fortGuns?.leave(id);
     this.market.remove(id);
     this.estates.remove(id);
     this.skydive.remove(id);
@@ -1109,7 +1115,7 @@ export class Room {
         // X on foot beside a dog: the head-stomp finisher (in a fall X lights the jet wing; this needs both feet down).
         if (input.buttons & Buttons.Flare && !was && !after) this.combat.stomp(player.id, this.tick);
         const dogUse = (input.buttons & Buttons.Use) !== 0 && !was && !after && (this.dogs.putDown(player.id, this.tick) || this.dogs.pickUp(player.id, this.tick));
-        if (input.buttons & Buttons.Use && !dogUse && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick) && !this.smuggling.use(player.id, this.tick)) {
+        if (input.buttons & Buttons.Use && !dogUse && !this.fortGuns?.use(player.id, this.tick) && !this.towers.use(player.id) && !this.estates.use(player.id, this.tick) && !this.smuggling.use(player.id, this.tick)) {
           this.casino.use(player.id, this.tick);
           this.basketball?.use(player.id, this.tick);
           this.volleyball?.use(player.id, this.tick);
@@ -1132,7 +1138,9 @@ export class Room {
         const self: PlayerState = this.sim.players.get(player.id) ?? { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
         // Arms full of dog: Fire throws it, and stays a throw until it's let go (not a shot the moment the dog leaves).
         const throwing = this.dogs.fireInput(player.id, fire, input.yaw, input.pitch ?? 0, this.tick);
-        const unarmed = throwing || spearing || fishing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
+        // Working one of the fort's guns: the view aims it and Fire fires it.
+        const gunning = this.fortGuns?.input(player.id, input, this.tick) ?? false;
+        const unarmed = gunning || throwing || spearing || fishing || hooping || volleying || this.casino.isInside(player.id) || inWater(self) || isRiding(self) || isDiving(self);
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping || volleying ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
@@ -1161,6 +1169,7 @@ export class Room {
     }
     // A carjack called off after the driver was thrown (the thief shot, the car taken first) leaves nothing to skip.
     for (const id of this.jackedOut) if (![...this.sim.players.values()].some((p) => p.jack === id)) this.jackedOut.delete(id);
+    this.fortGuns?.step();
     this.sim.stepUnoccupied(TICK_DT);
     this.ejections.flush(this.tick);
     // Everyone riding along goes where their vehicle went.

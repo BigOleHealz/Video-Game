@@ -12,6 +12,7 @@ import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from 
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { BANK_SITES, bankPersonOf, bankSitesIn, nearestBankSite, protesterOf, type BankSite } from '@game/shared';
+import { type MannedGun } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
 import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
@@ -43,6 +44,7 @@ import { DogVoices } from './audio/dog-voices';
 import { DogAct, HitZone, isDogId, meleeTarget, STOMP_DOG_DISTANCE, type DogSnapshot } from '@game/shared';
 import { ROBOT_CAM_BACK, ROBOT_CAM_UP, ROBOT_LOOK_MAX, ROBOT_LOOK_MIN, robotLook, DRONE_REMOTES, DRONE_SPECS, DroneKind, DroneState, ROBOT_GUN, ROBOT_PITCH_MAX, ROBOT_PITCH_MIN, droneBattery, droneSignal, type Drone } from '@game/shared';
 import { dogPrompt, stompable } from './dog-prompt';
+import { fortGunPrompt } from './fort-gun-prompt';
 import { StompDirector, stompShot } from './stomp-view';
 import { dropStompPose, poseStomp, unposeStomp } from './stomp-pose';
 import { holdsSpeargun, Spears, SPEAR_SPEED } from './speargun';
@@ -2053,6 +2055,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const managerHandsOverUntil: number[] = BANK_SITES.map(() => 0);
   /** The cash truck's run, as the server last told us (truck-ui.ts). */
   let truckState: TruckStateMessage | null = null;
+  /** Fort Boomer's manned guns (FortGunsMessage): who works which, and where it points. */
+  let fortGunsManned: MannedGun[] = [];
   const bankViews = new Map<number, BankBuildingView>();
   for (const site of bankSites) {
     const view = new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, site, ...(site.destructible ? { destruction: sim.destruction } : {}) });
@@ -2192,6 +2196,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The smuggler's camp's footlocker: take the stash, or how long until it's full again. */
   const stashLine = new PromptLine();
   disposers.push(() => stashLine.dispose());
+  /** Manning, firing and leaving one of Fort Boomer's guns. */
+  const fortGunLine = new PromptLine();
+  disposers.push(() => fortGunLine.dispose());
   /** The head-stomp finisher (X on foot at a dog): who is stomping and how far in; our own press holds us still until the server confirms. */
   const stomps = new StompDirector();
   disposers.push(() => stomps.clear());
@@ -2487,8 +2494,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   });
   // Rockets in the air: ours from the moment we fire, others' as the server sends them (with their launch's bang).
   const rocketsView = new RocketsView(fx, () => weapons.rocket, (r) => {
-    if (r.kind === RocketKind.Shell) {
-      audio.cannon({ x: r.x, y: r.y, z: r.z });
+    if (r.kind === RocketKind.Shell || r.kind === RocketKind.Cannonball) {
+      // A fort gun's shot is ours too when we fired it (it isn't predicted): the bang is near.
+      audio.cannon({ x: r.x, y: r.y, z: r.z }, r.kind === RocketKind.Cannonball && r.shooter === playerId);
       return;
     }
     if (isNavalShell(r.kind)) {
@@ -3640,6 +3648,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sim.physics.setVaultOpen(state.vault === 'open', site.index);
       bankViews.get(site.index)?.show(state);
     },
+    onFortGuns(state) {
+      fortGunsManned = state.guns;
+      fortView?.setGuns(state.guns);
+    },
     onTruck(state) {
       // The cab is locked on the run: our prediction refuses to get in exactly when the server does.
       if (truckState?.vehicle) sim.locked.delete(truckState.vehicle);
@@ -4001,6 +4013,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get stashPrompt() { return stashLine.text; },
     /** The smuggler's camp's models placed so far. */
     get camp() { return { placed: gladesCamp?.placed.slice() ?? [], shown: !!gladesCamp?.group.visible }; },
+    get fortGunPrompt() { return fortGunLine.text; },
+    get fortGuns() { return fortGunsManned; },
     /** Holds every stomp at this many seconds in (null lets them run): for frame-by-frame screenshots. */
     stompHold: (t: number | null) => { stomps.hold = t; },
     /** The head-stomp finisher: stomps under way (player, dog, seconds in), started and landed since the page loaded, and our hold. */
@@ -4950,7 +4964,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (firePress && weapon.mortar && mortarAimNow && (!mortarAimNow.clear || localTick < nextLocalShot || !!selfSnap?.reloading || (selfSnap?.ammo ?? 0) <= 0)) mortarRefused = performance.now() / 1000;
       // Pulling the trigger with nothing to fire (reloading or out of rounds) clicks, once per press.
       const fireHeld = (cmd.buttons & Buttons.Fire) !== 0;
-      if (fireHeld && !wasFireHeld && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && !angling && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
+      // Working one of the fort's guns: Fire is the gun's (the server's cannonball draws it, with its bang).
+      const myFortGun = fortGunsManned.find((g) => g.gunner === playerId)?.gun ?? -1;
+      if (fireHeld && !wasFireHeld && myFortGun < 0 && me && selfSnap && selfSnap.health > 0 && !me.vehicle && !hooping && !angling && (weapon.kind === 'gun' || weapon.kind === 'launcher') && (selfSnap.reloading || selfSnap.ammo <= 0) && !stanceBusy(me) && !inWater(me)) audio.dryFire(selfSnap.weapon);
       wasFireHeld = fireHeld;
       if ((cmd.buttons & Buttons.Fire) !== 0 && me && !me.vehicle && canSpearfish(me) && localTick >= nextLocalSpear) {
         // The speargun fires as the server will (it reloads on the same clock): kick, and a shaft out along the aim.
@@ -4963,7 +4979,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       const myTank = me?.vehicle ? sim.vehicles.get(me.vehicle) : undefined;
       const myAircraft = myTank && isAircraft(myTank) ? myTank : undefined;
-      if (myTank && isTank(myTank) && !myTank.wrecked && selfSnap && selfSnap.health > 0) {
+      if (myFortGun >= 0) {
+        // Nothing here: the gun's shot isn't predicted (its reload and arc are the server's).
+      } else if (myTank && isTank(myTank) && !myTank.wrecked && selfSnap && selfSnap.health > 0) {
         // The tank's guns: Fire is the main gun, Aim the coax beside it. Both leave from the barrel as the server fires them.
         if ((cmd.buttons & Buttons.Fire) !== 0 && localTick >= cannonLoaded) {
           cannonLoaded = localTick + CANNON_RELOAD_TICKS;
@@ -6826,6 +6844,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Not while dead or knocked down (the snapshot knows; the predicted state doesn't).
       dogLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : dogPrompt(me, debug.dogs, playerId, touchUi));
       stashLine.show(!selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : stashPrompt(me ?? null, smuggleView.state, estimatedTick, touchUi));
+      fortGunLine.show(dive || !selfSnap || selfSnap.health <= 0 || selfSnap.down ? null : fortGunPrompt(me, fortGunsManned, playerId, touchUi));
       jumpLine.show(me && !dive && !dockUi.prompting ? jumpInPrompt(me, !inside, touchUi, layout.lands, beenInWater) : null);
       {
         const alive = !!selfSnap && selfSnap.health > 0 && !selfSnap.down;
@@ -7273,7 +7292,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const playing = hoops.isPlaying(playerId) || volley.isPlaying(playerId);
       const dive = divePromptLine.text ? (me.mode ? 'JUMP' : 'CLIMB') : '';
       // The ENTER button shows only with something to use in reach: a car to get into, or one of the prompts that ends in E.
-      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || stashLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
+      input.touch.usable = !car && !me.ride && (!!sim.boardableVehicle(me) || !!(estateUi.prompting || bankUi.prompting?.action || marketUi.prompting || gearUi.prompting || drunkUi.prompting || dockUi.prompting || spearUi.prompting || casinoUi.nearRoulette || casinoUi.seat >= 0 || dogLine.text || stashLine.text || fortGunLine.text || chuteLine.text || jumpLine.text || divePromptLine.text));
       input.touch.useLabel = me.ride ? 'OFF' : playing ? 'LEAVE' : hoops.prompting || volley.prompting ? 'PLAY' : skateUi.prompting ? 'RIDE' : dive;
       const charge = !car && selfSnap?.weapon === Weapon.C4 ? 'THROW' : !car && selfSnap?.weapon === Weapon.Mine ? 'LAY' : '';
       // On the basketball court: SHOOT and PASS with the ball, CALL for it off the ball, STEAL and BLOCK on defence.
@@ -7295,7 +7314,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
     campView?.update(camera.position);
-    fortView?.update(camera.position);
+    fortView?.update(camera.position, frameDt);
     tunnelView?.update(camera.position);
     if (palazzo && palazzoEstate) {
       const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);

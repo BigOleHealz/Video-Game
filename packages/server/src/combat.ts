@@ -2250,6 +2250,17 @@ export class Combat {
     arms.salvoClock = arms.clock + wait;
   }
 
+  /**
+   * A cannonball from one of Fort Boomer's guns (shared world/fort-guns.ts), fired by `shooter` from the muzzle along
+   * `m`'s direction: it flies the shells' arc and bursts where it lands. Scares people and birds as a big gun does.
+   */
+  fireCannonball(shooter: number, m: { x: number; y: number; z: number; dx: number; dy: number; dz: number }, tick: number): void {
+    this.addRocket({ id: 0, shooter, x: m.x, y: m.y, z: m.z, dx: m.dx, dy: m.dy, dz: m.dz, tick, kind: RocketKind.Cannonball }, tick);
+    this.peds?.alarm(m.x, m.z, GUNFIRE_SCARE * 2, tick);
+    if (!this.zombies?.isPlaying(shooter)) this.peds?.witness(shooter, m.x, m.z, tick);
+    this.birds?.alarm(m.x, m.z, tick);
+  }
+
   /** Puts a rocket (or shell) in the air with the next id; the oldest goes off early when the room is full. */
   private addRocket(rocket: Rocket, tick: number): void {
     if (this.rockets.length >= MAX_ROCKETS) {
@@ -2450,7 +2461,7 @@ export class Combat {
     // Her land attack missile hits like a HIMARS rocket (docs/PLAN.md: a big hole, never a whole building).
     if (isHimarsRocket(r.kind) || isLandMissile(r.kind)) this.himarsBurst(at, tick, this.sim.players.has(r.shooter) ? r.shooter : 0);
     else if (isTorpedo(r.kind)) this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, SHELL_POWER);
-    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) ? MORTAR_POWER : 1);
+    else this.blast(at.x, at.y, at.z, tick, 0, this.sim.players.has(r.shooter) ? r.shooter : 0, r.kind === RocketKind.Shell ? SHELL_POWER : isNavalShell(r.kind) ? SHELL_POWER * NAVAL_SHELL_POWER_SCALE : isMortar(r.kind) || r.kind === RocketKind.Cannonball ? MORTAR_POWER : 1);
   }
 
   /**
