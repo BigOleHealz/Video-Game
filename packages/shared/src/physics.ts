@@ -19,6 +19,8 @@ import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
 import { bankChunks } from './bank/chunks';
+import { bankStatics } from './bank/building';
+import { BANK_SITES, bankSitesIn } from './bank/sites';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
@@ -366,7 +368,8 @@ export class PhysicsWorld {
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
   private dirty = true;
-  private vaultDoor: RAPIER.Collider;
+  /** Each branch's vault door, by site index (null where the layout has no such branch). */
+  private readonly vaultDoors: (RAPIER.Collider | null)[] = [];
   /** The layout has the walk-in bank (and so a vault door). */
   private hasBank = false;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
@@ -599,6 +602,12 @@ export class PhysicsWorld {
     this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
     // Only the vault's block: the rest of the bank is destructible chunks, its furniture fixtures (bank/chunks.ts).
     if (this.hasBank) for (const b of bankChunks(0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The other branches (Ephue Bank on Cayo Pilar) stand whole: the same building's solid parts and furniture, moved.
+    const branches = bankSitesIn(layout.buildings);
+    for (const site of branches) {
+      if (site.destructible) continue;
+      for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x + site.dx, b.y, b.z + site.dz));
+    }
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.
@@ -721,10 +730,11 @@ export class PhysicsWorld {
         this.world.createCollider(desc);
       }
     }
+    // Each branch's vault door, shut. A layout without a branch (a test block) has no vault door standing on its own somewhere.
     const d = VAULT_DOOR_BOX;
-    this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
-    // A layout without the bank (a test block) has no vault door standing on its own somewhere.
-    if (!this.hasBank) this.vaultDoor.setEnabled(false);
+    for (const site of BANK_SITES) {
+      this.vaultDoors[site.index] = branches.includes(site) ? this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x + site.dx, d.y, d.z + site.dz)) : null;
+    }
     // Pelican Fuel's pump islands, where the layout has the station.
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -801,14 +811,20 @@ export class PhysicsWorld {
   }
 
   /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
-  setVaultOpen(open: boolean): void {
-    if (!this.hasBank || this.vaultDoor.isEnabled() === !open) return;
-    this.vaultDoor.setEnabled(!open);
+  setVaultOpen(open: boolean, site = 0): void {
+    const door = this.vaultDoors[site];
+    if (!door || door.isEnabled() === !open) return;
+    door.setEnabled(!open);
     this.dirty = true;
   }
 
   get vaultOpen(): boolean {
-    return !this.vaultDoor.isEnabled();
+    return this.vaultOpenAt(0);
+  }
+
+  /** Whether a branch's vault door stands open (or there is no such branch). */
+  vaultOpenAt(site: number): boolean {
+    return !this.vaultDoors[site]?.isEnabled();
   }
 
   addCharacter(id: number, x: number, y: number, z: number): void {

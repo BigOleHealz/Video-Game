@@ -102,9 +102,9 @@ export class Connection {
     if (this.open) this.ws!.send(encode({ type: MessageType.EstateAction, item }));
   }
 
-  /** A bank prompt button (Rob, Collect, Drill, Charge, Restart, Cut, Grab); `item` is the loot id for Grab. */
-  sendBank(action: number, item = 0): void {
-    if (this.open) this.ws!.send(encode({ type: MessageType.BankAction, action, item }));
+  /** A bank prompt button (Rob, Collect, Drill, Charge, Restart, Cut, Grab) at branch `site`; `item` is the loot id for Grab. */
+  sendBank(action: number, item = 0, site = 0): void {
+    if (this.open) this.ws!.send(encode({ type: MessageType.BankAction, site, action, item }));
   }
 
   /** A market button: Buy, Take or TakeAll at counter `stall`, or Use one of your goods (`item` indexes GOODS). */

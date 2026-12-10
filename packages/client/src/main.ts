@@ -9,8 +9,9 @@ import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
-import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
+import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
+import { BANK_SITES, bankPersonOf, bankSitesIn, nearestBankSite, protesterOf, type BankSite } from '@game/shared';
 import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
 import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
@@ -418,8 +419,6 @@ const estatePeople = (self: { x: number; y?: number; z: number; vehicle: number 
 /** Which side of the pocket-room walls a point is: '' outdoors (the walk-in bank too), 'casino', or a tower room's key. */
 const spaceOf = (x: number, z: number): string => (inCasinoRoom(x, z) ? 'casino' : towerRoomAt(x, z)?.key ?? '');
 
-let keycardSeen = 0;
-let managerHandsOverUntil = 0;
 /** Seconds after the keycard changes hands that the manager is held to the hand-over, which then plays once. */
 const HAND_OVER_HOLD = 2.5;
 
@@ -429,10 +428,11 @@ const HAND_OVER_HOLD = 2.5;
  * the counter and the manager, who hands the keycard over when it is taken), the guard kneels with their hands up, and the
  * customers kneel or cower with their hands over their heads. Everyone else stands normally.
  */
-function bankAct(id: number, down: boolean, handingOver: boolean): PedAct | null {
-  const i = bankPersonIndex(id);
-  if (i < 0 || !down) return null;
-  if (i === BANK_MANAGER_INDEX && handingOver) return 'handOver';
+function bankAct(id: number, down: (site: number) => boolean, handingOver: (site: number) => boolean): PedAct | null {
+  const who = bankPersonOf(id);
+  if (!who || !down(who.site.index)) return null;
+  const i = who.index;
+  if (i === BANK_MANAGER_INDEX && handingOver(who.site.index)) return 'handOver';
   const role = BANK_PEOPLE[i]!.role;
   // The guard and every other customer go down on their knees with their hands up; the tellers stay standing behind
   // the counter (on their knees they'd vanish behind it), and the manager stays up to hand the keycard over.
@@ -458,9 +458,12 @@ const CLUB_ENV_LOW = 0.3;
 const HOTEL_ENV = 0.16;
 
 /** The bank's rooms as the camera sees them: inside, it comes in closer and stays under the room's ceiling. */
-const bankIndoors = (x: number, z: number): { room: { ceiling: number } } | null => {
-  const room = bankRoomAt(x, z);
-  return room ? { room } : null;
+const bankIndoors = (sites: readonly BankSite[], x: number, z: number): { room: { ceiling: number } } | null => {
+  for (const s of sites) {
+    const room = bankRoomAt(x - s.dx, z - s.dz);
+    if (room) return { room };
+  }
+  return null;
 };
 
 function deviceHints(): DeviceHints {
@@ -1750,14 +1753,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   // truck crew's scan; to the server he stays a civilian).
   const clerkSpots = shopClerks(layout);
   pedView.role = (id, x, z) => {
-    const bank = bankPersonIndex(id);
-    if (bank >= 0) {
-      const role = BANK_PEOPLE[bank]!.role;
+    const bank = bankPersonOf(id);
+    if (bank) {
+      const role = BANK_PEOPLE[bank.index]!.role;
       return role === 'teller' || role === 'manager' ? 'staff' : null;
     }
     return clerkSpots.some((c) => Math.abs(c.x - x) < 0.6 && Math.abs(c.z - z) < 0.6) ? 'staff' : null;
   };
-  pedView.uniform = (id) => (bankPersonIndex(id) >= 0 && BANK_PEOPLE[bankPersonIndex(id)]!.role === 'guard' ? GUARD_CAST[0]! : null);
+  pedView.uniform = (id) => { const who = bankPersonOf(id); return who && BANK_PEOPLE[who.index]!.role === 'guard' ? GUARD_CAST[0]! : null; };
   world.scene.add(pedView.group);
   // Dogs on their walkers' leashes: the nearest few, the model loading with the first one in range.
   const dogView = new DogsView(haveAssets ? assets : null, profile.tier === 'low' ? 3 : profile.tier === 'high' ? 10 : 6, profile.tier === 'low' ? 40 : profile.tier === 'high' ? 80 : 60, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', renderer, world.scene, camera);
@@ -2027,22 +2030,35 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const storeUi = new GunStoreUi((action, item, seq) => connection.sendGunStore(action, item, seq), touchUi, gunStoreCounter(layout), true);
   let wasSeated = false;
   const casinoUi = new CasinoUi((action, arg) => connection.sendCasino(action, arg), detectTouch(location.search));
-  /** The bank as the server last described it (everyone gets it), its interior while we are inside, and bags on backs. */
+  /**
+   * Each bank branch as the server last described it (everyone gets every branch), by site index; `bank` is Biscayne
+   * Mutual's (site 0), for the debug hook. Each branch's interior while we are inside, and bags on backs.
+   */
+  const bankSites = bankSitesIn(layout.buildings);
+  const bankStates: (BankStateMessage | null)[] = BANK_SITES.map(() => null);
   let bank: BankStateMessage | null = null;
+  /** Per branch: the keycard holder last seen, and until when the manager is held to the hand-over. */
+  const keycardSeen: number[] = BANK_SITES.map(() => 0);
+  const managerHandsOverUntil: number[] = BANK_SITES.map(() => 0);
   /** The cash truck's run, as the server last told us (truck-ui.ts). */
   let truckState: TruckStateMessage | null = null;
-  const bankView = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)
-    ? new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, destruction: sim.destruction })
-    : null;
-  if (bankView) {
-    world.scene.add(bankView.group);
-    // Its street windows break like any others (shared glass.ts gives the bank its own panes).
-    glassView.attach(bankView.group);
-    const bankSkin = { refresh: () => bankView.refresh() };
-    destructionView.addSkin(bankSkin);
-    disposers.push(() => { destructionView.removeSkin(bankSkin); glassView.detach(bankView.group); bankView.dispose(); });
+  const bankViews = new Map<number, BankBuildingView>();
+  for (const site of bankSites) {
+    const view = new BankBuildingView(haveAssets ? assets : null, { drawDistance: profile.drawDistance, lights: profile.tier === 'low' ? 1 : 3, shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, site, ...(site.destructible ? { destruction: sim.destruction } : {}) });
+    bankViews.set(site.index, view);
+    world.scene.add(view.group);
+    if (site.destructible) {
+      // Its street windows break like any others (shared glass.ts gives the bank its own panes).
+      glassView.attach(view.group);
+      const bankSkin = { refresh: () => view.refresh() };
+      destructionView.addSkin(bankSkin);
+      disposers.push(() => { destructionView.removeSkin(bankSkin); glassView.detach(view.group); view.dispose(); });
+    } else disposers.push(() => view.dispose());
   }
-  const bankUi = new BankUi((action, item) => connection.sendBank(action, item), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x, y: 1.2, z: VAULT_DOOR.z + 0.4 }, strength, found));
+  const bankView = bankViews.get(0) ?? null;
+  /** The branch the prompts follow: the nearest one. */
+  let bankSite: BankSite = bankSites[0] ?? BANK_SITES[0]!;
+  const bankUi = new BankUi((action, item) => connection.sendBank(action, item, bankSite.index), detectTouch(location.search), (strength, found) => audio.dialTick({ x: VAULT_DOOR.x + bankSite.dx, y: 1.2, z: VAULT_DOOR.z + 0.4 + bankSite.dz }, strength, found));
   const heistBags = new HeistBags();
   // The cash truck: its prompt and whereabouts, the armoured box over its cab, its bags on carriers' backs and on the ground.
   const truckUi = new TruckUi((action) => connection.sendTruck(action), detectTouch(location.search), (text) => hud.say(text));
@@ -3602,12 +3618,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     onBank(state) {
       // The robber's line as the teller job starts, for anyone in the branch to hear.
-      if (bank && bank.teller === 'ready' && state.teller === 'alarm' && predictor?.state && inBankRoom(predictor.state.x, predictor.state.z)) audio.bankRobbery(BANK_DESK);
-      bank = state;
-      bankUi.update(state);
+      const site = BANK_SITES[state.site];
+      if (!site) return;
+      const was = bankStates[site.index];
+      if (was && was.teller === 'ready' && state.teller === 'alarm' && predictor?.state && inBankRoom(predictor.state.x - site.dx, predictor.state.z - site.dz)) audio.bankRobbery({ x: BANK_DESK.x + site.dx, z: BANK_DESK.z + site.dz });
+      bankStates[site.index] = state;
+      if (site.index === 0) bank = state;
+      if (site === bankSite) bankUi.update(state);
       // The vault door is in our physics too, so prediction walks through it exactly when the server does.
-      sim.physics.setVaultOpen(state.vault === 'open');
-      bankView?.show(state);
+      sim.physics.setVaultOpen(state.vault === 'open', site.index);
+      bankViews.get(site.index)?.show(state);
     },
     onTruck(state) {
       // The cab is locked on the run: our prediction refuses to get in exactly when the server does.
@@ -3936,7 +3956,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     get clubInterior() { return clubInterior ? { ...clubInterior.debug, inside: inClub } : null; },
     get bankPrompt() { return bankUi.prompting; },
     get bankDial() { return bankUi.dialing; },
-    bankAction: (action: number, item = 0) => connection.sendBank(action, item),
+    bankAction: (action: number, item = 0) => connection.sendBank(action, item, bankSite.index),
     /** Presses the cash truck's grab, as its button does (tests: headless pages can't always reach it by key). */
     truckGrab: () => connection.sendTruck(TruckActionCode.Grab),
     /** For screenshots: draws the bank as if the server sent this (the vault open, say), until the next real update. */
@@ -5638,7 +5658,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (ads?.view === 'scope' && adsK > 0.6 && body) body.visible = false;
     // In a walk-in house (on foot) the camera comes in closer, stays under the ceiling and pulls in off the walls.
     const feetY = predictor?.state?.y ?? 0;
-    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, feetY) ?? bankIndoors(target.x, target.z) ?? clubIndoors(target.x, target.z) ?? walkInIndoors(target.x, target.z, feetY)) : null;
+    const indoors = !inside && !(atEye && adsK > 0.5) ? (houseAt(target.x, target.z, feetY) ?? bankIndoors(bankSites, target.x, target.z) ?? clubIndoors(target.x, target.z) ?? walkInIndoors(target.x, target.z, feetY)) : null;
     const inArmor = !!inside && !!predictor?.vehicle && isLandModel(predictor.vehicle);
     const inTank = inArmor && isTank(predictor!.vehicle!);
     // Scroll, trackpad scroll or pinch and the touch pinch move the camera in and out; each way of getting about keeps its own distance.
@@ -5910,7 +5930,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       if (real) real.visible = false;
     }
     estateHouses.update(frameDt, camera.position, estatePeople(self, remotes));
-    bankView?.update(frameDt, camera.position, estatePeople(self, remotes));
+    if (bankViews.size) {
+      const near = estatePeople(self, remotes);
+      for (const view of bankViews.values()) view.update(frameDt, camera.position, near);
+    }
     // Only once the player stands somewhere: before the first snapshot the camera sits at the origin, 20 m from the
     // hotel, and building there fetched its chandeliers, piano and hall light (5 MB) into every first download.
     if (self) hotelLobby.update(camera.position, 1 - world.night);
@@ -7041,21 +7064,32 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const water = ground === WATER_LEVEL && !onLandOrWall(layout.lands, a.x, a.z);
       fx.wash(a.id, a.x, ground, a.z, aircraftSpec(a).rotorRadius || 5, AircraftView.washStrength(a, ground), water, frameDt);
     }
-    const hostagesDown = bank?.hostages === 'down';
-    if ((bank?.keycard ?? 0) !== keycardSeen) {
-      if (bank?.keycard && !keycardSeen) managerHandsOverUntil = performance.now() / 1000 + HAND_OVER_HOLD;
-      keycardSeen = bank?.keycard ?? 0;
+    const hostagesDown = (site: number): boolean => bankStates[site]?.hostages === 'down';
+    for (const site of bankSites) {
+      const keycard = bankStates[site.index]?.keycard ?? 0;
+      if (keycard !== keycardSeen[site.index]) {
+        if (keycard && !keycardSeen[site.index]) managerHandsOverUntil[site.index] = performance.now() / 1000 + HAND_OVER_HOLD;
+        keycardSeen[site.index] = keycard;
+      }
     }
-    const managerHanding = performance.now() / 1000 < managerHandsOverUntil;
+    const managerHanding = (site: number): boolean => performance.now() / 1000 < managerHandsOverUntil[site]!;
     pedView.hoop = (id) => hoops.poseFor(id, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.volley = (id) => volley.motionFor(id, estimatedTick - INTERP_DELAY_TICKS);
     pedView.lift = (id, at) => hoops.dunkOffset(id, at, estimatedTick - INTERP_DELAY_TICKS, playerId);
     pedView.seconds = (estimatedTick - INTERP_DELAY_TICKS) * TICK_DT;
     // The bank's people are server pedestrians, drawn only while its interior is built (the walls hide them from the street);
     // the club's dancers and patrons likewise.
-    const inBank = bankView?.near ? peds : peds.filter((p) => bankPersonIndex(p.id) < 0);
+    const inBank = peds.filter((p) => {
+      const who = bankPersonOf(p.id);
+      return !who || !!bankViews.get(who.site.index)?.near;
+    });
     const shown = clubInterior?.shown ? inBank : inBank.filter((p) => !inLucero(p.x, p.z));
-    pedView.update(holdPeople ? [] : shown, camera, frameDt, viewTick, (id) => hostagesDown && bankPersonIndex(id) >= 0, (id) => bankAct(id, hostagesDown, managerHanding));
+    const bankDown = (id: number): boolean => {
+      const who = bankPersonOf(id);
+      return !!who && hostagesDown(who.site.index);
+    };
+    // Ephue Bank's protesters hold their placards up over their heads (until they cower).
+    pedView.update(holdPeople ? [] : shown, camera, frameDt, viewTick, bankDown, (id, look) => (look !== undefined && protesterOf(look) >= 0 ? 'handsUp' : bankAct(id, hostagesDown, managerHanding)));
     // The dogs after their walkers, so each leash runs to the hand as it was just posed.
     debug.dogs = dogs;
     dogView.update(holdPeople ? [] : dogs, camera, frameDt, viewTick);
@@ -7080,7 +7114,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     dismember?.settle(ragdolls, frameDt);
     dismember?.update(frameDt);
     ragdolls.sweep();
-    heistBags.sync([...(bank?.carriers ?? []), ...(smuggleView.state?.carriers ?? [])], (id) => {
+    heistBags.sync([...bankStates.flatMap((b) => b?.carriers ?? []), ...(smuggleView.state?.carriers ?? [])], (id) => {
       const avatar = avatars.get(id);
       return avatar?.visible ? avatar : undefined;
     });
@@ -7111,7 +7145,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     warshipProxy.setNight(world.night);
     aircraftView.setNight(world.night);
     marine.setNight(world.night);
-    bankView?.setNight(world.night);
+    for (const view of bankViews.values()) view.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
     airportView?.approach(camera.position.x, camera.position.z);
     airportView?.update(camera.position, sampled, frameDt);
@@ -7198,7 +7232,16 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (predictor?.state) casinoUi.frame(predictor.state.x, predictor.state.z, estimatedTick, predictor.state.y);
     if (predictor?.state) {
       const car = predictor.state.vehicle ? sim.vehicles.get(predictor.state.vehicle) : undefined;
-      bankUi.frame(playerId, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
+      const bx = car?.x ?? predictor.state.x;
+      const bz = car?.z ?? predictor.state.z;
+      // The prompts follow the nearest branch, in its own frame.
+      const nearest = nearestBankSite(bankSites, bx, bz);
+      if (nearest && nearest !== bankSite) {
+        bankSite = nearest;
+        const s = bankStates[nearest.index];
+        if (s) bankUi.update(s);
+      }
+      bankUi.frame(playerId, bx - bankSite.dx, bz - bankSite.dz, !car, estimatedTick);
       truckUi.frame(truckCar, car?.x ?? predictor.state.x, car?.z ?? predictor.state.z, !car, estimatedTick);
       marketUi.frame(predictor.state.x, predictor.state.z, !car);
       gearUi.frame(predictor.state.x, predictor.state.z, !car, selfSnap?.cash ?? 0);

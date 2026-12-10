@@ -3,8 +3,9 @@ import {
   atBankDesk,
   atManager,
   atVaultDoor,
-  BANK_PED_ID_BASE,
   BANK_PEOPLE,
+  BANK_SITES,
+  type BankSite,
   BANK_TELLER_INDEX,
   BankActionCode,
   CHARGE_DAMAGE,
@@ -138,6 +139,8 @@ export class Bank {
   constructor(
     private readonly sim: Simulation,
     private readonly hooks: BankHooks,
+    /** Which branch this is: its place in the world and its people's ids. */
+    readonly site: BankSite = BANK_SITES[0]!,
   ) {
     for (let i = 0; i < BANK_PEOPLE.length; i++) this.place(i);
   }
@@ -145,11 +148,11 @@ export class Bank {
   /** The person at index `i` in BANK_PEOPLE, standing at their post. */
   private place(i: number): void {
     const p = BANK_PEOPLE[i]!;
-    this.hooks.people.post(BANK_PED_ID_BASE + i, p.x, p.z, p.yaw, p.look);
+    this.hooks.people.post(this.site.pedBase + i, p.x + this.site.dx, p.z + this.site.dz, p.yaw, p.look);
   }
 
   private personAlive(i: number): boolean {
-    return this.hooks.people.alive(BANK_PED_ID_BASE + i);
+    return this.hooks.people.alive(this.site.pedBase + i);
   }
 
   /** True while the vault job has the alarm or the door to deal with. */
@@ -159,7 +162,7 @@ export class Bank {
 
   isInside(id: number): boolean {
     const p = this.sim.players.get(id);
-    return !!p && !p.vehicle && inBankRoom(p.x, p.z);
+    return !!p && !p.vehicle && inBankRoom(p.x - this.site.dx, p.z - this.site.dz);
   }
 
   /** A newly connected player gets the branch as it stands. */
@@ -175,7 +178,7 @@ export class Bank {
     if (this.holdup && this.panicked) {
       // A death set everyone down before anyone drew: whoever draws now has the bank held up.
       const p = this.sim.players.get(id);
-      if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x, p.z)) return;
+      if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x - this.site.dx, p.z - this.site.dz)) return;
       this.panicked = false;
       this.robbers.add(id);
       this.lastWatched = tick;
@@ -184,7 +187,7 @@ export class Bank {
     }
     if (this.holdup) return;
     const p = this.sim.players.get(id);
-    if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x, p.z)) return;
+    if (!p || p.vehicle || isDead(p) || !inBankLobby(p.x - this.site.dx, p.z - this.site.dz)) return;
     this.holdup = true;
     this.panicked = false;
     this.holdupSeen = tick;
@@ -201,7 +204,7 @@ export class Bank {
     if (!p || p.vehicle !== 0 || isDead(p)) return;
     switch (action) {
       case BankActionCode.Rob:
-        if (this.teller !== 'ready' || !atBankDesk(p.x, p.z)) return;
+        if (this.teller !== 'ready' || !atBankDesk(p.x - this.site.dx, p.z - this.site.dz)) return;
         this.claimant = id;
         this.outcome = 'none';
         this.robbers.add(id);
@@ -210,19 +213,19 @@ export class Bank {
         this.setTeller('alarm', tick + TELLER_ALARM_SECONDS * SECOND);
         return;
       case BankActionCode.Collect:
-        if (this.teller !== 'handoff' || this.claimant !== id || !atBankDesk(p.x, p.z)) return;
+        if (this.teller !== 'handoff' || this.claimant !== id || !atBankDesk(p.x - this.site.dx, p.z - this.site.dz)) return;
         this.hooks.give(id, TELLER_PAYOUT, 'Bank teller');
         this.endTeller('collected', tick);
         return;
       case BankActionCode.Cut:
-        if (!atAlarmPanel(p.x, p.z) || this.vault !== 'sealed' || this.silent || this.alarm) return;
+        if (!atAlarmPanel(p.x - this.site.dx, p.z - this.site.dz) || this.vault !== 'sealed' || this.silent || this.alarm) return;
         this.silent = true;
         this.alarmAt = Infinity;
         this.robbers.add(id);
         this.revision++;
         return;
       case BankActionCode.Keycard:
-        if (!this.holdup || this.keycard || this.vault !== 'sealed' || !atManager(p.x, p.z)) return;
+        if (!this.holdup || this.keycard || this.vault !== 'sealed' || !atManager(p.x - this.site.dx, p.z - this.site.dz)) return;
         this.keycard = id;
         this.robbers.add(id);
         this.revision++;
@@ -232,7 +235,7 @@ export class Bank {
         return;
       case BankActionCode.Drill:
       case BankActionCode.Charge: {
-        if (this.vault !== 'sealed' || !atVaultDoor(p.x, p.z)) return;
+        if (this.vault !== 'sealed' || !atVaultDoor(p.x - this.site.dx, p.z - this.site.dz)) return;
         this.opener = id;
         this.loot = 0;
         this.drilled = 0;
@@ -254,7 +257,7 @@ export class Bank {
         return;
       }
       case BankActionCode.Restart:
-        if (this.vault !== 'jammed' || !atVaultDoor(p.x, p.z)) return;
+        if (this.vault !== 'jammed' || !atVaultDoor(p.x - this.site.dx, p.z - this.site.dz)) return;
         this.drillSince = tick;
         this.robbers.add(id);
         this.setVault('drilling', 0);
@@ -262,7 +265,7 @@ export class Bank {
       case BankActionCode.Grab: {
         const want = VAULT_LOOT[item];
         if (!want || this.vault !== 'open' || this.grabs.has(id)) return;
-        if (lootInReach(p.x, p.z, this.loot) !== want) return;
+        if (lootInReach(p.x - this.site.dx, p.z - this.site.dz, this.loot) !== want) return;
         this.grabs.set(id, { item: want, done: tick + Math.round(GRAB_SECONDS * SECOND) });
         this.robbers.add(id);
         this.dirty.add(id);
@@ -332,7 +335,7 @@ export class Bank {
   }
 
   stateFor(id: number): BankStateMessage {
-    return { type: MessageType.BankState, revision: this.revision, ...this.view(), you: { bag: 0, bagging: this.grabs.get(id)?.item.id ?? -1, dialTarget: this.dialTargetFor(id) } };
+    return { type: MessageType.BankState, site: this.site.index, revision: this.revision, ...this.view(), you: { bag: 0, bagging: this.grabs.get(id)?.item.id ?? -1, dialTarget: this.dialTargetFor(id) } };
   }
 
   private dialTargetFor(id: number): number {
@@ -342,7 +345,7 @@ export class Bank {
   /** The keycard holder at the vault door: DIAL_START puts the card in, any other `item` is a number tried. */
   private turnDial(id: number, item: number, tick: number): void {
     const p = this.sim.players.get(id)!;
-    if (this.keycard !== id || !atVaultDoor(p.x, p.z)) return;
+    if (this.keycard !== id || !atVaultDoor(p.x - this.site.dx, p.z - this.site.dz)) return;
     if (item === DIAL_START) {
       if (this.vault !== 'sealed') return;
       this.opener = id;
@@ -394,7 +397,7 @@ export class Bank {
   private stepPeople(tick: number): void {
     let died = false;
     for (let i = 0; i < BANK_PEOPLE.length; i++) {
-      const id = BANK_PED_ID_BASE + i;
+      const id = this.site.pedBase + i;
       if (this.missing.has(id)) continue;
       if (this.hooks.people.alive(id)) continue;
       died ||= this.hooks.people.exists(id);
@@ -403,11 +406,11 @@ export class Bank {
     if (died) this.panic(tick);
     if (!this.missing.size || tick % 15) return;
     if (this.holdup || this.vaultActive || this.hostages !== 'calm' || this.teller === 'alarm' || this.teller === 'handoff') return;
-    for (const p of this.sim.players.values()) if (!isDead(p) && inBankRoom(p.x, p.z)) return;
+    for (const p of this.sim.players.values()) if (!isDead(p) && inBankRoom(p.x - this.site.dx, p.z - this.site.dz)) return;
     for (const [id, at] of this.missing) {
       if (tick < at || this.hooks.people.exists(id)) continue;
       this.missing.delete(id);
-      this.place(id - BANK_PED_ID_BASE);
+      this.place(id - this.site.pedBase);
     }
   }
 
@@ -468,7 +471,7 @@ export class Bank {
     if (!this.claimant) return;
     const p = this.sim.players.get(this.claimant);
     // Walking out, dying or driving off interrupts the job.
-    if (!p || isDead(p) || p.vehicle || !inBankLobby(p.x, p.z) || !this.personAlive(BANK_TELLER_INDEX)) return this.endTeller('aborted', tick);
+    if (!p || isDead(p) || p.vehicle || !inBankLobby(p.x - this.site.dx, p.z - this.site.dz) || !this.personAlive(BANK_TELLER_INDEX)) return this.endTeller('aborted', tick);
     this.hooks.hold(this.claimant, tick);
     if (tick < this.tellerDeadline) return;
     if (this.teller === 'alarm') this.setTeller('handoff', tick + TELLER_HANDOFF_SECONDS * SECOND);
@@ -508,7 +511,7 @@ export class Bank {
       case 'open':
         // The time lock waits for an empty vault so nobody is shut inside.
         if (tick >= this.vaultDeadline && tick % 15 === 0 && !this.anyoneInVault()) {
-          this.sim.physics.setVaultOpen(false);
+          this.sim.physics.setVaultOpen(false, this.site.index);
           this.opener = 0;
           this.alarm = false;
           this.silent = false;
@@ -539,12 +542,12 @@ export class Bank {
   }
 
   private openVault(tick: number): void {
-    this.sim.physics.setVaultOpen(true);
+    this.sim.physics.setVaultOpen(true, this.site.index);
     this.setVault('open', tick + VAULT_OPEN_SECONDS * SECOND);
   }
 
   private detonate(tick: number): void {
-    const c = VAULT_DOOR;
+    const c = { x: VAULT_DOOR.x + this.site.dx, y: VAULT_DOOR.y, z: VAULT_DOOR.z + this.site.dz };
     this.hooks.blast(c.x, c.y, c.z);
     for (const [id, p] of this.sim.players) {
       if (isDead(p) || p.vehicle) continue;
@@ -557,7 +560,7 @@ export class Bank {
     for (const p of this.sim.players.values()) {
       if (isDead(p) || p.vehicle) continue;
       // The doorway too: the door can't shut on someone standing in it.
-      if (inVault(p.x, p.z) || inVaultDoorway(p.x, p.z)) return true;
+      if (inVault(p.x - this.site.dx, p.z - this.site.dz) || inVaultDoorway(p.x - this.site.dx, p.z - this.site.dz)) return true;
     }
     return false;
   }
@@ -581,7 +584,7 @@ export class Bank {
         this.robbers.delete(id);
         continue;
       }
-      if (!isDead(p) && !p.vehicle && inBankLobby(p.x, p.z)) {
+      if (!isDead(p) && !p.vehicle && inBankLobby(p.x - this.site.dx, p.z - this.site.dz)) {
         this.lastWatched = tick;
         return;
       }
@@ -590,7 +593,7 @@ export class Bank {
       this.setHostages('fled');
       // The customers run out: they are off the floor until the bank is calm and empty.
       BANK_PEOPLE.forEach((p, i) => {
-        const id = BANK_PED_ID_BASE + i;
+        const id = this.site.pedBase + i;
         if (p.role !== 'customer' || !this.hooks.people.alive(id)) return;
         this.hooks.people.take(id);
         this.missing.set(id, tick);
@@ -603,7 +606,7 @@ export class Bank {
     for (const [id, grab] of this.grabs) {
       const p = this.sim.players.get(id);
       const taken = (this.loot & (1 << grab.item.id)) !== 0;
-      if (!p || isDead(p) || p.vehicle || taken || this.vault !== 'open' || lootInReach(p.x, p.z, this.loot) !== grab.item) {
+      if (!p || isDead(p) || p.vehicle || taken || this.vault !== 'open' || lootInReach(p.x - this.site.dx, p.z - this.site.dz, this.loot) !== grab.item) {
         this.grabs.delete(id);
         this.dirty.add(id);
         continue;

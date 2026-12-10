@@ -10,6 +10,7 @@ import { AIRPORT_FORECOURT_ROADS, INTERCHANGE_RAMP_VIADUCTS, INTERCHANGE_RAMPS, 
 import { PILAR_BUILDINGS } from './pilar-buildings';
 import { CAYO_PILAR_LANDS, CAYO_PILAR_ROADS } from './cayo-pilar';
 import { nearTunnelTaper, TUNNEL_BORES, TUNNEL_PORTAL_LANDS, TUNNEL_RAMPS } from './mudshark-tunnel';
+import { EPHUE_BANK_FOOTPRINT } from '../bank/sites';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
 import { PALMA_QUAY, RESORT_BUILDINGS } from './resort';
@@ -221,7 +222,8 @@ const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' &&
 /** Cayo Pilar's streets and the diamond's ramp streets (after the others, so no earlier road moves). */
 const PILAR_ROADS: Road[] = [...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS];
 const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS, ...STRIP_ROADS, ...PILAR_ROADS];
-const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS, ...PILAR_BUILDINGS];
+/** Ephue Bank (shared/bank/sites.ts) last, on the lot Cayo Pilar's town keeps for it (PILAR_RESERVED): no earlier building's index moves. */
+const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS, ...PILAR_BUILDINGS, EPHUE_BANK_FOOTPRINT];
 const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS, ...TUNNEL_PORTAL_LANDS, ...CAYO_PILAR_LANDS];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */

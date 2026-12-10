@@ -21,7 +21,8 @@ export const ZOMBIE_ID_BASE = 0xea00;
 export const ZOMBIE_ID_END = 0xef00;
 /** Officers on outbreak duty in a zombie game: the ids between the infected's and the police's. */
 export const ZOMBIE_ALLY_ID_BASE = ZOMBIE_ID_END;
-export const ZOMBIE_ALLY_ID_END = 0xf000;
+// Stops short of the smuggling buyer (0xef80), Ephue Bank (0xefe0) and Biscayne Mutual (0xeff0) staff ids.
+export const ZOMBIE_ALLY_ID_END = 0xef80;
 /** A snapshot `look` at or above this is an infected body (officers start at POLICE_LOOK = 128). */
 export const ZOMBIE_LOOK = 192;
 

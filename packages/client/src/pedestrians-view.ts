@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { CAMP_LOOK, isCampLook, deepWater, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { CAMP_LOOK, isCampLook, deepWater, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, protesterOf, type PedSnapshot } from '@game/shared';
+import { Placards, protesterCast, protesterLook, protesterScale } from './protest-placards';
+import { dyeBody } from './outfit-dye';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
@@ -135,6 +137,8 @@ interface View {
   model?: THREE.Object3D;
   /** Material copies carrying a venue's light (freed with the body). */
   lit?: THREE.Material[];
+  /** A protester's placard, held up while they stand (hidden when they cower, run or fall). */
+  placard?: THREE.Object3D;
 }
 
 /**
@@ -155,6 +159,8 @@ export type PedAct = 'handsUp' | 'cower' | 'kneel' | 'handOver';
 
 export class PedestrianView {
   readonly group = new THREE.Group();
+  /** Ephue Bank's protesters' placards (shared by everyone holding the same slogan). */
+  private readonly placards = new Placards();
   /**
    * The hall light for people standing inside Club Lucero: a copy of each of their materials carries the room's image-based
    * light (the scene's own light is the night street's, and they stood in it as black silhouettes). Set by the world.
@@ -333,8 +339,14 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : streetCast(body, this.castSize)
-      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : isCampLook(look) ? streetCast(look - CAMP_LOOK, this.castSize) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : isCampLook(look) ? streetCast(look - CAMP_LOOK, this.castSize) : protesterOf(look) >= 0 ? protesterCast(protesterOf(look)) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
+    const protester = protesterOf(look);
+    if (protester >= 0) {
+      view.placard = this.placards.make(protester);
+      view.placard.visible = false;
+      root.add(view.placard);
+    }
     this.views.set(id, view);
     this.group.add(root);
     if (this.assets?.has(cast.model)) {
@@ -355,6 +367,10 @@ export class PedestrianView {
           if (isInfected(look)) this.infectView(id, view, model);
           // The people of the camp under the highway, in clothes worn by living outdoors (worn.ts).
           else if (isCampLook(look)) wear(model, this.worn);
+          else if (protester >= 0) {
+            dyeBody(model, protesterLook(protester));
+            model.scale.multiplyScalar(protesterScale(protester));
+          }
           else if (isClubLook(look) && look - LUCERO_LOOK >= LUCERO_INDOOR_BODY && look - LUCERO_LOOK < LUCERO_ATHLETE_BODY && this.venueLight) {
             void this.venueLight().then(({ env, intensity }) => {
               if (this.views.get(id) !== view || this.disposed) return;
@@ -558,7 +574,7 @@ export class PedestrianView {
    * gives a bank hold-up's people their pose, which takes over from the crouch once its clips are in: hands up, cowering
    * with the hands over the head, or the manager's keycard hand-over (played once as it is asked for).
    */
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean, act?: (id: number) => PedAct | null): void {
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean, act?: (id: number, look?: number) => PedAct | null): void {
     camera.getWorldPosition(this.camPos);
     if (!this.offscreenShadows) this.shadowTest.setCamera(camera);
     // Partiers are remembered while they're in the snapshot, so running off (no act) doesn't take them out of the crowd's allowance.
@@ -577,7 +593,8 @@ export class PedestrianView {
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
       .filter((e) => e.d < this.range)
       .sort((a, b) => rank(a.p, a.d) - rank(b.p, b.d))
-      .filter((e) => (this.partiers.has(e.p.id) ? crowd++ < this.crowdLimit : others++ < this.limit));
+      // Ephue Bank's protesters are a crowd too: they take the crowd's allowance (unused out there), not the street's.
+      .filter((e) => (this.partiers.has(e.p.id) || protesterOf(e.p.look) >= 0 ? crowd++ < this.crowdLimit : others++ < this.limit));
     const keep = new Set(near.map((e) => e.p.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
     for (const { p } of near) {
@@ -598,6 +615,8 @@ export class PedestrianView {
         this.ragdolls?.sever(key, 'Lcalf', true);
         this.ragdolls?.sever(key, 'Rcalf', true);
       }
+      // A protester's placard is up while they stand their ground (and their hands are up to hold it).
+      if (view.placard) view.placard.visible = mode !== 'limp' && p.health > 0 && !p.down && !p.cower && !p.running && !isInfected(p.look) && !!view.loco;
       if (mode === 'limp') {
         if (!this.ragdolls) {
           // No ragdolls: lie on the back, pivoting about the feet.
@@ -611,7 +630,7 @@ export class PedestrianView {
         continue;
       }
       if (view.loco) {
-        const held = act?.(p.id) ?? null;
+        const held = act?.(p.id, p.look) ?? null;
         if (held && !view.loco.hasHostage) this.addHostage(view);
         const posed = !!held && view.loco.hasHostage;
         view.loco.surrender = held === 'handsUp' || held === 'cower' || held === 'kneel' ? held : held === 'handOver' ? 'handsUp' : null;
@@ -677,6 +696,7 @@ export class PedestrianView {
     this.capsule.dispose();
     for (const m of this.worn.values()) m.dispose();
     this.worn.clear();
+    this.placards.dispose();
   }
 }
 

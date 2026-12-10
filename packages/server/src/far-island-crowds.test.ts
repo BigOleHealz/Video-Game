@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY, CROSSING_ROADS, initPhysics, isCampLook, onFarIsland } from '@game/shared';
+import { CITY, CROSSING_ROADS, initPhysics, onFarIsland } from '@game/shared';
 import { Room } from './room';
 import { TRAFFIC_COUNT, trafficFor } from './traffic';
 
@@ -18,16 +18,14 @@ describe('the far islands (Isla Larga, 4.5 km out)', () => {
     }
     expect(cars).toBe(TRAFFIC_COUNT);
     let people = 0;
-    // Cayo Pilar's camp residents are posted there on purpose (pilar-camp-people.ts): they're the camp's, not the city's.
-    const camp = new Set(room.campCrowd.ids());
-    expect(camp.size).toBeGreaterThan(0);
-    for (const [id, p] of room.peds.peds) {
-      if (camp.has(id)) {
-        expect(isCampLook(p.look), `camp person ${id}`).toBe(true);
-        continue;
-      }
-      expect(onFarIsland(CITY, p.x, p.z), `person at ${p.x}, ${p.z}`).toBe(false);
+    // Nobody is near Cayo Pilar, so its camp residents stay away (they come only while a player is close).
+    expect(room.campCrowd.present()).toHaveLength(0);
+    for (const p of room.peds.peds.values()) {
+      // People posted at a venue (Ephue Bank's staff and the protest outside it on Cayo Pilar) belong there; the
+      // walkers are the city's.
       people++;
+      if (p.posted) continue;
+      expect(onFarIsland(CITY, p.x, p.z), `person at ${p.x}, ${p.z}`).toBe(false);
     }
     expect(people).toBeGreaterThan(10);
     room.dispose();

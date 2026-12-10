@@ -9,6 +9,8 @@ export const BankActionCode = { Rob: 1, Collect: 2, Drill: 3, Charge: 4, Restart
 
 export interface BankActionMessage {
   type: typeof BANK_ACTION_TYPE;
+  /** Which branch (an index into BANK_SITES): 0 Biscayne Mutual on Harbor Key, 1 Ephue Bank on Cayo Pilar. */
+  site: number;
   action: number;
   item: number;
 }
@@ -19,6 +21,8 @@ export interface BankActionMessage {
  */
 export interface BankStateMessage extends BankView {
   type: typeof BANK_STATE_TYPE;
+  /** Which branch this is (an index into BANK_SITES). */
+  site: number;
   revision: number;
   you: BankYou;
 }
@@ -27,15 +31,15 @@ export type BankMessage = BankActionMessage | BankStateMessage;
 
 /** Carriers on the wire. More than this many bags at once is out of reach anyway (four carry the whole vault). */
 export const MAX_BANK_CARRIERS = 16;
-/** revision, teller, teller deadline, claimant, outcome, vault, vault deadline, method, drilled, drill since, loot, flags, hostages, keycard, dial, carrier count. */
-const HEAD = 4 + 1 + 4 + 2 + 1 + 1 + 4 + 1 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1;
+/** site, revision, teller, teller deadline, claimant, outcome, vault, vault deadline, method, drilled, drill since, loot, flags, hostages, keycard, dial, carrier count. */
+const HEAD = 1 + 4 + 1 + 4 + 2 + 1 + 1 + 4 + 1 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1;
 const CARRIER = 2 + 2;
 const TAIL = 2 + 1 + 1;
 
 export class BankCodecError extends Error {}
 
 export function bankSize(m: BankMessage): number {
-  if (m.type === BANK_ACTION_TYPE) return 2;
+  if (m.type === BANK_ACTION_TYPE) return 3;
   return HEAD + Math.min(m.carriers.length, MAX_BANK_CARRIERS) * CARRIER + TAIL;
 }
 
@@ -49,11 +53,13 @@ const u16 = (v: number): number => Math.max(0, Math.min(0xffff, Math.round(v)));
 export function writeBank(m: BankMessage, view: DataView, start: number): void {
   let o = start;
   if (m.type === BANK_ACTION_TYPE) {
+    view.setUint8(o++, m.site);
     view.setUint8(o++, m.action);
     view.setUint8(o, m.item);
     return;
   }
   const carriers = m.carriers.slice(0, MAX_BANK_CARRIERS);
+  view.setUint8(o++, m.site);
   view.setUint32(o, m.revision >>> 0); o += 4;
   view.setUint8(o++, index(TELLER_PHASES, m.teller));
   view.setUint32(o, m.tellerDeadline >>> 0); o += 4;
@@ -83,10 +89,11 @@ export function writeBank(m: BankMessage, view: DataView, start: number): void {
 export function readBank(type: number, view: DataView, start: number, need: (bytes: number) => void): BankMessage {
   let o = start;
   if (type === BANK_ACTION_TYPE) {
-    need(2);
-    return { type, action: view.getUint8(o), item: view.getUint8(o + 1) };
+    need(3);
+    return { type, site: view.getUint8(o), action: view.getUint8(o + 1), item: view.getUint8(o + 2) };
   }
   need(HEAD);
+  const site = view.getUint8(o++);
   const revision = view.getUint32(o); o += 4;
   const teller = TELLER_PHASES[view.getUint8(o++)];
   const tellerDeadline = view.getUint32(o); o += 4;
@@ -115,7 +122,7 @@ export function readBank(type: number, view: DataView, start: number, need: (byt
   const bagging = view.getInt8(o++);
   const dialTarget = view.getInt8(o);
   return {
-    type: BANK_STATE_TYPE, revision, teller, tellerDeadline, claimant, outcome, vault, vaultDeadline, method, drilled, drillSince, loot,
+    type: BANK_STATE_TYPE, site, revision, teller, tellerDeadline, claimant, outcome, vault, vaultDeadline, method, drilled, drillSince, loot,
     alarm: (flags & 1) !== 0, silent: (flags & 2) !== 0, holdup: (flags & 4) !== 0, hostages, keycard, dial, carriers, you: { bag, bagging, dialTarget },
   };
 }
