@@ -2100,7 +2100,7 @@ Bulkheads and seawall along the bay with a bayside walk, the marina at the end o
 3. **Removing the North Beach and South Beach backdrops** so the Atlantic side is open ocean. Recommended.
 4. **District and street names** (South Pointe, Deco District, The Strip, North Point, Shore Drive, Atlantic Avenue, Meridian Avenue, Bay Road) are working names.
 
-### Port the brother's airport, Mudshark Tunnel, Cayo Pilar and Fort Boomer (spec only: not built until the owner says go)
+### Port the brother's airport, Mudshark Tunnel, Cayo Pilar and Fort Boomer (spec only: not built until the owner says go; decisions recorded)
 
 The owner's ask (2026-12-09): take everything the brother built at the airport and put it on our airport island, add his Mudshark Tunnel to the airport, and change our bridge so his homeless camp under the underpass, his bank, the protests and the fort fit. Then: "you can also include the whole island just north of the airport". The owner will polish these pieces afterwards. Diagram: [`docs/brother-port.svg`](brother-port.svg).
 
@@ -2126,10 +2126,10 @@ The owner's ask (2026-12-09): take everything the brother built at the airport a
 | The camp under the highway | `world/pilar-camp.ts`, `world/pilar-camp-people.ts`, `server/pilar-camp-people.ts`, `server/marked-crowd.ts`, `pilar-camp-view.ts`, `worn.ts` | About 75 tents and tarp lean-tos round burning oil drums, mattresses, sofas, carts, pallets, trash, abandoned cars (traffic models, glass gone, flat tyres) between the piers; about forty residents in faded, dirt-marked clothes and nine tied dogs. Sent only to players within 150 m; anyone killed is replaced out of sight. |
 | Ephue Bank | `shared/bank/sites.ts`, `server/bank.ts`, `net/bank-codec.ts`, `bank-building.ts` | A second robbable branch of the same walk-in bank and heist, on avenue 500 west of the middle. Bank messages gain a `site` byte. Its walls are solid (not destructible) for now. |
 | Bank protest | `world/ephue-protest.ts`, `server/protest.ts`, `protest-placards.ts` | Sixteen protesters in two rows either side of the bank doors with anti-bank placards ("BANKS ROB US FIRST", "CANCEL THE DEBT"). Posted pedestrians: they cower and can be hurt like anyone. |
-| March | `world/pilar-march.ts`, `server/pilar-march.ts`, `pilar-march-view.ts` | A column of 30 marchers walking the roadway round the block between avenues 715 and 790, stopping traffic. See open question 4 before porting. |
+| March | `world/pilar-march.ts`, `server/pilar-march.ts`, `pilar-march-view.ts` | A column of 30 marchers walking the roadway round the block between avenues 715 and 790, stopping traffic. Not ported as built (owner decision 4). |
 | Boomer Key and Fort Boomer | `world/fort-island.ts`, `world/fort-boomer.ts`, `world/fort-furniture.ts`, `world/fort-guns.ts`, `server/fort-guns.ts`, `net/fort-gun-codec.ts`, `fort-view.ts`, `fort-gun-prompt.ts` | An island just east of the mainland's north street (x 133..221, z -24..-152) on a 90 m bascule. A five-sided brick star fort with a swimmable moat, two floors of casemates with stairs to the gun deck, furnished (guns, bunks, powder, lanterns), and 20 cannons a player can man, aim and fire (`RocketKind.Cannonball`). |
 
-#### Recommendation for "the whole island north of the airport": yes, all of Cayo Pilar, trimmed at one corner
+#### The whole island north of the airport: all of Cayo Pilar, trimmed at one corner (owner's choice)
 
 The island just north of the airport is Cayo Pilar. The camp, Ephue Bank and both protests stand on it, so they can't come without it. Two ways to have it:
 
@@ -2154,14 +2154,27 @@ The brother cut his crossing to a quarter and put Isla Larga 1.1 km out. **We ke
 
 1. **The trumpet goes.** The four airport ramps, the loop (centre x 615, z -110), the outer connector, the junctions and EXIT signs for them, and the landing stub (`AIRPORT_LANDING`). Cayo Pilar's streets now reach the drawbridge. The carriageway and junction code in `airport-interchange.ts` that the new ramps reuse stays.
 2. **The deck held low over Cayo Pilar.** Today the road climbs 2.9 % from the mainland, so over Pilar's end streets it is at +8.6 (x 362) and +26 (x 930), with the soffit at +6 and +24: a sloping roof that is too low at one end for a street and too high at the other for the ramps (the east ramps would be 9 to 11 %). Instead the road rises to about +12 by Pilar's west shore and stays there to its east shore (x 340..985), a 9.4 m soffit over the whole camp, close to the brother's +10.
-3. **Then a steeper climb to the high bridge.** From about x 1000 the road has 1,400 m to reach the channel (x 2400) instead of 2,300 m. Two ways (open question 1):
-   - **B2, recommended: lower the crest from +85 to +75** and climb about 4.8 %, close to today's 4.5 %. The soffit over the channel drops from 80.9 m to about 71 m, still over nearly every cruise ship's air draft. The pylons, stays and anchor piers move down 10 m with the deck; nothing moves sideways.
-   - B1: keep +85 and climb about 5.8 %, the steepest a freeway gets in mountains.
+3. **Then a steeper climb to the high bridge.** From about x 1000 the road has 1,400 m to reach the channel (x 2400) instead of 2,300 m. The owner chose B2 (decision 1):
+   - **B2, chosen: lower the crest from +85 to +75** and climb about 4.8 %, close to today's 4.5 %. The soffit over the channel drops from 80.9 m to about 71 m, still over nearly every cruise ship's air draft. The pylons, stays and anchor piers move down 10 m with the deck; nothing moves sideways.
+   - B1 (not chosen): keep +85 and climb about 5.8 %, the steepest a freeway gets in mountains.
 4. **A diamond at x 646 in place of the trumpet**, his layout but built with our parallel-type `RampJunction`s from #805 (taper, auxiliary lane, gore, nose, crash cushion, EXIT signs) instead of his openings in the barrier. One-lane ramps on their own girders beside the deck, down about 12 m at under 7 % to two short ramp streets across the middle avenue. All four movements (on and off, both ways), so Pilar, the airport and Isla Larga all reach each other.
 5. **Piers on ground.** Our approach piers stand every 60 m (x 310, 400..640, 730, 790..970) with the 90 m span (640..730) now over the middle avenue. Where a pier stands on Pilar's ground it gets its footing and collider (`pierBoxes` from #770 already gives them collision). His camp's tents and cars are laid out against his own pier spacing and are re-fitted to ours.
 6. **Our two carriageways stay as they are** (24.2 m, a closed 1.2 m median, 1.1 m parapets). His one 30.1 m deck with sidewalks and jumpable 0.8 m barriers is not ported.
 7. **Map, routes and signs**: the route graph loses the trumpet and gains the diamond, Pilar's grid and the tunnel; the airport's map note becomes "Exit 1 to Cayo Pilar, then the drawbridge" or "the Mudshark Tunnel from street 61".
-8. **Boomer Key's beach shelf runs under the highway at x 157..204.** His fix ("standing on the deck over Boomer Key's shelf dropped people into the water", `physics.slopeAt` yielding to a viaduct under the feet) comes with the fort.
+8. **Boomer Key moves** (see "Where Fort Boomer goes"), so its beach shelf no longer runs under the highway at x 157..204. Port his `physics.slopeAt` fix (a viaduct under the feet wins over the seabed below) only if the chosen spot puts land under a deck.
+
+#### Where Fort Boomer goes (the owner wants it moved, 2026-12-10)
+
+The owner asked to move Boomer Key off the mainland's north street, with the cannons still in range of something worth blowing up. His fort is built from its own island's centre, so it moves as a unit; only its bridge (a 90 m bascule from the north street) is tied to the old spot. His cannonballs reach about 400 m at full elevation (`CANNONBALL_SPEED` 85 m/s). Real smoothbore fort guns reached well over a kilometre, so **raise it to about 105 m/s, about 600 m**: still short enough that the fort has to be near its target. Four places:
+
+| | Where | In range | Getting there |
+| --- | --- | --- | --- |
+| **A. Channel fort (recommended)** | A small key at about (2950, 210), south of the highway just east of the cruise channel, like the forts that guard real harbour mouths | The destroyer at anchor (3300, 270, 360 m), which takes blast damage (about fifteen hits sink her) and can shoot back with her guns; boats through the channel; traffic on the high bridge's deck and its east pylon (the bridge isn't destructible: rounds burst on the deck and wreck cars) | Boat, helicopter or parachute: no road. Optionally a short jetty with a boat rental |
+| B. Base rock | A rock at about x -470..-350, z -280..-170, in the 280 m of sea between the military island's west shore and the bay's west wall | The base's runway, parked jets, helicopters and tanks (vehicles blow up; base buildings stay intact as they are today) | Boat only |
+| C. Strip bay fort | A key in the bay west of The Strip, about (4300, -1500) | The Strip's beach and boardwalk crowds and traffic on its avenue (its towers are solid, so rounds only burst on them) | Boat, or a causeway off Bay Road |
+| D. Airport point | A spit off the airport island's south-east corner, about (800, 470) | Aircraft on the runway and apron, the baggage tugs and buses, the jet centre | Road off the airport's perimeter road |
+
+**Recommended: A.** It is the only one where the target fights back: the fort and the destroyer become a duel players can join from either side, and the fort sits on the skyline under the high bridge, where a real channel fort would stand. Its water is open (nothing within 100 m on today's layout), and it is far from the spawn view, which is easier on the Low budget than the old spot 130 m from spawn. B is the runner-up: lots of targets, but its 280 m of sea leaves a cramped island. Away from the north street, the bascule is dropped and the island keeps its name.
 
 #### Clashes to resolve in code (both forks changed the same lists)
 
@@ -2184,7 +2197,7 @@ His short bridge and single deck, his moved Isla Larga and its city, Cayo Sereno
 
 #### Our own airport (#1000)
 
-"Take his airport" replaces ours: the terminal, tower, three hangars, apron vehicles, airfield lights and `client/airport-view.ts` built in #1000 go, with their colliders in `shared/world/airport.ts`. **Recommended exception** (open question 3): keep our parked aircraft, the real CC BY models (ATR 72, business jets, Cessnas) that load within 200 m, on his stands and the jet centre. His side has no parked aircraft except the unmerged code-built airliner.
+"Take his airport" replaces ours: the terminal, tower, three hangars, apron vehicles, airfield lights and `client/airport-view.ts` built in #1000 go, with their colliders in `shared/world/airport.ts`. **Exception, the owner's choice** (decision 3): keep our parked aircraft, the real CC BY models (ATR 72, business jets, Cessnas) that load within 200 m, on his stands and the jet centre. His side has no parked aircraft except the unmerged code-built airliner.
 
 #### Performance (no budget is raised)
 
@@ -2217,18 +2230,21 @@ The fork wasn't run for this spec. These are what the polish pass should expect,
 4. **Bridge and Cayo Pilar.** Remove the trumpet and landing; the new profile (held at +12 over Pilar, then the climb and crest the owner picks); Pilar's trimmed outline, beaches and grid; underpass roads; the diamond on #805 junctions; pier footings; map, routes and signs; Palm Cay gap test. With option A, his `pilar-buildings` houses, shops and towers. `?at=cayo-pilar`.
 5. **The camp.** Scenery between our piers, then residents and dogs in worn clothes. `?at=pilar-camp`.
 6. **Ephue Bank and its protest.** The second bank site and `site` byte, then the sixteen protesters. `?at=ephue-bank`.
-7. **The march**, as the owner decides (open question 4).
-8. **Boomer Key and Fort Boomer.** The island and bridge (with the viaduct-under-feet fix), the fort and moat, casemates and stairs, furniture, then the manned cannons. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
+7. **A local march** on his march code: a mixed crowd, no real movement's name (owner decision 4).
+8. **Boomer Key and Fort Boomer**, at the place the owner picks ("Where Fort Boomer goes"). The island, the fort and moat, casemates and stairs, furniture, then the manned cannons at about 600 m range. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
 
 Later, each on its own go: the jet centre's lounge and hangar, flyable private jets, flyable airliners, airport staff and travellers.
 
-#### Open questions for the owner
+#### Owner decisions
 
-1. **Bridge climb**: lower the crest to +75 and keep a 4.8 % climb (recommended), or keep +85 and climb about 5.8 %?
-2. **Cayo Pilar**: all of it, trimmed for Palm Cay, with his buildings branch (recommended), or only the strip under the highway?
-3. **Our airport's parked aircraft**: keep the real ATR 72, business jets and Cessnas on his stands (recommended), or remove everything from #1000?
-4. **The march**: as built it is a column of only Black marchers under a "BLACK LIVES MATTER" banner, walking a street where players can shoot and run them over. In a game with this title that reads as an invitation to kill a real movement's marchers, and it is the piece most likely to get the game reported, delisted or pulled from hosting. Recommended: port the bank protest as it is (a mixed crowd against the bank) and either skip the march or make it a mixed local march with no real movement's name, for example tenants marching for Cayo Pilar. Porting it unchanged is the owner's call.
-5. **Brother's ongoing work**: port from the pinned commit `fca96018` (recommended) and treat anything newer as a separate request, or follow his `main` as it moves?
+1. **Bridge climb (2026-12-09): crest lowered to +75, about a 4.8 % climb** after Cayo Pilar (B2).
+2. **Cayo Pilar (2026-12-10): all of it**, trimmed for Palm Cay, with his `pilar-buildings` houses, shops and towers (option A).
+3. **Our airport's parked aircraft (2026-12-10): kept.** The real ATR 72, business jets and Cessnas from #1000 stand on his stands and the jet centre; everything else from #1000 goes.
+4. **The march (2026-12-10): not ported as built.** Phase 7 reuses his march code for a mixed crowd of local people with no real movement's name or banner (tenants marching for Cayo Pilar). The bank protest is ported as built.
+5. **Source (2026-12-10): pinned to his commit `fca96018`** (2026-12-08). Anything newer on his side is a separate request.
+6. **Fort Boomer's place: open** (see "Where Fort Boomer goes"; recommended A, the channel fort).
+
+Still spec only: nothing is built until the owner says go.
 
 ### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 
