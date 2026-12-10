@@ -98,6 +98,12 @@ const HULL = 0x0008_ffff;
 const WALKER_QUERY = 0xffff_fff5;
 /** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
 const SLOPE_QUERY = 0xffff_fff9;
+/** Slots in carGround's cache (a power of two). */
+const GROUND_CACHE = 4096;
+/** Slack round a moved box's bounds and a query's reach (m): past any query's target distance and Rapier's skins. */
+const MOVED_SLACK = 0.5;
+/** How far a character sweep reaches from the capsule's centre before its move (m): the capsule, autostep, snap and slack. */
+const SWEEP_REACH = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + 1;
 /** The fields of Rapier's KinematicCharacterController that its computeColliderMovement passes to the wasm (moveProbe). */
 interface RawController {
   raw: { computeColliderMovement(dt: number, broadPhase: unknown, narrowPhase: unknown, bodies: unknown, colliders: unknown, handle: number, delta: unknown, applyImpulses: boolean, mass: number | null, flags: number | undefined, groups: number | undefined, predicate: undefined): void };
@@ -347,7 +353,14 @@ export class PhysicsWorld {
   private readonly madeOn = new Map<Land, CayDef>();
   /** The decks on piles: stood on over a beach's slope (slopeAt). */
   private piers: readonly Land[] = [];
+  /** A change the broad phase must take in before the next query of any kind (refresh). */
   private dirty = true;
+  /**
+   * Vehicle boxes moved since the last refresh, flat: the box's bounds (minX, minY, minZ, maxX, maxY, maxZ) and its id.
+   * A query that cannot reach any of them needs no refresh first (flushNear): Rapier tests a collider where it stands
+   * now, so a leaf the broad phase hasn't moved yet only matters to a query that overlaps where the collider went.
+   */
+  private readonly moved: number[] = [];
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
   private hasBank = false;
@@ -1036,7 +1049,8 @@ export class PhysicsWorld {
 
   /** Runs `controller` for the probe capsule standing at `at`, then parks the probe again. */
   private sweep(controller: RAPIER.KinematicCharacterController, at: { x: number; y: number; z: number }, dx: number, dz: number, keep: ((other: RAPIER.Collider) => boolean) | undefined, groups?: number): { x: number; y: number; z: number } {
-    this.flush();
+    const r = SWEEP_REACH + Math.abs(dx) + Math.abs(dz);
+    this.flushNear(at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
     this.probe.setTranslation(at);
     if (keep) controller.computeColliderMovement(this.probe, { x: dx, y: 0, z: dz }, undefined, groups, keep);
     else this.moveProbe(controller, dx, dz, groups);
@@ -1267,7 +1281,7 @@ export class PhysicsWorld {
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, hull?: readonly (readonly number[])[]): void {
     const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false, reach: Math.hypot(shape.halfWidth, shape.halfHeight, shape.halfLength) });
     this.boxByHandle.set(collider.handle, id);
     if (hull) {
       const lift = centre ?? shape.halfHeight;
@@ -1282,6 +1296,7 @@ export class PhysicsWorld {
       const parts = hull.map((p) => new RAPIER.ConvexPolyhedron(Float32Array.from(p), null));
       const body = this.world.createCollider(RAPIER.ColliderDesc.compound(parts, parts.map(() => ({ x: 0, y: -lift, z: 0 })), parts.map(() => ({ x: 0, y: 0, z: 0, w: 1 }))));
       this.hulls.set(id, { collider: body, half, bounds: new RAPIER.Cuboid(half.x, half.y, half.z), x: 0, y: 0, z: 0 });
+      this.boxes.get(id)!.reach = Math.hypot(half.x, half.y, half.z);
       this.hullHandles.add(body.handle);
       body.setCollisionGroups(HULL);
       this.boxByHandle.set(body.handle, id);
@@ -1520,11 +1535,33 @@ export class PhysicsWorld {
 
   /** What a car's wheels stand on at (x, z): a bridge's deck, else water.ts carGround (a beach, or the street). */
   carGround(x: number, z: number, ref = Infinity): CarGround {
+    // Most asks repeat one from a tick or two before to the bit (someone standing still, a car stopped at a light): the
+    // answer is a pure function of the spot while the drawbridges hold still, so it's kept in a small direct-mapped cache.
+    const slot = (((Math.floor(x * 8) * 73856093) ^ (Math.floor(z * 8) * 19349663)) >>> 0) & (GROUND_CACHE - 1);
+    const keys = this.groundKeys;
+    const k = slot * 3;
+    const sand = this.groundSand[slot]!;
+    if (sand !== 0 && keys[k] === x && keys[k + 1] === z && keys[k + 2] === ref) return { y: this.groundY[slot]!, sand: sand === 2 };
+    const g = this.groundUncached(x, z, ref);
+    keys[k] = x;
+    keys[k + 1] = z;
+    keys[k + 2] = ref;
+    this.groundY[slot] = g.y;
+    this.groundSand[slot] = g.sand ? 2 : 1;
+    return g;
+  }
+
+  private groundUncached(x: number, z: number, ref: number): CarGround {
     const base = this.baseGround(x, z);
     if (this.viaducts.empty) return base;
     const v = this.viaducts.surfaceAt(x, z, ref);
     return v && v.h > base.y ? { y: v.h, sand: false } : base;
   }
+
+  /** carGround's cache, by slot: the spot asked (x, z, ref), the answer's height, and its sand (0 empty, 1 no, 2 yes). */
+  private readonly groundKeys = new Float64Array(3 * GROUND_CACHE);
+  private readonly groundY = new Float64Array(GROUND_CACHE);
+  private readonly groundSand = new Uint8Array(GROUND_CACHE);
 
   /** The road under something at height `ref` at (x, z), if it's a viaduct's and above the ground there. */
   viaductUnder(x: number, z: number, ref = Infinity): ViaductSurface | undefined {
@@ -1617,7 +1654,18 @@ export class PhysicsWorld {
     box.pz = z;
     box.pyaw = yaw;
     this.pose(id, box, x, y, z, yawQuat(yaw));
-    this.dirty = true;
+    this.markMoved(id, box);
+  }
+
+  /** After pose(): box `id` moved, for the next query near it to refresh first (moved). A ship's deck is a hard change. */
+  private markMoved(id: number, box: Box): void {
+    if (box.held) return;
+    if (this.decks.has(id)) {
+      this.dirty = true;
+      return;
+    }
+    const r = box.reach + MOVED_SLACK;
+    this.moved.push(box.x - r, box.y - r, box.z - r, box.x + r, box.y + r, box.z + r, id);
   }
 
   /**
@@ -1629,7 +1677,7 @@ export class PhysicsWorld {
     if (!box) return;
     this.pose(id, box, x, y, z, q);
     box.px = NaN;
-    this.dirty = true;
+    this.markMoved(id, box);
   }
 
   /**
@@ -1727,7 +1775,11 @@ export class PhysicsWorld {
   sweepBox(id: number, x: number, z: number, yaw: number, dx: number, dz: number): SweepHit | null {
     const box = this.boxes.get(id);
     if (!box) return null;
-    this.flush();
+    {
+      const y = this.boxY(box, x, z);
+      const r = box.reach + MOVED_SLACK;
+      this.flushNear(Math.min(x, x + dx) - r, y - r - 0.05, Math.min(z, z + dz) - r, Math.max(x, x + dx) + r, y + r + 0.05, Math.max(z, z + dz) + r, this.hulls.has(id) ? -1 : id);
+    }
     const length = Math.hypot(dx, dz);
     if (length < 1e-6) return null;
     const own = box.collider;
@@ -1821,7 +1873,11 @@ export class PhysicsWorld {
   boxBlocked(id: number, x: number, z: number, yaw: number, inset = 0): boolean {
     const box = this.boxes.get(id);
     if (!box) return false;
-    this.flush();
+    {
+      const y = this.boxY(box, x, z) + 0.05;
+      const r = box.reach + MOVED_SLACK;
+      this.flushNear(x - r, y - r, z - r, x + r, y + r, z + r, this.hulls.has(id) ? -1 : id);
+    }
     const own = box.collider;
     const e = box.shape.halfExtents;
     const shape = inset > 0 ? new RAPIER.Cuboid(e.x - inset, e.y - inset, e.z - inset) : box.shape;
@@ -1847,7 +1903,13 @@ export class PhysicsWorld {
    * from an aircraft, which the bay's invisible edge walls don't stop (they are there for boats and swimmers).
    */
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: number | ((vehicle: number) => boolean), air = false): RayHit | null {
-    this.flush();
+    if (!Number.isFinite(max)) this.flush();
+    else {
+      const ex = ox + dx * max;
+      const ey = oy + dy * max;
+      const ez = oz + dz * max;
+      this.flushNear(Math.min(ox, ex) - MOVED_SLACK, Math.min(oy, ey) - MOVED_SLACK, Math.min(oz, ez) - MOVED_SLACK, Math.max(ox, ex) + MOVED_SLACK, Math.max(oy, ey) + MOVED_SLACK, Math.max(oz, ez) + MOVED_SLACK);
+    }
     const skips = (c: RAPIER.Collider): boolean => {
       if (skip === undefined) return false;
       const box = this.boxByHandle.get(c.handle);
@@ -1943,6 +2005,8 @@ export class PhysicsWorld {
       l.collider.setTranslation(pose);
       l.collider.setRotation(pose.q);
     }
+    // The ground under a leaf moved with it (carGround's cache).
+    this.groundSand.fill(0);
     this.dirty = true;
   }
 
@@ -1957,10 +2021,23 @@ export class PhysicsWorld {
     const w = this.world;
     w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
+    this.moved.length = 0;
   }
 
   private flush(): void {
-    if (this.dirty) this.refresh();
+    if (this.dirty || this.moved.length) this.refresh();
+  }
+
+  /**
+   * flush() for a query that reaches no further than the box (x0, y0, z0)..(x1, y1, z1) and never meets vehicle `skip`'s
+   * colliders: a box moved since the last refresh that it can't touch needs no refresh yet (moved).
+   */
+  private flushNear(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, skip = -1): void {
+    if (this.dirty) return this.refresh();
+    const m = this.moved;
+    for (let i = 0; i < m.length; i += 7) {
+      if (m[i + 6] !== skip && m[i]! <= x1 && m[i + 3]! >= x0 && m[i + 1]! <= y1 && m[i + 4]! >= y0 && m[i + 2]! <= z1 && m[i + 5]! >= z0) return this.refresh();
+    }
   }
 
   /**
@@ -2198,6 +2275,8 @@ interface Box {
   z: number;
   q: Quat;
   held: boolean;
+  /** A sphere round its centre holding its collider (or its hull) at any attitude (m): what a move can touch (moved). */
+  reach: number;
 }
 
 /** An aircraft's body (see `hulls`), and where it stands while enabled (float32, as Rapier holds it). */
