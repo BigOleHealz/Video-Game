@@ -86,6 +86,8 @@ export const PLACES: readonly PlaceSpec[] = [
   // A Strip crossroads: on the corner of Atlantic Avenue and a cross street, looking up the avenue where traffic runs.
   { id: 'strip-avenue', name: 'The Strip (Isla Larga): Atlantic Avenue crossroads', x: ATLANTIC_AVE_X - 8, z: STRIP_STREETS[3]! + 8, look: { x: ATLANTIC_AVE_X, z: STRIP_STREETS[3]! - 60 } },
   // The city.
+  // The mainland seawall, where the bay gulls perch and wheel (shared/birds.ts FLOCKS[0]); look out at the parapet.
+  { id: 'gulls', name: 'Seagulls on the mainland seawall', x: 27, z: -57.4, look: { x: 26, z: -60.25 } },
   // The airport island (the brother's buildings, airport-*.ts; private-aviation.ts).
   { id: 'airport-terminal', name: 'Airport: terminal entrance on the spur road', x: TERMINAL.east + 14, z: TERMINAL_ENTRANCE_Z + 6, look: { x: TERMINAL.east, z: TERMINAL_ENTRANCE_Z } },
   { id: 'airport-hangars', name: 'Airport: the airline hangars from the apron', x: AIRPORT_HANGARS[1]!.x + 50, z: AIRPORT_APRON_Z + 18, look: { x: AIRPORT_HANGARS[1]!.x, z: AIRLINE_HANGAR.south } },
