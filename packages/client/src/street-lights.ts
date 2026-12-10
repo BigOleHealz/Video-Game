@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { RegionSlots } from './region-slots';
 import { litPoolMaterial } from './lit-pool';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { float, instancedBufferAttribute, uniform } from 'three/tsl';
@@ -49,19 +50,16 @@ export class StreetLights {
    * dance floor and pool, so the crowd isn't a row of silhouettes at night.
    */
   /**
-   * Each lamp's instance slot. Lamps `far` picks (the Strip's, 4.7 km out) take the last slots, so `limit` can leave
-   * them out by drawing fewer instances; the rest keep their order.
+   * Each lamp's instance slot, by region (region-slots.ts): the lamps of a far place (the Strip, 4.7 km out; Cayo
+   * Pilar) are drawn only while `limit` shows their region.
    */
-  private readonly slot: number[];
-  /** How many lamps aren't `far`'s: the instances `limit(false)` draws. */
-  readonly nearCount: number;
+  private readonly slots: RegionSlots;
+  /** Each lamp's matrix now: standing (`rest`) or where a car laid it. */
+  private readonly current: THREE.Matrix4[] = [];
 
-  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = [], far: (lamp: Pose) => boolean = () => false) {
+  constructor(lamps: Pose[], poolSize: number, castShadows: boolean, extra: readonly { x: number; y: number; z: number }[] = [], region: (lamp: Pose) => number = () => 0) {
     this.lamps = lamps;
-    const order = [...lamps.keys()].sort((a, b) => Number(far(lamps[a]!)) - Number(far(lamps[b]!)) || a - b);
-    this.slot = new Array<number>(lamps.length);
-    order.forEach((lamp, k) => (this.slot[lamp] = k));
-    this.nearCount = lamps.filter((l) => !far(l)).length;
+    this.slots = new RegionSlots(lamps.map(region));
     const pole = new THREE.CylinderGeometry(0.07, 0.1, POLE_HEIGHT, 8).translate(0, POLE_HEIGHT / 2, 0);
     const arm = new THREE.BoxGeometry(0.08, 0.08, ARM).translate(0, POLE_HEIGHT - 0.1, -ARM / 2);
     const postGeometry = mergeGeometries([pole, arm])!;
@@ -80,9 +78,10 @@ export class StreetLights {
     this.bulbs = lamps.map((lamp, i) => {
       q.setFromAxisAngle(up, lamp.yaw);
       m.compose(new THREE.Vector3(lamp.x, 0, lamp.z), q, one);
-      this.posts.setMatrixAt(this.slot[i]!, m);
-      this.heads.setMatrixAt(this.slot[i]!, m);
+      this.posts.setMatrixAt(this.slots.slot[i]!, m);
+      this.heads.setMatrixAt(this.slots.slot[i]!, m);
       this.rest.push(m.clone());
+      this.current.push(this.rest[i]!);
       return new THREE.Vector3(0, POLE_HEIGHT - 0.3, -ARM + 0.1).applyQuaternion(q).add(new THREE.Vector3(lamp.x, 0, lamp.z));
     });
     for (const e of extra) this.bulbs.push(new THREE.Vector3(e.x, e.y, e.z));
@@ -97,9 +96,10 @@ export class StreetLights {
     this.pools.name = 'lamp-pools';
     this.pools.renderOrder = 1;
     // A pool under each lamp post's bulb only (the extra lights hang over the club's deck, not a street).
-    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(this.slot[i]!, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
+    for (let i = 0; i < lamps.length; i++) this.pools.setMatrixAt(this.slots.slot[i]!, m.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
     this.pools.visible = false;
     this.group.add(this.pools);
+    this.setCount();
 
     for (let i = 0; i < Math.min(poolSize, this.bulbs.length); i++) {
       const light = new THREE.SpotLight(0xffc48a, 0, 30, 1.1, 1, 2);
@@ -122,10 +122,11 @@ export class StreetLights {
       m = this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.one);
       this.down.add(i);
     } else this.down.delete(i);
-    this.poolStrength.setX(this.slot[i]!, pose ? 0 : 1);
+    this.current[i] = pose ? m.clone() : m;
+    this.poolStrength.setX(this.slots.slot[i]!, pose ? 0 : 1);
     this.poolStrength.needsUpdate = true;
-    this.posts.setMatrixAt(this.slot[i]!, m);
-    this.heads.setMatrixAt(this.slot[i]!, m);
+    this.posts.setMatrixAt(this.slots.slot[i]!, m);
+    this.heads.setMatrixAt(this.slots.slot[i]!, m);
     this.posts.instanceMatrix.needsUpdate = true;
     this.heads.instanceMatrix.needsUpdate = true;
     // A fallen pole can lie outside the instances' old bounds.
@@ -134,15 +135,31 @@ export class StreetLights {
   }
 
   /**
-   * Draws the far lamps (the constructor's `far`) or leaves them out: an instanced mesh draws every instance wherever it
-   * stands, so the Strip's are dropped while the camera is far from it.
+   * Draws the regions `mask` sets (bit r for region r; region 0 always) and leaves the rest out: an instanced mesh
+   * draws every instance wherever it stands, so a far place's lamps are dropped while the camera is far from it.
    */
-  limit(withFar: boolean): void {
-    const count = withFar ? this.lamps.length : this.nearCount;
-    if (this.posts.count === count) return;
-    this.posts.count = count;
-    this.heads.count = count;
-    this.pools.count = count;
+  limit(mask: number): void {
+    if (!this.slots.show(mask)) return;
+    const pool = new THREE.Matrix4();
+    for (let i = 0; i < this.lamps.length; i++) {
+      const k = this.slots.slot[i]!;
+      this.posts.setMatrixAt(k, this.current[i]!);
+      this.heads.setMatrixAt(k, this.current[i]!);
+      this.pools.setMatrixAt(k, pool.makeTranslation(this.bulbs[i]!.x, POOL_Y, this.bulbs[i]!.z));
+      this.poolStrength.setX(k, this.down.has(i) ? 0 : this.spotted.has(i) ? POOL_UNDER_SPOT : 1);
+    }
+    for (const mesh of [this.posts, this.heads, this.pools]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = null;
+    }
+    this.poolStrength.needsUpdate = true;
+    this.setCount();
+  }
+
+  private setCount(): void {
+    this.posts.count = this.slots.count;
+    this.heads.count = this.slots.count;
+    this.pools.count = this.slots.count;
   }
 
   /** Whether a lamp post is drawn standing upright within `r` of (x, z), read from the instances (for tests). */
@@ -206,12 +223,12 @@ export class StreetLights {
     let changed = false;
     for (const i of this.spotted) {
       if (now.has(i)) continue;
-      this.poolStrength.setX(this.slot[i]!, this.down.has(i) ? 0 : 1);
+      this.poolStrength.setX(this.slots.slot[i]!, this.down.has(i) ? 0 : 1);
       changed = true;
     }
     for (const i of now) {
       if (this.spotted.has(i)) continue;
-      this.poolStrength.setX(this.slot[i]!, POOL_UNDER_SPOT);
+      this.poolStrength.setX(this.slots.slot[i]!, POOL_UNDER_SPOT);
       changed = true;
     }
     this.spotted = now;

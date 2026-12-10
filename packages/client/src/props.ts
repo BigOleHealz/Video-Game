@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, color, instancedBufferAttribute, mix, step, uniform, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RegionSlots } from './region-slots';
 import { palmTrees, signalLight, signalPoses, type BlockLayout, type PropPose as FallPose } from '@game/shared';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { AssetLibrary } from './assets';
@@ -82,6 +83,12 @@ export class StreetProps {
   private readonly lastView = new THREE.Matrix4();
   /** The signals: one instanced mesh per kit material, and each signal's standing matrix. */
   private signals: { meshes: THREE.InstancedMesh[]; rest: THREE.Matrix4[]; lit: THREE.InstancedBufferAttribute | null } = { meshes: [], rest: [], lit: null };
+  /**
+   * The signals' instance slots by region (region-slots.ts): a far place's (the Strip's, Cayo Pilar's) are drawn only
+   * while `limitSignals` shows it. Each signal's matrix now (standing or felled), phase group and power.
+   */
+  private signalSlots = new RegionSlots([]);
+  private signalNow: { matrix: THREE.Matrix4; group: number; power: number }[] = [];
   /** Knocked palms waiting for the palm model (placed as it loads). */
   private pendingPalms = new Map<number, FallPose>();
   /** Each palm's standing pose (before the sub-mesh's own transform). */
@@ -95,18 +102,21 @@ export class StreetProps {
   private readonly size = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
 
-  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number; palmDistant: number }) {
+  constructor(kit: Kit, layout: BlockLayout, private quality: { propShadows: boolean; palmRange: number; palmNear: number; palmDistant: number }, region: (x: number, z: number) => number = () => 0) {
     this.group.name = 'street-props';
     const signals = signalPoses(layout);
+    this.signalSlots = new RegionSlots(signals.map((s) => region(s.x, s.z)));
+    const slot = this.signalSlots.slot;
     if (signals.length) {
       // One signal at the origin, drawn once per corner (instanced: a knocked one moves on its own). Each instance
       // carries its phase group (x) and whether it still has power (y: a felled signal goes dark).
       const one: Placement[] = [{ piece: 'traffic-signal', x: 0, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1, u: 0, v: 0, tint: 0xffffff, accent: 0x2b2d2f, lit: 0 }];
       const lit = new THREE.InstancedBufferAttribute(new Float32Array(signals.length * 2), 2);
-      signals.forEach((s, i) => lit.setXY(i, s.group, 1));
+      signals.forEach((s, i) => lit.setXY(slot[i]!, s.group, 1));
       this.signals.lit = lit;
       const up = new THREE.Vector3(0, 1, 0);
       this.signals.rest = signals.map((s) => new THREE.Matrix4().compose(new THREE.Vector3(s.x, 0, s.z), new THREE.Quaternion().setFromAxisAngle(up, s.yaw), new THREE.Vector3(1, 1, 1)));
+      this.signalNow = signals.map((s, i) => ({ matrix: this.signals.rest[i]!.clone(), group: s.group, power: 1 }));
       // The three lamps and the backplates' yellow border share one mesh (one draw): each vertex knows its part
       // (0 red, 1 amber, 2 green, 3 border).
       const lamps = ['signal-red', 'signal-amber', 'signal-green', 'signal-border'];
@@ -114,7 +124,8 @@ export class StreetProps {
       const lampParts: THREE.BufferGeometry[] = [];
       const add = (g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): void => {
         const mesh = new THREE.InstancedMesh(g, material, signals.length);
-        this.signals.rest.forEach((m, i) => mesh.setMatrixAt(i, m));
+        this.signals.rest.forEach((m, i) => mesh.setMatrixAt(slot[i]!, m));
+        mesh.count = this.signalSlots.count;
         mesh.name = `signals:${name}`;
         mesh.castShadow = shadows;
         mesh.receiveShadow = true;
@@ -162,21 +173,45 @@ export class StreetProps {
     const rest = this.signals.rest[i];
     if (!rest || !this.signals.lit) return;
     const m = pose ? this.scratch.compose(this.at.set(pose.x, pose.y, pose.z), this.turn.set(pose.qx, pose.qy, pose.qz, pose.qw), this.size.set(1, 1, 1)) : rest;
+    const k = this.signalSlots.slot[i]!;
+    const now = this.signalNow[i]!;
+    now.matrix.copy(m);
+    now.power = pose ? 0 : 1;
     for (const mesh of this.signals.meshes) {
-      mesh.setMatrixAt(i, m);
+      mesh.setMatrixAt(k, m);
       mesh.instanceMatrix.needsUpdate = true;
       // A fallen mast can lie outside the old bounds.
       mesh.boundingSphere = null;
     }
-    this.signals.lit.setY(i, pose ? 0 : 1);
+    this.signals.lit.setY(k, now.power);
     this.signals.lit.needsUpdate = true;
+  }
+
+  /**
+   * Draws the signals of the regions `mask` sets (bit r for region r; region 0 always) and leaves the rest out: an
+   * instanced mesh draws every instance wherever it stands, so a far place's signals cost their triangles from anywhere.
+   */
+  limitSignals(mask: number): void {
+    const lit = this.signals.lit;
+    if (!lit || !this.signalSlots.show(mask)) return;
+    this.signalNow.forEach((now, i) => {
+      const k = this.signalSlots.slot[i]!;
+      for (const mesh of this.signals.meshes) mesh.setMatrixAt(k, now.matrix);
+      lit.setXY(k, now.group, now.power);
+    });
+    lit.needsUpdate = true;
+    for (const mesh of this.signals.meshes) {
+      mesh.count = this.signalSlots.count;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = null;
+    }
   }
 
   /** Whether signal `i` is drawn standing (tests). */
   signalStanding(i: number): boolean {
     const mesh = this.signals.meshes[0];
     if (!mesh) return false;
-    mesh.getMatrixAt(i, this.scratch);
+    mesh.getMatrixAt(this.signalSlots.slot[i]!, this.scratch);
     return this.scratch.elements[5]! > 0.9;
   }
 
