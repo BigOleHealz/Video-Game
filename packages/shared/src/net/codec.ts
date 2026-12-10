@@ -309,6 +309,14 @@ export interface VehicleSnapshot {
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
+/**
+ * The people who live in the camp under the highway on Cayo Pilar (world/pilar-camp-people.ts) have `look` from here
+ * up to LUCERO_LOOK: CAMP_LOOK + the street body they wear (an index into the street cast, below PED_LOOKS), drawn in
+ * clothes worn by living outdoors.
+ */
+export const CAMP_LOOK = 96;
+/** Whether a pedestrian's `look` is a camp resident's; their street body is `look - CAMP_LOOK`. */
+export const isCampLook = (look: number): boolean => look >= CAMP_LOOK && look < LUCERO_LOOK;
 /** Club Lucero's people (staff, queue, dancers, patrons) have `look` from here up to POLICE_LOOK (an index into LUCERO_BODIES). */
 export const LUCERO_LOOK = 112;
 export { LUCERO_ATHLETE_BODY } from '../leisure/athlete-look';

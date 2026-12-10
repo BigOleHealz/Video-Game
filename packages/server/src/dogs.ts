@@ -253,10 +253,10 @@ export class Dogs {
     }
   }
 
-  /** Dogs that aren't police K9s (the room's `count` is of these). */
+  /** Dogs that are walked, not police K9s nor tied up at a post (the room's `count` is of these). */
   private pets(): number {
     let n = 0;
-    for (const d of this.dogs.values()) if (!d.k9) n++;
+    for (const d of this.dogs.values()) if (!d.k9 && !d.tied) n++;
     return n;
   }
 

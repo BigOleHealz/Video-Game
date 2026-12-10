@@ -41,6 +41,8 @@ export enum CampKind {
   Grime,
   /** A scrap of litter: a can, a bottle, paper, a cup. */
   Litter,
+  /** An upturned crate by the fire: a seat. */
+  Crate,
 }
 
 export interface CampItem {
@@ -69,6 +71,7 @@ export const CAMP_SHAPE: Record<CampKind, { hx: number; hz: number; h: number; s
   [CampKind.Boxes]: { hx: 0.7, hz: 0.6, h: 0.35, solid: false },
   [CampKind.Grime]: { hx: 1.4, hz: 1.1, h: 0.02, solid: false },
   [CampKind.Litter]: { hx: 0.15, hz: 0.15, h: 0.1, solid: false },
+  [CampKind.Crate]: { hx: 0.2, hz: 0.2, h: 0.4, solid: true },
 };
 
 /** Clearance kept from the strip's edges (the deck's shadow line) and from the sidewalks of the streets crossing under (m). */
@@ -190,6 +193,11 @@ function camp(rng: Rng, place: (kind: CampKind, x: number, z: number, spread: nu
   const drum = place(CampKind.Drum, x, z, 3, undefined, { fire: rng.next() < 0.75 });
   if (!drum) return;
   const fire = { x: drum.x, z: drum.z };
+  // A seat or two by the fire: upturned crates, turned to it.
+  for (let i = 1 + rng.int(0, 2); i > 0; i--) {
+    const a = rng.next() * Math.PI * 2;
+    place(CampKind.Crate, fire.x + Math.cos(a) * 1.6, fire.z + Math.sin(a) * 1.6, 0.6, fire);
+  }
   const shelters = 3 + rng.int(0, 3);
   const turn = rng.next() * Math.PI * 2;
   for (let i = 0; i < shelters; i++) {

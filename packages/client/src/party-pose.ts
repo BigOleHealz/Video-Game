@@ -1,4 +1,4 @@
-import { CLUB_POOL_SURFACE, luceroPoleAt, luceroSeatAt, PartyAct, PARTY_SPOTS } from '@game/shared';
+import { campSeatAt, CLUB_POOL_SURFACE, luceroPoleAt, luceroSeatAt, PartyAct, PARTY_SPOTS } from '@game/shared';
 import type { PartyClip } from './locomotion';
 
 /** A fixed per-person number in [0, 1) from their id, so every client picks the same for them. */
@@ -49,7 +49,7 @@ function luceroDance(id: number, seconds: number, x: number, z: number): PartyCl
 
 /** The party mark someone stands at (x, z) on, if any (to find a seated one's seat). */
 export function partySpotAt(x: number, z: number): { seat?: number } | undefined {
-  return PARTY_SPOTS.find((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05) ?? luceroSeatAt(x, z);
+  return PARTY_SPOTS.find((s) => Math.abs(s.x - x) < 0.05 && Math.abs(s.z - z) < 0.05) ?? luceroSeatAt(x, z) ?? campSeatAt(x, z);
 }
 
 /** Where a swimming partier's body is drawn from: the swim clips put the waterline at the root. */

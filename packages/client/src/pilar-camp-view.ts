@@ -80,10 +80,10 @@ function itemParts(c: CampItem, i: number): THREE.BufferGeometry[] {
       // The pallet floor and a sleeping bag on it.
       out.push(box(2.6, 0.13, 2.0, 0, 0.065, 0.05, pick(WOOD, h(1))));
       out.push(box(0.8, 0.14, 1.8, (h(2) - 0.5) * 0.8, 0.2, 0.1, pick(TENT_COLOURS, h(3))));
-      // Two poles at the front, the tarp sloping from them back to the ground, weighed down with a tyre-sized stone.
+      // Two poles at the front (towards the fire), the tarp sloping from their tops back to the ground, a stone on its foot.
       for (const x of [-1.4, 1.4]) out.push(part(new THREE.CylinderGeometry(0.03, 0.035, s.h, 5).translate(x, s.h / 2, -1.1), 0x5a5048));
       const run = Math.hypot(2.3, s.h - 0.1);
-      out.push(part(new THREE.BoxGeometry(3.0, 0.025, run).rotateX(-Math.atan2(s.h - 0.1, 2.3)).translate(0, s.h / 2 + 0.05, 0.05), colour));
+      out.push(part(new THREE.BoxGeometry(3.0, 0.025, run).rotateX(Math.atan2(s.h - 0.1, 2.3)).translate(0, s.h / 2 + 0.05, 0.05), colour));
       out.push(box(0.45, 0.2, 0.3, 1.1, 0.1, 1.2, 0x5b5852));
       break;
     }
@@ -166,6 +166,14 @@ function itemParts(c: CampItem, i: number): THREE.BufferGeometry[] {
       else if (kind === 1) out.push(part(new THREE.CylinderGeometry(0.035, 0.04, 0.26, 6).rotateZ(Math.PI / 2).translate(0, 0.04, 0), pick([0x3d6b3a, 0x6b4a2a, 0xb9c4c4], h(2)))); // a bottle
       else if (kind === 2) out.push(box(0.28, 0.01, 0.21, 0, 0.06, 0, pick([0xd8d4c8, 0xbdb7a6, 0xc9c3a6], h(2)))); // paper
       else out.push(part(new THREE.IcosahedronGeometry(0.12, 0).scale(1, 0.5, 1.3).translate(0, 0.05, 0), colour)); // a bag
+      break;
+    }
+    case CampKind.Crate: {
+      // A plastic milk crate upturned for a seat: its walls, its open grid as darker bands, a folded cloth on top.
+      const col = pick([0x2c4f8a, 0x8a2c2c, 0x3a6a3a, 0x2a2a2a], c.v);
+      out.push(box(s.hx * 2, s.h, s.hz * 2, 0, s.h / 2, 0, col));
+      for (const y of [0.12, 0.26]) out.push(box(s.hx * 2 + 0.01, 0.05, s.hz * 2 + 0.01, 0, y, 0, 0x151515));
+      if (h(1) > 0.5) out.push(box(s.hx * 1.8, 0.03, s.hz * 1.8, 0, s.h + 0.015, 0, pick(TENT_COLOURS, h(2))));
       break;
     }
     case CampKind.Car:
