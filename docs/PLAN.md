@@ -2161,20 +2161,37 @@ The brother cut his crossing to a quarter and put Isla Larga 1.1 km out. **We ke
 5. **Piers on ground.** Our approach piers stand every 60 m (x 310, 400..640, 730, 790..970) with the 90 m span (640..730) now over the middle avenue. Where a pier stands on Pilar's ground it gets its footing and collider (`pierBoxes` from #770 already gives them collision). His camp's tents and cars are laid out against his own pier spacing and are re-fitted to ours.
 6. **Our two carriageways stay as they are** (24.2 m, a closed 1.2 m median, 1.1 m parapets). His one 30.1 m deck with sidewalks and jumpable 0.8 m barriers is not ported.
 7. **Map, routes and signs**: the route graph loses the trumpet and gains the diamond, Pilar's grid and the tunnel; the airport's map note becomes "Exit 1 to Cayo Pilar, then the drawbridge" or "the Mudshark Tunnel from street 61".
-8. **Boomer Key moves** (see "Where Fort Boomer goes"), so its beach shelf no longer runs under the highway at x 157..204. Port his `physics.slopeAt` fix (a viaduct under the feet wins over the seabed below) only if the chosen spot puts land under a deck.
+8. **Boomer Key moves north-west of Lantern Point** (see "Where Fort Boomer goes"), so its beach shelf no longer runs under the highway at x 157..204, and his `physics.slopeAt` fix for that isn't needed.
 
-#### Where Fort Boomer goes (the owner wants it moved, 2026-12-10)
+#### Where Fort Boomer goes: north-west of Lantern Point (owner's choice, 2026-12-10)
 
-The owner asked to move Boomer Key off the mainland's north street, with the cannons still in range of something worth blowing up. His fort is built from its own island's centre, so it moves as a unit; only its bridge (a 90 m bascule from the north street) is tied to the old spot. His cannonballs reach about 400 m at full elevation (`CANNONBALL_SPEED` 85 m/s). Real smoothbore fort guns reached well over a kilometre, so **raise it to about 105 m/s, about 600 m**: still short enough that the fort has to be near its target. Four places:
+The owner asked to move Boomer Key off the mainland's north street, with the cannons still in range of something worth blowing up, and chose **north-west of Lantern Point**. His fort is built from its own island's centre, so it moves as a unit; its bascule from the north street is dropped. His cannonballs reach about 400 m at full elevation (`CANNONBALL_SPEED` 85 m/s). Real smoothbore fort guns reached well over a kilometre, so **raise it to about 105 m/s, about 600 m**.
 
-| | Where | In range | Getting there |
-| --- | --- | --- | --- |
-| **A. Channel fort (recommended)** | A small key at about (2950, 210), south of the highway just east of the cruise channel, like the forts that guard real harbour mouths | The destroyer at anchor (3300, 270, 360 m), which takes blast damage (about fifteen hits sink her) and can shoot back with her guns; boats through the channel; traffic on the high bridge's deck and its east pylon (the bridge isn't destructible: rounds burst on the deck and wreck cars) | Boat, helicopter or parachute: no road. Optionally a short jetty with a boat rental |
-| B. Base rock | A rock at about x -470..-350, z -280..-170, in the 280 m of sea between the military island's west shore and the bay's west wall | The base's runway, parked jets, helicopters and tanks (vehicles blow up; base buildings stay intact as they are today) | Boat only |
-| C. Strip bay fort | A key in the bay west of The Strip, about (4300, -1500) | The Strip's beach and boardwalk crowds and traffic on its avenue (its towers are solid, so rounds only burst on them) | Boat, or a causeway off Bay Road |
-| D. Airport point | A spit off the airport island's south-east corner, about (800, 470) | Aircraft on the runway and apron, the baggage tugs and buses, the jet centre | Road off the airport's perimeter road |
+**Where.** Boomer Key's centre at about **(-240, -600)**, about 130 m across, on the shelf's north-west corner (`SHELF_BOUNDS` west -320, north -580), so the moat and beach sit in shallow water and the outer bastions face the drop-off. It keeps clear of:
 
-**Recommended: A.** It is the only one where the target fights back: the fort and the destroyer become a duel players can join from either side, and the fort sits on the skyline under the high bridge, where a real channel fort would stand. Its water is open (nothing within 100 m on today's layout), and it is far from the spawn view, which is easier on the Low budget than the old spot 130 m from spawn. B is the runner-up: lots of targets, but its 280 m of sea leaves a cramped island. Away from the north street, the bascule is dropped and the island keeps its name.
+- the Arches dive site (`ARCH_SITE`, about (-356, -408), 62 m radius): about 220 m;
+- the deep shipwreck (`DEEP_WRECK_SITE`, (-60, -680)): about 200 m;
+- the runway's north end (`RUNWAY` z -382): about 220 m, so jets climb out over the fort rather than into it;
+- the bay's west wall (-536) and north wall (-810): about 300 m and 210 m;
+- Lantern Point's north lawn and the Palazzo Mare dock (z about -510): about 250 m.
+
+The build thread checks these in the lands test and moves the key a few tens of metres if a coast, the sea's walls or a dive site's sightlines need it.
+
+**What the cannons reach from there (at about 600 m):**
+
+| Target | Distance | What happens |
+| --- | --- | --- |
+| The military base's runway, north end to centre | 220 to 370 m | Jets and helicopters taking off climb straight over the fort; parked aircraft, tanks, Humvees and the HIMARS blow up. The base's buildings stay intact, as they are today. |
+| Casa Luma | about 280 m | A destructible mansion: rounds knock holes in it and can bring it down (docs/DESTRUCTION.md, "Mansions as built"). It rebuilds 10 minutes later. |
+| Palazzo Mare | about 300 m | The same, the larger of the two mansions. |
+| Caffè Lanterna and Lantern Point's streets | about 320 m | Walk-ins and street traffic. |
+| The Lantern Bridge to Harbor Key | about 365 m | Traffic on it; the bridge itself doesn't break. |
+| Harbor Key's north end, the runway's south end | 450 to 530 m | Near the edge of range. |
+| Boats in the bay north of Lantern Point and over the shipwreck | 0 to 600 m | Police boats, rentals, players' jet skis. |
+
+**Getting there.** No road: boat, swimming from Lantern Point's north lawn (about 250 m), a helicopter from the base next door, or a parachute. A small boat landing on its south shore faces Lantern Point; optionally a rental there later.
+
+**Cost.** About 600 m from the spawn, behind Lantern Point and Harbor Key, so it is far easier on Low's spawn view than the old spot 130 m away. Its view still gets a range and a coarse proxy, as below. Being on the shelf, it joins the lands that sea life's seeding leaves out, so no animal moves.
 
 #### Clashes to resolve in code (both forks changed the same lists)
 
@@ -2231,7 +2248,7 @@ The fork wasn't run for this spec. These are what the polish pass should expect,
 5. **The camp.** Scenery between our piers, then residents and dogs in worn clothes. `?at=pilar-camp`.
 6. **Ephue Bank and its protest.** The second bank site and `site` byte, then the sixteen protesters. `?at=ephue-bank`.
 7. **A local march** on his march code: a mixed crowd, no real movement's name (owner decision 4).
-8. **Boomer Key and Fort Boomer**, at the place the owner picks ("Where Fort Boomer goes"). The island, the fort and moat, casemates and stairs, furniture, then the manned cannons at about 600 m range. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
+8. **Boomer Key and Fort Boomer**, north-west of Lantern Point ("Where Fort Boomer goes"). The island, the fort and moat, casemates and stairs, furniture, then the manned cannons at about 600 m range. Independent of phases 1 to 7, so it can run beside them. `?at=fort-boomer`.
 
 Later, each on its own go: the jet centre's lounge and hangar, flyable private jets, flyable airliners, airport staff and travellers.
 
@@ -2242,7 +2259,7 @@ Later, each on its own go: the jet centre's lounge and hangar, flyable private j
 3. **Our airport's parked aircraft (2026-12-10): kept.** The real ATR 72, business jets and Cessnas from #1000 stand on his stands and the jet centre; everything else from #1000 goes.
 4. **The march (2026-12-10): not ported as built.** Phase 7 reuses his march code for a mixed crowd of local people with no real movement's name or banner (tenants marching for Cayo Pilar). The bank protest is ported as built.
 5. **Source (2026-12-10): pinned to his commit `fca96018`** (2026-12-08). Anything newer on his side is a separate request.
-6. **Fort Boomer's place: open** (see "Where Fort Boomer goes"; recommended A, the channel fort).
+6. **Fort Boomer's place (2026-12-10): north-west of Lantern Point** at about (-240, -600), cannons raised to about 600 m (see "Where Fort Boomer goes").
 
 Still spec only: nothing is built until the owner says go.
 
