@@ -1504,6 +1504,15 @@ https://creativecommons.org/licenses/by/4.0/
 
 The baggage tugs on the airport apron (3.3 m). Converted by tools/assets/src/import-model.ts: reduced from 216,000 to 5,000 triangles, texture resized to 512 px.
 
+## airport/shuttle-bus
+
+"City Bus - rigged | РоАЗ-5236" by Yo.Ri
+https://sketchfab.com/3d-models/city-bus-rigged-5236-36646fcf41da498ca24a02f4b6fb1d95
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+The airport's drivable shuttle buses (11 m). Downloaded through the Sketchfab download API and converted by tools/assets/src/import-model.ts --car: skin baked, interior and shadow plane dropped, wheels on hub pivots, scaled and set on the ground; the body's glass made opaque (tinted) and the stray emissive and base-colour factors reset to plain.
+
 ## airport/fuel-truck
 
 "Airport Fuel Truck" by Nguyentuannghia 64
