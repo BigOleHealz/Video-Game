@@ -224,7 +224,7 @@ export function coastNormals(ring: readonly (readonly [number, number])[]): [num
  * A natural island (a land with an `outline`): its beach swept all the way round the coast, a band of dry sand inland
  * of it, and the grass inside that, at street level. Returns the sand parts (for `shoreMaterial`) and the grass.
  */
-export function isleParts(l: Land): { sand: THREE.BufferGeometry[]; grass: THREE.BufferGeometry[] } {
+export function isleParts(l: Land, holes: readonly (readonly [number, number])[][] = []): { sand: THREE.BufferGeometry[]; grass: THREE.BufferGeometry[] } {
   const ring = l.outline!;
   const normals = coastNormals(ring);
   const stations: Station[] = [];
@@ -264,12 +264,13 @@ export function isleParts(l: Land): { sand: THREE.BufferGeometry[]; grass: THREE
   faceUp(strip);
   strip.computeVertexNormals();
   sand.push(strip);
-  // The grass inside the dry sand.
+  // The grass inside the dry sand (less any holes: Fort Boomer's moat and what it rings, which fort-view.ts draws).
   const contour = inner.slice(0, -1).map(([x, z]) => new THREE.Vector2(x, z));
-  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+  const cut = holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
+  const tris = THREE.ShapeUtils.triangulateShape(contour, cut);
   const gpos: number[] = [];
   const guv: number[] = [];
-  for (const v of contour) {
+  for (const v of [...contour, ...cut.flat()]) {
     gpos.push(v.x, 0.015, v.y);
     guv.push(v.x, -v.y);
   }

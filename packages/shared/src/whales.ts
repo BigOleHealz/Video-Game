@@ -115,8 +115,8 @@ function eased(k: readonly (readonly [number, number])[], x: number): number {
 // ---------------------------------------------------------------------------------------------------------------
 // Humpbacks
 
-/** The humpbacks' circuit: the deep strip between the plateau and the keys, clear of the debris field and the caves (and north of Cayo Pilar's shelf). */
-export const HUMPBACK_ROUTE: Route = { x: 560, z: -480, rx: 110, rz: 150 };
+/** The humpbacks' circuit: the deep strip between the plateau and the keys, clear of the debris field and the caves (and north of Cayo Pilar's shelf and Fort Boomer's headland). */
+export const HUMPBACK_ROUTE: Route = { x: 560, z: -510, rx: 110, rz: 150 };
 /** Seconds per breathing cycle: at the surface, the dive, down, the rise. */
 export const HUMPBACK_CYCLE = { period: 330, surface: 70, dive: 12, rise: 45, depth: 20 } as const;
 /** The share of surface spells that end in a breach. */

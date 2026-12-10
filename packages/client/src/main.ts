@@ -26,7 +26,7 @@ import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
 import { ACCESS_CODE_CLOSE, ZOMBIE_ARMOR_MAX, gunStoreCounter, GUN_STORE } from '@game/shared';
 import { GunStoreUi, spareOf } from './gun-store-ui';
-import { tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, isThrown, ejectsOccupants, BELT_STILL_SPEED, BELT_TICKS, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
+import { FORT_MOAT, tyreSurface, poolFloorAt, poolSurfaceAt, COURT, DOOR_SWING, JACK_EJECT, jackEject, jackPull, JACK_TICKS, PUNCH_WINDUP, towerRoomAt, VOLLEY_COURT, Weapon, ESTATES, houseAt, housesIn, roomCeiling, SPEAR_HEIGHT, spearRay, SPEAR_RANGE, SPEAR_RELOAD_TICKS, canSpearfish, RIDE_SPECS, RideKind, type PlayerState, isThrown, ejectsOccupants, BELT_STILL_SPEED, BELT_TICKS, RESORT_TOWER, LANTERN_POINT, walkInRoomAt, SAFE_SITES, WRECK_STRONGBOX } from '@game/shared';
 import { MessageType, TICK_HZ, type ToppleMessage, type WallStateMessage } from '@game/shared';
 import { CAST_CHARGE_SECONDS, fishable, FishingPhase, groundAt, lureWater } from '@game/shared';
 import { GRENADE_FUSE_TICKS, ThrownKind, throwOrigin, throwVelocity, type FirePool, type Thrown } from '@game/shared';
@@ -114,6 +114,7 @@ import { PointLightPool } from './light-pool';
 import { FuelView } from './fuel-view';
 import { RentalShackView } from './rental-shack-view';
 import { PilarCampView } from './pilar-camp-view';
+import { FortView } from './fort-view';
 import { TunnelView } from './tunnel-view';
 import { pedFloor } from './ped-height';
 import { DiveView, divePose, divePrompt } from './dive-view';
@@ -1136,6 +1137,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     campView.onNear = () => {
       if (haveAssets) void campView.addCars(assets, stylesFor(profile.carStyles), profile.carLod).catch((e: unknown) => console.warn('camp cars failed to load', e));
     };
+  }
+  // Fort Boomer on Cayo Pilar's headland (shared world/fort-boomer.ts), where the layout has its moat.
+  const fortView = layout.lands.some((l) => l.basin === FORT_MOAT) ? new FortView(profile.tier !== 'low', profile.drawDistance) : null;
+  if (fortView) {
+    world.scene.add(fortView.group);
+    disposers.push(() => fortView.dispose());
   }
   if (tunnelView) {
     world.scene.add(tunnelView.group);
@@ -7288,6 +7295,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     pointLights.update(camera, frameDt);
     diveView.update(camera.position);
     campView?.update(camera.position);
+    fortView?.update(camera.position);
     tunnelView?.update(camera.position);
     if (palazzo && palazzoEstate) {
       const range = interiorRange(PALAZZO_ROOMS, camera.position.x, camera.position.z);

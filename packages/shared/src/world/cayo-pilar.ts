@@ -1,4 +1,5 @@
 import type { Land, Road } from './block';
+import { FORT_CENTRE, FORT_MOAT, FORT_ROAD_END_Z } from './fort-boomer';
 import { regionCoast, type FarRegion } from './regions';
 
 /**
@@ -35,7 +36,10 @@ const CROSSING = PILAR_CROSSING_Z;
 const DRAWN: readonly (readonly [number, number] | readonly [number, number, number])[] = [
   // The north shore, west to east: past the dive site, a bulge north, then east, turning south-east well short of
   // Palm Cay's horn.
-  [325, -80], [372, -112, 0], [455, -170], [490, -235], [540, -250], [585, -215], [650, -212], [760, -212], [870, -205],
+  [325, -80], [372, -112, 0], [455, -170],
+  // Fort Boomer's headland (fort-boomer.ts), north of avenue 500's end: room for the fort, its moat and a margin of grass.
+  [440, -215], [446, -265], [482, -292], [520, -295], [548, -270], [556, -232],
+  [585, -215], [650, -212], [760, -212], [870, -205],
   [895, -170],
   // The east shore and the south-east lobe east of the airport.
   [930, -125], [960, -90], [985, -60], [985, 40], [978, 120], [970, 200], [955, 280], [915, 320], [860, 315], [838, 270], [835, 200],
@@ -45,10 +49,21 @@ const DRAWN: readonly (readonly [number, number] | readonly [number, number, num
   [345, 125], [310, 80], [305, 20], [318, -45],
 ];
 
+/**
+ * Each drawn edge's key for its seeded wander: the headland's seven new edges (from the corner at index 2, where three
+ * edges were) take keys of their own, and every edge before or after keeps the key it had, so the rest of the coast
+ * wanders as it always did.
+ */
+const HEADLAND_AT = 2;
+const HEADLAND_EDGES = 7;
+const REPLACED_EDGES = 3;
+const EDGE_KEYS: readonly number[] = DRAWN.map((_, n) => (n < HEADLAND_AT ? n : n < HEADLAND_AT + HEADLAND_EDGES ? 1000 + n : n - HEADLAND_EDGES + REPLACED_EDGES));
+
 /** The island's shoreline, closed, counter-clockwise in x/z, about 6 m between points. */
 export const CAYO_PILAR_OUTLINE: readonly (readonly [number, number])[] = regionCoast(
   { outline: DRAWN, rough: 0.04, seed: 0x9_11a } as unknown as FarRegion,
   6,
+  EDGE_KEYS,
 );
 
 const xs = CAYO_PILAR_OUTLINE.map((p) => p[0]);
@@ -63,6 +78,8 @@ export const CAYO_PILAR: Land = {
   north: Math.min(...zs),
   south: Math.max(...zs),
   outline: CAYO_PILAR_OUTLINE,
+  // Fort Boomer's moat, let into the headland's ground (fort-boomer.ts).
+  basin: FORT_MOAT,
 };
 
 /** Every street on the island is a 10 m two-laner. */
@@ -124,8 +141,14 @@ const STREETS: readonly Road[] = [
     { axis: 'ns', at: x, width: W, from: PILAR_FRONTAGE_SOUTH - H, to: SOUTH_END[x]! + H },
   ]),
 ];
+/**
+ * The road to Fort Boomer: avenue 500 carried on north from the far north street up the headland to a turning circle
+ * across the moat from the gate (fort-boomer.ts). A dead end, fronting nothing.
+ */
+export const FORT_ROAD: Road = { axis: 'ns', at: FORT_CENTRE.x, width: W, from: FORT_ROAD_END_Z, to: PILAR_ST_FAR_NORTH + H, culDeSac: 'from' };
+
 /** The island's streets; each fronts only the buildings it runs past (block.ts `frontsAlong`). */
-export const CAYO_PILAR_ROADS: readonly Road[] = STREETS.map((r) => ({ ...r, frontsAlong: true }));
+export const CAYO_PILAR_ROADS: readonly Road[] = [...STREETS.map((r) => ({ ...r, frontsAlong: true })), FORT_ROAD];
 
 /** The strip under the highway's deck (z), edge to edge (its 24.2 m: isla-highway.ts HIGHWAY_WIDTH): the streets cross it, and the camp lives in it. */
 export const UNDER_DECK = { north: CROSSING - 12.1, south: CROSSING + 12.1 } as const;

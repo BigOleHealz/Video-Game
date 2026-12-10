@@ -126,9 +126,120 @@ export interface Land extends Bounds {
    * already measured the coast (water.ts isleGroundY), so it isn't measured twice.
    */
   reliefIn?: (x: number, z: number, inland: number) => number;
+  /** Water let into an isle's ground: Fort Boomer's moat (basinGround). */
+  basin?: Basin;
   /** Seen through the water with a shelf of its own, not merged with a land it touches (the Mudshark portal island). */
   ownShelf?: boolean;
 }
+
+/**
+ * A moat: a ring between two regular polygons round the same centre, its banks sloping down from street level to a flat
+ * floor, held at `surface` by its own water (pools.ts). Pure data, so the ground, the colliders and the drawing all
+ * read the same shape.
+ */
+export interface Basin {
+  x: number;
+  z: number;
+  sides: number;
+  /** The first side's outward normal, as a heading from north (-z) toward east (+x), rad. */
+  turn: number;
+  /** The ring's inner and outer edges: their distance from the centre to the middle of a side (apothem), m. */
+  inner: number;
+  outer: number;
+  /** The water's level, the floor's, and how steeply the banks fall from either edge (drop per metre). */
+  surface: number;
+  floor: number;
+  bank: number;
+  /** Strips left at street level across the ring (causeways to a gate). */
+  dry?: readonly Bounds[];
+  /**
+   * The ring's inner edge where it isn't the regular polygon at `inner` (a star fort's bastions): a closed polygon in
+   * world x/z, which must lie inside the outer edge. `inner` is then the least apothem it reaches.
+   */
+  scarp?: readonly (readonly [number, number])[];
+}
+
+/** How far (x, z) lies out from a basin's centre, measured square to its sides (an apothem for a point on an edge). */
+export function basinReach(b: Basin, x: number, z: number): number {
+  const dx = x - b.x;
+  const dz = z - b.z;
+  let s = -Infinity;
+  for (let k = 0; k < b.sides; k++) {
+    const a = b.turn + (k * 2 * Math.PI) / b.sides;
+    s = Math.max(s, dx * Math.sin(a) - dz * Math.cos(a));
+  }
+  return s;
+}
+
+/** The ground's height in a basin at (x, z), or undefined outside its ring (or on a causeway across it). */
+export function basinGround(b: Basin, x: number, z: number): number | undefined {
+  // Cheap reject first: past the ring's corners (outer / cos(pi / sides)) nothing is in it. Callers ask everywhere.
+  const dx = x - b.x;
+  const dz = z - b.z;
+  const corner = b.outer / Math.cos(Math.PI / b.sides);
+  if (dx * dx + dz * dz >= corner * corner) return undefined;
+  const s = basinReach(b, x, z);
+  if (s <= b.inner || s >= b.outer) return undefined;
+  // Out from the inner edge: square to the polygon's sides, or the distance to a scarp's outline.
+  const fromInner = b.scarp ? polygonDistance(b.scarp, x, z) : s - b.inner;
+  if (fromInner <= 0) return undefined;
+  if (b.dry?.some((r) => x >= r.west && x <= r.east && z >= r.north && z <= r.south)) return undefined;
+  return Math.max(b.floor, -Math.min(fromInner, b.outer - s) * b.bank);
+}
+
+/** A basin's inner edge as a polygon: its scarp, or the regular polygon at `inner`. */
+export const basinInner = (b: Basin): readonly (readonly [number, number])[] => b.scarp ?? basinPolygon(b, b.inner);
+
+/**
+ * A closed polygon moved out by `d` (in by a negative d) square to each of its sides, its corners mitred: each
+ * corner where its two sides' moved lines cross. Either winding.
+ */
+export function offsetPolygon(poly: readonly (readonly [number, number])[], d: number): [number, number][] {
+  const n = poly.length;
+  // A side's outward normal: (dz, -dx) on a polygon of positive signed area, flipped on the other winding.
+  const sign = signedAreaOf(poly) > 0 ? 1 : -1;
+  const normal = (i: number): [number, number] => {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % n]!;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return [(sign * (q[1] - p[1])) / len, (-sign * (q[0] - p[0])) / len];
+  };
+  return poly.map((p, i) => {
+    const a = normal((i + n - 1) % n);
+    const b = normal(i);
+    const k = d / (1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
+}
+
+/** The box round a basin's ring. */
+export function basinBox(b: Basin): Bounds {
+  const xs = basinPolygon(b, b.outer).map((p) => p[0]);
+  const zs = basinPolygon(b, b.outer).map((p) => p[1]);
+  return { west: Math.min(...xs), east: Math.max(...xs), north: Math.min(...zs), south: Math.max(...zs) };
+}
+
+/** A regular polygon's corners, `apothem` from its centre, in the basin's frame (counter-clockwise in x/z). */
+export function basinPolygon(b: Pick<Basin, 'x' | 'z' | 'sides' | 'turn'>, apothem: number): [number, number][] {
+  const r = apothem / Math.cos(Math.PI / b.sides);
+  const out: [number, number][] = [];
+  for (let k = 0; k < b.sides; k++) {
+    // Corners sit half a side's turn either side of each side's normal.
+    const a = b.turn - Math.PI / b.sides + (k * 2 * Math.PI) / b.sides;
+    out.push([b.x + r * Math.sin(a), b.z - r * Math.cos(a)]);
+  }
+  return signedAreaOf(out) < 0 ? out.reverse() : out;
+}
+
+const signedAreaOf = (poly: readonly (readonly [number, number])[]): number => {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, z0] = poly[i]!;
+    const [x1, z1] = poly[(i + 1) % poly.length]!;
+    a += x0 * z1 - x1 * z0;
+  }
+  return a;
+};
 
 export interface Pose {
   x: number;

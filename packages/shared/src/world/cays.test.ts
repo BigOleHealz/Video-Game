@@ -237,13 +237,16 @@ describe('isle ground with the beach distance capped', () => {
     const { gladesBedY } = await import('./glades-bank');
     const { northPointBankY } = await import('./north-point-bank');
     const { CITY_WITH_BASE } = await import('./military');
+    const { basinGround } = await import('./block');
     const lands = CITY_WITH_BASE.lands.filter((q) => q.outline);
     expect(lands.length).toBeGreaterThan(3);
     for (const l of lands) {
       for (let x = l.west - 60; x <= l.east + 60; x += 9.1)
         for (let z = l.north - 60; z <= l.south + 60; z += 9.1) {
           const o = distanceOut(l, x, z);
-          const want = o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z), northPointBankY(x, z)) : l.relief(x, z);
+          // (A moat let into an isle, Fort Boomer's on Cayo Pilar, is its own ground.)
+          const moat = l.basin && basinGround(l.basin, x, z);
+          const want = moat ?? (o > 0 || !l.relief ? Math.max(beachProfile(o), gladesBedY(x, z), northPointBankY(x, z)) : l.relief(x, z));
           expect(isleGroundY(l, x, z), `${l.name} ${x} ${z}`).toBe(want);
         }
     }

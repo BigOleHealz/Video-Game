@@ -1,4 +1,4 @@
-import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
+import { basinGround, edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 import { NORTH_POINT_BANK_BOUNDS, northPointBankY } from './world/north-point-bank';
@@ -638,6 +638,11 @@ export function isleGroundY(l: Land, x: number, z: number): number {
     if (d > 0) return Math.max(beachProfile(d), gladesBedY(x, z), northPointBankY(x, z));
     return l.reliefIn(x, z, -d);
   }
+  // A moat cut into the isle's ground (Fort Boomer's on Cayo Pilar): its banks and floor (well inside the coast).
+  if (l.basin) {
+    const moat = basinGround(l.basin, x, z);
+    if (moat !== undefined) return moat;
+  }
   const o = distanceOutWithin(l, x, z, LAND_REACH);
   // Round Sawgrass Island's hammocks the beach runs down into the marsh's bed, not under it; round North Point onto its
   // bank (world/north-point-bank.ts).
@@ -764,7 +769,7 @@ export function carGround(lands: readonly Land[], x: number, z: number): CarGrou
     // An isle's ground drops out of the way under its made lands (cays.ts MADE_VOID, well under the street): the made
     // land standing there (the Strip's blocks on North Point) answers, later in the list.
     if (l.madeAt?.(x, z)) continue;
-    if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : 0, sand: l.kind === 'sand' || !!l.relief };
+    if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : (l.basin && basinGround(l.basin, x, z)) ?? 0, sand: l.kind === 'sand' || !!l.relief };
   }
   // Out in the bay (driven off a beach): the seabed.
   return { y: seabedY(lands, x, z), sand: true };

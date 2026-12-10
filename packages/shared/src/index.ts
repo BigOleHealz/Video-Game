@@ -69,6 +69,7 @@ export * from './world/mangrove-gators';
 export * from './world/mangrove-birds';
 export * from './world/palm-cay-hammock';
 export * from './world/palm-cay-shallows';
+export * from './world/fort-boomer';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
 export * from './world/cayo-pilar';

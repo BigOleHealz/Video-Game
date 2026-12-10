@@ -5,6 +5,7 @@ import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
 import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
 import { rentalShackStatics } from './world/rental-shack';
+import { FORT_MOAT, fortBastions, fortStatics } from './world/fort-boomer';
 import { hasTunnel, TUNNEL_CUTS, tunnelRoadAt, tunnelSeawallGaps, tunnelStatics } from './world/mudshark-tunnel';
 import { CAYO_PILAR_NAME } from './world/cayo-pilar';
 import { pilarCampStatics } from './world/pilar-camp';
@@ -51,8 +52,8 @@ import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbrea
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { airportStatics, hasAirport } from './world/airport';
-import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
-import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
+import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
+import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { ISLA_LARGA } from './world/isla-larga';
@@ -299,6 +300,8 @@ export class PhysicsWorld {
   private ground = new Set<number>();
   /** Holes cut into the ground slabs (the Beach Club's pool): inside one, the lowest floor is its bottom, not 0. */
   private readonly pits: Pit[] = [];
+  /** Moats cut into an isle's ground (Fort Boomer's): their banks and floors are ground too. */
+  private readonly basins: Basin[] = [];
   /** The Beach Club pool's floor and steps, by handle: swimmers pass over them. */
   private poolFloors = new Set<number>();
   /** Whether the layout has Palma de Sal's quay (the casino terrace's pool and turntables). */
@@ -408,6 +411,7 @@ export class PhysicsWorld {
     // And the casino terrace's pool in the resort quay.
     const quay = layout.lands.some((l) => l.name === PALMA_QUAY.name);
     if (quay) this.pits.push(TERRACE_PIT);
+    for (const l of layout.lands) if (l.basin) this.basins.push(l.basin);
     // And the Strip's hotel pools in its oceanside land (world/strip-pools.ts).
     const strip = layout.lands.includes(STRIP_BEACH);
     if (strip) for (const p of STRIP_POOLS) this.pits.push(p.pit);
@@ -429,6 +433,16 @@ export class PhysicsWorld {
           const f = isleField(l);
           const collider = this.world.createCollider(RAPIER.ColliderDesc.heightfield(f.cols - 1, f.rows - 1, f.heights, { x: f.sizeX, y: 1, z: f.sizeZ }).setTranslation(f.cx, 0, f.cz));
           this.addGround(collider.handle);
+          // A moat's banks are steeper than a beach: swimmers pass over them like a pool's floor (swim.ts holds them
+          // above it and stands them up where it's shallow), or they'd stop against the slope short of their feet.
+          if (l.basin) this.poolFloors.add(collider.handle);
+          // The moat's own finer field over it (basinField): the coarse one drops out of the way under it.
+          const fine = basinField(l);
+          if (fine) {
+            const moat = this.world.createCollider(RAPIER.ColliderDesc.heightfield(fine.cols - 1, fine.rows - 1, fine.heights, { x: fine.sizeX, y: 1, z: fine.sizeZ }).setTranslation(fine.cx, 0, fine.cz));
+            this.addGround(moat.handle);
+            this.poolFloors.add(moat.handle);
+          }
         });
         continue;
       }
@@ -749,6 +763,11 @@ export class PhysicsWorld {
       // ...and the fish stall's counter on the head's north edge (fish-market.ts).
       for (const b of fishStallStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     }
+    // Fort Boomer's walls (world/fort-boomer.ts), where the layout has its moat (on Cayo Pilar's headland).
+    if (layout.lands.some((l) => l.basin === FORT_MOAT)) {
+      for (const b of fortStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: Math.sin(b.ry! / 2), z: 0, w: Math.cos(b.ry! / 2) }));
+      for (const hull of fortBastions()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
+    }
     this.probe = this.world.createCollider(RAPIER.ColliderDesc.capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS).setTranslation(PROBE_PARK.x, PROBE_PARK.y, PROBE_PARK.z));
     this.controller = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.controller.setSlideEnabled(true);
@@ -919,6 +938,10 @@ export class PhysicsWorld {
       if (c.inside) return Math.min(0, c.floor);
     }
     for (const p of this.pits) if (x > p.west && x < p.east && z > p.north && z < p.south) return p.floor;
+    for (const b of this.basins) {
+      const g = basinGround(b, x, z);
+      if (g !== undefined) return g;
+    }
     // Inside the Mudshark Tunnel (under its roof, or down in a cut): its road.
     if (this.tunnel) {
       const road = tunnelRoadAt(x, z, ref ?? Infinity);
@@ -1057,7 +1080,7 @@ export class PhysicsWorld {
         const deck = overlookStand(x, z, ref);
         if (deck !== undefined) return deck;
       }
-      const y = isleFieldAt(isleField(l), x, z);
+      const y = isleSurfaceAt(l, x, z);
       // Turtle Rocks' battery: its berm, gun platforms, stairs and roof, never under the levelled pad round it.
       if (this.battery && y !== undefined) {
         const on = batteryStand(x, z);

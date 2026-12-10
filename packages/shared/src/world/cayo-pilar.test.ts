@@ -50,6 +50,8 @@ describe('Cayo Pilar', () => {
         }
       }
       for (const end of [r.from, r.to]) {
+        // A dead end (Fort Boomer's road) ends in its turning circle.
+        if (r.culDeSac === (end === r.from ? 'from' : 'to')) continue;
         const meets = CAYO_PILAR_ROADS.some((o) => o !== r && o.axis !== r.axis && Math.abs(o.at - end) <= r.width && r.at >= o.from && r.at <= o.to);
         expect(meets, `${r.axis} ${r.at} end ${end}`).toBe(true);
       }

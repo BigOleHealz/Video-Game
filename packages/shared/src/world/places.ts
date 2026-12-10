@@ -18,6 +18,7 @@ import { TERMINAL, TERMINAL_ENTRANCE_Z } from './airport-terminal';
 import { AIRPORT_APRON_Z, AIRPORT_UNDERPASS_EAST } from './isla-larga';
 import { PILAR_MIDDLE, PILAR_ST_SOUTH } from './cayo-pilar';
 import { PROTEST_CENTRE } from './ephue-protest';
+import { FORT_CENTRE, FORT_ROAD_END_Z } from './fort-boomer';
 import { TUNNEL_SHORE_END, TUNNEL_SHORE_Z } from './mudshark-tunnel';
 import { AIRPORT_BUSES } from './airport-car-park';
 import { AIRPORT_BAGGAGE_TRUCKS } from './airport-ground-vehicles';
@@ -97,6 +98,7 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'pilar-camp', name: 'Cayo Pilar: the camp under the highway', x: 490, z: -36, look: { x: 500, z: -12 } },
   { id: 'ephue-bank', name: 'Cayo Pilar: Ephue Bank and the protest outside it', x: PROTEST_CENTRE.x + 16, z: PROTEST_CENTRE.z + 6, look: { x: PROTEST_CENTRE.x - 4, z: PROTEST_CENTRE.z } },
   { id: 'pilar-march', name: "Cayo Pilar: the tenants' march round the 715-790 block", x: 796, z: 21, look: { x: 762, z: 30 } },
+  { id: 'fort-boomer', name: 'Fort Boomer: the gate, across the moat from the end of avenue 500', x: FORT_CENTRE.x + 7, z: FORT_ROAD_END_Z + 12, look: { x: FORT_CENTRE.x, z: FORT_CENTRE.z } },
   { id: 'pilar-diamond', name: 'Cayo Pilar: the diamond\'s south ramp street', x: PILAR_MIDDLE - 60, z: 40, look: { x: PILAR_MIDDLE - 200, z: 8 } },
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
   { id: 'hangar-ladder', name: 'Airport: ladder up a hangar onto its roof (walk into it)', x: AIRPORT_HANGARS[0]!.x + AIRLINE_HANGAR.width / 2 + 1.2, z: AIRLINE_HANGAR.south - 3, yaw: -Math.PI / 2 },
