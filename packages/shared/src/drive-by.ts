@@ -1,6 +1,8 @@
 import { aircraftSpec, isAircraft } from './aircraft';
 import { boatSpec, isBoat } from './boat';
 import { isHumvee, isTank } from './armor';
+import { isBus } from './bus';
+import { isBaggageTruck } from './baggage-truck';
 import { isHimars } from './himars';
 import { cabinExit, cabinHead, carCabin, fromCarFrame, Pane, seatWindow } from './car-glass';
 import { AIM_HEIGHT, aimRay, type Ray, Weapon, weaponBit } from './combat';
@@ -109,7 +111,7 @@ export function driveByEye(v: Pick<VehicleState, 'model'> & Partial<Pick<Vehicle
 }
 
 /** Cars whose window is the sill the arm rests on; boats, Humvees and the rest throw from the shoulder. */
-const hasWindow = (v: Pick<VehicleState, 'model'>): boolean => !isBoat(v) && !isAircraft(v) && !isTank(v) && !isHumvee(v) && !isHimars(v);
+const hasWindow = (v: Pick<VehicleState, 'model'>): boolean => !isBoat(v) && !isAircraft(v) && !isTank(v) && !isHumvee(v) && !isHimars(v) && !isBus(v) && !isBaggageTruck(v);
 
 /**
  * Rear seats can't fire forward: the front seats and whoever sits in them fill this cone either side of the bonnet (rad).
