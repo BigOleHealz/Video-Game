@@ -1,5 +1,4 @@
 import type { StaticBox } from '../casino/geometry';
-import type { BlockLayout } from './block';
 import { airlineHangarStatics, AIRLINE_HANGAR, AIRPORT_HANGARS } from './airport-hangars';
 import { airportTowerStatics } from './airport-tower';
 import { airportTerminalStatics } from './airport-terminal';
@@ -109,7 +108,7 @@ export const AIRPORT_FENCE_RUNS: readonly (readonly [number, number, number, num
 })();
 
 /** Whether a layout has the airport island. */
-export const hasAirport = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.lands.some((l) => l.name === AIRPORT_ISLAND.name);
+export const hasAirport = (layout: { readonly lands: readonly { name: string }[] }): boolean => layout.lands.some((l) => l.name === AIRPORT_ISLAND.name);
 
 const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): StaticBox => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2 });
 

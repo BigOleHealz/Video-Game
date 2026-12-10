@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DIVE_HEIGHT, LADDER_FOOT, LADDER_Z, type DockLadder } from '@game/shared';
+import { BUILDING_LADDER_RAILS, BUILDING_RUNG_PITCH, DIVE_HEIGHT, LADDER_FOOT, LADDER_Z, type BuildingLadder, type DockLadder } from '@game/shared';
 import { dockLadderLimbs, ease, ladderLimb } from './ladder-gait';
 import { solveElbow } from './weapons';
 import { aimBone } from './seated-pose';
@@ -120,6 +120,33 @@ export function poseLadder(avatar: THREE.Object3D, y: number, weight: number): v
     weights[i] = i < 2 ? hands : weight;
   }
   reach(avatar, 0, -1);
+}
+
+/** A building ladder's rung plane: this far out from the wall's face (client building-ladders-view.ts draws it there). */
+export const WALL_RUNGS_OUT = 0.16;
+/** A building ladder's rung count: every BUILDING_RUNG_PITCH from the ground up to under its top. */
+export const wallRungs = (l: BuildingLadder): number => Math.floor((l.top - l.foot - 0.05) / BUILDING_RUNG_PITCH);
+
+/**
+ * Draws `avatar`'s hands and feet onto a building ladder's rungs, by `weight`, its feet at `y`: the high-dive's gait on
+ * this ladder's wall, facing it.
+ */
+export function poseWallLadder(avatar: THREE.Object3D, l: BuildingLadder, y: number, weight: number): void {
+  if (weight <= 0.01) return;
+  const h = y - l.foot;
+  const deck = l.top - l.foot;
+  const hands = weight * (1 - ease((h - (deck - 0.4)) / 0.4));
+  const plane = WALL_RUNGS_OUT;
+  // The climber's right, facing the wall (-n).
+  const [rx, rz] = [l.nz, -l.nx];
+  for (let i = 0; i < 4; i++) {
+    const t = ladderLimb(i, h, deck, wallRungs(l), deck + BUILDING_LADDER_RAILS);
+    const onDeck = i >= 2 && t.y >= deck;
+    const out = onDeck ? -0.3 : plane + t.out;
+    goals[i]!.set(l.x + l.nx * out + rx * t.across, l.foot + (onDeck ? Math.min(t.y, h + 0.075) : t.y), l.z + l.nz * out + rz * t.across);
+    weights[i] = i < 2 ? hands : weight;
+  }
+  reach(avatar, -l.nx, -l.nz);
 }
 
 /** Draws a climber `t` (0..1) of the way up `ladder` out of the water: hands on its rails, feet up its treads and onto the deck. */
