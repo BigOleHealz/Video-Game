@@ -2451,6 +2451,7 @@ The owner's ask (2026-12-10): build real South Beach (5th to 17th Street) and th
 - **Budgets:** never raised. A lazy server zone (built when a player comes within 1.5 km, freed after they leave) and a lazy client chunk keep idle rooms, spawn and Medium's first download unchanged.
 - **Phases:** MI0 data pipeline, MI1 world frame/sea/lazy zone, MI2 lazy destruction, MI3 geography and true-scale blockout (owner review 1), MI4 crossings, MI5 Deco kit and four hero hotels (review 2), MI6 Ocean Drive and Collins, MI7 South Beach fabric, MI8 tower kit and hero towers (review 3), MI9 skyline stages, MI10 Brickell/Downtown fabric, MI11 horizon, MI12 travel and city life, MI13 nightlife and crowds, MI14 beach life and polish.
 - **Supersedes** the Deco District slice's location on Isla Larga (above); recommends closing #1184.
+- Epic #1207, phase issues #1192 to #1206.
 
 ### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 

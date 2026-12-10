@@ -1,6 +1,6 @@
 # Real Miami: a separate 1:1 area south of the map (spec)
 
-Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic and phase issues are linked at the end once filed. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
+Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic: #1207; phase issues are listed at the end. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
 
 Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
 
@@ -269,3 +269,7 @@ Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 �
 6. **Destruction:** Ocean Drive/Collins hotels, clubs and Washington heroes destructible (after MI2); towers and fabric solid.
 7. **The packet stays on its pinned commit**, not merged into main.
 8. **Merges:** Miami build PRs wait for the owner; docs merge on CI with `[skip render]`.
+
+## 14. Issues
+
+Epic #1207. Phases: MI0 #1192, MI1 #1193, MI2 #1194, MI3 #1195, MI4 #1196, MI5 #1197, MI6 #1198, MI7 #1199, MI8 #1200, MI9 #1201, MI10 #1202, MI11 #1203, MI12 #1204, MI13 #1205, MI14 #1206. Handoff comments go on the phase issue.
