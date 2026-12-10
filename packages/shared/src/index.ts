@@ -74,6 +74,7 @@ export * from './world/airport-tower';
 export * from './world/airport-terminal';
 export * from './world/airport-car-park';
 export * from './world/private-aviation';
+export * from './world/building-ladders';
 export * from './world/kit-plan';
 export * from './world/venues';
 export * from './world/shop-clerks';
