@@ -1,4 +1,4 @@
-import { CAMP_GATORS, gatorHomes, wreckGatorHome, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, inMangroveGatorBox, isDead, mangroveGatorBedY, mangroveGatorFenced, mangroveGatorHomes, nearMangroveCore, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
+import { CAMP_GATORS, hypotLess, gatorHomes, wreckGatorHome, gladesBedY, gladeZoneAt, GladeZone, inGladeBox, inMangroveGatorBox, isDead, mangroveGatorBedY, mangroveGatorFenced, mangroveGatorHomes, nearMangroveCore, isSwimming, MarinePhase, onLandOrWall, SPECIES, Species, TICK_DT, WATER_LEVEL, type GatorHome, type Land, type Simulation, type SimPlayer } from '@game/shared';
 import type { Animal } from './marine';
 
 /**
@@ -161,7 +161,7 @@ function crawl(w: GatorWorld, a: Animal, gx: number, gz: number, speed: number, 
 
 /** Anyone within GATOR_WAKE of the gator's home: otherwise it isn't stepped. */
 function awake(w: GatorWorld, a: Animal): boolean {
-  for (const p of w.sim.players.values()) if (Math.hypot(p.x - a.home.x, p.z - a.home.z) < GATOR_WAKE) return true;
+  for (const p of w.sim.players.values()) if (hypotLess(p.x - a.home.x, p.z - a.home.z, GATOR_WAKE)) return true;
   return false;
 }
 
