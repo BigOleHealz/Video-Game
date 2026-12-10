@@ -357,6 +357,11 @@ export class Dogs {
     return this.dogs.has(id);
   }
 
+  /** Takes a dog away for good (a camp's tied dogs once no player is near: pilar-camp-people.ts). */
+  dismiss(id: number): void {
+    this.dogs.delete(id);
+  }
+
   isAlive(id: number): boolean {
     return (this.dogs.get(id)?.health ?? 0) > 0;
   }

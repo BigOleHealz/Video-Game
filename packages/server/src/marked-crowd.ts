@@ -17,6 +17,8 @@ export interface CrowdHooks {
   where(id: number): { x: number; z: number; free: boolean } | null;
   isAlive(id: number): boolean;
   players(): Iterable<{ x: number; z: number }>;
+  /** Takes someone (alive or a body) off for good: only a crowd that comes and goes with its players needs it. */
+  dismiss?(id: number): void;
 }
 
 /** One person's mark: where (a seated one's pelvis), on what ground, facing, wearing, doing what, and any seat. */
@@ -47,9 +49,40 @@ interface Slot {
  */
 export class MarkedCrowd {
   private readonly slots: Slot[];
+  /** Whether the people are there at all (a crowd made `away` waits for come()). */
+  private here: boolean;
 
-  constructor(people: readonly Mark[], private hooks: CrowdHooks) {
-    this.slots = people.map((person) => ({ person, id: this.post(person), back: 0, restage: false }));
+  constructor(people: readonly Mark[], private hooks: CrowdHooks, away = false) {
+    this.here = !away;
+    this.slots = people.map((person) => ({ person, id: away ? 0 : this.post(person), back: 0, restage: false }));
+  }
+
+  /** Puts everyone at their marks (a crowd that was away). */
+  protected come(): void {
+    if (this.here) return;
+    this.here = true;
+    for (const s of this.slots) {
+      s.id = this.post(s.person);
+      s.back = 0;
+      s.restage = false;
+    }
+  }
+
+  /** Takes everyone off, the dead included (nobody is near to see them go), until come(). */
+  protected leave(): void {
+    if (!this.here) return;
+    this.here = false;
+    for (const s of this.slots) {
+      if (s.id) this.hooks.dismiss?.(s.id);
+      s.id = 0;
+      s.back = 0;
+      s.restage = false;
+    }
+  }
+
+  /** Whether the people are there (come() and leave()). */
+  get isHere(): boolean {
+    return this.here;
   }
 
   private post(p: Mark): number {
@@ -64,6 +97,7 @@ export class MarkedCrowd {
   }
 
   step(tick: number): void {
+    if (!this.here) return;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
       if (!s.id) {

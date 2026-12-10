@@ -690,8 +690,10 @@ export class Room {
       where: (id) => this.peds.partierAt(id),
       isAlive: (id) => this.peds.isAlive(id),
       players: () => this.sim.players.values(),
+      dismiss: (id) => this.peds.dismiss(id),
       tieDog: (x, z, yaw, tick, coat) => this.dogs.tie(x, z, yaw, tick, coat),
       dogAlive: (id) => this.dogs.isAlive(id),
+      dismissDog: (id) => this.dogs.dismiss(id),
     });
     this.clerks = new ShopClerks(this.sim, {
       postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
