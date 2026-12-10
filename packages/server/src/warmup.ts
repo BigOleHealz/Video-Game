@@ -59,8 +59,19 @@ export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: numb
  */
 export const TURBOFAN_INVOCATIONS = 400;
 
+/**
+ * TurboFan's inlining budget (bytecode bytes): one inlined call and the total per optimised function, about 1.5 times
+ * and twice V8's defaults (460, 920). The tick's hot paths are long chains of small methods (a traffic car's step into
+ * steerLane, advance, ahead and the physics queries) that ran out of budget partway; a tick-replay A/B read 1 to 2%
+ * faster with these (2026-12-10, #1157), and a budget of 2000/6000 read slower again. Same code, same results.
+ */
+export const INLINE_BYTECODE = 700;
+export const INLINE_BYTECODE_CUMULATIVE = 2000;
+
 function tierUpSooner(): void {
   setFlagsFromString(`--invocation-count-for-turbofan=${TURBOFAN_INVOCATIONS}`);
+  setFlagsFromString(`--max-inlined-bytecode-size=${INLINE_BYTECODE}`);
+  setFlagsFromString(`--max-inlined-bytecode-size-cumulative=${INLINE_BYTECODE_CUMULATIVE}`);
 }
 
 /** One warm-up room's script: the driver, the walkers and the blasts. */
