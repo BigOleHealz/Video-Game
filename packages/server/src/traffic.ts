@@ -2,6 +2,7 @@ import {
   isBoat,
   buildLanes,
   onFarIsland,
+  onTownLand,
   ISLA_PARKING,
   CHEETAH,
   CITY,
@@ -429,10 +430,31 @@ export class Traffic {
     b.south = Math.max(b.south, az, bz);
   }
 
-  /** Whether any player is within `range` of the far islands' streets (their box). */
+  /** Players out of town (onTownLand): only they bring a far island's own cars (isleTraffic finds them each pass). */
+  private readonly visitors: { x: number; z: number }[] = [];
+  private visitorCount = 0;
+  private findVisitors(): void {
+    let n = 0;
+    for (const p of this.sim.players.values()) {
+      if (onTownLand(this.sim.layout, p.x, p.z)) continue;
+      const v = (this.visitors[n++] ??= { x: 0, z: 0 });
+      v.x = p.x;
+      v.z = p.z;
+    }
+    this.visitorCount = n;
+  }
+
+  private nearestVisitor(x: number, z: number): number {
+    let best = Infinity;
+    for (let i = 0; i < this.visitorCount; i++) best = Math.min(best, Math.hypot(this.visitors[i]!.x - x, this.visitors[i]!.z - z));
+    return best;
+  }
+
+  /** Whether any player out of town is within `range` of the far islands' streets (their box). */
   private nearIsles(range: number): boolean {
     const b = this.isleBox;
-    for (const p of this.sim.players.values()) {
+    for (let i = 0; i < this.visitorCount; i++) {
+      const p = this.visitors[i]!;
       if (p.x > b.west - range && p.x < b.east + range && p.z > b.north - range && p.z < b.south + range) return true;
     }
     return false;
@@ -446,6 +468,7 @@ export class Traffic {
    */
   private isleTraffic(tick: number): void {
     if (tick % 15 !== 0 || this.count <= 0 || (!this.isleLanes.length && !this.parking.length)) return;
+    this.findVisitors();
     let count = 0;
     for (const [id, d] of this.drivers) {
       if (!d.isle) continue;
@@ -463,11 +486,11 @@ export class Traffic {
     // streets, by the city, against Isla Larga's town 4 km out).
     const near = this.isleNear;
     near.length = 0;
-    for (const l of this.isleLanes) if (this.nearestPlayer((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
+    for (const l of this.isleLanes) if (this.nearestVisitor((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
     if (!near.length) return;
     const lane = near[this.isleRng.int(0, near.length)]!;
     const s = 4 + this.isleRng.next() * (lane.length - 8);
-    if (this.nearestPlayer(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
+    if (this.nearestVisitor(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
     if (this.spawn(lane, s, false, SPAWN_OUT_OF_VIEW, this.isleRng)) this.isleCars++;
   }
 
@@ -489,7 +512,7 @@ export class Traffic {
         }
         continue;
       }
-      if (!near || this.nearestPlayer(bay.x, bay.z) < PARKED_OUT_OF_VIEW || this.nearestPlayer(bay.x, bay.z) > ISLE_CAR_NEAR) continue;
+      if (!near || this.nearestPlayer(bay.x, bay.z) < PARKED_OUT_OF_VIEW || this.nearestVisitor(bay.x, bay.z) > ISLE_CAR_NEAR) continue;
       let clear = true;
       for (const v of this.sim.vehicles.values()) if (Math.abs(v.x - bay.x) < PARKED_CLEAR + 2 && Math.abs(v.z - bay.z) < PARKED_CLEAR) clear = false;
       if (!clear) continue;

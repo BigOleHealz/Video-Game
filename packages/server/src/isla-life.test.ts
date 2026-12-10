@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildLanes, CITY, isCoastalGun, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, insideLand, ISLA_BUILDINGS, ISLA_LARGA, ISLA_PARKING, ISLA_ROADS, onFarIsland } from '@game/shared';
+import { buildLanes, CITY, isCoastalGun, CITY_WITH_BASE, CROSSING_Z, HIGHWAY_PROFILE, initPhysics, CAYO_PILAR, insideLand, ISLA_BUILDINGS, ISLA_LARGA, ISLA_PARKING, ISLA_ROADS, onFarIsland, PILAR_MIDDLE, PILAR_ST_SOUTH } from '@game/shared';
 import { Room } from './room';
 import { ISLE_CAR_FORGET, ISLE_CARS, TRAFFIC_COUNT } from './traffic';
 import { ISLE_FORGET, ISLE_PEDS, PED_COUNT } from './pedestrians';
@@ -77,6 +77,24 @@ describe("Isla Larga's street life (#914)", () => {
     room.dispose();
   }, 60_000);
 
+  it("brings Cayo Pilar's own cars and walkers round a player out on it, not round one in town across the water", () => {
+    const room = new Room(CITY_WITH_BASE, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, seed: 11 });
+    const p = room.addPlayer();
+    const at = (x: number, z: number) => () => room.sim.setPlayer(p.id, { x, y: 0.1, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
+    const onPilar = (x: number, z: number) => insideLand(CAYO_PILAR, x, z);
+    const pilarCars = () => room.traffic.isleCarIds().filter((id) => { const v = room.sim.vehicles.get(id)!; return onPilar(v.x, v.z); });
+    const pilarPeds = () => room.peds.isleIds([]).filter((id) => { const q = room.peds.peds.get(id)!; return onPilar(q.x, q.z); });
+    // At the mainland's spawn, 300 m from its west end: the island stays quiet (the Low tier's spawn view and the tick).
+    run(room, 30 * 20, at(0, 30));
+    expect(pilarCars()).toHaveLength(0);
+    expect(pilarPeds()).toHaveLength(0);
+    // On its middle avenue: its streets come alive.
+    run(room, 30 * 30, at(PILAR_MIDDLE + 6, PILAR_ST_SOUTH - 20));
+    expect(pilarCars().length).toBeGreaterThanOrEqual(2);
+    expect(pilarPeds().length).toBeGreaterThanOrEqual(4);
+    room.dispose();
+  }, 60_000);
+
   it('lets a parked car go once someone takes it: it is theirs, and the bay fills again out of sight', () => {
     const room = new Room(CITY, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, seed: 4 });
     const p = room.addPlayer();
@@ -105,7 +123,8 @@ describe("Isla Larga's street life (#914)", () => {
 
   it('shows the island walkers only to players near enough to see them', () => {
     const room = new Room(CITY, { traffic: 0, peds: PED_COUNT, seed: 2 });
-    // Out at sea north of the city, far from every isle; from the spawn, Cayo Pilar is in sight.
+    // Out at sea north of the city, far from every isle; from the spawn, Cayo Pilar is in sight (its walkers, should a
+    // visitor bring any, show to players in town too).
     expect(room.peds.seesIsles(-400, -600)).toBe(false);
     expect(room.peds.seesIsles(0, 30)).toBe(true);
     expect(room.peds.seesIsles(4720, -4)).toBe(true);
