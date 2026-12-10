@@ -11,6 +11,11 @@ import { CAMP_SHACK } from './glades-camp';
 import { MANGROVE_OVERLOOK } from './mangrove-key';
 import { HUMPBACK_ROUTE } from '../whales';
 import { STRIP_BOARDWALK } from './strip-works';
+import { AIRLINER_SPOT } from './airport';
+import { AIRLINE_HANGAR, AIRPORT_HANGARS } from './airport-hangars';
+import { AIRPORT_TOWER } from './airport-tower';
+import { TERMINAL, TERMINAL_ENTRANCE_Z } from './airport-terminal';
+import { AIRPORT_APRON_Z } from './isla-larga';
 import { ATLANTIC_AVE_X, STRIP_STREETS, STRIP_X } from './the-strip';
 
 /**
@@ -78,6 +83,11 @@ export const PLACES: readonly PlaceSpec[] = [
   // A Strip crossroads: on the corner of Atlantic Avenue and a cross street, looking up the avenue where traffic runs.
   { id: 'strip-avenue', name: 'The Strip (Isla Larga): Atlantic Avenue crossroads', x: ATLANTIC_AVE_X - 8, z: STRIP_STREETS[3]! + 8, look: { x: ATLANTIC_AVE_X, z: STRIP_STREETS[3]! - 60 } },
   // The city.
+  // The airport island (the brother's buildings, airport-*.ts; private-aviation.ts).
+  { id: 'airport-terminal', name: 'Airport: terminal entrance on the spur road', x: TERMINAL.east + 14, z: TERMINAL_ENTRANCE_Z + 6, look: { x: TERMINAL.east, z: TERMINAL_ENTRANCE_Z } },
+  { id: 'airport-hangars', name: 'Airport: the airline hangars from the apron', x: AIRPORT_HANGARS[1]!.x + 50, z: AIRPORT_APRON_Z + 18, look: { x: AIRPORT_HANGARS[1]!.x, z: AIRLINE_HANGAR.south } },
+  { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
+  { id: 'jet-center', name: 'Airport: Bayside Jet Center', poi: 'jet-center', from: [0, 34], look: { x: AIRLINER_SPOT.x + 40, z: AIRLINER_SPOT.z } },
   { id: 'palazzo', name: 'Palazzo Mare', poi: 'estate-palazzo-mare', from: [0, 26] },
   { id: 'casa-luma', name: 'Casa Luma', poi: 'estate-casa-luma', from: [31, 6] },
   { id: 'casino', name: 'Casino', poi: 'casino', from: [15, 0] },

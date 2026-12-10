@@ -4,7 +4,8 @@ import { CITY } from './city';
 import { STRIP_BUILDINGS } from './the-strip';
 import { palmTrees } from './trees';
 import { AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
-import { AIRPORT_BUILDINGS, AIRPORT_FENCE_RUNS, airportStatics, CAR_PARKS, hasAirport, PARKED_AIRCRAFT, PARKED_CARS, turnedBox } from './airport';
+import { AIRPORT_FENCE_RUNS, airportStatics, hasAirport, PARKED_AIRCRAFT, PARKED_GSE, turnedBox } from './airport';
+import { JET_CENTER, JET_LOUNGE_PLOT } from './private-aviation';
 
 /** A static's corners on the ground (it may be turned). */
 function corners(b: StaticBox): [number, number][] {
@@ -22,10 +23,9 @@ function near(b: StaticBox, x: number, z: number, pad: number): boolean {
 describe('the airport', () => {
   const statics = airportStatics();
 
-  it('is in the city, after every building before it, so no other building index moves (only the Strip comes after)', () => {
+  it('is in the city, its buildings its own solids rather than footprints, so the Strip keeps its building indices', () => {
     expect(hasAirport(CITY)).toBe(true);
-    const ids = CITY.buildings.map((b) => b.id).slice(0, CITY.buildings.length - STRIP_BUILDINGS.length);
-    expect(ids.slice(-AIRPORT_BUILDINGS.length)).toEqual(AIRPORT_BUILDINGS.map((b) => b.id));
+    expect(CITY.buildings.some((b) => b.kind === 'airport')).toBe(false);
     expect(CITY.buildings.slice(-STRIP_BUILDINGS.length)).toEqual(STRIP_BUILDINGS);
   });
 
@@ -74,13 +74,18 @@ describe('the airport', () => {
     expect(length).toBeGreaterThan(perimeter - 40);
   });
 
-  it('parks the cars in the car parks, and keeps the parked aircraft apart', () => {
-    for (const c of PARKED_CARS) expect(CAR_PARKS.some(([w, e, n, s]) => c.x > w && c.x < e && c.z > n && c.z < s)).toBe(true);
-    expect(PARKED_CARS.length).toBeGreaterThan(8);
+  it('parks the aircraft and their equipment on the jet centre\'s apron, apart from each other and clear of the lounge\'s plot', () => {
+    const J = JET_CENTER;
+    for (const a of [...PARKED_AIRCRAFT, ...PARKED_GSE]) {
+      expect(a.x > J.west && a.x < J.east && a.z > J.north && a.z < J.south, `${a.kind} at ${a.x},${a.z}`).toBe(true);
+    }
     for (let i = 0; i < PARKED_AIRCRAFT.length; i++) for (let j = i + 1; j < PARKED_AIRCRAFT.length; j++) {
       const [a, b] = [PARKED_AIRCRAFT[i]!, PARKED_AIRCRAFT[j]!];
       expect(Math.hypot(a.x - b.x, a.z - b.z), `${a.kind} and ${b.kind}`).toBeGreaterThan(14);
     }
+    // The airliner's tail (13.2 m behind its middle) stops short of the lounge's plot.
+    const airliner = PARKED_AIRCRAFT.find((a) => a.kind === 'airliner')!;
+    expect(airliner.z + 13.2).toBeLessThan(JET_LOUNGE_PLOT.north);
   });
 
   it('turns a box about its frame the way three.js turns a mesh', () => {

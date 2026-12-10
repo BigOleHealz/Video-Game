@@ -1,3 +1,4 @@
+import { JET_CENTER } from './private-aviation';
 import { DESTROYER_ANCHORAGE } from '../warship';
 import { OVERLOOK, PARK_CENTRE } from './lantern-park';
 import { COURT } from '../leisure/basketball';
@@ -175,6 +176,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   // The destroyer's anchorage (warship.ts): Free Roam rooms keep her there, and she comes back there when left.
   if (lands.length) out.push({ id: 'destroyer', kind: PoiKind.Ship, name: 'Destroyer', note: 'Free Roam: swim out and climb aboard; her helipad takes a helicopter', x: DESTROYER_ANCHORAGE.x, z: DESTROYER_ANCHORAGE.z, sea: true });
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
+  // The airport's private side (private-aviation.ts): the jet centre south of the runway, where the private jets park.
+  if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'jet-center', kind: PoiKind.Airport, name: JET_CENTER.name, note: 'private jets, south of the runway', x: (JET_CENTER.west + JET_CENTER.east) / 2, z: (JET_CENTER.north + JET_CENTER.south) / 2 });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   // The tropical keys north of the highway (cays.ts) and North Point (north-point.ts): each one, its boat landing and
   // what's there.
