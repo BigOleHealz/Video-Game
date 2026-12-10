@@ -58,8 +58,17 @@ test('a shot window breaks for the shooter, for someone watching, and for someon
     expect(pane).not.toBeNull();
     expect(await brokenOn(b, pane!)).toBe(false);
 
+    // Keep aiming at the pane while the trigger is held, as drive-by.spec does: the aim is worked out from where A stands
+    // once, so a nudge (a pedestrian or B bumping A at the crowded spawn) swings every later round off the pane. On CI
+    // the shooter's own break never showed in 10 s on 4 Cayo Pilar runs while it passes locally (#1154).
+    const aimAtPane = (p: Pane) =>
+      a.evaluate((q) => (window as unknown as { __game: GameDebug }).__game.aim(q.x + (q.dx * q.width) / 2, 1.8, q.z + (q.dz * q.width) / 2), p);
+    await aimAtPane(pane!);
     await game(a, (g) => g.press('Mouse0', true));
-    await expect.poll(() => brokenOn(a, pane!), { timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => {
+      await aimAtPane(pane!);
+      return brokenOn(a, pane!);
+    }, { timeout: 10_000, intervals: [250] }).toBe(true);
     await game(a, (g) => g.press('Mouse0', false));
     await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
 
