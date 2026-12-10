@@ -3,6 +3,8 @@ import type { GlassMap } from './glass';
 import { Buttons, MoveMode, RUN_SPEED, stepPlayer, type PlayerState } from './movement';
 import { boatActive, boatExitPoint, boatSpec, createBoat, hullDistance, isBoat, isDestroyer, isSub, stepBoat, VehicleModel } from './boat';
 import { isDestroyerGunner, stepMk45 } from './warship-guns';
+import { hasAirport } from './world/airport';
+import { AIRPORT_PARKED_CARS } from './world/airport-car-park';
 import { COASTAL_GUN_ID_BASE, coastalGunnerAt, isCoastalGun, stepCoastalGun } from './coastal-guns';
 import { batteryGuns } from './world/turtle-battery';
 import { TURTLE_ROCKS } from './world/cays';
@@ -610,6 +612,14 @@ export class Simulation {
       this.spawns.set(id, { ...pose, model: pose.model ?? 0 });
       this.setVehicle(createAircraft(id, pose.x, pose.z, pose.yaw, pose.model ?? 0, this.physics.carGround(pose.x, pose.z).y, pose.runway));
     });
+    // The airport car park's cars, where the layout has the airport (ids of their own: world/airport-car-park.ts).
+    if (hasAirport(this.layout)) {
+      for (const c of AIRPORT_PARKED_CARS) {
+        const pose = { x: c.x, z: c.z, yaw: c.yaw };
+        this.spawns.set(c.id, pose);
+        this.setVehicle(createLand(c.id, pose));
+      }
+    }
     // The casino terrace's turntable supercars, where the layout has the resort quay.
     if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
       for (const c of SHOWROOM_CARS) {

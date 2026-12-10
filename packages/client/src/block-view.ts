@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_RUNWAY, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
 import { laneAttribute, roadWearMaterial } from './road-wear';
@@ -370,6 +370,8 @@ export function buildStreets(
     stripe(stop, stop + 0.4, h.at - edge - 0.15, h.at - lane0 + 0.15, 'ew', white);
   }
   if (airport) for (const [w, e, n, so] of airportMarkings()) stripe(w, e, n, so, 'ew', white);
+  if (airport) for (const [w, e, n, so] of gateCrossingStripes()) stripe(w, e, n, so, 'ew', white);
+  if (airport) for (const [w, e, n, so] of jetStandMarkings()) stripe(w, e, n, so, 'ew', yellow);
   // Paint and asphalt sit a centimetre or two over the ground; polygon offset keeps them from flickering far away.
   const paintMaterial = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
   add(paint, paintMaterial, 'road-paint');
@@ -444,18 +446,29 @@ function islaSidewalks(r: Road): Rect[] {
   return r.axis === 'ew' ? [[r.from, r.to, a - W, a], [r.from, r.to, b, b + W]] : [[a - W, a, r.from, r.to], [b, b + W, r.from, r.to]];
 }
 
-/** The airport's runway and the two taxiways from the apron road down to it. */
-const TAXIWAYS = [300, 610] as const;
+/** The airport's runway, the two taxiways from the apron road down to it, the jet centre's apron and link south of it, and the terminal's gate stand (last). */
+const TAXIWAYS = [AIRPORT_ORIGIN.x + 140, AIRPORT_ORIGIN.x + 450] as const;
 const TAXI_WIDTH = 18;
 export function airportPavement(): Rect[] {
   const R = AIRPORT_RUNWAY;
   const [n, s] = [R.z - R.width / 2, R.z + R.width / 2];
-  return [[R.west, R.east, n, s], ...TAXIWAYS.map((x): Rect => [x - TAXI_WIDTH / 2, x + TAXI_WIDTH / 2, AIRPORT_APRON_Z, n])];
+  return [[R.west, R.east, n, s], ...TAXIWAYS.map((x): Rect => [x - TAXI_WIDTH / 2, x + TAXI_WIDTH / 2, AIRPORT_APRON_Z, n]), ...jetCenterPavement().map((r): Rect => [...r]), [GATE_STAND.west, GATE_STAND.east, GATE_STAND.north, GATE_STAND.south]];
 }
 
-/** The apron: concrete between the island's north edge and the apron road, where the terminal and hangars will stand. */
+/** The taxiways' centre lines (x) and width (m), for the lights along their edges (airport-view.ts). */
+export const AIRPORT_TAXIWAYS = { xs: TAXIWAYS, width: TAXI_WIDTH } as const;
+
+/** The apron: concrete between the island's north edge and the apron road, under the terminal and the hangars' floors. */
 export function airportApron(): Rect[] {
-  return [[AIRPORT_ISLAND.west + 20, AIRPORT_ISLAND.east - 10, AIRPORT_ISLAND.north + 6, AIRPORT_APRON_Z - 5]];
+  return [[AIRPORT_ISLAND.west + 20, AIRPORT_ISLAND.east - 10, AIRPORT_ISLAND.north + 3, AIRPORT_APRON_Z - 5]];
+}
+
+/** The zebra crossing from the terminal's airside doors over the apron road to the gate stand: bars along the road. */
+export function gateCrossingStripes(): Rect[] {
+  const C = GATE_CROSSING;
+  const out: Rect[] = [];
+  for (let z = C.north + 0.5; z + 0.55 <= C.south - 0.4; z += 1.1) out.push([C.x - C.width / 2, C.x + C.width / 2, z, z + 0.55]);
+  return out;
 }
 
 /** The airport island's grass: all of it but the apron (side by side, not overlapping, so they can't flicker). */

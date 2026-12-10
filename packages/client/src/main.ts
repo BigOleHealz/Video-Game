@@ -7029,6 +7029,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     bankView?.setNight(world.night);
     baseView?.approach(camera.position.x, camera.position.z);
     airportView?.approach(camera.position.x, camera.position.z);
+    airportView?.update(camera.position, sampled, frameDt);
     approachStinger(camera.position.x, camera.position.z);
     bay?.setNight(world.night);
     bay?.update(camera);
