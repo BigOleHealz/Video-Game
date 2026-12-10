@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from './physics';
 import { Simulation } from './sim';

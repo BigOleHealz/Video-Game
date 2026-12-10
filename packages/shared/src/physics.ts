@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type Mound } from './destruction';
 import { cutPanel, type PanelBox, type WallHole } from './window-holes';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
@@ -231,9 +231,11 @@ export interface RayHit {
 }
 
 /**
- * Collision for the shared simulation. Uses the deterministic Rapier build so
- * the server and the client's prediction agree. Only queries are used: nothing
- * here is stepped as a dynamic body, which keeps the server's per-tick cost low.
+ * Collision for the shared simulation. Only queries are used: nothing here is stepped as a dynamic body, which keeps
+ * the server's per-tick cost low. Rapier's standard build (`rapier3d-compat`), not its `deterministic` one: compiled to
+ * WebAssembly both are deterministic (WebAssembly's float maths is IEEE and the same on every machine, and the server
+ * and the client's prediction load the same module), and a recorded perf run replays to the very same state on both
+ * (tick-replay hash 6b83d21c), but the standard build's tick ran about 7% faster (2026-12-10).
  */
 /**
  * A pose given in a bridge's own frame (bridge.ts): height y, along it lz, across it lx, tilted phi about its
@@ -1130,7 +1132,7 @@ export class PhysicsWorld {
    * The controller's computeColliderMovement with no filter predicate at all. Rapier's wrapper always hands the wasm a
    * JS closure (castClosure), which it then calls for every candidate collider of every cast the controller makes, even
    * when there is nothing to filter: about 25 calls a sweep through wasm-bindgen's error wrapper, 10 to 15% of a
-   * sweep. This makes the same call the wrapper does (rapier3d-deterministic-compat 0.21.0) with no closure, so Rapier
+   * sweep. This makes the same call the wrapper does (rapier3d-compat 0.21.0) with no closure, so Rapier
    * filters by `groups` alone, natively. Same candidates, same result.
    */
   private moveProbe(controller: RAPIER.KinematicCharacterController, dx: number, dz: number, groups: number | undefined): void {
