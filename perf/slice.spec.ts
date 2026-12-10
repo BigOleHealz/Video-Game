@@ -262,13 +262,17 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
  */
 async function gpuWithoutPeople(page: Page): Promise<RenderInfo & { scene: Record<string, string[]> }> {
   await game(page, 'g.holdPeople = true');
+  // And no home furniture: it loads only with the camera at a flat's door and goes when it leaves, so which door the walk
+  // stood at when it counted moved the totals by a room's furniture (9 geometries and 27 textures, tower-c2 locally).
+  await game(page, 'g.holdHomes = true');
   await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  await expect.poll(() => game<number>(page, 'return g.homeModels?.length ?? 0'), { timeout: 60_000 }).toBe(0);
   await game(page, 'return g.drawAll()');
   const info = await worstFrame(page, 300);
   // What the scene holds at the same moment, without the people: read with them in view, the diff named whichever
   // bodies happened to be walking by, which pointed at the cast rather than at what had grown.
   const scene = await sceneResources(page);
-  await game(page, 'g.holdPeople = false');
+  await game(page, 'g.holdPeople = false; g.holdHomes = false');
   return { ...info, scene };
 }
 
@@ -512,7 +516,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await game(page, 'g.loadCarStyles()');
   // Sea life downloads and warms one species at a time, when the first of it swims within drawing range: a shark or
   // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
-  // geometries on CI). Warm every species before counting, as the streaming check below does.
+  // geometries on CI). Warm every species before counting, as the streaming check below does. The hook also draws each one
+  // once under the world: compiling alone uploads no buffers, so a species first drawn mid-lap still grew the count.
   const queued = await game<number>(page, 'return g.compileInFlight');
   await game<void>(page, 'return g.warmSea()');
   mark('sea life warm');
@@ -576,7 +581,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await gpuWithoutPeople(page);
-  // Home furniture loads only round a camera at a building's door, so where the walk stands at a reading moves the counts.
+  // Home furniture loads only round a camera at a building's door (held while counting, above): where the walk stood.
   const homesBefore = await game<string[] | null>(page, 'return g.homeModels');
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');

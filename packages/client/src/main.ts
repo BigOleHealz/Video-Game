@@ -3787,6 +3787,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     set hideTraffic(on: boolean) { hideTraffic = on; },
     /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
     set holdPeople(on: boolean) { holdPeople = on; },
+    /** Drops home furniture and shows none while on (the perf soak counts GPU resources without it: see VenueProps.holdHomes). */
+    set holdHomes(on: boolean) { if (venueProps) venueProps.holdHomes = on; },
     /** People drawn and driver bodies held for reuse: all 0 a frame after holdPeople is set. */
     get peopleHeld() { return pedView.drawn + drivers.drawn + drivers.spares + boatCrewView.drawn + boatCrewView.spares; },
     /**
@@ -4257,7 +4259,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     drawnPeople: () => pedView.drawnIds(),
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
-    warmSea: () => warmSea(),
+    warmSea: () => warmSea().then(() => (haveAssets ? seaLife.upload(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     /** Where each sea-life warm-up's time went (load, compile, herd), for the perf soak's log. */
     get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
