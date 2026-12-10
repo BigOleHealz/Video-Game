@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { moundHull, rubbleBox, rubbleHull, type Chunk, type ChunkFixture, type Mound } from './destruction';
 import { cutPanel, type PanelBox, type WallHole } from './window-holes';
 import { LUCERO, LUCERO_STATICS } from './world/club-lucero';
@@ -65,6 +65,28 @@ let ready: Promise<void> | null = null;
 export function initPhysics(): Promise<void> {
   ready ??= RAPIER.init();
   return ready;
+}
+
+/**
+ * A throwaway Rapier world of a few boxes, and the one pipeline step every room's PhysicsWorld.refresh runs, for the
+ * server's start-up (server/src/warmup.ts primePhysicsStep). Rapier's step is one giant WebAssembly function (about 340 KB);
+ * V8 optimises it once it has run a while, on a background thread, and that compile alone takes about 180 MB of scratch
+ * memory. Stepping this world before any room exists gets it done while the process is small. Free it afterwards.
+ */
+export function physicsStepProbe(): { step(): void; free(): void } {
+  const w = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  const boxes = Array.from({ length: 48 }, (_, i) => w.createCollider(RAPIER.ColliderDesc.cuboid(1, 1, 1).setTranslation((i % 8) * 3, 0, Math.floor(i / 8) * 3)));
+  let n = 0;
+  return {
+    step(): void {
+      // One box moves each step, so the broad phase has an update to make, as a room's moved cars give it.
+      const b = boxes[n++ % boxes.length]!;
+      const t = b.translation();
+      b.setTranslation({ x: t.x, y: (n & 1) * 0.5, z: t.z });
+      w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
+    },
+    free: () => w.free(),
+  };
 }
 
 export const PLAYER_RADIUS = 0.3;
@@ -209,9 +231,11 @@ export interface RayHit {
 }
 
 /**
- * Collision for the shared simulation. Uses the deterministic Rapier build so
- * the server and the client's prediction agree. Only queries are used: nothing
- * here is stepped as a dynamic body, which keeps the server's per-tick cost low.
+ * Collision for the shared simulation. Only queries are used: nothing here is stepped as a dynamic body, which keeps
+ * the server's per-tick cost low. Rapier's standard build (`rapier3d-compat`), not its `deterministic` one: compiled to
+ * WebAssembly both are deterministic (WebAssembly's float maths is IEEE and the same on every machine, and the server
+ * and the client's prediction load the same module), and a recorded perf run replays to the very same state on both
+ * (tick-replay hash 6b83d21c), but the standard build's tick ran about 7% faster (2026-12-10).
  */
 /**
  * A pose given in a bridge's own frame (bridge.ts): height y, along it lz, across it lx, tilted phi about its
@@ -1110,7 +1134,7 @@ export class PhysicsWorld {
    * The controller's computeColliderMovement with no filter predicate at all. Rapier's wrapper always hands the wasm a
    * JS closure (castClosure), which it then calls for every candidate collider of every cast the controller makes, even
    * when there is nothing to filter: about 25 calls a sweep through wasm-bindgen's error wrapper, 10 to 15% of a
-   * sweep. This makes the same call the wrapper does (rapier3d-deterministic-compat 0.21.0) with no closure, so Rapier
+   * sweep. This makes the same call the wrapper does (rapier3d-compat 0.21.0) with no closure, so Rapier
    * filters by `groups` alone, natively. Same candidates, same result.
    */
   private moveProbe(controller: RAPIER.KinematicCharacterController, dx: number, dz: number, groups: number | undefined): void {

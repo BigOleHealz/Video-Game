@@ -5,7 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { ACCESS_CODE_CLOSE, BASE_SPAWN, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
-import { warmUp } from './warmup';
+import { primePhysicsStep, warmUp } from './warmup';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
 import { LuceroCrowd } from './club-lucero';
@@ -167,6 +167,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
   // Before the first room: V8 compiles the tick's code (a chase, a crash, gunfire) on a room nobody is in.
   if (options.warmUpTicks) {
+    // First, while the process is small, V8's compile of Rapier's step (its biggest single allocation, warmup.ts).
+    const prime = await primePhysicsStep();
+    console.log(`Physics step ${prime.optimised ? 'optimised' : 'not yet optimised'} after ${prime.ms} ms`);
     const start = performance.now();
     const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks);
     console.log(`Warmed up: ${w.ticks} ticks in ${Math.round(performance.now() - start)} ms (${w.cruisers} cruisers, ${w.officers} officers, ${w.chunks} chunks down)`);

@@ -1,4 +1,4 @@
-import { Buttons, MAINLAND, MAX_HEAT, type InputCommand } from '@game/shared';
+import { Buttons, MAINLAND, MAX_HEAT, physicsStepProbe, type InputCommand } from '@game/shared';
 import { setFlagsFromString } from 'node:v8';
 import type { Room } from './room';
 
@@ -22,11 +22,15 @@ export interface WarmUpReport {
 }
 
 /**
- * Warm-up rooms played side by side. A real room's callbacks are new closures, and a call site that had only ever seen
- * the warm-up room's was optimised for that one function: the first real room deoptimised it ("wrong call target", 13
- * of the 91 deopts in a replayed perf run after a one-room warm-up). Two rooms make those call sites closure-agnostic.
+ * Ticks of the second warm-up room, played after the first is disposed. A real room's callbacks are new closures, and a
+ * call site that had only ever seen the warm-up room's was optimised for that one function: the first real room
+ * deoptimised it ("wrong call target", 13 of the 91 deopts in a replayed perf run after a one-room warm-up). A second
+ * room makes those call sites closure-agnostic: they deoptimise here and are optimised again before anyone joins.
+ * The two rooms used to be stepped side by side for all 600 ticks; one after the other, the second needs only long
+ * enough to be re-optimised, and the server never holds two warm-up rooms at once (2026-12-10: a tick replay right
+ * after the warm-up read the same, and the warm-up takes two thirds of the time).
  */
-export const WARM_UP_ROOMS = 2;
+export const WARM_UP_RECHECK_TICKS = 200;
 
 /** Players in the warm-up room: one driving, the rest walking laps, some sprinting and some firing. */
 const WALKERS = 9;
@@ -38,15 +42,20 @@ const WALKERS = 9;
  * tiers for 10 s and more: about a third over the warm cost per tick, on a server that runs for hours after it.
  *
  * `makeRoom` makes a room as the server's own are made, with these options on top: the police on for everyone and
- * every player kept at five stars. The room is disposed afterwards.
+ * every player kept at five stars. Each room is disposed afterwards.
  */
-export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number; k9s: boolean }) => Room, ticks = WARM_UP_TICKS, rooms = WARM_UP_ROOMS): WarmUpReport {
+export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number; k9s: boolean }) => Room, ticks = WARM_UP_TICKS, recheckTicks = WARM_UP_RECHECK_TICKS): WarmUpReport {
   tierUpSooner();
-  const plays = Array.from({ length: Math.max(1, rooms) }, () => play(makeRoom({ policeOn: true, startingHeat: MAX_HEAT, k9s: false }), ticks));
-  // Step the rooms in turn, so every call site in the tick sees each room's own callbacks (closures) before V8 optimises it.
-  for (let t = 1; t <= ticks; t++) for (const p of plays) p.step(t);
-  const report = plays[0]!.report();
-  for (const p of plays) p.room.dispose();
+  const extra = { policeOn: true, startingHeat: MAX_HEAT, k9s: false };
+  const first = play(makeRoom(extra), ticks);
+  for (let t = 1; t <= ticks; t++) first.step(t);
+  const report = first.report();
+  first.room.dispose();
+  if (recheckTicks > 0) {
+    const second = play(makeRoom(extra), recheckTicks);
+    for (let t = 1; t <= recheckTicks; t++) second.step(t);
+    second.room.dispose();
+  }
   return report;
 }
 
@@ -116,4 +125,55 @@ function mansionDown(room: Room): number {
   const d = room.sim.destruction;
   const b = d.buildings.find((x) => x.id === 'estate-palazzo-mare');
   return b ? d.downIn(b) : 0;
+}
+
+/** Steps a timed batch of physicsStepProbe takes. */
+const PRIME_BATCH = 200;
+/** Steps that use up V8's tiering budget for Rapier's step (about 150 ms unoptimised; V8 queues the compile within a few hundred). */
+const PRIME_STEPS = 3000;
+/** The batch is optimised once it runs in this share of its unoptimised time (it runs in about a third). */
+const PRIME_FASTER = 0.6;
+/** Give up waiting after this long (ms) and go on as before: the compile then just lands during the warm-up room. */
+export const PRIME_TIMEOUT_MS = 12_000;
+
+export interface PrimeReport {
+  ms: number;
+  /** The step was seen running optimised before the timeout. */
+  optimised: boolean;
+}
+
+/**
+ * Gets V8 to optimise Rapier's pipeline step (physicsStepProbe) before the first room is built. The compile of that one
+ * function takes about 180 MB of scratch memory on a background thread; left to happen on its own, it came mid warm-up,
+ * on top of the warm-up rooms, and took the server to its 512 MB limit on Render (OOM-killed in 2 of 5 starts measured
+ * at 0.5 CPU, 2026-12-10). Here the process is about 110 MB. It steps a small world until V8 queues the compile, then
+ * idles (so the compile has the CPU) and re-times a batch every 100 ms until it runs at optimised speed. The same code
+ * runs afterwards either way: only when the compile happens moves.
+ */
+export async function primePhysicsStep(now: () => number = () => performance.now(), timeoutMs = PRIME_TIMEOUT_MS): Promise<PrimeReport> {
+  const start = now();
+  const probe = physicsStepProbe();
+  try {
+    // The fastest of three batches: a batch can only be slowed (preemption, the CPU quota), never sped up, by the host.
+    const batch = (): number => {
+      let best = Infinity;
+      for (let r = 0; r < 3; r++) {
+        const t = now();
+        for (let i = 0; i < PRIME_BATCH; i++) probe.step();
+        best = Math.min(best, now() - t);
+      }
+      return best;
+    };
+    // Timed unoptimised first (a few hundred steps in, compiled by V8's baseline tier), then run on until V8 queues the compile.
+    for (let i = 0; i < PRIME_BATCH; i++) probe.step();
+    const slow = batch();
+    for (let i = 0; i < PRIME_STEPS; i++) probe.step();
+    while (now() - start < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (batch() < slow * PRIME_FASTER) return { ms: Math.round(now() - start), optimised: true };
+    }
+    return { ms: Math.round(now() - start), optimised: false };
+  } finally {
+    probe.free();
+  }
 }

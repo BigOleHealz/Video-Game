@@ -3,7 +3,7 @@ import { CITY_WITH_BASE, initPhysics } from '@game/shared';
 import { Room } from './room';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
-import { WARM_UP_TICKS, warmUp } from './warmup';
+import { primePhysicsStep, PRIME_TIMEOUT_MS, WARM_UP_TICKS, warmUp } from './warmup';
 
 beforeAll(() => initPhysics());
 
@@ -21,5 +21,23 @@ describe('server warm-up', () => {
     expect(report.officers).toBeGreaterThan(0);
     // Disposed: nobody left in it.
     expect(room!.players.size).toBe(0);
+  });
+
+  // Rapier's step is optimised before the first room is built, while the process is small (its compile takes ~180 MB).
+  // A fake clock stands in for V8: each timed batch reads 1 s until the "compile" lands (40 clock reads in), then 0.1 s.
+  it('waits for the physics step to run optimised, then frees its world', async () => {
+    let t = 0;
+    let reads = 0;
+    const now = (): number => (t += ++reads > 40 ? 100 : 1000);
+    const report = await primePhysicsStep(now, 1_000_000);
+    expect(report.optimised).toBe(true);
+  });
+
+  it('gives up after its timeout if the step never speeds up, and the server starts anyway', async () => {
+    let t = 0;
+    const report = await primePhysicsStep(() => (t += 500), 2_000);
+    expect(report.optimised).toBe(false);
+    expect(report.ms).toBeGreaterThanOrEqual(2_000);
+    expect(PRIME_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
   });
 });
