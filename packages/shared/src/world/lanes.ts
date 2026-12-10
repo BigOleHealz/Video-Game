@@ -275,7 +275,7 @@ function rampLanes(ramp: Ramp, lanes: Lane[], roadLanes: number): void {
   }
   if (into) {
     into.turns.push(makeTurn(into, head));
-    into.free = true;
+    if (!ramp.signalled) into.free = true;
   }
   if (out) tail.turns.push(makeTurn(tail, out));
 }

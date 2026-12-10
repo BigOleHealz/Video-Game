@@ -136,6 +136,8 @@ export interface BayWaterOptions {
   glade?: boolean;
   /** Mangroves standing in the water elsewhere (Mangrove Key): tea-stain and calm the creeks between them (mangroveTint). */
   mangroves?: readonly { x: number; z: number }[];
+  /** Ground cut open below the water's level, where no water is drawn (the Mudshark Tunnel's cuts, seen from inside). */
+  dry?: readonly LandRect[] | undefined;
 }
 
 /** Texels per side of the glade's tint map (m per texel). */
@@ -714,6 +716,7 @@ export class BayWater {
       const inside = ahead.abs().lessThan(hl).and(right.abs().lessThan(beam));
       dry = dry ? dry.or(inside) : inside;
     }
+    for (const r of options.dry ?? []) dry = dry!.or(p.x.greaterThan(r.x0).and(p.x.lessThan(r.x1)).and(p.z.greaterThan(r.z0)).and(p.z.lessThan(r.z1)));
     material.maskNode = dry!.not();
 
     const geometry = surfaceGrid(this.grid ? Math.max(4, quality.grid) : 1);

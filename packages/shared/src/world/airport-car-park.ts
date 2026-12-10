@@ -1,5 +1,7 @@
 import type { StaticBox } from '../casino/geometry';
 import type { Pose } from './block';
+import { VehicleModel } from '../boat';
+import { BUS } from '../bus';
 import { TERMINAL, TERMINAL_ENTRANCE_Z } from './airport-terminal';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
 
@@ -10,7 +12,8 @@ import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
  * bus lane along the south side with two airport shuttle buses parked nose to tail; and at the east end a garden bed
  * inside a clipped hedge. Two planters stand either side of the terminal's entrance.
  *
- * The hedge and the planters are solid (airportCarParkStatics). The buses' stands are kept here; the drivable buses (shared bus.ts) come with the airport's vehicles (phase 3). The client draws the lines and
+ * The hedge and the planters are solid (airportCarParkStatics). The buses are real vehicles too (shared bus.ts): anyone
+ * can get in and drive one off, passengers aboard, and a wreck comes back to its stand. The client draws the lines and
  * planting (client airport-car-park-view.ts) and the buses with the other modelled vehicles (client armor-view.ts).
  */
 export const CAR_PARK = {
@@ -33,19 +36,20 @@ const TAKEN_BAYS = [0, 1, 3, 4, 6] as const;
 export const AIRPORT_CAR_ID_BASE = 30;
 export const AIRPORT_PARKED_CARS: readonly (Pose & { id: number })[] = TAKEN_BAYS.map((bay, i) => ({ id: AIRPORT_CAR_ID_BASE + i, ...carBayCentre(bay), yaw: 0 }));
 
-/** A shuttle bus's size: 11 m long, 2.55 m wide and 3.2 m high, parked along x (nose west). The drivable buses come in phase 3 (shared bus.ts). */
-export const SHUTTLE_BUS = { length: 11, width: 2.55, height: 3.2 } as const;
+/** A shuttle bus's size (shared bus.ts's box): 11 m long, 2.55 m wide and 3.2 m high, parked along x (nose west). */
+export const SHUTTLE_BUS = { length: BUS.halfLength * 2, width: BUS.halfWidth * 2, height: BUS.halfHeight * 2 } as const;
 /** The buses' vehicle ids: straight after the parked cars', still below the showroom's (40) and the boats'. */
 export const AIRPORT_BUS_ID_BASE = AIRPORT_CAR_ID_BASE + TAKEN_BAYS.length;
 /**
  * Nose west, to the spur road (yaw pi/2: a vehicle's front is -Z turned by its yaw), so the front bus drives straight out
  * and the one behind follows it; nose east they would face the garden hedge.
  */
-export const AIRPORT_BUSES: readonly (Pose & { id: number })[] = [0, 1].map((i) => ({
+export const AIRPORT_BUSES: readonly (Pose & { id: number; model: number })[] = [0, 1].map((i) => ({
   id: AIRPORT_BUS_ID_BASE + i,
   x: CAR_PARK.west + 1.5 + SHUTTLE_BUS.length * (i + 0.5) + i * 1.6,
   z: CAR_PARK.south - 0.4 - SHUTTLE_BUS.width / 2,
   yaw: Math.PI / 2,
+  model: VehicleModel.Bus,
 }));
 
 /** The garden bed at the block's east end, and the hedge round it (a gap in the west side to walk in by). */

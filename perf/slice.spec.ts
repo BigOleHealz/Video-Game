@@ -260,13 +260,24 @@ async function heapWithoutPeople(page: Page, cdp: CDPSession): Promise<number> {
  * to be in view at a reading moved the counts by a body or two (3 geometries and 3 textures each); people come and go
  * all through the laps, so a body that isn't freed still shows.
  */
-async function gpuWithoutPeople(page: Page): Promise<RenderInfo> {
+/** Geometries and textures on the GPU that are shared and loaded once (the models' and the accessories'): see `__game.sharedOnGpu`. */
+type Shared = { geometries: number; textures: number };
+
+async function gpuWithoutPeople(page: Page): Promise<RenderInfo & { scene: Record<string, string[]>; shared: Shared }> {
   await game(page, 'g.holdPeople = true');
+  // And no home furniture: it loads only with the camera at a flat's door and goes when it leaves, so which door the walk
+  // stood at when it counted moved the totals by a room's furniture (9 geometries and 27 textures, tower-c2 locally).
+  await game(page, 'g.holdHomes = true');
   await expect.poll(() => game<number>(page, 'return g.peopleHeld'), { timeout: 60_000 }).toBe(0);
+  await expect.poll(() => game<number>(page, 'return g.homeModels?.length ?? 0'), { timeout: 60_000 }).toBe(0);
   await game(page, 'return g.drawAll()');
   const info = await worstFrame(page, 300);
-  await game(page, 'g.holdPeople = false');
-  return info;
+  const shared = await game<Shared>(page, 'return g.sharedOnGpu()');
+  // What the scene holds at the same moment, without the people: read with them in view, the diff named whichever
+  // bodies happened to be walking by, which pointed at the cast rather than at what had grown.
+  const scene = await sceneResources(page);
+  await game(page, 'g.holdPeople = false; g.holdHomes = false');
+  return { ...info, scene, shared };
 }
 
 async function heapMb(cdp: CDPSession): Promise<number> {
@@ -509,7 +520,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await game(page, 'g.loadCarStyles()');
   // Sea life downloads and warms one species at a time, when the first of it swims within drawing range: a shark or
   // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
-  // geometries on CI). Warm every species before counting, as the streaming check below does.
+  // geometries on CI). Warm every species before counting, as the streaming check below does. The hook also draws each one
+  // once under the world: compiling alone uploads no buffers, so a species first drawn mid-lap still grew the count.
   const queued = await game<number>(page, 'return g.compileInFlight');
   await game<void>(page, 'return g.warmSea()');
   mark('sea life warm');
@@ -521,6 +533,10 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The cash truck's guards (and its driver) wear their own two bodies, loaded when the first truck sets out (three
   // minutes into the room, so during the laps): +2 geometries on CI when they weren't warmed before counting.
   await game<void>(page, 'return g.warmGuards()');
+  // What people wear is shared too, cached per kind and per body (accessories.ts), and goes on the GPU when someone first
+  // wears it in view: a watch first seen on a body in lap 3 read as +3 geometries (855 -> 858 on #1151's run), and main's
+  // green runs only came out even by luck. Draw every accessory of every body in the cast once, before counting.
+  await game<void>(page, 'return g.warmAccessories()');
   mark('people warm');
   // Every car style (loading since the page joined, above) is on the GPU before counting.
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
@@ -569,9 +585,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
   const before = await gpuWithoutPeople(page);
-  // Home furniture loads only round a camera at a building's door, so where the walk stands at a reading moves the counts.
+  // Home furniture loads only round a camera at a building's door (held while counting, above): where the walk stood.
   const homesBefore = await game<string[] | null>(page, 'return g.homeModels');
-  const sceneBefore = await sceneResources(page);
   const heapBefore = await heapWithoutPeople(page, cdp);
   mark('heap before');
   await lap();
@@ -583,7 +598,7 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   const homesAfter = await game<string[] | null>(page, 'return g.homeModels');
   const heapAfter = await heapWithoutPeople(page, cdp);
   mark('heap after');
-  const sceneGained = gained(sceneBefore, await sceneResources(page));
+  const sceneGained = gained(before.scene, after.scene);
 
   // GPU resources are created on first use, so compare the end of lap 1 with the end of lap 3.
   results.soak = {
@@ -592,8 +607,8 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
     phases,
     heapMb: { start: heapStart, before: heapBefore, after: heapAfter, growth: +(heapAfter - heapBefore).toFixed(2) },
     gpu: {
-      before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs },
-      after: { geometries: after.geometries, textures: after.textures, renderTargets: after.renderTargets, programs: after.programs },
+      before: { geometries: before.geometries, textures: before.textures, renderTargets: before.renderTargets, programs: before.programs, shared: before.shared },
+      after: { geometries: after.geometries, textures: after.textures, renderTargets: after.renderTargets, programs: after.programs, shared: after.shared },
     },
     // Geometries and textures new in the scene since lap 1, by group: where to look when the counts grow.
     sceneGained,
@@ -603,7 +618,11 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   expect(destroyed, 'chunks destroyed seen by the client').toBeGreaterThan(0);
   expect(peakDebris, 'debris pieces').toBeGreaterThan(0);
   expect(heapAfter - heapBefore, 'JS heap growth (MB)').toBeLessThan(HEAP_GROWTH_MB);
-  expect(after.geometries, 'geometries').toBeLessThanOrEqual(before.geometries);
-  expect(after.textures, 'textures').toBeLessThanOrEqual(before.textures);
+  // The shared, load-once resources (each model file's geometry and textures, the accessories' cache) are bounded and go
+  // on the GPU the first time something using them is drawn: which body, stool or fish the laps happened to meet first
+  // moved the totals by a few with no leak (855 -> 858 on #1151's run, issue #1162). Count them apart. A leak is anything
+  // made per person, car or piece of debris and never freed, which is all of the rest.
+  expect(after.geometries - after.shared.geometries, 'geometries (other than shared models and accessories)').toBeLessThanOrEqual(before.geometries - before.shared.geometries);
+  expect(after.textures - after.shared.textures, 'textures (other than shared models)').toBeLessThanOrEqual(before.textures - before.shared.textures);
   expect(after.renderTargets, 'render targets').toBeLessThanOrEqual(before.renderTargets);
 });

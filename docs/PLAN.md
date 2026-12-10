@@ -1967,7 +1967,7 @@ How it's made, for anyone extending it:
 - **The cache** (`sunbreakCache()`, TreasureKind.ScavengerCache 5) pays $5,000 to each player who opens it within 2.2 m, refreshing after 20 minutes like the cave loot (`server/cave-loot.ts`, id 0xff08; drawn by `treasure-view.ts`).
 - The map lists it as a Palm Cay sight.
 
-### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point and The Strip built, the Deco District and South Pointe not yet)
+### Isla Larga barrier island, a Miami Beach-style strip north of the highway (building: North Point and The Strip built; the Deco District specced with the owner's decisions, not built; South Pointe not yet)
 
 **Status (2026-12-09).** The owner said go on 2026-12-08 (extend Isla Larga, 3 km, remove both backdrops), building from the north end down, one slice at a time and no next slice without their word. **Slice 1, North Point, is built:**
 
@@ -1987,6 +1987,178 @@ How it's made, for anyone extending it:
 - The beach and gardens (`strip-dressing.ts`, drawn by the town's `IslaDressingView` with a site of its own): six lifeguard towers, four rows of umbrella sets in front of each tower, sea grape and dune grass on the dune, palms along the beachwalk and in the gardens, hedges and beds on Bay Road.
 - Cost: Low reads 525k to 745k triangles at six player views on the Strip (the beach's loungers draw in 120 m tiles near the camera on Low: frames within 90 m, canopies within 220 m); Medium's spawn download is unchanged. The facades are still the city kit's balcony, glass and Deco hotel looks. Next: private docks for the estates and the far skyline proxy from the mainland.
 
+
+#### Slice 3, the Deco District: real South Beach (spec only, 2026-12-10, owner decisions recorded: not built until the owner says go)
+
+The owner's ask (2026-12-10): "spec out the Deco District next", meaning real South Beach: Ocean Drive's Art Deco hotels with neon, sidewalk cafés, clubs and things to do, drunk people and dense crowds. They also said the Strip's towers are "all boxes" (issue #1169) and the Strip still looks generated. So this slice is held to a stricter rule than the first two: **the buildings you see from the street are hand-built, one at a time, as close lookalikes of the real Ocean Drive, Collins Avenue and Washington Avenue buildings (renamed), on a street plan taken from OpenStreetMap. Procedural generation is only for filler you don't look at.** Plan image: [`docs/deco-district.svg`](deco-district.svg) (to scale, numbered buildings).
+
+**Where it is.** z -170..-1050 on Isla Larga, between South Pointe (today's town, north edge about z -150) and the Strip's south street (z -1062). Today that is open water: the Strip's isle ends in a beach at z -1010 and Isla's own outline stops at about z -160. Phase D1 joins them: the long isle in `north-point.ts` carries on south (its `STRIP_COAST` south-end corners are replaced by the Deco coast) until it overlaps Isla's north shore, so the island is one shoreline from North Point to the south tip. The Atlantic beach swings in from x about 5015 to meet Isla's north-east corner (x 4843) around z -200, as South Beach's beach wraps round South Pointe. If the brother supplies the south end (South Pointe), it meets this slice at a clean line at z -170: our streets end in T junctions there and nothing of ours crosses it.
+
+##### Blueprint: OpenStreetMap, compressed to fit (revision 2026-12-10)
+
+The owner then asked for it to look **as close to real South Beach as we can get**, while the rest of the map stays as it is. So the district is laid out from real data, not drawn freehand:
+
+- **Source: OpenStreetMap** (ODbL). Building footprints, `height` and `building:levels` tags, the street grid, Lummus Park, the beachwalk and the shoreline between 5th and 17th Street, pulled once by a tool script (`tools/osm/`, Overpass API) into a checked-in data file. ODbL needs the credit "© OpenStreetMap contributors" (in `CREDITS.md` and the in-game credits) and the extracted data file stays under ODbL with a notice. Where a building has no height tag, its storeys are counted from photos. (The cloud threads' first try at the Overpass API was cut off by the network proxy; if it keeps failing, the owner allows the host or the extract is taken from a Geofabrik Florida download.)
+- **Not used:** Google Maps, Street View, Earth or Photorealistic 3D Tiles (their terms forbid it). Facade reference comes from photos (Wikimedia Commons, Mapillary) used as reference only, never as textures.
+- **Projection:** lat/lon to local metres, turned so Ocean Drive runs along z (it runs a few degrees east of north in reality), and placed with Ocean Drive at x 4856.
+- **What gets cut, honestly.** Real Ocean Drive from 5th to 15th Street is about 1.6 km; the district has 880 m between South Pointe and the Strip, with room for 6th to 15th on Ocean Drive in about 730 m and Española Way, Lincoln Road and the big Collins hotels in the last 150 m. **Buildings are never scaled** (a squashed doorway looks wrong at once). Instead every iconic building keeps its true footprint, height and order, and the length comes out of the gaps: about 40 % of the lots between them (modern infill, the plainest small hotels) are dropped, and blocks are about 85 m long instead of about 150. 5th Street itself is Isla's boulevard (the highway landing plays the MacArthur Causeway's part). Across the island the real cross-section from Washington to the sea is kept close to true (Washington, Collins, the hotel row, Ocean Drive, Lummus Park, the beach), but the real 1.2 km of residential grid west of Washington (Drexel to West Avenue) collapses into one bayside block and West Avenue.
+- **Street names:** the real ones (Ocean Drive, Collins Avenue, Washington Avenue, Española Way, Lincoln Road, the numbered streets), since street names aren't anyone's trademark; only buildings get parody names. The Strip's "Collins Avenue" becomes Collins Avenue to match when D1 lands. A one-line change if the owner prefers made-up names.
+
+##### Layout (west to east, as South Beach runs bay to ocean)
+
+| Strip | x | What it is (real stand-in) |
+| --- | --- | --- |
+| Bay shore and bayside walk | about 4550..4610 | Seawall and bulkheads, the marina at Lincoln Road's west end |
+| West Avenue | 4615 | Low flats and small apartment blocks: **filler** |
+| Washington Avenue | 4680 (`AV_WEST`, the Strip's Bay Road under another name) | The club strip: M3, Twirl, bars, the Wolfsonia, the diner, the post office rotunda, police headquarters, tattoo, pizza and liquor stores |
+| Collins Avenue | 4775 (`AV_EAST`) | The Tiffeny, Essix House, the Marlon, the Wobster, then the Nationale, Delayno and Rally at the north end |
+| Hotel row | 4782..4846 | Two rows back to back: Collins hotels facing west, Ocean Drive hotels facing east |
+| Café terraces | 4846..4851 | Tables, umbrellas and hostess stands on the pavement in front of every Ocean Drive hotel |
+| **Ocean Drive** | 4851..4862 | Two slow lanes, parking on the park side |
+| Palm park and beachwalk | 4862..4925 | Lummus Park: rows of palms, lawn, a wavy paved beachwalk, kiosks, restrooms |
+| Beach | 4925..about 5015 | Volleyball, muscle beach, lifeguard towers, sunbathers, the rescue HQ |
+
+Numbered streets (exact z from the OSM blueprint in D1, roughly): 6th -180, 7th -265, 8th -350, 9th -440, 10th -525, 11th -610, 12th -700, 13th -790, 14th -850, 15th -910 (Ocean Drive ends in a T there, as it does), Lincoln Road -985, then the Strip's first street at -1062. Every end is a T. Two pedestrian streets: **Española Way** (just north of 14th, west of Washington), the pink Mediterranean lane with string lights and café tables; and **Lincoln Road** (pedestrian from the bayside marina to Washington, then a street to Collins), with shade canopies, fountains, shops, the Colonie Theatre and restaurant tables down the middle.
+
+##### The iconic buildings (every one people recognise, renamed)
+
+The owner's rule (2026-12-10): **every South Beach building people recognise is in, at its real size, shape and place in the order. Only non-iconic lots are trimmed.** Names and signs are parodies (the owner's example: the Clevelander becomes the Brooklyner), because real hotel names and logos are trademarks. The buildings themselves can be close lookalikes: US copyright doesn't cover the design of buildings finished before December 1990, and every one of these is older. Trade dress claims on a building's look are rare, but this is not legal advice. The real lifeguard towers are the exception: they are recent individual artworks (still under copyright), so ours are our own designs in the same spirit.
+
+**Ocean Drive, west side, south to north** (real address, then the parody name):
+
+| # | Real building | Parody name | What has to read |
+| --- | --- | --- | --- |
+| 1 | Park Central (640) | Park Centrale | 7 storeys, grey with violet trim, central fin |
+| 2 | Majestic (660) | The Majestique | Central tower with a stepped fin and neon name |
+| 3 | Avalon (700) | The Avalone | Streamline corner, horizontal bands, rooftop name sign |
+| 4 | Beacon (720) | The Deacon | Pastel bands, porch café |
+| 5 | Colony (736) | The Coloni | White, blue neon vertical blade and canopy: the most photographed |
+| 6 | News Café (800, ground floor) | Views Café | The sidewalk café itself, tables under umbrellas |
+| 7 | Pelican (826) | The Pelicano | Small, quirky, café on the porch |
+| 8 | Waldorf Towers (860) | Wallsdorf Towers | Round corner tower with the lighthouse-like lantern |
+| 9 | Mango's Tropical Café (900) | Mangle's Tropical Café | Tropical yellow and green, open front, dancers on the bar. **Enterable club** |
+| 10 | Breakwater (940) | The Breakwaiter | Symmetrical, tall central neon fin with the name, blue and yellow |
+| 11 | Edison (960) | The Addison | Mediterranean Revival, arcaded porch |
+| 12 | Art Deco Welcome Center (1001, park side) | Deco Welcome Center | Streamline pavilion in the park |
+| 13 | Clevelander (1020) | **The Brooklyner** | Pool-bar hotel: street-level pool deck, bar, DJ, glass-block bar front. Day-and-night party |
+| 14 | Congress (1052) | The Congrats | Long three-storey front with eyebrow bands |
+| 15 | Casa Casuarina / Versace Mansion (1116) | Casa Casualina | Walled Mediterranean villa, courtyard, the steps where people take photos |
+| 16 | Victor (1144) | Hotel Vector | Deco tower behind a porch café |
+| 17 | Tides (1220) | The Tydes | 10 storeys of keystone, porthole windows, the tallest on the drive |
+| 18 | Leslie (1244) | The Lesley | Yellow, white eyebrows in three bands |
+| 19 | Carlyle (1250) | The Carlysle | Three bays, stacked eyebrows, triple fins, stepped crown |
+| 20 | Cardozo (1300) | The Cardoza | Streamline Moderne, rounded corners, wraparound eyebrows |
+| 21 | Winter Haven (1400) | Winter Heaven | Corner hotel at the north end with a tall neon fin |
+
+**Collins Avenue:** Tiffany / The Hotel (801, the spire with the neon name) as **The Tiffeny**; Essex House (1001, porthole corner, neon spire) as **Essix House**; Marlin (1200) as **The Marlon**; The Webster (1220, the deco store) as **The Wobster**; and at the north end, where Ocean Drive has stopped and the big hotels run straight to the beach, the National (1677, dome tower and the long pool) as **The Nationale**, the Delano (1685, white stepped finned tower) as **The Delayno** and the Raleigh (1775, the famous curved pool) as **The Rally**.
+
+**Washington Avenue and beyond:** the Wolfsonian (1001, Mediterranean tower with the ornate portal) as **The Wolfsonia**; the 11th Street Diner (the steel railcar diner) as **Eleventh Hour Diner**; the police headquarters (1100); M2 (the club in the old Mansion theatre, 1235) as **M3**, Twist (1057) as **Twirl**, both **enterable clubs**; the post office (1300, Streamline rotunda); **Española Way** (the pink Mediterranean lane with string lights, Kill Your Idle and Lost Weakend); **Lincoln Road** (the pedestrian mall, with the Colony Theatre as **Colonie Theatre**). On the beach: the Ocean Rescue headquarters (Streamline, at 10th Street) as the beach rescue HQ.
+
+About 37 buildings in all. Non-iconic lots (modern infill, plainer small hotels, most of Collins between the landmarks, everything west of Washington) are either dropped or filled with kit filler in the district's palettes, solid. The Fontainebleau and the other mid-beach towers are not South Beach: they belong to the Strip (#1169).
+
+**What "hand-built" means in the code.** Each iconic building is a facade record in shared data (`deco-district.ts`), written by hand from its OSM footprint and reference photos: its massing (main block, towers, setbacks, rounded corners), its bays storey by storey, where each eyebrow, porthole, fin, glass-block panel, keystone band and sign goes, its real colours and its parody sign text. No hashes, no random styles. The kit (`client/src/kit/`) assembles the record from new Deco pieces, so destruction still cuts the building along its `fracture()` chunks, exactly as the city's buildings are cut. New kit pieces: eyebrow ledge (straight and wraparound), porthole, glass-block panel, vertical fin (plain, stepped, with a sign face), rounded-corner wall panels (Streamline curves), ziggurat and stepped parapet crowns, speed-line bands, keystone cladding, terrazzo porch floor, tubular porch rail, canvas awning, arched loggia (for the Mediterranean ones) and barrel-tile roof. A few shapes the kit can't make well (the Versace villa's courtyard, the Raleigh's pool) may be bespoke meshes with solid collision. A test checks every building in the iconic list exists, in the real order along its street.
+
+**Process (so the owner isn't surprised by the look).** D2 builds four first, the Breakwaiter, the Coloni, the Cardoza and Casa Casualina (a fin hotel, a neon canopy hotel, a Streamline curve and the Mediterranean villa), screenshots each next to a photo of the real one by day and night, and waits for the owner's word before the rest. Each building is checked in the game with screenshots before it counts as done.
+
+##### Neon and night
+
+- **Neon is emissive, never lights.** Sign letters and tube outlines are code-built on emissive cards and strips (`signs.ts`'s canvas text), one merged mesh per block, with a slow flicker uniform on a few old signs. Nothing joins the fixed light pool: `__game.lightKeyChanges` stays 0. Medium and High get their glow from bloom; Low has no bloom, so each sign gets an additive halo card. Porch ceilings and terraces glow from emissive cove strips, and the Brooklyner's pool from its water shader, as the Strip's pools do.
+- **The catch: rooms are held at 14:00.** The day-night cycle is off by default (it cost frame time), so today nobody would see the neon at night except with `?time=22`. Open question 1 below. Whatever the answer, neon is visible by day as coloured tubes, and the district is busy by day (cafés, beach) as well as by night (clubs).
+
+##### The real nightlife (checked 2026-12-10)
+
+The owner asked whether this really has South Beach's clubs. The first draft had only Mango's, Mansion and the Clevelander, so here is the real scene, checked against current guides (December 2026). Statuses come from web listings, not visits, so D5 checks them again before building. South Beach's late-night scene is quieter than it was: guides say several big rooms closed and the city tightened late-night alcohol rules, so Washington Avenue now leans to dance bars and smaller clubs.
+
+| Real venue | Where | Status | Parody | In the game |
+| --- | --- | --- | --- | --- |
+| Mango's Tropical Café | 900 Ocean Dr | Open: Latin music, salsa, dancers, show and club in one | Mangle's Tropical Café | **Enterable**: stage, dancers on the bar, salsa floor |
+| Clevelander | 1020 Ocean Dr | Open: pool bar and DJ | The Brooklyner | **Open-air**: street-level pool deck party (Beach Club system) |
+| Palace | 1052 Ocean Dr (Congress Hotel's ground floor) | Open: LGBTQ+ bar since 1988, famous for drag shows that spill onto the pavement | The Palais | **Facade plus street show**: drag performers on the sidewalk and in the road outside, crowd watching (anchored NPCs, no interior) |
+| M2 (in the old Mansion, a 1930s theatre) | 1235 Washington Ave | Open: the big room of South Beach, festival-style production. Mansion itself closed years ago | **M3** (in the old theatre) | **Enterable**: the big club: dance floor, DJ booth, VIP balcony, queue and bouncer |
+| Twist | 1057 Washington Ave | Open: LGBTQ+ club, two floors, seven bars, three dance floors, drag, no cover | Twirl | **Enterable**: smaller, several bars, two floors |
+| Kill Your Idol | 222 Española Way | Open: dive bar, late | Kill Your Idle | **Enterable**: one-room dive bar (bar drinks), the cheap drunk |
+| Lost Weekend | 218 Española Way | Open: dive bar with pool tables, very late | Lost Weakend | Facade (pool tables seen through the door) |
+| Do Not Sit On The Furniture | 423 16th St | Open: small underground house club | Do Not Sit On The Sofa | Facade |
+| News Café | 800 Ocean Dr | Open: the 24-hour sidewalk café | Views Café | Café seating (sit and order) |
+| Story | 136 Collins Ave | Closed (shut when a 2 a.m. liquor cutoff came in; property sold) | | Not here: south of 5th, outside the district anyway |
+| Mynt Lounge | 1921 Collins Ave | Open Thursday to Saturday (relaunched 2026) | Mint Condition | North of Lincoln Road: goes on the Strip's south end later, not this slice |
+| Basement (Miami EDITION), Wall (W South Beach) | 2901 and 2201 Collins Ave | Not checked (no current listing found) | | Mid-beach: the Strip's, not this slice |
+| LIV (Fontainebleau) | 4441 Collins Ave | Open | | Mid-beach: the Strip's (#1169), not this slice |
+
+**Enterable: four** (Mangle's, M3, Twirl, Kill Your Idle) plus the Brooklyner's open-air pool deck; every other venue is a lit facade with its crowd outside. Each interior costs a hand-laid room, its crowd and its draws, so four is the most that keeps D5 a single phase.
+
+##### Nightlife and things to do
+
+- **Clubs (4 enterable, table above): M3, Mangle's, Twirl and Kill Your Idle.** They reuse Club Lucero's walk-in interior system (`club-interior.ts`, the dancers' `PartyAct` and the crowd allowance in `people-rank.ts`) and the bars' drinks (`drink.ts`, drunkenness and passing out, `drunk-fx.ts`). Each interior is laid out by hand: M3 a big dance floor in an old theatre with a DJ booth and VIP balcony; Twirl two floors of bars and dance floors; Kill Your Idle a cramped dive bar; Mangle's a restaurant with a stage and dancers on the bar. A bouncer and a queue outside; paying (wallet) skips the queue, starting a fight gets you thrown out.
+- **The Brooklyner's pool deck:** the Beach Club party system (`beach-club.ts`, 34 partiers, sleep without players) on a street-level pool deck, swimmable (`SWIM_POOLS`).
+- **Sidewalk cafés:** sit at a terrace table and order (the bar's drink flow, served at the table), with giant cocktail glasses. Hostesses with menus call to passers-by (barks, not text).
+- **On the beach and the park:** the 2v2 volleyball game on one court (the other two with posed players), a muscle-beach gym (pull-up bars and benches with workout loops), lifeguard towers you can climb, rollerbladers and skateboarders on the beachwalk, and a banner plane flying the beach (shared and deterministic from the tick, like the gulls).
+- **Cruising:** Ocean Drive traffic is held to about 25 mph with music from open cars, and exotic cars park along the park side (`ISLA_PARKING` style).
+- **Drunk people (new).** Today only players get drunk. Pedestrians near the clubs and the Brooklyner get a drunk level from the venue's crowd and the hour: they weave as they walk, sit on kerbs, throw up, argue and shove each other, stumble into the road (traffic brakes for them, as for anyone), and pass out on the beach (a sleeping NPC, so it costs nothing). The weave is a client offset round the server's position, deterministic from the walker's id and the tick, small enough (under 0.5 m) that hits still land where the server says. Clips: CMU mocap subject 137 has drunk walk, drunk wait and drunk pick-up takes (CMU's licence allows any use; to be checked when baked), retargeted through `tools/rig` as the CMU idles and party clips were.
+
+##### Crowds (the hardest part, honestly)
+
+The client draws only the nearest **6 / 12 / 16 street pedestrians (Low / Medium / High) plus 18 / 24 / 34 partiers**, each a skinned mesh with its own mixer (`main.ts` `pedLimit`, `partyLimit`). That is why the city never feels crowded, and raising the limits as they are would blow the frame-time and draw budgets. Real Ocean Drive on a Saturday night has thousands of people; that is out of reach in a browser. The closest honest target:
+
+- **A crowd tier for the people past the nearest few.** Beyond about 25 m, people are drawn as GPU-instanced bodies with their clips baked into vertex-animation textures (one draw per look batch, no mixer, no skeleton), from the same Rocketbox characters. Whoever comes near swaps to the full skinned person. Target **about 120 people in view on Medium and about 50 on Low** on Ocean Drive at night, within the draw budget (270 line on Low) and the frame time. This is new rendering work (D5) and benefits the Strip and the Beach Club too.
+- **Server: most of the crowd is anchored, not walking.** Café diners, club queues, dancers, sunbathers and drunks passed out on the beach are server NPCs in a sleeping pose state (a position, a pose and a look, no per-tick work) until disturbed, then ordinary pedestrians who flee. Only walkers cost tick time: the island rule (walkers within 450 m of a player, cleared past 650 m) stays, with the district's walker cap raised from `ISLE_PEDS` 12 to a per-district number measured with `pnpm perf:server` against the 2 ms tick gate. Never client-only people: players shoot them, and every client has to agree.
+- People are sent only within range (as Club Lucero's 120 m), so the snapshot doesn't grow for players elsewhere.
+
+##### Destruction (the second risk)
+
+Chunk count goes with footprint area times height. A rough count from the destruction panel and tile sizes (2.6 m panels, 3 m slab tiles): a 3 to 4 storey Ocean Drive hotel is about 400 to 600 chunks, so the 21 Ocean Drive buildings, the seven Collins hotels and the Washington landmarks are about 15,000, more than the whole city's 10,500, and room construction already reads about 110 to 120 ms against `rebuilds.test`'s 120 ms gate. The Strip's towers were made solid for the same reason. So:
+
+- **D0 makes destruction tables lazy per district**: built the first time a player comes within range or anything hits a building there, freed when the district empties, with chunk ids per district so the 16-bit ids don't run out. This is also what the Strip's landmark towers (#1169) need to become destructible.
+- With that, **the Ocean Drive hotels, the clubs and the Washington Avenue heroes are destructible** (they're the set pieces you'd want to blow up), and the filler is solid. If D0 can't be made to fit the gate, the heroes are built solid first and switched on when it does, rather than holding the district up.
+
+##### Assets (source first)
+
+- **Materials:** existing stucco, glass and concrete sets first. New sets from ambientCG or Poly Haven (CC0): terrazzo, keystone (coral stone), painted stucco, glass block, barrel tile, canvas. Encoded to KTX2 by the pipeline.
+- **Props:** existing palms, café furniture (Caffè Lanterna's), umbrellas, loungers, street furniture, cars and the volleyball set first. Missing ones (bistro chairs, hostess stands, DJ booth, gym bars, the railcar diner) from CC0 sources first, then CC BY Sketchfab, each in `CREDITS.md` with `pnpm assets:credits`.
+- **Buildings and lifeguard towers are code-built** in the kit (so destruction works and the parody signs are ours); downloadable models of these hotels are rare, rarely openly licensed and carry the real names. The lifeguard towers are each a different design in bright colours (our own, not copies of the real towers, which are individual artworks).
+- **Reference photos** stay as links in the issue, not in the repo.
+
+##### Performance (budgets are never raised)
+
+- **Spawn: no change.** The district is about 4.7 km from spawn; it is in the far proxy only. Medium's first download is unchanged: the district's code is a lazy chunk with the island's and its materials and props load within range.
+- **On the island:** new perf positions on Ocean Drive (day and night), Washington Avenue at the clubs, inside M3 and on the beach at the volleyball courts, each under Low's 800k triangles and the 270-draw line. Facades merged per material per block, windows in the facade shader, neon one merged mesh per block, flora as cards, dressing instanced, the far side of the district drawn as the kit's far shell past 150 m on Low.
+- **Server:** tick and memory checked with `pnpm perf:server` before and after each phase (memory target under +10 MB); no database or network calls in the tick.
+
+##### Phases (one PR each, each checked in the game with screenshots on Low and Medium, day and night)
+
+- **D0 Groundwork:** lazy destruction per district; the crowd tier's groundwork (vertex-animation bake in the asset pipeline).
+- **D1 Geography:** the joined coast, the bank (bay flat, Atlantic shelf), streets and lots, the palm park, beachwalk and beach, the map tile, POIs and `PLACES` entries (`?at=ocean-drive`, `?at=washington-ave`, `?at=lincoln-road`), and the OSM import tool and data file.
+- **D2 Ocean Drive, part 1:** the new Deco kit pieces and materials, and four hero hotels. **Owner review before going on.**
+- **D3 Ocean Drive, part 2, and Collins Avenue:** the rest of Ocean Drive, the seven Collins hotels, café terraces, neon.
+- **D4 Washington Avenue, Lincoln Road and Española Way:** clubs (exteriors), the Wolfsonia, diner, post office, police, theatre, marina, the filler blocks.
+- **D5 Nightlife and crowds:** the three club interiors, the Brooklyner's pool deck party, café seating, drunk people, the crowd tier, anchored crowds.
+- **D6 Beach life and polish:** volleyball, muscle beach, lifeguard towers, rescue HQ, sunbathers, banner plane, cruising and parking, the perf positions in the perf check, a realism pass.
+
+##### Tests
+
+- **Vitest:** the coast is joined (one isle from North Point to Isla's town, no gap); every building 15 m inland and clear of roads by the city rule; every street end a T and every lane reachable from the highway; every building in the iconic list is present in its real order, and its footprint matches the OSM one within 0.5 m (no building scaled); café seats and club interiors are reachable; drunk walkers stay within 0.5 m of their server position; lazy destruction builds and frees a district with identical chunks either way.
+- **Server:** room construction under the rebuilds gate; tick and memory with the district full (`pnpm perf:server`).
+- **Perf:** spawn unchanged; the new positions within budget; Medium's first download under 15 MB.
+- **Screenshots:** Ocean Drive by day and night from the pavement and from the park, each iconic building next to a photo of the real one, the club interiors, the beach, the mall, and the district from the high bridge.
+
+##### Owner decisions (2026-12-10)
+
+The owner took every recommended pick ("Yeah, that's fine"). Still spec only: nothing is built until they say go.
+
+1. **Night:** a "Free Roam: Night" choice in the lobby, its rooms held at 22:00. Other rooms stay at 14:00.
+2. **Destruction:** the Ocean Drive hotels, the clubs and the Washington Avenue heroes are destructible through lazy destruction tables per district (D0); filler is solid.
+3. **Crowds:** build the instanced crowd tier (about 120 people in view on Medium, 50 on Low).
+4. **The brother's south side:** the Deco District is ours; if he supplies South Pointe, it meets this slice at z -170.
+5. **Names:** real street names (the Strip's renamed to match), parody building names (the owner's "different names are fine", e.g. the Clevelander as the Brooklyner).
+6. **Real South Beach (revision):** laid out from OpenStreetMap; every recognisable building in, at true size; only non-iconic lots trimmed.
+
+##### Open questions as asked (recommended picks first)
+
+1. **How do players see it at night?** (a) **Recommended:** a "Free Roam: Night" choice in the lobby, rooms held at 22:00, so night costs only those rooms; (b) turn the day-night cycle back on everywhere (costs frame time); (c) leave every room at 14:00 and only show neon by day.
+2. **Destructible hotels?** **Recommended:** yes for the Ocean Drive hotels, clubs and Washington heroes, through lazy destruction (D0); filler solid. Or keep it all solid like the Strip.
+3. **Crowd tier?** **Recommended:** build it (about 120 people in view on Medium, 50 on Low). Without it, the district is as sparse as the rest of the city (12 / 6 people drawn).
+4. **The brother's south side.** **Recommended:** the Deco District is ours; if he supplies South Pointe it meets us at z -170. His Isla resorts, boardwalk casinos and stage would be re-fitted there, not here.
+5. **Names** were working names. Superseded by the real-South-Beach revision: real street names, parody building names.
 
 The owner asked (2026-12-09) for "a new tall and relatively narrow barrier island north of Isla Larga ... like Miami Beach. Or you can just extend Isla Larga altogether." This is the plan. Diagram: [`docs/barrier-island.svg`](barrier-island.svg) (plan view and a cross-section, to scale). Nothing here touches the airport island, its drawbridge or the trumpet (the owner is using their brother's airport).
 
@@ -2025,7 +2197,7 @@ What does clash is far scenery: the **North Beach** and **South Beach** backdrop
 | District | z | What's there |
 | --- | --- | --- |
 | **South Pointe** (today's Isla town) | +154..-170 | Unchanged town. The beach moves east with the new shore. A short jetty and a park at the south tip are optional polish. |
-| **Deco District** | -170..-1050 | The Ocean Drive stand-in, **Shore Drive**: a single row of about 24 low-rise art deco hotels (3 to 4 storeys, 18 to 30 m frontages) facing east across the drive to a palm park and the beach. Pastel stucco, eyebrow ledges, porthole windows, vertical fin signs with neon, porches with café tables under awnings. Behind them **Atlantic Avenue** (the Collins stand-in, `AV_EAST` carried on) with shops and flats, then **Meridian Avenue** (`AV_WEST` carried on), low flats and **Bay Road** on the bay. A pedestrian-only shopping street (a Lincoln Road stand-in) crosses east-west at about z -760, ending at the bayside **marina**. |
+| **Deco District** (detailed spec above, slice 3) | -170..-1050 | The Ocean Drive stand-in, **Shore Drive**: a single row of about 24 low-rise art deco hotels (3 to 4 storeys, 18 to 30 m frontages) facing east across the drive to a palm park and the beach. Pastel stucco, eyebrow ledges, porthole windows, vertical fin signs with neon, porches with café tables under awnings. Behind them **Atlantic Avenue** (the Collins stand-in, `AV_EAST` carried on) with shops and flats, then **Meridian Avenue** (`AV_WEST` carried on), low flats and **Bay Road** on the bay. A pedestrian-only shopping street (a Lincoln Road stand-in) crosses east-west at about z -760, ending at the bayside **marina**. |
 | **The Strip** | -1050..-2350 | The Collins Avenue towers: **12 to 16 condo and hotel towers**, 60 to 130 m, stucco and glass, along the beach side of Atlantic Avenue, with pools and cabanas on their beach decks. A **canal** (an Indian Creek stand-in, about 25 m wide, boat-deep) runs north-south just west of Atlantic Avenue, with mansions and docks between the canal and Bay Road. |
 | **North Point** | -2350..-3000 | Lower, older North Beach-style blocks thinning into a **dune park** at the tip, with sea grape and sea oats, and a **timber fishing pier** about 250 m out into the Atlantic at z about -2520 (rod fishing, `#711`, reuses it). |
 
@@ -2116,7 +2288,7 @@ The owner's ask (2026-12-09): take everything the brother built at the airport a
 | Terminal | `world/airport-terminal.ts`, `airport-terminal-view.ts`, `airport-terminal-boards.ts` | Passenger hall with sliding glass doors, check-in desks and kiosks, shops (Bayside Coffee, News & Gifts), seat rows, lit departures and check-in boards, airside doors to a gate stand, a ladder up the north wall onto the roof. |
 | Airfield lights | `airport-lights-view.ts` | Runway edge and taxiway lights, PAPIs, windsock, taxiway paint. Emissive meshes only (no real lights, so the light pool is safe). |
 | Car park and planting | `world/airport-car-park.ts`, `airport-car-park-view.ts` | Bays with five parked real cars, a bus lane, a hedged bed and planters. |
-| Shuttle buses | `shared/bus.ts`, `bus-model.ts`, `armor-view.ts` | Two drivable buses (`VehicleModel.Bus`), eleven passenger seats. |
+| Shuttle buses | `shared/bus.ts`, `armor-view.ts` (our CC BY bus model in place of his `bus-model.ts`) | Two drivable buses (`VehicleModel.Bus`), eleven passenger seats. |
 | Baggage trucks | `shared/baggage-truck.ts`, `server/baggage.ts`, `baggage-truck-model.ts`, `baggage-drops-view.ts` | Drivable tugs whose suitcases fall off on hard swerves, crashes or tipping, lie where they land, and reload at the stand. |
 | Ground service vehicles | `world/airport-ground-vehicles.ts`, `airport-ground-vehicles-view.ts` | Parked at the gate stand and a hangar. |
 | Apron road underpass | `APRON_UNDERPASS` in `world/mudshark-tunnel.ts` | The apron road dips under the apron in front of the hangars so aircraft taxi over it. Built from the tunnel's bore kit, so it lands with or after the tunnel. |
@@ -2243,8 +2415,10 @@ The fork wasn't run for this spec. These are what the polish pass should expect,
 0. **Groundwork, nothing visible.** `AIRPORT_ORIGIN` on our airport constants; reserve message type 70, vehicle models 15/16, the rocket kind, id and look blocks; a lands test (100 m of water between coasts, nothing in the pocket-room zone); Low and download baselines.
 1. **Airport swap (built, 2026-12-10).** Remove #1000's buildings (keeping the parked aircraft if the owner says so); port the tower with its stair, the four hangars with ladders and roofs, the terminal with its boards and roof ladder, airfield lights, car park and planting with the parked cars, the jet centre's apron. `?at=airport-terminal`.
    As built: his hangars, tower (with its stair), terminal and car park, with real surfaces over his flat colours (the kit's glass in window openings cut through the terminal's walls, concrete on the tower, corrugated steel on the hangars, a tile floor); our airfield lights, runway paint, fence and floodlights kept (his lights view was a subset of ours); our parked aircraft and ground equipment on the jet centre's apron and stands. The building ladders (his `building-ladders.ts` and `ledge.ts` change) come in their own PR, since they touch movement. `?at=airport-terminal`, `?at=airport-hangars`, `?at=airport-tower`, `?at=jet-center`.
-2. **Mudshark Tunnel.** Route, road, cuts and dry volume; portal island; tube, signs and lighting; traffic through it. Then the apron road underpass on the same kit. `?at=mudshark`.
-3. **Airport vehicles.** Drivable shuttle buses, baggage tugs with falling suitcases, parked ground service vehicles.
+2. **Mudshark Tunnel (built, 2026-12-10).** Route, road, cuts and dry volume; portal island; tube, signs and lighting; traffic through it. Then the apron road underpass on the same kit. `?at=mudshark`.
+   As built: his tunnel (fork commits b8e36856 to bb2f6f66) on our map: the portal island off street 61, the bores along x 182 under the bay, the airport cut and kerb road on the south shore, the apron road's underpass loop, the forecourt road carried south to the kerb road, traffic made under the roof for a player at a portal. Changed from his: the bores' barriers are drawn by the tunnel itself in its own concrete (our highway view put barnacle-and-algae growth on them below the waterline, and lamp posts through the roof), the left edge line is yellow, the walls are clad in pale panels under the roof, and the bay's sea life keeps its seeded homes (a home the portal island now covers is drawn again on a side generator, as he did for Boomer Key). Boomer Key is not ported (the fort goes on Cayo Pilar, phase 8). `?at=mudshark`, `?at=mudshark-airport`, `?at=apron-underpass`.
+3. **Airport vehicles (built, 2026-12-10).** Drivable shuttle buses, baggage tugs with falling suitcases, parked ground service vehicles.
+   As built: his buses and baggage trucks on the car path (`VehicleModel.Bus` 15, `BaggageTruck` 16, protocol 135 for the trucks' `bags` byte), his suitcase drops and reload at the gate stand. The bus is drawn from a real CC BY model (the RoAZ-5236 city bus, `airport/shuttle-bus`, his code-built bus dropped; the shape is now 2.72 m tall on two axles to match it). No CC baggage truck exists, so his code-built truck stays, reworked with rounded panels, a grille, wheel arches, a barred headboard, mirrors and better suitcases; it drives on the pickup's engine voice. His parked ground vehicles are not ported: our real tug, cart and fuel truck models stay on the apron. `?at=airport-buses`, `?at=baggage-trucks`.
 4. **Bridge and Cayo Pilar.** Remove the trumpet and landing; the new profile (held at +12 over Pilar, then the climb and crest the owner picks); Pilar's trimmed outline, beaches and grid; underpass roads; the diamond on #805 junctions; pier footings; map, routes and signs; Palm Cay gap test. With option A, his `pilar-buildings` houses, shops and towers. `?at=cayo-pilar`.
 5. **The camp.** Scenery between our piers, then residents and dogs in worn clothes. `?at=pilar-camp`.
 6. **Ephue Bank and its protest.** The second bank site and `site` byte, then the sixteen protesters. `?at=ephue-bank`.

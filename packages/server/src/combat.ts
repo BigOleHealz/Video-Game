@@ -153,7 +153,7 @@ import {
   RocketKind,
   armorFactor,
   isTank,
-  isArmor,
+  isLandModel,
   TANK,
   stampCrush,
   crushedTyres,
@@ -209,6 +209,7 @@ import {
   HIMARS_RELOAD_TICKS,
   type PlayerState,
   WATER_LEVEL,
+  tunnelDryAt,
   closestApproach,
   HELI_TARGET,
   FLYER_TARGET,
@@ -496,7 +497,7 @@ const RIDER_REACH = 4;
 /** At most this many cars a round passes through before it's spent. */
 const MAX_CARS_THROUGH = 3;
 /** Cars (not boats, nor the armour), which are met by their glass and cabin (car-glass.ts) rather than a physics box. */
-const hasGlass = (v: VehicleState): boolean => !isBoat(v) && !isArmor(v) && !isAircraft(v);
+const hasGlass = (v: VehicleState): boolean => !isBoat(v) && !isLandModel(v) && !isAircraft(v);
 
 /** A car's pose at a tick, for rewinding shots at it. */
 interface CarPose {
@@ -516,8 +517,13 @@ interface HistorySlot {
   tick: number;
   players: Target[];
   people: Target[];
+  /** By id: built from `poses` the first time anything asks (carsAt), since most ticks nothing does. */
   cars: Map<number, CarPose>;
   poses: CarPose[];
+  /** How many of `poses` this tick filled. */
+  count: number;
+  /** Whether `cars` holds this tick's poses yet. */
+  built: boolean;
 }
 
 /** What a round meets on its way through cars: a pane it cracks, the person at a wheel, or a car body that stops it. */
@@ -1459,8 +1465,20 @@ export class Combat {
 
   /** Cars as they stood at `tick` (the nearest recorded tick at or before it). */
   private carsAt(tick: number): Map<number, CarPose> | undefined {
-    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.cars;
-    return this.history[0]?.cars;
+    let slot = this.history[0];
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (this.history[i]!.tick <= tick) {
+        slot = this.history[i];
+        break;
+      }
+    }
+    if (!slot) return undefined;
+    if (!slot.built) {
+      slot.cars.clear();
+      for (let i = 0; i < slot.count; i++) slot.cars.set(slot.poses[i]!.id, slot.poses[i]!);
+      slot.built = true;
+    }
+    return slot.cars;
   }
 
   /**
@@ -2368,7 +2386,8 @@ export class Combat {
       if (wall) reach = wall.t;
       // The sea: it doesn't go off at the surface. It plunges in and runs on (the blast near the seabed, a swimmer, a
       // hull or an animal sets it off first), going off underwater once it has run PLUNGE_RUN metres below the surface.
-      const wet = this.wetLength(from.y, seg.dy, reach);
+      // (Not inside the Mudshark Tunnel's dry bores, under the water but out of it.)
+      const wet = this.sim.physics.tunnel && tunnelDryAt(from.x, from.y, from.z) ? 0 : this.wetLength(from.y, seg.dy, reach);
       // (A torpedo is made for it: it runs on under water to the end of its life.)
       if (wet > 0 && from.y + seg.dy * reach < WATER_LEVEL && !isTorpedo(r.kind)) {
         const left = PLUNGE_RUN - (r.wet ?? 0);
@@ -2539,7 +2558,7 @@ export class Combat {
    * (armour, a boat, or crushed already). The tank keeps crushing it as it rolls on (crushUnderTanks).
    */
   crush(v: VehicleState, tick: number, attacker = 0, tank?: VehicleState): boolean {
-    if (v.crushed || isArmor(v) || isBoat(v) || isAircraft(v)) return false;
+    if (v.crushed || isLandModel(v) || isBoat(v) || isAircraft(v)) return false;
     const whole = !v.wrecked;
     v.crushed = true;
     v.crush = 0;
@@ -2570,7 +2589,7 @@ export class Combat {
   shootTyre(id: number, at: readonly [number, number, number]): number {
     const v = this.sim.vehicles.get(id);
     // Run-flat inserts on the Humvee; the tank has none.
-    if (v && isArmor(v)) return 0;
+    if (v && isLandModel(v)) return 0;
     if (!v || v.wrecked || isBoat(v) || isAircraft(v)) return 0;
     const dx = at[0] - v.x;
     const dz = at[2] - v.z;
@@ -3366,7 +3385,7 @@ export class Combat {
    * thousands of survivors to copy, and its pauses landed mid-tick.
    */
   private record(tick: number): void {
-    const slot = this.history.length >= HISTORY ? this.history.shift()! : { tick, players: [], people: [], cars: new Map<number, CarPose>(), poses: [] };
+    const slot = this.history.length >= HISTORY ? this.history.shift()! : { tick, players: [], people: [], cars: new Map<number, CarPose>(), poses: [], count: 0, built: false };
     slot.tick = tick;
     slot.players.length = 0;
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) slot.players.push(keep(slot, id, p.x, p.y, p.z, p.stance || undefined, p.yaw));
@@ -3374,7 +3393,6 @@ export class Combat {
     for (const t of this.peds?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
     for (const t of this.police?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
     for (const t of this.zombies?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
-    slot.cars.clear();
     let n = 0;
     for (const v of this.sim.vehicles.values()) {
       const pose = slot.poses[n] ?? (slot.poses[n] = { id: 0, x: 0, y: 0, z: 0, yaw: 0 });
@@ -3384,8 +3402,9 @@ export class Combat {
       pose.y = v.y;
       pose.z = v.z;
       pose.yaw = v.yaw;
-      slot.cars.set(v.id, pose);
     }
+    slot.count = n;
+    slot.built = false;
     this.history.push(slot);
   }
 

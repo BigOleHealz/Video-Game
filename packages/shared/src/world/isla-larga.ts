@@ -31,14 +31,22 @@ export const AIRPORT_RUNWAY = { z: AO.z + 102, west: AO.x + 25, east: AO.x + 565
 /** The spur road's line over the drawbridge (x) and the apron road along the runway's north side (z). */
 export const AIRPORT_SPUR_X = AO.x + 520;
 export const AIRPORT_APRON_Z = AO.z + 50;
+/**
+ * The apron road's underpass (mudshark-tunnel.ts APRON_UNDERPASS): west of here the road goes down under the apron,
+ * so aircraft taxi from the airline hangars to the runway over it. Just west of the gate shelter, east of the last hangar.
+ */
+export const AIRPORT_UNDERPASS_EAST = AIRPORT_SPUR_X - 37;
+/** Where the underpass turns back on itself in a loop under the west end of the apron (x, its straight run's end). */
+export const AIRPORT_UNDERPASS_LOOP_X = AO.x + 80;
 
 export const AIRPORT_LANDS: readonly Land[] = [AIRPORT_LANDING, AIRPORT_BRIDGE, AIRPORT_ISLAND];
 
 export const AIRPORT_ROADS: readonly Road[] = [
   // From the landing over the drawbridge onto the island, to a T at the apron road.
   { axis: 'ns', at: AIRPORT_SPUR_X, width: 10, from: AIRPORT_LANDING.north + 2, to: AIRPORT_APRON_Z + 5, highway: true },
-  // The apron road along the runway's north side.
-  { axis: 'ew', at: AIRPORT_APRON_Z, width: 10, from: AIRPORT_ISLAND.west + 25, to: AIRPORT_ISLAND.east - 10, highway: true },
+  // The apron road along the runway's north side, from where it comes up out of its underpass (west of here it runs
+  // under the apron, mudshark-tunnel.ts APRON_UNDERPASS).
+  { axis: 'ew', at: AIRPORT_APRON_Z, width: 10, from: AIRPORT_UNDERPASS_EAST, to: AIRPORT_ISLAND.east - 10, highway: true },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

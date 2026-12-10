@@ -238,6 +238,7 @@ const tmp = {
   inv: new THREE.Matrix4(),
   p: new THREE.Vector3(),
   q: new THREE.Quaternion(),
+  q2: new THREE.Quaternion(),
   s: new THREE.Vector3(),
   v: new THREE.Vector3(),
   w: new THREE.Vector3(),
@@ -690,7 +691,8 @@ export class Ragdolls {
       bone.matrixWorld.decompose(tmp.p, tmp.q, tmp.s);
       const from = p.blend.from[part.index]!;
       tmp.p.lerpVectors(from.p, tmp.p, a);
-      tmp.q.slerpQuaternions(from.q, tmp.q, a);
+      // (slerpQuaternions copies its first argument in before reading the second, so the target can't be tmp.q itself.)
+      tmp.q.slerpQuaternions(from.q, tmp.q2.copy(tmp.q), a);
       setBoneWorld(bone, part.parent < 0 ? tmp.p : null, tmp.q, tmp.s);
     }
   }
@@ -1088,10 +1090,14 @@ export class Ragdolls {
     const ease = Math.min(1, (g.age + since) / GRIP_EASE);
     if (ease < 1) {
       tmp.p.lerpVectors(g.start.p, tmp.p, ease * ease);
-      tmp.q.slerpQuaternions(g.start.q, tmp.q, ease * ease);
+      tmp.q.slerpQuaternions(g.start.q, tmp.q2.copy(tmp.q), ease * ease);
     }
     g.velocity.subVectors(tmp.p, g.last).divideScalar(RAGDOLL_STEP);
     g.last.copy(tmp.p);
+    // Swung in (and for one step after, so nothing is left spinning on at the swing's speed), the trunk goes round with
+    // the hips as a spine would. Left to its joints, a pelvis yanked through a quarter turn in GRIP_EASE bends them far
+    // past their limits, and joint friction holds the chest standing up out of the water for a second before it lies down.
+    if (g.age + since < GRIP_EASE + RAGDOLL_STEP * 2.5) carry(bodies, p.rig!, tmp.p, tmp.q);
     pelvis.setNextKinematicTranslation({ x: tmp.p.x, y: tmp.p.y, z: tmp.p.z });
     pelvis.setNextKinematicRotation({ x: tmp.q.x, y: tmp.q.y, z: tmp.q.z, w: tmp.q.w });
   }
@@ -1410,6 +1416,34 @@ export function gripFrame(bodies: readonly RAPIER.RigidBody[], jaws: THREE.Matri
   const world = new THREE.Matrix4().compose(place, pelvisQ, s.set(1, 1, 1));
   return new THREE.Matrix4().copy(jaws).invert().multiply(world);
 }
+
+/**
+ * Sets the trunk's parts (abdomen, chest, head) moving as if welded to the pelvis while it steps to `to`/`toQ`: the
+ * pelvis's linear and angular velocity for that step, each part's velocity the rigid motion at its own position.
+ */
+function carry(bodies: readonly RAPIER.RigidBody[], rig: Rig, to: THREE.Vector3, toQ: THREE.Quaternion): void {
+  const pelvis = bodies[0]!;
+  const t = pelvis.translation();
+  const r = pelvis.rotation();
+  const { a: v, b: w, q } = carryTmp;
+  v.set(to.x - t.x, to.y - t.y, to.z - t.z).divideScalar(RAGDOLL_STEP);
+  // The step's turn as an angular velocity (the short way round).
+  q.set(r.x, r.y, r.z, r.w).invert().premultiply(toQ);
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  const half = Math.acos(Math.min(1, q.w));
+  const sin = Math.sin(half);
+  if (sin > 1e-6) w.set(q.x, q.y, q.z).multiplyScalar((2 * half) / sin / RAGDOLL_STEP);
+  else w.set(0, 0, 0);
+  for (let i = 1; i < bodies.length; i++) {
+    if (rig.parts[i]?.def.kind === 'leg') continue;
+    const b = bodies[i]!;
+    const bt = b.translation();
+    const arm = carryTmp.c.set(bt.x - t.x, bt.y - t.y, bt.z - t.z).cross(w).negate();
+    b.setLinvel({ x: v.x + arm.x, y: v.y + arm.y, z: v.z + arm.z }, true);
+    b.setAngvel({ x: w.x, y: w.y, z: w.z }, true);
+  }
+}
+const carryTmp = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), q: new THREE.Quaternion() };
 
 function pull(pelvis: RAPIER.RigidBody, hold: { from: THREE.Vector3; to: THREE.Vector3 }, a: number, dt: number): void {
   const t = pelvis.translation();

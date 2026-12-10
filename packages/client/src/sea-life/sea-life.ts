@@ -3,6 +3,8 @@ import { carcassBites, carcassLeft, isManatee, manateeStroke, MarinePhase, marin
 import type { AssetLibrary } from '../assets';
 import { MANATEE_MODEL, Manatees, type ManateePose } from './manatee';
 import { releaseClone } from '../release';
+import type { Hurry } from '../deferred-builds';
+import { framesDrawn } from '../pedestrians-view';
 import { newMount, type Mount } from '../speargun';
 import { gatorPose, rollAngle, rollEffort, type GatorPose } from './gator-pose';
 
@@ -187,6 +189,8 @@ export class SeaLife {
   /** Manatees (and stand-ins), in one instanced draw; and the body model's load. */
   private readonly herd: Manatees;
   private body: Promise<void> | null = null;
+  /** While upload() draws its frames: updates keep one manatee far under the world in the herd. */
+  private herdPinned = false;
   drawn = 0;
   /** Bites seen (for tests), and where blood goes. */
   bites = 0;
@@ -301,6 +305,36 @@ export class SeaLife {
       }
       times.herdMs = Math.round(performance.now() - compiled);
     }
+  }
+
+  /**
+   * Draws every species once, far under the world, so its geometry and textures are on the GPU now. `warm()` only
+   * compiles (that builds pipelines but uploads nothing), so a species first drawn mid-game uploads then: in the perf
+   * soak, a shark or dolphin first in range in lap 2 or 3 read as growth. Only tests that count GPU resources call this.
+   */
+  async upload(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw()): Promise<void> {
+    await this.warm(renderer, scene, camera);
+    const assets = this.assets;
+    if (!assets || this.disposed) return;
+    const holder = new THREE.Group();
+    const looks = ALL_SPECIES.map((s) => LOOKS[s]).filter((l): l is NonNullable<typeof l> => !!l && assets.has(l.model));
+    const models = await Promise.all(looks.map((l) => assets.instantiate(l.model, this.lod(l)).catch(() => null)));
+    for (const model of models) if (model) holder.add(model);
+    holder.traverse((o) => { o.frustumCulled = false; });
+    if (ALL_SPECIES.some(isManatee)) await this.loadBody();
+    if (this.disposed) return releaseClone(holder);
+    holder.position.y = -1000;
+    scene.add(holder);
+    this.herdPinned = true;
+    this.herd.begin();
+    this.herd.add({ ...POSE, matrix: POSE.matrix.makeTranslation(0, -1000, 0) });
+    this.herd.end();
+    await hurry(() => framesDrawn(renderer, 2));
+    // The next update draws the herd as it is (without the pinned one).
+    this.herdPinned = false;
+    scene.remove(holder);
+    releaseClone(holder);
+    holder.clear();
   }
 
   /** `species` has been (or is being) warmed up. */
@@ -432,6 +466,8 @@ export class SeaLife {
       const view = this.views.get(a.id) ?? this.create(a);
       this.pose(view, a, dt, seconds);
     }
+    // upload(): one manatee far under the world while its frames draw, so the herd's body goes on the GPU.
+    if (this.herdPinned) this.herd.add({ ...POSE, matrix: POSE.matrix.makeTranslation(0, -1000, 0) });
     this.herd.end();
     this.drawn = near.length;
   }
