@@ -67,6 +67,28 @@ export function initPhysics(): Promise<void> {
   return ready;
 }
 
+/**
+ * A throwaway Rapier world of a few boxes, and the one pipeline step every room's PhysicsWorld.refresh runs, for the
+ * server's start-up (server/src/warmup.ts primePhysicsStep). Rapier's step is one giant WebAssembly function (about 340 KB);
+ * V8 optimises it once it has run a while, on a background thread, and that compile alone takes about 180 MB of scratch
+ * memory. Stepping this world before any room exists gets it done while the process is small. Free it afterwards.
+ */
+export function physicsStepProbe(): { step(): void; free(): void } {
+  const w = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  const boxes = Array.from({ length: 48 }, (_, i) => w.createCollider(RAPIER.ColliderDesc.cuboid(1, 1, 1).setTranslation((i % 8) * 3, 0, Math.floor(i / 8) * 3)));
+  let n = 0;
+  return {
+    step(): void {
+      // One box moves each step, so the broad phase has an update to make, as a room's moved cars give it.
+      const b = boxes[n++ % boxes.length]!;
+      const t = b.translation();
+      b.setTranslation({ x: t.x, y: (n & 1) * 0.5, z: t.z });
+      w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
+    },
+    free: () => w.free(),
+  };
+}
+
 export const PLAYER_RADIUS = 0.3;
 export const PLAYER_HALF_HEIGHT = 0.6;
 /** The controller keeps this gap to every surface. The capsule rides that high above the feet. */
