@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS, STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { hasTunnel, TUNNEL_CUTS, TUNNEL_MOUTH, APRON_CUT_LENGTH, AIRPORT_UNDERPASS_EAST } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
@@ -238,6 +238,8 @@ export function buildStreets(
     ...paved.flatMap(paving).map(([w, e, n, s]) => rect(w, e, n, s, 0.01)),
     // Isla Larga's sidewalks: a strip each side of its streets, over the grass.
     ...(isles.length ? ISLA_ROADS.flatMap((r) => islaSidewalks(r).map(([w, e, n, s]) => rect(w, e, n, s, 0.018))) : []),
+    // ...and Cayo Pilar's, its ramp streets' included.
+    ...(layout.lands.includes(CAYO_PILAR) ? [...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS].flatMap((r) => islaSidewalks(r).map(([w, e, n, s]) => rect(w, e, n, s, 0.018))) : []),
   ], materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');

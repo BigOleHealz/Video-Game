@@ -58,6 +58,8 @@ export interface Road {
    * the interchange's ramps, so city cars never wander out there.
    */
   highway?: boolean;
+  /** Passes under the highways on structure (Cayo Pilar's streets under the deck): no crossing with them for traffic. */
+  underpass?: boolean;
 }
 
 /**

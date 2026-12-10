@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AIRPORT_RAMP_VIADUCTS, ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PIER_XS, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
+import { INTERCHANGE_RAMP_VIADUCTS, ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, PIER_XS, PYLONS, WATER_LEVEL, WB_Z } from '@game/shared';
 import { aviationLightParts, deckParts, HighwayView, lampXs, proxyParts, pylonParts, roadParts } from './highway-view';
 import * as THREE from 'three/webgpu';
 
@@ -112,7 +112,7 @@ describe('highway view', () => {
 describe('highway view with the airport ramps', () => {
   it('builds every ramp cell (roads, gores, noses, cushions, lamps) and lights the ramps\' lamps at night', () => {
     const mat = () => new THREE.MeshStandardNodeMaterial();
-    const view = new HighwayView({ asphalt: mat(), concrete: mat() }, flatSeabed, 300, AIRPORT_RAMP_VIADUCTS, () => false, true);
+    const view = new HighwayView({ asphalt: mat(), concrete: mat() }, flatSeabed, 300, INTERCHANGE_RAMP_VIADUCTS, () => false, true);
     const cells = view.group.children.filter((c) => c.name.startsWith('highway-ramps-'));
     expect(cells.length).toBeGreaterThan(2);
     for (const c of cells) for (const m of c.children) expect((m as THREE.Mesh).geometry.getAttribute('position').count, `${c.name} ${m.name}`).toBeGreaterThan(0);

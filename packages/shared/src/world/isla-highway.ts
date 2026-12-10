@@ -5,7 +5,7 @@ import type { Road } from './block';
 
 /**
  * The Isla Larga highway (docs/PLAN.md, "Isla Larga fixed highway"): a dual carriageway on structure from the mainland's
- * bayfront (x 43) to Isla Larga (x 4593), straight along z -9, climbing over the airport spur and up to the high
+ * bayfront (x 43) to Isla Larga (x 4593), straight along z -9, held at +12 over Cayo Pilar (its diamond at x 646) and up to the high
  * cable-stayed bridge over the cruise channel, then down onto the island. Each carriageway is its own viaduct with a
  * barrier both sides; the median between them is 1.2 m, closed over by one double-faced median barrier.
  */
@@ -42,20 +42,29 @@ export const ANCHOR_PIERS = [2100, 2900] as const;
 /** The box girder's depth under the road: deeper on the cable-stayed spans. */
 export const APPROACH_DEPTH = 2.6;
 export const MAIN_SPAN_DEPTH = 3.5;
-/** The road's crest: level for a few metres in the middle, and over +84 across the whole channel. */
-export const CREST = 85;
+/** The road's crest: level for a few metres in the middle, and over +74 across the whole channel (lowered from +85 for Cayo Pilar, the owner's choice B2). */
+export const CREST = 75;
+/** The deck's height held over Cayo Pilar (cayo-pilar.ts), shore to shore: its streets and the camp pass under it. */
+export const PILAR_DECK = 12;
+/** Where the deck is up at PILAR_DECK (the climb off the mainland's point of intersection) and where it starts the climb to the crest (x). */
+const PILAR_UP = 330;
+const PILAR_LEAVE = 1050;
+/** The climb from Cayo Pilar to the crest. */
+const CREST_CLIMB = 0.048;
 
 /**
- * The road profile through its points of intersection (x, height). Level at street height off the mainland, 2.9 % up
- * to +34.5 at x 1200, 4.5 % up and 4.4 % down through the crest over the channel, and level onto the island's
- * boulevard. Vertical curves of 8.2 km (under 0.1 g at 89 m/s) except at the ends, where cars are slowing for the
- * streets: the landing on Isla Larga is a 3 km sag (0.27 g at top speed).
+ * The road profile through its points of intersection (x, height). Level at street height off the mainland, up about
+ * 4.9 % to +12 by Cayo Pilar's west shore, held there over the island to x 1050, then 4.8 % up to the crest over the
+ * channel, 4.4 % down, and level onto Isla Larga's boulevard. Vertical curves of 8.2 km (under 0.1 g at 89 m/s) where
+ * there's room; each is held to half the tangents either side of it (viaduct.ts verticalProfile), so the short climb
+ * off the mainland rounds over tighter curves. The landing on Isla Larga is a 3 km sag (0.27 g at top speed).
  */
 const PVIS: readonly (readonly [number, number])[] = [
   [HIGHWAY_WEST, 0.02],
   [HIGHWAY_WEST + 40, 0.02],
-  [1200, 34.5],
-  [1200 + (CREST - 34.5) / 0.045, CREST],
+  [PILAR_UP, PILAR_DECK],
+  [PILAR_LEAVE, PILAR_DECK],
+  [PILAR_LEAVE + (CREST - PILAR_DECK) / CREST_CLIMB, CREST],
   [4627 - (CREST - 0.02) / 0.044, CREST],
   [4627, 0.02],
   [4760, 0.02],
@@ -124,9 +133,13 @@ export const HIGHWAY_STEP = VIADUCT_STEP;
  * stands in the sea is what boats, aircraft and people meet.
  */
 
-/** Approach piers: where they stand along the crossing (60 m spans, a 90 m span over the airport spur, longer over the reef wall). */
+/**
+ * Approach piers: where they stand along the crossing (60 m spans, longer over the reef wall). Over Cayo Pilar they
+ * stand on its ground, off its streets: the end streets (x 362, 930) fall between piers, and the middle avenue (x 646)
+ * under a 60 m span (625..685).
+ */
 export const PIER_XS: readonly number[] = (() => {
-  const xs = [100, 160, 220, 310, 400, 460, 520, 580, 640, 730];
+  const xs = [100, 160, 220, 310, 400, 460, 520, 580, 625, 685, 730];
   for (let x = 790; x < ANCHOR_PIERS[0]; x += 60) xs.push(x);
   for (let x = ANCHOR_PIERS[1] + 60; x < ISLA_WEST_SHORE - 20; x += 60) xs.push(x);
   return xs;
@@ -169,8 +182,8 @@ export function pierBoxes(x: number, foot: number): StructureBox[] {
   ];
 }
 
-/** The pylons' top, and the stays' anchorage in the column (the top 55 m). */
-export const PYLON_TOP = 185;
+/** The pylons' top, and the stays' anchorage in the column (the top 55 m): 10 m lower with the crest (+85 to +75). */
+export const PYLON_TOP = 175;
 /**
  * The pylon's legs (an inverted Y, or a diamond's top half): they stand outside the deck, clear of its edges by
  * PYLON_CLEARANCE, up past a high truck's roof (KNEE_RISE over the road), then lean in to meet over the median at

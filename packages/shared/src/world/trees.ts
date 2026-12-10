@@ -3,7 +3,12 @@ import { TERRACE_PALMS } from '../casino/terrace';
 import { PALMA_QUAY } from './resort';
 import { bridgesOf, overBridge } from '../bridge';
 import { createRng } from '../rng';
-import { onLand, type BlockLayout } from './block';
+import { onLand, type BlockLayout, type Road } from './block';
+import { CAYO_PILAR_ROADS } from './cayo-pilar';
+import { PILAR_RAMP_ROADS } from './airport-interchange';
+
+/** Cayo Pilar's streets, its ramp streets among them: they came last, so they space only the palms they actually cross. */
+const PILAR_ROADS: ReadonlySet<Road> = new Set([...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS]);
 import { HARBOR_BEACH, LANTERN_POINT } from './city';
 import { parkPalmPoses } from './lantern-park';
 import { MARE_PALMS } from '../estates/palazzo-mare';
@@ -84,7 +89,12 @@ export function palmPoses(layout: BlockLayout, spacing = 20): (StandPose & { sca
   const bridges = bridgesOf(layout.lands);
   const tunnel = hasTunnel(layout.lands);
   for (const road of layout.roads) {
-    const crossings = layout.roads.filter((r) => r.axis !== road.axis).map((r) => [r.at - r.width / 2 - 5, r.at + r.width / 2 + 5] as const);
+    // Every road across this one's line counts, wherever it runs (the city's palms were spaced so, and moving them would
+    // move every knockable prop's id), except Cayo Pilar's: one of those counts only where it reaches this road, so a
+    // street out on the island takes no palm off the mainland's avenues.
+    const crossings = layout.roads
+      .filter((r) => r.axis !== road.axis && (!PILAR_ROADS.has(r) || (road.at >= r.from - 5 && road.at <= r.to + 5)))
+      .map((r) => [r.at - r.width / 2 - 5, r.at + r.width / 2 + 5] as const);
     for (const side of [-1, 1]) {
       const offset = road.at + side * (road.width / 2 + 1.6);
       for (let t = road.from + 20; t <= road.to - 10; t += spacing) {

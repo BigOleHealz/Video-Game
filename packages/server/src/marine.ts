@@ -1,6 +1,7 @@
 import {
   CAY_LANDS,
   TUNNEL_PORTAL_LANDS,
+  CAYO_PILAR_LANDS,
   createRng,
   NORTH_POINT_LANDS,
   GLADE_DOCK,
@@ -416,12 +417,12 @@ export class Marine {
   }
 
   /**
-   * The lands the bay's sea life was first rolled against: every land but the Mudshark Tunnel's portal island, which came
-   * later. Homes are drawn against these, in the same draws as before; one the island now covers is drawn again on a side
+   * The lands the bay's sea life was first rolled against: every land but the Mudshark Tunnel's portal island and Cayo
+   * Pilar, which came later. Homes are drawn against these, in the same draws as before; one the island now covers is drawn again on a side
    * generator (`reroll`), so every other animal stays where the same seed always put it.
    */
   private get seedLands(): readonly Land[] {
-    if (this.seedCache?.of !== this.lands) this.seedCache = { of: this.lands, lands: this.lands.filter((l) => !TUNNEL_PORTAL_LANDS.includes(l)) };
+    if (this.seedCache?.of !== this.lands) this.seedCache = { of: this.lands, lands: this.lands.filter((l) => !TUNNEL_PORTAL_LANDS.includes(l) && !CAYO_PILAR_LANDS.includes(l)) };
     return this.seedCache.lands;
   }
   private seedCache: { of: readonly Land[]; lands: readonly Land[] } | undefined;

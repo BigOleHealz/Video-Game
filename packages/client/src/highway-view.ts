@@ -5,7 +5,7 @@ import { attribute, cameraPosition, color, exp, float, floor, fract, fwidth, has
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from './skyline';
 import {
   ANCHOR_PIERS, CARRIAGEWAY, CHANNEL, CROSSING_Z, EB_Z, girderDepth, HIGHWAY_EAST, HIGHWAY_PROFILE, HIGHWAY_WEST, HIGHWAY_WIDTH, INNER_SHOULDER,
-  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
+  LANE_WIDTH, MEDIAN, PARAPET_END, PIER_XS, pierBoxes, PYLON_TOP, PYLONS, pylonFrame, type StructureBox, type StructureLeg, RAMP_JUNCTIONS, SLIP_WIDTH, THROUGH_EDGE, INTERCHANGE_RAMP_VIADUCTS, AUX_OFFSET, CUSHION_HEIGHT, CUSHION_LENGTH, MEDIAN_BARRIER_HALF, MEDIAN_ENDS, PARAPET_TAPER, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, WB_Z, HIGHWAY_EB, HIGHWAY_WB, hasBarrier, type Viaduct,
 } from '@game/shared';
 import { rampLamps, rampParts, rampProxyParts, type RampLamp } from './ramp-geometry';
 import { squeezePastFar } from './far-layers';
@@ -650,7 +650,7 @@ interface SignSpot {
 }
 
 /** The ramps with a junction, and how far the auxiliary lane's road reaches past the through edge (its right edge). */
-const HIGHWAY_RAMPS = AIRPORT_RAMP_VIADUCTS;
+const HIGHWAY_RAMPS = INTERCHANGE_RAMP_VIADUCTS;
 const AUX_REACH = AUX_OFFSET + SLIP_WIDTH / 2;
 
 /** Ramp advisory speed: what the exits' first curves are signed for (mph), 40 m past each nose. */
@@ -667,8 +667,8 @@ export const SIGNS: readonly SignSpot[] = (() => {
     { x: 3300, z: EB_Z + CARRIAGEWAY / 2 - 1.2, facing: 1, kind: 'limit', overhead: false },
     { x: 4540, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
     { x: 1600, z: WB_Z - CARRIAGEWAY / 2 + 1.2, facing: -1, kind: 'limit', overhead: false },
-    // The advance signs for Exit 1, and Mainland straight on near the island end.
-    { x: 170, z: EB_Z, facing: 1, kind: 'airport', overhead: true },
+    // The advance signs for Exit 1 (Cayo Pilar and the airport), and Mainland straight on near the island end.
+    { x: 105, z: EB_Z, facing: 1, kind: 'airport', overhead: true },
     { x: 1300, z: WB_Z, facing: -1, kind: 'airport', overhead: true },
     { x: 4420, z: WB_Z, facing: -1, kind: 'mainland', overhead: true },
   ];
@@ -772,14 +772,16 @@ function signSheet(): THREE.CanvasTexture | null {
     panel(256, y, 768, 256);
     g.fillStyle = WHITE;
     g.textAlign = 'left';
-    g.font = font(64);
-    lines.forEach((t, i) => g.fillText(t, 300, y + 110 + i * 78));
+    // Three lines set smaller, to fit the panel.
+    const [size, step, top] = lines.length > 2 ? [50, 62, 82] : [64, 78, 110];
+    g.font = font(size);
+    lines.forEach((t, i) => g.fillText(t, 300, y + top + i * step));
     // Arrow at the right: up for straight on, up and to the right for an exit.
     arrow(930, y + 128, exit ? Math.PI / 4 : 0);
   };
   guide(0, ['Isla Larga', 'Straight on']);
   guide(256, ['Mainland', 'Downtown']);
-  guide(512, ['Airport', 'Exit 1, right lane'], true);
+  guide(512, ['Cayo Pilar', 'Airport', 'Exit 1, right lane'], true);
   // Over the auxiliary lane: an exit tab, the destination and a down arrow, and the yellow EXIT ONLY panel under it.
   const ex = { x: 256, y: 768, w: 768, h: 320 };
   panel(ex.x, ex.y, ex.w, 236);
@@ -788,7 +790,7 @@ function signSheet(): THREE.CanvasTexture | null {
   g.font = font(44, 700);
   g.fillText('EXIT 1', ex.x + 40, ex.y + 70);
   g.font = font(84);
-  g.fillText('Airport', ex.x + 40, ex.y + 170);
+  g.fillText('Cayo Pilar', ex.x + 40, ex.y + 170);
   arrow(ex.x + 650, ex.y + 120, Math.PI, 150, 0.9);
   g.fillStyle = '#e8b417';
   g.fillRect(ex.x, ex.y + 236, ex.w, 84);

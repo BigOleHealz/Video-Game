@@ -1,55 +1,41 @@
 import { buildViaduct, planPath, verticalProfile, VIADUCT_BARRIER_WIDTH, type BarrierGap, type PathPiece, type Viaduct } from '../viaduct';
 import type { Ramp, Road } from './block';
 import { APPROACH_DEPTH, CARRIAGEWAY, EB_Z, HIGHWAY_EAST, HIGHWAY_LANE_OFFSET, HIGHWAY_PROFILE, HIGHWAY_SPEED, HIGHWAY_WEST, HIGHWAY_WIDTH, MEDIAN, OUTER_SHOULDER, PARAPET_END, WB_Z } from './isla-highway';
-import { AIRPORT_ISLAND, AIRPORT_LANDING, AIRPORT_SPUR_X, CROSSING_Z } from './isla-larga';
+import { CROSSING_Z } from './isla-larga';
+import { AIRPORT_ISLAND, AIRPORT_SPUR_X } from './isla-larga';
+import { PILAR_MIDDLE, PILAR_STREET_WIDTH } from './cayo-pilar';
 import { TUNNEL_SHORE_END, TUNNEL_SHORE_Z } from './mudshark-tunnel';
 
 /**
- * The airport interchange (docs/PLAN.md, "Airport interchange: a trumpet"): every movement between the highway and the
- * airport on free-flowing one-lane ramps, with only merges and diverges, never a crossing at road level.
+ * The highway's interchange at Cayo Pilar (docs/PLAN.md, "Port the brother's airport, Mudshark Tunnel, Cayo Pilar and
+ * Fort Boomer"): a diamond at the island's middle avenue (x 646), in place of the airport trumpet it replaced. Every
+ * movement between the highway and the island, so Pilar, the airport (over the drawbridge from Pilar's south shore)
+ * and Isla Larga all reach each other, on one-lane ramps with only merges and diverges up top.
  *
- *  - The spur runs north from the drawbridge's landing on x 675 (southbound) and x 689 (northbound), under the highway
- *    at +6 m, where the highway is 18 m up.
- *  - Westbound to the airport: a taper and a deceleration lane on the highway's north side, a painted gore and a nose
- *    with a crash cushion, an S-bend out to z -50 over the spur, and a 60 m loop turning 270 degrees down onto the
- *    southbound spur north of the highway.
- *  - The airport to westbound: the northbound spur carries on under the highway and swings round outside the loop,
- *    comes in at an angle to a gore, and runs on as an acceleration lane that tapers into the highway.
- *  - Eastbound to the airport: a taper and deceleration lane on the south side, a gore and nose, then round a 90 m
- *    curve and down beside the southbound spur.
- *  - The airport to eastbound: off the northbound spur at the landing, round a curve and up a long converging climb
- *    (the highway itself climbs 3 to 4.5 %), into an acceleration lane on the highway's south side.
+ *  - South side (eastbound): off by a taper and a short deceleration lane on the climb from the mainland, out on a
+ *    reverse curve to run beside the deck on its own girder, down to a short ramp street across the middle avenue;
+ *    on from that street's east end, up beside the deck, in on a reverse curve to an acceleration lane and a taper.
+ *  - North side (westbound): the same, mirrored: off east of the avenue, on west of it.
  *
  * How a ramp meets the highway, as on a real interchange: the ramp's own deck overlaps the carriageway's outer
  * shoulder, so its lane runs right beside the outer through lane (an auxiliary lane), with a 75 m reverse-curve taper
  * at its tip. Where the ramp turns away, the lines part at the gore and the paved gore between them widens until the
  * ramp's deck edge leaves the carriageway's: the nose, where the two barriers meet back to back. Past it the decks are
  * separate structures. Both share the highway's height up to the nose (the ramp follows the highway's profile there),
- * so a car sees one road surface across the join.
- *
- * Both spur carriageways are one lane, like the drawbridge they lead to. The landing is the fork: the two southbound
- * ramps meet the bridge road's southbound lane there and the northbound lane splits into two.
+ * so a car sees one road surface across the join. Past the nose each ramp runs straight beside the deck, a metre off
+ * its edge, down (or up) about 12 m at under 7 % between the island's piers.
  */
 
 /** One lane between barriers: 3.65 m, a 1.2 m left and 2.4 m right shoulder, the barriers' feet (m). */
 export const SLIP_WIDTH = 7.5;
 /** A ramp's girder under its road (m). */
 export const SLIP_DEPTH = 1.8;
-/** Plan centrelines of the two spur carriageways. */
-export const SPUR_SB_X = AIRPORT_SPUR_X - 5;
-export const SPUR_NB_X = AIRPORT_SPUR_X + 9;
-/** The spur's level under the highway, and where it's at that level (z). */
-export const SPUR_LEVEL = 6;
-const SPUR_LEVEL_SOUTH = 10;
-/** Road height at the landing (the island road's, a couple of centimetres over the ground). */
+/** Road height where a ramp meets its street (the island's roads stand a couple of centimetres over the ground). */
 const PAD_H = 0.02;
-/** Where the ramps meet the bridge road on the landing (its road starts here). */
-export const PAD_Z = AIRPORT_LANDING.north + 2;
-/** The loop: its centre and radius, and the outer connector's radius round the same centre. */
-export const LOOP = { x: SPUR_SB_X - 60, z: -110, radius: 60 } as const;
-const OUTER = SPUR_NB_X - LOOP.x;
 /** Fastest a ramp is driven (m/s, 56 mph); the curves set lower speeds (lanes.ts). */
 export const SLIP_SPEED = 25;
+/** The island's two-lane streets put traffic 2.5 m right of the centre line (lanes.ts LANE_OFFSET). */
+const STREET_LANE = 2.5;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Where a ramp meets a carriageway
@@ -130,37 +116,6 @@ function along(path: readonly Pt[]): number[] {
   const s = [0];
   for (let i = 1; i < path.length; i++) s.push(s[i - 1]! + Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.z - path[i - 1]!.z));
   return s;
-}
-
-/** The plan distance along a path to the first point past a test. */
-function sAt(path: readonly Pt[], test: (p: Pt, i: number) => boolean): number {
-  const s = along(path);
-  const i = path.findIndex(test);
-  return s[i < 0 ? s.length - 1 : i]!;
-}
-
-/** A path piece, or a straight whose length is solved for (`solve` 0 or 1) so the path ends on a target. */
-type Piece = PathPiece | { solve: 0 | 1 };
-
-/**
- * A plan path through pieces with two straights of unknown length, solved so it ends at `target`. A straight's length
- * only slides everything after it along its own heading, so the end is linear in the two lengths.
- */
-function solvedPath(x: number, z: number, heading: number, pieces: readonly Piece[], target: readonly [number, number]): { path: Pt[]; lengths: [number, number] } {
-  const run = (a: number, b: number) => planPath(x, z, heading, pieces.map((p) => ('solve' in p ? { line: p.solve === 0 ? a : b } : p))).map((p) => ({ x: p.x, z: p.z }));
-  const end = (a: number, b: number) => run(a, b).at(-1)!;
-  // Probe with long straights (a zero-length one drops out, and its heading with it).
-  const L = 100;
-  const e0 = end(L, L);
-  const ea = end(2 * L, L);
-  const eb = end(L, 2 * L);
-  const [ux, uz, vx, vz] = [(ea.x - e0.x) / L, (ea.z - e0.z) / L, (eb.x - e0.x) / L, (eb.z - e0.z) / L];
-  const [rx, rz] = [target[0] - e0.x, target[1] - e0.z];
-  const det = ux * vz - uz * vx;
-  const a = L + (rx * vz - rz * vx) / det;
-  const b = L + (ux * rz - uz * rx) / det;
-  if (a < -1e-6 || b < -1e-6) throw new Error(`airport interchange: no path (straights ${a.toFixed(1)}, ${b.toFixed(1)} m)`);
-  return { path: run(Math.max(0, a), Math.max(0, b)), lengths: [a, b] };
 }
 
 /** A point on a path at plan distance s, with its unit heading. */
@@ -272,150 +227,94 @@ const JOIN_RUN = 20;
 // ---------------------------------------------------------------------------------------------------------------
 // The four ramps
 
-/** Eastbound to the airport: its tip at x 305 (clear of the spawn's view on Low), a 30 m deceleration lane, out on a 500 m curve to the nose, and round 90 m down beside the southbound spur. */
-const EB_EXIT_TIP = 305;
-const EB_EXIT_X = SPUR_SB_X - SLIP_WIDTH;
+/** A ramp's centreline beside the deck past the nose (z): a metre off the carriageway's outer edge. */
+export const RAMP_SOUTH_Z = SIDES.eb.edge + 1 + SLIP_WIDTH / 2;
+export const RAMP_NORTH_Z = SIDES.wb.edge - 1 - SLIP_WIDTH / 2;
+/** Where each ramp meets its ramp street on the ground (x): either side of the middle avenue. */
+/** How far either side of the middle avenue the ramps reach the ground (m). */
+export const PILAR_RAMP_STREET = 30;
+const FOOT_WEST = PILAR_MIDDLE - PILAR_RAMP_STREET;
+const FOOT_EAST = PILAR_MIDDLE + PILAR_RAMP_STREET;
+/** The reverse curve between the auxiliary lane's line and the line beside the deck. */
+const SWING_RADIUS = 400;
+/** How long a ramp runs straight beside the deck from its foot before it swings in (or after it swings out): its slope's length. */
+const SLOPE_RUN = 215;
+/** Deceleration and acceleration lanes (m): the exits' short (the west exit is on the climb off the mainland), the entries' as long as there's room. */
+const DECEL = 30;
+const ACCEL_EAST = 150;
+const ACCEL_WEST = 55;
+
+/** The reverse curve from one line to another `shift` metres to the left (+) or right (-) of the heading. */
+function swing(shift: number): PathPiece[] {
+  const turn = Math.acos(1 - Math.abs(shift) / (2 * SWING_RADIUS));
+  const t = Math.sign(shift) * turn;
+  return [{ radius: SWING_RADIUS, turn: t }, { radius: SWING_RADIUS, turn: -t }];
+}
+/** A swing's run along the highway. */
+const swingRun = (shift: number) => 2 * SWING_RADIUS * Math.sin(Math.acos(1 - Math.abs(shift) / (2 * SWING_RADIUS)));
+
+const plan = (x: number, z: number, heading: number, pieces: readonly PathPiece[]) => planPath(x, z, heading, pieces).map((p) => ({ x: p.x, z: p.z }));
+
+/** An exit: from its taper's tip on the carriageway, out to the line beside the deck, and straight down it to its foot. */
+function exitPath(side: Side, foot: number): Pt[] {
+  const c = SIDES[side];
+  const besideZ = side === 'eb' ? RAMP_SOUTH_Z : RAMP_NORTH_Z;
+  const auxZ = c.through + c.out * AUX_OFFSET;
+  const shift = (besideZ - auxZ) * c.dir;
+  const tipX = foot - c.dir * (SLOPE_RUN + swingRun(shift) + DECEL + TAPER_LENGTH);
+  return plan(tipX, c.through + c.out * TIP_OFFSET, c.dir > 0 ? 0 : Math.PI, [...TAPER_OUT, { line: DECEL }, ...swing(shift), { to: [foot, besideZ] }]);
+}
+
+/** An entry: from its foot on the ground, straight up beside the deck, in to the auxiliary lane and its taper's tip. */
+function entryPath(side: Side, foot: number, accel: number): Pt[] {
+  const c = SIDES[side];
+  const besideZ = side === 'eb' ? RAMP_SOUTH_Z : RAMP_NORTH_Z;
+  const auxZ = c.through + c.out * AUX_OFFSET;
+  const shift = (auxZ - besideZ) * c.dir;
+  return plan(foot, besideZ, c.dir > 0 ? 0 : Math.PI, [{ line: SLOPE_RUN }, ...swing(shift), { line: accel }, ...TAPER_IN]);
+}
+
 const EB_EXIT = (() => {
-  const c = SIDES.eb;
-  const turn = 0.16;
-  const { path, lengths } = solvedPath(EB_EXIT_TIP, c.through + c.out * TIP_OFFSET, 0, [
-    ...TAPER_OUT,
-    { line: 30 },
-    { radius: 500, turn },
-    { solve: 0 },
-    { radius: 90, turn: Math.PI / 2 - turn },
-    { solve: 1 },
-  ], [EB_EXIT_X, PAD_Z]);
-  return { path, beside: PAD_Z - lengths[1], junction: junctionOf('ramp-eb-airport', path, 'eb', 'exit') };
+  const path = exitPath('eb', FOOT_WEST);
+  return { path, junction: junctionOf('ramp-pilar-eb-off', path, 'eb', 'exit') };
 })();
-/** Where the eastbound exit comes out of its last curve onto the straight beside the southbound spur (z). */
-const EB_EXIT_BESIDE = EB_EXIT.beside;
-
-/** Westbound to the airport: a 100 m deceleration lane, an S-bend of 300 m curves out to z -50 (the nose on the first), 30 m on, the loop, and the southbound spur to the landing. */
-const WB_EXIT = (() => {
-  const c = SIDES.wb;
-  const radius = 300;
-  const out = (c.through + c.out * AUX_OFFSET - (LOOP.z + LOOP.radius)) * -c.out;
-  const turn = Math.acos(1 - Math.abs(out) / (2 * radius));
-  const tip = LOOP.x + 30 + 2 * radius * Math.sin(turn) + 100 + TAPER_LENGTH;
-  const path = planPath(tip, c.through + c.out * TIP_OFFSET, Math.PI, [
-    ...TAPER_OUT,
-    { line: 100 },
-    { radius, turn },
-    { radius, turn: -turn },
-    { to: [LOOP.x, LOOP.z + LOOP.radius] },
-    { radius: LOOP.radius, turn: (3 * Math.PI) / 2 },
-    { to: [SPUR_SB_X, PAD_Z] },
-  ]).map((p) => ({ x: p.x, z: p.z }));
-  return { path, junction: junctionOf('ramp-wb-airport', path, 'wb', 'exit') };
-})();
-
-/**
- * The airport to westbound: up the northbound spur, round outside the loop, a 60 m curve in at 0.2 rad to a gore on a
- * 300 m curve, 55 m of acceleration lane and the taper, its tip at x 303 (all the room there is between the loop and
- * the spawn's view on Low).
- */
-const WB_ENTRY_TIP = 303;
-const WB_ENTRY = (() => {
-  const c = SIDES.wb;
-  const angle = 0.2;
-  const { path } = solvedPath(SPUR_NB_X, PAD_Z, -Math.PI / 2, [
-    { to: [SPUR_NB_X, LOOP.z] },
-    { radius: OUTER, turn: -Math.PI },
-    { solve: 0 },
-    { radius: 60, turn: Math.PI / 2 - angle },
-    { solve: 1 },
-    { radius: 300, turn: angle },
-    { line: 55 },
-    ...TAPER_IN,
-  ], [WB_ENTRY_TIP, c.through + c.out * TIP_OFFSET]);
-  return { path, junction: junctionOf('ramp-airport-wb', path, 'wb', 'entry') };
-})();
-
-/** The airport to eastbound: off the northbound spur at the landing, round 90 m, a long climb converging at 0.03 rad, 150 m of acceleration lane and the taper. */
-const AIRPORT_TO_EB_X = SPUR_NB_X + SLIP_WIDTH;
 const EB_ENTRY = (() => {
-  const c = SIDES.eb;
-  const angle = 0.03;
-  const radius = 90;
-  // The tip where the straights work out: the climb's straight as long as the landing's room allows.
-  const first = 10;
-  const climb = (PAD_Z - first - radius * Math.cos(angle) - 800 * (1 - Math.cos(angle)) - (c.through + c.out * AUX_OFFSET)) / Math.sin(angle);
-  const tip = AIRPORT_TO_EB_X + radius * (1 - Math.sin(angle)) + climb * Math.cos(angle) + 800 * Math.sin(angle) + 150 + TAPER_LENGTH;
-  const { path, lengths } = solvedPath(AIRPORT_TO_EB_X, PAD_Z, -Math.PI / 2, [
-    { solve: 0 },
-    { radius, turn: Math.PI / 2 - angle },
-    { solve: 1 },
-    { radius: 800, turn: angle },
-    { line: 150 },
-    ...TAPER_IN,
-  ], [tip, c.through + c.out * TIP_OFFSET]);
-  return { path, turn: PAD_Z - lengths[0], junction: junctionOf('ramp-airport-eb', path, 'eb', 'entry') };
+  const path = entryPath('eb', FOOT_EAST, ACCEL_EAST);
+  return { path, junction: junctionOf('ramp-pilar-eb-on', path, 'eb', 'entry') };
 })();
-/** Where the on-ramp to eastbound starts to turn away from the northbound spur (z). */
-const AIRPORT_TO_EB_TURN = EB_ENTRY.turn;
+const WB_EXIT = (() => {
+  const path = exitPath('wb', FOOT_EAST);
+  return { path, junction: junctionOf('ramp-pilar-wb-off', path, 'wb', 'exit') };
+})();
+const WB_ENTRY = (() => {
+  const path = entryPath('wb', FOOT_WEST, ACCEL_WEST);
+  return { path, junction: junctionOf('ramp-pilar-wb-on', path, 'wb', 'entry') };
+})();
 
 const lengthOf = (path: readonly Pt[]) => along(path).at(-1)!;
 
-const EB_TO_AIRPORT = buildRamp(
-  'ramp-eb-airport',
-  EB_EXIT.path,
-  tiedProfile(EB_EXIT.path, EB_EXIT.junction, [[lengthOf(EB_EXIT.path), PAD_H]]),
-  [
-    { side: -1, s0: -1, s1: EB_EXIT.junction.noseS },
-    // Beside the westbound exit's ramp down the southbound spur, the last stretch to the landing.
-    { side: -1, s0: sAt(EB_EXIT.path, (p) => p.z >= EB_EXIT_BESIDE - 0.01 && Math.abs(p.x - EB_EXIT_X) < 0.01), s1: lengthOf(EB_EXIT.path) + 1 },
-  ],
-  [JOIN_RUN, 0],
-);
+const exitRamp = (e: { path: Pt[]; junction: RampJunction }): Ramp =>
+  buildRamp(e.junction.ramp, e.path, tiedProfile(e.path, e.junction, [[lengthOf(e.path), PAD_H]]), [{ side: -1, s0: -1, s1: e.junction.noseS }], [JOIN_RUN, 0]);
+const entryRamp = (e: { path: Pt[]; junction: RampJunction }): Ramp =>
+  buildRamp(e.junction.ramp, e.path, tiedProfile(e.path, e.junction, [[0, PAD_H]]), [{ side: -1, s0: e.junction.noseS, s1: lengthOf(e.path) + 1 }], [0, JOIN_RUN]);
 
-const WB_TO_AIRPORT = buildRamp(
-  'ramp-wb-airport',
-  WB_EXIT.path,
-  (() => {
-    const path = WB_EXIT.path;
-    const loopIn = sAt(path, (p) => p.x <= LOOP.x + 0.01);
-    const loopOut = loopIn + (3 * Math.PI * LOOP.radius) / 2;
-    const level = sAt(path, (p) => p.x >= SPUR_SB_X - 0.01 && p.z >= SPUR_LEVEL_SOUTH);
-    return tiedProfile(path, WB_EXIT.junction, [[loopIn, 14], [loopOut, SPUR_LEVEL], [level, SPUR_LEVEL], [lengthOf(path), PAD_H]]);
-  })(),
-  [
-    { side: -1, s0: -1, s1: WB_EXIT.junction.noseS },
-    { side: 1, s0: sAt(WB_EXIT.path, (p) => p.x >= SPUR_SB_X - 0.01 && p.z >= EB_EXIT_BESIDE - 0.01), s1: lengthOf(WB_EXIT.path) + 1 },
-  ],
-  [JOIN_RUN, 0],
-);
+const EB_OFF = exitRamp(EB_EXIT);
+const EB_ON = entryRamp(EB_ENTRY);
+const WB_OFF = exitRamp(WB_EXIT);
+const WB_ON = entryRamp(WB_ENTRY);
 
-const AIRPORT_TO_WB = buildRamp(
-  'ramp-airport-wb',
-  WB_ENTRY.path,
-  (() => {
-    const path = WB_ENTRY.path;
-    const level = sAt(path, (p) => p.z <= SPUR_LEVEL_SOUTH);
-    const levelEnd = sAt(path, (p) => p.z <= LOOP.z + 0.01);
-    return tiedProfile(path, WB_ENTRY.junction, [[0, PAD_H], [level, SPUR_LEVEL], [levelEnd, SPUR_LEVEL]]);
-  })(),
-  [
-    // Beside the on-ramp to eastbound until it turns away.
-    { side: 1, s0: -1, s1: PAD_Z - AIRPORT_TO_EB_TURN },
-    { side: -1, s0: WB_ENTRY.junction.noseS, s1: lengthOf(WB_ENTRY.path) + 1 },
-  ],
-  [0, JOIN_RUN],
-);
+/**
+ * The ramp streets: from the west ramps' feet to the east ramps', across the middle avenue (a signalled crossing, like
+ * any of the island's). Each lies so that the lane its ramps use runs on in line with them: the south street's
+ * eastbound lane on the south ramps' line, the north street's westbound lane on the north ramps'.
+ */
+export const PILAR_RAMP_ROADS: readonly Road[] = [
+  { axis: 'ew', at: RAMP_SOUTH_Z - STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST },
+  { axis: 'ew', at: RAMP_NORTH_Z + STREET_LANE, width: PILAR_STREET_WIDTH, from: FOOT_WEST, to: FOOT_EAST },
+];
 
-const AIRPORT_TO_EB = buildRamp(
-  'ramp-airport-eb',
-  EB_ENTRY.path,
-  tiedProfile(EB_ENTRY.path, EB_ENTRY.junction, [[0, PAD_H]]),
-  [
-    { side: -1, s0: -1, s1: PAD_Z - AIRPORT_TO_EB_TURN },
-    { side: -1, s0: EB_ENTRY.junction.noseS, s1: lengthOf(EB_ENTRY.path) + 1 },
-  ],
-  [0, JOIN_RUN],
-);
-
-export const AIRPORT_RAMPS: readonly Ramp[] = [WB_TO_AIRPORT, EB_TO_AIRPORT, AIRPORT_TO_WB, AIRPORT_TO_EB];
-export const AIRPORT_RAMP_VIADUCTS: readonly Viaduct[] = AIRPORT_RAMPS.map((r) => r.viaduct);
+export const INTERCHANGE_RAMPS: readonly Ramp[] = [WB_OFF, EB_OFF, WB_ON, EB_ON];
+export const INTERCHANGE_RAMP_VIADUCTS: readonly Viaduct[] = INTERCHANGE_RAMPS.map((r) => r.viaduct);
 /** Each ramp's junction with the highway. */
 export const RAMP_JUNCTIONS: readonly RampJunction[] = [WB_EXIT.junction, EB_EXIT.junction, WB_ENTRY.junction, EB_ENTRY.junction];
 
@@ -433,7 +332,7 @@ export const RAMP_NODES: readonly number[] = [RAMP_JOINS.ebExit.from, RAMP_JOINS
 
 /**
  * The barrier noses: at each junction's nose (a crash cushion in front of the exits'; the entries' face down their
- * gores, away from traffic), and on the landing where the southbound ramps merge and the northbound ones part.
+ * gores, away from traffic).
  */
 export const BARRIER_NOSES: readonly BarrierNose[] = (() => {
   const out: BarrierNose[] = [];
@@ -445,7 +344,7 @@ export const BARRIER_NOSES: readonly BarrierNose[] = (() => {
     const grade = (v.points[Math.min(i + 1, v.points.length - 1)]!.h - v.points[i]!.h) / (s[i + 1]! - s[i]! || 1);
     return { ...p, h: v.points[i]!.h + grade * (d - s[i]!), grade };
   };
-  for (const [r, j] of [[WB_TO_AIRPORT, WB_EXIT.junction], [EB_TO_AIRPORT, EB_EXIT.junction], [AIRPORT_TO_WB, WB_ENTRY.junction], [AIRPORT_TO_EB, EB_ENTRY.junction]] as const) {
+  for (const [r, j] of [[WB_OFF, WB_EXIT.junction], [EB_OFF, EB_EXIT.junction], [WB_ON, WB_ENTRY.junction], [EB_ON, EB_ENTRY.junction]] as const) {
     const p = at(r, j.noseS);
     const w = SLIP_WIDTH / 2;
     // The point where the two barriers' backs meet: the ramp's inner edge (its left), the carriageway's edge there.
@@ -457,12 +356,6 @@ export const BARRIER_NOSES: readonly BarrierNose[] = (() => {
     const sign = j.kind === 'exit' ? -1 : 1;
     out.push({ x, z, h: p.h, dx: (sign * bx) / l, dz: (sign * bz) / l, cushion: j.kind === 'exit', owner: j.ramp, grade: sign * p.grade });
   }
-  // The landing: the southbound ramps' barriers meet where the eastbound exit comes alongside (facing south, down the
-  // merge), and the northbound ones' part where the on-ramp to eastbound turns away (a cushion facing the landing).
-  const merge = at(EB_TO_AIRPORT, sAt(EB_EXIT.path, (p) => p.z >= EB_EXIT_BESIDE - 0.01 && Math.abs(p.x - EB_EXIT_X) < 0.01));
-  out.push({ x: EB_EXIT_X + SLIP_WIDTH / 2, z: merge.z, h: merge.h, dx: 0, dz: 1, cushion: false, owner: EB_TO_AIRPORT.viaduct.id, grade: merge.grade });
-  const split = at(AIRPORT_TO_WB, PAD_Z - AIRPORT_TO_EB_TURN);
-  out.push({ x: SPUR_NB_X + SLIP_WIDTH / 2, z: split.z, h: split.h, dx: 0, dz: 1, cushion: true, owner: AIRPORT_TO_WB.viaduct.id, grade: -split.grade });
   return out;
 })();
 

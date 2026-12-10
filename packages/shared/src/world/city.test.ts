@@ -1,4 +1,4 @@
-import { AIRPORT_ISLAND, AIRPORT_LANDING } from './isla-larga';
+import { AIRPORT_ISLAND } from './isla-larga';
 import { insideLand } from './block';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../physics';
@@ -128,9 +128,9 @@ describe('city layout', () => {
     expect(nodes.some((n, i) => n.z < HARBOR_KEY.south && seen.has(i))).toBe(true);
     // Every sidewalk west of the crossing is in one network (the airport's and Isla Larga's are their own: nobody walks
     // the highway).
-    const core = nodes.filter((n) => n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_LANDING.north - 30);
+    const core = nodes.filter((n) => n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_ISLAND.north - 148);
     expect(core.length).toBeGreaterThan(100);
-    expect(nodes.filter((n, i) => seen.has(i) && n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_LANDING.north - 30).length).toBe(core.length);
+    expect(nodes.filter((n, i) => seen.has(i) && n.x < AIRPORT_ISLAND.west - 50 && n.z < AIRPORT_ISLAND.north - 148).length).toBe(core.length);
   });
 
   it('puts the two estates the safe heists hook into on Lantern Point, by their exact ids', () => {

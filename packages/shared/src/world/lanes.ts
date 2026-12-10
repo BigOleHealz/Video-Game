@@ -140,7 +140,7 @@ export function buildLanes(layout: BlockLayout): Lane[] {
   // isn't a crossing, and where one starts at a street's crossing the street already has that node).
   const crossingsOf = (road: Road): { at: number; width: number; free?: boolean }[] =>
     [
-      ...(highways.includes(road) ? [...layout.roads, ...highways] : layout.roads)
+      ...(highways.includes(road) ? [...layout.roads.filter((o) => !o.underpass), ...highways] : layout.roads)
         .filter((o) => o.axis !== road.axis && o.at > road.from && o.at < road.to && road.at > o.from && road.at < o.to)
         .map((o) => ({ at: o.at, width: o.width })),
       ...(road.nodes ?? []).filter((at) => at > road.from && at < road.to).map((at) => ({ at, width: 0, free: true })),

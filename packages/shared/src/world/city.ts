@@ -6,7 +6,8 @@ import { CAY_LANDINGS, CAY_LANDS } from './cays';
 import { GLADE_DOCK, GLADES_LANDS } from './glades';
 import { NORTH_POINT_LANDING, NORTH_POINT_LANDS } from './north-point';
 import { STRIP_BUILDINGS, STRIP_LANDS, STRIP_ROADS } from './the-strip';
-import { AIRPORT_FORECOURT_ROADS, AIRPORT_RAMP_VIADUCTS, AIRPORT_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS } from './airport-interchange';
+import { AIRPORT_FORECOURT_ROADS, INTERCHANGE_RAMP_VIADUCTS, INTERCHANGE_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS, PILAR_RAMP_ROADS } from './airport-interchange';
+import { CAYO_PILAR_LANDS, CAYO_PILAR_ROADS } from './cayo-pilar';
 import { nearTunnelTaper, TUNNEL_BORES, TUNNEL_PORTAL_LANDS, TUNNEL_RAMPS } from './mudshark-tunnel';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
 import { MARE_DOCK } from '../estates/palazzo-mare';
@@ -216,9 +217,11 @@ export const LANTERN_BUILDINGS: Footprint[] = [
 const AVENUE_0: Road = { axis: 'ns', at: 0, width: ROAD_WIDTH, from: LANTERN_TOP, to: MAINLAND_ROADS.find((r) => r.axis === 'ns' && r.at === 0)!.to };
 
 const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' && r.at === 0)), AVENUE_0, ...HARBOR_ROADS, ...LANTERN_ROADS];
-const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS, ...STRIP_ROADS];
+/** Cayo Pilar's streets and the diamond's ramp streets (after the others, so no earlier road moves). */
+const PILAR_ROADS: Road[] = [...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS];
+const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS, ...STRIP_ROADS, ...PILAR_ROADS];
 const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS];
-const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS, ...TUNNEL_PORTAL_LANDS];
+const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS, ...TUNNEL_PORTAL_LANDS, ...CAYO_PILAR_LANDS];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
 export const CITY: BlockLayout = {
@@ -227,10 +230,10 @@ export const CITY: BlockLayout = {
   roads: ROADS,
   // The Isla Larga highway: two carriageways on structure, and the road traffic follows along them.
   // ...and the Mudshark Tunnel's two bores, under the bay to the airport (mudshark-tunnel.ts).
-  viaducts: [...HIGHWAY_VIADUCTS, ...AIRPORT_RAMP_VIADUCTS, ...TUNNEL_BORES],
+  viaducts: [...HIGHWAY_VIADUCTS, ...INTERCHANGE_RAMP_VIADUCTS, ...TUNNEL_BORES],
   highways: [HIGHWAY_ROAD],
   // ...and the Mudshark Tunnel's bores as one-lane ramps, for traffic (mudshark-tunnel.ts).
-  ramps: [...AIRPORT_RAMPS, ...TUNNEL_RAMPS],
+  ramps: [...INTERCHANGE_RAMPS, ...TUNNEL_RAMPS],
   sidewalk: SIDEWALK,
   buildings: BUILDINGS,
   spawn: MAINLAND.spawn,
@@ -257,5 +260,5 @@ export const CITY: BlockLayout = {
   ],
   // The crossing's islands light their own streets, after the city's (whose lamps, and the street furniture rolled
   // beside them, keep their places).
-  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS], []).filter((l) => !nearTunnelTaper(l.x, l.z)), ...curbLamps([...STRIP_ROADS], [])],
+  lamps: [...clearOfLuceroDoor(curbLamps(CORE_ROADS, BUILDINGS)), ...curbLamps([...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS], []).filter((l) => !nearTunnelTaper(l.x, l.z)), ...curbLamps([...STRIP_ROADS], []), ...curbLamps(PILAR_ROADS, [])],
 };
