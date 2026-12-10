@@ -17,7 +17,7 @@ import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { CASINO_CAST } from './casino-cast';
-import { disposeAccessories, dressBody } from './accessories';
+import { accessoryGeometries, disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
@@ -4372,6 +4372,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The vehicle a Use press would get into now (0 for none). */
     get boardable() { return predictor?.state ? sim.boardableVehicle(predictor.state)?.id ?? 0 : -1; },
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /**
+     * Of renderInfo()'s geometries and textures, how many are shared, load-once resources on the GPU: the loaded models'
+     * (AssetLibrary.modelResources) and the accessories' cache. Both are bounded, so the perf soak takes them out of its
+     * growth check: which of them the laps happened to draw first moved the totals with no leak.
+     */
+    sharedOnGpu: () => {
+      const r = renderer as unknown as { _geometries?: { has(g: object): boolean }; info: { memoryMap?: WeakMap<object, unknown> } };
+      const { geometries, textures } = haveAssets ? assets.modelResources() : { geometries: new Set<THREE.BufferGeometry>(), textures: new Set<THREE.Texture>() };
+      for (const g of accessoryGeometries()) geometries.add(g);
+      let geo = 0;
+      let tex = 0;
+      for (const g of geometries) if (r._geometries?.has(g)) geo++;
+      for (const t of textures) if (r.info.memoryMap?.has(t)) tex++;
+      return { geometries: geo, textures: tex };
+    },
     /** Isla Larga's dressing: triangles drawn per mesh (visible meshes only) and the draws. */
     islaDressing: () => islaDressingView?.stats() ?? null,
     /** Hides Isla Larga's dressing (A/B measurements). */
