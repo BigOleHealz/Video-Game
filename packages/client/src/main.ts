@@ -1680,10 +1680,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
   // Headlights and tail lights after dark; a real headlight spot only on High (a light costs every lit shader).
-  const carLights = new CarLights(profile.maxCars && Number.isFinite(profile.maxCars) ? profile.maxCars : 64, (car, out) => fleet.bodyMatrix(car, out), (car) => {
+  const carLights = new CarLights(profile.maxCars && Number.isFinite(profile.maxCars) ? profile.maxCars : 64, (car, out, level) => fleet.bodyMatrix(car, out, level), (car) => {
     const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
     return (f?.loaded ? f : fleet).extent;
-  }, profile.tier === 'high');
+  }, profile.tier === 'high', (car) => {
+    const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
+    return (f?.loaded ? f : fleet).headlamp;
+  });
   world.scene.add(carLights.group);
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
@@ -6917,6 +6920,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const f = styleIndexFor(car.id, car.police, profile.carStyles);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
+    // Head, tail and brake lamp levels, which the fleets light the models' own lenses by.
+    carLights.prepare(carPoses, frameDt);
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
     // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while that loads).
     truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
