@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { deepWater, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { deepWater, EXTRAS, EYEWEAR, HATS, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
@@ -274,6 +274,38 @@ export class PedestrianView {
     })));
     for (const model of models) if (model) holder.add(model);
     if (!this.disposed) await renderer.compileAsync(holder, camera, scene).catch((e: unknown) => console.warn('pedestrian style warm-up failed', e));
+    releaseClone(holder);
+    holder.clear();
+  }
+
+  /**
+   * Puts every accessory a street-cast body can wear (each hat, each pair of glasses, the chain and the watch, fitted to
+   * each body this tier holds) on the GPU now, by drawing them once far under the world. Accessory geometry is shared
+   * and cached per kind and per body (accessories.ts), so it goes on the GPU the first time someone wearing it is
+   * drawn: a watch first seen on a body in lap 3 read as 3 geometries of growth in the perf soak, though the cache is
+   * bounded and never leaks. Only tests that count GPU resources call this; a normal game uploads each on first sight.
+   */
+  async warmAccessories(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, hurry: Hurry = (draw) => draw()): Promise<void> {
+    const assets = this.assets;
+    if (!assets || !this.accessories) return;
+    const street = new Set<string>(PED_CAST.map((c) => c.model));
+    const cast = tierCast(this.castSize).filter((c) => street.has(c.model) && assets.has(c.model));
+    const holder = new THREE.Group();
+    const models = await Promise.all(cast.map((c) => assets.instantiate(c.model, this.lod).catch(() => null)));
+    const rounds = Math.max(HATS.length, EYEWEAR.length, 1);
+    const allExtras = (1 << EXTRAS.length) - 1;
+    models.forEach((model, i) => {
+      if (!model) return;
+      // Several hats and glasses on one body at once: it is never seen, only drawn so their buffers upload.
+      for (let r = 0; r < rounds; r++) dressModel(model, cast[i]!.model, { hat: r < HATS.length ? r + 1 : 0, eyes: r < EYEWEAR.length ? r + 1 : 0, extras: r === 0 ? allExtras : 0 });
+      model.traverse((o) => { o.frustumCulled = false; });
+      holder.add(model);
+    });
+    if (this.disposed) return releaseClone(holder);
+    holder.position.y = -1000;
+    scene.add(holder);
+    await hurry(() => framesDrawn(renderer, 2));
+    scene.remove(holder);
     releaseClone(holder);
     holder.clear();
   }

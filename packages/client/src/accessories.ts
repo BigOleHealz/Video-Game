@@ -449,6 +449,9 @@ export function dressModel(model: THREE.Object3D, modelId: string, look: Pick<Lo
   });
 }
 
+/** Every accessory geometry made so far (shared, one per kind and body: bounded, freed with disposeAccessories). */
+export const accessoryGeometries = (): Iterable<THREE.BufferGeometry> => geometries.values();
+
 /** Frees every accessory's geometry and materials (a world or the editor closing). */
 export function disposeAccessories(): void {
   for (const g of geometries.values()) g.dispose();
