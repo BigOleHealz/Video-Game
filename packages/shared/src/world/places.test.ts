@@ -15,6 +15,11 @@ describe('place links', () => {
     expect(placeStart(CITY_WITH_BASE, 'military')).toMatchObject({ x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw });
   });
 
+  it('gives every place its own id (a second one by the same id could never be reached)', () => {
+    const ids = PLACES.map((p) => p.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+
   it('faces the place: the casino link looks west at its door', () => {
     const s = placeStart(CITY_WITH_BASE, 'casino')!;
     // The sim's forward is (-sin yaw, -cos yaw): west is -x.
