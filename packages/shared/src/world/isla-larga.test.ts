@@ -3,7 +3,7 @@ import { initPhysics, PhysicsWorld } from '../physics';
 import { BAY_BOUNDS, beachProfile, carGround, onLandOrWall, seabedY, WATER_LEVEL } from '../water';
 import { CITY } from './city';
 import { insideLand, polygonDistance, signedArea, type BlockLayout } from '../index';
-import { ISLA_LARGA, ISLA_OUTLINE, ISLA_WEST_SHORE, ISLA_ROADS, CROSSING_Z } from './isla-larga';
+import { AIRPORT_BRIDGE, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, AIRPORT_SPUR_X, ISLA_LARGA, ISLA_OUTLINE, ISLA_WEST_SHORE, ISLA_ROADS, CROSSING_Z } from './isla-larga';
 
 beforeAll(() => initPhysics());
 
@@ -81,5 +81,15 @@ describe('the cruise channel under the high bridge', () => {
         expect(WATER_LEVEL - 1 - seabedY(CITY.lands, x, z), `x ${x} z ${z}`).toBeGreaterThanOrEqual(15);
       }
     }
+  });
+});
+
+describe('the airport origin', () => {
+  it('places the island, runway, drawbridge and spur from one point, where they have always stood', () => {
+    expect(AIRPORT_ORIGIN).toEqual({ x: 160, z: 240 });
+    expect(AIRPORT_ISLAND).toMatchObject({ west: 160, east: 750, north: 240, south: 445 });
+    expect(AIRPORT_RUNWAY).toEqual({ z: 342, west: 185, east: 725, width: 45 });
+    expect(AIRPORT_BRIDGE).toMatchObject({ west: 670, east: 690, north: 150, south: 240 });
+    expect(AIRPORT_SPUR_X).toBe(680);
   });
 });

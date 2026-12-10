@@ -25,6 +25,12 @@ describe('codec', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('keeps message type 70 for Fort Boomer\'s cannons (the brother\'s FortGuns, ported in docs/PLAN.md phase 8)', () => {
+    const fortGuns = (MessageType as Record<string, number>).FortGuns;
+    for (const [name, id] of Object.entries(MessageType)) if (name !== 'FortGuns') expect(id, name).not.toBe(70);
+    if (fortGuns !== undefined) expect(fortGuns).toBe(70);
+  });
+
   it('round-trips a hello with its room, mode, resume token and day clock', () => {
     const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 }, name: 'Bay_Runner', account: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
