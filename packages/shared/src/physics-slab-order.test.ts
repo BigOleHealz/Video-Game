@@ -27,4 +27,20 @@ describe('ground slab order (issue #1129)', () => {
     expect(Math.max(...far)).toBeLessThan(Math.min(...near));
     physics.dispose();
   });
+
+  it("makes the isles' heightfields before the city's slabs: Cayo Pilar's, 300 m from the spawn, doubled each refresh", () => {
+    const physics = new PhysicsWorld(CITY);
+    const fields: number[] = [];
+    const city: number[] = [];
+    let made = 0;
+    physics.world.colliders.forEach((c) => {
+      const t = c.translation();
+      if (c.shape.type === 7) fields.push(made);
+      else if (Math.abs(t.y + 0.5) < 1e-6 && c.shape.type === 1 && CITY.lands.some((l) => !l.far && !l.outline && t.x > l.west && t.x < l.east && t.z > l.north && t.z < l.south)) city.push(made);
+      made++;
+    });
+    expect(fields.length).toBeGreaterThan(0);
+    expect(Math.max(...fields)).toBeLessThan(Math.min(...city));
+    physics.dispose();
+  });
 });

@@ -396,8 +396,10 @@ export class PhysicsWorld {
     // The far lands' slabs first (the Strip's: Land.far), then the rest. Rapier builds its broad phase's tree by
     // inserting colliders in the order they're made, and the Strip's long, thin slabs made in the middle of the list
     // stretched the boxes of the city's branches: every moved car or walker then cost the broad phase about twice as
-    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own.
-    const slabOrder = [...layout.lands.filter((l) => l.far && !l.outline), ...layout.lands.filter((l) => !l.far || l.outline)];
+    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own. The isles'
+    // heightfields too: Cayo Pilar's (700 m across, 300 m from the spawn), made after the city's slabs, doubled each
+    // refresh again (0.22 -> 0.44 ms with 16 players about the spawn).
+    const slabOrder = [...layout.lands.filter((l) => l.far || l.outline), ...layout.lands.filter((l) => !l.far && !l.outline)];
     // The Mudshark Tunnel's open cuts: the ground taken away down to its road (its deck is the floor there).
     this.tunnel = hasTunnel(layout.lands);
     const cuts = this.tunnel ? TUNNEL_CUTS : [];
