@@ -30,7 +30,7 @@ import {
   c4Throw,
   chargeFlight,
   isAircraft,
-  isArmor,
+  isLandModel,
   isBoat,
   isHumvee,
   isTank,
@@ -359,7 +359,7 @@ export class Charges {
     const on = mine ? under : c.hold === ChargeHold.Vehicle ? this.host.sim.vehicles.get(c.target) : undefined;
     if (on && !on.wrecked) this.host.damageVehicle(on.id, BLAST_VEHICLE_DAMAGE, tick, attacker, x, y, z);
     this.host.blast(x, y, z, tick, attacker);
-    if (mine && under && !isArmor(under) && !isAircraft(under)) launch(under, c.x, c.z);
+    if (mine && under && !isLandModel(under) && !isAircraft(under)) launch(under, c.x, c.z);
   }
 
   /** An explosion at (x, y, z), from anything: the charges near enough go off a moment later. */
