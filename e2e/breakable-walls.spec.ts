@@ -5,7 +5,9 @@ const expect = baseExpect.configure({ timeout: 30_000 });
 
 // A world of its own: no traffic, pedestrians, police or sea life. Players start on the middle street at Lantern Point
 // beside the Humvee (model 5) parked facing south (yaw π) at Casa Luma's travertine street wall (shared/estates/casa-luma.ts CASA_WALLS,
-// z -429), with about 12 m of run-up across the street: plenty for its 2.7 t (an 1100 kg compact would need more).
+// z -429), with about 36 m of run-up. 12 m was too little: it broke the wall at ~7 m/s, just over the threshold, and a software-rendered
+// page that stalls for over a second (QUIET_STEP_TICKS) leaves the server coasting it on stand-in inputs, so it hit at 4-6 m/s,
+// didn't break the wall, and A's predicted break never reached B. With 36 m it hits at ~14 m/s even through a stall.
 const PORT = 8823;
 const SERVER = `http://127.0.0.1:${PORT}`;
 let server: ChildProcess | undefined;
@@ -14,7 +16,7 @@ const contexts: BrowserContext[] = [];
 
 test.beforeAll(async () => {
   server = spawn('pnpm', ['--filter', '@game/server', 'exec', 'tsx', 'src/main.ts'], {
-    env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-48,-442,0', CAR_AT: '-45,-443,3.14159,5' },
+    env: { ...process.env, PORT: String(PORT), TRAFFIC: '0', PEDS: '0', POLICE: '0', MARINE: '0', SPAWN: '-48,-466,0', CAR_AT: '-45,-467,3.14159,5' },
     stdio: 'ignore',
   });
   await expect.poll(async () => (await fetch(`${SERVER}/healthz`).catch(() => null))?.ok ?? false, { timeout: 60_000, intervals: [250] }).toBe(true);
@@ -65,7 +67,7 @@ test('a Humvee floored across the street smashes through the mansion wall for bo
   await game(a, (g) => g.press('KeyE', false));
   await expect.poll(() => game(a, (g) => g.self?.vehicle ?? 0)).toBeGreaterThan(0);
   await game(a, (g) => g.press('KeyW', true));
-  // Two software-rendered pages on one runner can run A's prediction (and so its inputs) well below real time: give the 12 m run-up time.
+  // Two software-rendered pages on one runner can run A's prediction (and so its inputs) well below real time: give the run-up time.
   await expect.poll(() => game(a, (g) => g.walls.broken.length), { timeout: 60_000, intervals: [250] }).toBeGreaterThan(0);
   await a.waitForTimeout(1500);
   await game(a, (g) => g.press('KeyW', false));
