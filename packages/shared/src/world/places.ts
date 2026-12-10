@@ -96,6 +96,7 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'cayo-pilar', name: 'Cayo Pilar: the middle avenue under the highway', x: PILAR_MIDDLE + 6, z: PILAR_ST_SOUTH - 20, look: { x: PILAR_MIDDLE, z: -9 } },
   { id: 'pilar-camp', name: 'Cayo Pilar: the camp under the highway', x: 490, z: -36, look: { x: 500, z: -12 } },
   { id: 'ephue-bank', name: 'Cayo Pilar: Ephue Bank and the protest outside it', x: PROTEST_CENTRE.x + 16, z: PROTEST_CENTRE.z + 6, look: { x: PROTEST_CENTRE.x - 4, z: PROTEST_CENTRE.z } },
+  { id: 'pilar-march', name: "Cayo Pilar: the tenants' march round the 715-790 block", x: 796, z: 21, look: { x: 762, z: 30 } },
   { id: 'pilar-diamond', name: 'Cayo Pilar: the diamond\'s south ramp street', x: PILAR_MIDDLE - 60, z: 40, look: { x: PILAR_MIDDLE - 200, z: 8 } },
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
   { id: 'hangar-ladder', name: 'Airport: ladder up a hangar onto its roof (walk into it)', x: AIRPORT_HANGARS[0]!.x + AIRLINE_HANGAR.width / 2 + 1.2, z: AIRLINE_HANGAR.south - 3, yaw: -Math.PI / 2 },
