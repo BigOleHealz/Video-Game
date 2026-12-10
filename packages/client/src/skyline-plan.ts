@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { BAY_BOUNDS, createRng, FAR_BRIDGES, FAR_REGIONS, insidePolygon, regionCoast, regionIntensity, type FarRegion, type Rng } from '@game/shared';
+import { activityFor, assignTowerTypes, packUse, towerType, TowerUse, type TowerSite } from './skyline-towers';
 
 /**
  * The land across the water (FAR_REGIONS in shared): a downtown mainland west, a midtown mainland north, a barrier
@@ -28,9 +29,19 @@ export const SkyStyle = {
 } as const;
 export type SkyStyle = (typeof SkyStyle)[keyof typeof SkyStyle];
 
-/** A box (turned by yaw about its centre) or an upright cylinder in world space; y0 is its foot, base the building's ground. */
+/**
+ * A box (turned by yaw about its centre), an upright cylinder, or a prism (an outline in the part's own frame, turned by
+ * yaw, its top scaled by taper) in world space; y0 is its foot, base the building's ground.
+ */
 export interface SkyPart {
-  shape: 'box' | 'cylinder';
+  shape: 'box' | 'cylinder' | 'prism';
+  /** Prism only: the outline round (x, z) in the part's frame (m), and its top's scale (default 1). */
+  outline?: readonly (readonly [number, number])[];
+  taper?: number;
+  /** Shade the outline's walls smooth (curves) rather than flat. */
+  smooth?: boolean;
+  /** Who uses it and how lit it is tonight (skyline-towers.ts packUse); left out, the seed decides. */
+  use?: number;
   x: number;
   z: number;
   /** Size along its own x and z (a cylinder's diameter is sx). */
@@ -62,6 +73,8 @@ export interface SkylinePlan {
   sea: SkyMeshData;
   /** Low only: the waterfront blocks under the towers (see planWaterfront), drawn only from far off. */
   waterfront: SkyPart[];
+  /** Every tower and the type it was given (skyline-towers.ts). */
+  towers: { x: number; z: number; h: number; id: string }[];
 }
 
 /** Ground level of the far shore (m); the bay's water stands at -0.9. */
@@ -99,20 +112,28 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   const land: SkyMeshData = { positions: [], styles: [], tints: [] };
   const levels = fill ? CELL_LEVELS : CELL_LEVELS.slice(0, 1);
   const waterfront: SkyPart[] = [];
-  for (const r of FAR_REGIONS) {
-    if (r.playable) continue;
+  const towers: TowerPlan[] = [];
+  const regions = FAR_REGIONS.filter((r) => !r.playable);
+  for (const r of regions) {
     const coast = regionCoast(r, fill ? 30 : 320);
     planLand(r, coast, levels, fill, land);
     if (fill) planShore(r, coast, land);
-    const first = parts.length;
-    planTown(r, regionCoast(r, 60), options.rows, fill, rng, parts);
-    if (!fill) planWaterfront(r, coast, parts.slice(first), waterfront);
+    planTown(r, regionCoast(r, 60), options.rows, fill, rng, parts, towers);
+  }
+  const built = buildTowers(towers, fill, createRng((options.seed ?? 0x5ca1e) ^ 0x70e5));
+  const towerParts = built.parts;
+  parts.push(...towerParts.flat());
+  if (!fill) {
+    for (const r of regions) {
+      const own = towers.flatMap((t, i) => (t.region === r ? towerParts[i]! : []));
+      planWaterfront(r, regionCoast(r, 320), own, waterfront);
+    }
   }
   if (fill) for (const b of FAR_BRIDGES) planBridge(b, parts);
   const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
   const reach = fill ? SEA_REACH : SEA_REACH_LOW;
   for (const cell of cellsOf(levels, -reach + BAY_MID.x, -reach + BAY_MID.z, reach * 2)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
-  return { parts, land, sea, waterfront };
+  return { parts, land, sea, waterfront, towers: towers.map((t, i) => ({ x: t.x, z: t.z, h: t.h, id: built.types[i]! })) };
 }
 
 interface Cell {
@@ -319,7 +340,7 @@ const pastWalls = (x: number, z: number) => Math.max(BAY_BOUNDS.west - x, x - BA
 const BUILD_REACH = 2600;
 
 /** Lays a region's streets on its grid and fills lots near the shore (and towers deeper in its districts). */
-function planTown(r: FarRegion, coast: [number, number][], rows: number, fill: boolean, rng: Rng, parts: SkyPart[]): void {
+function planTown(r: FarRegion, coast: [number, number][], rows: number, fill: boolean, rng: Rng, parts: SkyPart[], towers: TowerPlan[]): void {
   for (const l of r.landmarks ?? []) {
     if (fill) parts.push({ shape: 'cylinder', x: l.x, z: l.z, sx: 7, sz: 7, yaw: 0, y0: SHORE_Y, h: l.h, base: SHORE_Y, style: SkyStyle.Stucco, seed: 0.5, tint: 0.95, away: null });
     parts.push({ shape: 'cylinder', x: l.x, z: l.z, sx: 4, sz: 4, yaw: 0, y0: SHORE_Y + l.h, h: 4, base: SHORE_Y, style: SkyStyle.Lamp, seed: 0.2, tint: 0, away: null });
@@ -363,7 +384,7 @@ function planTown(r: FarRegion, coast: [number, number][], rows: number, fill: b
         if (pastWalls(x, z) > BUILD_REACH || !insidePolygon(coast, x, z)) continue;
         const d = index.distance(x, z, towersTo + 1);
         if (d < SETBACK + 4 || d > towersTo) continue;
-        planLot(r, createRng(Math.floor(roll[0] * 2 ** 31)), parts, toWorld, lu, lv, lotLen, Math.floor((d - SETBACK) / PITCH), d > filled, fill, regionIntensity(r, x, z), roll);
+        planLot(r, createRng(Math.floor(roll[0] * 2 ** 31)), parts, towers, toWorld, lu, lv, lotLen, Math.floor((d - SETBACK) / PITCH), d > filled, fill, regionIntensity(r, x, z), roll);
       }
       bu += len + STREET;
     }
@@ -374,6 +395,7 @@ function planLot(
   r: FarRegion,
   rng: Rng,
   parts: SkyPart[],
+  towers: TowerPlan[],
   toWorld: (u: number, v: number) => [number, number],
   u: number,
   v: number,
@@ -396,7 +418,7 @@ function planLot(
   const box = (du: number, lu: number, lv: number, y0: number, h: number, style: SkyStyle, shape: 'box' | 'cylinder' = 'box') => {
     if (!fill && (style === SkyStyle.LowRise || style === SkyStyle.Plant)) return;
     const [x, z] = toWorld(u + du, v);
-    parts.push({ shape, x, z, sx: lu, sz: lv, yaw: -r.grid, y0, h, base: SHORE_Y, style, seed, tint, away });
+    parts.push({ shape, x, z, sx: lu, sz: lv, yaw: -r.grid, y0, h, base: SHORE_Y, style, seed, tint, away, use: midUse(style, seed, tint) });
   };
   const lotW = lotLen - 6;
   const lotD = BLOCK_DEPTH - 6;
@@ -404,48 +426,19 @@ function planLot(
     const h = 55 + I * 200 * (0.35 + 0.65 * rng.next()) + rng.next() * 25;
     const glass = rng.next() < r.glass;
     const slab = beachIsland || (!glass && rng.next() < 0.5);
-    let w = slab ? Math.min(lotW, 46 + rng.next() * 26) : Math.min(lotW, 24 + rng.next() * 18);
-    let d = slab ? Math.min(lotD, 18 + rng.next() * 6) : Math.min(lotD, 22 + rng.next() * 18);
-    const style = glass ? SkyStyle.Glass : SkyStyle.Condo;
     let y = SHORE_Y;
     if (!back && row <= 2 && rng.next() < 0.55) {
       const ph = 9 + rng.next() * 7;
       box(0, lotW, lotD, y, ph, SkyStyle.LowRise);
       y += ph;
     }
-    const cylinder = glass && !slab && rng.next() < 0.16;
-    if (cylinder) {
-      w = d = Math.min(w, d, 34);
-      box(0, w, w, y, h - y, style, 'cylinder');
-      y = h;
-    } else {
-      const tiers = h > 130 && rng.next() < 0.6 ? 2 + (rng.next() < 0.4 ? 1 : 0) : 1;
-      let left = h - y;
-      for (let t = 0; t < tiers; t++) {
-        const th = t === tiers - 1 ? left : left * (0.5 + rng.next() * 0.2);
-        box(0, w, d, y, th, style);
-        y += th;
-        left -= th;
-        w *= 0.72 + rng.next() * 0.12;
-        d *= 0.72 + rng.next() * 0.12;
-      }
-    }
-    const top = rng.next();
-    if (h > 110 && top < 0.22) {
-      const ch = 7 + rng.next() * 6;
-      box(0, w * 0.92, d * 0.92, y, ch, SkyStyle.Crown, cylinder ? 'cylinder' : 'box');
-      y += ch;
-    } else if (top < 0.75) {
-      const mh = 4 + rng.next() * 4;
-      box((rng.next() - 0.5) * w * 0.2, w * 0.5, d * 0.45, y, mh, SkyStyle.Plant);
-      y += mh;
-    }
-    if (h > 170 && rng.next() < 0.18) {
-      const sh = 18 + rng.next() * 30;
-      box(0, 1.6, 1.6, y, sh, SkyStyle.Plant);
-      y += sh;
-    }
-    if (fill && h > 110) box(0, 3.5, 3.5, y, 3.5, SkyStyle.Beacon);
+    // Towards the bay, in the lot's frame: which quarter turn of +v faces it (skyline-towers.ts place).
+    const [tx, tz] = [BAY_MID.x - cx, BAY_MID.z - cz];
+    const yaw = -r.grid;
+    const lu = tx * Math.cos(yaw) - tz * Math.sin(yaw);
+    const lv = tx * Math.sin(yaw) + tz * Math.cos(yaw);
+    const front = Math.abs(lv) >= Math.abs(lu) ? (lv > 0 ? 0 : 2) : lu > 0 ? 1 : 3;
+    towers.push({ region: r, x: cx, z: cz, yaw, w: lotW, d: lotD, h, y0: y, office: glass && !slab, front, seed, tint, away, rng: createRng(Math.floor(rng.next() * 2 ** 31)) });
     return;
   }
   if (back) return;
@@ -460,6 +453,62 @@ function planLot(
   }
   const h = 5 + rng.next() * 9;
   box(0, lotW * (0.75 + rng.next() * 0.25), lotD * (0.7 + rng.next() * 0.3), SHORE_Y, h, SkyStyle.LowRise);
+}
+
+/** A mid-rise's use: glass ones are offices, condos homes (stucco and shops light their own way). */
+function midUse(style: SkyStyle, seed: number, tint: number): number {
+  const use = style === SkyStyle.Glass ? TowerUse.Office : TowerUse.Residential;
+  return packUse(use, activityFor(use, seed, tint));
+}
+
+/** A tower placed on its lot, waiting for its type (buildTowers). */
+interface TowerPlan {
+  region: FarRegion;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Room on the lot (m). */
+  w: number;
+  d: number;
+  h: number;
+  /** The shaft's foot (on its podium, if it has one). */
+  y0: number;
+  office: boolean;
+  front: number;
+  seed: number;
+  tint: number;
+  away: { x: number; z: number } | null;
+  rng: Rng;
+}
+
+/**
+ * Gives every tower its type (skyline-towers.ts: no type twice side by side) and draws it: the tallest tower downtown is
+ * the one landmark with a lit crown; the others' tops stay dark but for the aviation beacons on the tall ones.
+ */
+function buildTowers(towers: readonly TowerPlan[], fill: boolean, rng: Rng): { parts: SkyPart[][]; types: string[] } {
+  let landmark = -1;
+  towers.forEach((t, i) => {
+    if (t.region.id === 'westshore' && t.h >= 150 && (landmark < 0 || t.h > towers[landmark]!.h)) landmark = i;
+  });
+  const sites: TowerSite[] = towers.map((t, i) => ({ x: t.x, z: t.z, h: t.h, office: t.office, landmark: i === landmark }));
+  const types = assignTowerTypes(sites, rng);
+  const styles = { glass: SkyStyle.Glass, condo: SkyStyle.Condo, crown: SkyStyle.Crown, plant: SkyStyle.Plant, beacon: SkyStyle.Beacon };
+  const parts = towers.map((t, i) => {
+    const type = towerType(types[i]!);
+    const pieces = type.build({ w: t.w, d: t.d, h: t.h, y0: t.y0, front: t.front, rng: t.rng, coarse: !fill, styles });
+    const use = packUse(type.use, activityFor(type.use, t.rng.next(), t.rng.next()));
+    const out: SkyPart[] = [];
+    let top = 0;
+    for (const p of pieces) {
+      top = Math.max(top, p.y0 + p.h);
+      // Low draws no rooftop plant or masts (as before the types): its triangles go on the towers themselves.
+      if (!fill && p.style === SkyStyle.Plant) continue;
+      out.push({ shape: 'prism', outline: p.outline, taper: p.taper ?? 1, smooth: p.smooth ?? false, x: t.x, z: t.z, sx: 0, sz: 0, yaw: t.yaw, y0: p.y0, h: p.h, base: SHORE_Y, style: p.style as SkyStyle, seed: t.seed, tint: p.tint ?? t.tint, away: t.away, use });
+    }
+    if (fill && t.h > 150) out.push({ shape: 'box', x: t.x, z: t.z, sx: 3, sz: 3, yaw: t.yaw, y0: top, h: 3, base: SHORE_Y, style: SkyStyle.Beacon, seed: t.seed, tint: 0, away: null });
+    return out;
+  });
+  return { parts, types };
 }
 
 /** Low draws its waterfront only with the camera further than this from the world's origin, out of town (m): Skyline.update. */

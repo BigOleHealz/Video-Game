@@ -13,6 +13,7 @@ import {
   fract,
   fwidth,
   max,
+  min,
   mix,
   mx_noise_float,
   normalGeometry,
@@ -29,6 +30,7 @@ import {
   vertexIndex,
 } from 'three/tsl';
 import { planSkyline, SkyStyle, WATERFRONT_FROM, WATERFRONT_RISE, type SkyMeshData, type SkyPart } from './skyline-plan';
+import { activityFor, circle, CROWN_TIER, outlineArea, packUse, rect, TowerUse } from './skyline-towers';
 
 /**
  * The land across the water (planned in skyline-plan.ts from shared's FAR_REGIONS): islands, keys and mainland with
@@ -100,7 +102,7 @@ export class Skyline {
     m.positionNode = cameraPosition.add(placed.sub(cameraPosition).mul(k));
 
     const facade = attribute<'vec2'>('facade', 'vec2');
-    const look = attribute<'vec3'>('look', 'vec3');
+    const look = attribute<'vec4'>('look', 'vec4');
     const style = look.x;
     const seed = look.y;
     const tint = look.z;
@@ -110,18 +112,60 @@ export class Skyline {
     const roof = step(float(0.5), normalGeometry.y);
     const wall = float(1).sub(roof).mul(step(abs(normalGeometry.y), float(0.5)));
     const hash = (a: Node, b: Node) => fract(sin(dot(vec2(a, b), vec2(12.9898, 78.233))).mul(43758.5453));
-    const seedN = seed.mul(97.0);
+    // Rounded to a whole number: the seed reaches the fragment through interpolation, a few ulps off from pixel to
+    // pixel, and the hash below turns any such difference into salt-and-pepper noise across a lit window.
+    const seedN = floor(seed.mul(997).add(0.5));
 
     // Fine lines (mullions, spandrels, balconies) fade out with distance, where they would only shimmer.
     const detail = float(1).sub(smoothstep(float(500), float(1500), positionGeometry.sub(cameraPosition).length()));
-    // Glass offices: curtain wall, mullions every 1.5 m, spandrel bands at 4 m floors, the sky in the glass.
-    const gFloor = floor(height.div(4));
-    const gMullion = step(fract(along.div(1.5)), float(0.07));
-    const gSpandrel = step(fract(height.div(4)), float(0.16));
-    const glassTint = palette(tint, [0x36556f, 0x3a5f5c, 0x5e4c39, 0x6d7780, 0x2a333b, 0x7b8a8f]);
+    // Who uses the building (offices, homes, a hotel) and how lit it is tonight (skyline-towers.ts packUse).
+    const kind = floor(look.w);
+    const act = fract(look.w);
+    const office = step(kind, float(0.5));
+    const hotel = step(float(1.5), kind);
     const view = positionGeometry.sub(cameraPosition).normalize();
     const fresnel = float(1).sub(abs(dot(view, normalGeometry))).pow(2);
     const sky = mix(this.haze, color(0xeef4fa), float(0.35).mul(float(1).sub(this.night)));
+
+    // Rooms behind the glass (interior mapping): each window looks into a box room, its ceiling, back wall, side walls
+    // and floor found by tracing the view ray in from the glass, so a facade has depth as you pass it instead of flat
+    // paint. The wall's horizontal tangent runs the way the facade metres do (cross(up, normal), skyline-towers.ts).
+    const tangent = vec3(normalGeometry.z, 0, normalGeometry.x.negate()).add(vec3(1e-4, 0, 1e-4)).normalize();
+    const vt = dot(view, tangent);
+    const vy = view.y;
+    const vn = dot(view, normalGeometry).negate().max(0.08);
+    const nonZero = (x: Node) => x.add(select(x.greaterThanEqual(0), float(1e-4), float(-1e-4)));
+    /** Weights of what the ray from the glass meets in a room cw wide, ch tall and dp deep: ceiling, back wall (desk band apart), side wall, floor, and how deep (0..1). */
+    const f = (x: number | Node): Node => (typeof x === 'number' ? float(x) : x);
+    const room = (cw: number | Node, ch: number | Node, dp: number | Node) => {
+      const w = f(cw);
+      const hgt = f(ch);
+      const lx = fract(along.div(w)).mul(w);
+      const ly = fract(height.div(hgt)).mul(hgt);
+      const tx = select(vt.greaterThan(0), w.sub(lx), lx.negate()).div(nonZero(vt));
+      const ty = select(vy.greaterThan(0), hgt.sub(ly), ly.negate()).div(nonZero(vy));
+      const tz = f(dp).div(vn);
+      const back = step(tz, min(tx, ty));
+      const cf = step(ty, min(tx, tz)).mul(float(1).sub(back));
+      const up = step(float(0), vy);
+      const side = float(1).sub(back).sub(cf).max(0);
+      const desk = step(ly.add(vy.mul(tz)), float(1.05)).mul(back);
+      const depth = min(min(tx, min(ty, tz)).mul(vn), f(dp)).div(f(dp));
+      return { ceil: cf.mul(up), floor: cf.mul(float(1).sub(up)), back: back.sub(desk), desk, side, depth };
+    };
+    type Room = ReturnType<typeof room>;
+    /** A room's colour: lit by its own ceiling lights at night (strong overhead, a darker floor), by the window by day. */
+    const shadeRoom = (r: Room, light: ColorNode, c: number, b: number, d: number, s: number, f: number, fall: number) =>
+      light.mul(r.ceil.mul(c).add(r.back.mul(b)).add(r.desk.mul(d)).add(r.side.mul(s)).add(r.floor.mul(f))).mul(float(1).sub(r.depth.mul(fall)));
+    const interiorDay: ColorNode = vec3(...new THREE.Color(0x2a2724).toArray());
+
+    // Glass towers: curtain wall, mullions every 1.5 m, spandrel bands at each floor (4 m offices, 3.3 m homes).
+    const fh = mix(float(3.3), float(4), office);
+    const gFloor = floor(height.div(fh));
+    const inFloor = fract(height.div(fh));
+    const gMullion = step(fract(along.div(1.5)), float(0.07));
+    const gSpandrel = step(inFloor, float(0.16));
+    const glassTint = palette(tint, [0x36556f, 0x3a5f5c, 0x5e4c39, 0x6d7780, 0x2a333b, 0x7b8a8f]);
     const glassBase = mix(glassTint, sky, fresnel.mul(0.35).add(0.06));
     // No two panes of real glass mirror the sky alike (each sits a hair off flat), and the higher floors see more sky:
     // jitter each 1.5 m pane and each floor, brighten upwards, and give the tower a darker double-height lobby, so a
@@ -131,32 +175,73 @@ export class Skyline {
     const lobby = float(1).sub(step(float(7), height));
     const glassSky = mix(glassBase, sky, smoothstep(float(20), float(160), height).mul(0.14));
     const glassVaried = glassSky.mul(float(1).add(pane).add(floorShade)).mul(mix(float(1), float(0.55), lobby));
-    const glassCol = mix(mix(glassVaried, glassTint.mul(0.7), gSpandrel.mul(detail)), color(0xb7bcc0), gMullion.mul(0.6).mul(detail).mul(float(1).sub(lobby.mul(0.5))));
-    // Offices light up by the floor, then by the bay of windows.
-    const gLit = step(float(0.55), hash(gFloor, seedN)).mul(step(float(0.45), hash(floor(along.div(6)), gFloor.add(seedN)))).mul(float(1).sub(gSpandrel));
-    const gGlow = mix(color(0xc9d4ea), color(0xf0c98c), step(float(0.5), hash(seedN, gFloor.mul(0.37)))).mul(gLit);
+
+    // Offices light up by whole floors, in runs of a tenant's zone (9-24 m along the floor), with the odd late desk
+    // elsewhere; plant floors every dozen or so storeys stay dark; the lobby is always lit. A few towers have all but
+    // emptied out (activity near 0). Cool 4000 K tubes in most, an older warm floor here and there.
+    const zoneW = float(9).add(hash(seedN, float(3.1)).mul(15));
+    const zone = floor(along.div(zoneW));
+    const floorOn = step(hash(gFloor, seedN), act.mul(1.25));
+    const zoneOn = step(hash(zone, gFloor.add(seedN)), float(0.78));
+    const stray = step(hash(floor(along.div(3)), gFloor.mul(1.7).add(seedN)), act.mul(0.12));
+    const mechN = float(12).add(floor(hash(seedN, float(7.7)).mul(9)));
+    const mech = step(fract(gFloor.add(2).div(mechN)), float(0.5).div(mechN));
+    const officeLit = max(max(floorOn.mul(zoneOn), stray).mul(float(1).sub(mech)), lobby);
+    const officeTone = mix(color(0xe6eef6), color(0xf6efdc), hash(seedN, float(1.3)));
+    const officeCol = mix(officeTone, color(0xffd29a), step(hash(gFloor, seedN.add(4)), float(0.1))).mul(float(0.6).add(hash(zone, gFloor.add(seedN.add(2))).mul(0.32)));
+    // Homes light by the flat (7 m), warm and each its own shade; a few flicker blue with a television.
+    const unit = floor(along.div(7));
+    const homeLit = (fl: Node) => step(hash(unit, fl.add(seedN)), act);
+    const homeCol = (fl: Node) => {
+      const warm = mix(color(0xffbc70), color(0xffe2b6), hash(unit, fl.add(seedN.add(9))));
+      const tv = step(hash(unit, fl.add(seedN.add(13))), float(0.06)).mul(float(0.6).add(sin(time.mul(6).add(hash(unit, fl).mul(30))).mul(0.4)));
+      return mix(warm, color(0x8aa8ff), tv.mul(0.6));
+    };
+    // Blinds and curtains part-drawn from the top, more in homes and nearly all in a hotel: by day a pale band, lit
+    // from behind at night.
+    const blinds = (cell: Node, fl: Node, share: Node) => {
+      const bl = hash(cell, fl.add(seedN.add(21)));
+      const frac = select(bl.lessThan(float(1).sub(share)), float(0), bl.sub(float(1).sub(share)).div(share).mul(0.85));
+      return frac;
+    };
+    const gRoom = room(mix(float(3.5), float(3), office), fh, mix(float(5), float(8), office));
+    const gLitAny = mix(homeLit(gFloor), officeLit, office);
+    const gLight = mix(homeCol(gFloor), officeCol, office);
+    const gBlindFrac = blinds(floor(along.div(3)), gFloor, mix(mix(float(0.55), float(0.85), hotel), float(0.3), office));
+    const gBlind = step(float(1).sub(gBlindFrac), inFloor.sub(0.16).div(0.84)).mul(detail);
+    const gDay = mix(shadeRoom(gRoom, interiorDay, 1.1, 0.9, 0.5, 0.75, 0.55, 0.6), color(0x9d988c).mul(0.6), gBlind);
+    // Office glass is tinted and mirror-like by day; homes' clearer.
+    const gRefl = mix(float(0.42).add(fresnel.mul(0.5)), float(0.55).add(fresnel.mul(0.4)), office).min(0.97);
+    const glassWin = mix(gDay, glassVaried, mix(gRefl, float(1), float(1).sub(detail).mul(0.8)));
+    const glassCol = mix(mix(glassWin, glassTint.mul(0.7), gSpandrel.mul(detail)), color(0xb7bcc0), gMullion.mul(0.6).mul(detail).mul(float(1).sub(lobby.mul(0.5))));
+    const gRoomLit = shadeRoom(gRoom, gLight, 1.2, 0.65, 0.32, 0.5, 0.3, 0.3);
+    const gGlow = mix(gRoomLit, gLight.mul(0.6), gBlind).mul(gLitAny).mul(float(1).sub(gSpandrel)).mul(float(1).sub(gMullion.mul(0.7))).mul(float(1).sub(gRefl.mul(0.45)));
     // Where a floor is only a pixel or two tall, the per-window pattern can't be drawn: each pixel lands on a random
     // window, lit or not, and the skyline crawls like TV static (and its reflection a blocky mosaic, #915). There the
-    // windows give way to a dim average glow in their mean colour.
+    // windows give way to a dim average glow in their mean colour, at this building's own share of lit windows.
     // Floor height on screen only: a facade seen edge-on is squeezed sideways, which this leaves alone.
     const perPixel = fwidth(height);
     const blur = smoothstep(float(1.6), float(4.0), perPixel);
 
     // Condos: white balcony slabs every 3.2 m, dark glass behind, a railing, unit walls every 7 m.
     const cFloor = floor(height.div(3.2));
-    const cSlab = step(fract(height.div(3.2)), float(0.2));
-    const cRail = step(fract(height.div(3.2)), float(0.42)).mul(float(1).sub(cSlab));
+    const cIn = fract(height.div(3.2));
+    const cSlab = step(cIn, float(0.2));
+    const cRail = step(cIn, float(0.42)).mul(float(1).sub(cSlab));
     const cDivider = step(fract(along.div(7)), float(0.05));
     const condoFrame = palette(tint, [0xeceae3, 0xe4ddd0, 0xdfe5e8, 0xf2efe8]);
-    // Each unit's glass differs (blinds, curtains, open doors): a per-unit shade.
-    const unitShade = float(1).add(hash(floor(along.div(7)), cFloor.add(seedN.add(5))).sub(0.5).mul(0.35).mul(detail));
-    const condoGlass = mix(color(0x34444a), sky, fresnel.mul(0.25).add(0.05)).mul(unitShade);
+    const cRoom = room(3.5, 3.2, 5);
+    const cBlindFrac = blinds(floor(along.div(3.5)), cFloor, mix(float(0.55), float(0.85), hotel));
+    const cBlind = step(float(1).sub(cBlindFrac), cIn.sub(0.2).div(0.8)).mul(detail);
+    const cDay = mix(shadeRoom(cRoom, interiorDay, 1.1, 0.9, 0.5, 0.75, 0.55, 0.6), color(0xa39d90).mul(0.6), cBlind);
+    const condoGlass = mix(cDay, sky, fresnel.mul(0.45).add(0.18));
     const condoCol = mix(mix(condoFrame, mix(condoGlass, condoFrame, 0.55), detail), mix(mix(condoGlass, mix(condoGlass, condoFrame, 0.35), cRail), condoFrame, max(cSlab, cDivider)), detail);
-    const cLit = step(float(0.68), hash(floor(along.div(7)), cFloor.add(seedN))).mul(float(1).sub(cSlab)).mul(float(1).sub(cDivider));
-    const cGlow = mix(color(0xf2b36a), color(0xf5e2c0), step(float(0.7), hash(cFloor, seedN.add(3)))).mul(cLit);
-    // The averages: a little under the lit share x mean colour, since far windows also lose light into the haze.
-    const gAvg = mix(color(0xc9d4ea), color(0xf0c98c), 0.5).mul(0.1);
-    const cAvg = mix(color(0xf2b36a), color(0xf5e2c0), 0.3).mul(0.11);
+    const cLight = mix(homeCol(cFloor), color(0xffcf8f), hotel);
+    const cRoomLit = shadeRoom(cRoom, cLight, 1.15, 0.65, 0.35, 0.5, 0.32, 0.3);
+    const cGlow = mix(cRoomLit, cLight.mul(0.6), cBlind).mul(homeLit(cFloor)).mul(float(1).sub(cSlab)).mul(float(1).sub(cDivider)).mul(float(1).sub(cRail.mul(0.45))).mul(0.85);
+    // The averages: the lit share x mean colour, less a little since far windows also lose light into the haze.
+    const gAvg = mix(color(0xffd3a0), officeTone, office).mul(act).mul(0.42).add(officeTone.mul(lobby).mul(0.4));
+    const cAvg = color(0xffcf96).mul(act).mul(0.36);
 
     // Stucco mid-rises and low-rise shops: punched windows in a pastel wall, a shopfront at street level.
     const sFloor = floor(height.div(3.3));
@@ -174,7 +259,12 @@ export class Skyline {
     const sAvg = color(0xffcf8a).mul(float(0.03).add(shop.mul(0.4)));
 
     // Lit crowns: white panels by day, a coloured LED band at night.
-    const crownGlow = palette(tint, [0x3c9bff, 0xff3cc8, 0x3cffd2, 0xffffff, 0xa060ff]).mul(wall);
+    // The landmark's crown is washed in light from below, up its fins (every 2.4 m) and along each tier's top edge: lit
+    // architecture, not a glowing block.
+    const fins = step(fract(along.div(2.4)), float(0.42));
+    const tierTop = smoothstep(float(0.8), float(1), fract(height.div(CROWN_TIER)));
+    const crownWash = mix(float(0.35), float(1), fins).mul(float(0.55).add(tierTop.mul(0.8)));
+    const crownGlow = palette(tint, [0x5a8cff, 0xff3cc8, 0x3cffd2, 0xffffff, 0xa060ff]).mul(wall).mul(crownWash);
     // Aviation beacons blink red, each on its own beat.
     const blink = step(float(0.55), fract(time.mul(0.6).add(seed.mul(7))));
 
@@ -256,10 +346,10 @@ export class Skyline {
 
     const n = this.night;
     const glow = vec3(0, 0, 0)
-      .add(mix(gGlow, gAvg, blur).mul(is(SkyStyle.Glass)).mul(wall).mul(0.95))
-      .add(mix(cGlow, cAvg, blur).mul(is(SkyStyle.Condo)).mul(wall).mul(0.9))
+      .add(mix(gGlow, gAvg, blur).mul(is(SkyStyle.Glass)).mul(wall))
+      .add(mix(cGlow, cAvg, blur).mul(is(SkyStyle.Condo)).mul(wall))
       .add(mix(sGlow, sAvg, blur).mul(max(is(SkyStyle.Stucco), is(SkyStyle.LowRise))).mul(wall).mul(0.85))
-      .add(crownGlow.mul(is(SkyStyle.Crown)).mul(2.4))
+      .add(crownGlow.mul(is(SkyStyle.Crown)).mul(1.8))
       .add(color(0xffb070).mul(is(SkyStyle.Promenade)).mul(0.35))
       .add(color(0xffa860).mul(is(SkyStyle.Ground)).mul(streetGlow));
     const beacon = color(0xff2a1a).mul(is(SkyStyle.Beacon)).mul(blink).mul(6).add(color(0xfff1c8).mul(is(SkyStyle.Lamp)).mul(step(float(0.7), fract(time.mul(0.2)))).mul(8));
@@ -374,20 +464,17 @@ export function buildGeometry(parts: readonly SkyPart[], land: SkyMeshData): THR
   const anc: number[] = [];
   /** The point a vertex is squeezed about: its building's foot, or itself for land. */
   let anchorAt: [number, number, number] | null = null;
+  /** look.w of the part being added (skyline-towers.ts packUse); 0 for land. */
+  let use = 0;
   const idx: number[] = [];
   const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, a: number, h: number, style: number, seed: number, tint: number) => {
     pos.push(x, y, z);
     nor.push(nx, ny, nz);
     fac.push(a, h);
-    lk.push(style, seed, tint);
+    lk.push(style, seed, tint, use);
     if (anchorAt) anc.push(anchorAt[0], anchorAt[1], anchorAt[2]);
     else anc.push(x, y, z);
     return pos.length / 3 - 1;
-  };
-  // A quad with corners in order round its face (counter-clockwise seen from outside).
-  const face = (c: readonly (readonly number[])[], n: readonly number[], a: [number, number][], style: number, seed: number, tint: number) => {
-    const i = c.map((p, k) => vert(p[0]!, p[1]!, p[2]!, n[0]!, n[1]!, n[2]!, a[k]![0], a[k]![1], style, seed, tint));
-    idx.push(i[0]!, i[1]!, i[2]!, i[0]!, i[2]!, i[3]!);
   };
   // Land and shore: flat-shaded triangles, turned to face up (or out, for a seawall).
   const P = land.positions;
@@ -408,58 +495,73 @@ export function buildGeometry(parts: readonly SkyPart[], land: SkyMeshData): THR
   }
   for (const p of parts) {
     anchorAt = [p.x, p.base, p.z];
+    use = p.use ?? packUse(p.style === SkyStyle.Condo ? TowerUse.Residential : TowerUse.Office, activityFor(TowerUse.Office, p.seed, p.tint));
     const y1 = p.y0 + p.h;
     const hy0 = p.y0 - p.base;
     const hy1 = y1 - p.base;
     const keep = (nx: number, nz: number) => !p.away || nx * p.away.x + nz * p.away.z < 0.5;
-    if (p.shape === 'cylinder') {
-      const r = p.sx / 2;
-      const sides = 12;
-      const ring0: number[] = [];
-      const ring1: number[] = [];
-      for (let k = 0; k <= sides; k++) {
-        const t = (k / sides) * Math.PI * 2;
-        const nx = Math.cos(t);
-        const nz = Math.sin(t);
-        const arc = t * r;
-        ring0.push(vert(p.x + nx * r, p.y0, p.z + nz * r, nx, 0, nz, arc, hy0, p.style, p.seed, p.tint));
-        ring1.push(vert(p.x + nx * r, y1, p.z + nz * r, nx, 0, nz, arc, hy1, p.style, p.seed, p.tint));
-      }
-      for (let k = 0; k < sides; k++) idx.push(ring0[k]!, ring1[k]!, ring1[k + 1]!, ring0[k]!, ring1[k + 1]!, ring0[k + 1]!);
-      const c = vert(p.x, y1, p.z, 0, 1, 0, 0, hy1, p.style, p.seed, p.tint);
-      const rim: number[] = [];
-      for (let k = 0; k <= sides; k++) {
-        const t = (k / sides) * Math.PI * 2;
-        rim.push(vert(p.x + Math.cos(t) * r, y1, p.z + Math.sin(t) * r, 0, 1, 0, 0, hy1, p.style, p.seed, p.tint));
-      }
-      for (let k = 0; k < sides; k++) idx.push(c, rim[k + 1]!, rim[k]!);
-      continue;
-    }
-    // In the box's own frame, then turned by its yaw about its centre (three's rotation about +y).
+    let outline: readonly (readonly [number, number])[] = p.shape === 'box' ? rect(p.sx, p.sz) : p.shape === 'cylinder' ? circle(p.sx / 2, 12) : p.outline!;
+    // Wound so each edge's outward normal is (-dz, dx) of its direction (skyline-towers.ts): the facade metres then run
+    // the same way round every building, as the shader's rooms behind the glass expect.
+    if (outlineArea(outline as [number, number][]) > 0) outline = [...outline].reverse();
+    const smooth = p.shape === 'cylinder' || (p.smooth ?? false);
+    const taper = p.taper ?? 1;
+    // In the part's own frame, then turned by its yaw about (x, z) (three's rotation about +y).
     const cos = Math.cos(p.yaw);
     const sin = Math.sin(p.yaw);
     const w = (lx: number, y: number, lz: number) => [p.x + lx * cos + lz * sin, y, p.z - lx * sin + lz * cos];
     const dir = (lx: number, lz: number) => [lx * cos + lz * sin, 0, -lx * sin + lz * cos];
-    const hx = p.sx / 2;
-    const hz = p.sz / 2;
+    const n = outline.length;
+    const edgeN = outline.map((a, k) => {
+      const b = outline[(k + 1) % n]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [-(b[1] - a[1]) / len, (b[0] - a[0]) / len] as const;
+    });
+    // A smooth wall's normal at each corner: the two edges' normals averaged.
+    const cornerN = outline.map((_, k) => {
+      const a = edgeN[(k - 1 + n) % n]!;
+      const b = edgeN[k]!;
+      const len = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1;
+      return [(a[0] + b[0]) / len, (a[1] + b[1]) / len] as const;
+    });
     const s = p.style;
-    const side = (lx: number, lz: number, corners: [number, number][], span: number) => {
-      const n = dir(lx, lz);
-      if (!keep(n[0]!, n[2]!)) return;
-      face([w(corners[0]![0], p.y0, corners[0]![1]), w(corners[1]![0], p.y0, corners[1]![1]), w(corners[1]![0], y1, corners[1]![1]), w(corners[0]![0], y1, corners[0]![1])], n, [[0, hy0], [span, hy0], [span, hy1], [0, hy1]], s, p.seed, p.tint);
-    };
-    // Facade metres run along each face from its left corner.
-    side(1, 0, [[hx, hz], [hx, -hz]], p.sz);
-    side(-1, 0, [[-hx, -hz], [-hx, hz]], p.sz);
-    side(0, 1, [[-hx, hz], [hx, hz]], p.sx);
-    side(0, -1, [[hx, -hz], [-hx, -hz]], p.sx);
-    face([w(-hx, y1, hz), w(hx, y1, hz), w(hx, y1, -hz), w(-hx, y1, -hz)], [0, 1, 0], [[0, hy1], [0, hy1], [0, hy1], [0, hy1]], s, p.seed, p.tint);
+    let along = 0;
+    for (let k = 0; k < n; k++) {
+      const a = outline[k]!;
+      const b = outline[(k + 1) % n]!;
+      const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const fn = dir(edgeN[k]![0], edgeN[k]![1]);
+      if (keep(fn[0]!, fn[2]!)) {
+        const na = smooth ? dir(cornerN[k]![0], cornerN[k]![1]) : fn;
+        const nb = smooth ? dir(cornerN[(k + 1) % n]![0], cornerN[(k + 1) % n]![1]) : fn;
+        const i0 = vert(...(w(a[0], p.y0, a[1]) as [number, number, number]), na[0]!, 0, na[2]!, along, hy0, s, p.seed, p.tint);
+        const i1 = vert(...(w(b[0], p.y0, b[1]) as [number, number, number]), nb[0]!, 0, nb[2]!, along + span, hy0, s, p.seed, p.tint);
+        const i2 = vert(...(w(b[0] * taper, y1, b[1] * taper) as [number, number, number]), nb[0]!, 0, nb[2]!, along + span, hy1, s, p.seed, p.tint);
+        const i3 = vert(...(w(a[0] * taper, y1, a[1] * taper) as [number, number, number]), na[0]!, 0, na[2]!, along, hy1, s, p.seed, p.tint);
+        idx.push(i0, i1, i2, i0, i2, i3);
+      }
+      along += span;
+    }
+    // The roof, if it has any area left.
+    if (taper > 0.01) {
+      const top = outline.map(([x, z]) => [x * taper, z * taper] as const);
+      const tris = THREE.ShapeUtils.triangulateShape(top.map(([x, z]) => new THREE.Vector2(x, z)), []);
+      const ring = top.map(([x, z]) => vert(...(w(x, y1, z) as [number, number, number]), 0, 1, 0, 0, hy1, s, p.seed, p.tint));
+      for (const t of tris) {
+        // Facing up whichever way the triangulation wound it.
+        const [A, B, C] = [top[t[0]!]!, top[t[1]!]!, top[t[2]!]!];
+        const up = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+        // In world terms the yaw is a rotation, so the sign carries: (x, z) with y up faces up when wound clockwise in x-z.
+        if (up < 0) idx.push(ring[t[0]!]!, ring[t[1]!]!, ring[t[2]!]!);
+        else idx.push(ring[t[0]!]!, ring[t[2]!]!, ring[t[1]!]!);
+      }
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('facade', new THREE.Float32BufferAttribute(fac, 2));
-  g.setAttribute('look', new THREE.Float32BufferAttribute(lk, 3));
+  g.setAttribute('look', new THREE.Float32BufferAttribute(lk, 4));
   g.setAttribute('anchor', new THREE.Float32BufferAttribute(anc, 3));
   g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   g.computeBoundingSphere();
