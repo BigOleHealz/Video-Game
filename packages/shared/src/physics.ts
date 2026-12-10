@@ -215,6 +215,19 @@ function framePose(b: Bridge, y: number, lz: number, lx: number, phi: number): {
 /** An aircraft's hull this deep (m) in something at the start of a move passes out through it rather than stick. */
 const HULL_OVERLAP = 0.05;
 
+/** A Z-order (Morton) key of (x, z) on a 4 m grid over ±131 km: neighbours on the ground get nearby keys. */
+function morton(x: number, z: number): number {
+  const spread = (v: number): number => {
+    let n = Math.max(0, Math.min(0xffff, Math.floor(v / 4) + 0x8000));
+    n = (n | (n << 8)) & 0x00ff00ff;
+    n = (n | (n << 4)) & 0x0f0f0f0f;
+    n = (n | (n << 2)) & 0x33333333;
+    n = (n | (n << 1)) & 0x55555555;
+    return n;
+  };
+  return (spread(x) | (spread(z) << 1)) >>> 0;
+}
+
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
@@ -1977,8 +1990,37 @@ export class PhysicsWorld {
    */
   refresh(): void {
     const w = this.world;
+    if (!this.inserted) this.insertSorted();
     w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
+  }
+
+  private inserted = false;
+
+  /**
+   * The first refresh puts every collider made so far into the broad phase in a spatial order (large ones first, then
+   * along a Z-order curve), not the order they were made in. Rapier builds its tree by inserting them one by one, and
+   * the order the world's code happens to make them in left far-off structures stretching the city's branches (#1129,
+   * Cayo Pilar, the Mudshark Tunnel): every query near the spawn then walked more of the tree. Handles don't change.
+   * Only the colliders the constructor made (the ground, seawalls, viaducts, the island's fields): sorting the buildings'
+   * chunks and props too measured slower (tick replay 1.52 ms against 1.43), so they go in as they are added.
+   */
+  private insertSorted(): void {
+    this.inserted = true;
+    const w = this.world;
+    const all: { c: RAPIER.Collider; key: number }[] = [];
+    w.forEachCollider((c) => {
+      if (!c.isEnabled()) return;
+      const t = c.translation();
+      const he = (c.shape as { halfExtents?: { x: number; z: number } }).halfExtents;
+      const big = he ? Math.max(he.x, he.z) > 150 : c.shape.type === RAPIER.ShapeType.HeightField;
+      all.push({ c, key: big ? -1 : morton(t.x, t.z) });
+    });
+    if (all.length < 2) return;
+    for (const { c } of all) c.setEnabled(false);
+    w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
+    all.sort((a, b) => a.key - b.key);
+    for (const { c } of all) c.setEnabled(true);
   }
 
   private flush(): void {
