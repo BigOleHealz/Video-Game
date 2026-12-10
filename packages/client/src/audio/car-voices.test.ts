@@ -29,6 +29,9 @@ describe('engine voice by model', () => {
     expect(engineVoiceFor({ id: ARMORED_TRUCK_ID_BASE })).toBe('diesel');
     expect(engineVoiceFor({ id: 5000, model: VehicleModel.Humvee })).toBe('diesel');
     expect(engineVoiceFor({ id: 5000, model: VehicleModel.Himars })).toBe('diesel');
+    expect(engineVoiceFor({ id: 37, model: VehicleModel.Bus })).toBe('diesel');
+    // Every id of a baggage truck gets the utility motor, whatever traffic class the id falls in.
+    for (let id = 30; id < 40; id++) expect(engineVoiceFor({ id, model: VehicleModel.BaggageTruck })).toBe('pickup');
   });
 
   it('spreads the gears over each model\'s own top speed: the Cheetah to 200 mph, a pickup to its 45 m/s', () => {

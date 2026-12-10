@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics, PhysicsWorld } from '../physics';
-import { CITY, CITY_WITH_BASE, MOTOR_POOL_VEHICLES, palmTrees, Simulation } from '../index';
+import { CITY, CITY_WITH_BASE, isBus, MOTOR_POOL_VEHICLES, palmTrees, Simulation, VehicleModel } from '../index';
 import { TERMINAL } from './airport-terminal';
 import { AIRPORT_BUSES, AIRPORT_PARKED_CARS, airportCarParkStatics, CAR_BAY, CAR_PARK, carBayCentre, GARDEN_BED, gardenHedge, SHUTTLE_BUS, TERMINAL_PLANTERS } from './airport-car-park';
 
@@ -48,7 +48,7 @@ describe('the airport car park', () => {
     }
   });
 
-  it('keeps two bus stands nose to tail in the bus lane, inside the block and apart (the buses come in phase 3)', () => {
+  it('has two shuttle buses nose to tail in the bus lane, inside the block and apart: real buses, driven off and back', () => {
     expect(AIRPORT_BUSES.length).toBe(2);
     const box = (b: (typeof AIRPORT_BUSES)[number]) => ({ x: b.x, z: b.z, hx: SHUTTLE_BUS.length / 2, hz: SHUTTLE_BUS.width / 2 });
     const [a, b] = AIRPORT_BUSES.map(box);
@@ -58,6 +58,20 @@ describe('the airport car park', () => {
       expect(s.x + s.hx).toBeLessThan(GARDEN_BED.west - 0.5);
       expect(s.z + s.hz).toBeLessThan(P.south);
       expect(s.z - s.hz).toBeGreaterThan(P.north + CAR_BAY.depth + 2.5);
+    }
+    // Their ids follow the parked cars', below the showroom's turntable cars (40, 41).
+    expect(AIRPORT_BUSES.map((x) => x.id)).toEqual([AIRPORT_PARKED_CARS.at(-1)!.id + 1, AIRPORT_PARKED_CARS.at(-1)!.id + 2]);
+    expect(AIRPORT_BUSES.at(-1)!.id).toBeLessThan(40);
+    const sim = new Simulation(layout);
+    sim.spawnVehicles();
+    for (const x of AIRPORT_BUSES) {
+      const v = sim.vehicles.get(x.id)!;
+      expect(v.model).toBe(VehicleModel.Bus);
+      expect(isBus(v)).toBe(true);
+      expect(v.x).toBeCloseTo(x.x, 3);
+      // Nose west, to the spur road.
+      expect(-Math.sin(v.yaw)).toBeCloseTo(-1, 6);
+      expect(sim.respawnVehicle(x.id)!.model).toBe(VehicleModel.Bus);
     }
     // Their ids follow the parked cars', below the showroom's turntable cars (40, 41).
     expect(AIRPORT_BUSES.map((x) => x.id)).toEqual([AIRPORT_PARKED_CARS.at(-1)!.id + 1, AIRPORT_PARKED_CARS.at(-1)!.id + 2]);

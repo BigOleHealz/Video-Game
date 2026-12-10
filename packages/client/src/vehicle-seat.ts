@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BLACK_HAWK_COPILOT, carSeatHip, HUMVEE_REAR_ROW, seatPoint, SUB_DOME, SUB_PILOT_FLOOR, SUB_PILOT_HIP, SUB_PILOT_TOES, VehicleModel } from '@game/shared';
+import { BAGGAGE_TRUCK_SEATS, BLACK_HAWK_COPILOT, BUS_FLOOR, BUS_SEATS, carSeatHip, HUMVEE_REAR_ROW, seatPoint, SUB_DOME, SUB_PILOT_FLOOR, SUB_PILOT_HIP, SUB_PILOT_TOES, VehicleModel } from '@game/shared';
 import { reach, riderRig } from './ride-pose';
 import { aimBone, fitToRoof, leanSpine, seatedAnkle, type DriverFit } from './seated-pose';
 import type { SeatReaction } from './seat-reaction';
@@ -190,12 +190,53 @@ const HIMARS_FIT: DriverFit = {
 };
 const HIMARS_SEAT: Seat & { roof: number } = { ...carSeat(HIMARS_FIT), roof: HIMARS_FIT.roof! };
 
+/**
+ * The shuttle bus's driver (shared bus.ts's seat 0, body frame as the Humvee's): upright behind a big, flat wheel low
+ * over the front, the floor 0.45 m up and the roof about 2.9 m inside. Passengers sit at the shared seat points, hands
+ * in their laps, feet on the floor just ahead of them.
+ */
+const BUS_FIT: DriverFit = {
+  hip: v3(...BUS_SEATS[0]!),
+  wheel: v3(BUS_SEATS[0]![0], BUS_SEATS[0]![1] + 0.3, BUS_SEATS[0]![2] - 0.5),
+  spread: 0.22,
+  floor: BUS_FLOOR,
+  pedals: BUS_SEATS[0]![2] - 0.75,
+  recline: 0.15,
+  roof: 2.9,
+};
+const BUS_SEAT: Seat & { roof: number } = { ...carSeat(BUS_FIT), roof: BUS_FIT.roof! };
+const busPassenger = (seat: number): Seat & { roof: number } => {
+  const hip = v3(...BUS_SEATS[seat]!);
+  return { kind: SeatKind.Wheel, hip, grip: hip.clone().add(v3(0, 0.3, -0.45)), spread: 0.17, tilt: CAR_WHEEL_TILT, footwell: { floor: BUS_FLOOR, pedals: hip.z - 0.6 }, free: true, roof: BUS_FIT.roof! };
+};
+
+/**
+ * The baggage truck's bench (shared baggage-truck.ts): the driver on the left behind a small wheel (the model's, at
+ * (-0.32, 1.32, -1.47)), the cab floor 0.68 m up, the roof 1.64 m. The passenger beside them on the right.
+ */
+const BAGGAGE_FIT: DriverFit = {
+  hip: v3(...BAGGAGE_TRUCK_SEATS[0]!),
+  wheel: v3(-0.32, 1.32, -1.47),
+  spread: 0.16,
+  floor: 0.68,
+  pedals: -1.55,
+  recline: 0.15,
+  roof: 1.64,
+};
+const BAGGAGE_SEAT: Seat & { roof: number } = { ...carSeat(BAGGAGE_FIT), roof: BAGGAGE_FIT.roof! };
+const BAGGAGE_PASSENGER: Seat & { roof: number } = (() => {
+  const hip = v3(...BAGGAGE_TRUCK_SEATS[1]!);
+  return { kind: SeatKind.Wheel, hip, grip: hip.clone().add(v3(0, 0.3, -0.4)), spread: 0.16, tilt: CAR_WHEEL_TILT, footwell: { floor: BAGGAGE_FIT.floor, pedals: BAGGAGE_FIT.pedals }, free: true, roof: BAGGAGE_FIT.roof! };
+})();
+
 /** The tank's commander stands in the cupola on the turret's right, in the turret frame (armor-view.ts: the ring's centre, 1.55 m up), hands on the hatch rim 0.9 m over the ring. */
 const TANK_SEAT: Seat & { roof: number } = { kind: SeatKind.Stand, hip: v3(0.44, -0.12, 0.3), grip: v3(0.44, 0.92, -0.03), spread: 0.24, tilt: 1.3, roof: Infinity };
 
 /** Where a Humvee's driver (or, in `seat` 1 to 3, a passenger: shared seats.ts), a tank's commander or a HIMARS's crew goes, and the roof over them. */
 export function armorSeat(model: number | undefined, seat = 0): Seat & { roof: number } {
   if (model === VehicleModel.Tank) return TANK_SEAT;
+  if (model === VehicleModel.BaggageTruck) return seat ? BAGGAGE_PASSENGER : BAGGAGE_SEAT;
+  if (model === VehicleModel.Bus) return seat > 0 && seat < BUS_SEATS.length ? busPassenger(seat) : BUS_SEAT;
   if (model === VehicleModel.Himars) return seat ? { ...carSeat(HIMARS_FIT, 1, 0), roof: HIMARS_FIT.roof! } : HIMARS_SEAT;
   return seat ? { ...carSeat(HUMVEE_FIT, seat, HUMVEE_REAR_ROW), roof: HUMVEE_FIT.roof! } : HUMVEE_SEAT;
 }
