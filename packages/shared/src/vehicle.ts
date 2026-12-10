@@ -10,6 +10,8 @@ import { tunnelDryAt } from './world/mudshark-tunnel';
 import { isShowroomCar } from './casino/terrace';
 import { COASTAL_GUN_SHAPE, COASTAL_GUN_SPEC, isCoastalGun } from './coastal-guns';
 import { HUMVEE, HUMVEE_SPEC, isHumvee, isTank, TANK, TANK_SPEC, type LandShape } from './armor';
+import { BUS, BUS_SPEC, isBus } from './bus';
+import { BAGGAGE_TRUCK, BAGGAGE_TRUCK_SPEC, isBaggageTruck } from './baggage-truck';
 import { HIMARS, HIMARS_SPEC, isHimars } from './himars';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
@@ -150,6 +152,8 @@ export interface VehicleState {
   wheelspin?: number;
   /** Tyres shot out, a bitmask of Wheel (tyres.ts). Missing means none. The server owns it. */
   flats?: number;
+  /** The baggage truck's suitcases still aboard (baggage-truck.ts); the server sheds them, the snapshot carries them. */
+  bags?: number;
   /** Tank, 0..100 (see fuel.ts). Missing means full. Empty: the car rolls and brakes but won't drive. */
   fuel?: number;
   /** Afloat over deep water, sinking to the seabed (not sent: the height is, and the client's own car works it out again). */
@@ -189,7 +193,7 @@ export interface VehicleState {
 }
 
 /** Every VehicleState field, in one order: the simulation's vehicles start from this so they share one shape (shape.ts). */
-export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, mounts: undefined, magazine: undefined, flares: undefined };
+export const VEHICLE_FIELDS: Fields<VehicleState> = { id: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, lateral: 0, spin: 0, steer: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0, driver: 0, shift: 0, health: undefined, wrecked: undefined, crushed: undefined, crush: undefined, dents: undefined, wheelspin: undefined, flats: undefined, fuel: undefined, sinking: undefined, vy: undefined, ai: undefined, model: undefined, occupant: undefined, police: undefined, siren: undefined, horn: undefined, glass: undefined, slumped: undefined, corpse: undefined, turret: undefined, gun: undefined, mounts: undefined, magazine: undefined, flares: undefined, bags: undefined };
 
 export const VEHICLE_HEALTH = 250;
 /** Below this the engine smokes (client only). */
@@ -451,15 +455,17 @@ export function carSpec(v: Pick<VehicleState, 'id' | 'police'> & { model?: numbe
     if (isTank(v)) return TANK_SPEC;
     if (isHimars(v)) return HIMARS_SPEC;
     if (isCoastalGun(v)) return COASTAL_GUN_SPEC;
+    if (isBus(v)) return BUS_SPEC;
+    if (isBaggageTruck(v)) return BAGGAGE_TRUCK_SPEC;
   }
   return v.police ? POLICE_CAR : CAR_CLASSES[carClassIndex(v.id)]!;
 }
 
-/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's, a coastal gun's, the cash truck's or the crew-cab pickup's, otherwise the Cheetah footprint every other car shares. */
+/** A land vehicle's box and doors: the Humvee's, the tank's, the HIMARS's, a coastal gun's, the bus's, the baggage truck's, the cash truck's or the crew-cab pickup's, otherwise the Cheetah footprint every other car shares. */
 export function landShape(v: { model?: number; id?: number; police?: boolean }): LandShape {
   if (v.id !== undefined && isArmoredTruckId(v.id)) return ARMORED_TRUCK_SHAPE;
   if (isCrewCab(v)) return PICKUP_SHAPE;
-  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : isCoastalGun(v) ? COASTAL_GUN_SHAPE : CHEETAH;
+  return isTank(v) ? TANK : isHumvee(v) ? HUMVEE : isHimars(v) ? HIMARS : isCoastalGun(v) ? COASTAL_GUN_SHAPE : isBus(v) ? BUS : isBaggageTruck(v) ? BAGGAGE_TRUCK : CHEETAH;
 }
 
 const G = 9.81;

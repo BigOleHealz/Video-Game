@@ -18,6 +18,8 @@ import { TERMINAL, TERMINAL_ENTRANCE_Z } from './airport-terminal';
 import { AIRPORT_APRON_Z, AIRPORT_UNDERPASS_EAST } from './isla-larga';
 import { PILAR_MIDDLE, PILAR_ST_SOUTH } from './cayo-pilar';
 import { TUNNEL_SHORE_END, TUNNEL_SHORE_Z } from './mudshark-tunnel';
+import { AIRPORT_BUSES } from './airport-car-park';
+import { AIRPORT_BAGGAGE_TRUCKS } from './airport-ground-vehicles';
 import { ATLANTIC_AVE_X, STRIP_STREETS, STRIP_X } from './the-strip';
 
 /**
@@ -88,6 +90,8 @@ export const PLACES: readonly PlaceSpec[] = [
   // The airport island (the brother's buildings, airport-*.ts; private-aviation.ts).
   { id: 'airport-terminal', name: 'Airport: terminal entrance on the spur road', x: TERMINAL.east + 14, z: TERMINAL_ENTRANCE_Z + 6, look: { x: TERMINAL.east, z: TERMINAL_ENTRANCE_Z } },
   { id: 'airport-hangars', name: 'Airport: the airline hangars from the apron', x: AIRPORT_HANGARS[1]!.x + 50, z: AIRPORT_APRON_Z + 18, look: { x: AIRPORT_HANGARS[1]!.x, z: AIRLINE_HANGAR.south } },
+  { id: 'airport-buses', name: 'Airport: the shuttle buses in the car park', x: AIRPORT_BUSES[0]!.x + 4, z: AIRPORT_BUSES[0]!.z + 9, look: AIRPORT_BUSES[0]! },
+  { id: 'baggage-trucks', name: 'Airport: the baggage trucks at the gate', x: AIRPORT_BAGGAGE_TRUCKS[0]!.x - 6, z: AIRPORT_BAGGAGE_TRUCKS[0]!.z + 9, look: AIRPORT_BAGGAGE_TRUCKS[0]! },
   { id: 'cayo-pilar', name: 'Cayo Pilar: the middle avenue under the highway', x: PILAR_MIDDLE + 6, z: PILAR_ST_SOUTH - 20, look: { x: PILAR_MIDDLE, z: -9 } },
   { id: 'pilar-diamond', name: 'Cayo Pilar: the diamond\'s south ramp street', x: PILAR_MIDDLE - 60, z: 40, look: { x: PILAR_MIDDLE - 200, z: 8 } },
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
