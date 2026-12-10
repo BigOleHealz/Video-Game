@@ -46,8 +46,12 @@ export interface LimbTarget {
   lift: number;
 }
 
-/** Where limb `limb` of a climber whose feet are at height `y` goes. Pure, for tests. */
-export function ladderLimb(limb: number, y: number): LimbTarget {
+/**
+ * Where limb `limb` of a climber whose feet are at height `y` goes. Pure, for tests. The high-dive's ladder by default;
+ * another (a building's, on the same rung pitch from the ground) gives its deck's height, its rung count and its
+ * stiles' top.
+ */
+export function ladderLimb(limb: number, y: number, deck: number = DIVE_HEIGHT, rungs: number = RUNG_COUNT, stileTop: number = STILE_TOP): LimbTarget {
   const spec = LIMBS[limb]!;
   const hand = limb < 2;
   const left = limb === Limb.LeftHand || limb === Limb.LeftFoot;
@@ -61,12 +65,12 @@ export function ladderLimb(limb: number, y: number): LimbTarget {
   if (hand) {
     // Over the top rung, the stiles (they stand up past the deck as handholds).
     const h = rung * RUNG_PITCH;
-    if (h > RUNG_COUNT * RUNG_PITCH + 0.05) return { rung, y: Math.min(h, STILE_TOP - 0.08), out: 0.04 + 0.1 * lift, across: side * RUNG_HALF, lift };
+    if (h > rungs * RUNG_PITCH + 0.05) return { rung, y: Math.min(h, stileTop - 0.08), out: 0.04 + 0.1 * lift, across: side * RUNG_HALF, lift };
     return { rung, y: h + 0.04, out: 0.05 + 0.12 * lift, across: side * 0.17, lift };
   }
   // Feet: the ankle a little over the rung and behind it, the ball of the foot on it; on the ground below the
   // first rung, and on the deck past the last.
-  const h = Math.max(0, Math.min(DIVE_HEIGHT, rung * RUNG_PITCH));
+  const h = Math.max(0, Math.min(deck, rung * RUNG_PITCH));
   return { rung, y: h + 0.075, out: 0.09 + 0.14 * lift, across: side * 0.11, lift };
 }
 

@@ -12,7 +12,7 @@ import { shipMount, stepMount } from './warship-mounts';
 import { SUB_KEEL, SUB_TOP, subRise, subSubmerged } from './sub';
 import { aircraftActive, aircraftDistance, aircraftExit, aircraftSpec, aircraftSubmerged, airborne, attitudeQuat, createAircraft, flyInput, isAircraft, NO_PILOT, stepAircraft } from './aircraft';
 import { isJumping, stepJump, tryJump, vaultAhead } from './jump';
-import { endLedge, onLedge, stepLedge, tryLedge } from './ledge';
+import { endLedge, onLedge, stepLedge, tryLadder, tryLedge } from './ledge';
 import { canDeploy, deployChute, isChute } from './chute';
 import { chargeScooter } from './scooter';
 import { canIgnite, cutToFall, ignite, isJetting, refillJet, stepJet } from './jetpack';
@@ -28,6 +28,7 @@ import { tunnelDryAt } from './world/mudshark-tunnel';
 import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
 import { dockLadders } from './world/dock-ladders';
+import { buildingLadders, type BuildingLadder } from './world/building-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
@@ -282,6 +283,8 @@ export class Simulation {
 
   /** Where each spawned vehicle belongs (wrecks go back there), and what it is. */
   readonly spawns = new Map<number, Pose & { model?: number; runway?: boolean }>();
+  /** The ladders up buildings' walls (world/building-ladders.ts). */
+  private buildingLadders: readonly BuildingLadder[] = [];
   /** What a swimmer meets: the seawalls (through physics) and the hulls of boats afloat. */
   private water: SwimWorld = {
     physics: undefined as unknown as PhysicsWorld,
@@ -317,6 +320,7 @@ export class Simulation {
     this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
     for (const p of this.walls.panels) this.physics.addWallPanel(p.id, p);
     this.water = { physics: this.physics, lands: layout.lands, ladders: dockLadders(layout.lands), hulls: () => this.hulls() };
+    this.buildingLadders = buildingLadders(layout.lands);
   }
 
   /** The props people knock over on foot (PropKindSpec.foot): their collider boxes, and their ids by 8 m cell. */
@@ -1024,6 +1028,8 @@ export class Simulation {
     // Crouch and prone (C and Z): a jump or sprint from a crouch stands them up instead, and low bodies go slower.
     const low = stepStance(p, input);
     const walk = low.buttons === input.buttons ? input : { ...input, buttons: low.buttons };
+    // Walking into a building's ladder (or Use at it) climbs it; at its top on the roof, out over the edge climbs down.
+    if (tryLadder(p, walk, this.buildingLadders)) return stepLedge(id, p, this.physics, dt);
     // Jump facing a ledge in reach grabs it instead (not a seawall over the water: that's the vault in).
     if (!vaultAhead(p, walk, this.layout.lands) && tryLedge(p, walk, this.physics)) return stepLedge(id, p, this.physics, dt);
     // At a raised leaf's tip pushing for the gap: the walk's edge has held them still, but the jump carries them over it.

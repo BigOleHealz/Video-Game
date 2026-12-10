@@ -88,6 +88,7 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'airport-terminal', name: 'Airport: terminal entrance on the spur road', x: TERMINAL.east + 14, z: TERMINAL_ENTRANCE_Z + 6, look: { x: TERMINAL.east, z: TERMINAL_ENTRANCE_Z } },
   { id: 'airport-hangars', name: 'Airport: the airline hangars from the apron', x: AIRPORT_HANGARS[1]!.x + 50, z: AIRPORT_APRON_Z + 18, look: { x: AIRPORT_HANGARS[1]!.x, z: AIRLINE_HANGAR.south } },
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
+  { id: 'hangar-ladder', name: 'Airport: ladder up a hangar onto its roof (walk into it)', x: AIRPORT_HANGARS[0]!.x + AIRLINE_HANGAR.width / 2 + 1.2, z: AIRLINE_HANGAR.south - 3, yaw: -Math.PI / 2 },
   { id: 'jet-center', name: 'Airport: Bayside Jet Center', poi: 'jet-center', from: [0, 34], look: { x: AIRLINER_SPOT.x + 40, z: AIRLINER_SPOT.z } },
   // The Mudshark Tunnel (mudshark-tunnel.ts): its mainland mouth off street 61, its airport cut, and the apron underpass.
   { id: 'mudshark', name: 'Mudshark Tunnel: mainland mouth on street 61', x: 30, z: 68, look: { x: 120, z: 61 } },
