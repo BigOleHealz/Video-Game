@@ -48,7 +48,22 @@ export interface CarPose {
   door?: number;
   /** A carjacker is at the driver's door: how far through it they are (shared jackPull, 0..1); missing otherwise. */
   jack?: number;
+  /** How brightly its headlamps and tail lamps burn, 0 (off, by day or parked) .. 1 (full night); CarLights.prepare. */
+  headlamps?: number;
+  /** Its brake lamps, 0 (off) .. 1 (lit); CarLights.prepare. */
+  brake?: number;
 }
+
+/** The model's own lamp lenses when lit (CarStyle.lamps): colour, and brightness over 1 so they bloom where the tier has bloom. */
+const HEAD_LAMP = new THREE.Color(1.0, 0.93, 0.8);
+const HEAD_LAMP_LIT = 7;
+const TAIL_LAMP = new THREE.Color(1.0, 0.03, 0.015);
+const TAIL_LAMP_LIT = 1.0;
+/** A brake lamp on top of the running tail lamp: far brighter, and it lights by day too. */
+const BRAKE_LAMP_LIT = 4.5;
+/** Lamps lie in the end tenth of the car: the glow starts this far along the half length from the middle. */
+const LAMP_FROM = 0.7;
+const LAMP_FULL = 0.74;
 
 /** A flat corner sits lower: the body leans toward it (rad per flat, along and across) and drops (m per flat). */
 const FLAT_SAG_PITCH = 0.022;
@@ -545,7 +560,7 @@ export const PerCar = {
   More: 4,
   /** The tank crush levels (packCrush). */
   Crush: 8,
-  /** How far the driver's door has swung open, rad. */
+  /** How far the driver's door has swung open (rad), then the headlamps (0..1) and the brake lamps (0..1). */
   Door: 12,
 } as const;
 
@@ -676,6 +691,8 @@ export class CarFleet {
   get extent(): CrumpleBox {
     return this.crumpleBox;
   }
+  /** The middle of the model's right headlamp (car frame), measured off its lamp lenses; null without them. */
+  headlamp: THREE.Vector3 | null = null;
   /** The fitted body's crumple extent (set with the model). */
   private crumpleBox: CrumpleBox = { length: CHEETAH.halfLength, width: 1, height: 1.2 };
   private flatScale = new THREE.Matrix4();
@@ -753,6 +770,7 @@ export class CarFleet {
     model.position.y -= carBounds(model, this.style.shadow).min.y;
     root.updateMatrixWorld(true);
     this.roof = roofTop(root) ?? this.roof;
+    this.headlamp = null;
     // Hubs: the Wheel_XX pivots, in the fitted car frame.
     const hubAt = new Map<Corner, THREE.Vector3>();
     model.traverse((o) => {
@@ -891,6 +909,7 @@ export class CarFleet {
         }
         // Read when the renderer turns the material into a node material (NodeLibrary.fromMaterial copies every key).
         if (crumples) mat.positionNode = this.crumple(this.crumpleBox);
+        if (crumples) this.lightLamps(mat, merged);
         clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
@@ -929,6 +948,49 @@ export class CarFleet {
    * the raw geometry (the car frame) and the push is turned by the car's yaw into the instanced
    * position. (Its pitch and roll, a few degrees, are left out of the push.)
    */
+  /**
+   * Lights a material's lamp lenses (CarStyle.lamps) by the car's headlamp and brake levels: the headlamps' part of it in
+   * the front tenth of the car, the tail lamps' in the rear tenth, and on glass only what isn't a window. The light comes
+   * from the model's own housings, so it sits in them however the body turns, pitches or rolls. Also notes the right
+   * headlamp's middle (headlamp) for the real light on High.
+   */
+  private lightLamps(mat: THREE.MeshStandardMaterial, geometry: THREE.BufferGeometry): void {
+    const lamps = this.style.lamps;
+    const head = !!lamps?.head.includes(mat.name);
+    const tail = !!lamps?.tail.includes(mat.name);
+    if (!head && !tail) return;
+    const L = this.crumpleBox.length;
+    const glass = this.style.glass.includes(mat.name) && !!geometry.getAttribute('carPane');
+    const z = positionGeometry.z;
+    const levels = this.perCarVec4(PerCar.Door);
+    // On glass, only the panes that aren't windows (withPanes tags those -1): the headlamp covers.
+    const lens = glass ? float(1).sub(step(0, floor(attribute('carPane', 'float').add(0.5)))) : float(1);
+    const front = head ? float(1).sub(smoothstep(-L * LAMP_FULL, -L * LAMP_FROM, z)).mul(lens) : float(0);
+    const rear = tail ? smoothstep(L * LAMP_FROM, L * LAMP_FULL, z).mul(lens) : float(0);
+    const headGlow = vec3(HEAD_LAMP.r, HEAD_LAMP.g, HEAD_LAMP.b).mul(front.mul(levels.y).mul(HEAD_LAMP_LIT));
+    const tailGlow = vec3(TAIL_LAMP.r, TAIL_LAMP.g, TAIL_LAMP.b).mul(rear.mul(levels.y.mul(TAIL_LAMP_LIT).add(levels.z.mul(BRAKE_LAMP_LIT))));
+    mat.emissiveNode = headGlow.add(tailGlow);
+    // A lit lamp behind see-through glass shone at a third of its strength: the glass over a burning lamp draws solid.
+    if (mat.transparent) {
+      const lit = front.mul(levels.y).add(rear.mul(levels.y.add(levels.z))).clamp(0, 1);
+      mat.opacityNode = mix((mat.opacityNode as THREE.Node<'float'> | null) ?? float(mat.opacity), float(1), lit);
+    }
+    if (head && !this.headlamp) {
+      const pos = geometry.getAttribute('position');
+      const pane = glass ? geometry.getAttribute('carPane') : null;
+      const sum = new THREE.Vector3();
+      let n = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getZ(i) > -L * LAMP_FULL || pos.getX(i) <= 0 || (pane && pane.getX(i) >= 0)) continue;
+        sum.x += pos.getX(i);
+        sum.y += pos.getY(i);
+        sum.z += pos.getZ(i);
+        n++;
+      }
+      if (n) this.headlamp = sum.divideScalar(n);
+    }
+  }
+
   /** One vec4 of the per-car buffer, read per instance. */
   private perCarVec4(at: number) {
     return instancedDynamicBufferAttribute(this.perCar, 'vec4' as const, PER_CAR, at);
@@ -1017,12 +1079,13 @@ export class CarFleet {
   ground?: (x: number, z: number, yaw: number, y?: number) => { pitch: number; roll: number };
 
   /** The matrix that places a car's body (fitted frame) in the world: yaw, the ground's tilt, then suspension pitch and roll about its pivot. */
-  bodyMatrix(car: CarPose, out: THREE.Matrix4): THREE.Matrix4 {
+  /** With `level`, the suspension's pitch and roll (and flat tyres' sag) are left out: the car's frame on the road, for what lies on it. */
+  bodyMatrix(car: CarPose, out: THREE.Matrix4, level = false): THREE.Matrix4 {
     const tilt = car.tilt ?? this.ground?.(car.x, car.z, car.yaw, car.y);
-    let pitch = car.pitch ?? 0;
-    let roll = car.roll ?? 0;
+    let pitch = level ? 0 : (car.pitch ?? 0);
+    let roll = level ? 0 : (car.roll ?? 0);
     let drop = 0;
-    if (car.flats) {
+    if (car.flats && !level) {
       const f = car.flats;
       const n = (bit: number): number => (f & bit ? 1 : 0);
       const front = n(Wheel.FrontLeft) + n(Wheel.FrontRight);
@@ -1089,6 +1152,8 @@ export class CarFleet {
       per[o + PerCar.More + 2] = Math.sin(car.yaw);
       per[o + PerCar.More + 3] = shatteredMask(car.glass) + 64 * (Math.imul(car.id, 0x9e3779b1) >>> 27);
       per[o + PerCar.Door] = car.wrecked ? 0 : Math.max(0, car.door ?? 0) * DOOR_SWING;
+      per[o + PerCar.Door + 1] = car.wrecked ? 0 : (car.headlamps ?? 0);
+      per[o + PerCar.Door + 2] = car.wrecked ? 0 : (car.brake ?? 0);
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
       per.set(pk, o + PerCar.Crush);
       for (const part of meshes) {
