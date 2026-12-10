@@ -98,6 +98,14 @@ const HULL = 0x0008_ffff;
 const WALKER_QUERY = 0xffff_fff5;
 /** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
 const SLOPE_QUERY = 0xffff_fff9;
+/**
+ * Contact skin on vehicle boxes (m): it fattens only their broad-phase leaves (queries test the shape itself, and a
+ * world of colliders with no bodies makes no contacts), so a car can move this far inside its leaf before a query near
+ * it needs a refresh (apply).
+ */
+const BOX_SKIN = 2;
+/** Slack (m) for float32 poses and Rapier's own rounding when telling whether a box is still inside its leaf. */
+const LEAF_TOLERANCE = 0.02;
 /** Slots in carGround's cache (a power of two). */
 const GROUND_CACHE = 4096;
 /** Slack round a moved box's bounds and a query's reach (m): past any query's target distance and Rapier's skins. */
@@ -367,6 +375,8 @@ export class PhysicsWorld {
    * microseconds at the next refresh. flushNear sets those a query could meet; flush sets them all.
    */
   private readonly lazy: Box[] = [];
+  /** Boxes apply() has set since the last refresh (`touched`), whose leaves it settles (settleLeaves). */
+  private readonly touched: Box[] = [];
   private vaultDoor: RAPIER.Collider;
   /** The layout has the walk-in bank (and so a vault door). */
   private hasBank = false;
@@ -1074,10 +1084,16 @@ export class PhysicsWorld {
    */
   private moveProbe(controller: RAPIER.KinematicCharacterController, dx: number, dz: number, groups: number | undefined): void {
     const c = controller as unknown as RawController;
-    const delta = RAPIER.VectorOps.intoRaw({ x: dx, y: 0, z: dz });
+    // One wasm vector for every sweep's move, set in place: the wrapper makes and frees one a call, each registered
+    // with and unregistered from wasm-bindgen's finalizer.
+    const delta = (this.probeDelta ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
+    delta.x = dx;
+    delta.z = dz;
     c.raw.computeColliderMovement(c.params.dt, c.broadPhase.raw, c.narrowPhase.raw, c.bodies.raw, c.colliders.raw, this.probe.handle, delta, c._applyImpulsesToDynamicBodies, c._characterMass, undefined, groups, undefined);
-    delta.free();
   }
+
+  /** moveProbe's move vector (made on first use, freed in dispose). */
+  private probeDelta: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
 
   /**
    * Builds the deferred isles (constructor `deferIsles`) whose box comes within `reach` of (x, z): their heightfield and
@@ -1285,9 +1301,10 @@ export class PhysicsWorld {
    * not the box: an aircraft (aircraft-hulls.ts). The box still sets where it stands and turns about (`centre` over the origin).
    */
   addBox(id: number, shape: BoxShape, x: number, z: number, yaw: number, centre?: number, hull?: readonly (readonly number[])[]): void {
-    const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength);
+    // The skin only fattens its broad-phase leaf (Rapier's queries test the shape itself): see apply().
+    const desc = RAPIER.ColliderDesc.cuboid(shape.halfWidth, shape.halfHeight, shape.halfLength).setContactSkin(BOX_SKIN);
     const collider = this.world.createCollider(desc);
-    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false, reach: Math.hypot(shape.halfWidth, shape.halfHeight, shape.halfLength), id, pending: false, ax: 0, ay: 0, az: 0 });
+    this.boxes.set(id, { collider, shape: collider.shape as RAPIER.Cuboid, centre: centre ?? shape.halfHeight, road: centre === undefined, lift: 0, level: Infinity, px: NaN, py: NaN, pz: NaN, pyaw: NaN, x: 0, y: 0, z: 0, q: { x: 0, y: 0, z: 0, w: 1 }, held: false, reach: Math.hypot(shape.halfWidth, shape.halfHeight, shape.halfLength), id, pending: false, ax: 0, ay: 0, az: 0, aq: IDENTITY, touched: false, lx0: NaN, lx1: NaN, ly0: NaN, ly1: NaN, lz0: NaN, lz1: NaN, ux0: 0, ux1: 0, uz0: 0, uz1: 0 });
     this.boxByHandle.set(collider.handle, id);
     if (hull) {
       const lift = centre ?? shape.halfHeight;
@@ -1424,6 +1441,12 @@ export class PhysicsWorld {
         box.pending = true;
         this.lazy.push(box);
       }
+      // Where it was set and where it is, across (flushNear's first test).
+      const r = box.reach + MOVED_SLACK;
+      box.ux0 = (x < box.ax ? x : box.ax) - r;
+      box.ux1 = (x > box.ax ? x : box.ax) + r;
+      box.uz0 = (z < box.az ? z : box.az) - r;
+      box.uz1 = (z > box.az ? z : box.az) + r;
       return;
     } else {
       collider.setTranslation({ x, y, z });
@@ -1440,8 +1463,43 @@ export class PhysicsWorld {
     box.ax = box.x;
     box.ay = box.y;
     box.az = box.z;
+    box.aq = box.q;
+    if (!box.touched) {
+      box.touched = true;
+      this.touched.push(box);
+    }
+    // Still inside its broad-phase leaf (fattened by BOX_SKIN at the last refresh that took it in): every query that
+    // could meet it finds it without a refresh, and Rapier tests it where it now stands.
+    const e = boxExtents(box.shape.halfExtents, box.q);
+    if (box.x - e.x >= box.lx0 && box.x + e.x <= box.lx1 && box.y - e.y >= box.ly0 && box.y + e.y <= box.ly1 && box.z - e.z >= box.lz0 && box.z + e.z <= box.lz1) return;
     const r = box.reach + MOVED_SLACK;
     this.moved.push(box.x - r, box.y - r, box.z - r, box.x + r, box.y + r, box.z + r, box.id);
+  }
+
+  /** After a refresh: the leaf each box set since the last one now has holds it, fattened by BOX_SKIN, where it was set. */
+  private settleLeaves(): void {
+    const t = this.touched;
+    for (let i = 0; i < t.length; i++) {
+      const box = t[i]!;
+      if (!box.touched) continue;
+      box.touched = false;
+      const e = boxExtents(box.shape.halfExtents, box.aq);
+      const m = BOX_SKIN - LEAF_TOLERANCE;
+      box.lx0 = box.ax - e.x - m;
+      box.lx1 = box.ax + e.x + m;
+      box.ly0 = box.ay - e.y - m;
+      box.ly1 = box.ay + e.y + m;
+      box.lz0 = box.az - e.z - m;
+      box.lz1 = box.az + e.z + m;
+    }
+    t.length = 0;
+  }
+
+  /** A box's collider was set some other way than apply(), or went out of collision: no leaf known to hold it. */
+  private forgetLeaf(box: Box): void {
+    box.lx0 = NaN;
+    // Nor after the next refresh, if apply() set it before this.
+    box.touched = false;
   }
 
   /** apply() for one box, out of the lazy list. */
@@ -1546,6 +1604,7 @@ export class PhysicsWorld {
     const box = this.boxes.get(id);
     if (!box?.held) return;
     box.held = false;
+    this.forgetLeaf(box);
     const hull = this.hulls.get(id);
     if (hull) this.placeHull(hull, box.x, box.y, box.z, box.q);
     else {
@@ -1682,6 +1741,8 @@ export class PhysicsWorld {
     const collider = hull?.collider ?? this.boxes.get(id)?.collider;
     if (!collider || collider.isEnabled() === enabled) return;
     // Back in collision where it stands now (moves while it was out were held back: pose).
+    const own = this.boxes.get(id);
+    if (own) this.forgetLeaf(own);
     if (enabled) this.unhold(id);
     else {
       // A move not set yet waits, as one made while out would (held), so Rapier never sees a disabled collider move.
@@ -2078,6 +2139,7 @@ export class PhysicsWorld {
     w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver);
     this.dirty = false;
     this.moved.length = 0;
+    if (this.touched.length) this.settleLeaves();
   }
 
   /**
@@ -2105,7 +2167,7 @@ export class PhysicsWorld {
     for (let i = 0; i < l.length; i++) {
       const b = l[i]!;
       const r = b.reach + MOVED_SLACK;
-      if (b.id !== skip && ((b.x - r <= x1 && b.x + r >= x0 && b.y - r <= y1 && b.y + r >= y0 && b.z - r <= z1 && b.z + r >= z0) || (b.ax - r <= x1 && b.ax + r >= x0 && b.ay - r <= y1 && b.ay + r >= y0 && b.az - r <= z1 && b.az + r >= z0))) this.apply(b);
+      if (b.id !== skip && b.ux0 <= x1 && b.ux1 >= x0 && b.uz0 <= z1 && b.uz1 >= z0 && ((b.x - r <= x1 && b.x + r >= x0 && b.y - r <= y1 && b.y + r >= y0 && b.z - r <= z1 && b.z + r >= z0) || (b.ax - r <= x1 && b.ax + r >= x0 && b.ay - r <= y1 && b.ay + r >= y0 && b.az - r <= z1 && b.az + r >= z0))) this.apply(b);
       else l[kept++] = b;
     }
     l.length = kept;
@@ -2313,6 +2375,8 @@ export class PhysicsWorld {
   }
 
   dispose(): void {
+    this.probeDelta?.free();
+    this.probeDelta = undefined;
     this.world.free();
     this.poser.world.free();
   }
@@ -2325,6 +2389,19 @@ export function quatRotate(q: Quat, x: number, y: number, z: number): { x: numbe
   const ty = 2 * (q.z * x - q.x * z);
   const tz = 2 * (q.x * y - q.y * x);
   return { x: x + q.w * tx + (q.y * tz - q.z * ty), y: y + q.w * ty + (q.z * tx - q.x * tz), z: z + q.w * tz + (q.x * ty - q.y * tx) };
+}
+
+/** Half extents of the world-axis box round a box of half extents `h` turned by `q`. */
+function boxExtents(h: { x: number; y: number; z: number }, q: Quat): { x: number; y: number; z: number } {
+  const { x: qx, y: qy, z: qz, w: qw } = q;
+  const m00 = 1 - 2 * (qy * qy + qz * qz), m01 = 2 * (qx * qy - qz * qw), m02 = 2 * (qx * qz + qy * qw);
+  const m10 = 2 * (qx * qy + qz * qw), m11 = 1 - 2 * (qx * qx + qz * qz), m12 = 2 * (qy * qz - qx * qw);
+  const m20 = 2 * (qx * qz - qy * qw), m21 = 2 * (qy * qz + qx * qw), m22 = 1 - 2 * (qx * qx + qy * qy);
+  return {
+    x: Math.abs(m00) * h.x + Math.abs(m01) * h.y + Math.abs(m02) * h.z,
+    y: Math.abs(m10) * h.x + Math.abs(m11) * h.y + Math.abs(m12) * h.z,
+    z: Math.abs(m20) * h.x + Math.abs(m21) * h.y + Math.abs(m22) * h.z,
+  };
 }
 
 function yawQuat(yaw: number): { x: number; y: number; z: number; w: number } {
@@ -2360,6 +2437,24 @@ interface Box {
   ax: number;
   ay: number;
   az: number;
+  /** The pose its collider was last set at (apply). */
+  aq: Quat;
+  /** Set since the last refresh (touched). */
+  touched: boolean;
+  /**
+   * Bounds its broad-phase leaf is known to hold (settleLeaves; NaN for none): a move that stays inside needs no refresh.
+   */
+  lx0: number;
+  lx1: number;
+  ly0: number;
+  ly1: number;
+  lz0: number;
+  lz1: number;
+  /** While pending: the bounds across (x, z) of both where it was set and where it is. */
+  ux0: number;
+  ux1: number;
+  uz0: number;
+  uz1: number;
 }
 
 /** An aircraft's body (see `hulls`), and where it stands while enabled (float32, as Rapier holds it). */
