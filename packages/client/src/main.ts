@@ -1141,7 +1141,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
   }
   // Fort Boomer on Cayo Pilar's headland (shared world/fort-boomer.ts), where the layout has its moat.
-  const fortView = layout.lands.some((l) => l.basin === FORT_MOAT) ? new FortView(profile.tier !== 'low', profile.drawDistance) : null;
+  const fortView = layout.lands.some((l) => l.basin === FORT_MOAT) ? new FortView(profile.tier !== 'low', profile.drawDistance, profile.furnitureRange) : null;
   if (fortView) {
     world.scene.add(fortView.group);
     disposers.push(() => fortView.dispose());

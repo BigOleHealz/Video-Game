@@ -71,6 +71,7 @@ export * from './world/palm-cay-hammock';
 export * from './world/palm-cay-shallows';
 export * from './world/fort-boomer';
 export * from './world/fort-guns';
+export * from './world/fort-furniture';
 export * from './world/isla-highway';
 export * from './world/airport-interchange';
 export * from './world/cayo-pilar';
