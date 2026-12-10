@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { Axle, beachGround, CHEETAH, CITY, HARBOR_BEACH, initPhysics, KNOCKDOWN_TICKS, MAINLAND, PhysicsWorld, TICK_DT, WATER_LEVEL } from '@game/shared';
 import { buildRig, PARTS } from './rig';
-import { CRUSH_FLAT, CRUSH_SECONDS, CRUSH_SPREAD, crushSquash, GETUP_SECONDS, Ragdolls, type PersonState } from './ragdolls';
+import { CRUSH_FLAT, CRUSH_SECONDS, CRUSH_SPREAD, crushSquash, GETUP_SECONDS, GRIP_EASE, Ragdolls, type PersonState } from './ragdolls';
 import { chooseImpact, shotPush } from './impact';
 import { avatar } from './test-avatar';
 
@@ -208,6 +208,41 @@ describe('ragdolls', () => {
     r.dispose();
   });
 
+  it('getting up turns the body from how it lay to the clip\'s pose over the blend, not all at once at its end', () => {
+    const r = new Ragdolls(physics, 8);
+    const { root, bones } = avatar(14);
+    // The clip's pose: what a mixer writes into the bones every frame before afterAnimation (here, the bind pose).
+    const clip = new Map([...bones.values()].map((b) => [b, b.quaternion.clone()]));
+    const pose = () => { for (const [b, q] of clip) b.quaternion.copy(q); };
+    // The pelvis: the root of the chain, so its blend isn't compounded by its parents'.
+    const hips = () => bones.get('Pelvis')!.getWorldQuaternion(new THREE.Quaternion());
+    root.position.set(spawn.x, 0, spawn.z);
+    root.updateMatrixWorld(true);
+    const standing = hips();
+    const getUp = () => ({ blend: 0.6, total: 1 });
+    const frame = (s: PersonState) => {
+      r.step(1 / 60);
+      root.position.set(s.x, 0, s.z);
+      pose();
+      const mode = r.track('p7', root, s, 1 / 60, getUp);
+      r.afterAnimation('p7');
+      return mode;
+    };
+    frame(person());
+    for (let k = 0; k < 30; k++) frame(person({ down: true }));
+    let mode = '';
+    for (let k = 0; mode !== 'blend' && k < 600; k++) mode = frame(person({ down: true }));
+    expect(mode).toBe('blend');
+    const lying = hips().angleTo(standing);
+    expect(lying).toBeGreaterThan(0.5);
+    // Halfway through the blend it's well on its way up, not still lying as it fell.
+    for (let k = 0; k < 18; k++) frame(person({ down: true }));
+    const mid = hips().angleTo(standing);
+    expect(mid).toBeLessThan(lying * 0.8);
+    expect(mid).toBeGreaterThan(lying * 0.1);
+    r.dispose();
+  });
+
   it('a shove nobody saw the cause of is read off the server\'s slide', () => {
     const r = new Ragdolls(physics, 8);
     const { root, bones } = avatar(15);
@@ -375,26 +410,40 @@ describe('ragdolls', () => {
   });
 
   it("an alligator's jaws pin a knocked-down swimmer crosswise at the waist and spin them with its roll, then let go", () => {
-    const r = new Ragdolls(new PhysicsWorld(CITY), 8);
+    const world = new PhysicsWorld(CITY);
+    // Open water, nothing solid for the body to rest on or be propped by (the ragdoll world copies statics from round
+    // the body): what the grip does is all that's tested. If something gets built here, move the spot.
+    const X = 60;
+    const Z = -120;
+    let near = 0;
+    world.forEachStaticNear(X, 0, Z, 30, 30, 30, () => near++);
+    expect(near).toBe(0);
+    const r = new Ragdolls(world, 8);
     const { root, bones } = avatar(5);
-    const swimmer = person({ x: 150, z: 0, y: WATER_LEVEL - 1.25 });
+    // Treading water, upright: the jaws have to turn the body a quarter turn to hold it across them.
+    const swimmer = person({ x: X, z: Z, y: WATER_LEVEL - 1.25 });
     run(r, root, swimmer, 0.1);
     expect(run(r, root, { ...swimmer, down: true }, 0.3)).toBe('limp');
     // Its head points down -Z at the surface; the roll turns it about its own length.
     const jaws = new THREE.Matrix4();
-    const place = new THREE.Vector3(150, WATER_LEVEL - 0.1, -0.5);
+    const place = new THREE.Vector3(X, WATER_LEVEL - 0.1, Z - 0.5);
     const spin = (angle: number) => jaws.compose(place, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), angle), new THREE.Vector3(1, 1, 1));
     const pelvis = () => at(bones.get('Pelvis')!);
     const chest = () => at(bones.get('Spine1')!);
+    const spine = () => chest().sub(pelvis()).normalize();
     let angle = 0;
+    // Swung in, the trunk goes round with the hips: it doesn't stand up out of the water first and lie down later.
+    let upright = 0;
     for (let t = 0; t < 0.5; t += 1 / 60) {
       r.grip('p7', spin(angle));
       run(r, root, { ...swimmer, down: true }, 1 / 60);
+      if (t > GRIP_EASE + 0.05) upright = Math.max(upright, spine().y);
     }
+    expect(upright).toBeLessThan(0.45);
     expect(r.gripped('p7')).toBe(true);
     // In the jaws, across them: the spine runs out sideways (along X), not along the animal.
     expect(pelvis().distanceTo(place)).toBeLessThan(0.3);
-    const across = chest().sub(pelvis()).normalize();
+    const across = spine();
     expect(Math.abs(across.x)).toBeGreaterThan(0.8);
     // Rolled half a turn: the body goes round with it, the chest now out the other side.
     const before = Math.sign(across.x);
@@ -403,7 +452,7 @@ describe('ragdolls', () => {
       r.grip('p7', spin(angle));
       run(r, root, { ...swimmer, down: true }, 1 / 60);
     }
-    const after = chest().sub(pelvis()).normalize();
+    const after = spine();
     expect(Math.sign(after.x)).toBe(-before);
     for (const b of bones.values()) expect(Number.isFinite(at(b).x + at(b).y + at(b).z)).toBe(true);
     // Let go: free again, it floats off rather than staying stuck where the jaws were.
@@ -411,6 +460,32 @@ describe('ragdolls', () => {
     expect(r.gripped('p7')).toBe(false);
     run(r, root, { ...swimmer, down: true }, 1);
     expect(pelvis().y).toBeGreaterThan(WATER_LEVEL - 0.8);
+    r.dispose();
+  });
+
+  it('jaws shutting turn the pelvis into their hold over the ease, not in one step at its end', () => {
+    const world = new PhysicsWorld(CITY);
+    const r = new Ragdolls(world, 8);
+    const { root, bones } = avatar(9);
+    const swimmer = person({ x: 60, z: -120, y: WATER_LEVEL - 1.25 });
+    run(r, root, swimmer, 0.1);
+    run(r, root, { ...swimmer, down: true }, 0.3);
+    const jaws = new THREE.Matrix4().compose(new THREE.Vector3(60, WATER_LEVEL - 0.1, -120.5), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+    const turn = () => bones.get('Pelvis')!.getWorldQuaternion(new THREE.Quaternion());
+    const start = turn();
+    const steps: number[] = [];
+    let last = start;
+    for (let t = 0; t < GRIP_EASE + 0.1; t += 1 / 60) {
+      r.grip('p7', jaws);
+      run(r, root, { ...swimmer, down: true }, 1 / 60);
+      const now = turn();
+      steps.push(now.angleTo(last));
+      last = now;
+    }
+    const total = last.angleTo(start);
+    expect(total).toBeGreaterThan(1);
+    // No single frame carries more than half the turn (it used to snap the whole way in the ease's last frame).
+    expect(Math.max(...steps)).toBeLessThan(total / 2);
     r.dispose();
   });
 
