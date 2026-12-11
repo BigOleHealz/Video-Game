@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CITY_WITH_BASE, crossingBoxes, measuredY } from '@game/shared';
 import { stationsOf, type Part } from './crossings-geometry';
-import { drawsOf, laneLines, LANE_TAPER, pierParts } from './crossings-dress';
+import { drawsOf, laneLines, LANE_TAPER, paintedSpan, pierParts } from './crossings-dress';
 import { CrossingsView } from './crossings-view';
 import { provideCoast } from './coast';
 
@@ -30,6 +30,18 @@ describe("Miami's crossings drawn (docs/MIAMI-ISLAND.md, MI4)", () => {
     const [venetian] = byId('venetian');
     expect(drawsOf(venetian!)).toHaveLength(2);
     expect(drawsOf(byId('macarthur-eb')[0]!)).toHaveLength(0);
+  });
+
+  it('paints a causeway all the way from its first structure to its last, across the islands between', () => {
+    const eb = crossings.find((m) => m.data.id === 'macarthur-eb')!;
+    const span = paintedSpan(eb, stationsOf(eb, 0.05));
+    // Watson Island (about 2,000 to 5,000 m, the road down on the island) is painted too; the downtown approach's end too.
+    expect(span![0]).toBeLessThan(5);
+    expect(span![1]).toBeGreaterThan(5600);
+    // Where a crossing ends on a city street, the paint stops with its structure.
+    const bab = crossings.find((m) => m.data.id === 'brickell-ave-bridge')!;
+    const end = paintedSpan(bab, stationsOf(bab, 0.05))!;
+    expect(end[1]).toBeLessThan(bab.viaduct.s[bab.viaduct.s.length - 1]! - 5);
   });
 
   it('keeps the edge lines on the pavement edge and tapers every lane added or dropped (regression: the edge line jumped a lane)', () => {

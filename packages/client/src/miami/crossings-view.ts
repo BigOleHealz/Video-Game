@@ -4,7 +4,7 @@ import { uniform, vec3 } from 'three/tsl';
 import { litPoolMaterial } from '../lit-pool';
 import { crossingBoxes, GIRDER_DEPTH, hasBarrier, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land, type MiamiCrossing } from '@game/shared';
 import { boxPart, capAt, runs, stationAt, stationsOf, sweep, sweepBy, sweepSection, tint, type Part, type Station } from './crossings-geometry';
-import { bedY, drawParts, drawsOf, kindAt, lamps, leafSpan, markings, outerSide, pierParts, raised, TONE, twoWay, type Buckets } from './crossings-dress';
+import { bedY, drawParts, drawsOf, kindAt, lamps, leafSpan, markings, outerSide, paintedSpan, pierParts, raised, TONE, twoWay, type Buckets } from './crossings-dress';
 
 /**
  * Miami's crossings drawn (docs/MIAMI-ISLAND.md, MI4): the causeways' and bridges' roads, decks, barriers, piers and the
@@ -155,10 +155,11 @@ function crossingParts(m: MiamiCrossing, c: Context): void {
     for (const run of walls) capEnds(run, 'concrete', TONE.barrier, () => section);
   }
 
-  // Lane paint where the road is a structure, kept off the drawbridges' steel leaves.
+  // Lane paint from the first structure to the last (paintedSpan), kept off the drawbridges' steel leaves.
   const draws = drawsOf(m);
   const leaves = draws.map(leafSpan);
-  markings(m, st, pieces(runs(st, (a, b) => raised(m, a, b))), leaves, (run, parts) => into(run, (b) => b.paint, parts));
+  const span = paintedSpan(m, st);
+  if (span) markings(m, st, pieces(runs(st, (a, b) => a.s >= span[0] - 0.01 && b.s <= span[1] + 0.01)), leaves, (run, parts) => into(run, (b) => b.paint, parts));
 
   // The drawbridges' leaves, and the tender's house (one per river crossing; one per draw on the two-way Venetian).
   const siblings = m.crossing.carriageways.length > 1 ? [...c.stations].filter(([o]) => o !== m && o.crossing === m.crossing).map(([, s]) => s) : [];

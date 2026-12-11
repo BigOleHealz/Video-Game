@@ -61,6 +61,21 @@ export function kindAt(m: MiamiCrossing, s: number): 'bridge' | 'fill' | 'land' 
 /** Whether the road at (a, b) is a structure (a bridge or fill, or land up on its embankment), not the street. */
 export const raised = (m: MiamiCrossing, a: Station, b: Station): boolean => kindAt(m, (a.s + b.s) / 2) !== 'land' || Math.min(a.h, b.h) > ON_STREET;
 
+/**
+ * Whether the road at (a, b) gets lane paint: wherever it's a structure, and down on the ground between two structures
+ * too (the MacArthur across Watson Island, the Venetian over its islands), so a causeway's lines run its whole way;
+ * not on the stretches past its first and last structure, where it has become a city street.
+ */
+export function paintedSpan(m: MiamiCrossing, st: readonly Station[]): [number, number] | undefined {
+  let [first, last] = [Infinity, -Infinity];
+  for (let i = 0; i + 1 < st.length; i++) {
+    if (!raised(m, st[i]!, st[i + 1]!)) continue;
+    first = Math.min(first, st[i]!.s);
+    last = Math.max(last, st[i + 1]!.s);
+  }
+  return first < last ? [first, last] : undefined;
+}
+
 /** Intervals [s0, s1] with the `cut` ones taken out. */
 function minus(s0: number, s1: number, cut: readonly (readonly [number, number])[]): [number, number][] {
   let out: [number, number][] = [[s0, s1]];
@@ -109,11 +124,6 @@ const MERGE_GAP = 0.6;
 export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.length === 1;
 
 /**
- * Lane paint: a solid edge line inside each barrier (white on the right, yellow on a one-way carriageway's left, as in
- * Florida), dashed white lane lines between lanes, and a double yellow centre line on a two-way crossing. Only where
- * the road is a structure (not where it lies on a street), and not over a drawbridge's steel leaves.
- */
-/**
  * Where the paint goes across the road at distance s: the edge lines (u, right of travel positive) and the dashed lane
  * lines. The edge lines stay on the pavement's edge all the way. A one-way carriageway restriped for more lanes on part
  * of it (the MacArthur's widened west bridge) splits the same width into more lanes there: through LANE_TAPER either
@@ -149,7 +159,7 @@ export function laneLines(m: MiamiCrossing, s: number): { edges: readonly number
 /**
  * Lane paint: a solid edge line inside each barrier (white on the right, yellow on a one-way carriageway's left, as in
  * Florida), dashed white lane lines between lanes (laneLines), and a double yellow centre line on a two-way crossing.
- * Only where the road is a structure (not where it lies on a street), and not over a drawbridge's steel leaves.
+ * Along `stretches` (paintedSpan: not where the road has become a city street), and not over a drawbridge's steel leaves.
  */
 export function markings(m: MiamiCrossing, st: readonly Station[], stretches: readonly Station[][], leaves: readonly (readonly [number, number])[], out: (run: Station[], parts: Part[]) => void): void {
   const both = twoWay(m);
