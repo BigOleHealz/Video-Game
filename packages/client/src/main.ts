@@ -10,7 +10,7 @@ import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
 import { withMiamiTestBlock, DISTRICT_REACH, DISTRICT_SLACK, districtDistance, type DestructibleBuilding } from '@game/shared';
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
-import { MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance, type BlockoutColliders, type MiamiCrossing } from '@game/shared';
+import { miamiDataMismatch, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance, type BlockoutColliders, type ZoneCrossings } from '@game/shared';
 import type { MiamiBlockoutLoaded, MiamiMaterials, MiamiView } from './miami/miami-view';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
@@ -340,7 +340,7 @@ const boxGap = (x: number, z: number, b: { west: number; east: number; north: nu
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
  */
-const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150 } as const;
+const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150, fountains: 300, bridgeLeaves: 1200 } as const;
 /** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
 const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
 const isPlanting = (mesh: THREE.Object3D): boolean => {
@@ -602,8 +602,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(lamps.group);
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
   const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
-  /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
-  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
+  /**
+   * Low: meshes a few pixels across aren't drawn (see small-cull.ts). Every tier: nor is what lies wholly past the far
+   * plane (the core city's merged streets and signs seen from Miami, #1577).
+   */
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale, true);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
@@ -764,15 +767,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let miamiHold = false;
   /** Miami's buildings for the prediction world (blockout-physics.ts): ready once the blockout's data is in. */
   let miamiColliders: BlockoutColliders | null = null;
-  /** Miami's crossings (world/miami/crossings.ts), from the coast's chunk: the prediction world's zone opens with them. */
-  let miamiCrossings: readonly MiamiCrossing[] | null = null;
+  /** Miami's crossing colliders (world/miami/crossings-physics.ts), from the coast's chunk: the prediction world's zone opens with them. */
+  let miamiCrossings: ZoneCrossings | null = null;
   /** Brings in Miami's coast rings and its crossings (miami/coast.ts, a lazy chunk; kept for the page once in). */
   let miamiCoastLoading = false;
   const loadMiamiCoast = (): void => {
     if (miamiCoastLoading || (miamiCoastReady() && miamiCrossings)) return;
     miamiCoastLoading = true;
     void import('./miami/coast')
-      .then(({ provideCoast }) => (miamiCrossings = provideCoast()))
+      .then(({ provideCoastZone }) => (miamiCrossings = provideCoastZone()))
       .catch((e: unknown) => console.warn('Miami coast failed to load', e))
       .finally(() => (miamiCoastLoading = false));
   };
@@ -1025,6 +1028,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
+    // The bascule leaves, gate arms and lamps are instanced and unculled (they move): past the far plane's reach they
+    // were still eight draws, half of them shadows, from Miami 5 km off (#1577). Measured by the nearest leaf.
+    smallCull.addRange(causeway.group, DETAIL.bridgeLeaves, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
     disposers.push(() => causeway?.dispose());
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
     if (layout.highways?.length) {
@@ -1247,6 +1253,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   smallCull.addRange(forecourt.group, DETAIL.foliage, isPlanting);
+  // The fountains' water is unculled (it moves): drawn from anywhere, Miami included (#1577).
+  const fountain = forecourt.group.getObjectByName('palma-fountain');
+  if (fountain) smallCull.addRange(fountain, DETAIL.fountains);
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
@@ -1276,6 +1285,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
   smallCull.addRange(garden.group, DETAIL.foliage, isPlanting);
+  const gardenFountain = garden.group.getObjectByName('palma-garden-fountain');
+  if (gardenFountain) smallCull.addRange(gardenFountain, DETAIL.fountains);
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
@@ -1435,7 +1446,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     avatar.rotation.x = -pitch; // the body faces local -Z, so nose-down is a turn the other way about X
   };
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
-  const weapons = new Weapons({ light: profile.tier !== 'low' });
+  const weapons = new Weapons({ light: profile.tier !== 'low', shadows: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void Promise.all([assets.instantiate(CARBINE_MODEL), assets.has(CARBINE_SIGHT_MODEL) ? assets.instantiate(CARBINE_SIGHT_MODEL) : Promise.resolve(undefined)]).then(([m, sight]) => weapons.setCarbine(m, sight)).catch((e: unknown) => console.warn('carbine failed to load', e));
   // The shotgun, launcher, flamethrower and sniper rifle download the first time anyone in view holds one (the stand-in
@@ -1636,7 +1647,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */
@@ -3363,6 +3374,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   };
   const events: ConnectionEvents = {
     onHello(id, _tick, hello) {
+      // The CDN client and the server deploy apart: a different Miami data build means different colliders, so take
+      // the new page (as for a protocol mismatch), unless we just did and it didn't help.
+      if (miamiDataMismatch(hello)) {
+        if (sessionStorage.getItem('reloadedForMiamiData')) return end({ kind: 'version' });
+        sessionStorage.setItem('reloadedForMiamiData', '1');
+        saveRejoin({ room: hello.room });
+        location.reload();
+        return;
+      }
       dayClock = hello.day;
       // A fresh player in a world we were already drawing. If the server restarted (its clock went back), the room's
       // destruction and NPCs reset too: start over from a clean page, straight back into this room. If only our grace
@@ -4623,6 +4643,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } finally {
         for (const o of culled) o.frustumCulled = true;
       }
+    },
+    /**
+     * Debug: builds real Miami's view whole now (its ground, bay bed, blockout and far proxy, normally a few ms a frame,
+     * minutes of SwiftShader frames), once the camera has brought it in and its blockout is attached. True once built.
+     */
+    buildMiami: () => {
+      if (!miamiView?.blockout) return false;
+      miamiView.buildAll();
+      return true;
     },
     /** Debug: draws the view once with every shader in it built at once (deferred-builds.ts), so counts taken next see it whole. */
     buildView: () => shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera)),

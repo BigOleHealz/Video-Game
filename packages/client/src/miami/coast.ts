@@ -1,4 +1,5 @@
-import { decodeCrossings, miamiCrossings, provideMiamiCoast, type MiamiCrossing } from '@game/shared';
+import { provideMiamiCoast, type ZoneCrossings } from '@game/shared';
+import { decodeCrossings, miamiCrossings, zoneCrossings, type MiamiCrossing } from '@game/shared/miami-crossings-code';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
@@ -11,7 +12,12 @@ import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossin
  */
 export function provideCoast(): readonly MiamiCrossing[] {
   provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
-  return miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
+  return coastCrossings();
+}
+
+/** provideCoast, handing back the crossings' collider pieces (world/miami/crossings-physics.ts) for the prediction zone. */
+export function provideCoastZone(): ZoneCrossings {
+  return zoneCrossings(provideCoast());
 }
 
 /** The crossings alone, for the map (the coast must be in already: the map bakes Miami only once it is). */

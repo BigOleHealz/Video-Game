@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, crossingBoxes, measuredY } from '@game/shared';
+import { CITY_WITH_BASE } from '@game/shared';
+import { crossingBoxes, measuredY } from '@game/shared/miami-crossings-code';
 import { stationsOf, type Part } from './crossings-geometry';
 import { drawsOf, laneLines, LANE_TAPER, paintedSpan, pierParts } from './crossings-dress';
 import { CrossingsView } from './crossings-view';

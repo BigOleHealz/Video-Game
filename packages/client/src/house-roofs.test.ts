@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { CITY } from '@game/shared';
-import { EAVE, hipRoof, PITCH } from './house-roofs';
+import * as THREE from 'three/webgpu';
+import { EAVE, hipRoof, HouseRoofs, PITCH } from './house-roofs';
 
 describe('house hip roofs', () => {
   const houses = CITY.buildings.filter((b) => b.kind === 'house');
   it('covers every house', () => expect(houses.length).toBeGreaterThan(0));
+  it('draws every roof in two meshes, and drops a damaged house\'s roof until it stands again', () => {
+    const roofs = new HouseRoofs(houses, null, false);
+    const meshes = roofs.group.children as THREE.Mesh[];
+    expect(meshes.length).toBe(2);
+    const drawn = () => meshes.map((m) => (m.visible ? m.geometry.drawRange.count : 0));
+    const all = meshes.map((m) => m.geometry.getIndex()!.count);
+    expect(drawn().map((n, i) => Math.min(n, all[i]!))).toEqual(all);
+    const [first] = houses;
+    const own = hipRoof(first!);
+    roofs.setHeld(first!.id, false);
+    expect(roofs.held(first!.id)).toBe(false);
+    expect(drawn()).toEqual([all[0]! - own.tiles.length / 3, all[1]! - own.trim.length / 3]);
+    roofs.setHeld(first!.id, true);
+    expect(drawn()).toEqual(all);
+    roofs.dispose();
+  });
   for (const b of houses) {
     it(`${b.id}: tiles face up and out, from the eaves to the ridge at the pitch`, () => {
       const { tiles, trim } = hipRoof(b);

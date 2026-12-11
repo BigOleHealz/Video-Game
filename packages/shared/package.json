@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./miami-blockout": "./src/world/miami/blockout-data.ts",
     "./miami-coast": "./src/world/miami/coast-data.ts",
-    "./miami-crossings": "./src/world/miami/crossings-data.ts"
+    "./miami-crossings": "./src/world/miami/crossings-data.ts",
+    "./miami-crossings-code": "./src/world/miami/crossings-code.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

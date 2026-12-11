@@ -1,4 +1,5 @@
-import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land, type MiamiBlockout, type MiamiCrossing } from '@game/shared';
+import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land, type MiamiBlockout } from '@game/shared';
+import type { MiamiCrossing } from '@game/shared/miami-crossings-code';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from '../../constants';
-import { crossingPieces, initPhysics, PhysicsWorld, zonePieces } from '../../physics';
+import { initPhysics, PhysicsWorld, zonePieces } from '../../physics';
+import { crossingPieces, zoneCrossings } from './crossings-physics';
 import { Simulation } from '../../sim';
 import { CHEETAH, createVehicle } from '../../vehicle';
 import { coastGrid } from '../coast-grid';
@@ -14,8 +15,7 @@ import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
-import { MIAMI_HULLS, MIAMI_LANDS, miamiCoastReady, provideMiamiCoast } from './lands';
-import type { Land } from '../block';
+import { MIAMI_LANDS, provideMiamiCoast } from './lands';
 
 /** The shipped data with everything (crossings.json: the controls the runtime copy leaves out). */
 const FULL = CROSSINGS_JSON as unknown as CrossingsData;
@@ -25,22 +25,6 @@ const layout = CITY_WITH_BASE;
 /** Every height and box the crossings make (what server and client must agree on). */
 const fingerprint = (cs: readonly MiamiCrossing[]): string =>
   JSON.stringify(cs.map((m) => [m.data.id, m.viaduct.points.map((p) => [p.x, p.z, p.h]), m.viaduct.gaps, m.sections, crossingBoxes(m)]));
-
-/**
- * Worked out while the lands hold MI1's 8-sided stand-ins instead of the coast's rings (the client's worst load order:
- * its crossings before its coast chunk). The test setup's room has given the rings already (vitest.config.ts), so this
- * puts the hulls back for the call, and the rings after.
- */
-function withHulls<T>(f: () => T): T {
-  const rings = MIAMI_LANDS.map((l) => l.outline);
-  const set = (i: number, o: Land['outline']) => ((MIAMI_LANDS[i] as { outline?: Land['outline'] }).outline = o);
-  MIAMI_HULLS.forEach((h, i) => set(i, h));
-  try {
-    return f();
-  } finally {
-    rings.forEach((r, i) => set(i, r));
-  }
-}
 
 beforeAll(async () => {
   provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
@@ -323,16 +307,14 @@ function insideRing(ring: readonly (readonly [number, number])[], x: number, z: 
 }
 
 describe('Miami crossings: the same on server and client, in any load order (AC4)', () => {
-  it('makes the same decks, gaps, sections and boxes before and after the coast\'s rings are in', () => {
+  // crossings.ts reads the data alone, never a land (Miami's lands are read-only since F10 #1651, so the old test that
+  // swapped their rings for the hulls can't run; nothing here could see the swap anyway).
+  it('makes the same decks, gaps, sections and boxes from a fresh parse of the same data', () => {
     // A fresh parse of the same text each time (the caches are per data object), so nothing is shared between the two.
     const fresh = () => fingerprint(miamiCrossings(decodeCrossings({ json: MIAMI_CROSSINGS_DATA.json })));
-    const hulls = withHulls(() => {
-      expect(miamiCoastReady()).toBe(false);
-      return fresh();
-    });
-    expect(miamiCoastReady()).toBe(true);
-    expect(hulls.length).toBeGreaterThan(1000);
-    expect(fresh()).toBe(hulls);
+    const first = fresh();
+    expect(first.length).toBeGreaterThan(1000);
+    expect(fresh()).toBe(first);
   });
 
   it('works the data out once a process: parse, viaducts, boxes and collider pieces are shared (AC3)', () => {
@@ -343,8 +325,8 @@ describe('Miami crossings: the same on server and client, in any load order (AC4
     expect(crossingPieces(crossings())).toBe(crossingPieces(crossings()));
     // Two rooms opening their zones share the pieces and the combined road index.
     const [a, b] = [new PhysicsWorld(layout), new PhysicsWorld(layout)];
-    a.openZone('miami', crossings());
-    b.openZone('miami', crossings());
+    a.openZone('miami', zoneCrossings(crossings()));
+    b.openZone('miami', zoneCrossings(crossings()));
     expect(a.viaducts).toBe(b.viaducts);
     expect(a.viaducts.viaducts.length).toBe((layout.viaducts?.length ?? 0) + crossings().length);
     a.freeZone('miami');
@@ -362,7 +344,7 @@ describe('Miami crossings in the zone (sliced fill)', () => {
     const crest = eb.viaduct.points.reduce((a, b) => (b.h > a.h ? b : a));
     const before = physics.colliderCount;
     expect(physics.viaductUnder(crest.x, crest.z)).toBeUndefined();
-    physics.openZone('miami', crossings());
+    physics.openZone('miami', zoneCrossings(crossings()));
     // The road is in the index at once (cars ride its profile through carGround) though nothing is built yet.
     expect(physics.colliderCount).toBe(before);
     const v = physics.viaductUnder(crest.x, crest.z);
@@ -394,7 +376,7 @@ describe('Miami crossings in the zone (sliced fill)', () => {
   it('the zone without crossings has the same ground pieces (the crossings add, never change, MI3\'s)', () => {
     const ground = zonePieces(layout.lands, 'miami');
     const physics = new PhysicsWorld(layout);
-    physics.openZone('miami', crossings());
+    physics.openZone('miami', zoneCrossings(crossings()));
     expect(physics.zonePending('miami')).toBe(ground.length + crossingPieces(crossings()).length);
     physics.freeZone('miami');
     physics.dispose();
@@ -485,7 +467,7 @@ describe('driving the crossings end to end (AC5)', () => {
   beforeAll(() => {
     sim = new Simulation(layout);
     // The zone whole, as a player's arrival makes it: ground, seawalls, crossings and every building.
-    sim.physics.buildZone('miami', crossings());
+    sim.physics.buildZone('miami', zoneCrossings(crossings()));
     new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).build(sim.physics, [], Infinity, Infinity);
   }, 120_000);
 

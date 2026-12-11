@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { crossingBoxes, hasBarrier, measuredY, ON_STREET, onLandOrWall, seabedY, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land, type MiamiCrossing } from '@game/shared';
+import { hasBarrier, onLandOrWall, seabedY, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land } from '@game/shared';
+import { crossingBoxes, measuredY, ON_STREET, type MiamiCrossing } from '@game/shared/miami-crossings-code';
 import { boxPart, chamferPlan, column, place, prism, rectPlan, roundPlan, slice, stationAt, strut, tint, yawOf, type Part, type Station } from './crossings-geometry';
 
 /**

@@ -1,4 +1,5 @@
-import { CHANNEL, POCKET_ZONE, landBounds, mapPois, miamiCoastReady, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type MiamiBlockout, type MiamiCrossing, type Route } from '@game/shared';
+import { CHANNEL, POCKET_ZONE, landBounds, mapPois, miamiCoastReady, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type MiamiBlockout, type Route } from '@game/shared';
+import type { MiamiCrossing } from '@game/shared/miami-crossings-code';
 import { bakeMap, bakeMiami, disposeBake, drawMiamiBlockout, drawMiamiCrossings, MAP_COLOURS, miamiMapLands, type BakedMap } from './map-bake';
 import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapShown, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 

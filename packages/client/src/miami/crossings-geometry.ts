@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { MiamiCrossing } from '@game/shared';
+import type { MiamiCrossing } from '@game/shared/miami-crossings-code';
 
 /**
  * The geometry the crossings' view is built from (crossings-view.ts, crossings-dress.ts): stations along a viaduct,

@@ -490,20 +490,3 @@ export function controlError(c: CarriagewayData): number {
   return worst;
 }
 
-/**
- * The coast's seawall edges at the crossings' landings (crossings-data.ts COAST_LANDINGS, baked against the same coast):
- * per land name, edge index to mode, 0 no seawall, 2 the parapet without its rail. lands.ts provideMiamiCoast hands
- * them to the lands with their rings.
- */
-export function decodeLandings(rows: readonly (readonly [string, string])[]): Map<string, ReadonlyMap<number, 0 | 2>> {
-  const out = new Map<string, ReadonlyMap<number, 0 | 2>>();
-  for (const [land, edges] of rows) {
-    const m = new Map<number, 0 | 2>();
-    for (const e of edges.split(',')) {
-      const [i, mode] = e.split(':').map(Number);
-      m.set(i!, mode === 2 ? 2 : 0);
-    }
-    out.set(land, m);
-  }
-  return out;
-}

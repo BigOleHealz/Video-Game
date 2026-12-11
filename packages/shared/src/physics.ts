@@ -56,9 +56,8 @@ import { airportStatics, hasAirport } from './world/airport';
 import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
-import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, runQuat, viaductColliders } from './viaduct-physics';
+import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type Viaduct, type ViaductSurface } from './viaduct';
-import { crossingBoxes, type MiamiCrossing } from './world/miami/crossings';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { ISLA_LARGA } from './world/isla-larga';
 import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
@@ -1264,14 +1263,14 @@ export class PhysicsWorld {
    * when its player does) without making anything yet: its ground and seawalls come in pieces through fillZone, nearest
    * the players first, so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
    */
-  openZone(zone: NonNullable<Land['zone']>, crossings?: readonly MiamiCrossing[]): boolean {
+  openZone(zone: NonNullable<Land['zone']>, crossings?: ZoneCrossings): boolean {
     if (this.zoneColliders.has(zone)) return false;
     this.zoneColliders.set(zone, []);
     const pieces = this.zoneLands.has(zone) ? [...zonePieces(this.lands, zone)] : [];
-    if (crossings?.length) {
-      // Its crossings (world/miami/crossings.ts): their decks, barriers, piers and fill come with the rest, a share a
-      // tick nearest first; their roads join the viaduct index now (cars ride a deck's profile through carGround).
-      pieces.push(...crossingPieces(crossings));
+    if (crossings?.viaducts.length) {
+      // Its crossings (world/miami/crossings-physics.ts): their decks, barriers, piers and fill come with the rest, a
+      // share a tick nearest first; their roads join the viaduct index now (cars ride a deck's profile through carGround).
+      pieces.push(...crossings.pieces);
       this.viaducts = indexWith(this.coreViaducts, crossings);
       // Roads came: carGround's cache may hold the water under them.
       this.groundSand.fill(0);
@@ -1340,7 +1339,7 @@ export class PhysicsWorld {
    * Builds a zone whole at once (tests, and a caller that can take the stall): openZone and every piece. True if it
    * was opened now.
    */
-  buildZone(zone: NonNullable<Land['zone']>, crossings?: readonly MiamiCrossing[]): boolean {
+  buildZone(zone: NonNullable<Land['zone']>, crossings?: ZoneCrossings): boolean {
     const opened = this.openZone(zone, crossings);
     this.fillZone(zone, [], Infinity, Infinity);
     return opened;
@@ -2939,7 +2938,7 @@ export interface ZonePiece {
   ground?: { x: number; z: number; vertices: Float32Array; indices: Uint32Array };
   /** Seawalls, five numbers each: centre x and z, half length, yaw, and 1 if the invisible rail stands over the parapet (Physics.makePiece). */
   walls?: Float32Array;
-  /** Boxes (a crossing's stretch, crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, flags (1 ground, ViaductCollider.joined << 1). */
+  /** Boxes (a crossing's stretch, crossings-physics.ts crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, flags (1 ground, ViaductCollider.joined << 1). */
   boxes?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
@@ -3072,65 +3071,30 @@ export function joinedWallNormal(c: RAPIER.Collider, joined: number, px: number,
   return [-dz * side, dx * side];
 }
 
-const CROSSING_BOX = 11;
-/**
- * A crossing's deck and barrier pieces (viaductRuns): a piece turns up to this much (rad) and keeps the road within this
- * (m) of it. Looser than the city's flyovers: Miami's curves are long and gentle, and its barrier joints glance
- * (joinedWallNormal), so a few centimetres more between the drawn and the solid face buy a third fewer colliders.
- */
-const CROSSING_RUN_TURN = 0.04;
-const CROSSING_RUN_FIT = 0.08;
-/** The squares (m) a crossing's colliders are grouped in by their centre: a few dozen each, under a fill tick's budget. */
-const CROSSING_BIN = 48;
-
-const CROSSING_PIECES = new WeakMap<readonly MiamiCrossing[], readonly ZonePiece[]>();
+/** Numbers a crossing box takes in ZonePiece.boxes. */
+export const CROSSING_BOX = 11;
 
 /**
- * A zone's crossings as pieces (Physics.openZone): every deck and barrier box of their viaducts (viaductColliders), and
- * their piers, fill and end walls (crossingBoxes), grouped in CROSSING_BIN squares, each piece's box the union of its
- * colliders'. A pure function of the data: worked out once a process (cached on the crossings list, itself cached on the
- * data, crossings.ts miamiCrossings) and shared by every room; Rapier copies what it's given.
+ * A zone's crossings as Physics.openZone takes them (world/miami/crossings-physics.ts zoneCrossings, from the lazy
+ * crossings module, so the crossings' code stays out of the client's entry chunk): their collider pieces and roads.
+ * Made once a process per crossings list; the index built over its roads is cached on this object.
  */
-export function crossingPieces(crossings: readonly MiamiCrossing[]): readonly ZonePiece[] {
-  const known = CROSSING_PIECES.get(crossings);
-  if (known) return known;
-  const bins = new Map<number, { nums: number[]; west: number; east: number; north: number; south: number }>();
-  const add = (x: number, y: number, z: number, hx: number, hy: number, hz: number, q: { x: number; y: number; z: number; w: number }, ground: boolean, joined = 0): void => {
-    const key = Math.floor(x / CROSSING_BIN) * 65536 + Math.floor(z / CROSSING_BIN);
-    let bin = bins.get(key);
-    if (!bin) bins.set(key, (bin = { nums: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
-    bin.nums.push(x, y, z, hx, hy, hz, q.x, q.y, q.z, q.w, (ground ? 1 : 0) | (joined << 1));
-    // The box's plan reach: its half diagonal (enough for nearest-first and the `now` reach).
-    const r = Math.hypot(hx, hz);
-    bin.west = Math.min(bin.west, x - r);
-    bin.east = Math.max(bin.east, x + r);
-    bin.north = Math.min(bin.north, z - r);
-    bin.south = Math.max(bin.south, z + r);
-  };
-  for (const c of viaductColliders(crossings.map((m) => m.viaduct), CROSSING_RUN_TURN, CROSSING_RUN_FIT)) add(c.x, c.y, c.z, c.hx, c.hy, c.hz, c.q, c.kind === 'deck', c.joined ?? 0);
-  for (const m of crossings)
-    for (const b of crossingBoxes(m)) {
-      const q = b.grade ? runQuat(Math.cos(b.yaw), Math.sin(b.yaw), b.grade) : { x: 0, y: Math.sin(-b.yaw / 2), z: 0, w: Math.cos(-b.yaw / 2) };
-      // Piers, fill and end walls stop things (the deck's slab over the fill is the ground: a sweep skips ground, so
-      // fill as ground let a car on the street drive into an embankment).
-      add(b.x, b.y, b.z, b.sx / 2, b.sy / 2, b.sz / 2, q, false, b.joined ?? 0);
-    }
-  const out = [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / CROSSING_BOX, boxes: Float32Array.from(b.nums) }));
-  CROSSING_PIECES.set(crossings, out);
-  return out;
+export interface ZoneCrossings {
+  pieces: readonly ZonePiece[];
+  viaducts: readonly Viaduct[];
 }
 
-const INDEXES = new WeakMap<readonly Viaduct[], WeakMap<readonly MiamiCrossing[], ViaductIndex>>();
+const INDEXES = new WeakMap<readonly Viaduct[], WeakMap<ZoneCrossings, ViaductIndex>>();
 
 /**
  * The layout's viaduct index with a zone's crossings' roads after its own (so the layout's keep their numbers): built
  * once a process per layout viaducts and crossings (an index is read-only once made), shared by every room (each room's
  * core index holds the layout's own viaducts array).
  */
-function indexWith(core: ViaductIndex, crossings: readonly MiamiCrossing[]): ViaductIndex {
+function indexWith(core: ViaductIndex, crossings: ZoneCrossings): ViaductIndex {
   let byCore = INDEXES.get(core.viaducts);
   if (!byCore) INDEXES.set(core.viaducts, (byCore = new WeakMap()));
   let index = byCore.get(crossings);
-  if (!index) byCore.set(crossings, (index = buildViaductIndex([...core.viaducts, ...crossings.map((m): Viaduct => m.viaduct)])));
+  if (!index) byCore.set(crossings, (index = buildViaductIndex([...core.viaducts, ...crossings.viaducts])));
   return index;
 }

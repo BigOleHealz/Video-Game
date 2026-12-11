@@ -2,7 +2,6 @@ import type { Land } from '../block';
 import { coastDistance, coastGrid, coastInside } from '../coast-grid';
 import type { CoastPiece } from './coast-data';
 import { COAST_LANDS } from './coast-lands';
-import { decodeLandings } from './crossings';
 
 /**
  * Miami's ground (docs/MIAMI-ISLAND.md, MI3): the real coastline as game land, from NOAA's CUSP shoreline and the OSM
@@ -42,6 +41,14 @@ function hull(w: number, e: number, n: number, s: number, s0: number, s1: number
 /** Each Miami land's stand-in outline until its ring comes: its 8-sided hull, in MIAMI_LANDS's order. */
 export const MIAMI_HULLS: readonly (readonly (readonly [number, number])[])[] = COAST_LANDS.map(([, , w, e, n, s, s0, s1, d0, d1]) => hull(w!, e!, n!, s!, s0!, s1!, d0!, d1!));
 
+/**
+ * The real rings, set once by provideMiamiCoast (a load-once read-only table of constants, the same for every room;
+ * null until then). The lands themselves are never mutated: their `outline` reads this.
+ */
+let realRings: readonly (readonly (readonly [number, number])[])[] | null = null;
+/** Each land's seawall gaps where the crossings land (Land.seawallGaps), set with the rings; null until then. */
+let realGaps: readonly (ReadonlyMap<number, 0 | 2> | undefined)[] | null = null;
+
 /** Every Miami land, in a fixed order (appended after the city's and the base's, so no other land's index moves). */
 export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, n, s], i) => ({
   name,
@@ -50,7 +57,13 @@ export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, 
   east: e! / 10,
   north: n! / 10,
   south: s! / 10,
-  outline: MIAMI_HULLS[i]!,
+  get outline() {
+    return realRings ? realRings[i]! : MIAMI_HULLS[i]!;
+  },
+  // (undefined until the rings come, or for a land no crossing lands on: Land.seawallGaps is optional)
+  get seawallGaps() {
+    return realGaps?.[i] as ReadonlyMap<number, 0 | 2>;
+  },
   far: true,
   zone: 'miami' as const,
 }));
@@ -76,8 +89,26 @@ function decode(piece: CoastPiece): [number, number][] {
   return ring;
 }
 
+/**
+ * The coast's seawall edges at the crossings' landings (crossings-data.ts COAST_LANDINGS, baked against the same coast):
+ * per land name, edge index to mode, 0 no seawall, 2 the parapet without its rail. lands.ts provideMiamiCoast hands
+ * them to the lands with their rings.
+ */
+export function decodeLandings(rows: readonly (readonly [string, string])[]): Map<string, ReadonlyMap<number, 0 | 2>> {
+  const out = new Map<string, ReadonlyMap<number, 0 | 2>>();
+  for (const [land, edges] of rows) {
+    const m = new Map<number, 0 | 2>();
+    for (const e of edges.split(',')) {
+      const [i, mode] = e.split(':').map(Number);
+      m.set(i!, mode === 2 ? 2 : 0);
+    }
+    out.set(land, m);
+  }
+  return out;
+}
+
 /** True once provideMiamiCoast has given the lands their real rings. */
-export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_HULLS[0];
+export const miamiCoastReady = (): boolean => realRings !== null;
 
 /**
  * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`), and
@@ -88,17 +119,16 @@ export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_
 export function provideMiamiCoast(pieces: readonly CoastPiece[], landings: readonly (readonly [string, string])[]): void {
   if (miamiCoastReady()) return;
   if (pieces.length !== MIAMI_LANDS.length) throw new Error('Miami coast data does not match its lands table');
-  // The seawall's gaps where the crossings land (crossings-data.ts COAST_LANDINGS, baked against these rings): given
-  // before the rings, so nothing ever sees a ring without its gaps.
+  // The seawall's gaps where the crossings land (crossings-data.ts COAST_LANDINGS, baked against these rings): set with
+  // the rings, so nothing ever sees a ring without its gaps.
   const gaps = decodeLandings(landings);
   for (const name of gaps.keys()) if (!MIAMI_LANDS.some((l) => l.name === name)) throw new Error(`Miami landings name no land ${name}`);
-  pieces.forEach((p, i) => {
-    const l = MIAMI_LANDS[i]!;
-    if (p.name !== l.name) throw new Error(`Miami coast data out of order at ${p.name}`);
-    const g = gaps.get(l.name);
-    if (g) (l as { seawallGaps?: ReadonlyMap<number, 0 | 2> }).seawallGaps = g;
-    (l as { outline?: readonly (readonly [number, number])[] }).outline = decode(p);
+  realGaps = Object.freeze(MIAMI_LANDS.map((l) => gaps.get(l.name)));
+  const rings = pieces.map((p, i) => {
+    if (p.name !== MIAMI_LANDS[i]!.name) throw new Error(`Miami coast data out of order at ${p.name}`);
+    return Object.freeze(decode(p));
   });
+  realRings = Object.freeze(rings);
 }
 
 const named = (name: string): Land => {

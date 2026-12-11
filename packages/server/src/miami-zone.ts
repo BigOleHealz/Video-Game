@@ -1,4 +1,5 @@
-import { BlockoutColliders, decodeBlockout, decodeCrossings, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiCrossings, miamiDistance, TICK_DT, type MiamiBlockout, type MiamiCrossing, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
+import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
 import { MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
 /**
@@ -16,7 +17,7 @@ export function loadMiamiBlockout(): Promise<MiamiBlockout> {
  * into viaducts and collider pieces the first time any room's zone wakes (or the warm-up primes it), then shared by every
  * room (each makes only its own Rapier colliders, a share a tick with the ground).
  */
-export const miamiZoneCrossings = (): readonly MiamiCrossing[] => miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
+export const miamiZoneCrossings = (): ZoneCrossings => zoneCrossings(miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA)));
 
 /** Where the zone looks for players: anything with a position. */
 export interface ZoneWatcher {
