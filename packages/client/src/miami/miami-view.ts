@@ -1,21 +1,32 @@
 import * as THREE from 'three/webgpu';
-import { MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
-import { buildStreets } from '../block-view';
+import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
+import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { DecoHeroesView, type DecoContext } from './deco-heroes-view';
+import { provideCoast } from './coast';
+import { drain, miamiGroundBuild, stepFor } from './miami-ground';
+import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
+import { MiamiFar } from './miami-far';
 
 /**
- * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1): a lazy chunk, imported and built only once the camera comes
- * within MIAMI_RANGE of Miami's land, and disposed (every geometry it made) when it goes MIAMI_RANGE_SLACK further out.
- * Nothing of it is in the first download or drawn from the city.
+ * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
+ * comes within MIAMI_RANGE of Miami's land, and disposed (every geometry and material of its own) when it goes
+ * MIAMI_RANGE_SLACK further out. Nothing of it is in the first download or drawn from the city.
  *
- * MI1 draws the ground's placeholder slabs (paving, the beach strip and the seawalls, through the city's own street
- * builder) and the shallow bed of Biscayne Bay under the water (shared world/miami/bank.ts). The kit's materials are
- * shared with the city and not ours to free.
+ * It draws each land's own polygon (paving, the Atlantic beach's sand and its slope into the water, seawalls along the
+ * edges that meet the water: miami-ground.ts), the blockout on it (streets, parks and beaches, every building as plain
+ * massing: miami-blockout-view.ts, built a few tiles a frame), and the shallow bed of Biscayne Bay under the water
+ * (shared world/miami/bank.ts). The blockout's data is a chunk of its own (loadMiamiBlockout). The kit's materials are
+ * shared with the city and not ours to free; the copies made here are.
  */
 
 /** Grid step (m) of the bay's bed: it is smooth and seen through 2 to 4 m of water. */
 const BED_STEP = 60;
+/** What the view builds a frame (ms): its ground, bed, blockout and far view, a step at a time. */
+const BUILD_MS = 3;
+/** The bed's tiles (m): each its own mesh, culled on its own. */
+const BED_TILE = 1500;
 /** How far past the Miami sea's walls (m) Low's added far sea runs. */
 const MIAMI_APRON_MARGIN = 3000;
 
@@ -30,14 +41,64 @@ export interface MiamiMaterials {
   deco?: DecoContext;
 }
 
+/**
+ * The blockout's data, imported (its own chunk) and decoded, and what adds its buildings to the prediction world (made
+ * here so that code stays in this lazy chunk, out of the first download).
+ */
+export interface MiamiBlockoutLoaded {
+  data: MiamiBlockout;
+  colliders: BlockoutColliders;
+}
+
+export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
+  const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
+  const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  return { data, colliders: new BlockoutColliders(data) };
+}
+
+/**
+ * A material drawn a little nearer in the depth test (negative polygon offset), so flat layers a few centimetres apart
+ * don't fight at range: the grass and sand over the ground, the paths over those, the roads over everything. (Never the
+ * ground pushed back instead: from the air at a few hundred metres that sank it under the water, 0.9 m below.)
+ */
+function layered<T extends THREE.Material>(m: T, factor: number, units: number): T {
+  Object.assign(m, { polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: units });
+  return m;
+}
+
+/**
+ * The ground between the streets (lots, yards, plazas: the blockout has no parking or yard data) as the paving's pavers
+ * mottled over tens of metres, a little darker and warmer, so it doesn't read as one plaza kilometres wide, and the
+ * footways drawn over it in the clean paving stand out as sidewalks.
+ */
+function mottled<T extends THREE.MeshStandardNodeMaterial>(m: T): T {
+  const n = mx_noise_float(positionWorld.xz.mul(0.011));
+  m.colorNode = materialColor.rgb.mul(mix(vec3(0.84, 0.82, 0.77), vec3(0.98, 0.97, 0.94), n.mul(0.5).add(0.5)));
+  m.name = 'miami-ground';
+  return m;
+}
+
+/** The blockout's massing: vertex-coloured concrete, its sky light cut (MASSING_AO) so it doesn't fade into the haze. */
+function massingMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' });
+  m.aoNode = float(MASSING_AO);
+  return m;
+}
+
 export class MiamiView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly streets: { group: THREE.Group; dispose(): void };
-
+  private readonly materials: THREE.Material[] = [];
   private readonly apron: { dispose(): void } | null;
   /** The hero hotels (MI5), built over a few frames. */
   readonly heroes: DecoHeroesView | null;
+  /** The blockout over the ground, once attached (attachBlockout: within MIAMI_ZONE_REACH, its data loaded). */
+  blockout: MiamiBlockoutView | null = null;
+  /** The ground and massing past the far plane (miami-far.ts), with the blockout. Register it as a far layer. */
+  far: MiamiFar | null = null;
+  private readonly kit: MiamiMaterials;
+  /** The ground's build while it runs (update). */
+  private job: Generator<void, void> | null;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
@@ -45,74 +106,196 @@ export class MiamiView {
    */
   constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
-    // The slabs as the city's ground is drawn: paving, sand sloping into the water, seawalls with their coping.
-    this.streets = buildStreets({ ...layout, lands: [...MIAMI_LANDS], roads: [], buildings: [], highways: [], viaducts: [], ramps: [] }, materials, { rects: [], edges: [] });
-    this.streets.group.name = 'miami-ground';
-    this.group.add(this.streets.group);
-    const bed = new THREE.Mesh(bedGeometry(), materials.sand);
-    bed.name = 'miami-bay-bed';
-    bed.receiveShadow = true;
-    this.geometries.push(bed.geometry);
-    this.group.add(bed);
+    this.kit = materials;
+    // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
+    provideCoast();
+    this.job = this.build(layout);
     const m = MIAMI_APRON_MARGIN;
     this.heroes = materials.deco ? new DecoHeroesView(materials.deco) : null;
     if (this.heroes) this.group.add(this.heroes.group);
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
 
-  /** Per frame: the heroes' detail range. */
-  update(camX: number, camZ: number): void {
-    this.heroes?.update(camX, camZ);
+  /** The ground, seawalls and bay bed, a step at a time: about BUILD_MS a frame (update), meshes joining as they're made. */
+  private *build(layout: BlockLayout): Generator<void, void> {
+    const materials = this.kit;
+    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands);
+    const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
+    for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');
+    const beach = this.own(shoreMaterial(materials.sand));
+    for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
+    for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
+    yield;
+    const bed = bedBuild();
+    for (let r = bed.next(); !r.done; r = bed.next()) {
+      if (r.value) this.mesh(r.value, materials.sand, 'miami-bay-bed');
+      yield;
+    }
+  }
+
+  /** True while the ground and bed are still being built (tests, the debug readout). */
+  get building(): boolean {
+    return this.job !== null;
+  }
+
+  /** Builds the ground, bed and far view now (tests). */
+  buildAll(): void {
+    if (this.job) drain(this.job);
+    this.job = null;
+    this.far?.buildAll();
+  }
+
+  private own<T extends THREE.Material>(m: T): T {
+    this.materials.push(m);
+    return m;
+  }
+
+  /** Adds the blockout (streets, parks and beaches, the buildings' massing), built a few tiles a frame from here on. */
+  attachBlockout(data: MiamiBlockout): MiamiBlockoutView {
+    if (this.blockout) return this.blockout;
+    const materials = this.kit;
+    this.blockout = new MiamiBlockoutView(data, {
+      asphalt: this.own(layered(materials.asphalt.clone(), -2, -4)),
+      paving: this.own(layered(materials.sidewalk.clone(), -1.5, -3)),
+      grass: this.own(layered(materials.grass.clone(), -1, -2)),
+      sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
+      massing: this.own(massingMaterial()),
+    });
+    this.group.add(this.blockout.group);
+    this.far = new MiamiFar(data, MIAMI_LANDS);
+    this.group.add(this.far.group);
+    return this.blockout;
+  }
+
+  private mesh(g: THREE.BufferGeometry, material: THREE.Material, name: string): void {
+    this.geometries.push(g);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  /**
+   * Once a frame: builds on for about BUILD_MS (never all at once: the ground alone took 60-200 ms in one frame, the far
+   * view ~250 ms), and picks the far squares to draw.
+   */
+  update(camera: THREE.PerspectiveCamera): void {
+    const start = performance.now();
+    if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
+    const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
+    // Then the blockout's tiles nearest the camera, then the far view (only seen past the far plane) with what's left.
+    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left());
+    if (!this.job && this.far && left() > 0) this.far.step(left());
+    // The hero hotels' detail range (MI5).
+    this.heroes?.update(camera.position.x, camera.position.z);
+    this.far?.update(camera);
+  }
+
+  setNight(night: number): void {
+    this.far?.setNight(night);
   }
 
   dispose(): void {
     this.group.removeFromParent();
     this.heroes?.dispose();
-    this.streets.dispose();
+    this.blockout?.dispose();
+    this.blockout = null;
+    this.far?.dispose();
+    this.far = null;
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
+    for (const m of this.materials) m.dispose();
+    this.materials.length = 0;
   }
 }
 
-/** The bay's bed over the Miami bank's box: one grid, its cells under land left out (the slabs stand there). */
-export function bedGeometry(step = BED_STEP): THREE.BufferGeometry {
+/**
+ * The bay's bed over the Miami bank's box, in BED_TILE squares (each its own mesh and bounds, so frustum culling and the
+ * far plane leave out what's off screen: one mesh had a 5.4 km bounding sphere and was always drawn). One grid of
+ * heights across them all, so the tiles meet without a seam; cells under land are left out (the slabs stand there).
+ */
+export function bedTiles(step = BED_STEP, tile = BED_TILE): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const job = bedBuild(step, tile);
+  for (let r = job.next(); !r.done; r = job.next()) if (r.value) out.push(r.value);
+  return out;
+}
+
+/** bedTiles a step at a time: each yield a tile's geometry, or nothing between a column of heights. */
+export function* bedBuild(step = BED_STEP, tile = BED_TILE): Generator<THREE.BufferGeometry | undefined, void> {
   const b = MIAMI_BANK_BOUNDS;
   const ni = Math.ceil((b.east - b.west) / step) + 1;
   const nj = Math.ceil((b.south - b.north) / step) + 1;
-  const pos = new Float32Array(ni * nj * 3);
-  const uv = new Float32Array(ni * nj * 2);
+  const at = (i: number) => Math.min(b.east, b.west + i * step);
+  const atZ = (j: number) => Math.min(b.south, b.north + j * step);
+  const ys = new Float32Array(ni * nj);
   const wet = new Uint8Array(ni * nj);
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
-      const x = Math.min(b.east, b.west + i * step);
-      const z = Math.min(b.south, b.north + j * step);
-      const k = i * nj + j;
-      const y = seabedY(MIAMI_LANDS, x, z);
-      pos[k * 3] = x;
+      const y = seabedY(MIAMI_LANDS, at(i), atZ(j));
       // Under a slab the bed is let down out of the way (the slab and its seawall stand there).
-      pos[k * 3 + 1] = Math.min(y, WATER_LEVEL - 0.6);
-      pos[k * 3 + 2] = z;
-      uv[k * 2] = x / 8;
-      uv[k * 2 + 1] = z / 8;
-      wet[k] = y < WATER_LEVEL - 0.3 ? 1 : 0;
+      ys[i * nj + j] = Math.min(y, WATER_LEVEL - 0.6);
+      wet[i * nj + j] = y < WATER_LEVEL - 0.3 ? 1 : 0;
+    }
+    yield;
+  }
+  // A sample on land takes the deepest of the water's within two steps: the bed runs on level under the seawall, not up
+  // to just under the surface there (on a narrow water, the Miami River's 60 to 110 m, every cell has a land corner, and
+  // the bed sloped up to 0.6 m under the water across it: the water drew as the shallows' bright turquoise).
+  const under = Float32Array.from(ys);
+  for (let i = 0; i < ni; i++) {
+    for (let j = 0; j < nj; j++) {
+      if (wet[i * nj + j]) continue;
+      let deepest = Infinity;
+      for (let r = 1; r <= 2 && deepest === Infinity; r++) {
+        for (let a = Math.max(0, i - r); a <= Math.min(ni - 1, i + r); a++) {
+          for (let b = Math.max(0, j - r); b <= Math.min(nj - 1, j + r); b++) if (wet[a * nj + b]) deepest = Math.min(deepest, ys[a * nj + b]!);
+        }
+      }
+      if (deepest < Infinity) under[i * nj + j] = deepest;
     }
   }
-  const index: number[] = [];
-  for (let i = 0; i + 1 < ni; i++) {
-    for (let j = 0; j + 1 < nj; j++) {
-      const a = i * nj + j;
-      const bb = (i + 1) * nj + j;
-      const c = (i + 1) * nj + j + 1;
-      const d = i * nj + j + 1;
-      if (!wet[a] && !wet[bb] && !wet[c] && !wet[d]) continue;
-      index.push(a, d, c, a, c, bb);
+  yield;
+  const y = (i: number, j: number) => under[Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))]!;
+  const per = Math.max(1, Math.round(tile / step));
+  for (let ti = 0; ti < ni - 1; ti += per) {
+    for (let tj = 0; tj < nj - 1; tj += per) {
+      const [i1, j1] = [Math.min(ni - 1, ti + per), Math.min(nj - 1, tj + per)];
+      const [w, h] = [i1 - ti + 1, j1 - tj + 1];
+      const index: number[] = [];
+      for (let i = ti; i < i1; i++) {
+        for (let j = tj; j < j1; j++) {
+          if (!wet[i * nj + j] && !wet[(i + 1) * nj + j] && !wet[(i + 1) * nj + j + 1] && !wet[i * nj + j + 1]) continue;
+          const a = (i - ti) * h + (j - tj);
+          const [bb, c, d] = [a + h, a + h + 1, a + 1];
+          index.push(a, d, c, a, c, bb);
+        }
+      }
+      if (!index.length) continue;
+      const pos = new Float32Array(w * h * 3);
+      const nor = new Float32Array(w * h * 3);
+      const uv = new Float32Array(w * h * 2);
+      for (let i = ti; i <= i1; i++) {
+        for (let j = tj; j <= j1; j++) {
+          const k = (i - ti) * h + (j - tj);
+          const [x, z] = [at(i), atZ(j)];
+          pos.set([x, y(i, j), z], k * 3);
+          // The normal from the whole grid's heights (central differences), the same either side of a tile's edge.
+          const [dx, dz] = [(y(i + 1, j) - y(i - 1, j)) / (2 * step), (y(i, j + 1) - y(i, j - 1)) / (2 * step)];
+          const len = Math.hypot(dx, 1, dz);
+          nor.set([-dx / len, 1 / len, -dz / len], k * 3);
+          uv.set([x / 8, z / 8], k * 2);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(index);
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      yield g;
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
 }

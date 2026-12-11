@@ -19,7 +19,7 @@ export const SHORE_PROFILE: readonly { o: number; y: number; wet: number }[] = [
 /** Vertex tint: the texture is a pale grey sand, so warm it to Miami's golden-white, and darker and browner where wet. */
 const DRY = [1.0, 0.88, 0.7] as const;
 const WET = [0.6, 0.5, 0.39] as const;
-const tint = (wet: number, tone: number): [number, number, number] => [0, 1, 2].map((k) => (DRY[k]! + (WET[k]! - DRY[k]!) * wet) * tone) as [number, number, number];
+export const tint = (wet: number, tone: number): [number, number, number] => [0, 1, 2].map((k) => (DRY[k]! + (WET[k]! - DRY[k]!) * wet) * tone) as [number, number, number];
 
 /** Slow brightness drift over the beach (±5%), so the 3.5 m texture tile doesn't read as a grid. */
 export function sandTone(x: number, z: number): number {
@@ -27,7 +27,7 @@ export function sandTone(x: number, z: number): number {
   return 0.97 + 0.05 * n;
 }
 
-interface Station {
+export interface Station {
   x: number;
   z: number;
   /** Outward normal. */
@@ -38,7 +38,7 @@ interface Station {
 }
 
 /** Sweeps the profile along a run of stations: one row of vertices per station. */
-function sweep(stations: Station[]): THREE.BufferGeometry {
+export function sweep(stations: Station[]): THREE.BufferGeometry {
   const cols = SHORE_PROFILE.length;
   const pos: number[] = [];
   const uv: number[] = [];
@@ -77,7 +77,7 @@ function sweep(stations: Station[]): THREE.BufferGeometry {
 }
 
 /** Flips the winding if the first face points down, so every shore face is front-facing from above. */
-function faceUp(g: THREE.BufferGeometry): void {
+export function faceUp(g: THREE.BufferGeometry): void {
   const index = g.getIndex()!;
   const p = g.getAttribute('position');
   const v = (k: number) => new THREE.Vector3(p.getX(index.getX(k)), p.getY(index.getX(k)), p.getZ(index.getX(k)));
