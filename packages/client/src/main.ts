@@ -760,6 +760,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const districtPanes = new Map<string, number[]>();
     sim.onDistrictWake = (buildings, district) => {
       for (const b of buildings) destructibleById.set(b.id, b);
+      // A district's towers are drawn whole until hit, then chunked, like the core's (refreshTowers).
+      towers.push(...buildings.filter((b) => b.plan.tower));
       const panes = paneWallChunks(glassMap, buildings.flatMap((b) => sim.destruction.chunksOf(b)));
       for (const [id, walls] of panes) paneWalls.set(id, walls);
       districtPanes.set(district.name, [...panes.keys()]);
@@ -768,6 +770,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     sim.onDistrictFree = (buildings, district) => {
       for (const b of buildings) destructibleById.delete(b.id);
+      const gone = new Set(buildings.map((b) => b.index));
+      towers.splice(0, towers.length, ...towers.filter((b) => !gone.has(b.index)));
+      for (const index of gone) chunkedTowers.delete(index);
       for (const id of districtPanes.get(district.name) ?? []) paneWalls.delete(id);
       districtPanes.delete(district.name);
       districtCells(buildings);
@@ -4365,6 +4370,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       return fell.length;
     },
     get mounds() { return collapseView?.count ?? 0; },
+    /** Lazy destruction districts (destruction.ts): which are built here, and their chunks down. */
+    get districts() { return sim.destruction.districts.map((d) => ({ name: d.name, built: sim.destruction.built(d.name), down: [...sim.destruction.loadedBuildings()].filter((b) => b.district === d.name).reduce((n, b) => n + sim.destruction.downIn(b), 0) })); },
     /** Building fire cells burning now (building-fire-view.ts). */
     get buildingFires() { return buildingFireView?.burning ?? 0; },
     /** Soot shells laid on burnt rooms (soot-view.ts). */
