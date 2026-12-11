@@ -519,3 +519,8 @@ Chunk ids are `uint16`; the whole city fits with room to spare even after adding
 - **Rapier static collider churn:** each removed chunk modifies the static broadphase. Measured fine at 828 removals in one call; staged release spreads it further.
 - **Merged-mesh hiding:** if a cell's merged meshes aren't indexed per building, `promote` needs per-building index ranges recorded at merge time. Check before estimating phase 1 finally.
 - **Visual drift between clients** in debris (already accepted in `docs/PLAN.md`). Gameplay never depends on debris.
+
+### Lazy districts (Miami MI2, 2026-12-11)
+
+A destructible footprint with a `district` is built only when a player comes near its district or something hits it, and freed when the district empties (docs/MIAMI-ISLAND.md, "MI2 as built"). Its chunk ids are `slot << 16 | local` and its building indices `slot << 10 | local`, so the core city's ids never move and the 16-bit limit applies per district, not to the world. On the wire, snapshot chunk ids are uint32 and Rebuild/Topple building indices uint16 (protocol 137). Code that looks a chunk or building up by id goes through `Destruction.chunk(id)`, `building(index)`, `chunksOf(b)` and `loadedBuildings()`; `chunks` and `buildings` are the core's only. Fire cells, window holes, venue props and signs still cover the core only.
+

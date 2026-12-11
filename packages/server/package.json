@@ -10,6 +10,7 @@
     "perf": "node --expose-gc --import tsx perf/load.ts",
     "perf:rooms": "node --import tsx perf/rooms.ts",
     "perf:miami": "node --expose-gc --import tsx perf/miami-zone.ts",
+    "perf:districts": "node --expose-gc --import tsx perf/districts.ts",
     "perf:render": "bash perf/render-load.sh"
   },
   "dependencies": {
