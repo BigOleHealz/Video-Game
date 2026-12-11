@@ -168,7 +168,7 @@ describe('roads over roads', () => {
   });
 
   /** A bend drawn the way OSM draws one: straight legs, each `kink` rad left of the last, sampled every 4 m. */
-  const kinked = (kink: number): Viaduct => {
+  const kinked = (kink: number, grade = 0): Viaduct => {
     const path: { x: number; z: number }[] = [{ x: 0, z: 0 }];
     let [x, z, heading] = [0, 0, 0];
     for (let leg = 0; leg < 24; leg++) {
@@ -176,7 +176,7 @@ describe('roads over roads', () => {
       [x, z] = [x + Math.cos(heading) * 32, z - Math.sin(heading) * 32];
       heading += kink;
     }
-    return buildViaduct({ id: 'kinked', path, height: () => 5, width: 12, depth: 1.2 });
+    return buildViaduct({ id: 'kinked', path, height: (s) => 5 + s * grade, width: 12, depth: 1.2 });
   };
 
   it('meets each barrier piece to the next at the road face where the road bends, none standing proud of the next', () => {
@@ -221,8 +221,10 @@ describe('roads over roads', () => {
 
   it('lets a car scrape along a bending barrier at speed without catching on it', () => {
     // Left of travel is the inside of a left-hand bend (kink > 0) and the outside of a right-hand one.
-    for (const kink of [0.06, 0.12, -0.06, -0.12]) {
-      const physics = new PhysicsWorld(world([kinked(kink)]));
+    // The last two: slight inside joints on a climb, a few thousandths of a radian, as on the MacArthur's bends (the
+    // real one, where the car touches the piece behind and the one ahead at once, is crossings.test.ts's scrape).
+    for (const [kink, grade] of [[0.06, 0], [0.12, 0], [-0.06, 0], [-0.12, 0], [0.004, 0.04], [0.004, -0.04]] as const) {
+      const physics = new PhysicsWorld(world([kinked(kink, grade)]));
       // Heading east (yaw -pi/2) along the first leg, against the left barrier (left of travel is -z), steering into it.
       const car = createVehicle(1, 20, -4.1, -Math.PI / 2);
       car.y = physics.carGround(car.x, car.z, 10).y;

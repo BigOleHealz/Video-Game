@@ -10,10 +10,12 @@ import { CITY_WITH_BASE } from '../military';
 import { SUPERCAR_SPOT_PLACES } from '../supercar-spots';
 import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
-import { BlockoutColliders, decodeBlockout } from './index';
+import { decodeBlockout } from './index';
+import { BlockoutColliders } from './blockout-physics';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
+import { MIAMI_PREDICT_REACH, MIAMI_TILE_SLACK } from './residency';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
 import { MIAMI_LANDS } from './lands';
 import { provideMiamiCoast } from './coast-provide';
@@ -359,12 +361,12 @@ describe('Miami crossings in the zone (sliced fill)', () => {
     // pieces are in the same queue).
     const biggest = Math.max(most, ...zonePieces(layout.lands, 'miami').map((p) => p.cost));
     let calls = 0;
-    while (physics.zonePending('miami') > 0) {
+    do {
       const n0 = physics.colliderCount;
       physics.fillZone('miami', [{ x: crest.x, z: crest.z }], 80, 0);
       expect(physics.colliderCount - n0).toBeLessThanOrEqual(80 + biggest);
       calls++;
-    }
+    } while (physics.zonePending('miami') > 0);
     expect(calls).toBeGreaterThan(50);
     expect(Math.abs(physics.carGround(crest.x, crest.z, crest.h + 0.5).y - crest.h)).toBeLessThan(0.05);
     physics.freeZone('miami');
@@ -378,7 +380,33 @@ describe('Miami crossings in the zone (sliced fill)', () => {
     const ground = zonePieces(layout.lands, 'miami');
     const physics = new PhysicsWorld(layout);
     physics.openZone('miami', zoneCrossings(crossings()));
+    // Take every tile, make nothing (a zero budget): all of them wait.
+    physics.fillZone('miami', [], 0);
     expect(physics.zonePending('miami')).toBe(ground.length + crossingPieces(crossings()).length);
+    physics.freeZone('miami');
+    physics.dispose();
+  });
+
+  it('loads and frees the crossings per tile with the rest (F4 #1572): only near a player, all gone once they leave', () => {
+    const physics = new PhysicsWorld(layout);
+    const eb = byId('macarthur-eb');
+    const crest = eb.viaduct.points.reduce((a, b) => (b.h > a.h ? b : a));
+    const before = physics.colliderCount;
+    physics.openZone('miami', zoneCrossings(crossings()));
+    const at = [{ x: crest.x, z: crest.z }];
+    while (physics.fillZone('miami', at, 400, 0, MIAMI_PREDICT_REACH) > 0);
+    const { loaded, total } = physics.zoneTiles('miami');
+    expect(loaded).toBeGreaterThan(0);
+    expect(loaded).toBeLessThan(total);
+    // The crest's deck is solid (a car rests on it) though far crossings aren't made.
+    expect(Math.abs(physics.carGround(crest.x, crest.z, crest.h + 0.5).y - crest.h)).toBeLessThan(0.05);
+    const all = crossingPieces(crossings()).reduce((t, p) => t + p.cost, 0);
+    expect(physics.zoneBuilt('miami')).toBeLessThan(all);
+    // The player leaves for the far west of Miami: the MacArthur's tiles are freed.
+    const away = [{ x: crest.x - 6000, z: crest.z }];
+    while (physics.trimZone('miami', away, MIAMI_PREDICT_REACH + MIAMI_TILE_SLACK) > 0);
+    expect(physics.zoneBuilt('miami')).toBe(0);
+    expect(physics.colliderCount).toBe(before);
     physics.freeZone('miami');
     physics.dispose();
   });
