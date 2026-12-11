@@ -1,0 +1,11 @@
+related_5c_edge_id,strip_id,x_m,z_m,inland_offset_from_permit_guide_m,distance_along_permit_guide_m,p05_m_navd88,crest_p50_m_navd88,p95_m_navd88,distinct_xyz_returns,estimated_vertical_uncertainty_m,lidar_tiles,imagery_date,observation_status
+5c-brickell-key-010-010,6c-brickell-key-010-010-permit-strip-01,-5222.67,1125.32,0.50,1403.37,1.566,1.626,1.666,18,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-010,6c-brickell-key-010-010-permit-strip-02,-5221.78,1122.06,0.50,1399.99,1.616,1.646,1.666,42,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-010,6c-brickell-key-010-010-permit-strip-03,-5220.89,1118.80,0.50,1396.61,1.576,1.646,1.656,89,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-011,6c-brickell-key-010-011-permit-strip-01,-5216.42,1102.94,0.35,1380.13,1.616,1.646,1.696,41,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-011,6c-brickell-key-010-011-permit-strip-02,-5215.69,1099.64,0.50,1376.75,1.596,1.646,1.666,74,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-011,6c-brickell-key-010-011-permit-strip-03,-5214.82,1096.37,0.50,1373.37,1.566,1.646,1.666,96,.20,20210409_318751P.copc.laz,2023-10-21,new_inboard_control
+5c-brickell-key-010-014,6c-brickell-key-010-014-permit-strip-01,-5202.24,1048.52,0.80,1323.89,1.109,1.139,1.179,40,.20,20210409_318751L.copc.laz,2023-10-21,repeat_of_5c_control_area
+5c-brickell-key-010-014,6c-brickell-key-010-014-permit-strip-02,-5201.21,1045.30,0.65,1320.52,1.089,1.119,1.158,22,.20,20210409_318751L.copc.laz,2023-10-21,repeat_of_5c_control_area
+5c-brickell-key-010-014,6c-brickell-key-010-014-permit-strip-03,-5200.48,1042.00,0.80,1317.14,1.079,1.099,1.166,46,.20,20210409_318751L.copc.laz,2023-10-21,repeat_of_5c_control_area
+5c-brickell-key-010-014,6c-brickell-key-010-014-permit-strip-04,-5199.60,1038.74,0.80,1313.76,1.130,1.159,1.197,44,.20,20210409_318751L.copc.laz,2023-10-21,repeat_of_5c_control_area
