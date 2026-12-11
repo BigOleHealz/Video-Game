@@ -3,7 +3,7 @@ import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
 /**
- * Real Miami's coast rings (25 KB) and its crossings (the causeways and bridges, ~110 KB of JSON text), a lazy chunk:
+ * Real Miami's coast rings (25 KB) and its crossings (the causeways and bridges, ~136 KB of JSON text), a lazy chunk:
  * imported as the camera or the player comes within MIAMI_RANGE + MIAMI_RANGE_SLACK of Miami's land, or the map first
  * shows it (shared world/miami/lands.ts: until then each land's outline is its 8-sided hull). Kept for the page once in:
  * a constant, like the code that brought it. They come together, so the prediction world never opens Miami's zone with

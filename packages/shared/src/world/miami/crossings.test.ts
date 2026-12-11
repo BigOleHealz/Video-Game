@@ -11,7 +11,7 @@ import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { BlockoutColliders, decodeBlockout } from './index';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
-import { controlError, crossingBoxes, crossingPose, decodeCrossings, measuredY, miamiCrossings, roadY, sectionAt, type CarriagewayData, type CrossingsData, type MiamiCrossing } from './crossings';
+import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, roadY, sectionAt, type CarriagewayData, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
 import { MIAMI_HULLS, MIAMI_LANDS, miamiCoastReady, provideMiamiCoast } from './lands';
@@ -189,6 +189,22 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     }
     // MacArthur runs on into I-395 both ways (regression: westbound dropped 5.5 m onto it).
     expect(joints).toBe(4);
+  });
+
+  it("carries the lane counts the bridges' records publish (assets/miami/water/bridges.json)", () => {
+    // MacArthur's west (ICW) bridge was widened to 4 each way in 2013; its east bridge has 3; Port Boulevard 3 each way.
+    const crest = (id: string) => byId(id).viaduct.s[byId(id).viaduct.points.reduce((a, p, i, ps) => (p.h > ps[a]!.h ? i : a), 0)]!;
+    expect(lanesAt(byId('macarthur-eb').data, crest('macarthur-eb'))).toBe(4);
+    expect(lanesAt(byId('macarthur-wb').data, crest('macarthur-wb'))).toBe(4);
+    expect(lanesAt(byId('macarthur-eb').data, 5400)).toBe(3);
+    expect(lanesAt(byId('macarthur-wb').data, 300)).toBe(3);
+    expect(byId('port-blvd-eb').data.lanes).toBe(3);
+    expect(byId('port-blvd-wb').data.lanes).toBe(3);
+    // Every lane at least 2.9 m wide between the barriers.
+    for (const c of crossings()) {
+      const most = Math.max(c.data.lanes, ...(c.data.laneRuns ?? []).map((r) => r[2]));
+      expect((c.viaduct.width - 1) / most, c.data.id).toBeGreaterThan(2.9);
+    }
   });
 
   it('keeps twin carriageways barrier to barrier on their divider, never one deck over the other\'s lanes', () => {

@@ -97,6 +97,9 @@ function band(st: readonly Station[], s0: number, s1: number, u: number, width: 
   return tint(g, hex);
 }
 
+/** Over this length (m) a lane is added or dropped: the edge line moves out or in (MUTCD lane-shift taper, about). */
+const LANE_TAPER = 60;
+
 /** A crossing is two-way when it is one carriageway (the Venetian, the Brickell Avenue Bridge). */
 export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.length === 1;
 
@@ -107,30 +110,56 @@ export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.len
  */
 export function markings(m: MiamiCrossing, st: readonly Station[], stretches: readonly Station[][], leaves: readonly (readonly [number, number])[], out: (run: Station[], parts: Part[]) => void): void {
   const inner = m.viaduct.width / 2 - VIADUCT_BARRIER_WIDTH;
-  const lanes = Math.max(1, m.data.lanes);
   const both = twoWay(m);
-  const laneW = (2 * inner) / lanes;
-  const solid: { u: number; hex: number }[] = [
-    { u: inner - EDGE_IN, hex: PAINT.white },
+  // A carriageway restriped for more lanes on part of it (the MacArthur's widened west bridge) keeps one lane width:
+  // where it carries fewer, the lanes run from the median and the right edge line stands in, tapering out over
+  // LANE_TAPER where the extra lane begins or ends.
+  const most = Math.max(1, m.data.lanes, ...(m.data.laneRuns ?? []).map((r) => r[2]));
+  const laneW = (2 * inner) / most;
+  const runs = both ? [] : (m.data.laneRuns ?? []);
+  /** Lanes at s, fractional through a taper. */
+  const lanes = (s: number): number => {
+    let n = Math.max(1, m.data.lanes);
+    for (const [a, b, k] of runs) {
+      const t = Math.min(1, Math.max(0, Math.min(s - (a - LANE_TAPER), b + LANE_TAPER - s) / LANE_TAPER));
+      n = Math.max(n, n + (k - n) * t);
+    }
+    return n;
+  };
+  const edge = (s: number) => Math.min(inner, -inner + lanes(s) * laneW) - EDGE_IN;
+  const solid: { u: number | ((s: number) => number); hex: number }[] = [
+    { u: runs.length ? edge : inner - EDGE_IN, hex: PAINT.white },
     { u: -(inner - EDGE_IN), hex: both ? PAINT.white : PAINT.yellow },
   ];
-  const dashed: number[] = [];
+  const dashed: { u: number; from: number }[] = [];
   if (both) {
     solid.push({ u: 0.15, hex: PAINT.yellow }, { u: -0.15, hex: PAINT.yellow });
-    const per = Math.floor(lanes / 2);
-    for (let k = 1; k < per; k++) dashed.push(k * laneW, -k * laneW);
+    const per = Math.floor(most / 2);
+    for (let k = 1; k < per; k++) dashed.push({ u: k * laneW, from: 0 }, { u: -k * laneW, from: 0 });
   } else {
-    for (let k = 1; k < lanes; k++) dashed.push(-inner + k * laneW);
+    // Each lane line from the median out, shown where there is a lane past it.
+    for (let k = 1; k < most; k++) dashed.push({ u: -inner + k * laneW, from: k + 1 });
   }
   for (const run of stretches) {
     const parts: Part[] = [];
     for (const [s0, s1] of minus(run[0]!.s, run[run.length - 1]!.s, leaves)) {
-      for (const l of solid) parts.push(band(st, s0, s1, l.u, LINE, PAINT_LIFT, l.hex));
-      for (const u of dashed) {
+      for (const l of solid) {
+        const u = l.u;
+        if (typeof u === 'number') parts.push(band(st, s0, s1, u, LINE, PAINT_LIFT, l.hex));
+        else {
+          // A line that moves (a taper): short straight pieces, each at its middle's offset.
+          for (let a = s0; a < s1; ) {
+            const b = Math.min(s1, a + (Math.abs(u(a) - u(Math.min(s1, a + 6))) > 0.01 ? 4 : 1000));
+            parts.push(band(st, a, b, u((a + b) / 2), LINE, PAINT_LIFT, l.hex));
+            a = b;
+          }
+        }
+      }
+      for (const { u, from } of dashed) {
         // Dashes keep their phase along the whole line, so they run on across a change of section.
         for (let d = Math.floor(s0 / DASH_CYCLE) * DASH_CYCLE; d < s1; d += DASH_CYCLE) {
           const [a, b] = [Math.max(d, s0), Math.min(d + DASH, s1)];
-          if (b - a > 0.3) parts.push(band(st, a, b, u, LINE * 0.8, PAINT_LIFT, PAINT.white));
+          if (b - a > 0.3 && (!from || lanes((a + b) / 2) >= from - 0.01)) parts.push(band(st, a, b, u, LINE * 0.8, PAINT_LIFT, PAINT.white));
         }
       }
     }

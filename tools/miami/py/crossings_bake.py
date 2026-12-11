@@ -16,6 +16,10 @@ coast.py) and writes it into the data, so the run time never tests a land:
               average), so the deck meets the water's edge at its measured height with no step; and an open end that
               is on land comes down to its street (it runs on into MI3's streets at y 0), no steeper than END_GRADE,
               even where that lowers the end of a bridge (docs/miami/approximations.md: the land is flat until #1571)
+              (then a design pass lays the whole profile on AASHTO vertical curves, no grade past MAX_GRADE, and two
+              carriageways joined end to end meet at one height: design())
+    shift     runs of [[s, m]]: how far right of its OSM line a twin carriageway stands, so twins that OSM draws closer
+              than their decks' widths meet barrier to barrier on their divider (twin_shifts())
     landings  per coast land, the edges of its ring the crossings' roads cross: 0 no seawall at all (the road comes
               down onto the land there), 2 the parapet without the invisible rail over it (a deck passes over it,
               below the rail's top); an edge a deck clears entirely keeps its wall
@@ -40,6 +44,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CROSSINGS = ROOT / "assets" / "miami" / "crossings.json"
+MANIFEST = HERE / "crossings-manifest.json"
 COAST = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "coast-data.ts"
 OUT_TS = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "crossings-data.ts"
 
@@ -609,6 +614,16 @@ RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM")
 def main() -> int:
     coast = Coast(coast_rings())
     doc = json.loads(CROSSINGS.read_text("utf-8"))
+    # Lanes from the manifest (assets/miami/water/bridges.json's published counts): a carriageway's own, and runs
+    # [[s0, s1, lanes]] where a bridge carries more (the MacArthur's widened west bridge).
+    plan = {cw["id"]: cw for c in json.loads(MANIFEST.read_text("utf-8"))["crossings"] for cw in c["carriageways"]}
+    for c in doc["crossings"]:
+        for cw in c["carriageways"]:
+            mf = plan.get(cw["id"], {})
+            cw["lanes"] = mf.get("lanes", cw["lanes"])
+            cw.pop("laneRuns", None)
+            if mf.get("laneRuns"):
+                cw["laneRuns"] = mf["laneRuns"]
     entries = [(c, cw, resample(cw["points"])) for c in doc["crossings"] for cw in c["carriageways"]]
     joined = joints(entries)
     shifts = twin_shifts(entries, joined)

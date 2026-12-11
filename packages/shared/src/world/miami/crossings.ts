@@ -29,6 +29,8 @@ export interface CarriagewayData {
   id: string;
   name: string;
   lanes: number;
+  /** Baked from the manifest: stretches [s0, s1, lanes] that carry more lanes than `lanes` (the same deck, restriped). */
+  laneRuns?: readonly (readonly [number, number, number])[];
   /** Road width between the barriers' outer faces (m). */
   widthM: number;
   widthSource?: string;
@@ -210,6 +212,12 @@ function barrierGaps(c: CarriagewayData, path: readonly { s: number; h: number }
     gaps.push({ side: -1, s0: open, s1: end }, { side: 1, s0: open, s1: end });
   }
   return gaps;
+}
+
+/** Lanes a carriageway carries at s (its own count, or a lane run's there). */
+export function lanesAt(c: CarriagewayData, s: number): number {
+  for (const [a, b, n] of c.laneRuns ?? []) if (s >= a && s <= b) return n;
+  return c.lanes;
 }
 
 /** The span a crossing's carriageway uses: a named one if the crossing has it for this line, else the default. */

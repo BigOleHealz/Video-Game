@@ -26,7 +26,15 @@
           "ends": [
             "open",
             "open"
-          ]
+          ],
+          "laneRuns": [
+            [
+              684.2,
+              1428.7,
+              4
+            ]
+          ],
+          "lanesSource": "bridges.json: west ICW bridge 4 EB (NBI 870772, widened 2013), east channel bridge 3"
         },
         {
           "id": "macarthur-wb",
@@ -49,7 +57,15 @@
             "open"
           ],
           "widthM": 13.1,
-          "widthSource": "the eastbound twin's LiDAR width (the westbound barriers did not read)"
+          "widthSource": "the eastbound twin's LiDAR width (the westbound barriers did not read)",
+          "laneRuns": [
+            [
+              4289.3,
+              5389.1,
+              4
+            ]
+          ],
+          "lanesSource": "bridges.json: west ICW bridge 4 WB (NBI 870771; the fourth serves the mainland exit), east channel bridge 3"
         }
       ],
       "spans": {
@@ -360,11 +376,12 @@
             207.0,
             -8280.0
           ],
-          "lanes": 2,
+          "lanes": 3,
           "ends": [
             "open",
             "open"
-          ]
+          ],
+          "lanesSource": "bridges.json port-boulevard-dodge-island-bridge: 3 each way (NBI 875000/875001, published, high)"
         },
         {
           "id": "port-blvd-wb",
@@ -381,11 +398,12 @@
             -1095.0,
             -8768.0
           ],
-          "lanes": 2,
+          "lanes": 3,
           "ends": [
             "open",
             "open"
-          ]
+          ],
+          "lanesSource": "bridges.json port-boulevard-dodge-island-bridge: 3 each way (NBI 875000/875001, published, high)"
         }
       ],
       "spans": {
