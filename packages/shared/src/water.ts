@@ -5,6 +5,7 @@ import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 import { NORTH_POINT_BANK_BOUNDS, northPointBankY } from './world/north-point-bank';
 import { MIAMI_BANK_BOUNDS, miamiBankY } from './world/miami/bank';
 import { MIAMI_CHANNEL, MIAMI_SEA } from './world/miami/frame';
+import { miamiGroundY } from './world/miami/ground';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -903,7 +904,10 @@ export function carGround(lands: readonly Land[], x: number, z: number): CarGrou
     // An isle's ground drops out of the way under its made lands (cays.ts MADE_VOID, well under the street): the made
     // land standing there (the Strip's blocks on North Point) answers, later in the list.
     if (l.madeAt?.(x, z)) continue;
-    if (insideLand(l, x, z)) return { y: l.relief ? l.relief(x, z) : (l.basin && basinGround(l.basin, x, z)) ?? 0, sand: l.kind === 'sand' || !!l.relief };
+    if (!insideLand(l, x, z)) continue;
+    // Real Miami's land: its one ground (world/miami/ground.ts).
+    if (l.zone) return { y: miamiGroundY(x, z, l.groundField), sand: l.kind === 'sand' };
+    return { y: l.relief ? l.relief(x, z) : (l.basin && basinGround(l.basin, x, z)) ?? 0, sand: l.kind === 'sand' || !!l.relief };
   }
   // Out in the bay (driven off a beach): the seabed.
   return { y: seabedY(lands, x, z), sand: true };
