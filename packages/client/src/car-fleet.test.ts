@@ -227,7 +227,7 @@ describe('car fleet', () => {
 
   const pose = (over: Partial<CarPose> = {}): CarPose => ({ id: 7, x: 10, y: 0, z: -5, yaw: 0.4, wrecked: false, ...over });
 
-  it('pairs each axle\'s wheels into one draw (Low), the right wheel the left one turned half round on its own hub', () => {
+  it('draws all four wheels as one (Low): a right wheel the left one turned half round, a rear one the front on its own hub', () => {
     const car = wheeledCar();
     // Scanned cars share one wheel material across the corners.
     let shared: THREE.Material | undefined;
@@ -243,9 +243,9 @@ describe('car fleet', () => {
     paired.setModel(car);
     const wheels = (f: CarFleet) => (f.group.children as THREE.InstancedMesh[]).filter((m) => m.name.startsWith('wheel:'));
     expect(wheels(single).map((m) => m.name).sort()).toEqual(['wheel:FL', 'wheel:FR', 'wheel:RL', 'wheel:RR']);
-    expect(wheels(paired).map((m) => m.name).sort()).toEqual(['wheel:FL+FR', 'wheel:RL+RR']);
-    // Two draws fewer per style; calipers aren't paired (turned round they would sit on the wrong side of the disc).
-    expect(paired.group.children.length).toBe(single.group.children.length - 2);
+    expect(wheels(paired).map((m) => m.name)).toEqual(['wheel:FL+FR+RL+RR']);
+    // Three draws fewer per style; calipers aren't paired (turned round they would sit on the wrong side of the disc).
+    expect(paired.group.children.length).toBe(single.group.children.length - 3);
     const cars = [pose({ id: 1, wheel: 0.3, speed: 5 }), pose({ id: 2, x: 30, yaw: -1 })];
     single.update(cars, 0.1);
     paired.update(cars, 0.1);
@@ -255,19 +255,75 @@ describe('car fleet', () => {
       mesh.getMatrixAt(i, m);
       return m;
     };
-    for (const [axle, left, right] of [['wheel:FL+FR', 'wheel:FL', 'wheel:FR'], ['wheel:RL+RR', 'wheel:RL', 'wheel:RR']] as const) {
-      const mesh = byName(paired, axle);
-      expect(mesh.count).toBe(4);
-      for (const car of [0, 1]) {
-        // The left wheel exactly as unpaired; the right one on the right hub, steered and spun the same, turned half round.
-        expect(at(mesh, car * 2).equals(at(byName(single, left), car))).toBe(true);
-        const want = at(byName(single, right), car).multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-        const got = at(mesh, car * 2 + 1);
-        got.elements.forEach((v, k) => expect(v).toBeCloseTo(want.elements[k]!, 5));
+    const mesh = byName(paired, 'wheel:FL+FR+RL+RR');
+    expect(mesh.count).toBe(8);
+    for (const car of [0, 1]) {
+      for (const [k, corner] of (['FL', 'FR', 'RL', 'RR'] as const).entries()) {
+        // A left wheel exactly as unpaired; a right one on its own hub, steered and spun the same, turned half round.
+        const want = at(byName(single, `wheel:${corner}`), car);
+        if (corner[1] === 'R') want.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
+        const got = at(mesh, car * 4 + k);
+        got.elements.forEach((v, n) => expect(v).toBeCloseTo(want.elements[n]!, 5));
         // Turned, not mirrored: the winding (and so the shading) stays right.
         expect(got.determinant()).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('draws a rear caliper as its side\'s front one on the rear hub (Low), never turned onto the other side', () => {
+    const share = (car: THREE.Group) => {
+      const by = new Map<string, THREE.Material>();
+      car.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const name = (mesh.material as THREE.Material).name;
+        if (!by.has(name)) by.set(name, mesh.material as THREE.Material);
+        mesh.material = by.get(name)!;
+      });
+      return car;
+    };
+    const single = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false);
+    const paired = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false, true);
+    single.setModel(share(wheeledCar()));
+    paired.setModel(share(wheeledCar()));
+    const calipers = (f: CarFleet) => (f.group.children as THREE.InstancedMesh[]).filter((m) => m.name.startsWith('caliper:'));
+    expect(calipers(paired).map((m) => m.name).sort()).toEqual(['caliper:FL+RL', 'caliper:FR+RR']);
+    const cars = [pose({ id: 1, wheel: 0.3, speed: 5 })];
+    single.update(cars, 0.1);
+    paired.update(cars, 0.1);
+    const at = (mesh: THREE.InstancedMesh, i: number) => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(i, m);
+      return m;
+    };
+    for (const [name, corners] of [['caliper:FL+RL', ['FL', 'RL']], ['caliper:FR+RR', ['FR', 'RR']]] as const) {
+      const mesh = calipers(paired).find((m) => m.name === name)!;
+      expect(mesh.count).toBe(2);
+      corners.forEach((corner, k) => {
+        const want = at(calipers(single).find((m) => m.name === `caliper:${corner}`)!, 0);
+        at(mesh, k).elements.forEach((v, n) => expect(v).toBeCloseTo(want.elements[n]!, 5));
+      });
+    }
+    single.dispose();
+    paired.dispose();
+  });
+
+  it('keeps a rear wheel of another size apart from the front one', () => {
+    const car = wheeledCar();
+    let shared: THREE.Material | undefined;
+    car.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'Cheetah_Chrome') return;
+      shared ??= mesh.material as THREE.Material;
+      mesh.material = shared;
+      // Bigger rear wheels (a pickup's, a dragster's).
+      if (/R[LR]$/.test(mesh.parent?.name ?? '')) mesh.scale.setScalar(1.2);
+    });
+    const paired = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false, true);
+    paired.setModel(car);
+    const names = (paired.group.children as THREE.InstancedMesh[]).filter((m) => m.name.startsWith('wheel:')).map((m) => m.name);
+    expect(names).toEqual(['wheel:FL+FR', 'wheel:RL+RR']);
+    paired.dispose();
   });
 
   it('reads which corner a wheel or caliper mesh belongs to from the node names', () => {
