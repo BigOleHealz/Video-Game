@@ -26,6 +26,11 @@ describe('car lights', () => {
     expect(carLit({ ...car, driven: true, wrecked: true })).toBe(false);
   });
 
+  it("an SUV's clear cover over its red tail lamps isn't a reversing lamp (the cluster would shine white)", () => {
+    const wagon = STYLES.find((s) => s.id === 'wagon')!;
+    expect(wagon.lamps?.reverse ?? wagon.lamps?.tail).not.toContain('Suv_Lens');
+  });
+
   it('every car model lights its own lamp lenses (no floating lamp cards)', () => {
     for (const style of [...STYLES, POLICE_STYLE, ARMORED_STYLE]) {
       expect(style.lamps?.head.length, style.id).toBeGreaterThan(0);

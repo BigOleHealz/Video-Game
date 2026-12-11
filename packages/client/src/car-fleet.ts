@@ -988,7 +988,9 @@ export class CarFleet {
     const lamps = this.style.lamps;
     const head = !!lamps?.head.includes(mat.name);
     const tail = !!lamps?.tail.includes(mat.name);
-    if (!head && !tail) return;
+    // Reversing lamps: the white parts of the materials named for them, or else of the tail lamps' own lenses.
+    const reverses = lamps?.reverse ? lamps.reverse.includes(mat.name) : tail;
+    if (!head && !tail && !reverses) return;
     const L = this.crumpleBox.length;
     const glass = this.style.glass.includes(mat.name) && !!geometry.getAttribute('carPane');
     const p = positionGeometry;
@@ -1001,7 +1003,7 @@ export class CarFleet {
     const c = materialColor.rgb;
     const peak = max(c.r, max(c.g, c.b));
     const red = tail ? smoothstep(0.5, 0.8, c.r.sub(max(c.g, c.b)).div(c.r.max(1e-4))) : float(0);
-    const white = float(1).sub(smoothstep(0.15, 0.35, peak.sub(min(c.r, min(c.g, c.b))).div(peak.max(1e-4)))).mul(smoothstep(0.05, 0.2, peak));
+    const white = float(reverses ? 1 : 0).mul(float(1).sub(smoothstep(0.15, 0.35, peak.sub(min(c.r, min(c.g, c.b))).div(peak.max(1e-4)))).mul(smoothstep(0.05, 0.2, peak)));
     const box = this.lensBox(geometry, L, glass);
     // The lamp's own falloff across its housing: a soft plateau over the middle of the lens that dims toward its rim. Only
     // where one material is just the tail lamps (a lens shared with the indicators or the reversing lamps spans more).
