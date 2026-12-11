@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { BlockoutColliders, decodeBlockout, MIAMI_HERO_IDS, MIAMI_LANDS, CITY_WITH_BASE } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_HERO_IDS, MIAMI_LANDS, CITY_WITH_BASE, miamiToWorld } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MiamiBlockoutView } from './miami-blockout-view';
 import { miamiGround } from './miami-ground';
@@ -15,13 +15,15 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('builds tiles nearest the camera first, a few a frame, then everything, each mesh one draw within the vertex-buffer limit', () => {
     const view = new MiamiBlockoutView(d, materials());
     const total = view.pending;
-    view.update(4580, 3765, 0);
+    // Ocean Drive at 8th Street (packet-local 80, -335).
+    const at = miamiToWorld(80, -335);
+    view.update(at.x, at.z, 0);
     expect(view.pending).toBe(total - 1);
     // The first tile built is the one under the camera (Ocean Drive).
     const first = view.group.children[0] as THREE.Mesh;
     first.geometry.computeBoundingBox();
     const box = first.geometry.boundingBox!;
-    expect(box.min.x - 600 < 4580 && box.max.x + 600 > 4580 && box.min.z - 600 < 3765 && box.max.z + 600 > 3765).toBe(true);
+    expect(box.min.x - 600 < at.x && box.max.x + 600 > at.x && box.min.z - 600 < at.z && box.max.z + 600 > at.z).toBe(true);
     view.buildAll();
     expect(view.pending).toBe(0);
     expect(view.counts.buildings).toBe(d.ids.length);

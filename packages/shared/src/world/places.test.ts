@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLACES, placeStart, resolvePlace } from './places';
 import { mapPois } from './map';
 import { BASE_SPAWN, CITY_WITH_BASE } from './military';
+import { fromFirstMiamiFrame, miamiToWorld } from './miami/frame';
 
 describe('place links', () => {
   it('resolves every place in the city with the base, and the pinned ones from their map pins', () => {
@@ -31,5 +32,17 @@ describe('place links', () => {
     expect(resolvePlace(CITY_WITH_BASE, '10,20,7')!.yaw).toBeCloseTo(7 - 2 * Math.PI);
     expect(resolvePlace(CITY_WITH_BASE, 'sawgrass')!.id).toBe('sawgrass');
     for (const bad of ['', 'nowhere', '10', '10,', ',10', '1,2,3,4', 'NaN,1', '1e9,1', '99999,0', '0,-4000', '0,160', '1;2', 'x'.repeat(40)]) expect(resolvePlace(CITY_WITH_BASE, bad), bad).toBeNull();
+  });
+
+  it('still reads an x,z link written before Miami moved north of the map (regression: 700 ticket links)', () => {
+    // Ocean Drive at 8th Street was world (4580, 3765) while Miami stood south of the map; that spot is outside the
+    // world now, and the same street corner is 12,288 m north.
+    const now = miamiToWorld(80, -335);
+    expect(resolvePlace(CITY_WITH_BASE, '4580,3765,1.5')).toMatchObject({ x: now.x, z: now.z, yaw: 1.5, id: '' });
+    // A spot inside today's world is never shifted, and one that was outside the first Miami sea stays refused.
+    expect(resolvePlace(CITY_WITH_BASE, `${now.x},${now.z}`)).toMatchObject({ x: now.x, z: now.z });
+    expect(resolvePlace(CITY_WITH_BASE, '4580,1000')).toBeNull();
+    expect(resolvePlace(CITY_WITH_BASE, '4580,9000')).toBeNull();
+    expect(fromFirstMiamiFrame(10, 20)).toBeNull();
   });
 });

@@ -220,7 +220,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
     out.push({ id: 'smuggler-camp', kind: PoiKind.Bank, name: "Smuggler's camp", note: 'a stash in the shack; the buyer waits at its dock for the swamp drops', x: CAMP_SHACK.x, z: CAMP_SHACK.z });
   }
-  // Real Miami at 1:1 (docs/MIAMI-ISLAND.md, MI3), south of the map: its districts, parks and islands, where the layout has
+  // Real Miami at 1:1 (docs/MIAMI-ISLAND.md, MI3), north of the map: its districts, parks and islands, where the layout has
   // their land. Real public names only.
   const S = MIAMI_SPOTS;
   if (lands.includes(MIAMI_BEACH)) {

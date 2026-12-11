@@ -5,12 +5,16 @@
  * have, Miami has a bank of its own, merged into the seabed by taking the higher of it and the open sea's floor.
  *
  * MI1's bank: the bay flats (about 3 m, with a gentle swell of the floor), the Atlantic shelf east of Miami Beach's real
- * waterline (3 m at the beach to about 11 m at the east wall: MI3 follows the real waterline), and a fall north into the
- * deep channel towards Isla Larga. MI3 adds the dredged channels (CHANNELS: the Miami River, Brickell Key's channel, the
+ * waterline (3 m at the beach to about 11 m at the east wall: MI3 follows the real waterline), and a fall south into the
+ * deep channel towards Sawgrass Island and North Point (Miami stands north of the original map). MI3 adds the dredged channels (CHANNELS: the Miami River, Brickell Key's channel, the
  * Main Channel and Government Cut); the Intracoastal is still to come.
  *
- * Import-free, as cay-bank.ts is (water.ts asks it for the seabed, and everything imports water.ts).
+ * Every table here is in packet-local metres (from Ocean Drive and 5th Street: x east, z south), and miamiBankY takes
+ * the world's: only frame.ts's MIAMI_ORIGIN places it. It imports nothing else (water.ts asks it for the seabed, and
+ * everything imports water.ts; frame.ts is pure data).
  */
+import { MIAMI_ORIGIN } from './frame';
+
 
 /** The water's surface (water.ts WATER_LEVEL, repeated to keep this module import-free). */
 const SURFACE = -0.9;
@@ -20,9 +24,11 @@ const FLATS_SWELL = 0.7;
 /** The Atlantic shelf: depth at the waterline and how much deeper it gets over SHELF_RUN metres out. */
 const SHELF_RUN = 600;
 const SHELF_GAIN = 8;
-/** The bank falls into the deep channel north of these latitudes (z), over FALL metres. */
-const FALL_FOOT = 1350;
-const FALL_TOP = 1900;
+/** The Miami sea's box (frame.ts MIAMI_SEA), packet-local. */
+const SEA = { west: -8100, east: 860, north: -2200, south: 3400 } as const;
+/** The bank falls into the deep channel south of the sea's south wall (local z), from FALL_TOP down to FALL_FOOT. */
+const FALL_TOP = SEA.south;
+const FALL_FOOT = SEA.south + 550;
 
 /**
  * The Atlantic waterline (CUSP), as x at latitude z, every 200 m: Miami Beach's beach (its sand's seaward edge, MI3's
@@ -30,13 +36,13 @@ const FALL_TOP = 1900;
  * (OSM beach, approximate: those islands are still slabs or left out). Repeated here to keep this module import-free.
  */
 const ATLANTIC_SHORE: readonly (readonly [number, number])[] = [
-  [1900, 5102.4], [2100, 5063.1], [2300, 5029.9], [2500, 4998.5], [2700, 4975.3], [2900, 4953.9], [3100, 4923.2], [3300, 4908.5], [3500, 4886.1],
-  [3700, 4855.5], [3900, 4800.3], [4100, 4745.6], [4300, 4710.1], [4500, 4686.3], [4700, 4664.7], [4900, 4650.6], [5100, 4664.5], [5279, 4689],
-  [5535, 4237], [6098, 3949], [6900, 3478], [7500, 3414],
+  [-2200, 602.4], [-2000, 563.1], [-1800, 529.9], [-1600, 498.5], [-1400, 475.3], [-1200, 453.9], [-1000, 423.2], [-800, 408.5], [-600, 386.1],
+  [-400, 355.5], [-200, 300.3], [0, 245.6], [200, 210.1], [400, 186.3], [600, 164.7], [800, 150.6], [1000, 164.5], [1179, 189],
+  [1435, -263], [1998, -551], [2800, -1022], [3400, -1086],
 ];
 
-/** The Atlantic waterline's x at latitude z (straight between the samples, level past the ends). */
-export function miamiAtlanticShoreX(z: number): number {
+/** The Atlantic waterline's x at latitude z, both packet-local (straight between the samples, level past the ends). */
+function atlanticShoreX(z: number): number {
   const t = ATLANTIC_SHORE;
   if (z <= t[0]![0]) return t[0]![1];
   for (let i = 1; i < t.length; i++) {
@@ -49,8 +55,13 @@ export function miamiAtlanticShoreX(z: number): number {
   return t[t.length - 1]![1];
 }
 
-/** The box the bank stays inside (quick rejection), world metres: the Miami sea and the channel's south part. */
-export const MIAMI_BANK_BOUNDS = { west: -3600, east: 5360, north: FALL_FOOT, south: 7500 } as const;
+/** The Atlantic waterline's world x at world latitude z. */
+export function miamiAtlanticShoreX(z: number): number {
+  return atlanticShoreX(z - MIAMI_ORIGIN.z) + MIAMI_ORIGIN.x;
+}
+
+/** The box the bank stays inside (quick rejection), world metres: the Miami sea and the channel's north part. */
+export const MIAMI_BANK_BOUNDS = { west: SEA.west + MIAMI_ORIGIN.x, east: SEA.east + MIAMI_ORIGIN.x, north: SEA.north + MIAMI_ORIGIN.z, south: FALL_FOOT + MIAMI_ORIGIN.z } as const;
 
 const smooth = (a: number, b: number, t: number): number => {
   const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
@@ -91,22 +102,22 @@ const channel = (line: readonly (readonly [number, number])[], depth: number, fl
 const CHANNELS: readonly Channel[] = [
   // The Miami River, from the west wall (where it runs on inland) to its mouth on the bay.
   channel([
-    [-3640, 3330], [-3500, 3400], [-3400, 3500], [-3270, 3600], [-3100, 3700], [-2926, 3800], [-2719, 3900], [-2651, 4000],
-    [-2537, 4100], [-2449, 4200], [-2393, 4300], [-2343, 4400], [-2300, 4534], [-2200, 4680], [-2100, 4773], [-2000, 4805],
-    [-1900, 4803], [-1800, 4783], [-1700, 4718], [-1600, 4632], [-1500, 4618], [-1400, 4650], [-1300, 4664], [-1200, 4651],
-    [-1100, 4640], [-1000, 4625],
+    [-8140, -770], [-8000, -700], [-7900, -600], [-7770, -500], [-7600, -400], [-7426, -300], [-7219, -200], [-7151, -100],
+    [-7037, 0], [-6949, 100], [-6893, 200], [-6843, 300], [-6800, 434], [-6700, 580], [-6600, 673], [-6500, 705],
+    [-6400, 703], [-6300, 683], [-6200, 618], [-6100, 532], [-6000, 518], [-5900, 550], [-5800, 564], [-5700, 551],
+    [-5600, 540], [-5500, 525],
   ], 6, 30, 55),
   // Brickell Key's channel, between the key and the Brickell shore, from the river's mouth south to the bay.
-  channel([[-1100, 4640], [-1092, 4760], [-1090, 5000], [-1092, 5250], [-1080, 5400]], 5, 15, 30),
+  channel([[-5600, 540], [-5592, 660], [-5590, 900], [-5592, 1150], [-5580, 1300]], 5, 15, 30),
   // The port's Main Channel along Dodge Island's south shore, then Government Cut between South Pointe and Fisher
   // Island, out onto the Atlantic shelf.
   channel([
-    [1000, 5060], [1600, 5130], [2600, 5150], [3000, 5160], [3600, 5140], [4000, 5135], [4200, 5233], [4400, 5324],
-    [4600, 5416], [4800, 5500], [5400, 5760],
+    [-3500, 960], [-2900, 1030], [-1900, 1050], [-1500, 1060], [-900, 1040], [-500, 1035], [-300, 1133], [-100, 1224],
+    [100, 1316], [300, 1400], [900, 1660],
   ], 13, 60, 110),
 ];
 
-/** The deepest a dredged channel makes the water at (x, z) (m), 0 off them all. */
+/** The deepest a dredged channel makes the water at packet-local (x, z) (m), 0 off them all. */
 function dredged(x: number, z: number): number {
   let most = 0;
   for (const c of CHANNELS) {
@@ -126,19 +137,22 @@ function dredged(x: number, z: number): number {
   return most;
 }
 
-/** The Miami bank's seabed at (x, z), or -Infinity outside its box. */
-export function miamiBankY(x: number, z: number): number {
+/** The Miami bank's seabed at world (x, z), or -Infinity outside its box. */
+export function miamiBankY(wx: number, wz: number): number {
   const b = MIAMI_BANK_BOUNDS;
-  if (x < b.west || x > b.east || z < b.north || z > b.south) return -Infinity;
+  if (wx < b.west || wx > b.east || wz < b.north || wz > b.south) return -Infinity;
+  // Everything below is packet-local.
+  const x = wx - MIAMI_ORIGIN.x;
+  const z = wz - MIAMI_ORIGIN.z;
   // A broad, slow swell on the flats (sand ridges and grass beds a few hundred metres across).
   const swell = FLATS_SWELL * (0.6 * Math.sin(x * 0.0071 + z * 0.0043) + 0.4 * Math.sin(x * -0.0029 + z * 0.0113 + 1.7));
   let depth = FLATS + swell;
   // East of Miami Beach's waterline, the Atlantic shelf: shallow at the beach, deepening out to the east wall.
-  const out = x - miamiAtlanticShoreX(z);
+  const out = x - atlanticShoreX(z);
   if (out > 0) depth = FLATS + SHELF_GAIN * smooth(0, SHELF_RUN, out) + swell * (1 - smooth(0, 200, out));
   // The dredged channels, where they're deeper than the bank (the channel's sides ease into it).
   depth = Math.max(depth, dredged(x, z));
-  // North of the Miami sea, the bank falls away into the channel's deep water (where the open seabed takes over).
-  const fall = 1 - smooth(FALL_FOOT, FALL_TOP, z);
+  // South of the Miami sea, the bank falls away into the channel's deep water (where the open seabed takes over).
+  const fall = smooth(FALL_TOP, FALL_FOOT, z);
   return SURFACE - depth - 70 * fall;
 }

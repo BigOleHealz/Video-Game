@@ -12,7 +12,7 @@
   ],
   "miamiOrigin": [
    4500.0,
-   4100.0
+   -8188.0
   ],
   "rule": "world = (UTM_E - originE, originN - UTM_N) + miamiOrigin; x east, z south, metres"
  },

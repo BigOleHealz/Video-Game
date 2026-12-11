@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, MIAMI_LANDS, MIAMI_SEA, WATER_LEVEL } from '@game/shared';
+import { CITY_WITH_BASE, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, WATER_LEVEL } from '@game/shared';
 import { miamiGround, miamiGroundBuild } from './miami-ground';
 import { apronCells, LOW_SEA_BOX } from '../skyline-plan';
 import { bedBuild, bedTiles } from './miami-view';
@@ -41,7 +41,7 @@ describe("real Miami's lazy view (docs/MIAMI-ISLAND.md, MI1)", () => {
   });
 
   it("adds Low's far sea only where the plan's stops, over and past the Miami sea", () => {
-    const sea = apronCells({ west: MIAMI_SEA.west - 3000, east: MIAMI_SEA.east + 3000, north: 520, south: MIAMI_SEA.south + 3000 }, LOW_SEA_BOX);
+    const sea = apronCells({ west: MIAMI_SEA.west - 3000, east: MIAMI_SEA.east + 3000, north: MIAMI_SEA.north - 3000, south: MIAMI_CHANNEL.south }, LOW_SEA_BOX);
     expect(sea.positions.length).toBeGreaterThan(0);
     for (let i = 0; i < sea.positions.length; i += 18) {
       // Each cell's centre (its first and third corners).
@@ -49,6 +49,6 @@ describe("real Miami's lazy view (docs/MIAMI-ISLAND.md, MI1)", () => {
       expect(cx > LOW_SEA_BOX.west && cx < LOW_SEA_BOX.east && cz > LOW_SEA_BOX.north && cz < LOW_SEA_BOX.south).toBe(false);
     }
     // The Miami sea's far corner is covered.
-    expect(LOW_SEA_BOX.south).toBeLessThan(MIAMI_SEA.south);
+    expect(LOW_SEA_BOX.north).toBeGreaterThan(MIAMI_SEA.north);
   });
 });
