@@ -1807,7 +1807,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   }, profile.tier === 'high', (car) => {
     const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
     return (f?.loaded ? f : fleet).headlamp;
-  });
+  }, (car) => {
+    const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
+    return (f?.loaded ? f : fleet).tailLamp;
+  }, profile.bloom);
   world.scene.add(carLights.group);
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
@@ -4804,6 +4807,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     drawnAt: (id: number) => { const v = drawnAt(id); return v ? { x: v.x, y: v.y, z: v.z } : null; },
     /** Extra cars drawn as if from a snapshot (for visual checks of liveries, light bars and drivers). */
     extraCars: [] as CarPose[],
+    /** For screenshots and tests: holds a car's brake and reversing lamps (0..1) whatever its speed says, by car id. */
+    lampHold: {} as Record<number, { brake?: number; reverse?: number }>,
+    /** Tail lamp halos drawn last frame (after dark). */
+    get tailHalos() { return carLights.halos; },
     /** Tests and screenshots: hold every drawbridge open in this client's drawing and physics (the server's schedule aside). */
     openBridges: false,
     /** Shader builds moved off the frame that first drew them: still pending, and the last ones' materials and costs. */
@@ -7140,6 +7147,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     }
     // Head, tail and brake lamp levels, which the fleets light the models' own lenses by.
     carLights.prepare(carPoses, frameDt);
+    for (const car of carPoses) {
+      const hold = debug.lampHold[car.id];
+      if (hold) Object.assign(car, hold);
+    }
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
     // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while that loads).
     truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
