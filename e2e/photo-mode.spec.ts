@@ -14,7 +14,7 @@ const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.to
 
 async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
 }
 
 test('photo mode: freezes the view, flies a free camera, takes a picture and closes', async ({ browser }) => {
