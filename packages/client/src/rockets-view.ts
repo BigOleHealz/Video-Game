@@ -85,6 +85,9 @@ export class RocketsView {
   /** A 60 mm mortar bomb along -Z: the teardrop body (nose forward), the tail boom and its fins. Olive with a yellow band. */
   private bombGeometry = mortarBombGeometry();
   private bombMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x4d5238, roughness: 0.55, metalness: 0.3 });
+  /** A fort gun's cannonball: a black iron ball (about a 24-pounder's, 14 cm across). */
+  private ballGeometry = new THREE.SphereGeometry(0.07, 12, 8);
+  private ballMaterial = new THREE.MeshStandardNodeMaterial({ color: 0x1d1d1f, roughness: 0.5, metalness: 0.6 });
   /** A GMLRS rocket along -Z: about 4 m of 227 mm body, an ogive nose, canards up front and fins at the tail. */
   private gmlrsGeometry = gmlrsGeometry();
   private gmlrsMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xc9c6b8, roughness: 0.5, metalness: 0.25 });
@@ -117,6 +120,12 @@ export class RocketsView {
       bomb.castShadow = true;
       this.group.add(bomb);
       return bomb;
+    }
+    if (kind === RocketKind.Cannonball) {
+      const ball = new THREE.Mesh(this.ballGeometry, this.ballMaterial);
+      ball.castShadow = true;
+      this.group.add(ball);
+      return ball;
     }
     if (kind === RocketKind.Shell || isNavalShell(kind)) {
       const shell = new THREE.Mesh(this.shellGeometry, this.shellMaterial);
@@ -205,10 +214,10 @@ export class RocketsView {
         continue;
       }
       this.flying.set(r.id, { rocket: r, mesh: this.mesh(r.kind), last: null, born: r.tick });
-      // An aircraft's (and a HIMARS's, and the destroyer's missiles) rockets aren't predicted, so our own launch flashes here too.
+      // An aircraft's (and a HIMARS's, the destroyer's missiles and a fort gun's) rockets aren't predicted, so our own launch flashes here too.
       const shipLaunch = isLandMissile(r.kind) || isAirMissile(r.kind) || isTorpedo(r.kind);
-      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind) || shipLaunch) {
-        if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
+      if (r.shooter !== self || r.kind === RocketKind.Hydra || r.kind === RocketKind.Missile || isHimarsRocket(r.kind) || shipLaunch || r.kind === RocketKind.Cannonball) {
+        if (r.kind === RocketKind.Shell || isNavalShell(r.kind) || r.kind === RocketKind.Cannonball) this.fx.cannon(r.x, r.y, r.z, r.dx, r.dy, r.dz);
         else if (!isBallistic(r.kind) && !shipLaunch) this.fx.launch(r.x, r.y, r.z, r.dx, r.dy, r.dz, tubeBehind(r.kind));
         this.onLaunch(r);
       }
@@ -230,7 +239,7 @@ export class RocketsView {
     const out: RocketSound[] = [];
     const add = (id: number, f: Flying) => {
       // A tank shell has no motor to roar.
-      if (f.rocket.kind === RocketKind.Shell || isNavalShell(f.rocket.kind) || isMortar(f.rocket.kind)) return;
+      if (f.rocket.kind === RocketKind.Shell || isNavalShell(f.rocket.kind) || f.rocket.kind === RocketKind.Cannonball || isMortar(f.rocket.kind)) return;
       const p = f.mesh.position;
       out.push({ id, x: p.x, y: p.y, z: p.z, dx: f.rocket.dx, dy: f.rocket.dy, dz: f.rocket.dz });
     };
@@ -319,7 +328,7 @@ export class RocketsView {
       return;
     }
     if (r.kind === RocketKind.Shell || isNavalShell(r.kind)) this.fx.shellTrail(from.x, from.y, from.z, at.x, at.y, at.z);
-    else if (isMortar(r.kind)) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
+    else if (isMortar(r.kind) || r.kind === RocketKind.Cannonball) this.fx.mortarTrail(from.x, from.y, from.z, at.x, at.y, at.z);
     else if (isHimarsRocket(r.kind) || isAirMissile(r.kind) || (isLandMissile(r.kind) && tick - (f.born ?? r.tick) < BOOST_TICKS + 6)) {
       // A HIMARS rocket's motor, an anti-air missile's, and a land attack missile's booster out of its cell: the thick
       // white exhaust. The land attack missile's cruise engine after that only leaves a thin trail (below).
@@ -349,6 +358,8 @@ export class RocketsView {
     this.shellMaterial.dispose();
     this.bombGeometry.dispose();
     this.bombMaterial.dispose();
+    this.ballGeometry.dispose();
+    this.ballMaterial.dispose();
     this.gmlrsGeometry.dispose();
     this.gmlrsMaterial.dispose();
     this.group.removeFromParent();

@@ -58,6 +58,7 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
   - `MIAMI_ZONE_REACH` 1500 m, measured to Miami *land* (`miamiDistance`)
   - `MIAMI_ZONE_LINGER` 60 s
   - `MIAMI_RANGE` (client chunk): 2000 on main, 1800 on MI3, so it has drifted. #1578 settles one value.
+  - **Planned, MI15 (#1585, [NORTH.md](NORTH.md) §5):** `MIAMI_NORTH` x 3100..5360, z 1100..1900, joined with `MIAMI_SEA` in `MIAMI_EXTENT`. Every "is this Miami" test (data clip, respawn, map coverage, placement checks) reads `inMiamiExtent`, not `MIAMI_SEA`. The sea rectangles and `seaWalls()` don't change: the new land sits inside `MIAMI_CHANNEL`. The zone reach is re-measured then, because Miami land comes within about 1.1 km of Isla Larga. MI15b adds `MIAMI_MAINLAND_NORTH` (extent, x -3600..600, z 200..1900) and `MIAMI_BAY_NORTH` (sea, x -950..600, z 200..1900, which opens the bay's south wall between x -536 and 600), trims the Westshore far region to z 200 and removes four backdrop keys. Miami land then ends about 1.3 km from the mainland spawn, so the `edgewater` and `wynwood` districts load per tile by distance, never by `MIAMI_RANGE` (#1608).
 - **Heights:**
   - Game y 0 is the ground on Miami land, and that is the rule today.
   - `navd88ToGameY` uses `MSL_NAVD88 = −0.25`, which is an estimate (NOAA datums are blocked from cloud).

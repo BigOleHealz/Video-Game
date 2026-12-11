@@ -86,6 +86,12 @@ The other 50 fabric tiles (#1365 to #1384, #1386 to #1415), three or four at a t
 
 MI11 horizon and PortMiami, MI13 nightlife and crowds, MI14 beach life, destruction on (#1535 to #1539), the realism passes and the phone pass.
 
+### W6 · north extension (after the south part)
+
+MI15 has two halves, both after the south part. **MI15a** (#1583, [NORTH.md](NORTH.md) part A) extends Miami Beach from z 1900 north to the Collins Canal. The owner wants the south finished first, so the checkpoint #1584 (owner go, blocked by MI14 #1206) blocks every ticket in it. Then: #1585 (frame and zone reach) and the Codex research #1587 → data #1586 → land #1588 → streets #1589 → blockout #1590 → owner review N #1591 → the nine landmarks (#1432, #1592 to #1599), the fabric tiles #1600 and #1601 and the streetscape #1602 side by side → city systems #1603 → perf and sign-off #1604. The Codex brief can go out before #1584 closes, since research changes nothing in the game.
+
+**MI15b** (#1606, NORTH.md part B) extends the mainland to Wynwood (NE/NW 36th Street): #1607 (frame, sea, the Westshore trim) → **#1608, the spawn gate** (Miami land ends about 1.3 km from spawn, so streaming and the spawn budgets are proven first) → data #1609 and research #1610 → land #1611 → streets #1612 → blockout #1613 → review #1614 → landmarks #1615 to #1620, street art #1621, fabric #1622 to #1631 and streetscape #1632 → city systems #1633 → sign-off #1634.
+
 ### Critical paths
 
 - **Fabric (longest):** MI3 merge → #1569 → #1571 and #1577 → #1348 → kit types and #1360 (needs #1572) → pilots → review 4 → 50 tiles → perf gates #1479 and #1480 → MI11 → MI14 realism passes.
@@ -102,7 +108,7 @@ The briefs are in `/mnt/project-files/miami-island/codex-handoff-5/`. Each drop 
 
 | Drop | Tickets |
 | --- | --- |
-| 5a civic | #1244 Views Cafe, #1273 Police HQ, #1432 Convention Center, #1434 City Hall, Holocaust Memorial and Botanical Garden, #1475 PAMM, Frost and Museum Park. **#1432 and #1434 also wait on owner question 2** (they lie north of the data edge). |
+| 5a civic | #1244 Views Cafe, #1273 Police HQ, #1434 City Hall, #1475 PAMM, Frost and Museum Park. (#1432 Convention Center moved to MI15, W6, with the Holocaust Memorial #1592 and the Botanical Garden #1593.) |
 | 5b towers | none. The gap ticket #1345 itself. |
 | 5c water | none outside the gap tickets #1343 and #1347. Terminal G in #1497 stays as hoarding until 5c. |
 
@@ -112,7 +118,7 @@ The briefs are in `/mnt/project-files/miami-island/codex-handoff-5/`. Each drop 
 - **5b:** night-look rows for the MI6 hotels and the MI8 and MI9 towers; street and construction photos for the MI9 and construction-site towers (#1288 to #1293, #1452 to #1455); the MI10 tower groups #1456 to #1464; Freedom Tower; lifeguard colours (#1447: one reused stand, recoloured per station); Metro station order and levels; night skyline (#1306, #1308, #1548).
 - **5c:** seawall crests (#1341 and every waterfront ticket through it), grade breaks in the parks and Brickell Key, bridge clearances and soffits (#1339, #1232, #1485, #1228, #1233, #1506), the beach profiles and kerb offset (#1338, #1449), bathymetry notes (#1344), PortMiami details (#1495, #1497 to #1499), two river marinas (#1511).
 
-**Not in any drop: OSM lane counts.** Overture has no lanes, and #1450 planned to read them from Geofabrik's Florida extract, which this cloud environment refuses (checked 2026-12-11, along with planet.openstreetmap.org). Without them every city street gets a class-default lane count. Either the owner allows `download.geofabrik.de` for the cloud environment, or a Codex session extracts the OSM lane tags for the Miami way ids. That is needed before #1450 (W3), so it isn't urgent today.
+**Not in any drop: OSM lane counts.** Overture has no lanes, so #1450 reads them from Geofabrik's Florida extract. **The owner allowed `download.geofabrik.de` in the cloud environment on 2026-12-11**, so the lane counts are extracted at the road-graph stage (#1450, W3) as planned, and class defaults stay only for untagged ways. A first check from a cloud thread that day still got connection resets from the host; if that persists, the one download runs on the owner's computer through the device folder tools, or Codex extracts the tags. #1450's addendum says this.
 
 ## 6. Stale specs the audit corrected
 
@@ -142,13 +148,15 @@ The requirements matrix is unchanged: no ticket gained or lost a requirement. On
 1. **Review and merge MI3 (#1563).** Everything but #1576 and the data lanes waits on it. It includes signing off the Clevelander and Miami Tower position misses.
 2. **Review MI5 (#1561), and merge it together with #1573** so the live game never has the invisible terrace walls.
 3. **Merge MI2 (#1213)** whenever convenient. It only has to land before #1574.
-4. **Lane data:** allow `download.geofabrik.de` in the cloud environment's network settings, or give lane extraction to Codex. Without one of them, Miami traffic runs on guessed lane counts.
-5. **Owner question 2:** extend the data north of z 1900 for the Convention Center, Holocaust Memorial and Botanical Garden, or leave them out. They stay held either way until you answer.
+4. ~~**Lane data.**~~ Answered 2026-12-11: `download.geofabrik.de` is allowed; #1450 reads the OSM lane tags.
+5. ~~**Owner question 2.**~~ Answered 2026-12-11: leave the Convention Center, the Holocaust Memorial and the Botanical Garden out of the current build and extend the data north in a separate phase after the south part: MI15, wave W6 in §4. #1432 moved into it; #1434 is City Hall only.
+6. **MI15's limits** (asked on #1584): the Beach to the Collins Canal and about 24th Street (default); the mainland to NE/NW 36th Street (default) or the Design District; remove the four backdrop keys in the north bay (default). See [NORTH.md](NORTH.md) §8 and B8.
 
 The other open owner questions on #1207 keep their defaults.
 
 ## 8. Keeping this current
 
+- MI15 (north extension) tickets are listed in [NORTH.md](NORTH.md) §6, not in the appendix below.
 - When a ticket lands, nothing here needs editing: the issue graph is the live state. Update this file when a wave's membership, a gate or a Codex wait changes.
 - When a Codex drop lands: its gap ticket ingests it, removes `blocked: data` from the tickets it unblocks, and the soft-wait tickets that already shipped get their update as a small follow-up.
 - The appendix was generated from the issue graph on 2026-12-11. Regenerate it rather than hand-editing when many tickets move.
@@ -299,9 +307,9 @@ Phase issues (#1193 to #1206) and the epic are left out. "Codex" shows the drop 
 | #1429 | MI7 | MI7: Lincoln Theatre (541 Lincoln Rd) | #1239, #1333, **#1571**, **#1573**, **#1577** |  | base, hero, destr |
 | #1430 | MI7 | MI7: Fillmore Miami Beach at the Jackie Gleason Theater (1700 Washington Ave) (parody TBD) | #1239, #1333, **#1571**, **#1573**, **#1577** |  | hero, destr |
 | #1431 | MI7 | MI7: Hispaniola Apartments (1440 Pennsylvania Ave) | #1239, #1333, **#1571**, **#1573**, **#1577** |  | hero, destr |
-| #1432 | MI7 | MI7: Miami Beach Convention Center (blocked on research data) | #1239, #1346, **#1571**, **#1573**, **#1577** | 5a (hard) | base, hero, destr, q2 |
+| #1432 | MI15 | MI15: Miami Beach Convention Center (moved from MI7 on 2026-12-11; now W6) | #1239, #1346, **#1571**, **#1573**, **#1577**, **#1587**, **#1591** | 5a (hard), north | base, hero, destr |
 | #1433 | MI7 | MI7: New World Center and SoundScape Park (blocked on research data) | #1239, #1346, **#1571**, **#1573**, **#1577** | 5a | base, hero, destr |
-| #1434 | MI7 | MI7: City Hall, Holocaust Memorial and Botanical Garden (blocked on research data) | #1239, #1346, **#1571**, **#1573**, **#1577** | 5a (hard) | hero, destr, q2 |
+| #1434 | MI7 | MI7: Miami Beach City Hall (the memorial and garden moved to MI15 on 2026-12-11) | #1239, #1346, **#1571**, **#1573**, **#1577** | 5a (hard) | hero, destr |
 | #1435 | MI7 | MI7: 1111 Lincoln Road garage (blocked on research data) | #1239, #1346, **#1571**, **#1573**, **#1577** | 5a | base, hero, destr |
 | #1436 | MI7 | MI7: South Pointe Park, pier and the Government Cut jetty | #1226, #1338, #1447, **#1571**, **#1572** | 5c | base, grid |
 | #1437 | MI7 | MI7: Lincoln Road mall west half (Alton Road to Meridian Avenue) | #1239, #1356 |  | base, destr |
@@ -385,6 +393,7 @@ Phase issues (#1193 to #1206) and the epic are left out. "Codex" shows the drop 
 | #1297 | MI10 | MI10: Downtown core block group fabric | #1286 |  |  |
 | #1298 | MI10 | MI10: Riverwalk, river quays and Brickell Key | #1286 |  |  |
 | #1299 | MI10 | MI10: Bayfront Park and the Freedom Tower | #1286 |  |  |
+| #1637 | MI10 | MI10: Crypto Bear statue (parody of the Miami Bull) at the Wolfson Campus | #1226, #1333, #1571, #1297 |  | base |
 | #1300 | MI10 | MI10: Metromover and Metrorail guideways and stations (static) | #1286 |  |  |
 | #1301 | MI10 | MI10: Low-tier perf positions at Brickell streets | #1295, #1296, #1297, #1298 |  |  |
 | #1302 | MI10 | MI10: Venetian Islands and causeway (blocked on research data) | #1216 |  |  |

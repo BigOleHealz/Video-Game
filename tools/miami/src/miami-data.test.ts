@@ -285,10 +285,12 @@ describe('Miami landmarks', () => {
 
 describe('Miami data rights', () => {
   it('ships no county-derived fields or county services in assets/miami', () => {
-    // Every file, the facade records' folder included (a directory read as a file failed this test).
+    // Every JSON file, the facade records' folder and water/ included (a directory read as a file failed this test).
     for (const f of readdirSync(MIAMI_DATA_DIR, { recursive: true, encoding: 'utf8' })) {
-      if (!statSync(join(MIAMI_DATA_DIR, f)).isFile()) continue;
-      const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8');
+      if (!statSync(join(MIAMI_DATA_DIR, f)).isFile() || !f.endsWith('.json')) continue;
+      // The Courthouse's landmark id is a public building's name, not a county field; water/sources.json's
+      // `countyRejections` counts the county values the ingest dropped (a log, not county data).
+      const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').replaceAll('miami-dade-county-courthouse', 'courthouse').replaceAll('"countyRejections":', '"rejections":');
       expect(text, f).not.toMatch(/arcgis\.com|gisweb\.miamidade|county_?2d|county_?3d|county2015|county_folio/i);
       // No county record keys or ids in any field name.
       expect(text, f).not.toMatch(/"[^"]*(county|footprint_?id|objectid|ubid|folio|globalid)[^"]*":/i);

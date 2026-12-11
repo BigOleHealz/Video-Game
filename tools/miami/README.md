@@ -12,6 +12,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 6 | `py/coast.py` | `assets/miami/shoreline.json` (NOAA CUSP) + `landuse.json` (OSM beach and sand) | `packages/shared/src/world/miami/coast-data.ts` (the game's Miami lands, MI3) |
 | 7 | `py/blockout.py` | `assets/miami/buildings.json`, `streets.json`, `landuse.json`, `landmarks.json` + the lands in `coast-data.ts` | `packages/shared/src/world/miami/blockout-data.ts` (MI3: buildings as massing, streets, grass and sand; lazy, not in the shared index) |
 | 8 | `src/hero-footprints.ts` (`pnpm --filter @game/miami hero-footprints`) | `assets/miami/buildings.json` and `MIAMI_HEROES` | `assets/miami/hero-footprints.json` (the hero hotels' footprints the client reads; run after steps 4 or 5 or a new hero; `src/facades.test.ts` fails while it is stale) |
+| 9 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-5a`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -43,3 +44,14 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 
 **Blockout (`py/blockout.py`, MI3):** the buildings of the four districts and the mainland and Miami Beach `outer` ones whose centroid is on a built land (Miami Beach and its sand and north end, Downtown, Spring Garden, Brickell, Brickell Key; never the bay's islands), each as prisms (outline and holes, ground to `roofM`; with OSM parts, the base to the lowest part's roof and each part above it); streets cut at their `bridgeAt`/`tunnelAt` ranges and clipped to those lands; parks and grass clipped to them less the beach, beach and sand to them. Quantised to 0.1 m, varint steps in base64 strings (the format is in the script's docstring and `shared/world/miami/blockout.ts`, which decodes it). Deterministic. `pnpm test -- tools/miami` checks it against the sources (outlines within 0.1 m, the right buildings in, streets on land). The client loads it as its own chunk inside the lazy Miami view; the server's Miami zone imports it (`@game/shared/miami-blockout`).
 
+## Codex research drops (ingest)
+
+`py/codex_sources.py` resolves the newest file per name from the `codex/miami-specs-*` branches (`LANES` lists the branch per lane; newest handoff folder, then highest `-vN`, wins). Three re-runnable ingests read it and write `assets/miami/`:
+
+| Lane | Script | Writes |
+| --- | --- | --- |
+| a civic | `py/codex_civic.py` | `civic.json`, civic rows in `landmarks.json`/`buildings.json` |
+| b photos, looks, transit | `py/codex_appearance.py` | `appearance.json`, `transit.json`, `photo-register.json` (references only, no images), `photo-credits.json` |
+| c water, ground, crossings | `py/codex_water.py` | `water/` (bathymetry.bin + json, seawalls, beach, grade breaks, bridges, marinas, port, sources) |
+
+New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
