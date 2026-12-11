@@ -177,6 +177,40 @@
    "uncertaintyM": 0.9
   }
  ],
+ "facadeRhythm": [
+  {
+   "allowanceM": 0.2,
+   "basis": "estimated",
+   "facade": "south / 11th Street",
+   "feature": "Upper recessed window-opening centers on the straight run east of the glass stair tower",
+   "id": "police-11th-upper-opening-spacing",
+   "intervals": 9.0,
+   "landmark": "miami-beach-police-hq",
+   "notes": "Median of nine 1.19–1.24 m intervals, computed from three overlapping February 2015 panoramas. This is an opening rhythm at the measured run.",
+   "sources": [
+    "https://www.mapillary.com/app/?pKey=937854506946911&focus=photo&x=0.2464&y=0.435&zoom=0",
+    "https://www.mapillary.com/app/?pKey=852198475506559",
+    "https://www.mapillary.com/app/?pKey=3989441461171559"
+   ],
+   "spacingM": 1.23
+  },
+  {
+   "allowanceM": 0.2,
+   "basis": "estimated",
+   "facade": "south / 11th Street",
+   "feature": "Single wider center-to-center interval at the joint between two upper window groups",
+   "id": "police-11th-upper-window-group-joint",
+   "intervals": 1.0,
+   "landmark": "miami-beach-police-hq",
+   "notes": "Sixth interval from the tower toward the rounded end. A single local joint with a working allowance.",
+   "sources": [
+    "https://www.mapillary.com/app/?pKey=937854506946911&focus=photo&x=0.2464&y=0.435&zoom=0",
+    "https://www.mapillary.com/app/?pKey=852198475506559",
+    "https://www.mapillary.com/app/?pKey=3989441461171559"
+   ],
+   "spacingM": 1.45
+  }
+ ],
  "facades": [
   {
    "address": "1111 Lincoln Road",
@@ -4362,6 +4396,7 @@
   "counts": {
    "canopyControls": 2,
    "deckElevations": 9,
+   "facadeRhythm": 2,
    "facades": 21,
    "finControls": 11,
    "floorIntervals": 13,
@@ -4370,19 +4405,19 @@
    "landmarks": 20,
    "maxFootprintDeviationM": 0.0,
    "photoQuality": {
-    "doubtful": 16,
-    "good": 53,
+    "doubtful": 17,
+    "good": 54,
     "not-a-photo": 22
    },
-   "photoReferences": 91,
-   "projectionControls": 2,
+   "photoReferences": 93,
+   "projectionControls": 3,
    "siteControls": 5,
    "siteFeatures": 40,
    "venueLayouts": 43
   },
   "description": "Civic landmark research of the Codex lane A drops (docs/miami/ROADMAP.md section 5): facade records, site features, fin and canopy controls, venue layouts, footprint checks and a photo REFERENCE register. World metres (local + MIAMI_ORIGIN); x east, z south. No image bytes ship.",
   "frame": "world metres = local metres + [4500, 4100]; origin Ocean Drive and 5th Street, UTM 17N",
-  "generated": "2026-12-11T16:49:51Z",
+  "generated": "2026-12-11T17:56:21Z",
   "generator": "tools/miami/py/codex_civic.py",
   "photoCoverage": [
    {
@@ -4475,6 +4510,12 @@
     }
    },
    {
+    "landmark": "miami-beach-city-hall",
+    "views": {
+     "front-panorama": 1
+    }
+   },
+   {
     "landmark": "miami-beach-convention-center",
     "views": {
      "corner": 1,
@@ -4487,7 +4528,8 @@
     "views": {
      "corner": 1,
      "front": 1,
-     "night": 1
+     "night": 1,
+     "south-side-perpendicular": 1
     }
    },
    {
@@ -4655,7 +4697,7 @@
    ]
   },
   "sources": {
-   "branch": "codex/miami-specs-6a",
+   "branch": "codex/miami-specs-7a",
    "geometry": "OpenStreetMap contributors (ODbL 1.0) via Overture Maps 2026-11-18.0",
    "heights": "NOAA 2021 Miami-Dade ITD LiDAR (CC0); NOAA 2023 orthophoto (CC0)",
    "rule": "LiDAR first; published heights only for buildings changed after 2021 (none here)",
@@ -4663,10 +4705,11 @@
     "facades/civic-site-features-additions.csv": "handoff-4a v1 + handoff-5a v3",
     "facades/civic-site-features-additions.csv (controls)": "handoff-6a v4",
     "facades/convention-center-fin-controls.csv": "handoff-5a v3",
-    "facades/convention-center-projections.csv": "handoff-6a v4",
+    "facades/convention-center-projections.csv": "handoff-6a v4 + handoff-7a v5",
     "facades/convention-center-west-canopy.csv": "handoff-5a v3",
     "facades/landmark-facades-additions.csv": "handoff-6a v4",
     "facades/lincoln-road-deck-elevations.csv": "handoff-4a v1",
+    "facades/police-facade-rhythm.csv": "handoff-7a v5",
     "facades/section-floor-intervals.csv": "handoff-6a v4",
     "interiors/venue-layout-additions.csv": "handoff-4a v1 + handoff-5a v3",
     "interiors/venue-photo-additions.csv": "handoff-4a v1 + handoff-5a v3",
@@ -4676,7 +4719,7 @@
     "photos/landmark-ortho-references.csv": "handoff-5a v3",
     "photos/landmark-photo-gap-additions.csv": "handoff-5a v3",
     "photos/landmark-photo-verification.csv": "handoff-5a v3",
-    "photos/landmark-photos-additions.csv": "handoff-5a v3 + handoff-6a v4",
+    "photos/landmark-photos-additions.csv": "handoff-5a v3 + handoff-6a v4 + handoff-7a v5",
     "photos/nightlife-exterior-photo-additions.csv": "handoff-5a v3",
     "photos/photo-gap-rendering-references.csv": "handoff-5a v3"
    }
@@ -5673,6 +5716,21 @@
    "year": 2023
   },
   {
+   "attribution": "Microsoft StreetSide via Mapillary, image 1368371936873689, CC BY-SA 4.0.",
+   "author": "microsoft (Microsoft StreetSide)",
+   "confidence": "high",
+   "flags": [],
+   "kind": "photo",
+   "landmark": "miami-beach-city-hall",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "quality": "good",
+   "register": "landmark-photos-additions.csv",
+   "url": "https://www.mapillary.com/app/?pKey=1368371936873689&focus=photo&x=0.6218499284179488&y=0.4289649448987827&zoom=0",
+   "view": "front-panorama",
+   "year": 2015
+  },
+  {
    "adjacentTile": null,
    "attribution": "NOAA National Geodetic Survey, 2023 Miami 4-band aerial orthomosaic (October 21, 2023), NOAA Office for Coastal Management, CC0 1.0.",
    "author": "NOAA National Geodetic Survey",
@@ -5819,6 +5877,23 @@
    "url": "https://www.flickr.com/photos/chrigro/39677197515",
    "view": "night",
    "year": 2014
+  },
+  {
+   "attribution": "Microsoft StreetSide via Mapillary, image 937854506946911, CC BY-SA 4.0.",
+   "author": "microsoft (Microsoft StreetSide)",
+   "confidence": "high",
+   "flags": [
+    "distant"
+   ],
+   "kind": "photo",
+   "landmark": "miami-beach-police-hq",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "quality": "doubtful",
+   "register": "landmark-photos-additions.csv",
+   "url": "https://www.mapillary.com/app/?pKey=937854506946911&focus=photo&x=0.2464&y=0.435&zoom=0",
+   "view": "south-side-perpendicular",
+   "year": 2015
   },
   {
    "adjacentTile": null,
@@ -6412,6 +6487,21 @@
    ],
    "station": "A2125 Level 01 Area 25 left trace limit near grid 19",
    "uncertaintyM": 0.3
+  },
+  {
+   "basis": "estimated",
+   "depthM": 11.0,
+   "facade": "west",
+   "id": "mbcc-west-lobby-canopy-drawing-max",
+   "kind": "glazing_to_canopy_envelope_max",
+   "landmark": "miami-beach-convention-center",
+   "notes": "Maximum traced from the exterior curtain-wall line to the dashed canopy outline. On the rotated 2557 × 3313 A2120 scan, near x=1120–1140 px, y≈927 to y≈1156–1158 gives ≈230 px. E to B spans ≈768 px and 120 ft (36.576 m). Projection ≈10.95 m. The canopy curve crosses the separate dash-dot A grid on both sides of the peak and shallows into the A2125 overlap at grid 19. The overlap reads approximately 4.8 m on A2120 and 5.1 m on A2125. Drawing-read maximum, with a working allowance for scan skew and line picks. Supersedes the 6a 5.6 m lower bound as the whole West Lobby canopy control.",
+   "sources": [
+    "https://docmgmt.miamibeachfl.gov/WebLink/DocView.aspx?id=265216&page=73&dbid=0&repo=CityClerk",
+    "https://media.governmentnavigator.com/media/bid/1716219394_ITB_2024-305-WG_MBCC_LED_Video_Walls..pdf#page=42"
+   ],
+   "station": "West Lobby entry canopy, between grids 16 and 17 on A2120",
+   "uncertaintyM": 0.5
   }
  ],
  "siteControls": [
