@@ -22,6 +22,8 @@ export interface MiamiBuilding {
   place?: string;
   outline: Pt[];
   holes?: Pt[][];
+  /** Absent: OSM's own outline. `lidar-2021-hand`: redrawn from the LiDAR roof plan (tools/miami/py/handfix.py). */
+  outlineSource?: 'lidar-2021-hand';
   roofM: number;
   roofSource: RoofSource;
   roofConfidence: RoofConfidence;
@@ -29,6 +31,8 @@ export interface MiamiBuilding {
   roofTopM?: number;
   groundNavd88?: number;
   lidarFlags?: string[];
+  /** `tower-in-podium` polygons whose tower is a neighbouring OSM footprint (its roof overhangs the shared edge). */
+  towerIds?: string[];
   name?: string;
   levels?: number;
   landmark?: string;
@@ -36,7 +40,9 @@ export interface MiamiBuilding {
 
 export interface MiamiBuildingPart {
   id: string;
-  osm: string;
+  /** The OSM building part; absent on shafts traced from the LiDAR (`pt-lidar-*`, outlineSource `lidar-2021`). */
+  osm?: string;
+  outlineSource?: 'lidar-2021';
   buildingId: string | null;
   outline: Pt[];
   roofM?: number;

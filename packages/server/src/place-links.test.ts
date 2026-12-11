@@ -10,11 +10,12 @@ describe('place links (?at=)', () => {
     room = new Room(CITY_WITH_BASE, { traffic: 0, peds: 0 });
   });
 
-  it('starts every named place on safe ground or a deck, clear of every solid, swimming only at sea spots', () => {
+  it('starts every named place on safe ground or a deck, clear of every solid, swimming only at sea spots', async () => {
     const layout = room.sim.layout;
     for (const spec of PLACES) {
       const want = placeStart(layout, spec.id);
       expect(want, spec.id).not.toBeNull();
+      await room.prepareStart(spec.id);
       const got = room.startAt(spec.id);
       expect(got, spec.id).not.toBeNull();
       // At the place itself (no hunting round for a clear spot), facing the way the place says.

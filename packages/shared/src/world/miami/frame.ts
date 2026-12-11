@@ -54,12 +54,16 @@ export const BRICKELL_AREA: Bounds = { west: -3024, east: -450, north: 2188, sou
 
 /**
  * The server's Miami zone (its colliders, later its streets, people and destruction) is built once a player comes this
- * close (m) to Miami's land (lands.ts miamiDistance), and freed MIAMI_ZONE_LINGER seconds after the last one leaves.
- * (Measured to the land, not the Miami sea, whose north wall is only 1.5 km past the airport island.)
+ * close (m) to Miami's land (lands.ts miamiDistance: its real coast), and freed MIAMI_ZONE_LINGER seconds after the last
+ * one leaves. (Measured to the land, not the Miami sea, whose north wall is only 1.5 km past the airport island.)
  */
 export const MIAMI_ZONE_REACH = 1500;
 export const MIAMI_ZONE_LINGER = 60;
 
-/** The client builds Miami's geometry once the camera is this close (m) to its land, and drops it MIAMI_RANGE_SLACK further out. */
-export const MIAMI_RANGE = 2000;
-export const MIAMI_RANGE_SLACK = 300;
+/**
+ * The client builds Miami's geometry once the camera is this close (m) to its coast, and drops it MIAMI_RANGE_SLACK
+ * further out. Their sum stays under the mainland spawn's distance (2,067 m, to Downtown's north-east corner) and every
+ * perf view's (a test checks), so a session at the spawn never builds or draws Miami; past 1.8 km the haze has it anyway.
+ */
+export const MIAMI_RANGE = 1800;
+export const MIAMI_RANGE_SLACK = 200;
