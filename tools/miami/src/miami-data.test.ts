@@ -198,6 +198,15 @@ describe('the Miami frame (docs/miami/ARCHITECTURE.md section 3)', () => {
       expect([Number(m[1]), Number(m[2])], f).toEqual([...MIAMI_ORIGIN]);
     }
     expect(recorded).toBeGreaterThanOrEqual(6);
+    // civic.json records it in words (codex_civic.py), and its site controls stand where the frame puts them
+    // (regression: a merge of main's newer civic drop left them in the first frame, 12 km away).
+    const civic = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'civic.json'), 'utf8')) as { meta: { frame: string }; siteControls: { xz?: [number, number] }[] };
+    expect(civic.meta.frame).toContain(`local metres + [${MIAMI_ORIGIN[0]}, ${MIAMI_ORIGIN[1]}]`);
+    for (const c of civic.siteControls) {
+      if (!c.xz) continue;
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeGreaterThan(-3000);
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeLessThan(3400);
+    }
   });
 });
 

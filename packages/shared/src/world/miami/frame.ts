@@ -20,6 +20,12 @@ import type { Bounds } from '../block';
  */
 export const MIAMI_ORIGIN = { x: 4500, z: -8188 } as const;
 
+/**
+ * Where the origin stood until 2026-12-11 (south of the original map). Tickets, PRs and saved links written before the
+ * move quote world coordinates in that frame; `fromFirstMiamiFrame` reads them. Nothing else may use it.
+ */
+export const MIAMI_FIRST_ORIGIN = { x: 4500, z: 4100 } as const;
+
 /** A packet-local box (metres from Ocean Drive and 5th: west, east, north, south) in the world. */
 const placed = (west: number, east: number, north: number, south: number): Bounds => ({ west: west + MIAMI_ORIGIN.x, east: east + MIAMI_ORIGIN.x, north: north + MIAMI_ORIGIN.z, south: south + MIAMI_ORIGIN.z });
 
@@ -86,3 +92,14 @@ export const MIAMI_ZONE_LINGER = 60;
  */
 export const MIAMI_RANGE = 1800;
 export const MIAMI_RANGE_SLACK = 200;
+
+/**
+ * A world point written in Miami's first frame (before the move north), as today's world point, or null when it was
+ * not inside the first Miami sea. For old `?at=x,z` links only (`resolvePlace`).
+ */
+export function fromFirstMiamiFrame(x: number, z: number): { x: number; z: number } | null {
+  const nx = x - MIAMI_FIRST_ORIGIN.x + MIAMI_ORIGIN.x;
+  const nz = z - MIAMI_FIRST_ORIGIN.z + MIAMI_ORIGIN.z;
+  const inside = nx >= MIAMI_SEA.west && nx <= MIAMI_SEA.east && nz >= MIAMI_SEA.north && nz <= MIAMI_SEA.south;
+  return inside ? { x: nx, z: nz } : null;
+}
