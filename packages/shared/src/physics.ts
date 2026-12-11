@@ -56,7 +56,10 @@ import { airportStatics, hasAirport } from './world/airport';
 import { basinGround, edgeOf, insideLand, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
+import { MIAMI_TILE, tileAt, tileCentre, tileKey } from './world/miami/grid';
 import { groundFieldOf, groundMesh, miamiGroundY, type MiamiGroundField } from './world/miami/ground';
+import { TileResidency, type TileBox } from './world/miami/residency';
+
 import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
@@ -1454,46 +1457,62 @@ export class PhysicsWorld {
 
   /** A zone's lands (Land.zone: Miami's), whose colliders wait for openZone and fillZone. */
   private readonly zoneLands = new Map<string, Land[]>();
-  /** The colliders a zone's pieces have made, while it's open. */
-  private readonly zoneColliders = new Map<string, RAPIER.Collider[]>();
-  /** The pieces (zonePieces) an open zone has still to make. */
-  private readonly zoneWaiting = new Map<string, ZonePiece[]>();
+  /** Each open zone's state: which tiles are in, their colliders, and what's still to make (OpenZone). */
+  private readonly zonesOpen = new Map<string, OpenZone>();
+  /** Zones opened in this world's life (OpenZone.epoch: a zone's builders start over when it's opened again). */
+  private zoneOpens = 0;
   /** fillZone's distances, kept between calls. */
   private zoneScratch = new Float64Array(0);
 
   /**
    * Opens a zone (docs/MIAMI-ISLAND.md: the room's MiamiZone when a player comes near, the client's prediction world
    * when its player does) without making anything yet: its ground and seawalls come in pieces through fillZone, nearest
-   * the players first, so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
+   * the players first and only within a reach of them (a 256 m tile at a time, residency.ts: docs/miami/ARCHITECTURE.md
+   * F4), so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
    */
   openZone(zone: NonNullable<Land['zone']>): boolean {
-    if (this.zoneColliders.has(zone)) return false;
-    this.zoneColliders.set(zone, []);
-    this.zoneWaiting.set(zone, this.zoneLands.has(zone) ? [...zonePieces(this.lands, zone)] : []);
+    if (this.zonesOpen.has(zone)) return false;
+    const pieces = this.zoneLands.has(zone) ? zonePieces(this.lands, zone) : [];
+    this.zonesOpen.set(zone, openZoneState(pieces, ++this.zoneOpens));
     return true;
   }
 
   /** Whether the zone is open (its pieces made or coming, and its buildings' meshes taken). */
   zoneOpen(zone: NonNullable<Land['zone']>): boolean {
-    return this.zoneColliders.has(zone);
-  }
-
-  /** Pieces an open zone has still to make (0 once it's whole, or when it isn't open). */
-  zonePending(zone: NonNullable<Land['zone']>): number {
-    return this.zoneWaiting.get(zone)?.length ?? 0;
+    return this.zonesOpen.has(zone);
   }
 
   /**
-   * Makes an open zone's pieces, nearest to `points` first (a piece's distance is to its box): up to `budget` in cost
-   * (ZonePiece.cost, about a collider each; a fixed count sized from measurement, never the clock, so what exists
-   * follows from the tick and the positions alone), and every piece within `now` metres of a point whatever the budget
-   * (what anyone could reach in a second or two, and a place link's start). Returns the cost spent.
+   * Which opening of the zone this is (a number that changes each time it's opened; 0 while it's closed): a builder that
+   * keeps its own record of what it added (blockout-physics.ts) starts over when it changes.
    */
-  fillZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, budget: number, now = 0): number {
-    const waiting = this.zoneWaiting.get(zone);
-    const colliders = this.zoneColliders.get(zone);
-    if (!waiting?.length || !colliders) return 0;
+  zoneEpoch(zone: NonNullable<Land['zone']>): number {
+    return this.zonesOpen.get(zone)?.epoch ?? 0;
+  }
+
+  /** Pieces of the zone's loaded tiles still to make (0 once they're whole, or when it isn't open). */
+  zonePending(zone: NonNullable<Land['zone']>): number {
+    return this.zonesOpen.get(zone)?.waiting.length ?? 0;
+  }
+
+  /**
+   * Makes an open zone's pieces, nearest to `points` first (a piece's distance is to its box), in the tiles within
+   * `reach` m of a point (residency.ts: a tile is taken whole, its pieces then made over the next calls): up to `budget`
+   * in cost (ZonePiece.cost, about a collider each; a fixed count sized from measurement, never the clock, so what exists
+   * follows from the tick and the positions alone; a piece that would overrun it waits for the next call unless it's
+   * the first), and every piece within `now` metres of a point whatever the budget (what anyone could reach in a second
+   * or two, and a place link's start) up to `cap` in all. Returns the cost spent.
+   */
+  fillZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, budget: number, now = 0, reach = Infinity, cap = Infinity): number {
+    const open = this.zonesOpen.get(zone);
+    if (!open) return 0;
     const at = [...points];
+    for (const tile of open.residency.want(at, Math.max(reach, now))) {
+      open.residency.add(tile);
+      for (const p of open.byTile.get(tile)!) open.waiting.push(p);
+    }
+    const waiting = open.waiting;
+    if (!waiting.length) return 0;
     // Each waiting piece's squared distance to the nearest point (0 inside its box); a tick takes the nearest few by
     // scanning, so nothing is sorted or allocated per piece (this code runs too rarely to be optimised).
     const n = waiting.length;
@@ -1514,10 +1533,15 @@ export class PhysicsWorld {
     for (;;) {
       let k = -1;
       for (let i = 0; i < n; i++) if (d[i]! < Infinity && (k < 0 || d[i]! < d[k]!)) k = i;
-      if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
+      if (k < 0) break;
+      const piece = waiting[k]!;
+      if (d[k]! >= now2 ? spent + piece.cost > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
-      this.makePiece(waiting[k]!, colliders);
-      spent += waiting[k]!.cost;
+      const list = open.made.get(open.tileOf.get(piece)!)!;
+      const before = list.length;
+      this.makePiece(piece, list);
+      open.count += list.length - before;
+      spent += piece.cost;
       made++;
     }
     if (made) {
@@ -1527,6 +1551,57 @@ export class PhysicsWorld {
       this.dirty = true;
     }
     return spent;
+  }
+
+  /**
+   * Frees the zone's tiles (their ground, seawalls and anything else their pieces made) whose box is farther than
+   * `reach` m from every point, farthest first, at most `tiles` of them. Returns how many it freed. Buildings' meshes
+   * (addZoneMesh) are their own builder's to free (removeZoneMesh).
+   */
+  trimZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, reach: number, tiles = Infinity): number {
+    const open = this.zonesOpen.get(zone);
+    if (!open || !open.residency.count) return 0;
+    let freed = 0;
+    for (const tile of open.residency.drop(points, reach)) {
+      if (freed >= tiles) break;
+      open.residency.remove(tile);
+      const list = open.made.get(tile)!;
+      for (const c of list) this.removeZoneCollider(c);
+      open.count -= list.length;
+      list.length = 0;
+      const pieces = open.byTile.get(tile)!;
+      if (open.waiting.length) {
+        let kept = 0;
+        for (const p of open.waiting) if (!pieces.includes(p)) open.waiting[kept++] = p;
+        open.waiting.length = kept;
+      }
+      freed++;
+    }
+    if (freed) this.dirty = true;
+    return freed;
+  }
+
+  /** The zone's tiles loaded now (taken by fillZone, not yet trimmed), and how many it has in all (tests, the readout). */
+  zoneTiles(zone: NonNullable<Land['zone']>): { loaded: number; total: number } {
+    const r = this.zonesOpen.get(zone)?.residency;
+    return { loaded: r?.count ?? 0, total: r?.size ?? 0 };
+  }
+
+  /** The zone's loaded tiles and their boxes (tests: none past the free reach). */
+  zoneLoadedTiles(zone: NonNullable<Land['zone']>): { key: number; box: TileBox }[] {
+    const r = this.zonesOpen.get(zone)?.residency;
+    return r ? r.keys.filter((k) => r.has(k)).map((key) => ({ key, box: r.box(key)! })) : [];
+  }
+
+  /** Whether a tile of the zone (grid.ts tileKey) is loaded (tests). */
+  zoneTileLoaded(zone: NonNullable<Land['zone']>, tile: number): boolean {
+    return this.zonesOpen.get(zone)?.residency.has(tile) ?? false;
+  }
+
+  private removeZoneCollider(c: RAPIER.Collider): void {
+    this.ground.delete(c.handle);
+    this.rails.delete(c.handle);
+    this.world.removeCollider(c, false);
   }
 
   /**
@@ -1578,28 +1653,24 @@ export class PhysicsWorld {
   /** Frees everything the zone's pieces made, and its meshes (addZoneMesh), and closes it. True if it was open. */
   freeZone(zone: NonNullable<Land['zone']>): boolean {
     this.freeZoneMeshes(zone);
-    this.zoneWaiting.delete(zone);
-    const made = this.zoneColliders.get(zone);
-    if (!made) return false;
-    for (const c of made) {
-      this.ground.delete(c.handle);
-      this.rails.delete(c.handle);
-      this.world.removeCollider(c, false);
-    }
-    this.zoneColliders.delete(zone);
+    const open = this.zonesOpen.get(zone);
+    if (!open) return false;
+    for (const list of open.made.values()) for (const c of list) this.removeZoneCollider(c);
+    this.zonesOpen.delete(zone);
     this.dirty = true;
     return true;
   }
 
-  /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by tile key, while it's built. */
+  /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by their key, while it's open. */
   private readonly zoneMeshes = new Map<string, Map<number, RAPIER.Collider>>();
 
   /**
-   * Adds one static triangle mesh to a built zone (a tile of Miami's buildings: solid to walkers, cars, boats, aircraft
-   * and shots, and stood on at its roofs). freeZone frees it with the zone. False if the zone isn't built or the tile is in.
+   * Adds one static triangle mesh to an open zone (a part of a tile of Miami's buildings: solid to walkers, cars, boats,
+   * aircraft and shots, and stood on at its roofs). freeZone frees it with the zone, removeZoneMesh on its own. False if
+   * the zone isn't open or the key is in.
    */
   addZoneMesh(zone: NonNullable<Land['zone']>, mesh: { key: number; x: number; z: number; vertices: Float32Array; indices: Uint32Array }): boolean {
-    if (!this.zoneColliders.has(zone) || !mesh.indices.length) return false;
+    if (!this.zonesOpen.has(zone) || !mesh.indices.length) return false;
     const tiles = this.zoneMeshes.get(zone) ?? this.zoneMeshes.set(zone, new Map()).get(zone)!;
     if (tiles.has(mesh.key)) return false;
     tiles.set(mesh.key, this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z)));
@@ -1607,7 +1678,18 @@ export class PhysicsWorld {
     return true;
   }
 
-  /** Whether a zone holds a mesh for this tile key. */
+  /** Frees one of a zone's meshes (addZoneMesh) by its key. False if it held none. */
+  removeZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
+    const tiles = this.zoneMeshes.get(zone);
+    const c = tiles?.get(key);
+    if (!tiles || !c) return false;
+    this.world.removeCollider(c, false);
+    tiles.delete(key);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Whether a zone holds a mesh for this key. */
   hasZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
     return this.zoneMeshes.get(zone)?.has(key) ?? false;
   }
@@ -1625,9 +1707,9 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Whether the zone's colliders are built, and how many (tests and the debug readout). */
+  /** How many colliders the zone's pieces have made (tests and the debug readout; its meshes are zoneMeshCount). */
   zoneBuilt(zone: NonNullable<Land['zone']>): number {
-    return this.zoneColliders.get(zone)?.length ?? 0;
+    return this.zonesOpen.get(zone)?.count ?? 0;
   }
 
   /** Every collider in the world now (tests: a zone's sleep leaves the count where it was before it woke). */
@@ -3110,6 +3192,61 @@ export interface ZonePiece {
   walls?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
+  /**
+   * The 256 m tile it loads and frees with (world/miami/grid.ts tileKey); without one, the tile holding its box's
+   * centre (zonePieceTile).
+   */
+  tile?: number;
+}
+
+/** The Miami tile (grid.ts tileKey) holding a point. */
+const tileKeyAt = (x: number, z: number): number => {
+  const t = tileAt(x, z);
+  return tileKey(t.tx, t.tz);
+};
+
+/** The tile a zone piece belongs to: its own, or the one holding its box's centre. */
+export const zonePieceTile = (p: ZonePiece): number => p.tile ?? tileKeyAt((p.west + p.east) / 2, (p.north + p.south) / 2);
+
+/** An open zone (Physics.openZone): its tiles' pieces and residency, the colliders each tile has made, what's waiting. */
+interface OpenZone {
+  readonly epoch: number;
+  readonly residency: TileResidency;
+  /** Each tile's pieces. */
+  readonly byTile: ReadonlyMap<number, readonly ZonePiece[]>;
+  /** Each piece's tile. */
+  readonly tileOf: ReadonlyMap<ZonePiece, number>;
+  /** Each tile's colliders made so far (empty while it isn't loaded). */
+  readonly made: Map<number, RAPIER.Collider[]>;
+  /** Pieces of loaded tiles not made yet. */
+  readonly waiting: ZonePiece[];
+  /** Colliders made, over every tile. */
+  count: number;
+}
+
+const ZONE_TILES = new WeakMap<readonly ZonePiece[], { byTile: Map<number, ZonePiece[]>; tileOf: Map<ZonePiece, number>; boxes: Map<number, TileBox> }>();
+
+/** A zone's opening state over its pieces (their grouping by tile worked out once a pieces list, then shared). */
+function openZoneState(pieces: readonly ZonePiece[], epoch: number): OpenZone {
+  let g = ZONE_TILES.get(pieces);
+  if (!g) {
+    g = { byTile: new Map(), tileOf: new Map(), boxes: new Map() };
+    for (const p of pieces) {
+      const tile = zonePieceTile(p);
+      g.tileOf.set(p, tile);
+      (g.byTile.get(tile) ?? g.byTile.set(tile, []).get(tile)!).push(p);
+      const b = g.boxes.get(tile);
+      if (!b) g.boxes.set(tile, { west: p.west, east: p.east, north: p.north, south: p.south });
+      else {
+        b.west = Math.min(b.west, p.west);
+        b.east = Math.max(b.east, p.east);
+        b.north = Math.min(b.north, p.north);
+        b.south = Math.max(b.south, p.south);
+      }
+    }
+    ZONE_TILES.set(pieces, g);
+  }
+  return { epoch, residency: new TileResidency(g.boxes), byTile: g.byTile, tileOf: g.tileOf, made: new Map([...g.byTile.keys()].map((k) => [k, []])), waiting: [], count: 0 };
 }
 
 /** The squares (m) a zone's coast walls are grouped in: a few dozen walls each, a fraction of a millisecond to make. */
@@ -3139,18 +3276,104 @@ function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece
   const out: ZonePiece[] = [];
   const rects = lands.filter((l) => l.kind !== 'bridge' && !l.outline);
   if (rects.length) out.push({ ...boundsOf(rects), cost: rects.length * 9, slabs: rects });
+  const field = groundFieldOf(lands);
   for (const l of lands) {
     if (l.kind === 'bridge' || !l.outline) continue;
     // Its polygon, one triangle mesh on Miami's one ground (world/miami/ground.ts): flat at the datum where no height
     // data lies under it (no isle heightfield: kilometres of it at 2 m would cost tens of megabytes), cut along the
-    // field's samples where some does.
-    const ring = l.outline;
-    const [cx, cz] = [(l.west + l.east) / 2, (l.north + l.south) / 2];
-    const { vertices, indices } = groundMesh(groundFieldOf(lands), ring, triangulate(ring), cx, cz);
-    out.push({ west: l.west, east: l.east, north: l.north, south: l.south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices } });
+    // field's samples where some does. Cut along Miami's 256 m tiles (grid.ts), a piece a tile, so a tile's ground loads
+    // and frees on its own (F4).
+    out.push(...groundTilePieces(l.outline, triangulate(l.outline), field));
     out.push(...coastWallPieces(all, l));
   }
   return out;
+}
+
+/**
+ * A land's flat ground (its polygon's triangles) cut along Miami's tiles (grid.ts): each triangle clipped to every tile
+ * square it crosses, the pieces of a tile one triangle mesh at its centre, vertices shared within it. The clipped
+ * polygons are convex, so a fan keeps each one's winding.
+ */
+function groundTilePieces(ring: readonly (readonly [number, number])[], tris: Uint32Array, field: MiamiGroundField | null): ZonePiece[] {
+  const tiles = new Map<number, { tx: number; tz: number; pos: number[]; idx: number[]; at: Map<string, number> }>();
+  const poly: [number, number][] = [];
+  for (let t = 0; t < tris.length; t += 3) {
+    const [a, b, c] = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!];
+    const lo = tileAt(Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]));
+    const hi = tileAt(Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1]));
+    for (let tx = lo.tx; tx <= hi.tx; tx++) {
+      for (let tz = lo.tz; tz <= hi.tz; tz++) {
+        const { x: cx, z: cz } = tileCentre(tileKey(tx, tz));
+        const h = MIAMI_TILE / 2;
+        poly.length = 0;
+        poly.push([a[0], a[1]], [b[0], b[1]], [c[0], c[1]]);
+        const clipped = clipToSquare(poly, cx - h, cx + h, cz - h, cz + h);
+        if (clipped.length < 3 || Math.abs(polygonArea(clipped)) < 1e-4) continue;
+        const key = tileKey(tx, tz);
+        let tile = tiles.get(key);
+        if (!tile) tiles.set(key, (tile = { tx, tz, pos: [], idx: [], at: new Map() }));
+        const ids = clipped.map(([x, z]) => {
+          const k = `${x.toFixed(3)},${z.toFixed(3)}`;
+          let i = tile!.at.get(k);
+          if (i === undefined) {
+            tile!.at.set(k, (i = tile!.pos.length / 2));
+            tile!.pos.push(x, z);
+          }
+          return i;
+        });
+        for (let k = 1; k + 1 < ids.length; k++) if (ids[0] !== ids[k] && ids[k] !== ids[k + 1] && ids[0] !== ids[k + 1]) tile.idx.push(ids[0]!, ids[k]!, ids[k + 1]!);
+      }
+    }
+  }
+  const out: ZonePiece[] = [];
+  for (const [key, t] of tiles) {
+    if (!t.idx.length) continue;
+    const { x: cx, z: cz } = tileCentre(key);
+    const pts: [number, number][] = [];
+    let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < t.pos.length; i += 2) {
+      const [x, z] = [t.pos[i]!, t.pos[i + 1]!];
+      pts.push([x, z]);
+      west = Math.min(west, x);
+      east = Math.max(east, x);
+      north = Math.min(north, z);
+      south = Math.max(south, z);
+    }
+    // On Miami's one ground: flat at the datum, or cut along the field's samples where height data lies under it.
+    const { vertices, indices } = groundMesh(field, pts, Uint32Array.from(t.idx), cx, cz);
+    out.push({ west, east, north, south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices }, tile: key });
+  }
+  return out;
+}
+
+/** A convex or simple polygon clipped to an axis-aligned square (Sutherland-Hodgman): convex in, convex out. */
+function clipToSquare(poly: readonly [number, number][], west: number, east: number, north: number, south: number): [number, number][] {
+  let pts: [number, number][] = poly.slice();
+  const edge = (inside: (p: [number, number]) => boolean, cut: (p: [number, number], q: [number, number]) => [number, number]) => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const [pi, qi] = [inside(p), inside(q)];
+      if (pi) out.push(p);
+      if (pi !== qi) out.push(cut(p, q));
+    }
+    pts = out;
+  };
+  const atX = (x: number) => (p: [number, number], q: [number, number]): [number, number] => [x, p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0])];
+  const atZ = (z: number) => (p: [number, number], q: [number, number]): [number, number] => [p[0] + ((q[0] - p[0]) * (z - p[1])) / (q[1] - p[1]), z];
+  edge((p) => p[0] >= west, atX(west));
+  if (pts.length) edge((p) => p[0] <= east, atX(east));
+  if (pts.length) edge((p) => p[1] >= north, atZ(north));
+  if (pts.length) edge((p) => p[1] <= south, atZ(south));
+  return pts;
+}
+
+/** A polygon's signed area (shoelace). */
+function polygonArea(poly: readonly [number, number][]): number {
+  let a = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += poly[j]![0] * poly[i]![1] - poly[i]![0] * poly[j]![1];
+  return a / 2;
 }
 
 /** The union of lands' boxes. */
@@ -3205,5 +3428,5 @@ function coastWallPieces(all: readonly Land[], l: Land): ZonePiece[] {
     bin.north = Math.min(bin.north, az, bz);
     bin.south = Math.max(bin.south, az, bz);
   }
-  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums) }));
+  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums), tile: tileKeyAt(b.nums[0]!, b.nums[1]!) }));
 }

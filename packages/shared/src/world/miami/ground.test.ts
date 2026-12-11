@@ -1,14 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics, PhysicsWorld, zonePieces } from '../../physics';
 import { carGround } from '../../water';
-import { triangulate } from '../triangulate';
 import { CITY_WITH_BASE } from '../military';
 import { insideLand, type BlockLayout, type Land } from '../block';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, blockoutTiles, decodeBlockout, MASSING_FOOT } from './blockout';
 import { blockoutTileMesh } from './blockout-physics';
 import { miamiToWorld } from './frame';
-import { MIAMI_TILE, tileAt, tileKey } from './grid';
+import { MIAMI_TILE, tileAt, tileCentre, tileKey } from './grid';
 import { groundFieldOf, groundMesh, miamiBaseY, miamiGroundY, MIAMI_GROUND_DATUM, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
 import { clipToBox, groundPieces, makeGroundField } from './ground-mesh';
 
@@ -92,18 +91,16 @@ describe("Miami's one ground height (F3 #1571, docs/miami/ARCHITECTURE.md sectio
   });
 
   it('with no field, leaves the ground colliders and the building colliders exactly as they were', () => {
+    // Every land's ground, cut along the 256 m tiles (F4), a piece a tile, measured from its tile's centre, at y 0.
+    let grounds = 0;
     for (const piece of zonePieces(CITY_WITH_BASE.lands, 'miami')) {
       if (!piece.ground) continue;
-      const land = miamiLands(CITY_WITH_BASE.lands).find((l) => l.outline && l.outline.length * 3 === piece.ground!.vertices.length && (l.west + l.east) / 2 === piece.ground!.x)!;
-      expect(land).toBeDefined();
-      // The same triangles (triangulate's own array) and the ring at y 0, as before F3.
-      expect(piece.ground.indices).toBe(triangulate(land.outline!));
-      land.outline!.forEach(([x, z], i) => {
-        expect(piece.ground!.vertices[i * 3]).toBe(Math.fround(x - piece.ground!.x));
-        expect(Object.is(piece.ground!.vertices[i * 3 + 1], 0)).toBe(true);
-        expect(piece.ground!.vertices[i * 3 + 2]).toBe(Math.fround(z - piece.ground!.z));
-      });
+      grounds++;
+      expect(piece.tile).toBeDefined();
+      expect([piece.ground.x, piece.ground.z]).toEqual(Object.values(tileCentre(piece.tile!)));
+      for (let v = 1; v < piece.ground.vertices.length; v += 3) expect(Object.is(piece.ground.vertices[v], 0)).toBe(true);
     }
+    expect(grounds).toBeGreaterThan(100);
     // Every building's collider vertex at one of its prisms' own heights (bottom, top, or the foot below the ground).
     for (const [key, buildings] of blockoutTiles(d)) {
       const mesh = blockoutTileMesh(d, key, buildings);

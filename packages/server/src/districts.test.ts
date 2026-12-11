@@ -41,11 +41,14 @@ describe('lazy destruction districts in a room (MI2)', () => {
     // The Miami zone's ground fills in a share a tick (miami-zone.ts): let it finish, so the count below is only ours.
     settle(room);
     expect(d.built(NORTH)).toBe(false);
-    const before = room.sim.physics.colliderCount;
+    // (Less the zone's own, which load and free per tile as the player moves round Miami: F4 #1572.)
+    const physics = room.sim.physics;
+    const ours = () => physics.colliderCount - physics.zoneBuilt('miami') - physics.zoneMeshCount('miami');
+    const before = ours();
     place(room, player.id, north.west - DISTRICT_REACH + 50, north.north);
     room.step();
     expect(d.built(NORTH)).toBe(true);
-    expect(room.sim.physics.colliderCount).toBeGreaterThan(before);
+    expect(ours()).toBeGreaterThan(before);
     // Back out of reach (still inside the Miami zone): it lingers, then goes.
     place(room, player.id, north.west - DISTRICT_REACH - 200, north.north);
     for (let i = 0; i < ticks(LINGER) - 5; i++) room.step();
@@ -53,7 +56,7 @@ describe('lazy destruction districts in a room (MI2)', () => {
     for (let i = 0; i < 10; i++) room.step();
     expect(d.built(NORTH)).toBe(false);
     expect(room.districts.frees).toBe(1);
-    expect(room.sim.physics.colliderCount).toBe(before);
+    expect(ours()).toBe(before);
     room.dispose();
   });
 
