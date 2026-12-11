@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
-import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
+import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -80,5 +81,19 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
   it('lingers a minute by default, and the spawn, the mainland shore and the airport island are all out of its reach', () => {
     expect(MIAMI_ZONE_LINGER).toBe(60);
     for (const [x, z] of [[0, 0], [0, 78], [160, 445], [750, 445]] as const) expect(miamiDistance(x, z)).toBeGreaterThan(MIAMI_ZONE_REACH);
+  });
+
+  it('keeps the spawn and every perf view out of reach of the lazy view and the zone', () => {
+    // The perf spec's cameras and where they look (perf/slice.spec.ts VIEWS: [x, y, z, targetX, targetY, targetZ]).
+    const spec = readFileSync(new URL('../../../perf/slice.spec.ts', import.meta.url), 'utf8');
+    const block = spec.slice(spec.indexOf('const VIEWS = {'), spec.indexOf('} as const;', spec.indexOf('const VIEWS = {')));
+    const views = [...block.matchAll(/\[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]/g)].map((m) => m.slice(1).map(Number));
+    expect(views.length).toBeGreaterThanOrEqual(10);
+    const points = [[CITY_WITH_BASE.spawn.x, CITY_WITH_BASE.spawn.z], ...views.flatMap((v) => [[v[0]!, v[2]!], [v[3]!, v[5]!]])];
+    for (const [x, z] of points) {
+      const d = miamiDistance(x!, z!);
+      expect(d, `${x}, ${z}`).toBeGreaterThan(MIAMI_RANGE + MIAMI_RANGE_SLACK);
+      expect(d, `${x}, ${z}`).toBeGreaterThan(MIAMI_ZONE_REACH);
+    }
   });
 });

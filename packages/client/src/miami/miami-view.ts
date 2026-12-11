@@ -21,6 +21,8 @@ import { MiamiFar } from './miami-far';
 
 /** Grid step (m) of the bay's bed: it is smooth and seen through 2 to 4 m of water. */
 const BED_STEP = 60;
+/** The bed's tiles (m): each its own mesh, culled on its own. */
+const BED_TILE = 1500;
 /** How far past the Miami sea's walls (m) Low's added far sea runs. */
 const MIAMI_APRON_MARGIN = 3000;
 
@@ -101,7 +103,7 @@ export class MiamiView {
     const beach = this.own(shoreMaterial(materials.sand));
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
-    this.mesh(bedGeometry(), materials.sand, 'miami-bay-bed');
+    for (const g of bedTiles()) this.mesh(g, materials.sand, 'miami-bay-bed');
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
@@ -160,44 +162,68 @@ export class MiamiView {
   }
 }
 
-/** The bay's bed over the Miami bank's box: one grid, its cells under land left out (the slabs stand there). */
-export function bedGeometry(step = BED_STEP): THREE.BufferGeometry {
+/**
+ * The bay's bed over the Miami bank's box, in BED_TILE squares (each its own mesh and bounds, so frustum culling and the
+ * far plane leave out what's off screen: one mesh had a 5.4 km bounding sphere and was always drawn). One grid of
+ * heights across them all, so the tiles meet without a seam; cells under land are left out (the slabs stand there).
+ */
+export function bedTiles(step = BED_STEP, tile = BED_TILE): THREE.BufferGeometry[] {
   const b = MIAMI_BANK_BOUNDS;
   const ni = Math.ceil((b.east - b.west) / step) + 1;
   const nj = Math.ceil((b.south - b.north) / step) + 1;
-  const pos = new Float32Array(ni * nj * 3);
-  const uv = new Float32Array(ni * nj * 2);
+  const at = (i: number) => Math.min(b.east, b.west + i * step);
+  const atZ = (j: number) => Math.min(b.south, b.north + j * step);
+  const ys = new Float32Array(ni * nj);
   const wet = new Uint8Array(ni * nj);
   for (let i = 0; i < ni; i++) {
     for (let j = 0; j < nj; j++) {
-      const x = Math.min(b.east, b.west + i * step);
-      const z = Math.min(b.south, b.north + j * step);
-      const k = i * nj + j;
-      const y = seabedY(MIAMI_LANDS, x, z);
-      pos[k * 3] = x;
+      const y = seabedY(MIAMI_LANDS, at(i), atZ(j));
       // Under a slab the bed is let down out of the way (the slab and its seawall stand there).
-      pos[k * 3 + 1] = Math.min(y, WATER_LEVEL - 0.6);
-      pos[k * 3 + 2] = z;
-      uv[k * 2] = x / 8;
-      uv[k * 2 + 1] = z / 8;
-      wet[k] = y < WATER_LEVEL - 0.3 ? 1 : 0;
+      ys[i * nj + j] = Math.min(y, WATER_LEVEL - 0.6);
+      wet[i * nj + j] = y < WATER_LEVEL - 0.3 ? 1 : 0;
     }
   }
-  const index: number[] = [];
-  for (let i = 0; i + 1 < ni; i++) {
-    for (let j = 0; j + 1 < nj; j++) {
-      const a = i * nj + j;
-      const bb = (i + 1) * nj + j;
-      const c = (i + 1) * nj + j + 1;
-      const d = i * nj + j + 1;
-      if (!wet[a] && !wet[bb] && !wet[c] && !wet[d]) continue;
-      index.push(a, d, c, a, c, bb);
+  const y = (i: number, j: number) => ys[Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))]!;
+  const per = Math.max(1, Math.round(tile / step));
+  const out: THREE.BufferGeometry[] = [];
+  for (let ti = 0; ti < ni - 1; ti += per) {
+    for (let tj = 0; tj < nj - 1; tj += per) {
+      const [i1, j1] = [Math.min(ni - 1, ti + per), Math.min(nj - 1, tj + per)];
+      const [w, h] = [i1 - ti + 1, j1 - tj + 1];
+      const index: number[] = [];
+      for (let i = ti; i < i1; i++) {
+        for (let j = tj; j < j1; j++) {
+          if (!wet[i * nj + j] && !wet[(i + 1) * nj + j] && !wet[(i + 1) * nj + j + 1] && !wet[i * nj + j + 1]) continue;
+          const a = (i - ti) * h + (j - tj);
+          const [bb, c, d] = [a + h, a + h + 1, a + 1];
+          index.push(a, d, c, a, c, bb);
+        }
+      }
+      if (!index.length) continue;
+      const pos = new Float32Array(w * h * 3);
+      const nor = new Float32Array(w * h * 3);
+      const uv = new Float32Array(w * h * 2);
+      for (let i = ti; i <= i1; i++) {
+        for (let j = tj; j <= j1; j++) {
+          const k = (i - ti) * h + (j - tj);
+          const [x, z] = [at(i), atZ(j)];
+          pos.set([x, y(i, j), z], k * 3);
+          // The normal from the whole grid's heights (central differences), the same either side of a tile's edge.
+          const [dx, dz] = [(y(i + 1, j) - y(i - 1, j)) / (2 * step), (y(i, j + 1) - y(i, j - 1)) / (2 * step)];
+          const len = Math.hypot(dx, 1, dz);
+          nor.set([-dx / len, 1 / len, -dz / len], k * 3);
+          uv.set([x / 8, z / 8], k * 2);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(index);
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      out.push(g);
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
+  return out;
 }

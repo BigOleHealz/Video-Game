@@ -1,4 +1,5 @@
 import type { Land } from '../block';
+import { coastDistance, coastGrid, coastInside } from '../coast-grid';
 import { COAST_PIECES, type CoastPiece } from './coast-data';
 
 /**
@@ -63,9 +64,27 @@ export const BRICKELL_KEY: Land = named('Brickell Key');
 /** True for a land of the Miami zone. */
 export const isMiamiLand = (l: Land): boolean => l.zone === 'miami';
 
-/** Metres from (x, z) to the nearest Miami land's box (0 on one): what the zone and the client's lazy view measure. */
-export function miamiDistance(x: number, z: number): number {
-  let best = Infinity;
-  for (const l of MIAMI_LANDS) best = Math.min(best, Math.hypot(Math.max(l.west - x, 0, x - l.east), Math.max(l.north - z, 0, z - l.south)));
+/**
+ * Metres from (x, z) to Miami's real coast (0 on its land): what the room's zone and the client's lazy view measure.
+ * Each land's box is a lower bound, so lands are taken nearest box first and the rest skipped once a box is past the
+ * best so far; the coast itself goes through its grid (coast-grid.ts: O(1) near it, its cell's short list further out).
+ * With a `cap`, anything at least that far reads as `cap`: lands whose box is past it are never looked at, so the
+ * server's once-a-tick check for each player (capped just past MIAMI_ZONE_REACH) costs well under a microsecond away from
+ * Miami and a few near it.
+ */
+export function miamiDistance(x: number, z: number, cap = Infinity): number {
+  const boxes: { l: Land; d: number }[] = [];
+  for (const l of MIAMI_LANDS) {
+    const d = Math.hypot(Math.max(l.west - x, 0, x - l.east), Math.max(l.north - z, 0, z - l.south));
+    if (d < cap) boxes.push({ l, d });
+  }
+  boxes.sort((a, b) => a.d - b.d);
+  let best = cap;
+  for (const { l, d } of boxes) {
+    if (d >= best) break;
+    const g = coastGrid(l.outline!);
+    if (coastInside(g, x, z)) return 0;
+    best = Math.min(best, coastDistance(g, x, z));
+  }
   return best;
 }

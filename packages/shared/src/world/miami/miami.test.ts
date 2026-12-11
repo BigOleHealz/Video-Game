@@ -18,6 +18,8 @@ import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miami
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
 import { MIAMI_SPOTS } from './map-points';
 
+import { polygonDistance, polygonInside } from '../block';
+
 beforeAll(() => initPhysics());
 
 const layout = CITY_WITH_BASE;
@@ -76,6 +78,18 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
     const start = placeStart(layout, 'miami')!;
     expect(miamiDistance(start.x, start.z)).toBe(0);
     expect(carGround(layout.lands, start.x, start.z).y).toBe(0);
+  });
+});
+
+describe('real Miami: how far it is (lands.ts miamiDistance)', () => {
+  /** The plain answer: every land's polygon, every edge. */
+  const exact = (x: number, z: number) => Math.min(...MIAMI_LANDS.map((l) => (polygonInside(l.outline!, x, z) ? 0 : polygonDistance(l.outline!, x, z))));
+
+  it('measures to the real coast, not the lands\' boxes (Downtown\'s has an empty corner of bay 1,978 m from the spawn)', () => {
+    for (const [x, z] of [[5.75, 36], [-800, 1700], [-2000, 1000], [1500, 1500], [-500, 3000], [4300, 3000], [3000, 3000], [-1200, 4684], [6000, 4000], [0, -500]] as const) {
+      expect(miamiDistance(x, z)).toBeCloseTo(exact(x, z), 6);
+    }
+    expect(miamiDistance(5.75, 36)).toBeGreaterThan(2060);
   });
 });
 

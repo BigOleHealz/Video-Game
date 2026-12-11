@@ -53,7 +53,7 @@ export class MiamiZone {
   /** Once a tick, before anything moves: wakes the zone if anyone is near, puts it to sleep once nobody has been for long enough. */
   update(watchers: Iterable<ZoneWatcher>): void {
     const near: ZoneWatcher[] = [];
-    for (const w of watchers) if (miamiDistance(w.x, w.z) <= MIAMI_ZONE_REACH) near.push(w);
+    for (const w of watchers) if (miamiDistance(w.x, w.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH) near.push(w);
     if (near.length) {
       this.idle = 0;
       if (!this.awake) this.wake();
@@ -66,7 +66,7 @@ export class MiamiZone {
 
   /** A player is about to appear at (x, z) (a place link's start): wakes the zone first if that's near it. */
   wakeFor(x: number, z: number): void {
-    if (miamiDistance(x, z) > MIAMI_ZONE_REACH) return;
+    if (miamiDistance(x, z, MIAMI_ZONE_REACH + 1) > MIAMI_ZONE_REACH) return;
     this.idle = 0;
     if (!this.awake) this.wake();
     // The buildings round the start, so the spot is checked against them.

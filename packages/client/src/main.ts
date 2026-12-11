@@ -722,7 +722,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let miamiGone = false;
   /**
    * Miami's blockout (its own 670 KB chunk), fetched only within MIAMI_ZONE_REACH of its land (the camera or the player),
-   * so the spawn and the mainland shore, inside MIAMI_RANGE, never download it. Kept for the session once in.
+   * so the mainland shore, even where it comes inside MIAMI_RANGE, never downloads it. Kept for the session once in.
    */
   let miamiBlockout: MiamiBlockoutLoaded | null = null;
   let miamiBlockoutLoading = false;
@@ -4784,7 +4784,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sim.physics.buildIslesNear(predictor.state.x, predictor.state.z, ISLE_REACH);
       sim.physics.buildIslesNear(camera.position.x, camera.position.z, ISLE_REACH);
       // Real Miami's colliders, as the server's zone has them: built near the player, freed once well clear.
-      const miami = miamiDistance(predictor.state.x, predictor.state.z);
+      const miami = miamiDistance(predictor.state.x, predictor.state.z, MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK + 1);
       miamiPlayerNear = miami <= MIAMI_ZONE_REACH;
       if (miamiPlayerNear) {
         sim.physics.buildZone('miami');
@@ -7175,7 +7175,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     {
       // Real Miami's ground and bay bed: imported and built as the camera comes within MIAMI_RANGE of its land, freed
       // when it's MIAMI_RANGE_SLACK past that. Its blockout (streets, parks, buildings) only within MIAMI_ZONE_REACH.
-      const d = miamiDistance(camera.position.x, camera.position.z);
+      const d = miamiDistance(camera.position.x, camera.position.z, MIAMI_RANGE + MIAMI_RANGE_SLACK + 1);
       miamiWanted = d < MIAMI_RANGE || (miamiWanted && d < MIAMI_RANGE + MIAMI_RANGE_SLACK);
       if (miamiWanted && !miamiView && !miamiLoading && miamiMaterials) {
         miamiLoading = true;
