@@ -1,5 +1,6 @@
 import { inBay, isCoastalGun, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
+import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
 import { ShopClerks } from './shop-clerks';
 import {
@@ -245,6 +246,8 @@ export class Room {
   readonly marina: Marina;
   /** The casino terrace's turntable supercars, put back once stolen and left. */
   readonly showroom: Showroom;
+  /** The supercars parked by the `?at=` places (shared/world/supercar-spots.ts): back at their spot once abandoned. */
+  readonly spotCars: Showroom;
   /** Treasure on the East Quay reef. */
   readonly treasure: ReefTreasure;
   readonly caveLoot: CaveLoot;
@@ -682,6 +685,7 @@ export class Room {
       this.police.guardFoe = (x, z) => truck.foe(x, z);
     }
     this.showroom = new Showroom(this.sim);
+    this.spotCars = new Showroom(this.sim, supercarSpots(this.sim.layout));
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -1249,6 +1253,7 @@ export class Room {
     this.fishMarket.step(this.tick);
     this.marina.step(this.tick);
     this.showroom.step(this.tick);
+    this.spotCars.step(this.tick);
     this.treasure.step(this.tick);
     this.caveLoot.step(this.tick);
     if (this.smuggleAt && this.tick === this.smuggleAt.tick) this.smuggling.start(this.tick, this.smuggleAt, gladeInland(this.smuggleAt.x, this.smuggleAt.z) > 0);
