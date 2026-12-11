@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { miamiGround } from './miami-ground';
@@ -31,15 +31,20 @@ export interface MiamiMaterials {
   seawall?: THREE.Material;
 }
 
-/** The blockout's data, imported (its own chunk) and decoded. */
-export async function loadMiamiBlockout(): Promise<MiamiBlockout> {
+/**
+ * The blockout's data, imported (its own chunk) and decoded, and what adds its buildings to the prediction world (made
+ * here so that code stays in this lazy chunk, out of the first download).
+ */
+export async function loadMiamiBlockout(): Promise<{ data: MiamiBlockout; colliders: BlockoutColliders }> {
   const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
-  return decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  return { data, colliders: new BlockoutColliders(data) };
 }
 
 /**
- * A copy of a material pushed back in the depth test (polygon offset), so flat layers a few centimetres apart don't
- * fight at range: the ground furthest back, then the grass and sand on it, then the paths; the roads sit on top.
+ * A material drawn a little nearer in the depth test (negative polygon offset), so flat layers a few centimetres apart
+ * don't fight at range: the grass and sand over the ground, the paths over those, the roads over everything. (Never the
+ * ground pushed back instead: from the air at a few hundred metres that sank it under the water, 0.9 m below.)
  */
 function layered<T extends THREE.Material>(m: T, factor: number, units: number): T {
   Object.assign(m, { polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: units });
@@ -64,16 +69,16 @@ export class MiamiView {
       return m;
     };
     const parts = miamiGround(MIAMI_LANDS, layout.lands);
-    this.mesh(parts.paving, own(layered(materials.sidewalk.clone(), 2, 6)), 'miami-ground');
-    const beach = own(layered(shoreMaterial(materials.sand), 2, 6));
+    this.mesh(parts.paving, materials.sidewalk, 'miami-ground');
+    const beach = own(shoreMaterial(materials.sand));
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     this.mesh(parts.seawall, materials.seawall ?? materials.concrete, 'miami-seawall');
     this.mesh(bedGeometry(), materials.sand, 'miami-bay-bed');
     this.blockout = new MiamiBlockoutView(data, {
-      asphalt: materials.asphalt,
-      paving: own(layered(materials.concrete.clone(), 1, 2)),
-      grass: own(layered(materials.grass.clone(), 1, 4)),
-      sand: own(layered(shoreMaterial(materials.sand), 1, 4)),
+      asphalt: own(layered(materials.asphalt.clone(), -2, -4)),
+      paving: own(layered(materials.sidewalk.clone(), -1.5, -3)),
+      grass: own(layered(materials.grass.clone(), -1, -2)),
+      sand: own(layered(shoreMaterial(materials.sand), -1, -2)),
       massing: own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' })),
     });
     this.group.add(this.blockout.group);

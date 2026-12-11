@@ -32,8 +32,8 @@ export interface BlockoutMaterials {
 }
 
 /** Light warm-grey concrete tones, picked by a hash of the building's id; roofs a shade darker. */
-const TONES = [0xd9d2c5, 0xd4cec4, 0xddd6ca, 0xcfc9bf, 0xd8d0c0, 0xd2ccc2, 0xe0d9cc, 0xcdc6ba].map((c) => new THREE.Color(c));
-const ROOF_SHADE = 0.86;
+const TONES = [0xa39b8e, 0x9d968b, 0xa9a092, 0x968f86, 0xa29888, 0x9a9389, 0xada495, 0x948d82].map((c) => new THREE.Color(c));
+const ROOF_SHADE = 0.8;
 
 function hash(id: string): number {
   let h = 2166136261;

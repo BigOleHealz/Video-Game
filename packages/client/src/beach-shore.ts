@@ -19,7 +19,7 @@ export const SHORE_PROFILE: readonly { o: number; y: number; wet: number }[] = [
 /** Vertex tint: the texture is a pale grey sand, so warm it to Miami's golden-white, and darker and browner where wet. */
 const DRY = [1.0, 0.88, 0.7] as const;
 const WET = [0.6, 0.5, 0.39] as const;
-const tint = (wet: number, tone: number): [number, number, number] => [0, 1, 2].map((k) => (DRY[k]! + (WET[k]! - DRY[k]!) * wet) * tone) as [number, number, number];
+export const tint = (wet: number, tone: number): [number, number, number] => [0, 1, 2].map((k) => (DRY[k]! + (WET[k]! - DRY[k]!) * wet) * tone) as [number, number, number];
 
 /** Slow brightness drift over the beach (±5%), so the 3.5 m texture tile doesn't read as a grid. */
 export function sandTone(x: number, z: number): number {
@@ -27,7 +27,7 @@ export function sandTone(x: number, z: number): number {
   return 0.97 + 0.05 * n;
 }
 
-interface Station {
+export interface Station {
   x: number;
   z: number;
   /** Outward normal. */
@@ -38,7 +38,7 @@ interface Station {
 }
 
 /** Sweeps the profile along a run of stations: one row of vertices per station. */
-function sweep(stations: Station[]): THREE.BufferGeometry {
+export function sweep(stations: Station[]): THREE.BufferGeometry {
   const cols = SHORE_PROFILE.length;
   const pos: number[] = [];
   const uv: number[] = [];
@@ -77,7 +77,7 @@ function sweep(stations: Station[]): THREE.BufferGeometry {
 }
 
 /** Flips the winding if the first face points down, so every shore face is front-facing from above. */
-function faceUp(g: THREE.BufferGeometry): void {
+export function faceUp(g: THREE.BufferGeometry): void {
   const index = g.getIndex()!;
   const p = g.getAttribute('position');
   const v = (k: number) => new THREE.Vector3(p.getX(index.getX(k)), p.getY(index.getX(k)), p.getZ(index.getX(k)));
@@ -218,64 +218,6 @@ export function coastNormals(ring: readonly (readonly [number, number])[]): [num
     const len = Math.hypot(x, z) || 1;
     return [x / len, z / len];
   });
-}
-
-/**
- * A sandy land with an outline (real Miami's Atlantic beach): its sand, flat at street level over the polygon (`tris`,
- * index triples into `ring`), and the sloped shore swept along each run of edges that faces the water (`seaward(i)`
- * for the edge from vertex i to i + 1), not along the edges it shares with the town behind it. Parts for
- * `shoreMaterial`.
- */
-export function sandCoast(ring: readonly (readonly [number, number])[], tris: ArrayLike<number>, seaward: (edge: number) => boolean): THREE.BufferGeometry[] {
-  const n = ring.length;
-  const normals = coastNormals(ring);
-  const parts: THREE.BufferGeometry[] = [];
-  // Each run of seaward edges: its stations are the run's vertices, the last edge's end included.
-  const runs: number[][] = [];
-  const off = Array.from({ length: n }, (_, i) => i).find((i) => !seaward(i));
-  if (off === undefined) runs.push(Array.from({ length: n }, (_, i) => i));
-  else {
-    let run: number[] = [];
-    for (let k = 1; k <= n; k++) {
-      const e = (off + k) % n;
-      if (seaward(e)) run.push(e);
-      else if (run.length) {
-        runs.push(run);
-        run = [];
-      }
-    }
-    if (run.length) runs.push(run);
-  }
-  for (const run of runs) {
-    const stations: Station[] = [];
-    let s = 0;
-    for (const v of [...run, (run.at(-1)! + 1) % n]) {
-      const [x, z] = ring[v]!;
-      const last = stations.at(-1);
-      if (last) s += Math.hypot(x - last.x, z - last.z);
-      stations.push({ x, z, nx: normals[v]![0], nz: normals[v]![1], s });
-    }
-    parts.push(sweep(stations));
-  }
-  // The flat sand inside.
-  const pos = new Float32Array(n * 3);
-  const uv = new Float32Array(n * 2);
-  const col = new Float32Array(n * 3);
-  ring.forEach(([x, z], i) => {
-    pos.set([x, 0.01, z], i * 3);
-    uv.set([x, -z], i * 2);
-    col.set(tint(0, sandTone(x, z)), i * 3);
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('wet', new THREE.BufferAttribute(new Float32Array(n), 1));
-  g.setIndex(Array.from(tris));
-  faceUp(g);
-  g.computeVertexNormals();
-  parts.push(g);
-  return parts;
 }
 
 /**
