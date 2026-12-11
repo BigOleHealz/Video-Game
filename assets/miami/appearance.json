@@ -591,9 +591,9 @@
  "meta": {
   "generated": "2026-12-11",
   "inputs": {
-   "appearance/hero-night-looks.csv": "handoff-6b v4",
+   "appearance/hero-night-looks.csv": "handoff-7b v5",
    "appearance/lifeguard-colour-additions.csv": "handoff-6b v4",
-   "appearance/night-look-additions.csv": "handoff-6b v4",
+   "appearance/night-look-additions.csv": "handoff-7b v5",
    "massing/construction-floor-evidence.csv": "handoff-6b v4",
    "massing/construction-stage-additions.csv": "handoff-5b v3",
    "massing/downtown-6th-height-verification.csv": "handoff-5b v1",
@@ -730,16 +730,16 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Avalon_Miami_Beach.jpg"
   },
   "avant-at-met-square": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
-   "crownPattern": "Crown outside frame",
+   "crownPattern": null,
    "empty": false,
-   "facade": "Warm luminous soffit over the named entry. The apartment levels and ordinary night settings remain unresolved.",
+   "facade": "Bright cyan pool water, pale landscape lights and warm-white amenity windows under the lower residential balconies. Scattered unit light and dark balcony runs above.",
    "hero": false,
    "neonHex": null,
-   "notes": "The physical canopy diffuser is visible in the architect’s entrance photograph. Warm appearance is an exterior estimate from the visible canopy.",
-   "photoUrl": null
+   "notes": "Muze at Met Square pool terrace with distinctive black balcony boxes on the right-hand tower elevation. The narrow water curtain identifies the courtyard. Original image XMP CreateDate and Photoshop…",
+   "photoUrl": "https://profilemiamire.com/miamirealestate/2019/9/3/stantec-completes-interior-design-for-muze-at-met-in-downtown-miami"
   },
   "avenue-brickell-tower": {
    "basis": "estimated",
@@ -750,7 +750,7 @@
    "facade": "The signed 1060 entry and pale balcony tiers identify East. Warm entry light and scattered residential windows are working estimates. Ordinary fixture colours remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces.",
+   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces. 7b night evidence unresolved. The indexed evening entrance candidate could not be decoded. Exact…",
    "photoUrl": null
   },
   "baccarat": {
@@ -817,36 +817,36 @@
    "basis": "photo",
    "confidence": "high",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "off",
    "empty": false,
    "facade": "A dark glazed exterior with small vertical groups of lit windows. White hotel lettering stands out high on the shaft.",
    "hero": true,
    "neonHex": "#F4F0E9",
-   "notes": "24 October 2019 at 19:47. White east lettering is visible on the dark hotel slab toward the left. Its own diagonal roof edge is dark. The rounded blue-lit cap above and behind it belongs to a separat…",
+   "notes": "The hotel’s own sloping parapet is dark in the 2019 photograph and Swire’s earlier dusk image. The hotel wordmark is white in the 2019 frame. The blue round cap behind it belongs to another tower.",
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-city-centre-reach": {
    "basis": "photo",
    "confidence": "med",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "off",
    "empty": false,
    "facade": "Warm scattered windows behind dark balcony fronts and pale projecting slab bands.",
    "hero": true,
    "neonHex": null,
-   "notes": "24 October 2019 at 19:47. Reach is the cropped leftmost nearer balcony grid, immediately east of the opposite-facing hotel. Northern camera position and frontage geometry corroborate this identificat…",
-   "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
+   "notes": "The dusk photo on page 21 includes Reach’s complete crown at the left. The same page labels its position at the river-side end of the complex. Warm, scattered occupancy lights sit below a dark roof e…",
+   "photoUrl": "https://ir.swireproperties.com/en/ir/presentations/annual_pre16.pdf#page=21"
   },
   "brickell-city-centre-rise": {
    "basis": "photo",
    "confidence": "med",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "off",
    "empty": false,
    "facade": "Mostly dark gray glazing with scattered amber-white dwelling windows, pale balcony slab edges, and faint cool spill from the adjoining towers.",
    "hero": true,
    "neonHex": null,
-   "notes": "24 October 2019 at 19:47. Rise is the right-hand foreground balcony grid above the retail podium, on the west end of the complex. The dark crown and projecting top slabs match the titled daytime Rise…",
+   "notes": "The right-hand residential shaft in the 2019 photograph is Rise. Swire’s labelled site plan identifies the west block and its dusk photograph independently shows the same broad balcony grid with a de…",
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-flatiron": {
@@ -886,16 +886,16 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickellhouse": {
-   "basis": "rendering",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "The design image shows deep horizontal balconies and the pale punched wall above the entry. Ordinary facade and roof lighting remain unresolved.",
+   "facade": "Most balconies and roofline are dark. Two small warm rows are visible through upper right glazing against a pale blue and pink sky.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
-   "photoUrl": null
+   "notes": "Exact tower seen from the west, with paired rounded balcony runs and a slim rectangular grid along the right edge. Commons stated capture and source JPEG EXIF DateTimeOriginal, clock offset unresolve…",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_House_from_west.jpg"
   },
   "cardozo": {
    "basis": "estimated",
@@ -918,7 +918,7 @@
    "facade": "Green uplights on the three fluted fins and across the central upper facade, with warm windows and pink-red street-level spill. Small bright lettering is blown out.",
    "hero": false,
    "neonHex": null,
-   "notes": "Right of the Leslie at its northern corner. Three projecting vertical fins with oval caps match the exact daylight and pre-sunrise photographs. Flickr lists 11 November 2023, with a camera time incon…",
+   "notes": "Photographer names the Leslie at left. Carlyle is the three capped fluted fins immediately to its right. Flickr camera clock; profile lists Fresno. A Pacific Standard Time clock would read 18:42:16 E…",
    "photoUrl": "https://www.flickr.com/photos/34128007@N04/54087295810/"
   },
   "casa-casuarina": {
@@ -937,13 +937,13 @@
    "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "unresolved",
    "empty": false,
    "facade": "Sunset concept shows warmly reflecting glass and pale continuous slab ribbons. Fixture colour and night operation remain unverified.",
    "hero": true,
    "needsFallbackRef": true,
    "neonHex": null,
-   "notes": "Open source material shows 2026 construction in daylight. The architect’s exterior gallery contains an evening or sunset design view. A finished ordinary-evening lighting observation was not verified…",
+   "notes": "The developer reports vertical construction complete and targets occupancy for summer 2027. Arquitectonica’s sunset rendering shows the main rounded shaft as the tallest of three. The finished exteri…",
    "photoUrl": null
   },
   "clevelander": {
@@ -1039,7 +1039,7 @@
    "facade": "The completed East shaft has pale vertical mullions and bands of recessed balconies. Scattered dwelling windows are a working lighting estimate. A dedicated crown colour remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference. 7b night evidence unresolved. The broker night candidate is a rendering and differs from the b…",
    "photoUrl": null
   },
   "downtown-5th-west-tower": {
@@ -1051,7 +1051,7 @@
    "facade": "The labelled West shaft shows closely spaced residential bays above the shared podium. Scattered window light is a working estimate. A completed crown programme remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference. 7b night evidence unresolved. Aerial candidates did not isolate the West shaft at 25 NE 5th St…",
    "photoUrl": null
   },
   "downtown-6th": {
@@ -1111,20 +1111,20 @@
    "facade": "Amber-yellow light on the vertical Edison sign. Warm ground-floor lighting, pink spill at the street and on the lower facade, and a dark unlit upper edge. The bright yellow fascia at left belongs to the adjacent Breakwater.",
    "hero": false,
    "neonHex": "#FFE39A",
-   "notes": "Exact 960 Ocean Drive evening facade. Flickr page and decoded image both returned HTTP 200. Familiar arched lower windows and vertical EDISON name identify the property. Flickr records 11 November 20…",
+   "notes": "Vertical EDISON sign, three arched lower windows and the Breakwater's bright yellow fascia at left. Flickr camera clock; profile lists Fresno. A Pacific Standard Time clock would read 18:56:50 EST in…",
    "photoUrl": "https://www.flickr.com/photos/34128007@N04/54034078635/"
   },
   "elser-hotel-and-residences": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "Blue-white SKYX lettering visible in this exposure. Schedule unresolved.",
    "empty": false,
-   "facade": "The tall dark glazed shaft and angular blue podium cut are identified by the hotel photograph. Occupied windows and warm entry light are a working estimate. Roof and podium fixture colours remain unresolved.",
+   "facade": "The SKYX crown lettering glows blue-white. Individual windows and the lower amenity floors glow warm white against dark balcony bands.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
-   "photoUrl": null
+   "notes": "In the approach panorama, the dark horizontal balcony bands and blue SKYX sign above the rectangular shaft identify the Elser left of the arena. The two-storey glass amenity cut is visible below. Com…",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Port_of_Miami_CTTE_2024_pano_March_2024_Night_2.jpg"
   },
   "epic-residences": {
    "basis": "estimated",
@@ -1207,7 +1207,7 @@
    "facade": "Night lighting unverified.",
    "hero": false,
    "neonHex": null,
-   "notes": "No exact night photograph of 1440 Pennsylvania Avenue was verified. The hotel on Euclid Avenue with a similar name is a different building.",
+   "notes": "No exact night photograph of 1440 Pennsylvania Avenue was verified. The hotel on Euclid Avenue with a similar name is a different building. 7b night evidence unresolved. The 1440 Pennsylvania Avenue…",
    "photoUrl": null
   },
   "icon-brickell-north-tower": {
@@ -1226,24 +1226,24 @@
    "basis": "photo",
    "confidence": "med",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "off",
    "empty": false,
    "facade": "Mixed warm and neutral dwelling windows across a pale rectangular mullion grid. Both residential rooflines appear dark apart from incidental points.",
    "hero": true,
    "neonHex": null,
-   "notes": "18 February 2024 at 19:49. Both rectangular riverside residential blocks are visible beside the eastward Brickell Key. The South slab is in the central group, with the inland Viceroy cut in at right.…",
+   "notes": "The Icon South residential slab sits directly ahead in the 2012 Brickell Key waterfront view. The framing separates it from the shorter inland Viceroy and partly overlapped North slab. Its clear para…",
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_3.jpg"
   },
   "icon-brickell-viceroy": {
    "basis": "photo",
    "confidence": "high",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "off",
    "empty": false,
    "facade": "Warm and white patchy hotel/residential window illumination over a pale facade lattice. Ground-floor arrival lighting is bright, while the visible roof edge has no dedicated luminous band.",
    "hero": true,
    "neonHex": null,
-   "notes": "18 February 2024 at 19:49. The elevated camera position at Icon North faces inland toward Brickell Avenue. The W/Viceroy residential and hotel shaft is the tall slab at left. The bright blue shaft fa…",
+   "notes": "The inland W/Viceroy tower at left in the 2024 view has a dark roofline. The same shaft is visible to the left of Icon South in the 2012 waterfront view, where occupied upper rooms are illuminated be…",
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_4.jpg"
   },
   "infinity-at-brickell": {
@@ -1255,7 +1255,7 @@
    "facade": "The concept depicts a round crown element and pale balcony bands. Exterior fixture colour and the crown’s night state remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference. 7b night evidence unresolved. The signed exterior detail and the inherited ‘at dusk’ photo sho…",
    "photoUrl": null
   },
   "ivy": {
@@ -1279,7 +1279,7 @@
    "facade": "Pale vertical wall accents and isolated warm living-room lights on the glass shaft. The waterfront podium and lower foreground carry warmer wash.",
    "hero": false,
    "neonHex": null,
-   "notes": "Historical predawn frame. The curved central stacks and pointed roof sail identify Jade with Four Seasons behind. Evening operation and post-2012 changes remain unverified.",
+   "notes": "Jade's curved balcony stacks and pointed sail above the east facade, with Four Seasons behind. Commons DateTimeOriginal. A UTC clock would imply 07:00:24 EDT, consistent with the caption. Camera offs…",
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Jade_Brickell_just_before_Sunrise_120314-8585-jikatu.jpg"
   },
   "kent": {
@@ -1319,124 +1319,124 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_at_Night_(3).jpg"
   },
   "lifeguard-10th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Dark blue sky, star trails and a bright orange horizon. Saturated purple light reaches the landward face and ski supports.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "10 ST and MIAMI BEACH printed below circular cabin and orange disk roof. Page ImageObject uploadDate is 2019-11-02, an upper bound rather than the capture date. Historic date and the source of the pu…",
+   "photoUrl": "https://www.goodfon.com/miscellanea/wallpaper-miami-beach-noch-bereg.html"
   },
   "lifeguard-12th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Stars against dark clouds and an unlit window. The exterior receives a broad off-frame wash.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "12 ST on the beam under a curved pink front, purple cabin and orange deck. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appeara…",
+   "photoUrl": "https://www.photohound.co/spot/12th-st-lifeguard-tower-1001152"
   },
   "lifeguard-13th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Full-dark shoreline with stars and light on the painted shell from off-frame.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "13 ST on the deck beam, red barrel roof and orange gable. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appearance. No self-lit…",
+   "photoUrl": "https://www.photohound.co/spot/13th-st-lifeguard-tower-1001151"
   },
   "lifeguard-14th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Full-dark sky with illuminated Collins skyline in the background. Diffuse near-side wash on closed cabin.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "14 ST under angular offset blue roof panels and yellow rail. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appearance. No self-l…",
+   "photoUrl": "https://www.photohound.co/spot/14th-st-lifeguard-tower-1001149"
   },
   "lifeguard-15th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Night sky and distant ship lights. The near face has a broad external wash.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "15 ST on the beam, orange curved front, purple sides and green rails. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appearance.…",
+   "photoUrl": "https://www.photohound.co/spot/15th-st-lifeguard-tower-1001153"
   },
   "lifeguard-17th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Deep blue and red predawn clouds and diffuse ambient colour on the outer shell. No stand-mounted light is discernible.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "17 ST beneath the violet curved shell and orange deck edges. The ramp and open wraparound platform are visible. Original JPEG XMP CreateDate gives a UTC-06:00 camera offset. Converted to Miami EST on…",
+   "photoUrl": "https://www.andycrawfordphotos.com/photo/sunrise-at-miami-beach/"
   },
   "lifeguard-5th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Open beach and stars behind a closed cabin. Off-frame light picks out the siding and rail.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "1.6-second exposure; 5 ST on the front beam and blue cabin with yellow trim. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appea…",
+   "photoUrl": "https://www.photohound.co/spot/5th-st-lifeguard-tower-1001135"
   },
   "lifeguard-6th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Dark sky, streaked clouds and distant vessels. The front and side have a broad external wash.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "6 ST on the beam, green slatted cabin and yellow deck and trim. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical appearance. No sel…",
+   "photoUrl": "https://www.photohound.co/spot/6th-st-lifeguard-tower-1001156"
   },
   "lifeguard-8th": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Stars and lights on the horizon. The enclosed cabin is lit from outside the frame.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "8 ST on the beam, orange cabin, red folded roof and two landward-facing peaks. Media EXIF DateTimeOriginal and the photo spot JSON-LD dateCreated agree. Camera time offset unconfirmed. Historical app…",
+   "photoUrl": "https://www.photohound.co/spot/8th-st-lifeguard-tower-1001155"
   },
   "lifeguard-lincoln": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Routine after-dark illumination remains unresolved.",
+   "facade": "Orange twilight behind the closed cabin, whose face remains largely in shadow. No lamp is visible.",
    "hero": false,
    "neonHex": null,
-   "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "The Lincoln name, round blue roof, stacked antenna rings and blue cabin with yellow trim are visible. Original JPEG XMP CreateDate gives a UTC-06:00 camera offset. Converted to Miami EST on the same…",
+   "photoUrl": "https://www.andycrawfordphotos.com/photo/sunrise-over-lincoln-road-lifeguard-station/"
   },
   "lincoln-theatre": {
    "basis": "estimated",
@@ -1543,7 +1543,7 @@
    "facade": "Night lighting unverified.",
    "hero": false,
    "neonHex": null,
-   "notes": "The 1300 Washington Avenue rotunda and wing were identified in daylight. Current exterior night lighting remains unverified.",
+   "notes": "The 1300 Washington Avenue rotunda and wing were identified in daylight. Current exterior night lighting remains unverified. 7b night evidence unresolved. Architecture and history galleries identify…",
    "photoUrl": null
   },
   "miami-river-phase-1": {
@@ -1555,7 +1555,7 @@
    "facade": "The white ribbed shaft and open podium terraces define the facade. The visual supplies no after-dark lighting state.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference. 7b night evidence unresolved. Operator images and Commons candidates checked for the SW 6th St…",
    "photoUrl": null
   },
   "miami-tower": {
@@ -1571,16 +1571,16 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Bankofamericawhite.jpg"
   },
   "miami-world-towers-1": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Use the wavy balcony profile and central blue-glass seam to identify the tower. Window light can be represented as sparse occupancy. Ordinary decorative lighting remains unresolved.",
+   "facade": "Cool-white rows in the parking podium are the brightest element. Scattered warm lights show within apartment glazing and the roof terrace. The roofline has no distinct luminous band on the visible face.",
    "hero": false,
    "neonHex": null,
-   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
-   "photoUrl": null
+   "notes": "Completed Miami World Tower at center with undulating balcony bands over a glazed parking podium. Paramount's pixel facade is the separate tower at left. The post and preview upload timestamp date to…",
+   "photoUrl": "https://www.linkedin.com/posts/emhthree_photo-newly-completed-52-story-miami-world-activity-7307817264131551235-Sv62"
   },
   "mint-at-riverfront": {
    "basis": "photo",
@@ -1631,16 +1631,16 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_by_night_1.jpg"
   },
   "ocean-rescue-hq": {
-   "basis": "estimated",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Night lighting unverified.",
+   "facade": "The round window is lit white, with a red accent behind the palm. The bright curtain wall belongs to the adjacent auditorium.",
    "hero": false,
    "neonHex": null,
-   "notes": "A builder dusk image shows the newer adjacent visitor and operations wing. The historic facade is recognizable in an undated monochrome image, but the exposure and post-2025 lighting remain unverifie…",
-   "photoUrl": null
+   "notes": "The masonry 1939 Beach Patrol Headquarters is the partial left-hand building with round portholes and ship-style rail. The large glazed structure at right is the 10th Street Auditorium. Capture date…",
+   "photoUrl": "https://www.mcm-us.com/mia-beach-patrol-hq"
   },
   "okan-tower": {
    "basis": "rendering",
@@ -1851,13 +1851,13 @@
    "basis": "photo",
    "confidence": "high",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "off",
    "empty": false,
-   "facade": "Predominantly dark office grid with scattered warm-white windows and one brighter horizontal occupied floor. No facade-wide wash visible.",
+   "facade": "Predominantly dark office grid with scattered window lights and pale light near the base.",
    "hero": true,
    "neonHex": null,
-   "notes": "March 6, 2011 at 21:51 from Watson Island. Distinctive sawtooth shoulder and fine exterior grid just right of the shorter Citi-lettered Miami Center. No event is identified. Red roof points are aviat…",
-   "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami_Night_Skyline_from_Watson_Island.jpg"
+   "notes": "The stepped shoulder rises just right of the shorter Citi-lettered Miami Center in the Dodge Island view. The upper mechanical levels and stepped parapet are in silhouette. The 2011 Watson Island pho…",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami_Sunset_(45863661094).jpg"
   },
   "stephen-p-clark-center": {
    "basis": "photo",
@@ -1908,16 +1908,16 @@
    "photoUrl": null
   },
   "una-residences": {
-   "basis": "rendering",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Building is mostly silhouetted in the rendering, with soft pale edges on the continuous balcony bands.",
+   "facade": "Bright warm-white illumination at the podium and scattered warm windows. Some lower balcony undersides catch the light. A pale section is visible near the crown glazing.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified open ordinary-evening photo for this landmark. This official project visual is a linked reference only. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "Ground-up view of Una's rounded pale balcony slabs, central green glass and slender rounded top above palms. Flickr Taken clock, local offset unresolved. Outside the original daylight group. One expo…",
+   "photoUrl": "https://www.flickr.com/photos/203182576@N03/55610746402/"
   },
   "victor": {
    "basis": "photo",
@@ -1959,13 +1959,13 @@
    "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "unresolved",
    "empty": false,
    "facade": "Concept artwork shows scattered warm interiors behind neutral glass in the offset cubes.",
    "hero": true,
    "needsFallbackRef": true,
    "neonHex": null,
-   "notes": "Open 2026 photographs reviewed are daytime construction evidence, with exposed upper cubes and crane jibs. A completed normal-evening look remains a design intent only. Computer illustration at golde…",
+   "notes": "Greybrook reported that work had advanced to the ninth cube on 2026-09-08. BAMO identifies Sean O’Connor Lighting as the project’s lighting consultant. The public sources provide a rendering and cons…",
    "photoUrl": null
   },
   "waldorf-towers": {
