@@ -4588,6 +4588,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         for (const o of culled) o.frustumCulled = true;
       }
     },
+    /**
+     * Debug: builds real Miami's view whole now (its ground, bay bed, blockout and far proxy, normally a few ms a frame,
+     * minutes of SwiftShader frames), once the camera has brought it in and its blockout is attached. True once built.
+     */
+    buildMiami: () => {
+      if (!miamiView?.blockout) return false;
+      miamiView.buildAll();
+      return true;
+    },
     /** Debug: draws the view once with every shader in it built at once (deferred-builds.ts), so counts taken next see it whole. */
     buildView: () => shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera)),
     /** Moves the kit/shell switch distance (metres), e.g. 0 to see every cell as shells. */

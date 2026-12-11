@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { PLACES } from '../packages/shared/src/world/places';
 
 /**
  * The slice's client budgets (docs/PLAN.md, Budgets): first download, draw calls, triangles and
@@ -34,6 +35,14 @@ const VIEWS = {
   'Lantern Point: the marina spine': [70, 3, -440, 82, 2, -460],
   'Lantern Point: the west avenue': [-49, 3, -380, -49, 2, -410],
 } as const;
+/**
+ * Real Miami's perf positions (docs/miami/ARCHITECTURE.md, #1577): place links, so they follow Miami wherever its origin
+ * is. Each is measured looking four ways at eye height, since the worst way isn't the place's own (Ocean Drive's is west,
+ * across South Beach, not up the drive), and gated on the worst. Low draws are held under MAIN_DRAWS here, not just the
+ * 300 budget, so MI6/MI7's facades have their room.
+ */
+const MIAMI_VIEWS = ['ocean-drive', 'brickell-ave'] as const;
+const MAIN_DRAWS = 270;
 /** Heap may settle a little (caches, JIT); a leak grows with every chunk and lap. */
 const HEAP_GROWTH_MB = 5;
 
@@ -432,6 +441,44 @@ test("low views: triangles from the water, the air and Lantern Point's streets",
   results.lowViews = views;
   expect(errors).toEqual([]);
   for (const [name, view] of Object.entries(views)) expect(view.triangles, `triangles from ${name}`).toBeLessThan(budget.triangles);
+});
+
+// Real Miami (MI3's blockout, later its facades): the camera at each perf position looking four ways, Miami built whole.
+// Measured MI3 at Ocean Drive on Low: 148 draws and 282k triangles at worst (west), ~20 of the draws and 96k of the
+// triangles the core city's merged meshes 5 km off, wholly past the far plane (small-cull.ts pastFar).
+test('low views: draws and triangles in real Miami', async ({ page }) => {
+  test.setTimeout(600_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const { bytes } = await open(page, 'low');
+  await settle(page, bytes);
+  await game(page, 'g.hideTraffic = true; g.setTime(21.5)');
+  const views: Record<string, { triangles: number; drawCalls: number; groups: Groups }> = {};
+  for (const id of MIAMI_VIEWS) {
+    const place = PLACES.find((p) => p.id === id);
+    if (!place || place.x === undefined || place.z === undefined) throw new Error(`no place ${id}`);
+    const look = place.look ?? { x: place.x, z: place.z - 1 };
+    const yaw = Math.atan2(look.x - place.x, look.z - place.z);
+    for (const [k, turn] of ['ahead', 'left', 'behind', 'right'].entries()) {
+      const a = yaw + (k * Math.PI) / 2;
+      const view = [place.x, 3, place.z, place.x + Math.sin(a) * 25, 2, place.z + Math.cos(a) * 25];
+      await game(page, `g.view = ${JSON.stringify(view)}`);
+      // Miami's view comes in with the camera (its chunk and blockout data), then is built whole at once.
+      await expect.poll(() => game<boolean>(page, 'return g.buildMiami()'), { timeout: 120_000 }).toBe(true);
+      await page.evaluate(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(() => r(null))); });
+      await page.waitForTimeout(2000);
+      await game<void>(page, 'return g.buildView()');
+      const { worst, groups } = await worstFrameAndGroups(page, 1500);
+      views[`${id} ${turn}`] = { triangles: worst.triangles, drawCalls: worst.drawCalls, groups };
+    }
+  }
+  await game(page, 'g.view = null');
+  results.miamiViews = views;
+  expect(errors).toEqual([]);
+  for (const [name, view] of Object.entries(views)) {
+    expect(view.drawCalls, `draws from ${name}`).toBeLessThan(MAIN_DRAWS);
+    expect(view.triangles, `triangles from ${name}`).toBeLessThan(BUDGETS.low.triangles);
+  }
 });
 
 test('low: unloading every streaming cell returns GPU resources to baseline, every cycle', async ({ page }) => {
