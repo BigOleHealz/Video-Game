@@ -1,5 +1,6 @@
 import { createRng, type Rng } from '../rng';
-import { insideLand, polygonDistance, type Footprint, type FootprintKind, type Road } from './block';
+import { FORT_CENTRE, FORT_ROAD_END_Z } from './fort-boomer';
+import { CUL_DE_SAC_RADIUS, insideLand, polygonDistance, type Footprint, type FootprintKind, type Road } from './block';
 import {
   CAYO_PILAR,
   CAYO_PILAR_ROADS,
@@ -30,6 +31,8 @@ import { SIDEWALK } from './mainland';
 /** Room kept clear for other things on the island: Ephue Bank's lot on avenue 500 (its own thread's), with a margin. */
 export const PILAR_RESERVED: readonly { west: number; east: number; north: number; south: number }[] = [
   { west: 465, east: 498, north: 38, south: 69 },
+  // Fort Boomer's headland and the turning circle at the end of its road (fort-boomer.ts): open ground to the moat.
+  { west: 470, east: 530, north: FORT_CENTRE.z - 60, south: FORT_ROAD_END_Z + 2 * CUL_DE_SAC_RADIUS - 3 },
 ];
 
 /** From a street's centre line to the face of a building on it: half the street, the sidewalk, and a little apron. */

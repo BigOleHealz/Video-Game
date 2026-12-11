@@ -2,13 +2,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, withMiamiTestBlock, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, withMiamiTestBlock, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { primePhysicsStep, warmUp } from './warmup';
 import { Room } from './room';
 import { BeachClub } from './beach-club';
 import { LuceroCrowd } from './club-lucero';
+import { PilarMarch } from './pilar-march';
 import { DEFAULT_ROOM_OPTIONS, RoomManager, type RoomSlot } from './room-manager';
 import { createStaticHandler } from './static';
 import type { AccountService } from './accounts/service';
@@ -158,7 +159,7 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SkydiveStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | FishMarketStateMessage | TruckStateMessage | SmuggleStateMessage | FishingStateMessage | FishingLinesMessage;
+type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SkydiveStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | FishMarketStateMessage | TruckStateMessage | SmuggleStateMessage | FishingStateMessage | FishingLinesMessage | FortGunsMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
@@ -232,6 +233,8 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const camp = new Set(room.campCrowd.present());
     // ...and the protest outside Ephue Bank.
     const protest = new Set(room.protest?.present() ?? []);
+    // ...and the march round a block on Cayo Pilar.
+    const march = new Set(room.march.present());
     const pedsAway: Record<string, PedSnapshot[]> = {};
     const pedsFor = (id: number): PedSnapshot[] => {
       const p = room.sim.players.get(id);
@@ -241,9 +244,10 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       const noIsle = isle.size > 0 && !room.peds.seesIsles(p.x, p.z);
       const noCamp = camp.size > 0 && !seesCamp(p.x, p.z);
       const noProtest = protest.size > 0 && !seesProtest(p.x, p.z);
-      if (!noParty && !noLucero && !noIsle && !noCamp && !noProtest) return peds;
-      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}${noIsle ? 1 : 0}${noCamp ? 1 : 0}${noProtest ? 1 : 0}`;
-      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id)) && !(noIsle && isle.has(q.id)) && !(noCamp && camp.has(q.id)) && !(noProtest && protest.has(q.id))));
+      const noMarch = march.size > 0 && !PilarMarch.sees(p.x, p.z);
+      if (!noParty && !noLucero && !noIsle && !noCamp && !noProtest && !noMarch) return peds;
+      const key = `${noParty ? 1 : 0}${noLucero ? 1 : 0}${noIsle ? 1 : 0}${noCamp ? 1 : 0}${noProtest ? 1 : 0}${noMarch ? 1 : 0}`;
+      return (pedsAway[key] ??= peds.filter((q) => !(noParty && party!.has(q.id)) && !(noLucero && lucero.has(q.id)) && !(noIsle && isle.has(q.id)) && !(noCamp && camp.has(q.id)) && !(noProtest && protest.has(q.id)) && !(noMarch && march.has(q.id))));
     };
     // The camp's dogs likewise.
     const campDogs = new Set(room.campCrowd.dogIds().filter((d) => d));
@@ -329,6 +333,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       room.casino.flush(sendEvent);
       for (const bank of room.banks) bank.flush(room.players.keys(), sendEvent);
       room.truck?.flush(sendEvent);
+      room.fortGuns?.flush(room.players.keys(), room.tick, sendEvent);
       room.market.flush(room.players.keys(), sendEvent);
       room.skatePark?.flush(sendEvent);
       room.estates.flush(room.players.keys(), sendEvent);

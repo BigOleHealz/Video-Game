@@ -33,6 +33,7 @@ import { GLADE_DOCK, GLADE_MOUND_LAND, GUMBO_LIMBO } from './glades';
 import { CAMP_SHACK } from './glades-camp';
 import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
 import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
+import { FORT_CENTRE, FORT_MOAT, FORT_NAME } from './fort-boomer';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
 
 /** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
@@ -181,6 +182,8 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 to Cayo Pilar, then the drawbridge; or the Mudshark Tunnel from street 61', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   // The airport's private side (private-aviation.ts): the jet centre south of the runway, where the private jets park.
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'jet-center', kind: PoiKind.Airport, name: JET_CENTER.name, note: 'private jets, south of the runway', x: (JET_CENTER.west + JET_CENTER.east) / 2, z: (JET_CENTER.north + JET_CENTER.south) / 2 });
+  // Fort Boomer on Cayo Pilar's north-west headland (fort-boomer.ts), up avenue 500 from the far north street.
+  if (lands.some((l) => l.basin === FORT_MOAT)) out.push({ id: 'fort-boomer', kind: PoiKind.Park, name: FORT_NAME, note: 'historic fort on Cayo Pilar', x: FORT_CENTRE.x, z: FORT_CENTRE.z });
   if (lands.some((l) => l.name === CAYO_PILAR_NAME)) out.push({ id: 'cayo-pilar', kind: PoiKind.Town, name: CAYO_PILAR_NAME, note: 'Exit 1 off the highway', x: PILAR_MIDDLE, z: PILAR_ST_SOUTH });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   // The tropical keys north of the highway (cays.ts) and North Point (north-point.ts): each one, its boat landing and
