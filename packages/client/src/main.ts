@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiDistance } from '@game/shared';
+import { BlockoutColliders, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiDistance } from '@game/shared';
 import type { MiamiMaterials, MiamiView } from './miami/miami-view';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
@@ -720,6 +720,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let miamiLoading = false;
   let miamiWanted = false;
   let miamiGone = false;
+  /** Miami's buildings for the prediction world (blockout-physics.ts): ready once the lazy chunk's data is in. */
+  let miamiColliders: BlockoutColliders | null = null;
   disposers.push(() => {
     miamiGone = true;
     miamiWanted = false;
@@ -4628,7 +4630,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
     /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
-    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami') }; },
+    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -4775,8 +4777,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       sim.physics.buildIslesNear(camera.position.x, camera.position.z, ISLE_REACH);
       // Real Miami's colliders, as the server's zone has them: built near the player, freed once well clear.
       const miami = miamiDistance(predictor.state.x, predictor.state.z);
-      if (miami <= MIAMI_ZONE_REACH) sim.physics.buildZone('miami');
-      else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
+      if (miami <= MIAMI_ZONE_REACH) {
+        sim.physics.buildZone('miami');
+        // Its buildings, a tile a frame nearest the player first (all at once within 160 m), once the data is in.
+        miamiColliders?.build(sim.physics, [predictor.state], 1, 160);
+      } else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
     }
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
@@ -7167,9 +7172,12 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         miamiLoading = true;
         const materials = miamiMaterials;
         void import('./miami/miami-view')
-          .then(({ MiamiView }) => {
-            if (miamiWanted && !miamiView && !miamiGone) {
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea));
+          .then(async ({ MiamiView, loadMiamiBlockout }) => {
+            const data = await loadMiamiBlockout();
+            if (miamiGone) return;
+            miamiColliders ??= new BlockoutColliders(data);
+            if (miamiWanted && !miamiView) {
+              miamiView = new MiamiView(layout, materials, data, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea));
               world.scene.add(miamiView.group);
             }
           })
@@ -7181,6 +7189,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         miamiView.dispose();
         miamiView = null;
       }
+      miamiView?.update(camera.position.x, camera.position.z);
     }
     gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);

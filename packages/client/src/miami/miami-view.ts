@@ -1,16 +1,20 @@
 import * as THREE from 'three/webgpu';
-import { MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
-import { buildStreets } from '../block-view';
+import { decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
+import { miamiGround } from './miami-ground';
+import { MiamiBlockoutView } from './miami-blockout-view';
 
 /**
- * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1): a lazy chunk, imported and built only once the camera comes
- * within MIAMI_RANGE of Miami's land, and disposed (every geometry it made) when it goes MIAMI_RANGE_SLACK further out.
- * Nothing of it is in the first download or drawn from the city.
+ * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
+ * comes within MIAMI_RANGE of Miami's land, and disposed (every geometry and material of its own) when it goes
+ * MIAMI_RANGE_SLACK further out. Nothing of it is in the first download or drawn from the city.
  *
- * MI1 draws the ground's placeholder slabs (paving, the beach strip and the seawalls, through the city's own street
- * builder) and the shallow bed of Biscayne Bay under the water (shared world/miami/bank.ts). The kit's materials are
- * shared with the city and not ours to free.
+ * It draws each land's own polygon (paving, the Atlantic beach's sand and its slope into the water, seawalls along the
+ * edges that meet the water: miami-ground.ts), the blockout on it (streets, parks and beaches, every building as plain
+ * massing: miami-blockout-view.ts, built a few tiles a frame), and the shallow bed of Biscayne Bay under the water
+ * (shared world/miami/bank.ts). The blockout's data is a chunk of its own (loadMiamiBlockout). The kit's materials are
+ * shared with the city and not ours to free; the copies made here are.
  */
 
 /** Grid step (m) of the bay's bed: it is smooth and seen through 2 to 4 m of water. */
@@ -27,38 +31,77 @@ export interface MiamiMaterials {
   seawall?: THREE.Material;
 }
 
+/** The blockout's data, imported (its own chunk) and decoded. */
+export async function loadMiamiBlockout(): Promise<MiamiBlockout> {
+  const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
+  return decodeBlockout(MIAMI_BLOCKOUT_DATA);
+}
+
+/**
+ * A copy of a material pushed back in the depth test (polygon offset), so flat layers a few centimetres apart don't
+ * fight at range: the ground furthest back, then the grass and sand on it, then the paths; the roads sit on top.
+ */
+function layered<T extends THREE.Material>(m: T, factor: number, units: number): T {
+  Object.assign(m, { polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: units });
+  return m;
+}
+
 export class MiamiView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly streets: { group: THREE.Group; dispose(): void };
-
+  private readonly materials: THREE.Material[] = [];
   private readonly apron: { dispose(): void } | null;
+  readonly blockout: MiamiBlockoutView;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.4 km south of the spawn; in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, data: MiamiBlockout, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
-    // The slabs as the city's ground is drawn: paving, sand sloping into the water, seawalls with their coping.
-    this.streets = buildStreets({ ...layout, lands: [...MIAMI_LANDS], roads: [], buildings: [], highways: [], viaducts: [], ramps: [] }, materials, { rects: [], edges: [] });
-    this.streets.group.name = 'miami-ground';
-    this.group.add(this.streets.group);
-    const bed = new THREE.Mesh(bedGeometry(), materials.sand);
-    bed.name = 'miami-bay-bed';
-    bed.receiveShadow = true;
-    this.geometries.push(bed.geometry);
-    this.group.add(bed);
+    const own = <T extends THREE.Material>(m: T): T => {
+      this.materials.push(m);
+      return m;
+    };
+    const parts = miamiGround(MIAMI_LANDS, layout.lands);
+    this.mesh(parts.paving, own(layered(materials.sidewalk.clone(), 2, 6)), 'miami-ground');
+    const beach = own(layered(shoreMaterial(materials.sand), 2, 6));
+    for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
+    this.mesh(parts.seawall, materials.seawall ?? materials.concrete, 'miami-seawall');
+    this.mesh(bedGeometry(), materials.sand, 'miami-bay-bed');
+    this.blockout = new MiamiBlockoutView(data, {
+      asphalt: materials.asphalt,
+      paving: own(layered(materials.concrete.clone(), 1, 2)),
+      grass: own(layered(materials.grass.clone(), 1, 4)),
+      sand: own(layered(shoreMaterial(materials.sand), 1, 4)),
+      massing: own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' })),
+    });
+    this.group.add(this.blockout.group);
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
 
+  private mesh(g: THREE.BufferGeometry, material: THREE.Material, name: string): void {
+    this.geometries.push(g);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  /** Once a frame: builds a few more of the blockout's tiles, nearest the camera first. */
+  update(x: number, z: number): void {
+    this.blockout.update(x, z);
+  }
+
   dispose(): void {
     this.group.removeFromParent();
-    this.streets.dispose();
+    this.blockout.dispose();
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
+    for (const m of this.materials) m.dispose();
+    this.materials.length = 0;
   }
 }
 

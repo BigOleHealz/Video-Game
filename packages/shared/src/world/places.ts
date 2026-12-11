@@ -1,5 +1,4 @@
 import { inBay } from '../water';
-import { MIAMI_BEACH_SAND } from './miami/lands';
 import { PLACE_TEXT } from '../net/session-codec';
 import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
@@ -110,8 +109,23 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
   { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
   // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
-  // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
-  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
+  // north up the beach (on the sand east of the hotels: the MI3 blockout's buildings stand where MI1's slab was bare).
+  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: 4685, z: 4140, look: { x: 4700, z: 3700 } },
+  // MI3's true-scale blockout (every building as plain massing at its real height; docs/MIAMI-ISLAND.md phase MI3).
+  // Ocean Drive at 8th Street, on the Lummus Park side, looking north up the drive past the hotels.
+  { id: 'ocean-drive', name: 'Miami: Ocean Drive at 8th Street', x: 4580, z: 3765, look: { x: 4603, z: 3600 } },
+  // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive.
+  { id: 'lummus-park', name: 'Miami: Lummus Park lawn', x: 4615, z: 3560, look: { x: 4540, z: 3545 } },
+  // Washington Avenue and 5th Street, looking north up the avenue.
+  { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', x: 4265, z: 4096, look: { x: 4300, z: 3950 } },
+  // The Riverwalk on the Miami River's north bank by its mouth, looking upriver with Brickell across the water.
+  { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', x: -1199, z: 4615, look: { x: -1600, z: 4660 } },
+  // Brickell Key's west side, facing Brickell's towers across the water.
+  { id: 'brickell-key', name: 'Miami: Brickell Key, facing Brickell', x: -978, z: 4911, look: { x: -1350, z: 4930 } },
+  // Brickell Avenue at SE 8th Street, looking north up the avenue towards the river.
+  { id: 'brickell-ave', name: 'Miami: Brickell Avenue at SE 8th Street', x: -1405, z: 5090, look: { x: -1392, z: 4900 } },
+  // Brickell Key's southern tip, looking across the water at the Brickell and Downtown towers.
+  { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the bay from Brickell Key', x: -786, z: 5310, look: { x: -1300, z: 4900 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

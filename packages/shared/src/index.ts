@@ -133,6 +133,8 @@ export * from './reef';
 export * from './smuggling';
 export * from './reefs';
 export * from './water';
+export { triangulate } from './world/triangulate';
+export { coastGrid } from './world/coast-grid';
 export * from './sea-arches';
 export * from './sea-caves';
 export * from './debris-field';

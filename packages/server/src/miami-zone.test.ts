@@ -65,6 +65,18 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(room.miami.active).toBe(false);
   }, 120_000);
 
+  it("starts each MI3 place link on the street, among the buildings' colliders, not on a roof or in the water", () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    for (const id of ['miami', 'ocean-drive', 'lummus-park', 'south-beach', 'miami-river', 'brickell-key', 'brickell-ave', 'bay-skyline']) {
+      const start = room.startAt(id);
+      expect(start, id).not.toBeNull();
+      expect(start!.sea, id).toBe(false);
+      expect(Math.abs(start!.y), id).toBeLessThan(0.1);
+    }
+    expect(room.sim.physics.zoneMeshCount('miami')).toBeGreaterThan(8);
+    room.dispose();
+  }, 120_000);
+
   it('lingers a minute by default, and the spawn, the mainland shore and the airport island are all out of its reach', () => {
     expect(MIAMI_ZONE_LINGER).toBe(60);
     for (const [x, z] of [[0, 0], [0, 78], [160, 445], [750, 445]] as const) expect(miamiDistance(x, z)).toBeGreaterThan(MIAMI_ZONE_REACH);

@@ -28,7 +28,7 @@ export interface MiamiBlockout {
   /** Per building, its first prism (CSR: building b's prisms are buildingPrism[b] .. buildingPrism[b + 1]). */
   readonly buildingPrism: Uint32Array;
   /** Per building, its tile (blockoutTile: the base outline's mean vertex). */
-  readonly buildingTile: Int32Array;
+  readonly buildingTile: Uint32Array;
   /** Per prism: bottom and top (m above the ground; a bottom of 0 is the ground) and its first ring (CSR into ringStart). */
   readonly prismBottom: Float32Array;
   readonly prismTop: Float32Array;
@@ -157,7 +157,7 @@ function decode(data: MiamiBlockoutData): MiamiBlockout {
   const ring = Uint32Array.from(ringStart);
   const prisms = Uint32Array.from(prismRing);
   const firsts = Uint32Array.from(buildingPrism);
-  const buildingTile = new Int32Array(nb);
+  const buildingTile = new Uint32Array(nb);
   for (let b = 0; b < nb; b++) {
     const k = prisms[firsts[b]!]!;
     const [v0, v1] = [ring[k]!, ring[k + 1]!];
@@ -300,4 +300,39 @@ export function prismEdges(rings: readonly Ring[]): [readonly [number, number], 
   const out: [readonly [number, number], readonly [number, number]][] = [];
   for (const r of rings) for (let i = 0; i < r.length; i++) out.push([r[i]!, r[(i + 1) % r.length]!]);
   return out;
+}
+
+/** The building whose footprint (any prism standing on the ground, less its holes) holds (x, z) within `pad` m, or -1. */
+export function blockoutBuildingAt(d: MiamiBlockout, x: number, z: number, pad = 0): number {
+  const inside = (k: number): boolean => {
+    let c = false;
+    const [v0, v1] = [d.ringStart[k]!, d.ringStart[k + 1]!];
+    for (let i = v0, j = v1 - 1; i < v1; j = i++) {
+      const [xi, zi, xj, zj] = [d.xz[i * 2]!, d.xz[i * 2 + 1]!, d.xz[j * 2]!, d.xz[j * 2 + 1]!];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  const near = (k: number): boolean => {
+    const [v0, v1] = [d.ringStart[k]!, d.ringStart[k + 1]!];
+    for (let i = v0, j = v1 - 1; i < v1; j = i++) {
+      const [ax, az, bx, bz] = [d.xz[j * 2]!, d.xz[j * 2 + 1]!, d.xz[i * 2]!, d.xz[i * 2 + 1]!];
+      const [ex, ez] = [bx - ax, bz - az];
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(ax + ex * t - x, az + ez * t - z) <= pad) return true;
+    }
+    return false;
+  };
+  for (let b = 0; b < d.ids.length; b++) {
+    for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
+      if (d.prismBottom[p]! > 0) continue;
+      const [r0, r1] = [d.prismRing[p]!, d.prismRing[p + 1]!];
+      if (pad > 0 && near(r0)) return b;
+      if (!inside(r0)) continue;
+      let hole = false;
+      for (let k = r0 + 1; k < r1 && !hole; k++) hole = inside(k) && !(pad > 0 && near(k));
+      if (!hole) return b;
+    }
+  }
+  return -1;
 }

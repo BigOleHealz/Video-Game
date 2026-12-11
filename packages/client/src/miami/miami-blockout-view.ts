@@ -1,0 +1,308 @@
+import * as THREE from 'three/webgpu';
+import { isMiamiHero, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, type MiamiBlockout } from '@game/shared';
+
+/**
+ * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3, "every building as plain solid massing at its height"): the streets
+ * as ribbons at their widths (asphalt; footways and paths as paving), the parks' grass and the beaches' sand from the
+ * land use, and every building as a plain prism of light warm-grey concrete with a flat roof (a slight tint by id).
+ * Built in tiles over several frames, nearest the camera first (update), so crossing into range doesn't freeze a
+ * frame: flat things merged per FLAT_TILE square and material, buildings per MIAMI_TILE square, one draw each.
+ * A hero building (heroes.ts) gets no massing here: its own view draws it (its collider stays).
+ */
+
+/** The flat layers' tile (m): streets, grass and sand are few triangles, so bigger tiles keep their draws down. */
+const FLAT_TILE = 512;
+/** Heights over the ground (m), lowest first; the materials' polygon offsets do the rest at range. */
+const GRASS_Y = 0.02;
+const SAND_Y = 0.025;
+const PAVING_Y = 0.035;
+const ASPHALT_Y = 0.05;
+/** A street's mitre at a sharp turn is capped at this many half-widths. */
+const MITRE_CAP = 2.5;
+/** How long (ms) update may spend building tiles a frame (at least one tile is built). */
+const BUILD_BUDGET = 3;
+
+export interface BlockoutMaterials {
+  asphalt: THREE.Material;
+  paving: THREE.Material;
+  grass: THREE.Material;
+  /** The shore material (vertex color and `wet`). */
+  sand: THREE.Material;
+  massing: THREE.Material;
+}
+
+/** Light warm-grey concrete tones, picked by a hash of the building's id; roofs a shade darker. */
+const TONES = [0xd9d2c5, 0xd4cec4, 0xddd6ca, 0xcfc9bf, 0xd8d0c0, 0xd2ccc2, 0xe0d9cc, 0xcdc6ba].map((c) => new THREE.Color(c));
+const ROOF_SHADE = 0.86;
+
+function hash(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+interface Job {
+  x: number;
+  z: number;
+  build(): void;
+}
+
+/** Grows a mesh's arrays (positions, normals, uvs or colours, indices). */
+class Arrays {
+  readonly pos: number[] = [];
+  readonly nrm: number[] = [];
+  readonly uv: number[] = [];
+  readonly col: number[] = [];
+  readonly wet: number[] = [];
+  readonly idx: number[] = [];
+  get vertices(): number {
+    return this.pos.length / 3;
+  }
+  geometry(kind: 'uv' | 'color' | 'shore'): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    if (kind !== 'color') g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    if (kind !== 'uv') g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (kind === 'shore') g.setAttribute('wet', new THREE.Float32BufferAttribute(this.wet, 1));
+    g.setIndex(this.idx);
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+export class MiamiBlockoutView {
+  readonly group = new THREE.Group();
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly jobs: Job[] = [];
+  /** What's drawn (tests and the debug readout). */
+  readonly counts = { buildings: 0, heroesSkipped: 0, streets: 0, grass: 0, sand: 0, tiles: 0, triangles: 0 };
+
+  constructor(
+    private readonly d: MiamiBlockout,
+    private readonly materials: BlockoutMaterials,
+  ) {
+    this.group.name = 'miami-blockout';
+    // Buildings, by their tile.
+    const byTile = new Map<number, number[]>();
+    d.buildingTile.forEach((k, b) => (byTile.get(k) ?? byTile.set(k, []).get(k)!).push(b));
+    for (const [key, buildings] of byTile) {
+      const tx = Math.floor(key / 65536) - 32768;
+      const tz = (key % 65536) - 32768;
+      this.jobs.push({ x: (tx + 0.5) * MIAMI_TILE, z: (tz + 0.5) * MIAMI_TILE, build: () => this.massing(buildings) });
+    }
+    // Streets (each segment to the tile of its middle) and land use (each polygon to its first vertex's), by flat tile.
+    const flat = new Map<string, { segments: [number, number][]; uses: number[] }>();
+    const at = (x: number, z: number) => {
+      const key = `${Math.floor(x / FLAT_TILE)},${Math.floor(z / FLAT_TILE)}`;
+      return flat.get(key) ?? flat.set(key, { segments: [], uses: [] }).get(key)!;
+    };
+    for (let s = 0; s < d.streetKind.length; s++) {
+      for (let p = d.streetStart[s]!; p + 1 < d.streetStart[s + 1]!; p++) at((d.streetXz[p * 2]! + d.streetXz[p * 2 + 2]!) / 2, (d.streetXz[p * 2 + 1]! + d.streetXz[p * 2 + 3]!) / 2).segments.push([s, p]);
+    }
+    for (let u = 0; u < d.useKind.length; u++) {
+      const v = d.useRingStart[d.useRing[u]!]!;
+      at(d.useXz[v * 2]!, d.useXz[v * 2 + 1]!).uses.push(u);
+    }
+    this.counts.streets = d.streetKind.length;
+    for (const [key, tile] of flat) {
+      const [tx, tz] = key.split(',').map(Number) as [number, number];
+      this.jobs.push({ x: (tx + 0.5) * FLAT_TILE, z: (tz + 0.5) * FLAT_TILE, build: () => this.flat(tile.segments, tile.uses) });
+    }
+  }
+
+  /** Tiles still to build. */
+  get pending(): number {
+    return this.jobs.length;
+  }
+
+  /** Builds tiles nearest (x, z) first, for up to BUILD_BUDGET ms (at least one). */
+  update(x: number, z: number, budget = BUILD_BUDGET): void {
+    if (!this.jobs.length) return;
+    const start = performance.now();
+    this.jobs.sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z));
+    do this.jobs.pop()!.build();
+    while (this.jobs.length && performance.now() - start < budget);
+  }
+
+  /** Builds every tile now (tests). */
+  buildAll(): void {
+    while (this.jobs.length) this.jobs.pop()!.build();
+  }
+
+  private add(g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): void {
+    if (!g.index?.count) {
+      g.dispose();
+      return;
+    }
+    this.geometries.push(g);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    mesh.castShadow = shadows;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    this.group.add(mesh);
+    this.counts.tiles++;
+    this.counts.triangles += g.index.count / 3;
+  }
+
+  /** One tile's buildings: walls (flat-shaded, four vertices an edge), roofs, and the underside of a raised part. */
+  private massing(buildings: readonly number[]): void {
+    const d = this.d;
+    const a = new Arrays();
+    const colour = new THREE.Color();
+    for (const b of buildings) {
+      const id = d.ids[b]!;
+      if (isMiamiHero(id)) {
+        this.counts.heroesSkipped++;
+        continue;
+      }
+      this.counts.buildings++;
+      const tone = TONES[hash(id) % TONES.length]!;
+      for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
+        const raised = d.prismBottom[p]! > 0;
+        const bottom = raised ? d.prismBottom[p]! : MASSING_FOOT;
+        const top = d.prismTop[p]!;
+        const rings = prismRings(d, p);
+        // Each ring's walls, facing out (the outline counter-clockwise, holes clockwise, as prismCap winds them).
+        const cap = prismCap(rings);
+        colour.copy(tone);
+        rings.forEach((ring, k) => {
+          let area = 0;
+          for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
+          // Outward: right of the walk for a ring wound counter-clockwise (x right, z up); holes the other way.
+          const sign = (area > 0) === (k === 0) ? 1 : -1;
+          for (let i = 0; i < ring.length; i++) {
+            const [x0, z0] = ring[i]!;
+            const [x1, z1] = ring[(i + 1) % ring.length]!;
+            const len = Math.hypot(x1 - x0, z1 - z0);
+            if (len < 1e-3) continue;
+            const [nx, nz] = [(sign * (z1 - z0)) / len, (sign * -(x1 - x0)) / len];
+            const v0 = a.vertices;
+            a.pos.push(x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0);
+            for (let q = 0; q < 4; q++) {
+              a.nrm.push(nx, 0, nz);
+              a.col.push(colour.r, colour.g, colour.b);
+            }
+            // Front face towards the normal: (v0, v2, v1) faces (dz, 0, -dx).
+            if (sign > 0) a.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+            else a.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+          }
+        });
+        colour.copy(tone).multiplyScalar(ROOF_SHADE);
+        for (const [y, up] of raised ? ([[top, 1], [bottom, -1]] as const) : ([[top, 1]] as const)) {
+          const v0 = a.vertices;
+          for (const [x, z] of cap.ring) {
+            a.pos.push(x, y, z);
+            a.nrm.push(0, up, 0);
+            a.col.push(colour.r, colour.g, colour.b);
+          }
+          for (let t = 0; t < cap.tris.length; t += 3) {
+            if (up > 0) a.idx.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!);
+            else a.idx.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 2]!, v0 + cap.tris[t + 1]!);
+          }
+        }
+      }
+    }
+    this.add(a.geometry('color'), this.materials.massing, 'miami-massing', true);
+  }
+
+  /** One flat tile: its street segments (asphalt, paving) and its land use (grass, sand). */
+  private flat(segments: readonly [number, number][], uses: readonly number[]): void {
+    const d = this.d;
+    const roads = new Arrays();
+    const paths = new Arrays();
+    for (const [s, p] of segments) {
+      const w = d.streetWidth[s]! / 2;
+      const first = d.streetStart[s]!;
+      const last = d.streetStart[s + 1]! - 1;
+      const out = d.streetKind[s] === 0 ? roads : paths;
+      const y = d.streetKind[s] === 0 ? ASPHALT_Y : PAVING_Y;
+      const [l0x, l0z] = offset(d.streetXz, p, first, last, w);
+      const [l1x, l1z] = offset(d.streetXz, p + 1, first, last, w);
+      const [ax, az, bx, bz] = [d.streetXz[p * 2]!, d.streetXz[p * 2 + 1]!, d.streetXz[p * 2 + 2]!, d.streetXz[p * 2 + 3]!];
+      const v0 = out.vertices;
+      out.pos.push(ax + l0x, y, az + l0z, ax - l0x, y, az - l0z, bx - l1x, y, bz - l1z, bx + l1x, y, bz + l1z);
+      out.uv.push(ax + l0x, -(az + l0z), ax - l0x, -(az - l0z), bx - l1x, -(bz - l1z), bx + l1x, -(bz + l1z));
+      for (let q = 0; q < 4; q++) out.nrm.push(0, 1, 0);
+      upFacing(out, v0);
+    }
+    const grass = new Arrays();
+    const sand = new Arrays();
+    for (const u of uses) {
+      const isSand = d.useKind[u] === 1;
+      const out = isSand ? sand : grass;
+      const y = isSand ? SAND_Y : GRASS_Y;
+      const rings: THREE.Vector2[][] = [];
+      for (let k = d.useRing[u]!; k < d.useRing[u + 1]!; k++) {
+        const ring: THREE.Vector2[] = [];
+        for (let v = d.useRingStart[k]!; v < d.useRingStart[k + 1]!; v++) ring.push(new THREE.Vector2(d.useXz[v * 2]!, d.useXz[v * 2 + 1]!));
+        rings.push(ring);
+      }
+      const tris = THREE.ShapeUtils.triangulateShape(rings[0]!, rings.slice(1));
+      const v0 = out.vertices;
+      for (const v of rings.flat()) {
+        out.pos.push(v.x, y, v.y);
+        out.nrm.push(0, 1, 0);
+        out.uv.push(v.x, -v.y);
+        if (isSand) {
+          out.col.push(1.0 * 0.98, 0.88 * 0.98, 0.7 * 0.98);
+          out.wet.push(0);
+        }
+      }
+      for (const t of tris) {
+        const [pi, pj, pk] = [v0 + t[0]!, v0 + t[1]!, v0 + t[2]!];
+        // Up-facing: (pj - pi) x (pk - pi) has +y when the turn is clockwise with x right and z up.
+        const [xi, zi, xj, zj, xk, zk] = [out.pos[pi * 3]!, out.pos[pi * 3 + 2]!, out.pos[pj * 3]!, out.pos[pj * 3 + 2]!, out.pos[pk * 3]!, out.pos[pk * 3 + 2]!];
+        const cy = (zj - zi) * (xk - xi) - (xj - xi) * (zk - zi);
+        if (cy >= 0) out.idx.push(pi, pj, pk);
+        else out.idx.push(pi, pk, pj);
+      }
+      this.counts[isSand ? 'sand' : 'grass']++;
+    }
+    this.add(roads.geometry('uv'), this.materials.asphalt, 'miami-streets', false);
+    this.add(paths.geometry('uv'), this.materials.paving, 'miami-paths', false);
+    this.add(grass.geometry('uv'), this.materials.grass, 'miami-grass', false);
+    this.add(sand.geometry('shore'), this.materials.sand, 'miami-sand', false);
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    for (const g of this.geometries) g.dispose();
+    this.geometries.length = 0;
+    this.jobs.length = 0;
+  }
+}
+
+/** The left offset (x, z) of a street's point p (of points first..last): its segments' normal, mitred where it bends. */
+function offset(xz: Float64Array, p: number, first: number, last: number, w: number): [number, number] {
+  const dir = (a: number, b: number): [number, number] => {
+    const [dx, dz] = [xz[b * 2]! - xz[a * 2]!, xz[b * 2 + 1]! - xz[a * 2 + 1]!];
+    const len = Math.hypot(dx, dz) || 1;
+    return [dx / len, dz / len];
+  };
+  const before = p > first ? dir(p - 1, p) : null;
+  const after = p < last ? dir(p, p + 1) : null;
+  const [ux, uz] = before && after ? [before[0] + after[0], before[1] + after[1]] : (before ?? after)!;
+  const len = Math.hypot(ux, uz);
+  if (len < 1e-6) {
+    const [bx, bz] = before!;
+    return [-bz * w, bx * w];
+  }
+  // The left of the walk (x right, z down the map: (-dz, dx)), stretched to keep the width through the bend.
+  const [nx, nz] = [-uz / len, ux / len];
+  const ref = (before ?? after)!;
+  const cos = Math.abs(nx * -ref[1] + nz * ref[0]);
+  const k = Math.min(MITRE_CAP, 1 / Math.max(cos, 1e-3));
+  return [nx * w * k, nz * w * k];
+}
+
+/** Winds the quad just added (four vertices from v0) to face up. */
+function upFacing(a: Arrays, v0: number): void {
+  const P = a.pos;
+  const [x0, z0, x1, z1, x2, z2] = [P[v0 * 3]!, P[v0 * 3 + 2]!, P[v0 * 3 + 3]!, P[v0 * 3 + 5]!, P[v0 * 3 + 6]!, P[v0 * 3 + 8]!];
+  const cy = (z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0);
+  if (cy >= 0) a.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+  else a.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+}
