@@ -358,6 +358,21 @@ export function bankGeometry(
   return { open: part(open), under: under.map(part) };
 }
 
+/** A geometry with a 32-bit index (a plain running one if it had none), for packing into a batch. */
+function withIndex(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = g.clone();
+  const n = withIndexCount(g);
+  const index = new Uint32Array(n);
+  if (g.index) for (let i = 0; i < n; i++) index[i] = g.index.getX(i);
+  else for (let i = 0; i < n; i++) index[i] = i;
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  return out;
+}
+
+function withIndexCount(g: THREE.BufferGeometry): number {
+  return g.index ? g.index.count : g.getAttribute('position').count;
+}
+
 /** The far proxy of one key: its ground above the water on a coarse grid, coloured by its cover. */
 export function proxyGeometry(c: CayDef, f: IsleField, stride: number = PROXY_STRIDE.medium): Part {
   const parts = groundBuild(c, f, stride, Infinity, true);
@@ -517,6 +532,11 @@ export class CaysView {
   /** Every key's far proxies, squeezed past the far plane: register with FarLayers, which hides them under water. */
   readonly farGroup = new THREE.Group();
   private readonly keys: KeyView[] = [];
+  /**
+   * Every key's coarse proxy in one mesh (they share a material): from the mainland all of them stand far off at once,
+   * a draw each. Whatever coarse proxies a frame shows draw here instead, their runs of the index packed together.
+   */
+  private coarseBatch: { mesh: THREE.Mesh; full: Uint32Array; spans: { key: KeyView; start: number; count: number }[]; shown: string } | null = null;
   /** What grows on the keys (cays-flora.ts), planted as each key's ground is built. */
   readonly flora: CayFlora;
   /** Each key's landing marks and tide pools (cays-landing.ts). */
@@ -935,6 +955,7 @@ export class CaysView {
       k.coarse.visible = !show && (far || !k.proxyBuilt);
       if (k.under) k.under.visible = !show;
     }
+    this.batchCoarse();
     // The bank is only ever seen through the water: from below, or through it on the tiers that look through.
     this.bank.visible = bank && (submerged || this.tier !== 'low');
     if (this.pointBank) {
@@ -984,8 +1005,74 @@ export class CaysView {
     return this.keys.filter((k) => k.near.visible).map((k) => k.def.id);
   }
 
+  /** Whether key `id`'s coarse proxy is drawn (on its own, or in the batch). */
+  coarseShown(id: string): boolean {
+    const key = this.keys.find((k) => k.def.id === id);
+    if (!key) return false;
+    if (key.coarse.visible) return true;
+    const b = this.coarseBatch;
+    return !!b?.mesh.visible && b.shown.split(',').includes(String(this.keys.indexOf(key)));
+  }
+
+  /** Draws the coarse proxies shown this frame in one draw (see coarseBatch). Call after their visibility is set. */
+  private batchCoarse(): void {
+    if (this.coarseBatch?.spans.length !== this.keys.length) this.buildCoarseBatch();
+    const b = this.coarseBatch;
+    if (!b) return;
+    const showing = b.spans.filter((s) => s.key.coarse.visible);
+    if (showing.length < 2) {
+      b.mesh.visible = false;
+      return;
+    }
+    for (const s of showing) s.key.coarse.visible = false;
+    b.mesh.visible = true;
+    const shown = showing.map((s) => this.keys.indexOf(s.key)).join(',');
+    if (shown === b.shown) return;
+    b.shown = shown;
+    const index = b.mesh.geometry.getIndex()!;
+    const out = index.array as Uint32Array;
+    let n = 0;
+    for (const s of showing) {
+      out.set(b.full.subarray(s.start, s.start + s.count), n);
+      n += s.count;
+    }
+    index.needsUpdate = true;
+    b.mesh.geometry.setDrawRange(0, n);
+  }
+
+  private buildCoarseBatch(): void {
+    if (this.coarseBatch) {
+      this.coarseBatch.mesh.geometry.dispose();
+      this.coarseBatch.mesh.removeFromParent();
+      this.coarseBatch = null;
+    }
+    if (this.keys.length < 2) return;
+    const parts = this.keys.map((k) => withIndex(k.coarse.geometry));
+    const merged = mergeGeometries(parts, false);
+    for (const g of parts) g.dispose();
+    if (!merged) return;
+    const spans: { key: KeyView; start: number; count: number }[] = [];
+    let start = 0;
+    this.keys.forEach((key, i) => {
+      const count = withIndexCount(parts[i]!);
+      spans.push({ key, start, count });
+      start += count;
+    });
+    const full = (merged.getIndex()!.array as Uint32Array).slice();
+    merged.setIndex(new THREE.BufferAttribute(new Uint32Array(full.length), 1));
+    merged.setDrawRange(0, 0);
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, this.far);
+    mesh.name = 'cays-far-coarse';
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    this.farGroup.add(mesh);
+    this.coarseBatch = { mesh, full, spans, shown: '' };
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.coarseBatch?.mesh.geometry.dispose();
     this.flora.dispose();
     this.stones.dispose();
     this.spurGround?.dispose();

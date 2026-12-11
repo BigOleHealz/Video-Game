@@ -5,6 +5,7 @@ type TslNode = THREE.Node<'float'>;
 import { BODY_PIVOT, CHEETAH, DOOR_SWING, CRUSH_CELLS, CRUSH_COLS, CRUSH_ROWS, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
 import { sampleCrush } from './crush-view';
 import { cabinFor, CHEETAH_STYLE, type CarDoor, type CarStyle } from './car-styles';
+import { SHADOW_ONLY_LAYER } from './shadow-casters';
 
 export interface CarPose {
   id: number;
@@ -573,10 +574,27 @@ interface Part {
   body: boolean;
   mount: Mount;
   /**
-   * A left wheel that also draws its axle's right wheel (pairWheels): two instances per car, the second on this
-   * corner's hub turned half round, so the outer face looks out on the right.
+   * The other corners a front-left wheel also draws (pairWheels): one instance per car per corner, after its own. A right
+   * wheel is the left one turned half round on its own hub, so the outer face looks out on the right; a rear wheel the
+   * same size as the front is the front one on the rear hub.
    */
-  pair?: Corner;
+  also?: readonly Corner[];
+  /** Drawn by the sun's shadow camera only (the body's merged caster, shadowProxy): never in view, so no warm-up waits on it. */
+  shadowOnly?: boolean;
+}
+
+/** Whether two calipers (their boxes in the hub's frame) are the same shape in the same place, within a centimetre. */
+function sameCaliper(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
+  if (!a || !b) return false;
+  return a.min.distanceTo(b.min) < 0.01 && a.max.distanceTo(b.max) < 0.01;
+}
+
+/** Whether two wheels (their boxes in the hub's frame) are the same size, so one can be drawn as the other. */
+function sameWheel(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
+  if (!a || !b) return false;
+  const sa = a.getSize(new THREE.Vector3());
+  const sb = b.getSize(new THREE.Vector3());
+  return Math.abs(sa.x - sb.x) <= 0.05 * sa.x && Math.abs(sa.y - sb.y) <= 0.03 * sa.y && Math.abs(sa.z - sb.z) <= 0.03 * sa.z;
 }
 
 /** Turns a left wheel half round about the vertical, into a right wheel (a turn, not a mirror: lettering reads true). */
@@ -738,6 +756,11 @@ export class CarFleet {
      * lacquer and not plastic. Low leaves it out (another specular lobe on every painted pixel).
      */
     private readonly clearcoat = false,
+    /**
+     * True casts the body's sun shadow through one merged, position-only caster that dents and swings its door as the body
+     * does, instead of a shadow draw per body material (paint, chrome, trim, lamps: three fewer per style in the box, Low).
+     */
+    private readonly shadowProxy = false,
   ) {
     this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -779,6 +802,7 @@ export class CarFleet {
     });
     const groups = new Map<string, { material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }>();
     const wheelBox = new Map<Corner, THREE.Box3>();
+    const caliperBox = new Map<Corner, THREE.Box3>();
     const wheelParts = new Map<Corner, THREE.BufferGeometry[]>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -795,6 +819,10 @@ export class CarFleet {
           const box = wheelBox.get(mount.corner) ?? new THREE.Box3();
           wheelBox.set(mount.corner, box.union(g.boundingBox!));
           wheelParts.set(mount.corner, [...(wheelParts.get(mount.corner) ?? []), g]);
+        } else {
+          g.computeBoundingBox();
+          const box = caliperBox.get(mount.corner) ?? new THREE.Box3();
+          caliperBox.set(mount.corner, box.union(g.boundingBox!));
         }
       }
       const where = mount.kind === 'body' ? 'body' : `${mount.kind}:${mount.corner}`;
@@ -828,26 +856,41 @@ export class CarFleet {
     const bodyParts = [...groups.values()].filter((e) => e.mount.kind === 'body' && e.material.name !== this.style.shadow).flatMap((e) => e.geometries);
     const profile = doorProfile(bodyParts, this.style.door);
     this.hinge = doorHinge(profile, this.style.door);
-    // Paired wheels: the left wheel of each axle draws the right one too, where both wear the same material.
-    const pairs = new Map<{ material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }, Corner>();
+    // Paired wheels: the front-left wheel draws the other three too, where they wear the same material (and the rear ones
+    // are the front's size): one draw per wheel material instead of four.
+    const pairs = new Map<{ material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }, Corner[]>();
     if (this.pairWheels) {
-      for (const [key, e] of [...groups.entries()]) {
-        if (e.mount.kind !== 'wheel' || e.mount.corner[1] !== 'R' || !this.hubs.has(e.mount.corner)) continue;
-        const right = e.mount.corner;
-        const leftCorner = `${right[0]}L` as Corner;
-        // The same material and attributes on the left wheel of this axle (the key differs only in its corner).
-        const left = groups.get(key.replace(`wheel:${right}:`, `wheel:${leftCorner}:`));
-        if (!left || !this.hubs.has(leftCorner)) continue;
-        pairs.set(left, right);
-        for (const g of e.geometries) g.dispose();
-        groups.delete(key);
+      // Each left wheel draws its axle's right one (a scanned pair is the same wheel); the front left takes the rear axle
+      // too where the rear wheel is the front's size.
+      const rearFolds = sameWheel(wheelBox.get('FL'), wheelBox.get('RL'));
+      const leads: ['wheel' | 'caliper', Corner, readonly Corner[]][] = [['wheel', 'FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['wheel', 'RL', ['RR']]];
+      // A caliper can't be turned round onto the other side (it would sit on the wrong side of the disc), but a rear one
+      // where the front one sits (the same shape in the same place on its hub) is the front one on the rear hub.
+      for (const side of ['L', 'R'] as const) {
+        if (sameCaliper(caliperBox.get(`F${side}`), caliperBox.get(`R${side}`))) leads.push(['caliper', `F${side}`, [`R${side}`]]);
+      }
+      for (const [kind, lead, others] of leads) {
+        for (const [key, e] of [...groups.entries()]) {
+          if (e.mount.kind === 'body' || e.mount.kind !== kind || e.mount.corner !== lead || !this.hubs.has(lead)) continue;
+          const also: Corner[] = [];
+          for (const corner of others) {
+            // The same material and attributes on that corner's part (the key differs only in its corner).
+            const other = key.replace(`${kind}:${lead}:`, `${kind}:${corner}:`);
+            const o = groups.get(other);
+            if (!o || !this.hubs.has(corner)) continue;
+            also.push(corner);
+            for (const g of o.geometries) g.dispose();
+            groups.delete(other);
+          }
+          if (also.length) pairs.set(e, also);
+        }
       }
     }
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const entry of groups.values()) {
       const { material, mount, geometries } = entry;
-      const pair = pairs.get(entry);
+      const also = pairs.get(entry);
       let merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
@@ -913,7 +956,7 @@ export class CarFleet {
         clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
-      const slots = pair ? this.capacity * 2 : this.capacity;
+      const slots = this.capacity * (1 + (also?.length ?? 0));
       const mesh = new THREE.InstancedMesh(merged, mat, slots);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
@@ -929,12 +972,46 @@ export class CarFleet {
       mesh.frustumCulled = false;
       this.group.add(mesh);
       const placed: Mount = mount.kind !== 'body' && this.hubs.has(mount.corner) ? mount : { kind: 'body' };
-      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${placed.corner}${pair ? `+${pair}` : ''}`;
-      this.parts.push(pair && placed.kind !== 'body' ? { mesh, body, mount: placed, pair } : { mesh, body, mount: placed });
+      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${[placed.corner, ...(also ?? [])].join('+')}`;
+      this.parts.push(also && placed.kind !== 'body' ? { mesh, body, mount: placed, also } : { mesh, body, mount: placed });
       this.owned.push(merged);
     }
+    if (this.shadowProxy) this.mergeShadow();
     this.placeholder.count = 0;
     this.warmFrames = WARM_FRAMES;
+  }
+
+  /**
+   * One caster for every body part that casts (see the constructor's `shadowProxy`): their positions and door tags merged,
+   * drawn by the shadow camera alone with the body's crumple, so a dented car's shadow and its open door's are as before.
+   */
+  private mergeShadow(): void {
+    const casters = this.parts.filter((p) => p.mount.kind === 'body' && p.mesh.castShadow);
+    if (casters.length < 2) return;
+    const geometries = casters.map((p) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', p.mesh.geometry.getAttribute('position'));
+      g.setAttribute('carDoor', p.mesh.geometry.getAttribute('carDoor'));
+      g.setIndex(p.mesh.geometry.getIndex());
+      return g;
+    });
+    const merged = mergeGeometries(geometries);
+    if (!merged) return;
+    const material = new THREE.MeshBasicNodeMaterial();
+    material.name = 'car-shadow';
+    material.positionNode = this.crumple(this.crumpleBox);
+    const mesh = new THREE.InstancedMesh(merged, material, this.capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.name = 'body:shadow';
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    mesh.layers.set(SHADOW_ONLY_LAYER);
+    for (const p of casters) p.mesh.castShadow = false;
+    this.group.add(mesh);
+    this.parts.push({ mesh, body: false, mount: { kind: 'body' }, shadowOnly: true });
+    this.owned.push(merged, material);
   }
 
   /**
@@ -1157,17 +1234,26 @@ export class CarFleet {
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
       per.set(pk, o + PerCar.Crush);
       for (const part of meshes) {
-        const at = part.pair ? i * 2 : i;
+        const each = 1 + (part.also?.length ?? 0);
+        const at = i * each;
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(at, this.m);
         else part.mesh.setMatrixAt(at, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
-        if (part.pair && part.mount.kind !== 'body') part.mesh.setMatrixAt(at + 1, this.wheelMatrix(part.mount.kind, part.pair, car, turns).multiply(HALF_TURN));
+        if (part.shadowOnly) continue;
+        if (part.also && part.mount.kind !== 'body') {
+          for (let k = 0; k < part.also.length; k++) {
+            const corner = part.also[k]!;
+            const m = this.wheelMatrix(part.mount.kind, corner, car, turns);
+            // A wheel on the other side is this one turned half round (so its outer face looks out there).
+            part.mesh.setMatrixAt(at + 1 + k, corner[1] !== part.mount.corner[1] ? m.multiply(HALF_TURN) : m);
+          }
+        }
         if (car.wrecked && !car.crushed) this.c.copy(BURNT);
         else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
         else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
         else this.c.setRGB(1, 1, 1);
         if (car.crushed) this.c.multiplyScalar(CRUSHED_DULL);
         part.mesh.setColorAt(at, this.c);
-        if (part.pair) part.mesh.setColorAt(at + 1, this.c);
+        for (let k = 1; k < each; k++) part.mesh.setColorAt(at + k, this.c);
       }
     }
     this.drawn = n;
@@ -1176,12 +1262,12 @@ export class CarFleet {
     // arrived with the first patrol). Compiling alone uploads nothing.
     let shown = n;
     if (this.warmFrames > 0 && this.parts.length) {
-      if (meshes.every((part) => this.isDrawn(part.mesh))) this.warmFrames--;
+      if (meshes.every((part) => part.shadowOnly || this.isDrawn(part.mesh))) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
         for (const part of meshes) {
           part.mesh.setMatrixAt(0, this.m);
-          if (part.pair) part.mesh.setMatrixAt(1, this.m);
+          for (let k = 0; k < (part.also?.length ?? 0); k++) part.mesh.setMatrixAt(1 + k, this.m);
         }
         shown = 1;
       }
@@ -1191,7 +1277,7 @@ export class CarFleet {
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.perCar.needsUpdate = true;
     for (const part of meshes) {
-      part.mesh.count = part.pair ? shown * 2 : shown;
+      part.mesh.count = shown * (1 + (part.also?.length ?? 0));
       part.mesh.instanceMatrix.needsUpdate = true;
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
