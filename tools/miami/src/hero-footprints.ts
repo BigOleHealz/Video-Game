@@ -19,7 +19,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { miamiToLocal } from '../../../packages/shared/src/world/miami/frame.ts';
-import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/heroes.ts';
+import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/hero-list.ts';
 import { loadBuildings, MIAMI_DATA_DIR, type MiamiBuilding, type Pt } from './data.ts';
 
 export const HERO_FOOTPRINTS_FILE = join(MIAMI_DATA_DIR, 'hero-footprints.json');

@@ -52,7 +52,7 @@ if (args.frames && (args.id || args.key || args.record)) {
   if (!id && args.record) id = JSON.parse(readFileSync(resolve(args.record), 'utf8')).buildingId;
   if (!id && args.key) {
     const file = join(root, 'assets/miami/facades', `${args.key}.json`);
-    const heroes = readFileSync(join(root, 'packages/shared/src/world/miami/heroes.ts'), 'utf8');
+    const heroes = readFileSync(join(root, 'packages/shared/src/world/miami/hero-list.ts'), 'utf8');
     id = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).buildingId : new RegExp(`key: '${args.key}', buildingId: '([^']+)'`).exec(heroes)?.[1];
   }
   const b = buildings.items.find((x) => x.id === id);

@@ -1,18 +1,20 @@
 import { prismCap, ringArea2 } from './blockout';
-import { heroPartKey, type BlockoutPart, type ZoneMesh } from './blockout-physics';
+import type { BlockoutPart, ZoneMesh } from './blockout-physics';
 import { HERO_FOOT, heroColliders, placeFacade, placeFootprint, ringCentroid, type FacadeShape, type HeroFootprint, type HeroSolid } from './deco-facade';
 import { tileAt, tileCentre, tileKey } from './grid';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
-import { MIAMI_HEROES } from './heroes';
+import { MIAMI_HEROES } from './hero-list';
 
 /**
  * The hero hotels' colliders and everything they're made from: the facade code (deco-facade.ts), the shipped records
  * and footprints (hero-data.ts) and their collider parts (issue #1573). Subpath export `@game/shared/miami-heroes`,
  * imported lazily by the server's MiamiZone, the client's prediction world and the Miami view, so none of it is in the
- * first download (F10, entry-chunk.test.ts): the shared barrel exports only the hero ids (heroes.ts).
+ * first download (F10, entry-chunk.test.ts): the shared barrel exports only the hero ids (heroes.ts);
+ * the table is hero-list.ts.
  */
 export * from './deco-facade';
 export * from './hero-data';
+export * from './hero-list';
 
 /** The hero records and footprints as shipped (hero-data.ts: packet-local metres; heroPartsOf places them). */
 export interface MiamiHeroData {
@@ -60,6 +62,16 @@ export function heroColliderMesh(solids: readonly HeroSolid[], key: number, ox: 
     });
   }
   return { key, x: ox, z: oz, vertices: Float32Array.from(pos), indices: Uint32Array.from(idx) };
+}
+
+/**
+ * A hero's collider part key: below every tile part's (those are tile * PARTS_A_TILE + n, all positive), one per
+ * MIAMI_HEROES entry, so a later phase can take one hero's out and put another in (#1574, MI14).
+ */
+export function heroPartKey(buildingId: string): number {
+  const i = MIAMI_HEROES.findIndex((h) => h.buildingId === buildingId);
+  if (i < 0) throw new Error(`${buildingId} is not a Miami hero`);
+  return -(1 + i);
 }
 
 const HERO_PARTS = new WeakMap<MiamiHeroData, readonly BlockoutPart[]>();

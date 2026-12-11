@@ -1,4 +1,4 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type BlockoutPart, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, groundFieldOf, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type BlockoutPart, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -132,7 +132,7 @@ export class MiamiZone {
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
     this.loading ??= Promise.all([loadMiamiBlockout(), loadMiamiHeroes()]).then(([d, heroes]) => {
-      if (!this.disposed) this.colliders = new BlockoutColliders(d, heroes);
+      if (!this.disposed) this.colliders = new BlockoutColliders(d, heroes, groundFieldOf(this.physics.lands));
     });
     return this.loading;
   }

@@ -944,7 +944,14 @@ export class Weapons {
   /** One light shared by every flash, always in the scene so the light count never changes (no shader rebuilds). */
   readonly light: THREE.PointLight | null;
 
-  constructor(options: { light: boolean }) {
+  /**
+   * Whether held weapons cast the sun's shadow. Low leaves them out: a gun is a shadow draw per material per person, and
+   * at Low's shadow map (about 8 cm a texel round the camera) a barrel or slide is lost in the hands' and arms' shadow.
+   */
+  private readonly shadows: boolean;
+
+  constructor(options: { light: boolean; shadows?: boolean }) {
+    this.shadows = options.shadows ?? true;
     // Three crossed quads make a star from any side.
     const quad = () => new THREE.PlaneGeometry(1, 1).translate(0, 0, -0.5);
     const a = quad().rotateZ(Math.PI / 4);
@@ -1116,19 +1123,19 @@ export class Weapons {
     const g = new THREE.Group();
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => {
       const m = new THREE.Mesh(geo, mat);
-      m.castShadow = true;
+      m.castShadow = this.shadows;
       g.add(m);
       return m;
     };
     if (weapon === Weapon.Carbine && this.carbine) {
       const m = this.carbine.clone();
       m.applyMatrix4(CARBINE_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
+      m.traverse((o) => { o.castShadow = this.shadows; });
       g.add(m);
       if (this.sight && this.reticle) {
         const optic = this.sight.clone();
         optic.position.set(...OPTIC_AT);
-        optic.traverse((o) => { o.castShadow = true; });
+        optic.traverse((o) => { o.castShadow = this.shadows; });
         g.add(optic);
         // The reticle floats just ahead of the glass on the sight line, facing the shooter (and so seen from behind by others).
         const dot = new THREE.Mesh(this.reticle.geometry, this.reticle.material);
@@ -1141,13 +1148,13 @@ export class Weapons {
     } else if (weapon === Weapon.Shotgun && this.shotgun) {
       const m = this.shotgun.clone();
       m.applyMatrix4(SHOTGUN_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
+      m.traverse((o) => { o.castShadow = this.shadows; });
       g.add(m);
     } else if (weapon === Weapon.Launcher && this.launcher) {
       const m = this.launcher.clone();
       if (this.rocket) m.add(this.rocket.clone());
       m.applyMatrix4(LAUNCHER_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
+      m.traverse((o) => { o.castShadow = this.shadows; });
       g.add(m);
     } else if (weapon === Weapon.Stinger && this.stinger) {
       const m = this.stinger.clone();
@@ -1157,12 +1164,12 @@ export class Weapons {
         m.add(loaded);
       }
       m.applyMatrix4(STINGER_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
+      m.traverse((o) => { o.castShadow = this.shadows; });
       g.add(m);
     } else if (weapon === Weapon.Flamethrower && this.flamer) {
       const m = this.flamer.clone();
       m.applyMatrix4(FLAMER_OFFSET);
-      m.traverse((o) => { o.castShadow = true; });
+      m.traverse((o) => { o.castShadow = this.shadows; });
       g.add(m);
     } else if ((weapon === Weapon.Smg || weapon === Weapon.Lmg) && this.flatGuns.has(weapon) && this.flatGunMaterial) {
       mesh(this.flatGuns.get(weapon)!, this.flatGunMaterial);

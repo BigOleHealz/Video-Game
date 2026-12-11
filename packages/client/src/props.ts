@@ -9,6 +9,7 @@ import { assemble } from './kit/assemble';
 import type { Kit } from './kit/kit-view';
 import type { Placement } from './kit/plan';
 import { paintPalmCard, palmCardGeometry, PALM_CARD_RANGE } from './palm-card';
+import { mergePalm } from './palm-merge';
 
 export const PALM_MODEL = 'marina-palm';
 /** The same palm with about 40% of its fronds, drawn past the tier's `palmNear`. */
@@ -276,9 +277,23 @@ export class StreetProps {
     parts(gltf, this.palms.near, this.quality.propShadows);
     // The lighter palms stand past `palmNear` (70 m on Medium, 110 m on High), beyond where a palm's shadow can reach
     // the sun's shadow box (40 m round the player): drawing them into the shadow map only cost triangles.
-    if (far) parts(far, this.palms.far, false);
+    // Each lighter model is one draw (palm-merge.ts), not one per sub-mesh: on Low the spawn sees all three sets at once.
+    const merged = (model: GLTF, into: PalmPart[]): void => {
+      const palm = mergePalm(model.scene);
+      if (!palm) return parts(model, into, false);
+      const inst = new THREE.InstancedMesh(palm.geometry, palm.material, poses.length);
+      inst.name = 'palms';
+      inst.count = 0;
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      into.push({ mesh: inst, src: new THREE.Matrix4() });
+      this.group.add(inst);
+      this.disposables.push(inst, palm.geometry, palm.material, palm.map);
+    };
+    if (far) merged(far, this.palms.far);
     // Low's street views take in dozens of palms past 60 m (60 at 145k triangles off Palazzo Mare): the lightest there.
-    if (distant) parts(distant, this.palms.distant, false);
+    if (distant) merged(distant, this.palms.distant);
     // The palm's bounds, placed and scaled like each palm (yaw only turns it about its trunk, so the sphere holds).
     const bounds = new THREE.Box3().setFromObject(gltf.scene).getBoundingSphere(new THREE.Sphere());
     this.palms.at = poses.map((p) => new THREE.Sphere(new THREE.Vector3(p.x, bounds.center.y * p.scale, p.z), (bounds.radius + Math.hypot(bounds.center.x, bounds.center.z)) * p.scale));

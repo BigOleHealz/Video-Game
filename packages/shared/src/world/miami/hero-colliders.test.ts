@@ -8,12 +8,13 @@ import { CITY_WITH_BASE } from '../military';
 import { PLACES } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
-import { BlockoutColliders, heroPartKey, partsOf } from './blockout-physics';
-import { heroPartsOf } from './hero-solids';
+import { BlockoutColliders, partsOf } from './blockout-physics';
+import { heroPartKey, heroPartsOf } from './hero-solids';
 import { facadeLayout, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, ringDistance as ringGap } from './deco-facade';
 import { miamiToWorld as mi } from './frame';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
-import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
+import { MIAMI_HEROES } from './hero-list';
+import { MIAMI_HERO_IDS } from './heroes';
 
 /**
  * Real Miami's hero hotels are solid as they are drawn (issue #1573): their own collider parts from their facade
@@ -62,6 +63,8 @@ describe("Miami's hero colliders as zone parts (issue #1573)", () => {
     const all = partsOf(d).flatMap((p) => p.buildings);
     expect(new Set(all).size).toBe(all.length);
     expect(all.length).toBe(d.ids.length - MIAMI_HERO_IDS.size);
+    // The barrel's ids (heroes.ts, in the first download) are the table's (hero-list.ts, lazy).
+    expect([...MIAMI_HERO_IDS]).toEqual(MIAMI_HEROES.map((h) => h.buildingId));
     const parts = heroPartsOf(heroes);
     expect(parts.map((p) => p.key)).toEqual(MIAMI_HEROES.map((h) => heroPartKey(h.buildingId)));
     expect(new Set(parts.map((p) => p.key)).size).toBe(MIAMI_HEROES.length);
@@ -75,7 +78,7 @@ describe("Miami's hero colliders as zone parts (issue #1573)", () => {
     expect(heroPartsOf(heroes)).toBe(parts);
     expect(() => heroPartsOf({ records: MIAMI_HERO_RECORDS.slice(1), footprints: MIAMI_HERO_FOOTPRINTS })).toThrow(/no facade record/);
     // And the colliders refuse to go without a hero's part (its prism being left out of the blockout's).
-    expect(() => new BlockoutColliders(d, parts.slice(1))).toThrow(/has no collider part/);
+    expect(() => new BlockoutColliders(d, parts.slice(1))).toThrow(/need their parts/);
   });
 
   it('builds the heroes with the zone, nearest first like any part, and frees them with it', () => {

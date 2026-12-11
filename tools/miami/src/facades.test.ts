@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '../../../packages/shared/src/world/miami/deco-facade';
-import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/heroes';
+import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/hero-list';
 import { PLACES } from '../../../packages/shared/src/world/places';
 import { loadBuildings, MIAMI_DATA_DIR } from './data';
 import { HERO_DATA_FILE, heroDataText, HERO_FOOTPRINTS_COMMAND, HERO_FOOTPRINTS_FILE, heroFootprintsText, type HeroFootprintDoc } from './hero-footprints';
