@@ -60,7 +60,7 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
   - `SOUTH_BEACH_AREA`, `BRICKELL_AREA`
   - `MIAMI_ZONE_REACH` 1500 m, measured to Miami *land* (`miamiDistance`)
   - `MIAMI_ZONE_LINGER` 60 s
-  - `MIAMI_RANGE` (client chunk): 2000 on main, 1800 on MI3, so it has drifted. #1578 settles one value.
+  - `MIAMI_RANGE` is 1800 m (`frame.ts`, the only definition; a test pins code and docs to it). Tickets and docs say "MIAMI_RANGE", never a number.
   - **Not reserved:** Virginia Key and Key Biscayne (south of local z 3400) would fall on the channel and Sawgrass Island. If they are ever built they come as a cut segment (below), not by moving the south wall.
 - **Moving the frame (rule):** only by a whole number of 256 m tiles in each axis. Change `MIAMI_ORIGIN` in `frame.ts`, `tools/miami/py/frame.py` and `tools/miami/src/data.ts` together (a tool test ties them and every data file's `miamiOrigin`), run `tools/miami/py/reframe.py`, then `coast.py` and `blockout.py`. Game code and tests never hold a Miami world literal: bounds use `placed()`, spots and places use `miamiToWorld`, and tables (`bank.ts`) are packet-local.
 - **Coordinates written before the move:** tickets, PRs and notes from before 2026-12-11 quote world coordinates in the first frame. The rule: new z = old z − 12288, x unchanged (or old world − (4500, 4100) = packet-local). Old `?at=x,z` links still work as written: `resolvePlace` reads a spot that is outside today's world but was inside the first Miami sea through `fromFirstMiamiFrame`. New tickets and docs quote packet-local metres or a named `?at=` place.

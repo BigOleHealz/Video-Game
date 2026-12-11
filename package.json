@@ -13,6 +13,7 @@
     "dev": "pnpm --parallel --filter @game/server --filter @game/client dev",
     "build": "pnpm assets && pnpm --filter @game/client build && pnpm --filter @game/server build",
     "assets": "pnpm --filter @game/assets build",
+    "miami:hash": "pnpm --filter @game/miami hash",
     "assets:audit": "pnpm --filter @game/assets audit",
     "assets:credits": "pnpm --filter @game/assets credits",
     "e2e": "playwright test",

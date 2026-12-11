@@ -1,5 +1,6 @@
 import { wireDayClock, type DayClock } from '../world/day-clock';
 import { MAX_PLAYER_NAME } from '../accounts';
+import { MIAMI_DATA_HASH } from '../world/miami/data-hash';
 
 /**
  * Wire bodies for joining a room: the client's Join and the server's Hello. codec.ts owns the header and
@@ -69,7 +70,12 @@ export interface HelloMessage {
   name: string;
   /** True when the server knows this player's account (their cash and stats are saved). */
   account: boolean;
+  /** The server's MIAMI_DATA_HASH (u32): a client whose shipped Miami data differs reloads (miamiDataMismatch). */
+  miamiData: number;
 }
+
+/** True when a Hello's Miami data isn't the one this build carries: the CDN client and the server deploy apart. */
+export const miamiDataMismatch = (hello: Pick<HelloMessage, 'miamiData'>): boolean => hello.miamiData !== MIAMI_DATA_HASH;
 
 /** Client → server, the first message on a socket opened with `?v=`: which room, and who's asking. */
 export interface JoinMessage {
@@ -136,7 +142,7 @@ function tokenBytes(hex: string): Uint8Array {
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 export function helloSize(m: HelloMessage): number {
-  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2 + 1 + bytesOf(m.name, MAX_PLAYER_NAME, 'name').length + 1;
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2 + 1 + bytesOf(m.name, MAX_PLAYER_NAME, 'name').length + 1 + 4;
 }
 
 export function writeHello(m: HelloMessage, view: DataView, start: number): void {
@@ -153,7 +159,8 @@ export function writeHello(m: HelloMessage, view: DataView, start: number): void
   view.setUint16(o, day.length); o += 2;
   view.setUint16(o, Math.round(day.start * 100)); o += 2;
   o = writeBytes(view, o, bytesOf(m.name, MAX_PLAYER_NAME, 'name'));
-  view.setUint8(o, m.account ? 1 : 0);
+  view.setUint8(o++, m.account ? 1 : 0);
+  view.setUint32(o, m.miamiData >>> 0);
 }
 
 export function readHello(view: DataView, start: number): HelloMessage {
@@ -171,7 +178,8 @@ export function readHello(view: DataView, start: number): HelloMessage {
   if (startHour >= 24) throw new SessionCodecError('bad start hour');
   const name = r.text(MAX_PLAYER_NAME);
   const account = r.u8() === 1;
-  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour }, name, account };
+  const miamiData = r.u32();
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour }, name, account, miamiData };
 }
 
 export function joinSize(m: JoinMessage): number {
