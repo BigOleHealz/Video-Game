@@ -22,9 +22,9 @@ from frame import ROOT
 
 # Newest branch per lane. Each newer branch contains the older drops of its lane. Add the 6a branch here when it lands.
 LANES = {
-    "a": ["codex/miami-specs-6a"],
-    "b": ["codex/miami-specs-6b"],
-    "c": ["codex/miami-specs-6c"],
+    "a": ["codex/miami-specs-7a"],
+    "b": ["codex/miami-specs-7b"],
+    "c": ["codex/miami-specs-7c"],
 }
 HANDOFF_ROOT = "docs/miami-recreation"
 _VER = re.compile(r"^(?P<stem>.+?)(?:-v(?P<v>\d+))?(?P<ext>\.[a-z0-9]+)$")

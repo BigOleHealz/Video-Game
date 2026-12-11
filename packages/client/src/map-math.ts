@@ -77,7 +77,7 @@ export interface MapView {
   scale: number;
 }
 
-/** The full map's furthest zoom (px per metre): far enough out to see the city and real Miami, 4.5 km south-east, on one screen. */
+/** The full map's furthest zoom (px per metre): far enough out to see the city and real Miami, 5 to 10 km north, on one screen. */
 export const MAP_SCALE_MIN = 0.12;
 export const MAP_SCALE_MAX = 6;
 

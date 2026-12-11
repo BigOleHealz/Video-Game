@@ -1990,7 +1990,7 @@ How it's made, for anyone extending it:
 
 #### Slice 3, the Deco District: real South Beach (spec only, 2026-12-10, owner decisions recorded: not built until the owner says go)
 
-> **Superseded in part (2026-12-10):** real South Beach is now built at 1:1 in the separate Miami area south of the map ([docs/MIAMI-ISLAND.md](MIAMI-ISLAND.md)). This slice's *location on Isla Larga* and its *"what gets cut"* compression no longer apply. Everything else below (the iconic list and parody names, the Deco kit, neon, nightlife, crowds, lazy destruction, the owner's decisions) carries over as the spec for Miami phases MI2, MI5 to MI7, MI13 and MI14.
+> **Superseded in part (2026-12-10):** real South Beach is now built at 1:1 in the separate Miami area north of the map ([docs/MIAMI-ISLAND.md](MIAMI-ISLAND.md)). This slice's *location on Isla Larga* and its *"what gets cut"* compression no longer apply. Everything else below (the iconic list and parody names, the Deco kit, neon, nightlife, crowds, lazy destruction, the owner's decisions) carries over as the spec for Miami phases MI2, MI5 to MI7, MI13 and MI14.
 
 The owner's ask (2026-12-10): "spec out the Deco District next", meaning real South Beach: Ocean Drive's Art Deco hotels with neon, sidewalk cafés, clubs and things to do, drunk people and dense crowds. They also said the Strip's towers are "all boxes" (issue #1169) and the Strip still looks generated. So this slice is held to a stricter rule than the first two: **the buildings you see from the street are hand-built, one at a time, as close lookalikes of the real Ocean Drive, Collins Avenue and Washington Avenue buildings (renamed), on a street plan taken from OpenStreetMap. Procedural generation is only for filler you don't look at.** Plan image: [`docs/deco-district.svg`](deco-district.svg) (to scale, numbered buildings).
 
@@ -2447,11 +2447,11 @@ Later, each on its own go: the jet centre's lounge and hangar, flyable private j
 
 Still spec only: nothing is built until the owner says go.
 
-### Real Miami at 1:1, a separate area south of the map (spec only: not built until the owner says go)
+### Real Miami at 1:1, a separate area north of the map (spec only: not built until the owner says go)
 
 The owner's ask (2026-12-10): build real South Beach (5th to 17th Street) and the Brickell/Downtown riverfront at 1:1 from the research packet pinned at commit `7bc65fb` (`docs/miami-recreation/data/` on that commit), as a brand-new area that doesn't mix with the existing map. **Full spec: [docs/MIAMI-ISLAND.md](MIAMI-ISLAND.md)**, plan image [docs/miami-island.svg](miami-island.svg).
 
-- **Where:** south of today's world, Ocean Drive and 5th Street at world (4500, 4100), so South Beach's Atlantic beach lines up under Isla Larga's and Brickell lands south-west of the city past the airport. About 1.7 km of open sea from Isla Larga, no road link. New sea: `MIAMI_SEA` x -3600..5360, z 1900..7500, plus a channel x 600..5360, z 520..1900. The airport island, Cayo Pilar and the casino pocket rooms are untouched.
+- **Where (changed 2026-12-11):** north of the original world, Ocean Drive and 5th Street at world (4500, −8188), so South Beach's Atlantic beach lines up above the barrier island's and Miami can keep growing north (Wynwood, the Design District, later Fort Lauderdale by cut segments: [docs/miami/NORTH.md](miami/NORTH.md)). About 3.8 km of open sea from North Point, no road link. Sea: `MIAMI_SEA` x −3600..5360, z −10388..−4788, plus a channel x 560..5360, z −4788..−3300 opening the wetland annex's north wall. The first position was south of the map at (4500, 4100).
 - **Size:** about 9 x 5.6 km with the bay, bigger than the current world; South Beach 1.95 km north to south, Brickell/Downtown 2.6 x 4.9 km.
 - **Getting there:** lobby "Start in Miami", ferries as fast travel from Isla Larga and the city, or by boat and air.
 - **Rights:** county-derived geometry never ships (the repo is public and main deploys). Footprints and streets from Overture/OSM (ODbL), heights measured from NOAA 2021 LiDAR (CC0), shoreline NOAA CUSP. Every estimate and appearance choice is traceable in `docs/miami/approximations.md`; appearance (Waldorf, Cipriani, Baccarat finished; cranes at Okan, 1428 Brickell, Mercedes-Benz Places) is stored apart from the 2026 status.

@@ -1,5 +1,6 @@
 import type { BlockLayout, Pose } from './block';
 import { placeStart, PLACES } from './places';
+import { miamiToWorld as mi } from './miami/frame';
 import { isSupercarSpot } from '../vehicle';
 
 /**
@@ -26,20 +27,21 @@ export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number; at?: Po
   // (ids 22 and 23 were Casa Luma and the bank: a parked car in their busy x=0 avenue changes city traffic and broke road-rubble.test; left unused, don't park cars on a traffic avenue)
   // The Miami area (MI3 blockout, MI4 crossings, the Deco hotels): their poses (a lane on the nearest street from the
   // blockout's street data, or 8 m ahead of the place's start on a causeway), skipped while the place isn't in the layout,
-  // so each appears when its branch merges. A rebuilt street moves its car: redo the pose.
-  { place: 'ocean-drive', id: 25, at: { x: 4569.4, z: 3756.8, yaw: -0.19 } },
-  { place: 'lummus-park', id: 26, at: { x: 4607.2, z: 3558.9, yaw: 2.95 } },
-  { place: 'south-beach', id: 27, at: { x: 4272.3, z: 4091.2, yaw: -0.19 } },
+  // so each appears when its branch merges. A rebuilt street moves its car: redo the pose. Poses are packet-local
+  // metres placed by the Miami frame, so they follow a move of the origin.
+  { place: 'ocean-drive', id: 25, at: { ...mi(69.4, -343.2), yaw: -0.19 } },
+  { place: 'lummus-park', id: 26, at: { ...mi(107.2, -541.1), yaw: 2.95 } },
+  { place: 'south-beach', id: 27, at: { ...mi(-227.7, -8.8), yaw: -0.19 } },
   { place: 'miami-river', id: 28 },
-  { place: 'brickell-ave', id: 29, at: { x: -1400.9, z: 5084.7, yaw: -0.2 } },
-  { place: 'macarthur', id: 42, at: { x: -77.0, z: 2780.2, yaw: 1.47 } },
-  { place: 'venetian', id: 43, at: { x: -569.0, z: 2456.5, yaw: -1.51 } },
-  { place: 'brickell-bridge', id: 44, at: { x: -1319.8, z: 4793.0, yaw: -0.02 } },
-  { place: 'rickenbacker', id: 45, at: { x: -1361.0, z: 7277.8, yaw: -1.55 } },
-  { place: 'brooklyner', id: 46, at: { x: 4632.0, z: 3428.4, yaw: -0.19 } },
-  { place: 'coloni', id: 47, at: { x: 4563.3, z: 3788.7, yaw: -0.19 } },
-  { place: 'breakwaiter', id: 48, at: { x: 4614.0, z: 3523.2, yaw: 2.95 } },
-  { place: 'cardoza', id: 49, at: { x: 4695.7, z: 3046.2, yaw: -0.13 } },
+  { place: 'brickell-ave', id: 29, at: { ...mi(-5900.9, 984.7), yaw: -0.2 } },
+  { place: 'macarthur', id: 42, at: { ...mi(-4577.0, -1319.8), yaw: 1.47 } },
+  { place: 'venetian', id: 43, at: { ...mi(-5069.0, -1643.5), yaw: -1.51 } },
+  { place: 'brickell-bridge', id: 44, at: { ...mi(-5819.8, 693.0), yaw: -0.02 } },
+  { place: 'rickenbacker', id: 45, at: { ...mi(-5861.0, 3177.8), yaw: -1.55 } },
+  { place: 'brooklyner', id: 46, at: { ...mi(132.0, -671.6), yaw: -0.19 } },
+  { place: 'coloni', id: 47, at: { ...mi(63.3, -311.3), yaw: -0.19 } },
+  { place: 'breakwaiter', id: 48, at: { ...mi(114.0, -576.8), yaw: 2.95 } },
+  { place: 'cardoza', id: 49, at: { ...mi(195.7, -1053.8), yaw: -0.13 } },
 ];
 
 export { isSupercarSpot };
