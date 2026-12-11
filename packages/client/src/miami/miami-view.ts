@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
-import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
+import { decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
@@ -131,10 +132,11 @@ export class MiamiView {
     return this.job !== null;
   }
 
-  /** Builds the ground, bed and far view now (tests). */
+  /** Builds the ground, bed, blockout and far view now (tests, the perf check's Miami views). */
   buildAll(): void {
     if (this.job) drain(this.job);
     this.job = null;
+    this.blockout?.buildAll();
     this.far?.buildAll();
   }
 

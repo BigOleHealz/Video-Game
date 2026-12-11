@@ -248,3 +248,76 @@ describe('detail ranges', () => {
     expect(drawn(room)).toBe(false);
   });
 });
+
+// Real Miami drew ~20 of the core city's merged meshes from kilometres off: their spheres were huge and off to one side,
+// straddling the far plane's infinite extension, so three's frustum test kept them (#1577).
+describe('past the far plane', () => {
+  const setup = () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 720);
+    scene.add(camera);
+    const cull = new SmallFeatureCull(scene, 0, 4, 1, true);
+    return { scene, camera, cull };
+  };
+  // A big merged mesh: a 2.5 km sphere 4.4 km off to the side and ahead (Miami looking west at the city's streets).
+  const city = () => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(2500, 8, 4));
+    m.position.set(-2280, 0, -3765);
+    return m;
+  };
+
+  it('hides a big mesh three would draw though none of it is within the far plane', () => {
+    const { scene, camera, cull } = setup();
+    camera.lookAt(-1, 0, 0);
+    const m = city();
+    scene.add(m);
+    scene.updateMatrixWorld();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    expect(frustum.intersectsObject(m), 'three would draw it').toBe(true);
+    cull.update(camera);
+    expect(drawn(m)).toBe(false);
+  });
+
+  it('keeps what reaches the far plane, what three may not cull, and other tiers off', () => {
+    const { scene, camera, cull } = setup();
+    // Its nearest point 700 m off, inside the far plane's corners.
+    const near = at(-700 - 0.87);
+    // Squeezed far layers draw past the far plane: they turn three's culling off and are left alone.
+    const squeezed = city();
+    squeezed.frustumCulled = false;
+    scene.add(near, squeezed);
+    scene.updateMatrixWorld();
+    cull.update(camera);
+    expect(drawn(near)).toBe(true);
+    expect(drawn(squeezed)).toBe(true);
+    const off = new SmallFeatureCull(scene, 0, 4, 1);
+    const m = city();
+    scene.add(m);
+    scene.updateMatrixWorld();
+    off.update(camera);
+    expect(drawn(m)).toBe(true);
+  });
+
+  it('shows what it hid at once when the far plane comes back out (surfacing from a dive) or the camera jumps', () => {
+    const { scene, camera, cull } = setup();
+    const m = at(-400);
+    scene.add(m);
+    scene.updateMatrixWorld();
+    camera.far = 60;
+    cull.update(camera);
+    expect(drawn(m)).toBe(false);
+    // The next frame is not a sweep (every 4), but the far plane is back out: swept now.
+    camera.far = 720;
+    cull.update(camera);
+    expect(drawn(m)).toBe(true);
+    // A jump far away, then back, on frames between sweeps.
+    camera.position.set(0, 0, 3000);
+    camera.updateMatrixWorld();
+    cull.update(camera);
+    expect(drawn(m)).toBe(false);
+    camera.position.set(0, 0, 0);
+    camera.updateMatrixWorld();
+    cull.update(camera);
+    expect(drawn(m)).toBe(true);
+  });
+});
