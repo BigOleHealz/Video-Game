@@ -886,6 +886,12 @@ function walkInBuilding(b: Footprint, layout: BlockLayout, first: number, index:
  * The core city's chunks are built with it. A lazy district's (Footprint.district) are built by `wake` (a player came
  * near, or `near`/`apply` reached into it: its first hit) and dropped by `free` once it stands whole again, so a big
  * area costs nothing until someone is there. Its chunks are the same either way (`eager` builds every district now).
+ *
+ * Miami's polygon buildings (docs/miami/ARCHITECTURE.md section 9) are one table each, built at the building's first
+ * hit from the source `setPolySource` gave (`near` reaching its footprint, `apply`/`destroy` naming one of its chunk
+ * ids) and dropped by `freePoly` once it stands whole. They are kept apart from the slots above (a map by blockout
+ * index), so nothing here costs the core city more for their being possible. Their rules run on `Table.rule` (boxes in
+ * the building's own frame); their chunks, mounds and fields are in the world, turned by `yaw`.
  */
 export class Destruction {
   /** The core city's chunks (slot 0), by id. A district's are reached through `chunk(id)`. */
