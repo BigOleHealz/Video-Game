@@ -29,6 +29,12 @@ const BY_KIND: Record<string, PoiStyle> = {
   guns: { glyph: '🔫', colour: '#8a5a2b' },
 };
 const BY_ID: Record<string, PoiStyle> = {
+  // Real Miami (shared world/map.ts, MI3).
+  'miami-south-beach': { glyph: '🏖️', colour: '#d1a23a' },
+  'miami-ocean-drive': { glyph: '🌆', colour: '#c04fa8' },
+  'miami-downtown': { glyph: '🏙️', colour: '#4f6f9a' },
+  'miami-brickell': { glyph: '🏙️', colour: '#4f6f9a' },
+  'miami-river': { glyph: '⛵', colour: '#2f9fb3' },
   'fish-market': { glyph: '🐠', colour: '#e0a73a' },
   volleyball: { glyph: '🏐', colour: '#d1702f' },
   'turtle-battery': { glyph: '🎖️', colour: '#5b6b3a' },
@@ -71,7 +77,8 @@ export interface MapView {
   scale: number;
 }
 
-export const MAP_SCALE_MIN = 0.35;
+/** The full map's furthest zoom (px per metre): far enough out to see the city and real Miami, 4.5 km south-east, on one screen. */
+export const MAP_SCALE_MIN = 0.12;
 export const MAP_SCALE_MAX = 6;
 
 export const worldToScreen = (v: MapView, w: number, h: number, x: number, z: number): Pt => ({ x: w / 2 + (x - v.cx) * v.scale, z: h / 2 + (z - v.cz) * v.scale });

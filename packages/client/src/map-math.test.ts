@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, screenToWorld, worldToScreen, zoomAt, minimapShown } from './map-math';
+import { MAP_SCALE_MIN, clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapRadius, screenToWorld, worldToScreen, zoomAt, minimapShown } from './map-math';
 import { POCKET_ZONE } from '@game/shared';
 
 describe('minimap projection', () => {
@@ -44,7 +44,7 @@ describe('full map view', () => {
     expect(after.x).toBeCloseTo(before.x, 9);
     expect(after.z).toBeCloseTo(before.z, 9);
     expect(zoomAt(v, 800, 400, 0, 0, 100).scale).toBe(6);
-    expect(zoomAt(v, 800, 400, 0, 0, 0.001).scale).toBe(0.35);
+    expect(zoomAt(v, 800, 400, 0, 0, 0.001).scale).toBe(MAP_SCALE_MIN);
   });
 
   it('fits a tall world into a wide screen', () => {

@@ -32,6 +32,8 @@ import { CAMP_SHACK } from './glades-camp';
 import { BOARDWALK, boardwalkPoints, STATION, TOWER } from './glades-station';
 import { GLADE_CREEKS, GLADE_ENTRY } from './glades-data';
 import { buildRoadGraph, type RoadGraph, type RoadLink } from './route';
+import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH } from './miami/lands';
+import { FISHER_ISLAND_LAND, landCentroid, MIAMI_SPOTS, PORT_MIAMI_LAND, VENETIANS_LAND } from './miami/map-points';
 
 /** How far apart a ramp's points are kept for the map's route graph (m): enough to follow its curve on screen. */
 const LINK_STEP = 15;
@@ -211,5 +213,28 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
     out.push({ id: 'gumbo-limbo', kind: PoiKind.Park, name: GUMBO_LIMBO.name, note: 'the big tree island in the marsh', x: GUMBO_LIMBO.x, z: GUMBO_LIMBO.z });
     out.push({ id: 'smuggler-camp', kind: PoiKind.Bank, name: "Smuggler's camp", note: 'a stash in the shack; the buyer waits at its dock for the swamp drops', x: CAMP_SHACK.x, z: CAMP_SHACK.z });
   }
+  // Real Miami at 1:1 (docs/MIAMI-ISLAND.md, MI3), south of the map: its districts, parks and islands, where the layout has
+  // their land. Real public names only.
+  const S = MIAMI_SPOTS;
+  if (lands.includes(MIAMI_BEACH)) {
+    out.push({ id: 'miami-south-beach', kind: PoiKind.Town, name: 'South Beach', note: 'Miami Beach: Art Deco hotels, the beach', ...S.southBeach });
+    out.push({ id: 'miami-ocean-drive', kind: PoiKind.Town, name: 'Ocean Drive', note: 'the Deco hotels along Lummus Park', ...S.oceanDrive });
+    out.push({ id: 'miami-lummus-park', kind: PoiKind.Park, name: 'Lummus Park', note: 'the lawn and palms between Ocean Drive and the beach', ...S.lummusPark });
+  }
+  if (lands.includes(DOWNTOWN_MIAMI)) {
+    out.push({ id: 'miami-downtown', kind: PoiKind.Town, name: 'Downtown Miami', ...S.downtown });
+    out.push({ id: 'miami-bayfront-park', kind: PoiKind.Park, name: 'Bayfront Park', note: 'on Biscayne Bay', ...S.bayfrontPark });
+    out.push({ id: 'miami-river', kind: PoiKind.Jetty, name: 'Miami River', note: 'the Riverwalk at its mouth', ...S.miamiRiver });
+  }
+  if (lands.includes(BRICKELL)) out.push({ id: 'miami-brickell', kind: PoiKind.Town, name: 'Brickell', note: 'the financial district\'s towers', ...S.brickell });
+  if (lands.includes(BRICKELL_KEY)) out.push({ id: 'miami-brickell-key', kind: PoiKind.Town, name: 'Brickell Key', ...landCentroid(BRICKELL_KEY) });
+  const watson = land('Watson Island');
+  if (watson) out.push({ id: 'miami-watson-island', kind: PoiKind.Town, name: 'Watson Island', ...S.watsonIsland });
+  const dodge = land(PORT_MIAMI_LAND);
+  if (dodge) out.push({ id: 'miami-port', kind: PoiKind.Ship, name: 'PortMiami', note: 'the cruise port on Dodge Island', ...landCentroid(dodge) });
+  const fisher = land(FISHER_ISLAND_LAND);
+  if (fisher) out.push({ id: 'miami-fisher-island', kind: PoiKind.Town, name: 'Fisher Island', ...landCentroid(fisher) });
+  const venetian = land(VENETIANS_LAND);
+  if (venetian) out.push({ id: 'miami-venetian-islands', kind: PoiKind.Town, name: 'Venetian Islands', note: 'six islands on the causeway to Miami Beach', ...landCentroid(venetian) });
   return out;
 }

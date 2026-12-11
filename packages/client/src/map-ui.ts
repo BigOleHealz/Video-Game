@@ -1,5 +1,5 @@
-import { CHANNEL, POCKET_ZONE, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type Route } from '@game/shared';
-import { bakeMap, disposeBake, MAP_COLOURS, type BakedMap } from './map-bake';
+import { CHANNEL, POCKET_ZONE, landBounds, mapPois, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type MiamiBlockout, type Route } from '@game/shared';
+import { bakeMap, bakeMiami, disposeBake, drawMiamiBlockout, MAP_COLOURS, miamiMapLands, type BakedMap } from './map-bake';
 import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapShown, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
@@ -110,6 +110,11 @@ export class MapUi {
   private readonly chips = document.createElement('div');
   private readonly clearBtn = document.createElement('button');
   private readonly baked: BakedMap & { tiles: BakedMap[] };
+  /** Real Miami's own image (bakeMiami), south of the map: null for a layout without it. Its streets come with its lazy chunk. */
+  private readonly miami: BakedMap | null;
+  private miamiStreets = false;
+  /** Every image the maps draw, the city's first. */
+  private readonly images: BakedMap[];
   private readonly graph;
   /** Roads on structure (the highway and its ramps), drawn over the baked images: they cross open water. */
   private readonly decks: readonly MapDeck[];
@@ -143,6 +148,8 @@ export class MapUi {
     this.style.textContent = CSS;
     document.head.appendChild(this.style);
     this.baked = bakeMap(layout, 2);
+    this.miami = bakeMiami(layout);
+    this.images = [this.baked, ...this.baked.tiles, ...(this.miami ? [this.miami] : [])];
     this.graph = mapRoadGraph(layout);
     this.decks = mapDecks(layout);
     this.pois = mapPois(layout);
@@ -169,7 +176,13 @@ export class MapUi {
     this.clearBtn.onclick = () => this.setWaypoint(null);
     const close = this.button('✕', () => this.toggle(false));
     close.setAttribute('aria-label', 'Close map');
-    bar.append(title, me, fit, this.clearBtn, close);
+    bar.append(title, me, fit);
+    const miamiLands = miamiMapLands(layout);
+    if (miamiLands.length) {
+      const box = landBounds(miamiLands);
+      bar.append(this.button('Miami', () => { this.view = fitView(box, this.canvas.clientWidth, this.canvas.clientHeight); }));
+    }
+    bar.append(this.clearBtn, close);
     this.chips.className = 'mp-chips';
     this.overlay.append(this.canvas, bar, this.chips);
     document.body.append(this.mini, this.overlay);
@@ -205,6 +218,16 @@ export class MapUi {
     this.miniCanvas.width = this.miniCanvas.height = Math.round(this.mm * this.dpr);
     this.miniCanvas.style.width = this.miniCanvas.style.height = `${this.mm}px`;
     document.documentElement.style.setProperty('--mm', `${this.mm + 22}px`);
+  }
+
+  /**
+   * Draws Miami's streets and parks onto its map image, once: main.ts calls it when the lazy Miami chunk has loaded the
+   * blockout, so the data never rides in the first download. Does nothing for a layout without Miami.
+   */
+  addMiamiBlockout(d: MiamiBlockout): void {
+    if (!this.miami || this.miamiStreets) return;
+    this.miamiStreets = true;
+    drawMiamiBlockout(this.miami, d);
   }
 
   /** Replaces the live markers (the smuggling run's zone, plane and buyer). */
@@ -443,7 +466,10 @@ export class MapUi {
     c.translate(half, half);
     c.rotate(f.yaw);
     c.imageSmoothingQuality = 'high';
-    for (const b of [this.baked, ...this.baked.tiles]) {
+    // Only the images under the minimap (its view's radius, turned any way: up to √2 of the half-width).
+    const reach = (half * Math.SQRT2) / px;
+    for (const b of this.images) {
+      if (b.x0 > f.x + reach || b.z0 > f.z + reach || b.x0 + b.canvas.width / b.scale < f.x - reach || b.z0 + b.canvas.height / b.scale < f.z - reach) continue;
       const k = px / b.scale;
       c.save();
       c.scale(k, k);
@@ -599,7 +625,7 @@ export class MapUi {
     c.fillStyle = '#16394f';
     c.fillRect(0, 0, w, h);
     c.imageSmoothingQuality = 'high';
-    for (const b of [this.baked, ...this.baked.tiles]) {
+    for (const b of this.images) {
       const o = worldToScreen(v, w, h, b.x0, b.z0);
       const k = v.scale / b.scale;
       c.drawImage(b.canvas, o.x, o.z, b.canvas.width * k, b.canvas.height * k);
@@ -750,6 +776,7 @@ export class MapUi {
     this.style.remove();
     document.documentElement.style.removeProperty('--mm');
     disposeBake(this.baked);
+    if (this.miami) disposeBake(this.miami);
     this.miniCanvas.width = this.canvas.width = 0;
   }
 }
