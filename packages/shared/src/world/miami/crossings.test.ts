@@ -11,7 +11,7 @@ import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { BlockoutColliders, decodeBlockout } from './index';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
-import { controlError, crossingBoxes, crossingPose, decodeCrossings, measuredY, miamiCrossings, roadY, sectionAt, type CrossingsData, type MiamiCrossing } from './crossings';
+import { controlError, crossingBoxes, crossingPose, decodeCrossings, measuredY, miamiCrossings, roadY, sectionAt, type CarriagewayData, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
 import { MIAMI_HULLS, MIAMI_LANDS, miamiCoastReady, provideMiamiCoast } from './lands';
@@ -84,21 +84,37 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     expect(String((FULL.meta!['sources'] as Record<string, unknown>)['plan'])).toMatch(/OpenStreetMap/);
   });
 
-  it('follows the measured profile off the land (bridging only LiDAR pits under unflagged decks), and every control within 0.3 m', () => {
-    let lifted = 0;
+  /** The ramp cap an open end puts on the road at s (crossings_bake.py END_GRADE), or Infinity. */
+  const rampCap = (ends: CarriagewayData['ends'], joined: readonly boolean[], len: number, s: number): number =>
+    Math.min(...ends.map((e, k) => (e === 'open' && !joined[k] ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
+  /** Whether each end of c meets another carriageway's end (one road, end to end). */
+  const joinedEnds = (c: MiamiCrossing): boolean[] =>
+    [0, c.viaduct.points.length - 1].map((i) => {
+      const p = c.viaduct.points[i]!;
+      return crossings().some((o) => o !== c && [o.viaduct.points[0]!, o.viaduct.points[o.viaduct.points.length - 1]!].some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1));
+    });
+
+  const RAMPED = new Set(['brickell-ave-bridge', 's-miami-ave-nb', 's-miami-ave-sb']);
+
+  it('follows the measured profile off the land within the design pass\'s reach, and every control within 0.3 m', () => {
     for (const c of crossings()) {
       const v = c.viaduct;
+      const len = v.s[v.s.length - 1]!;
+      const joined = joinedEnds(c);
       v.points.forEach((p, i) => {
         const s = v.s[i]!;
         expect(Math.abs(p.h - roadY(c.data, s))).toBeLessThan(1e-9);
+        // I-395's stack is estimated where the 2021 LiDAR caught it without a deck (profile E): what the design makes of
+        // it is checked by the grade tests below.
+        // The river's drawbridges: their ends come down to MI3's flat streets (y 0 until #1571) steeper than the measured
+        // decks allow, so the ramps and the curves into them lower the decks (docs/miami/approximations.md).
+        if (c.crossing.kind === 'scenery' || RAMPED.has(c.data.id)) return;
         // (A station on a land section's end belongs to it: the bake eases it.)
         if (c.data.sections.some(([a, b, k]) => k === 'land' && s >= a - 0.02 && s <= b + 0.02)) return;
-        // Never below the measurement (above it only where a pit was bridged), but for the ramp an open end on land
-        // comes down its street on (crossings_bake.py END_GRADE).
-        const len = v.s[v.s.length - 1]!;
-        const ramp = Math.min(...c.data.ends.map((e, k) => (e === 'open' ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
-        if (Math.abs(p.h - ramp) > 0.01) expect(p.h - measuredY(c.data, s), `${c.data.id} at ${s.toFixed(0)}`).toBeGreaterThan(-0.01);
-        if (p.h - measuredY(c.data, s) > 0.05) lifted++;
+        // Within half a metre of the measured deck (vertical curves through it), but where an open end's ramp brings it
+        // down to the street (docs/miami/approximations.md), or a LiDAR pit is bridged (above it).
+        if (measuredY(c.data, s) > rampCap(c.data.ends, joined, len, s) - 0.01) return;
+        expect(p.h - measuredY(c.data, s), `${c.data.id} at ${s.toFixed(0)}`).toBeGreaterThan(-0.5);
       });
     }
     // The decks as built against the independent samples (the MI4 gate, on what's driven, not only the profile), but
@@ -108,20 +124,18 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     for (const c of FULL.crossings)
       for (const cw of c.carriageways) {
         const len = cw.profile[cw.profile.length - 1]![0];
+        const m = byId(cw.id);
         for (const [s, navd] of cw.controls ?? []) {
-          const ramp = Math.min(...cw.ends.map((e, k) => (e === 'open' ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
-          if (roadY(cw, s) >= ramp - 0.01) continue;
+          if (RAMPED.has(cw.id) || navd88ToGameY(navd) > rampCap(cw.ends, joinedEnds(m), len, s) - 0.01) continue;
           expect(Math.abs(roadY(cw, s) - navd88ToGameY(navd)), `${cw.id} control at ${s}`).toBeLessThan(0.3);
           held++;
         }
       }
     expect(held).toBeGreaterThan(600);
-    expect(lifted).toBeLessThan(200);
   });
 
   it('never steps: the road rises and falls smoothly, the ease onto the street included', () => {
-    // (I-95's and I-395's stacks are scenery, seen from the streets and the bay: their ramps are as measured.)
-    for (const c of crossings().filter((m) => m.crossing.kind !== 'scenery')) {
+    for (const c of crossings()) {
       const v = c.viaduct;
       for (let i = 1; i < v.points.length; i++) {
         const run = v.s[i]! - v.s[i - 1]!;
@@ -130,6 +144,78 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
         expect(Math.abs(v.points[i]!.h - v.points[i - 1]!.h) / run, `${c.data.id} at ${v.s[i]!.toFixed(0)}`).toBeLessThan(0.08);
       }
     }
+  });
+
+  it('lays every grade change on a vertical curve: no dip and rise, no hump, no kink (F2 #1570, the owner\'s drive)', () => {
+    // AASHTO K (m per % of grade change): 45 mph away from the street (crest 18.6, sag 24.1), 30 mph near it and on the
+    // city's bridges (crest 5.8, sag 5.0 by the comfort rule). Over 20 m, with slack for the solver and the centimetre
+    // the road keeps its measured height within.
+    const CITY = new Set(['drawbridge']);
+    for (const c of crossings()) {
+      const v = c.viaduct;
+      const city = CITY.has(c.crossing.kind) || c.crossing.id === 'venetian' || c.crossing.id === 'brickell-key-bridge';
+      const street = v.points.map((p, i) => i).filter((i) => v.points[i]!.h <= 0.041);
+      const grade = (s: number) => {
+        const [a, b] = [crossingPose(v, Math.max(0, s - 4)), crossingPose(v, Math.min(v.s[v.s.length - 1]!, s + 4))];
+        return (b.h - a.h) / 8;
+      };
+      const len = v.s[v.s.length - 1]!;
+      for (let s = 12; s < len - 12; s += 4) {
+        const change = (grade(s + 10) - grade(s - 10)) * 100;
+        const nearStreet = street.some((i) => Math.abs(v.s[i]! - s) <= 210);
+        const [crest, sag] = city || nearStreet ? [5.8, 5.0] : [18.6, 24.1];
+        const k = 20 / Math.abs(change || 1e-9);
+        expect(k, `${c.data.id} at ${s} (${change.toFixed(2)} %)`).toBeGreaterThan((change < 0 ? crest : sag) * 0.75);
+      }
+    }
+  });
+
+  it('meets at one height where two carriageways join end to end, and every open end comes down to its street', () => {
+    let joints = 0;
+    for (const c of crossings()) {
+      const v = c.viaduct;
+      const joined = joinedEnds(c);
+      [0, v.points.length - 1].forEach((i, k) => {
+        const p = v.points[i]!;
+        if (joined[k]) {
+          joints++;
+          for (const o of crossings()) {
+            if (o === c) continue;
+            for (const q of [o.viaduct.points[0]!, o.viaduct.points[o.viaduct.points.length - 1]!])
+              if (Math.hypot(q.x - p.x, q.z - p.z) < 1) expect(Math.abs(q.h - p.h), `${c.data.id} meets ${o.data.id}`).toBeLessThan(0.05);
+          }
+        } else if (c.data.ends[k] === 'open') expect(p.h, `${c.data.id} end ${k}`).toBeLessThan(0.05);
+      });
+    }
+    // MacArthur runs on into I-395 both ways (regression: westbound dropped 5.5 m onto it).
+    expect(joints).toBe(4);
+  });
+
+  it('keeps twin carriageways barrier to barrier on their divider, never one deck over the other\'s lanes', () => {
+    const cs = crossings();
+    let close = 0;
+    for (const a of cs)
+      for (const b of cs) {
+        if (a === b) continue;
+        const need = (a.data.widthM + b.data.widthM) / 2;
+        const ends = [b.viaduct.points[0]!, b.viaduct.points[b.viaduct.points.length - 1]!];
+        for (let i = 0; i < a.viaduct.points.length; i += 2) {
+          const p = a.viaduct.points[i]!;
+          // Joined end to end: one road.
+          if (ends.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 45)) continue;
+          for (let j = 0; j < b.viaduct.points.length - 1; j++) {
+            const [q, r] = [b.viaduct.points[j]!, b.viaduct.points[j + 1]!];
+            const [vx, vz] = [r.x - q.x, r.z - q.z];
+            const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
+            const d = Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t);
+            if (d > need + 1 || Math.abs(p.h - (q.h + (r.h - q.h) * t)) >= 6) continue;
+            close++;
+            expect(d, `${a.data.id} at ${a.viaduct.s[i]!.toFixed(0)} by ${b.data.id}`).toBeGreaterThan(need - 0.15);
+          }
+        }
+      }
+    // MacArthur, Rickenbacker, Port Blvd and I-95 all run as twins somewhere.
+    expect(close).toBeGreaterThan(500);
   });
 
   it('bakes its sections against the shipped coast: land on land, fill over water', () => {
@@ -233,12 +319,14 @@ describe('Miami crossings in the zone (sliced fill)', () => {
     const most = Math.max(...pieces.map((p) => p.cost));
     expect(most).toBeLessThanOrEqual(60);
     expect(pieces.reduce((t, p) => t + p.cost, 0)).toBeGreaterThan(3000);
-    // The client's per-frame fill (80, nothing forced): each call makes at most its budget plus one piece.
+    // The client's per-frame fill (80, nothing forced): each call makes at most its budget plus one piece (MI3's ground
+    // pieces are in the same queue).
+    const biggest = Math.max(most, ...zonePieces(layout.lands, 'miami').map((p) => p.cost));
     let calls = 0;
     while (physics.zonePending('miami') > 0) {
       const n0 = physics.colliderCount;
       physics.fillZone('miami', [{ x: crest.x, z: crest.z }], 80, 0);
-      expect(physics.colliderCount - n0).toBeLessThanOrEqual(80 + most);
+      expect(physics.colliderCount - n0).toBeLessThanOrEqual(80 + biggest);
       calls++;
     }
     expect(calls).toBeGreaterThan(50);

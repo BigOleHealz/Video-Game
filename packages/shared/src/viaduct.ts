@@ -174,6 +174,11 @@ export interface ViaductSpec {
   gaps?: readonly BarrierGap[];
   closed?: boolean;
   backing?: { side: -1 | 1; width: number };
+  /**
+   * The distance along at each path point, when it isn't the path's own (a road moved sideways off the line its data
+   * is measured along keeps that line's distances): rising, and within a fraction of a percent of the plan distances.
+   */
+  along?: readonly number[];
 }
 
 export function buildViaduct(spec: ViaductSpec): Viaduct {
@@ -181,6 +186,7 @@ export function buildViaduct(spec: ViaductSpec): Viaduct {
   let run = 0;
   const points = spec.path.map((p, i) => {
     if (i > 0) run += Math.hypot(p.x - spec.path[i - 1]!.x, p.z - spec.path[i - 1]!.z);
+    if (spec.along) run = spec.along[i]!;
     s.push(run);
     return { x: p.x, z: p.z, h: spec.height(run, p.x, p.z) };
   });

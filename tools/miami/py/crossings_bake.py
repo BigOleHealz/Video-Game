@@ -60,6 +60,23 @@ CLEAR = 0.3                 # what a deck's underside keeps over the parapet or 
 UNDER = 2.5                 # a deck's underside less than this over the parapet takes the parapet away too
 GIRDER_DEPTH = {"box": 2.2, "beams": 1.3}
 MARGIN = 1.0                # m past the road's edge a seawall edge still counts as crossed
+MEDIAN_GAP = 0.1            # m between twin carriageways' barriers, back to back on their divider
+TWIN_DY = 6.0               # decks this far apart in height pass over each other (girder + clearance): not twins
+TAPER = 25.0                # a twin's sideways shift comes on and off at 1 m per TAPER m (a lane shift's taper)
+JOINT = 1.0                 # ends closer than this in plan are one road joined end to end
+# Vertical curves (AASHTO K, m of curve per % of grade change, stopping sight distance): the road's slope may change by
+# at most 1 % every K m, (crest, sag). Highways and causeways at 45 mph; city bridges, the Venetian and every junction's
+# approach at 30 mph, their sags (lit streets) by the comfort rule, V^2/46.5 with V in km/h.
+K_FAST = (18.6, 24.1)
+K_CITY = (5.8, 5.0)
+MAX_GRADE = 0.078           # no slope past this (END_GRADE's ramps are the steepest the bake lays)
+STREET_REACH = 200.0        # m from the street: the approach to a junction, at city speed
+RHO = 10.0                  # the design pass's ADMM step
+ITERS = 20000
+RUN_TOL = 0.01              # the road keeps its measured height where the baked one is within this (m)
+RUN_JOIN = 30.0             # ...and is more than RUN_JOIN m from a station that isn't
+CITY = ("drawbridge",)      # crossing kinds at city speed (and the ids in CITY_IDS)
+CITY_IDS = ("venetian", "brickell-key-bridge")
 
 
 def game_y(navd88: float) -> float:
@@ -175,10 +192,8 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def road_runs(cw, path, sections):
-    """Where the road isn't its measured height: runs of [s, game y], each with a measured station either side."""
-    prof = [(s, h) for s, h, *_ in cw["profile"]]
-    measured = [game_y(interp(prof, p[2])) for p in path]
+def road_heights(cw, path, sections, coast, joined):
+    """The road's game y at each station before the design pass: the measured profile less its pits, eased to the street."""
     clean = without_pits(cw["profile"])
     lifted = [game_y(interp(clean, p[2])) for p in path]
     # On land: in a land section (the sections' own test, so the ease and the kinds never disagree at a boundary).
@@ -233,7 +248,8 @@ def road_runs(cw, path, sections):
     # Open ends on land meet the street: nothing higher than a ramp at END_GRADE up from it.
     lowered = 0.0
     for e, i_end in ((0, 0), (1, len(path) - 1)):
-        if cw["ends"][e] != "open" or not land[i_end]:
+        on_land = land[i_end] or coast.inside(path[i_end][0], path[i_end][1])
+        if cw["ends"][e] != "open" or not on_land or (cw["id"], e) in joined:
             continue
         for i, p in enumerate(path):
             cap = STREET_LIFT + END_GRADE * abs(p[2] - path[i_end][2])
@@ -243,11 +259,28 @@ def road_runs(cw, path, sections):
                 ys[i] = cap
     if lowered > 0.05:
         print(f"  {cw['id']}: its end's ramp to the street lowers a deck by up to {lowered:.2f} m", file=sys.stderr)
+    return ys, land
+
+
+def road_runs(cw, path, ys):
+    """
+    Where the road isn't its measured height: runs of [s, game y], each with a measured station either side. Stations
+    within RUN_JOIN of a changed one go in too, so a run is one designed curve, not a patchwork with the measurement.
+    """
+    prof = [(s, h) for s, h, *_ in cw["profile"]]
+    measured = [game_y(interp(prof, p[2])) for p in path]
+    off = [abs(y - m) > RUN_TOL for y, m in zip(ys, measured)]
+    changed = [p[2] for p, o in zip(path, off) if o]
+    inside = []
+    k = 0
+    for p in path:
+        while k < len(changed) and changed[k] < p[2] - RUN_JOIN:
+            k += 1
+        inside.append(k < len(changed) and changed[k] <= p[2] + RUN_JOIN)
     runs = []
     cur = None
     for i, p in enumerate(path):
-        off = abs(ys[i] - measured[i]) > 0.001
-        if off:
+        if inside[i]:
             if cur is None:
                 cur = [[p[2], ys[i]]] if i == 0 else [[path[i - 1][2], ys[i - 1]], [p[2], ys[i]]]
                 runs.append(cur)
@@ -256,10 +289,10 @@ def road_runs(cw, path, sections):
         elif cur is not None:
             cur.append([p[2], ys[i]])
             cur = None
-    return [thin([[round(s, 2), round(y, 3)] for s, y in r]) for r in runs], ys
+    return [thin([[round(s, 2), round(y, 3)] for s, y in r]) for r in runs]
 
 
-def thin(run, tol=0.002):
+def thin(run, tol=RUN_TOL / 2):
     """The run with every station linear interpolation between its kept neighbours already gives (within tol) left out."""
     keep = [run[0]]
     i = 0
@@ -296,6 +329,215 @@ def without_pits(profile):
         if drop is None:
             return [(s, h) for s, h, _ in pts]
         del pts[drop]
+
+
+# ---------------------------------------------------------------- twins, joints and the design profile
+
+def normals(path):
+    """Each station's right-hand normal in plan (viaduct.ts viaductPose: right of travel is (-dz, dx))."""
+    out = []
+    n = len(path)
+    for i in range(n):
+        a, b = path[max(0, i - 1)], path[min(n - 1, i + 1)]
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dz) or 1.0
+        out.append((-dz / L, dx / L))
+    return out
+
+
+def shifted(path, nrm, shift):
+    return [(x + nx * d, z + nz * d, s) for (x, z, s), (nx, nz), d in zip(path, nrm, shift)]
+
+
+def joints(entries):
+    """{(carriageway id, end): (other id, other end)} for ends that meet another carriageway's end (one road)."""
+    ends = []
+    for _, cw, path in entries:
+        for e, p in ((0, path[0]), (1, path[-1])):
+            ends.append((cw["id"], e, p))
+    out = {}
+    for a in ends:
+        for b in ends:
+            if a[0] != b[0] and math.hypot(a[2][0] - b[2][0], a[2][1] - b[2][1]) < JOINT:
+                out[(a[0], a[1])] = (b[0], b[1])
+    return out
+
+
+def twin_shifts(entries, joined):
+    """
+    Per carriageway, its sideways shift (m, right of travel) at each station: where two carriageways run closer than
+    their half widths (OSM draws a twin's centreline where its lanes are, not where its barriers stand, and the barrier
+    lines the LiDAR gives the width from are the whole deck), each moves half the shortfall away from the other, so the
+    two decks meet barrier to barrier on the divider between them instead of overlapping, the shift tapering on and off at
+    1 m per TAPER m. Decks TWIN_DY apart in height pass over each other and stay; a joint (two carriageways end to end)
+    isn't a twin.
+    """
+    import numpy as np
+
+    base = [np.array([(x, z) for x, z, _ in path]) for _, _, path in entries]
+    ss = [np.array([s for _, _, s in path]) for _, _, path in entries]
+    nrm = [np.array(normals(path)) for _, _, path in entries]
+    hs = [np.array([game_y(interp([(s, h) for s, h, *_ in cw["profile"]], p[2])) for p in path]) for _, cw, path in entries]
+    shift = [np.zeros(len(p)) for p in base]
+    for _ in range(16):
+        cur = [p + n * d[:, None] for p, n, d in zip(base, nrm, shift)]
+        worst = 0.0
+        for a, (_, ca, _) in enumerate(entries):
+            qa, sa = cur[a], ss[a]
+            want = np.zeros(len(qa))
+            for b, (_, cb, _) in enumerate(entries):
+                if a == b:
+                    continue
+                need = (ca["widthM"] + cb["widthM"]) / 2 + MEDIAN_GAP
+                qb = cur[b]
+                lo, hi = qb.min(0) - need, qb.max(0) + need
+                if (qa.max(0) < lo).any() or (qa.min(0) > hi).any():
+                    continue
+                P, R = qb[:-1], qb[1:]
+                V = R - P
+                L2 = np.maximum((V * V).sum(1), 1e-12)
+                skip = np.zeros(len(qa), bool)
+                for e in (0, 1):
+                    other = joined.get((ca["id"], e))
+                    if other and other[0] == cb["id"]:
+                        skip |= np.abs(sa - (sa[0] if e == 0 else sa[-1])) < 40
+                for i in np.nonzero(~skip)[0]:
+                    x = qa[i]
+                    t = np.clip(((x - P) * V).sum(1) / L2, 0, 1)
+                    Q = P + V * t[:, None]
+                    d = np.hypot(*(x - Q).T)
+                    k = int(d.argmin())
+                    if d[k] >= need:
+                        continue
+                    hb = hs[b][k] + (hs[b][k + 1] - hs[b][k]) * t[k]
+                    if abs(hs[a][i] - hb) >= TWIN_DY:
+                        continue
+                    side = float(((Q[k] - x) * nrm[a][i]).sum())
+                    push = (need - d[k]) / 2 * (-1 if side > 0 else 1)
+                    worst = max(worst, need - d[k])
+                    if abs(push) > abs(want[i]):
+                        want[i] = push
+            # Taper: each station takes the largest push any station asks for, less 1 m per TAPER m between them.
+            for sign in (1, -1):
+                idx = np.nonzero(want * sign > 0)[0]
+                if len(idx):
+                    cone = np.abs(want[idx])[None, :] - np.abs(sa[:, None] - sa[idx][None, :]) / TAPER
+                    bump = np.maximum(cone.max(1), 0)
+                    # The taper's corners rounded: a 24 m moving average (the next round makes up what it shaves).
+                    shift[a] += sign * np.array([bump[np.abs(sa - s) <= 12].mean() for s in sa])
+        if worst < 0.03:
+            break
+    return [[float(v) for v in d] for d in shift]
+
+
+def shift_runs(path, shift):
+    """The shift as [[s, m]], thinned (the runtime interpolates it; 0 where it is left out at both ends)."""
+    if max(abs(d) for d in shift) < 0.005:
+        return []
+    pts = [[round(p[2], 2), round(d, 3)] for p, d in zip(path, shift)]
+    # Trim the zero ends, keeping one zero station before and after.
+    i0 = next(i for i, (_, d) in enumerate(pts) if abs(d) >= 0.005)
+    i1 = len(pts) - 1 - next(i for i, (_, d) in enumerate(reversed(pts)) if abs(d) >= 0.005)
+    return thin(pts[max(0, i0 - 1): i1 + 2], tol=0.01)
+
+
+def k_of(crossing):
+    return K_CITY if crossing["kind"] in CITY or crossing["id"] in CITY_IDS else K_FAST
+
+
+def code_at(cw, s):
+    prof = cw["profile"]
+    lo, hi = 0, len(prof) - 1
+    while hi - lo > 1:
+        mid = (lo + hi) >> 1
+        if prof[mid][0] <= s:
+            lo = mid
+        else:
+            hi = mid
+    a, b = prof[lo], prof[hi]
+    return a[2] if abs(a[0] - s) <= abs(b[0] - s) else b[2]
+
+
+def design(crossing, cw, path, ys, land, ends):
+    """
+    The road's profile as a highway engineer would lay it through the heights: the least change (deck samples weighed
+    most, the street and joined ends held) after which the slope changes by no more than 1 % per K m anywhere (vertical
+    curves: no sudden dip or hump between two decks, no kink where a ramp meets the street) and no road on land dips
+    under the street. `ends` holds the height each joined end must meet. Solved by ADMM on the second differences.
+    """
+    import numpy as np
+
+    n = len(ys)
+    if n < 3:
+        return ys
+    s = np.array([p[2] for p in path])
+    y = np.array(ys, dtype=float)
+    w = np.empty(n)
+    for i in range(n):
+        code = code_at(cw, s[i])
+        w[i] = 1.0 if code in ("D", "A") else 0.3 if code == "E" else 0.1
+    # On the street: a station on land laid on it, or an open end brought down to it.
+    street = np.array([(land[i] or i in (0, n - 1)) and ys[i] <= STREET_LIFT + 1e-3 for i in range(n)])
+    w[street] = 1e4
+    for e, h in ends.items():
+        i = 0 if e == 0 else n - 1
+        y[i] = h
+        w[i] = 1e4
+    # Curvature rows: 2[(h3-h2)/d2 - (h2-h1)/d1]/(d1+d2), as a fraction per metre; the bound is 1 % per K m, K_CITY
+    # within STREET_REACH of the street (a junction's approach is driven slowly), and the slope never past MAX_GRADE.
+    d1 = s[1:-1] - s[:-2]
+    d2 = s[2:] - s[1:-1]
+    m = n - 2
+    D = np.zeros((m, n))
+    r = np.arange(m)
+    D[r, r] = 2 / (d1 * (d1 + d2))
+    D[r, r + 1] = -2 / (d1 * d2)
+    D[r, r + 2] = 2 / (d2 * (d1 + d2))
+    on_street = s[street]
+    near = np.array([on_street.size > 0 and np.min(np.abs(on_street - v)) <= STREET_REACH for v in s[1:-1]])
+    kc, ks = k_of(crossing)
+    crest = np.where(near, 0.01 / K_CITY[0], 0.01 / kc)
+    sag = np.where(near, 0.01 / K_CITY[1], 0.01 / ks)
+    scale = 16.0  # rows in metres of second difference over a 4 m station
+    D *= scale
+    cl, ch = -crest * scale, sag * scale
+    c = np.maximum(-cl, ch)
+    G = np.zeros((n - 1, n))
+    q = np.arange(n - 1)
+    dd = s[1:] - s[:-1]
+    G[q, q] = -4.0 / dd
+    G[q, q + 1] = 4.0 / dd
+    g = MAX_GRADE * 4.0
+    lo = np.where(np.array(land), STREET_LIFT, -np.inf)
+    rho = RHO
+    Ainv = np.linalg.inv(np.diag(w) + rho * (D.T @ D) + rho * (G.T @ G) + rho * np.eye(n))
+
+    def solve(b):
+        return Ainv @ b
+
+    h = y.copy()
+    z1, u1 = np.clip(D @ h, cl, ch), np.zeros(m)
+    z2, u2 = np.maximum(h, lo), np.zeros(n)
+    z3, u3 = np.clip(G @ h, -g, g), np.zeros(n - 1)
+    for it in range(ITERS):
+        h = solve(w * y + rho * (D.T @ (z1 - u1)) + rho * (G.T @ (z3 - u3)) + rho * (z2 - u2))
+        Dh = D @ h
+        z1 = np.clip(Dh + u1, cl, ch)
+        u1 += Dh - z1
+        z2 = np.maximum(h + u2, lo)
+        u2 += h - z2
+        Gh = G @ h
+        z3 = np.clip(Gh + u3, -g, g)
+        u3 += Gh - z3
+        if it % 50 == 49 and np.max(np.abs(Dh - z1) / c) < 0.01 and np.max(np.abs(h - z2)) < 1e-3 and np.max(np.abs(Gh - z3)) < g * 0.01:
+            break
+    Dh = D @ h
+    over = float(max(np.max(Dh / ch), np.max(Dh / cl)))
+    moved = np.abs(h - np.array(ys))
+    deck = np.array([code_at(cw, v) in ("D", "A") for v in s])
+    print(f"  {cw['id']}: design pass ({it + 1} its, curvature {over:.2f}x the limit), moved up to {moved.max():.2f} m"
+          f" (decks {moved[deck].max() if deck.any() else 0:.2f} m)", file=sys.stderr)
+    return [float(v) for v in h]
 
 
 def seg_dist(ax, az, bx, bz, cx, cz, dx, dz):
@@ -367,17 +609,40 @@ RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM")
 def main() -> int:
     coast = Coast(coast_rings())
     doc = json.loads(CROSSINGS.read_text("utf-8"))
+    entries = [(c, cw, resample(cw["points"])) for c in doc["crossings"] for cw in c["carriageways"]]
+    joined = joints(entries)
+    shifts = twin_shifts(entries, joined)
+    heights = {}
+    staged = []
+    for (c, cw, path0), shift in zip(entries, shifts):
+        path = shifted(path0, normals(path0), shift)
+        cw["shift"] = shift_runs(path0, shift)
+        cw["sections"] = sections_of(cw, path, coast)
+        ys, land = road_heights(cw, path, cw["sections"], coast, joined)
+        heights[cw["id"]] = ys
+        staged.append((c, cw, path, ys, land))
     baked = []
-    for c in doc["crossings"]:
-        for cw in c["carriageways"]:
-            path = resample(cw["points"])
-            cw["sections"] = sections_of(cw, path, coast)
-            cw["road"], ys = road_runs(cw, path, cw["sections"])
-            baked.append((c, cw, path, ys))
-            kinds = {}
-            for a, b, k in cw["sections"]:
-                kinds[k] = kinds.get(k, 0) + b - a
-            print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}", file=sys.stderr)
+    for c, cw, path, ys, land in staged:
+        # A joined end meets its neighbour's at the height of whichever is a measured deck there (the higher if both).
+        ends = {}
+        for e in (0, 1):
+            other = joined.get((cw["id"], e))
+            if not other:
+                continue
+            mine = ys[0] if e == 0 else ys[-1]
+            theirs = heights[other[0]][0 if other[1] == 0 else -1]
+            ocw = next(x for _, x, _ in entries if x["id"] == other[0])
+            deck_me = code_at(cw, path[0][2] if e == 0 else path[-1][2]) in ("D", "A")
+            deck_them = code_at(ocw, 0.0 if other[1] == 0 else ocw["profile"][-1][0]) in ("D", "A")
+            ends[e] = mine if deck_me and not deck_them else theirs if deck_them and not deck_me else max(mine, theirs)
+        ys = design(c, cw, path, ys, land, ends)
+        cw["road"] = road_runs(cw, path, ys)
+        baked.append((c, cw, path, ys))
+        kinds = {}
+        for a, b, k in cw["sections"]:
+            kinds[k] = kinds.get(k, 0) + b - a
+        shift = max((abs(d) for _, d in cw["shift"]), default=0.0)
+        print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}  twin shift {shift:.2f} m", file=sys.stderr)
     lands = landings(baked, coast)
     doc["meta"]["baked"] = "sections, road and the coast's landings by tools/miami/py/crossings_bake.py against coast-data.ts"
     CROSSINGS.write_text(json.dumps(doc, separators=(",", ":")) + "\n", "utf-8")

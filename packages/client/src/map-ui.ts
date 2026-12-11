@@ -1,5 +1,5 @@
-import { CHANNEL, POCKET_ZONE, landBounds, mapPois, miamiCoastReady, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type MiamiBlockout, type Route } from '@game/shared';
-import { bakeMap, bakeMiami, disposeBake, drawMiamiBlockout, MAP_COLOURS, miamiMapLands, type BakedMap } from './map-bake';
+import { CHANNEL, POCKET_ZONE, landBounds, mapPois, miamiCoastReady, mapRoadGraph, routeTo, type BlockLayout, type MapPoi, type MiamiBlockout, type MiamiCrossing, type Route } from '@game/shared';
+import { bakeMap, bakeMiami, disposeBake, drawMiamiBlockout, drawMiamiCrossings, MAP_COLOURS, miamiMapLands, type BakedMap } from './map-bake';
 import { clampToRim, fitView, formatDistance, hitPoi, minimapPoint, minimapShown, minimapRadius, poiStyle, screenToWorld, worldToScreen, zoomAt, type MapView } from './map-math';
 
 const CSS = `
@@ -120,6 +120,10 @@ export class MapUi {
   private miamiBlockout: MiamiBlockout | null = null;
   private miamiStreets = false;
   private miamiCoastAsked = false;
+  /** Miami's causeways and bridges (from the coast's chunk), drawn over its image once both are in. */
+  private miamiCrossings: readonly MiamiCrossing[] | null = null;
+  private miamiCrossingsAsked = false;
+  private miamiCrossingsDrawn = false;
   /** Every image the maps draw, the city's first (Miami's apart: miamiImage). */
   private readonly images: BakedMap[];
   private readonly graph;
@@ -234,9 +238,23 @@ export class MapUi {
   addMiamiBlockout(d: MiamiBlockout): void {
     if (!this.miamiBox) return;
     this.miamiBlockout = d;
-    if (this.miami && !this.miamiStreets) {
+    this.paintMiami();
+  }
+
+  /**
+   * Draws onto Miami's image what has come in since it was baked: its streets and parks, then its crossings over them
+   * (again after the streets, which would cover their ends on land).
+   */
+  private paintMiami(): void {
+    if (!this.miami) return;
+    if (this.miamiBlockout && !this.miamiStreets) {
       this.miamiStreets = true;
-      drawMiamiBlockout(this.miami, d);
+      drawMiamiBlockout(this.miami, this.miamiBlockout);
+      this.miamiCrossingsDrawn = false;
+    }
+    if (this.miamiCrossings && !this.miamiCrossingsDrawn) {
+      this.miamiCrossingsDrawn = true;
+      drawMiamiCrossings(this.miami, this.miamiCrossings);
     }
   }
 
@@ -485,10 +503,20 @@ export class MapUi {
       return null;
     }
     this.miami = bakeMiami(this.layout);
-    if (this.miami && this.miamiBlockout && !this.miamiStreets) {
-      this.miamiStreets = true;
-      drawMiamiBlockout(this.miami, this.miamiBlockout);
+    if (this.miami && !this.miamiCrossingsAsked) {
+      this.miamiCrossingsAsked = true;
+      void import('./miami/coast')
+        .then(({ coastCrossings }) => {
+          if (!this.miami) return;
+          this.miamiCrossings = coastCrossings();
+          this.paintMiami();
+        })
+        .catch((e: unknown) => {
+          this.miamiCrossingsAsked = false;
+          console.warn('Miami crossings failed to load', e);
+        });
     }
+    this.paintMiami();
     return this.miami;
   }
 
@@ -821,6 +849,7 @@ export class MapUi {
     if (this.miami) disposeBake(this.miami);
     this.miami = null;
     this.miamiBlockout = null;
+    this.miamiCrossings = null;
     this.miniCanvas.width = this.canvas.width = 0;
   }
 }

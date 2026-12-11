@@ -691,7 +691,7 @@ export class Room {
       this.police.guardFoe = (x, z) => truck.foe(x, z);
     }
     this.showroom = new Showroom(this.sim);
-    this.spotCars = new Showroom(this.sim, supercarSpots(this.sim.layout));
+    this.spotCars = new Showroom(this.sim, supercarSpots(this.sim.layout), true);
     this.marina = new Marina(this.sim, {
       post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
       isAlive: (id) => this.peds.isAlive(id),
@@ -883,6 +883,8 @@ export class Room {
     if (!at) return null;
     // Miami's ground is only there while its zone is awake.
     this.miami.wakeFor(at.x, at.z);
+    // The place's supercar, wherever it was left, is back at its spot for whoever arrives by the link.
+    this.spotCars.recall(at.x, at.z);
     for (const [dx, dz] of PLACE_SEARCH) {
       const [x, z] = [at.x + dx, at.z + dz];
       if (!inBay(x, z, 2)) continue;

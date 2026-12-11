@@ -49,6 +49,12 @@ export interface CarriagewayData {
   sections: readonly (readonly [number, number, SectionKind])[];
   /** Baked: where the road isn't its measured height (down on a street, easing up from the shore), runs of [s, game y]. */
   road: readonly (readonly (readonly [number, number])[])[];
+  /**
+   * Baked: how far the road stands right of `points` (m, left if negative), [s, m] interpolated, 0 past either end:
+   * where a twin carriageway runs closer than their half widths, each moves half the shortfall apart so the two decks
+   * meet barrier to barrier on their divider. Distances along stay those of `points`.
+   */
+  shift?: readonly (readonly [number, number])[];
 }
 
 export interface SpanData {
@@ -154,6 +160,24 @@ export function sectionAt(c: CarriagewayData, s: number): SectionKind {
 }
 
 /** The OSM line resampled every VIADUCT_STEP metres or less, keeping each vertex, with its distance along (as crossings_bake.py does). */
+/**
+ * The road's centreline: `points` resampled, each station moved `shift` right of it (the normal from its neighbours,
+ * as crossings_bake.py moves it), keeping its distance along `points`.
+ */
+export function carriagewayPath(c: CarriagewayData): { x: number; z: number; s: number }[] {
+  const path = resample(c.points);
+  const shift = c.shift;
+  if (!shift?.length) return path;
+  const n = path.length;
+  return path.map((p, i) => {
+    const d = p.s < shift[0]![0] || p.s > shift[shift.length - 1]![0] ? 0 : interp(shift as readonly (readonly number[])[], p.s);
+    if (d === 0) return p;
+    const [a, b] = [path[Math.max(0, i - 1)]!, path[Math.min(n - 1, i + 1)]!];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: p.x - ((b.z - a.z) / len) * d, z: p.z + ((b.x - a.x) / len) * d, s: p.s };
+  });
+}
+
 function resample(points: CarriagewayData['points']): { x: number; z: number; s: number }[] {
   const out = [{ x: points[0]![0], z: points[0]![1], s: 0 }];
   let run = 0;
@@ -219,13 +243,13 @@ export function miamiCrossings(data: CrossingsData): readonly MiamiCrossing[] {
   for (const crossing of data.crossings) {
     const span = spanOf(crossing);
     for (const c of crossing.carriageways) {
-      const path = resample(c.points);
+      const path = carriagewayPath(c);
       const sections = c.sections.map(([s0, s1, kind]) => ({ s0, s1, kind }));
       const gaps = barrierGaps(
         c,
         path.map((p) => ({ s: p.s, h: roadY(c, p.s) })),
       );
-      const viaduct = buildViaduct({ id: `miami:${c.id}`, path, height: (s) => roadY(c, s), width: c.widthM, depth: GIRDER_DEPTH[span.girder], gaps });
+      const viaduct = buildViaduct({ id: `miami:${c.id}`, path, along: path.map((p) => p.s), height: (s) => roadY(c, s), width: c.widthM, depth: GIRDER_DEPTH[span.girder], gaps });
       made.push({ crossing, data: c, viaduct, sections, piers: piersOf(sections, span.spanM), span });
     }
   }

@@ -418,7 +418,7 @@
           ],
           "lanes": 3,
           "ends": [
-            "closed",
+            "open",
             "open"
           ],
           "estimateClearanceM": 7.5
@@ -440,7 +440,7 @@
           "lanes": 3,
           "ends": [
             "open",
-            "closed"
+            "open"
           ],
           "estimateClearanceM": 7.5
         }

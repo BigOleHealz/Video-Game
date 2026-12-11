@@ -1,4 +1,4 @@
-import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land, type MiamiBlockout } from '@game/shared';
+import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land, type MiamiBlockout, type MiamiCrossing } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -280,6 +280,50 @@ export function drawMiamiBlockout(tile: BakedMap, d: Pick<MiamiBlockout, 'street
       }
       ctx.stroke();
     }
+  }
+}
+
+/**
+ * Draws Miami's causeways and bridges (world/miami/crossings.ts) onto its map image: each carriageway as a road the
+ * width of its deck, over a deck-coloured edge where it stands on piers or fill over the water (the city's bridges are
+ * drawn the same way: deck grey under the road), so the roads between the islands read on the map.
+ */
+export function drawMiamiCrossings(tile: BakedMap, crossings: readonly MiamiCrossing[]): void {
+  const ctx = tile.canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(tile.scale, 0, 0, tile.scale, -tile.x0 * tile.scale, -tile.z0 * tile.scale);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  const px = 1 / tile.scale;
+  const stroke = (m: MiamiCrossing, over: (s: number) => boolean) => {
+    const v = m.viaduct;
+    let open = false;
+    ctx.beginPath();
+    for (let i = 0; i < v.points.length; i++) {
+      const p = v.points[i]!;
+      const mid = i + 1 < v.points.length ? (v.s[i]! + v.s[i + 1]!) / 2 : v.s[i]!;
+      if (!over(mid)) {
+        if (open) ctx.lineTo(p.x, p.z);
+        open = false;
+        continue;
+      }
+      if (!open) ctx.moveTo(p.x, p.z);
+      else ctx.lineTo(p.x, p.z);
+      open = true;
+    }
+    ctx.stroke();
+  };
+  const water = (m: MiamiCrossing) => (s: number) => m.sections.some((r) => r.kind !== 'land' && s >= r.s0 && s <= r.s1);
+  ctx.strokeStyle = MAP_COLOURS.bridge;
+  for (const m of crossings) {
+    ctx.lineWidth = Math.max(m.data.widthM + 2, 3.2 * px);
+    stroke(m, water(m));
+  }
+  ctx.strokeStyle = MAP_COLOURS.road;
+  ctx.lineCap = 'round';
+  for (const m of crossings) {
+    ctx.lineWidth = Math.max(m.data.widthM - 2, 1.6 * px);
+    stroke(m, () => true);
   }
 }
 

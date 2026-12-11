@@ -13,3 +13,8 @@ export function provideCoast(): readonly MiamiCrossing[] {
   provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
   return miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
 }
+
+/** The crossings alone, for the map (the coast must be in already: the map bakes Miami only once it is). */
+export function coastCrossings(): readonly MiamiCrossing[] {
+  return miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
+}
