@@ -1,5 +1,5 @@
-import { frameToWorld, POLY_INDEX, worldToFrame, type DestructibleBuilding, type Destruction } from './destruction';
-import { toppleAxis, toppleBlock, toppleLanding, toppleMove, type ToppleBlock, type ToppleDir, type ToppleObstacle } from './topple';
+import { footprintPoint, frameToWorld, POLY_INDEX, worldToFrame, type DestructibleBuilding, type Destruction } from './destruction';
+import { toppleAxis, toppleBlock, toppleCorners, toppleLanding, toppleMove, type ToppleBlock, type ToppleDir, type ToppleObstacle } from './topple';
 import type { Footprint } from './world/block';
 
 /**
@@ -7,9 +7,10 @@ import type { Footprint } from './world/block';
  * now (a destructible one's standing pieces), a destructible one lower than `soft` (m) smashed through instead.
  * `owners`: each obstacle's destructible building index, or -1. The server's (topples.ts), and the client's debug break.
  *
- * A Miami polygon building topples in its own frame (toppleBlockOf), so its obstacles are boxes in that frame: the
- * polygon source's buildings round it (within its height plus its footprint's reach), each the box of its outline in
- * the toppler's frame, as tall as its standing chunks if it is cut, else its roof top; `soft` when it may be destroyed
+ * A Miami polygon building topples in its own frame (toppleBlockOf), so its obstacles are in that frame: the polygon
+ * source's buildings round it (within its height plus its footprint's reach), each with its real outline there
+ * (`outline`: its prisms' outer rings, so only what of it lies in the swath is in the way; its box is given too), as
+ * tall as its standing chunks if it is cut, else its roof top; `soft` when it may be destroyed
  * and stands lower than `soft`; `owners` its building index (POLY_INDEX + its blockout index) whether or not it is cut
  * yet (breaking at the landing spots through `Destruction.near` cuts it), -1 for one that may not be destroyed.
  * `buildings` (the layout's) are not looked at for a polygon toppler.
@@ -64,18 +65,22 @@ function polyObstacles(d: Destruction, me: DestructibleBuilding, soft: number): 
     }
     if (top < 0.5) continue;
     let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+    const outline: [number, number][][] = [];
     for (const prism of source.prisms(b)) {
+      const ring: [number, number][] = [];
       for (const [x, z] of prism.rings[0] ?? []) {
         const p = worldToFrame(frame, x, z);
+        ring.push([p.x, p.z]);
         x0 = Math.min(x0, p.x);
         x1 = Math.max(x1, p.x);
         z0 = Math.min(z0, p.z);
         z1 = Math.max(z1, p.z);
       }
+      if (ring.length >= 3) outline.push(ring);
     }
     if (x0 > x1) continue;
     const breakable = source.destructible[b] === 1;
-    obstacles.push({ x0, x1, z0, z1, top, ...(breakable && top < soft && { soft: true }) });
+    obstacles.push({ x0, x1, z0, z1, top, outline, ...(breakable && top < soft && { soft: true }) });
     owners.push(breakable ? POLY_INDEX + b : -1);
   }
   return { obstacles, owners };
@@ -122,4 +127,74 @@ export function toppleMoveOf(b: DestructibleBuilding, block: ToppleBlock, theta:
   const p = worldToFrame(frame, x, z);
   const moved = toppleMove(block, theta, p.x, y, p.z);
   return { ...frameToWorld(frame, moved.x, moved.z), y: moved.y };
+}
+
+/** A point of the world in a block's own terms: metres beyond its hinge along the fall (`s`) and its place across it (`c`, as `v0..v1`). */
+function inSwath(b: DestructibleBuilding, block: ToppleBlock, x: number, z: number): { s: number; c: number } {
+  const p = footprintPoint(b, x, z);
+  const sign = block.dir === 0 || block.dir === 2 ? 1 : -1;
+  return block.dir < 2 ? { s: sign * (p.x - block.hinge), c: p.z } : { s: sign * (p.z - block.hinge), c: p.x };
+}
+
+/** A chunk within this (m) of the block is broken by it, or within its own largest half extent if that is less. */
+const TOPPLE_BREAK_PAD = 1.75;
+
+/**
+ * The standing chunks of building `target` (its index) that the block of `b`'s topple has reached once it has turned
+ * to `deg` degrees: those whose middle lies across the swath's whole width (`v0..v1`, no further: a neighbour flush
+ * beside the swath is not touched), beyond the hinge, and inside the turned block (or within a chunk's own reach of
+ * it, so a roof the block's face has only just come down on breaks). In id order. Cuts `target` if it is a polygon
+ * building that isn't cut yet. The landing and smash-through of a **polygon** toppler (the server's topples.ts and the
+ * client's debug break): a kit toppler keeps `toppleLanding`'s spots.
+ */
+export function toppleBreaks(d: Destruction, b: DestructibleBuilding, block: ToppleBlock, deg: number, target: number): number[] {
+  const t = d.ensureBuilding(target);
+  if (!t || t.index === b.index) return [];
+  const theta = (deg * Math.PI) / 180;
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  const out: number[] = [];
+  for (let id = t.first; id < t.first + t.count; id++) {
+    if (!d.isAlive(id)) continue;
+    const c = d.chunk(id)!;
+    const at = inSwath(b, block, c.x, c.z);
+    if (at.c < block.v0 || at.c > block.v1 || at.s <= 0) continue;
+    // In the turned block's own axes from the hinge: up its height (h) and back through its depth (w).
+    const y = c.y - block.y0;
+    const h = at.s * sin + y * cos;
+    const w = -at.s * cos + y * sin;
+    const off = Math.hypot(Math.max(0, -h, h - block.height), Math.max(0, -w, w - block.width));
+    if (off <= Math.min(TOPPLE_BREAK_PAD, Math.max(c.hx, c.hy, c.hz))) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Whether a world point is under a landed block (`stop` degrees), for the crush: within `reach` of the block's shadow
+ * in plan (the swath's whole width, from the block's rearmost corner to its furthest) and no more than 3 m under its
+ * underside there or 2 m over its top. For a **polygon** toppler; a kit toppler's crush is `toppleLanding`'s spots.
+ */
+export function toppleUnder(b: DestructibleBuilding, block: ToppleBlock, stop: number): (x: number, y: number, z: number, reach: number) => boolean {
+  const q = toppleCorners(block, (stop * Math.PI) / 180);
+  const s0 = Math.min(...q.map((p) => p[0]));
+  const s1 = Math.max(...q.map((p) => p[0]));
+  return (x, y, z, reach) => {
+    const at = inSwath(b, block, x, z);
+    if (at.c < block.v0 - reach || at.c > block.v1 + reach || at.s < s0 - reach || at.s > s1 + reach) return false;
+    // The block's underside and top over that spot: where the upright line through it crosses the turned block.
+    const s = Math.max(s0, Math.min(s1, at.s));
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      const [as, ay] = q[i]!;
+      const [bs, by] = q[(i + 1) % 4]!;
+      if ((as - s) * (bs - s) > 0) continue;
+      const y1 = Math.abs(bs - as) < 1e-9 ? [ay, by] : [ay + ((by - ay) * (s - as)) / (bs - as)];
+      for (const v of y1) {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+    }
+    return y < hi + 2 && y > Math.max(0, lo) - 3;
+  };
 }
