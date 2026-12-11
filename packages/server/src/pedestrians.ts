@@ -1099,6 +1099,12 @@ export class Pedestrians {
     return best;
   }
 
+  /** Takes a posted person (or their body) off for good: a crowd whose players have all gone (pilar-camp-people.ts). */
+  dismiss(id: number): void {
+    const p = this.peds.get(id);
+    if (p) this.clear(p);
+  }
+
   /** Takes someone off the street for good, alive or a body (a far island's walker nobody is near). */
   private clear(p: Ped): void {
     if (p.health > 0) {
