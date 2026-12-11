@@ -4,7 +4,7 @@ import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
 import { BASE_SPAWN } from './military';
 import { mapPois } from './map';
-import { miamiToWorld as mi } from './miami/frame';
+import { fromFirstMiamiFrame, miamiToWorld as mi } from './miami/frame';
 import { MIAMI_SPOTS } from './miami/map-points';
 import { AIRBOAT_BERTHS } from './city';
 import { GLADE_DOCK } from './glades';
@@ -184,7 +184,12 @@ export function resolvePlace(layout: BlockLayout, text: string): PlaceStart | nu
   if (parts.length < 2 || parts.length > 3) return null;
   const nums = parts.map((p) => (/^-?\d+(\.\d+)?$/.test(p) ? Number(p) : NaN));
   if (nums.some((n) => !Number.isFinite(n))) return null;
-  const [x, z, yaw = 0] = nums as [number, number, number?];
+  const [x0, z0, yaw = 0] = nums as [number, number, number?];
+  // A spot outside the world may be a link written before Miami moved north of the map (2026-12-11): hundreds of
+  // tickets and PRs hold `?at=x,z` in that first frame, and nothing else lies where it stood.
+  const moved = inBay(x0, z0, EDGE) ? null : fromFirstMiamiFrame(x0, z0);
+  const x = moved ? moved.x : x0;
+  const z = moved ? moved.z : z0;
   if (!inBay(x, z, EDGE)) return null;
   return { x, z, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), sea: false, id: '' };
 }
