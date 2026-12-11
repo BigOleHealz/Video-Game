@@ -29,6 +29,11 @@ interface Part {
 }
 const source = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'buildings.json'), 'utf8')) as { items: Building[]; parts: Part[] };
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+/** Landmarks' LiDAR roof windows (py/blockout.py builds the prism a window names to it): building id -> [part id or null (the tallest prism), roof]. */
+const windows = new Map<string, [string | null, number][]>();
+for (const m of (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landmarks.json'), 'utf8')) as { items: { buildingId: string | null; partId?: string; measuredRoofM: number | null }[] }).items) {
+  if (m.buildingId && m.measuredRoofM !== null) (windows.get(m.buildingId) ?? windows.set(m.buildingId, []).get(m.buildingId)!).push([m.partId ?? null, m.measuredRoofM]);
+}
 
 const BUILT = ['Miami Beach', 'Miami Beach sand', 'Miami Beach north of Collins Canal', 'Downtown Miami', 'Spring Garden', 'Brickell', 'Brickell Key'];
 const lands = MIAMI_LANDS.filter((l) => BUILT.includes(l.name));
@@ -88,7 +93,9 @@ describe("Miami's blockout data (MI3) against its sources", () => {
       });
       const parts = source.parts.filter((q) => q.buildingId === id);
       const base = Math.min(src.roofM, ...parts.map((q) => q.roofM));
-      expect(Math.abs(d.prismTop[p]! - base), id).toBeLessThanOrEqual(0.051);
+      // A building without parts built to its landmark's roof window (the tallest prism is the base).
+      const window = parts.length ? undefined : windows.get(id)?.find(([part]) => part === null)?.[1];
+      expect(Math.abs(d.prismTop[p]! - (window ?? base)), id).toBeLessThanOrEqual(0.051);
       expect(d.prismBottom[p]).toBe(0);
       checked++;
     }
@@ -101,7 +108,7 @@ describe("Miami's blockout data (MI3) against its sources", () => {
     for (const id of withParts) {
       const b = index.get(id)!;
       const tops = Array.from({ length: d.buildingPrism[b + 1]! - d.buildingPrism[b]! - 1 }, (_, k) => d.prismTop[d.buildingPrism[b]! + 1 + k]!);
-      const want = source.parts.filter((q) => q.buildingId === id).map((q) => q.roofM);
+      const want = [...source.parts.filter((q) => q.buildingId === id).map((q) => q.roofM), ...(windows.get(id) ?? []).map(([, roof]) => roof)];
       for (const t of tops) expect(want.some((w) => Math.abs(w - t) <= 0.051), id).toBe(true);
     }
   });
@@ -120,3 +127,84 @@ describe("Miami's blockout data (MI3) against its sources", () => {
     expect(d.useKind.length).toBeGreaterThan(400);
   });
 });
+
+/**
+ * The spec's spot checks (docs/MIAMI-ISLAND.md section 6) on the massing as built, the prisms the game draws and
+ * collides with: roofs within 0.5 m of the LiDAR value (Miami Tower's county roof part and architectural top bound
+ * it), and the packet's anchor within 3 m of the built footprint. The Clevelander's anchor is a listed miss (it sits on
+ * the open pool deck, about 5 m from any roof: docs/miami/approximations.md, Known spot-check misses).
+ */
+describe("Miami's blockout massing against the spec's spot checks (MI3)", () => {
+  const marks = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landmarks.json'), 'utf8')) as { items: { key: string; buildingId: string | null; site: Pt | null; shafts?: { key: string; site: Pt; measuredRoofM: number }[] }[] };
+  const mark = (key: string) => marks.items.find((m) => m.key === key)!;
+  const index = new Map(d.ids.map((id, i) => [id, i]));
+  const inRing = (ring: readonly Pt[], [x, z]: Pt) => {
+    let c = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, zi] = ring[i]!;
+      const [xj, zj] = ring[j]!;
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  const edge = (ring: readonly Pt[], [x, z]: Pt) =>
+    Math.min(
+      ...ring.map(([ax, az], i) => {
+        const [bx, bz] = ring[(i + 1) % ring.length]!;
+        const [dx, dz] = [bx - ax, bz - az];
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(x - ax - t * dx, z - az - t * dz);
+      }),
+    );
+  /** A building's prisms: [bottom, top, outer ring]. */
+  const prisms = (id: string) => {
+    const b = index.get(id);
+    expect(b, id).toBeDefined();
+    return Array.from({ length: d.buildingPrism[b! + 1]! - d.buildingPrism[b!]! }, (_, k) => {
+      const p = d.buildingPrism[b!]! + k;
+      return { bottom: d.prismBottom[p]!, top: d.prismTop[p]!, ring: prismRings(d, p)[0]! as Pt[] };
+    });
+  };
+  /** What a ray straight down at (x, z) meets first: the top of the highest prism over the point. */
+  const roofAt = (id: string, at: Pt) => Math.max(0, ...prisms(id).filter((p) => inRing(p.ring, at)).map((p) => p.top));
+  /** How far a point is from the building's built footprint (0 inside it). */
+  const offFootprint = (id: string, at: Pt) => Math.min(...prisms(id).map((p) => (inRing(p.ring, at) ? 0 : edge(p.ring, at))));
+  const top = (id: string) => Math.max(...prisms(id).map((p) => p.top));
+
+  it.each([
+    ['clevelander', 20.53, [4598.37, 3426.48], 5.19],
+    ['breakwater', 15.78, [4584.3, 3510.66], 3],
+    ['carlyle', 16.07, null, 3],
+    ['panorama-tower', 252.04, null, 3],
+    ['four-seasons', 236.735, null, 3],
+  ] as const)('%s: roof within 0.5 m of %s m, anchor on the footprint', (key, roof, anchor, within) => {
+    const m = mark(key);
+    expect(Math.abs(top(m.buildingId!) - roof), key).toBeLessThanOrEqual(0.5);
+    const at = (anchor ?? m.site) as Pt;
+    expect(offFootprint(m.buildingId!, at), key).toBeLessThanOrEqual(within);
+  });
+
+  it('Breakwater: the built footprint is centred within 3 m of the anchor, and the roof over it is the main roof', () => {
+    const id = mark('breakwater').buildingId!;
+    expect(dist(centroid(prisms(id)[0]!.ring), [4584.3, 3510.66])).toBeLessThanOrEqual(3);
+    expect(Math.abs(roofAt(id, [4584.3, 3510.66]) - 15.78)).toBeLessThanOrEqual(0.5);
+  });
+
+  it('Miami Tower: roof part within 0.5 m of 184.10 m and under the 190.5 m top; anchor within 3 m of the footprint', () => {
+    const id = mark('miami-tower').buildingId!;
+    expect(Math.abs(top(id) - 184.1)).toBeLessThanOrEqual(0.5);
+    expect(top(id)).toBeLessThanOrEqual(190.5);
+    expect(offFootprint(id, [-1459.72, 4413.2])).toBeLessThanOrEqual(3);
+  });
+
+  it('Brickell City Centre: three shafts, each roof within 0.5 m of its LiDAR window at its own roof sample', () => {
+    const bcc = mark('brickell-city-centre');
+    expect(bcc.shafts?.length).toBe(3);
+    const id = mark('brickell-city-centre-rise').buildingId!;
+    for (const s of bcc.shafts!) {
+      expect(Math.abs(roofAt(id, s.site) - s.measuredRoofM), s.key).toBeLessThanOrEqual(0.5);
+    }
+  });
+});
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
