@@ -1,4 +1,5 @@
 import type { Viaduct } from '../viaduct';
+import { coastGrid, coastInside } from './coast-grid';
 /**
  * Layout types shared by the simulation and the views. Metres, +Y up, x east, z south
  * (north is -Z). Ground is flat at y = 0; sidewalk curbs are visual only until terrain arrives.
@@ -197,11 +198,13 @@ export function curbLamps(roads: Road[], buildings: Footprint[]): Pose[] {
 
 /** True when (x, z) is on some land, at least `margin` in from its shore. Land that touches other land has no shore there. */
 export function onLand(layout: Pick<BlockLayout, 'lands'>, x: number, z: number, margin = 0): boolean {
+  // A zone's outlined land (real Miami's, whose boxes take in kilometres of bay) counts inside its coast, not its box.
+  const within = (m: Land, px: number, pz: number) => px >= m.west && px <= m.east && pz >= m.north && pz <= m.south && (!m.zone || !m.outline || insideLand(m, px, pz));
   return layout.lands.some((l) => {
-    if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+    if (!within(l, x, z)) return false;
     if (margin <= 0) return true;
     // Near an edge, it counts only if the ground carries on past it (a neighbouring land).
-    const ok = (px: number, pz: number) => layout.lands.some((m) => px >= m.west && px <= m.east && pz >= m.north && pz <= m.south);
+    const ok = (px: number, pz: number) => layout.lands.some((m) => within(m, px, pz));
     return ok(x - margin, z) && ok(x + margin, z) && ok(x, z - margin) && ok(x, z + margin);
   });
 }
@@ -576,6 +579,8 @@ export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: nu
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
 export function insideLand(l: Land, x: number, z: number): boolean {
   if (x < l.west || x > l.east || z < l.north || z > l.south) return false;
+  // A zone's long coast (real Miami's lands: kilometres across) answers from its coarse grid, O(1) away from the shore.
+  if (l.zone && l.outline) return coastInside(coastGrid(l.outline), x, z);
   // The inside test first: most asks land well inside, where finding the nearest edge would only confirm it.
   return l.outline ? polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= 0 : true;
 }

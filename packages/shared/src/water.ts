@@ -1,4 +1,5 @@
 import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInside, shoreEdges, type Bounds, type Land } from './world/block';
+import { COAST_EXACT, coastDistance, coastEdgeNear, coastGrid, coastInside, coastSigned } from './world/coast-grid';
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 import { NORTH_POINT_BANK_BOUNDS, northPointBankY } from './world/north-point-bank';
@@ -479,11 +480,20 @@ function farLands(lands: readonly Land[], x: number, z: number): readonly Land[]
   let grid = farGrids.get(lands);
   if (!grid) {
     grid = [];
+    // Neighbouring cells mostly hold the same lands (real Miami's boxes span hundreds of cells): one list each, shared.
+    const lists = new Map<string, readonly Land[]>();
     for (let r = 0; r < FAR_ROWS; r++) {
       for (let c = 0; c < FAR_COLS; c++) {
         const west = SEA_EXTENT.west + c * FAR_CELL;
         const north = SEA_EXTENT.north + r * FAR_CELL;
-        grid.push(lands.filter((l) => Math.max(l.west - (west + FAR_CELL), west - l.east, l.north - (north + FAR_CELL), north - l.south, 0) <= LAND_REACH));
+        const picked: number[] = [];
+        lands.forEach((l, i) => {
+          if (Math.max(l.west - (west + FAR_CELL), west - l.east, l.north - (north + FAR_CELL), north - l.south, 0) <= LAND_REACH) picked.push(i);
+        });
+        const key = picked.join();
+        let list = lists.get(key);
+        if (!list) lists.set(key, (list = picked.map((i) => lands[i]!)));
+        grid.push(list);
       }
     }
     farGrids.set(lands, grid);
@@ -553,6 +563,7 @@ export function beachProfile(o: number): number {
  */
 function distanceOutWithin(l: Land, x: number, z: number, cap: number): number {
   if (!l.outline) return distanceOut(l, x, z);
+  if (l.zone && cap <= COAST_EXACT) return Math.max(0, coastSigned(coastGrid(l.outline), x, z, cap));
   const bx = Math.max(l.west - x, 0, x - l.east);
   const bz = Math.max(l.north - z, 0, z - l.south);
   if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
@@ -567,6 +578,11 @@ export function distanceOut(l: Land, x: number, z: number): number {
     const bx = Math.max(l.west - x, 0, x - l.east);
     const bz = Math.max(l.north - z, 0, z - l.south);
     if (bx > BEACH_REACH + LAND_REACH || bz > BEACH_REACH + LAND_REACH) return Math.hypot(bx, bz);
+    // A zone's long coast (real Miami's): its coarse grid.
+    if (l.zone) {
+      const g = coastGrid(l.outline);
+      return coastInside(g, x, z) ? 0 : coastDistance(g, x, z);
+    }
     // Inside, the answer is 0 whatever the distance: the inside test alone is far cheaper than finding the nearest edge.
     if (polygonInside(l.outline, x, z)) return 0;
     return Math.max(0, polygonDistance(l.outline, x, z));
@@ -611,6 +627,11 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
     if (l.kind === 'bridge') continue;
     if (l.kind === 'sand' || l.kind === 'isle') {
       beach = Math.max(beach, isleGroundY(l, x, z));
+      continue;
+    }
+    // A zone's outlined land (real Miami's): the shelf from its seawall's outer face, measured from the coast itself.
+    if (l.outline && l.zone) {
+      d = Math.min(d, Math.max(0, coastSigned(coastGrid(l.outline), x, z, LAND_REACH) - SEAWALL_THICKNESS));
       continue;
     }
     // Distance outside the seawall's outer face, in the shelf's own (square-cornered) measure.
@@ -665,7 +686,14 @@ const ISLE_INLAND_EXACT = 32;
 
 /** True when (x, z) is inside some land or its seawall (anywhere the bay isn't). */
 export function onLandOrWall(lands: readonly Land[], x: number, z: number, pad = SEAWALL_THICKNESS): boolean {
-  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= pad));
+  return lands.some((l) => x >= l.west - pad && x <= l.east + pad && z >= l.north - pad && z <= l.south + pad && (!l.outline || (l.zone ? coastWithin(l.outline, x, z, pad) : polygonInside(l.outline, x, z) || polygonDistance(l.outline, x, z) <= pad)));
+}
+
+/** Inside a zone's coast or within `pad` of it (onLandOrWall). */
+function coastWithin(ring: readonly (readonly [number, number])[], x: number, z: number, pad: number): boolean {
+  const g = coastGrid(ring);
+  if (coastInside(g, x, z)) return true;
+  return (pad <= COAST_EXACT ? coastSigned(g, x, z, COAST_EXACT) : coastDistance(g, x, z)) <= pad;
 }
 
 /** The nearest shore edge to a point, as the land it bounds, which side, and how far the point is from the edge (+ out to sea). */
@@ -689,6 +717,38 @@ const SIDES: readonly { nx: number; nz: number }[] = [
 
 export const sideNormal = (side: number): { nx: number; nz: number } => SIDES[side & 3]!;
 
+/** The side (SIDES) nearest a normal: what a vault or climb over a slanting coast's wall carries on the wire. */
+const axisSide = (nx: number, nz: number): number => (Math.abs(nx) > Math.abs(nz) ? (nx < 0 ? 2 : 3) : nz < 0 ? 0 : 1);
+
+const COAST_WALLS = new WeakMap<readonly Land[], Map<Land, Uint8Array>>();
+
+/**
+ * Which edges of a zone's outlined land (real Miami's) carry a seawall, by edge (coast-grid.ts numbering: edge i ends at
+ * vertex i): 1 where the water is a metre out from its middle, 0 where another land is (a beach, a neighbouring land)
+ * or the Miami sea's own wall stands (the land runs on past it). Beaches (sand) have none. Worked out once per lands
+ * array and land: physics.ts builds the walls from it and nearestShore climbs and vaults over them.
+ */
+export function coastWalls(lands: readonly Land[], land: Land): Uint8Array {
+  let byLand = COAST_WALLS.get(lands);
+  if (!byLand) COAST_WALLS.set(lands, (byLand = new Map()));
+  let walls = byLand.get(land);
+  if (walls) return walls;
+  const ring = land.outline ?? [];
+  walls = new Uint8Array(ring.length);
+  if (land.kind !== 'sand' && land.outline) {
+    const g = coastGrid(land.outline);
+    for (let i = 0; i < ring.length; i++) {
+      const px = (g.ax[i]! + g.bx[i]!) / 2 + g.nxs[i]!;
+      const pz = (g.az[i]! + g.bz[i]!) / 2 + g.nzs[i]!;
+      if (!inAnyRect(SEA_BOUNDS, px, pz)) continue;
+      if (lands.some((o) => o !== land && insideLand(o, px, pz))) continue;
+      walls[i] = 1;
+    }
+  }
+  byLand.set(land, walls);
+  return walls;
+}
+
 /**
  * The seawalled shore side of `land` that (x, z) is closest to, counting only sides that face the water at
  * this spot (where another land carries on past the edge, as at the causeway's ends, there's no shore).
@@ -702,6 +762,13 @@ export function nearestShore(lands: readonly Land[], x: number, z: number, reach
     if (land.kind === 'sand' || land.kind === 'isle') continue;
     // Only lands whose seawall band (plus reach) contains the point along the edge.
     if (x < land.west - reach || x > land.east + reach || z < land.north - reach || z > land.south + reach) continue;
+    // A zone's outlined land (real Miami's): the nearest walled edge of its coast, its normal any way round.
+    if (land.outline && land.zone) {
+      const walls = coastWalls(lands, land);
+      const hit = coastEdgeNear(coastGrid(land.outline), x, z, Math.min(reach, COAST_EXACT), (i) => walls[i] === 1);
+      if (hit && (!best || Math.abs(hit.distance) < Math.abs(best.distance))) best = { land, side: axisSide(hit.nx, hit.nz), nx: hit.nx, nz: hit.nz, distance: hit.distance };
+      continue;
+    }
     const distances = [land.north - z, z - land.south, land.west - x, x - land.east];
     for (let side = 0; side < 4; side++) {
       const distance = distances[side]!;

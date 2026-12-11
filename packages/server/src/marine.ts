@@ -458,9 +458,10 @@ export class Marine {
    * A point just off a seawall, in the shallow shelf where manatees graze. The tropical keys out past the highway aren't
    * manatee shores (they graze the bay's sea grass), nor is North Point, and leaving them out keeps the groups' homes where
    * they were. Nor is Sawgrass Island's station dock: a group put there grazed the entry channel's shallows, blocked at every turn, which
-   * cost four times the bay's whole sea life a tick.
+   * cost four times the bay's whole sea life a tick. Nor is real Miami (a zone's lands: docs/MIAMI-ISLAND.md), 2 to 7 km
+   * south, whose sea life comes with its zone (MI12).
    */
-  private shorePoint(among: readonly Land[] = this.seedLands.filter((l) => !CAY_LANDS.includes(l) && !NORTH_POINT_LANDS.includes(l) && l !== GLADE_DOCK), rng: Rng = this.rng): { x: number; z: number } {
+  private shorePoint(among: readonly Land[] = this.seedLands.filter((l) => !CAY_LANDS.includes(l) && !NORTH_POINT_LANDS.includes(l) && l !== GLADE_DOCK && !l.zone), rng: Rng = this.rng): { x: number; z: number } {
     for (let i = 0; i < 400; i++) {
       const land = among[rng.int(0, among.length)];
       if (!land || land.kind === 'bridge') continue;

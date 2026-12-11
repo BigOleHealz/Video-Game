@@ -42,9 +42,9 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
 
   it('wakes for anyone within its reach of the Miami sea and is freed with the room', () => {
     const room = new Room(CITY_WITH_BASE, quiet);
-    // Out in the channel, past the airport island: still too far.
-    const p = room.addPlayer({ x: 2000, z: 600, yaw: 0 });
-    expect(miamiDistance(2000, 600)).toBeGreaterThan(MIAMI_ZONE_REACH);
+    // Out on the water east of the airport island: still too far (the Venetian Islands reach the channel at z 1900).
+    const p = room.addPlayer({ x: 1000, z: 450, yaw: 0 });
+    expect(miamiDistance(1000, 450)).toBeGreaterThan(MIAMI_ZONE_REACH);
     room.step();
     expect(room.miami.active).toBe(false);
     // Swum south to within reach of Miami Beach's north end.

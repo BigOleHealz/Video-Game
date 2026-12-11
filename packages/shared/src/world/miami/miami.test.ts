@@ -10,9 +10,11 @@ import { buildSidewalks } from '../sidewalks';
 import { beachPalmPoses, palmPoses, signalPoses } from '../trees';
 import { onFarIsland } from '../block';
 import { placeStart } from '../places';
-import { beachGround, onLandOrWall, WATER_LEVEL } from '../../water';
+import { insideLand } from '../block';
+import { beachGround, carGround, coastWalls, inBay, nearestShore, onLandOrWall, seabedY, SEAWALL_THICKNESS, WATER_LEVEL } from '../../water';
+import { coastGrid } from '../coast-grid';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
-import { MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
+import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
 
 beforeAll(() => initPhysics());
 
@@ -30,12 +32,15 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(MIAMI_CHANNEL.south).toBe(MIAMI_SEA.north);
   });
 
-  it('appends its lands after every other land, all far and in the zone, so no other land moves', () => {
+  it('appends its lands after every other land, all far, outlined and in the zone, so no other land moves', () => {
     expect(layout.lands.slice(-MIAMI_LANDS.length)).toEqual(MIAMI_LANDS);
     for (const l of MIAMI_LANDS) {
-      expect(l.far && l.zone === 'miami' && !l.outline, l.name).toBe(true);
-      expect(onFarIsland(layout, (l.west + l.east) / 2, (l.north + l.south) / 2)).toBe(true);
+      expect(l.far && l.zone === 'miami' && !!l.outline && (l.kind === 'land' || l.kind === 'sand'), l.name).toBe(true);
+      const ring = l.outline!;
+      const [x, z] = ring.reduce(([a, b], [px, pz]) => [a + px / ring.length, b + pz / ring.length], [0, 0]);
+      if (insideLand(l, x, z)) expect(onFarIsland(layout, x, z)).toBe(true);
     }
+    expect(MIAMI_LANDS.filter((l) => l.kind === 'sand')).toEqual([MIAMI_BEACH_SAND]);
     // The map's whole view is still the city's and the base's.
     expect(layout.bounds.south).toBeLessThan(1000);
   });
@@ -57,20 +62,92 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
   });
 
   it('is ground to stand on and a beach to wade from, as the lands queries see it', () => {
-    expect(onLandOrWall(layout.lands, (MIAMI_BEACH.west + MIAMI_BEACH.east) / 2, 3000)).toBe(true);
+    expect(onLandOrWall(layout.lands, 4300, 3000)).toBe(true);
     expect(onLandOrWall(layout.lands, 3000, 3000)).toBe(false);
-    // The sand slopes down into the Atlantic past its edge.
-    const wade = beachGround(layout.lands, MIAMI_BEACH_SAND.east + 8, 3000);
+    // The sand slopes down into the Atlantic past its edge (the CUSP waterline: 4891.4 at z 3450).
+    const wade = beachGround(layout.lands, 4896, 3450);
     expect(wade).toBeDefined();
     expect(wade!).toBeLessThan(0);
-    // ?at=miami starts on the sand.
+    expect(wade!).toBeGreaterThan(-1);
+    // ?at=miami starts on Miami Beach's ground, by Ocean Drive and 5th.
     const start = placeStart(layout, 'miami')!;
-    expect(start.x).toBeGreaterThan(MIAMI_BEACH_SAND.west);
-    expect(start.x).toBeLessThan(MIAMI_BEACH_SAND.east);
     expect(miamiDistance(start.x, start.z)).toBe(0);
+    expect(carGround(layout.lands, start.x, start.z).y).toBe(0);
+  });
+});
+
+describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
+  const lands = layout.lands;
+  /** The Miami land (x, z) is on, by name, or null in the water. */
+  const on = (x: number, z: number): string | null => MIAMI_LANDS.find((l) => insideLand(l, x, z))?.name ?? null;
+
+  it('puts the real places on land, the real water in the water, and the beach in the sand', () => {
+    // Ocean Drive and 5th, on its inland side; Lummus Park, west of Ocean Drive and its lawn east of it (town, not beach).
+    expect(on(4490, 4105)).toBe(MIAMI_BEACH.name);
+    expect(on(4560, 3500)).toBe(MIAMI_BEACH.name);
+    expect(on(4660, 3500)).toBe(MIAMI_BEACH.name);
+    // Brickell Avenue and SE 8th Street (OSM), and further into Brickell.
+    expect(on(-1390, 5077)).toBe(BRICKELL.name);
+    expect(on(-2000, 5600)).toBe(BRICKELL.name);
+    expect(on(-819, 4943)).toBe(BRICKELL_KEY.name);
+    // Bayfront Park (OSM), and Downtown where CUSP's tile was cut off with a straight fake coast (filled to the walls).
+    expect(on(-940, 4056)).toBe(DOWNTOWN_MIAMI.name);
+    expect(on(-2500, 2300)).toBe(DOWNTOWN_MIAMI.name);
+    expect(on(-3550, 6000)).toBe(BRICKELL.name);
+    // The Atlantic off South Beach, the Miami River's mouth (between Downtown and Brickell), Biscayne Bay, Government Cut.
+    for (const [x, z] of [[4950, 3400], [-1300, 4662], [-1500, 4615], [1500, 5800], [4200, 5200]] as const) {
+      expect(on(x, z), `${x},${z}`).toBeNull();
+      expect(carGround(lands, x, z).y, `${x},${z}`).toBeLessThan(WATER_LEVEL - 1);
+    }
+    // The river runs all the way to the sea's west wall.
+    expect(on(-3599, 3350)).toBeNull();
+    // The beach east of Lummus Park's dunes is sand, flat at street level.
+    expect(on(4735, 3450)).toBe(MIAMI_BEACH_SAND.name);
+    expect(carGround(lands, 4735, 3450)).toEqual({ y: 0, sand: true });
+    expect(carGround(lands, 4600, 3450)).toEqual({ y: 0, sand: false });
   });
 
-  it('builds its colliders only on demand, and frees every one of them', () => {
+  it("walls the town's coasts and leaves the beach open", () => {
+    const walled = (l: (typeof MIAMI_LANDS)[number]) => coastWalls(lands, l).reduce((n, w) => n + w, 0);
+    expect(walled(MIAMI_BEACH_SAND)).toBe(0);
+    for (const l of MIAMI_LANDS.filter((k) => k.kind === 'land')) expect(walled(l), l.name).toBeGreaterThan(0);
+    const g = coastGrid(MIAMI_BEACH.outline!);
+    const walls = coastWalls(lands, MIAMI_BEACH);
+    for (let i = 0; i < walls.length; i++) {
+      // A metre out from each edge's middle: a wall exactly where that is water (the channel north of the Miami sea too).
+      const [x, z] = [(g.ax[i]! + g.bx[i]!) / 2 + g.nxs[i]!, (g.az[i]! + g.bz[i]!) / 2 + g.nzs[i]!];
+      const water = on(x, z) === null && inBay(x, z);
+      expect(walls[i], `${x},${z}`).toBe(water ? 1 : 0);
+    }
+    // Downtown runs out to the sea's north and west walls: no seawall along them.
+    const dg = coastGrid(DOWNTOWN_MIAMI.outline!);
+    const dw = coastWalls(lands, DOWNTOWN_MIAMI);
+    for (let i = 0; i < dw.length; i++) if (dg.ax[i] === MIAMI_SEA.west && dg.bx[i] === MIAMI_SEA.west) expect(dw[i]).toBe(0);
+  });
+
+  it('shelves the seabed from the real coast, and lets swimmers climb out over a slanting seawall', () => {
+    // Off Brickell's bay shore (x about -1202.7 at z 5913): the shelf at the wall's foot, then the bay's flats.
+    const foot = seabedY(lands, -1202.7 + SEAWALL_THICKNESS + 0.5, 5913);
+    expect(foot).toBeLessThan(WATER_LEVEL - 2);
+    expect(foot).toBeGreaterThan(WATER_LEVEL - 3.5);
+    expect(seabedY(lands, -1000, 5913)).toBeGreaterThan(WATER_LEVEL - 5);
+    // Standing just inside the river's south bank (an edge running WNW): the shore's normal is the edge's own, out over the river.
+    const stand = nearestShore(lands, -1500, 4649, 1.4)!;
+    expect(stand.land).toBe(BRICKELL);
+    expect(stand.distance).toBeLessThan(0);
+    expect(Math.hypot(stand.nx, stand.nz)).toBeCloseTo(1, 9);
+    expect(stand.nz).toBeLessThan(-0.9);
+    expect(Math.abs(stand.nx)).toBeGreaterThan(0.2);
+    expect(stand.side).toBe(0);
+    // Swimming just off it, a metre out, facing it: the same wall, from the water.
+    const swim = nearestShore(lands, -1500 + stand.nx, 4649 + stand.nz * 1.5, 1.4)!;
+    expect(swim.distance).toBeGreaterThan(0);
+    expect(swim.nx).toBeCloseTo(stand.nx, 9);
+    // The beach has no wall to climb: none from the sand's edge.
+    expect(nearestShore(lands, 4890, 3450, 1.4)).toBeNull();
+  });
+
+  it("builds the coast's colliders only on demand, stands people on it, walls it, and frees every one of them", () => {
     const physics = new PhysicsWorld(layout);
     const idle = physics.colliderCount;
     expect(physics.zones).toEqual(['miami']);
@@ -81,6 +158,15 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(physics.buildZone('miami')).toBe(false);
     expect(physics.colliderCount).toBe(idle + physics.zoneBuilt('miami'));
     expect(physics.standingAt(4300, 3000).feet).toBeCloseTo(0, 2);
+    for (const [x, z] of [[-1390, 5077], [-819, 4943], [-940, 4056], [4735, 3450], [-3550, 6000]] as const) expect(physics.standingAt(x, z).feet, `${x},${z}`).toBeCloseTo(0, 2);
+    // Over the river: no ground.
+    expect(physics.standingAt(-1300, 4662).feet ?? -99).toBeLessThan(-0.5);
+    // A walker heading into the river from its south bank stops at the seawall.
+    physics.addCharacter(1, -1500, 0, 4652);
+    let at = { x: -1500, z: 4652 };
+    for (let i = 0; i < 40; i++) at = physics.moveCharacter(1, 0, -0.2);
+    expect(insideLand(BRICKELL, at.x, at.z)).toBe(true);
+    physics.removeCharacter(1);
     expect(physics.freeZone('miami')).toBe(true);
     expect(physics.colliderCount).toBe(idle);
     expect(physics.freeZone('miami')).toBe(false);

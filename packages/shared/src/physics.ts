@@ -48,6 +48,8 @@ import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { airportStatics, hasAirport } from './world/airport';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
+import { coastGrid } from './world/coast-grid';
+import { triangulate } from './world/triangulate';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
@@ -57,7 +59,7 @@ import { stripDressing } from './world/strip-dressing';
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
-import { seaWalls, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
+import { coastWalls, seaWalls, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
 let ready: Promise<void> | null = null;
 
@@ -1185,6 +1187,56 @@ export class PhysicsWorld {
     return made;
   }
 
+  /**
+   * The seawall along each edge of an outlined land's coast that meets the water (water.ts coastWalls): the parapet and
+   * the invisible rail over it, as addSeawalls makes them, each a box turned to its edge. At a corner that turns away
+   * from the land (where the two walls' outer faces part) each runs on past the corner far enough to close the gap.
+   */
+  private addCoastWalls(l: Land): RAPIER.Collider[] {
+    const made: RAPIER.Collider[] = [];
+    const walls = coastWalls(this.lands, l);
+    const g = coastGrid(l.outline!);
+    const n = walls.length;
+    const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+    const t = SEAWALL_THICKNESS / 2;
+    const [wHalf, wMid] = [(SEAWALL_TOP - foot) / 2, (SEAWALL_TOP + foot) / 2];
+    const [railHalf, railMid] = [(SEAWALL_TOP + RAIL_HEIGHT - foot) / 2, (SEAWALL_TOP + RAIL_HEIGHT + foot) / 2];
+    // How far past corner k (the end of edge `into`, the start of edge `out`) the walls must reach: their full thickness
+    // times the tangent of half the turn, where the coast turns away from the land and the wall carries on round it.
+    const pad = (into: number, out: number): number => {
+      if (!walls[into] || !walls[out]) return 0;
+      const turn = g.nxs[into]! * g.nzs[out]! - g.nzs[into]! * g.nxs[out]!;
+      const along = g.nxs[into]! * g.nxs[out]! + g.nzs[into]! * g.nzs[out]!;
+      const angle = Math.atan2(Math.abs(turn), along);
+      // Which way the coast turns: at an outer corner (round which the land's edge bends away) the outward normal swings
+      // forward, the way the first edge runs.
+      const [ex, ez] = [g.ax[into]! - g.bx[into]!, g.az[into]! - g.bz[into]!];
+      const outer = (g.nxs[out]! - g.nxs[into]!) * ex + (g.nzs[out]! - g.nzs[into]!) * ez > 0;
+      return outer ? Math.min(1, (SEAWALL_THICKNESS + RAIL_PROUD) * Math.tan(Math.min(angle, 2.6) / 2)) : 0;
+    };
+    for (let i = 0; i < n; i++) {
+      if (!walls[i]) continue;
+      const [bx, bz, ax, az] = [g.bx[i]!, g.bz[i]!, g.ax[i]!, g.az[i]!];
+      const len = Math.hypot(ax - bx, az - bz);
+      if (len < 1e-6) continue;
+      const [dx, dz] = [(ax - bx) / len, (az - bz) / len];
+      const [nx, nz] = [g.nxs[i]!, g.nzs[i]!];
+      // Edge i runs from vertex i - 1 to vertex i: the corner before it ends edge i - 1, the one after starts edge i + 1.
+      const padFrom = pad((i + n - 1) % n, i);
+      const padTo = pad(i, (i + 1) % n);
+      const half = len / 2 + (padFrom + padTo) / 2;
+      const mid = (padTo - padFrom) / 2;
+      const [cx, cz] = [(ax + bx) / 2 + dx * mid + nx * t, (az + bz) / 2 + dz * mid + nz * t];
+      const yaw = Math.atan2(-dz, dx);
+      const q = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+      made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(cx, wMid, cz).setRotation(q)));
+      const rail = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, railHalf, t + RAIL_PROUD).setTranslation(cx, railMid, cz).setRotation(q));
+      this.rails.add(rail.handle);
+      made.push(rail);
+    }
+    return made;
+  }
+
   /** A zone's lands (Land.zone: Miami's), whose colliders wait for buildZone, and the colliders it has made, while built. */
   private readonly zoneLands = new Map<string, Land[]>();
   private readonly zoneColliders = new Map<string, RAPIER.Collider[]>();
@@ -1200,11 +1252,25 @@ export class PhysicsWorld {
     for (const l of lands) {
       if (l.kind === 'bridge') continue;
       const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
+      // An outlined land (real Miami's coast): its polygon, flat at street level, one triangle mesh (no isle heightfield:
+      // kilometres of it at 2 m would cost tens of megabytes), and a seawall along every edge that meets the water.
+      if (l.outline) {
+        const ring = l.outline;
+        const vertices = new Float32Array(ring.length * 3);
+        ring.forEach(([x, z], i) => {
+          vertices[i * 3] = x - cx;
+          vertices[i * 3 + 2] = z - cz;
+        });
+        const ground = this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, triangulate(ring)).setTranslation(cx, 0, cz));
+        this.addGround(ground.handle);
+        made.push(ground, ...this.addCoastWalls(l));
+        continue;
+      }
       const slab = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
       this.addGround(slab.handle);
       made.push(slab);
     }
-    made.push(...this.addSeawalls(lands, this.lands));
+    made.push(...this.addSeawalls(lands.filter((l) => !l.outline), this.lands));
     this.zoneColliders.set(zone, made);
     this.dirty = true;
     return true;

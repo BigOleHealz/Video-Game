@@ -317,7 +317,8 @@ export function stepVault(pid: number, p: PlayerState, world: SwimWorld, dt: num
   const left = p.move ?? 1;
   const remaining = shore ? VAULT_LANDING - shore.distance : 0;
   const step = remaining / left;
-  const { nx, nz } = sideNormal(p.side ?? 0);
+  // Straight out from the wall: its side's normal (a slanting coast's wall, real Miami's, has its own).
+  const { nx, nz } = shore ?? sideNormal(p.side ?? 0);
   p.x += nx * step;
   p.z += nz * step;
   const t = 1 - (left - 1) / VAULT_TICKS;
@@ -376,7 +377,7 @@ export function stepClimb(pid: number, p: PlayerState, world: SwimWorld, dt: num
   const shore = shoreFor(p, world);
   const left = p.move ?? 1;
   const t = 1 - (left - 1) / CLIMB_TICKS;
-  const { nx, nz } = sideNormal(p.side ?? 0);
+  const { nx, nz } = shore ?? sideNormal(p.side ?? 0);
   // Hands on the parapet first; the step over comes in the second half.
   let step = 0;
   if (t > 0.5 && shore) {

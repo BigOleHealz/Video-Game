@@ -142,8 +142,8 @@ describe('the open sea past the islands', () => {
     // West of the channel, the backdrop keys south of the bay stay outside, and the airport island's water is the bay's.
     expect(inBay(300, 900)).toBe(false);
     expect(MIAMI_CHANNEL.west).toBeGreaterThanOrEqual(600);
-    // Every Miami land is inside the Miami sea, clear of its walls.
-    for (const l of MIAMI_LANDS) expect(inside(MIAMI_SEA, l.west, l.north, 100) && inside(MIAMI_SEA, l.east, l.south, 100), l.name).toBe(true);
+    // Every Miami land is inside the Miami sea (the mainland runs out to its west, north and south walls: MI3).
+    for (const l of MIAMI_LANDS) expect(inside(MIAMI_SEA, l.west, l.north, 0) && inside(MIAMI_SEA, l.east, l.south, 0), l.name).toBe(true);
     // Biscayne Bay is a shallow flat (2 to 4 m), not the open sea's 59 m, and the Atlantic off the beach deepens slowly.
     for (const [x, z] of [[1500, 4000], [-500, 3000], [3000, 6500]] as const) {
       const depth = WATER_LEVEL - seabedY(lands, x, z);
