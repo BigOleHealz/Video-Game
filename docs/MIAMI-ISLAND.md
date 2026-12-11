@@ -1,5 +1,7 @@
 # Real Miami: a separate 1:1 area south of the map (spec)
 
+> **Architecture contract:** [docs/miami/ARCHITECTURE.md](miami/ARCHITECTURE.md) locks the module boundaries, data schemas and runtime contracts every phase builds on, and lists the fix-first tasks (#1569-#1578) from the 2026-12-11 audit.
+
 Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic: #1207; phase issues are listed at the end. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
 
 Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
@@ -282,6 +284,8 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 
 Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 → review 2 → MI6, MI7, MI8 → review 3 → MI9, MI10 → MI11, MI12 → MI13, MI14. This follows the brief's priority: the Ocean Drive–Lummus–beach sequence, river mouth and Brickell Key, crossings and the bay skyline come first (MI3 blockout shows all of them at true scale), then the detail.
 
+**Superseded order (2026-12-11):** after the pre-Phase-4 audit, the build order is [docs/miami/ROADMAP.md](miami/ROADMAP.md) (roadmap v3). Ten foundation tickets (#1569 to #1578, rules in [docs/miami/ARCHITECTURE.md](miami/ARCHITECTURE.md)) now sit between MI3 and the content phases, and the Codex 5a/5b/5c waits are split into hard and soft there.
+
 ## 11. Process every phase follows
 
 - **Branch and PR:** descriptive branch names (`miami-data-pipeline`, `miami-blockout`, `miami-crossings`...). PR body with the attribution header. **Not merged without the owner's word.** Label `full-ci` when the phase touches netcode, a perf spec or the tick's hot path.
@@ -293,6 +297,7 @@ Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 �
 - **WIP pushed about every 30 minutes**; a **handoff comment on the phase issue** at each milestone (what's done, what's next, traps found, how to resume) so a fresh agent can pick it up from the issue alone.
 - **Budgets are never raised.** Lazy-load and compress instead. Every phase measures: Low triangles and draws at its new perf positions, Medium first download, server tick and memory with the zone active and idle.
 - **Report shape** at the end of each phase: what was built, what was checked (spot checks, budgets, screenshots), what was approximated (and the approximations register updated).
+- **Reuse before you build** (owner, 2026-12-11). Don't build a new asset for a low-value variant. Where things differ mainly in size or colour (palms of different heights, lifeguard stands that differ mostly in paint, lamps, benches, boats, canopies), place one existing model and vary it per instance by scale, tint and rotation. Build a new model only where its shape is what makes the place recognisable (a hero hotel, a landmark tower, a signature bridge), and say in the PR why scaling or recolouring an existing one wasn't enough.
 - **Subagents where they make sense** (owner, 2026-12-10). The phase agent is the integrator: it owns the branch, the shared data files and the final checks, and hands narrow, independent jobs to fresh subagents with a written brief (goal, files to read, this spec's section, what's already ruled out, what to return). Where to use them:
   - **MI0:** three in parallel: (a) Overture/OSM footprints, streets and parks; (b) the LiDAR height pass; (c) the landmark table and approximations register from the packet CSVs. The integrator joins them and runs the spot checks.
   - **MI3:** one per detail area (South Beach, Brickell/Downtown) for land, streets and blockout, after MI1's frame exists; the integrator does the shared sea, map and places.
