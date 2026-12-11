@@ -27,7 +27,12 @@ const fresh = (): Destruction => {
 };
 const cut = (dest: Destruction, id: string): DestructibleBuilding => dest.ensureBuilding(POLY_INDEX + at(id))!;
 /** The obstacles as they were before the outlines: each neighbour's bounding box in the toppler's frame. */
-const boxes = (obstacles: readonly ToppleObstacle[]): ToppleObstacle[] => obstacles.map(({ outline: _outline, ...box }) => box);
+const boxes = (obstacles: readonly ToppleObstacle[]): ToppleObstacle[] =>
+  obstacles.map((o) => {
+    const box = { ...o };
+    delete box.outline;
+    return box;
+  });
 /** A point of a block's swath in the world: `s` m beyond the hinge along the fall, `c` across (as v0..v1). */
 const swathPoint = (b: DestructibleBuilding, block: ToppleBlock, s: number, c: number): { x: number; z: number } => {
   const sign = block.dir === 0 || block.dir === 2 ? 1 : -1;

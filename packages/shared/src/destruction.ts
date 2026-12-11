@@ -464,6 +464,105 @@ function touching(a: Chunk, b: Chunk, touch = TOUCH): boolean {
   return Math.abs(a.x - b.x) <= a.hx + b.hx + touch && Math.abs(a.y - b.y) <= a.hy + b.hy + touch && Math.abs(a.z - b.z) <= a.hz + b.hz + touch;
 }
 
+/** A building of fewer chunks than this tries every pair even so: measured, the cells only pay from about 300 (158 chunks: 0.26 ms plain, 0.48 by cells). */
+const NEIGHBOUR_BUCKETS_FROM = 256;
+/** The neighbour pass's cells are at least this wide (m): about a storey, a wall piece, a floor tile. */
+const NEIGHBOUR_CELL = 4;
+/** ...and at most this many along an axis (a 160 m tower's are wider), so the cell table stays small. */
+const NEIGHBOUR_CELLS = 24;
+
+/**
+ * Fills `out[lo..hi)` with each chunk's neighbours (the ids, `base` + index, of the chunks of `rule[lo..hi)` whose box
+ * touches its own within `touch`), every list ascending.
+ *
+ * Plain, it tries every pair: half a million box tests for a thousand-chunk building, on its first damage. With
+ * `buckets` (Miami's polygon buildings, which is where the thousand-chunk ones are) each chunk goes into the cells of
+ * a grid its box reaches and is tried only against the chunks sharing one: the same test on the same pairs that pass
+ * it, each list in the same order, so the support rules read exactly what they did (destruction-neighbours.test.ts
+ * holds the two equal on real buildings). The kit's buildings keep the plain pass.
+ */
+export function neighbourLists(rule: readonly Chunk[], lo: number, hi: number, touch: number, base: number, out: (number[] | undefined)[], buckets = false): void {
+  for (let i = lo; i < hi; i++) out[i] = [];
+  const n = hi - lo;
+  if (!buckets || n < NEIGHBOUR_BUCKETS_FROM) {
+    for (let i = lo; i < hi; i++) {
+      const a = rule[i]!;
+      for (let k = i + 1; k < hi; k++) {
+        if (!touching(a, rule[k]!, touch)) continue;
+        out[i]!.push(k + base);
+        out[k]!.push(i + base);
+      }
+    }
+    return;
+  }
+  // Each box reaches `pad` past itself: two that touch then always share a cell (the margin over touch / 2 covers rounding).
+  const pad = touch / 2 + 1e-6;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = lo; i < hi; i++) {
+    const c = rule[i]!;
+    x0 = Math.min(x0, c.x - c.hx - pad);
+    x1 = Math.max(x1, c.x + c.hx + pad);
+    y0 = Math.min(y0, c.y - c.hy - pad);
+    y1 = Math.max(y1, c.y + c.hy + pad);
+    z0 = Math.min(z0, c.z - c.hz - pad);
+    z1 = Math.max(z1, c.z + c.hz + pad);
+  }
+  const cells = (span: number): number => Math.max(1, Math.min(NEIGHBOUR_CELLS, Math.ceil(span / NEIGHBOUR_CELL)));
+  const nx = cells(x1 - x0), ny = cells(y1 - y0), nz = cells(z1 - z0);
+  const sx = nx / (x1 - x0 || 1), sy = ny / (y1 - y0 || 1), sz = nz / (z1 - z0 || 1);
+  const cell = (v: number, from: number, scale: number, count: number): number => Math.min(count - 1, Math.max(0, Math.floor((v - from) * scale)));
+  // Each chunk's cell range (six numbers), then the cells' lists as one array (a counting sort: ascending within a cell).
+  const range = new Int32Array(n * 6);
+  const start = new Int32Array(nx * ny * nz + 1);
+  for (let i = 0; i < n; i++) {
+    const c = rule[lo + i]!;
+    const r = i * 6;
+    range[r] = cell(c.x - c.hx - pad, x0, sx, nx);
+    range[r + 1] = cell(c.x + c.hx + pad, x0, sx, nx);
+    range[r + 2] = cell(c.y - c.hy - pad, y0, sy, ny);
+    range[r + 3] = cell(c.y + c.hy + pad, y0, sy, ny);
+    range[r + 4] = cell(c.z - c.hz - pad, z0, sz, nz);
+    range[r + 5] = cell(c.z + c.hz + pad, z0, sz, nz);
+    for (let gx = range[r]!; gx <= range[r + 1]!; gx++) for (let gy = range[r + 2]!; gy <= range[r + 3]!; gy++) for (let gz = range[r + 4]!; gz <= range[r + 5]!; gz++) start[(gx * ny + gy) * nz + gz + 1]!++;
+  }
+  for (let k = 1; k < start.length; k++) start[k]! += start[k - 1]!;
+  const members = new Int32Array(start[start.length - 1]!);
+  const fill = start.slice(0, -1);
+  for (let i = 0; i < n; i++) {
+    const r = i * 6;
+    for (let gx = range[r]!; gx <= range[r + 1]!; gx++) for (let gy = range[r + 2]!; gy <= range[r + 3]!; gy++) for (let gz = range[r + 4]!; gz <= range[r + 5]!; gz++) members[fill[(gx * ny + gy) * nz + gz]!++] = i;
+  }
+  // Chunk by chunk, ascending: the later chunks sharing a cell with it, each tried once, the ones that touch in order.
+  const seen = new Int32Array(n).fill(-1);
+  const found: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = rule[lo + i]!;
+    const r = i * 6;
+    found.length = 0;
+    for (let gx = range[r]!; gx <= range[r + 1]!; gx++) {
+      for (let gy = range[r + 2]!; gy <= range[r + 3]!; gy++) {
+        for (let gz = range[r + 4]!; gz <= range[r + 5]!; gz++) {
+          const at = (gx * ny + gy) * nz + gz;
+          for (let m = start[at + 1]! - 1; m >= start[at]!; m--) {
+            const k = members[m]!;
+            // (A cell's list ascends: everything before this is earlier than the chunk too.)
+            if (k <= i) break;
+            if (seen[k] === i) continue;
+            seen[k] = i;
+            if (touching(a, rule[lo + k]!, touch)) found.push(k);
+          }
+        }
+      }
+    }
+    found.sort((p, q) => p - q);
+    const mine = out[lo + i]!;
+    for (const k of found) {
+      mine.push(lo + k + base);
+      out[lo + k]!.push(lo + i + base);
+    }
+  }
+}
+
 /**
  * The heap a building's fallen upper storeys leave on its street floor: a flat-topped mound over where they stood,
  * sloping out to the ground. Unlike a chunk's thin rubble slab it blocks cars (people can climb it). Its height grows
@@ -955,10 +1054,11 @@ export class Destruction {
   wakes = 0;
   /**
    * Called with a polygon building the moment its table is built (its first hit: `near` reaching it, a chunk id of its
-   * own in `destroy` or `apply`, `ensureBuilding`), before anything of it breaks: Sim takes it out of its shared collider
-   * part and adds its chunks' collision.
+   * own in `destroy` or `apply`, `ensureBuilding`), before anything of it breaks: Sim starts adding its chunks'
+   * collision and, once it is all in, takes it out of its shared collider part. `at`: where the query that cut it was
+   * (`near`'s point), when there was one.
    */
-  onPolyWake: ((building: DestructibleBuilding) => void) | null = null;
+  onPolyWake: ((building: DestructibleBuilding, at?: { x: number; y: number; z: number }) => void) | null = null;
   /** Times a polygon building has been built (tests and the debug readout). */
   polyWakes = 0;
 
@@ -1097,7 +1197,7 @@ export class Destruction {
   }
 
   /** Builds polygon building `b`'s table if there is a source and it isn't built, telling `onPolyWake`. */
-  private wakePoly(b: number): Table | undefined {
+  private wakePoly(b: number, at?: { x: number; y: number; z: number }): Table | undefined {
     const had = this.polyTables.get(b);
     if (had) return had;
     const source = this.polySource;
@@ -1109,7 +1209,7 @@ export class Destruction {
     }
     this.polyTables.set(b, t);
     this.polyWakes++;
-    this.onPolyWake?.(t.buildings[0]!);
+    this.onPolyWake?.(t.buildings[0]!, at);
     return t;
   }
 
@@ -1325,7 +1425,7 @@ export class Destruction {
     // A polygon building the query reaches that isn't cut yet: this is its first hit.
     const source = this.polySource;
     if (source) {
-      for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.top[b]!) this.wakePoly(b);
+      for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.top[b]!) this.wakePoly(b, { x, y, z });
     }
     if (this.polyTables.size) {
       const poly = this.nearPoly(x, y, z, radius);
@@ -1413,16 +1513,7 @@ export class Destruction {
     const b = t.buildings[t.owner[id - t.base]!]!;
     const lo = b.first - t.base;
     const hi = lo + b.count;
-    for (let i = lo; i < hi; i++) t.neighbours[i] = [];
-    const touch = ownDrawn(b) ? HOUSE_TOUCH : TOUCH;
-    for (let i = lo; i < hi; i++) {
-      const a = t.rule[i]!;
-      for (let k = i + 1; k < hi; k++) {
-        if (!touching(a, t.rule[k]!, touch)) continue;
-        t.neighbours[i]!.push(k + t.base);
-        t.neighbours[k]!.push(i + t.base);
-      }
-    }
+    neighbourLists(t.rule, lo, hi, ownDrawn(b) ? HOUSE_TOUCH : TOUCH, t.base, t.neighbours, !!b.poly);
     list = t.neighbours[id - t.base]!;
     return list;
   }

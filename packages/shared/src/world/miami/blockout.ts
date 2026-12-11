@@ -263,7 +263,7 @@ export function blockoutTiles(d: MiamiBlockout): Map<number, number[]> {
 type Ring = [number, number][];
 
 /** A prism's rings (outline first, then holes) as [x, z] lists. */
-export function prismRings(d: MiamiBlockout, p: number): Ring[] {
+export function prismRings(d: Pick<MiamiBlockout, 'prismRing' | 'ringStart' | 'xz'>, p: number): Ring[] {
   const out: Ring[] = [];
   for (let k = d.prismRing[p]!; k < d.prismRing[p + 1]!; k++) {
     const ring: Ring = [];

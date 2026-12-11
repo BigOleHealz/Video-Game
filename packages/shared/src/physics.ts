@@ -244,6 +244,49 @@ export interface RayHit {
 }
 
 /**
+ * The triangles of the prism over a convex ring of [x, z] corners, for vertices laid out as PhysicsWorld's clipped
+ * tiles are (corner i's bottom at 2i, its top at 2i + 1), every face wound outward: what `ColliderDesc.convexMesh`
+ * takes in place of a hull search (measured on real clipped tiles: 0 to 33% less time a collider than `convexHull`,
+ * perf/miami-first-hit.ts). Null for a ring that isn't strictly convex (three corners in a line, a repeat, a reflex
+ * corner), which stays a hull.
+ */
+export function prismMesh(ring: readonly (readonly [number, number])[]): Uint32Array | null {
+  const n = ring.length;
+  if (n < 3) return null;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i]!;
+    const [x1, z1] = ring[(i + 1) % n]!;
+    area += x0 * z1 - x1 * z0;
+  }
+  if (Math.abs(area) < 1e-6) return null;
+  const turn = Math.sign(area);
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = ring[i]!;
+    const [bx, bz] = ring[(i + 1) % n]!;
+    const [cx, cz] = ring[(i + 2) % n]!;
+    const ux = bx - ax, uz = bz - az, vx = cx - bx, vz = cz - bz;
+    // Every corner turns the ring's way, by more than a hair (sine of the turn over 1e-3, edges over a millimetre).
+    const lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz);
+    if (lu < 1e-3 || lv < 1e-3 || ((ux * vz - uz * vx) * turn) / (lu * lv) < 1e-3) return null;
+  }
+  // Wound so the top's normal is +Y: the ring taken with x to z turning clockwise (a negative area in x, z).
+  const at = (i: number): number => (turn > 0 ? n - 1 - i : i);
+  const faces = new Uint32Array((n - 2) * 6 + n * 6);
+  let k = 0;
+  for (let i = 1; i + 1 < n; i++) {
+    faces.set([at(0) * 2 + 1, at(i) * 2 + 1, at(i + 1) * 2 + 1, at(0) * 2, at(i + 1) * 2, at(i) * 2], k);
+    k += 6;
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    faces.set([at(i) * 2, at(j) * 2, at(j) * 2 + 1, at(i) * 2, at(j) * 2 + 1, at(i) * 2 + 1], k);
+    k += 6;
+  }
+  return faces;
+}
+
+/**
  * Collision for the shared simulation. Only queries are used: nothing here is stepped as a dynamic body, which keeps
  * the server's per-tick cost low. Rapier's standard build (`rapier3d-compat`), not its `deterministic` one: compiled to
  * WebAssembly both are deterministic (WebAssembly's float maths is IEEE and the same on every machine, and the server
@@ -1491,7 +1534,10 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** A turned chunk's colliders: its pieces' hulls (points from its centre, world axes), else its box turned by its yaw. At least one. */
+  /**
+   * A turned chunk's colliders: its pieces' hulls (points from its centre, world axes), else its box turned by its yaw.
+   * At least one.
+   */
   private turnedChunk(chunk: Chunk): RAPIER.Collider[] {
     const made: RAPIER.Collider[] = [];
     for (const piece of chunk.pieces ?? []) {
@@ -1499,7 +1545,9 @@ export class PhysicsWorld {
       piece.forEach(([x, z], i) => {
         points.set([x - chunk.x, -chunk.hy, z - chunk.z, x - chunk.x, chunk.hy, z - chunk.z], i * 6);
       });
-      const hull = RAPIER.ColliderDesc.convexHull(points);
+      // A strictly convex ring is given as the mesh it already is (prismMesh): Rapier then has no hull to search for.
+      const faces = prismMesh(piece);
+      const hull = (faces && RAPIER.ColliderDesc.convexMesh(points, faces)) ?? RAPIER.ColliderDesc.convexHull(points);
       if (hull) made.push(this.world.createCollider(hull.setTranslation(chunk.x, chunk.y, chunk.z)));
     }
     if (!made.length) made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z).setRotation(yawQuat(chunk.yaw ?? 0))));

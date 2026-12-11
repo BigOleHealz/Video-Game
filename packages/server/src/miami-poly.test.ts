@@ -59,8 +59,10 @@ describe("the zone owns Miami's polygon destruction", () => {
     expect(fell.map(polyOfChunk)).toContain(polyAt(TURNED));
     expect(hit(room, TOWER).length).toBeGreaterThan(0);
     expect(d.polyCounts.tables).toBeGreaterThanOrEqual(2);
+    // Their chunks' colliders go in a slice a tick; each leaves its shared part with its last.
+    for (let i = 0; i < 12; i++) room.step();
+    expect(room.sim.polyPending).toBe(0);
     expect(room.miami.polyState.excluded).toBe(d.polyCounts.tables);
-    room.step();
     // (A rocket on a wall reaches the building next door too.)
     const damaged = [...new Set(d.order.map((id) => POLY_INDEX + polyOfChunk(id)))].sort((p, q) => p - q);
     expect(damaged).toContain(polyIndex(TURNED));
@@ -154,6 +156,53 @@ const hitAt = (room: Room, b: number): number => {
   room.combat.blast(at.x, at.y, at.z, room.tick);
   return room.sim.destruction.order.length - before;
 };
+
+describe("the warm-up's made-up first hit", () => {
+  it('cuts, breaks and rebuilds two made-up buildings and leaves the room as it was, the zone asleep', async () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    const physics = room.sim.physics;
+    const d = room.sim.destruction;
+    const idle = physics.colliderCount;
+    const woken: string[] = [];
+    const freed: string[] = [];
+    let fell = 0;
+    let towerFell = 0;
+    room.sim.onPolyWake = (b) => woken.push(b.id);
+    room.sim.onPolyFree = (b) => freed.push(b.id);
+    const told = room.sim.onChunksFallen;
+    room.sim.onChunksFallen = (fallen, ids, by) => {
+      fell += fallen.length;
+      towerFell += fallen.filter((id) => polyOfChunk(id) === 1).length;
+      told?.(fallen, ids, by);
+    };
+    room.miami.prime(await import('@game/shared/miami-poly'));
+    // Both were cut and freed every round, and pieces came down each time (the tower's too: a tower's rules ran).
+    expect(woken.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(woken)).toEqual(new Set(['prime-block', 'prime-tower']));
+    expect(freed.length).toBe(woken.length);
+    expect(fell).toBeGreaterThan(400);
+    expect(towerFell).toBeGreaterThan(100);
+    // Nothing is left: no source, no table, no collider, nothing down, the zone asleep.
+    expect(room.sim.miamiPolyOn).toBe(false);
+    expect(room.miami.active).toBe(false);
+    expect(d.polyCounts).toEqual(zeros);
+    expect(d.destroyedCount).toBe(0);
+    expect(d.topples.size).toBe(0);
+    expect(room.sim.polyPending).toBe(0);
+    expect(physics.colliderCount).toBe(idle);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
+    for (let i = 0; i < 40; i++) room.step();
+    expect(rebuilt(room)).toEqual([]);
+    // A room whose Miami buildings can't be destroyed primes nothing.
+    const off = new Room(CITY_WITH_BASE, { ...quiet, miamiDestruction: false });
+    off.sim.onPolyWake = (b) => woken.push(b.id);
+    const before = woken.length;
+    off.miami.prime(await import('@game/shared/miami-poly'));
+    expect(woken.length).toBe(before);
+    off.dispose();
+    room.dispose();
+  }, 120_000);
+});
 
 describe("the room's rebuild covers polygon buildings", () => {
   it('stands a damaged building up after the rebuild time once nobody is within 150 m of it (in the world, not its frame), tells everyone and frees its table', async () => {

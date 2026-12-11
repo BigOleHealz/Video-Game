@@ -45,7 +45,33 @@ export function polySource(d: MiamiBlockout): PolySource {
   return s;
 }
 
-function makeSource(d: MiamiBlockout): PolySource {
+/** What a source reads of the blockout: its buildings' ids, flags, prisms and rings. */
+type SourceData = Pick<MiamiBlockout, 'ids' | 'destructible' | 'buildingPrism' | 'prismBottom' | 'prismTop' | 'prismRing' | 'ringStart' | 'xz'>;
+
+/**
+ * A source of two made-up buildings round (x, z), with none of Miami's data: a four-storey block turned 30 degrees
+ * with one corner cut off (a diagonal wall, clipped floor and roof tiles) and, 6 m from it, a 60 m tower (a tower's
+ * rules, and enough chunks for the hand-over's slices and the neighbour pass by cells). For the server's warm-up
+ * (miami-zone.ts primePoly): cutting and breaking these gets V8 to compile the first hit's code before anyone plays,
+ * and the blockout stays unloaded.
+ */
+export function primeSource(x = 0, z = 0): PolySource {
+  const turn = (ring: readonly (readonly [number, number])[], yaw: number, ox: number, oz: number): number[] => ring.flatMap(([u, v]) => [x + ox + u * Math.cos(yaw) - v * Math.sin(yaw), z + oz + u * Math.sin(yaw) + v * Math.cos(yaw)]);
+  const block = turn([[-12, -8], [12, -8], [12, 3], [7, 8], [-12, 8]], Math.PI / 6, 0, 0);
+  const tower = turn([[-9, -9], [9, -9], [9, 9], [-9, 9]], 0.2, 34, 0);
+  return makeSource({
+    ids: ['prime-block', 'prime-tower'],
+    destructible: Uint8Array.of(1, 1),
+    buildingPrism: Uint32Array.of(0, 1, 2),
+    prismBottom: Float32Array.of(0, 0),
+    prismTop: Float32Array.of(13, 60),
+    prismRing: Uint32Array.of(0, 1, 2),
+    ringStart: Uint32Array.of(0, block.length / 2, (block.length + tower.length) / 2),
+    xz: Float64Array.from([...block, ...tower]),
+  });
+}
+
+function makeSource(d: SourceData): PolySource {
   const count = d.ids.length;
   const bounds = new Float64Array(count * 4);
   const top = new Float32Array(count);

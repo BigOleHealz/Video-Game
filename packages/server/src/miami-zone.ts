@@ -1,4 +1,4 @@
-import { BlockoutColliders, decodeBlockout, isMiamiDistrict, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type PhysicsWorld, type Simulation } from '@game/shared';
+import { BLAST_CHUNK_RADIUS, BlockoutColliders, decodeBlockout, HIMARS_REACH, isMiamiDistrict, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type PhysicsWorld, type Simulation } from '@game/shared';
 import type { PolySource } from '@game/shared/miami-poly';
 import { Districts } from './districts';
 
@@ -18,6 +18,53 @@ export function loadMiamiBlockout(): Promise<MiamiBlockout> {
  */
 export function loadMiamiPoly(d: MiamiBlockout): Promise<PolySource> {
   return import('@game/shared/miami-poly').then((m) => m.polySource(d));
+}
+
+/** The polygon module (`@game/shared/miami-poly`: code only, none of Miami's data), as the warm-up loads it. */
+export type MiamiPolyModule = typeof import('@game/shared/miami-poly');
+
+/** How many times the warm-up cuts, breaks and rebuilds its two made-up buildings (primePoly). */
+const PRIME_ROUNDS = 6;
+/** Where they stand (m): open sea far south-west of everything, in a room nobody is in. */
+const PRIME_AT = { x: -20_000, z: 20_000 };
+
+/**
+ * Runs a polygon building's first hit on a throwaway simulation, so V8 has compiled it before anyone plays: two
+ * made-up buildings (`primeSource`: a turned block with a diagonal wall, a 60 m tower) are cut by rockets round
+ * their walls, broken until storeys come down, handed over to their chunks' colliders and rebuilt, PRIME_ROUNDS times.
+ * None of Miami's data is loaded. The simulation is left as it was: no source, no table, no collider. Measured
+ * (perf/miami-first-hit.ts): the process's first real hit costs about what any does instead of four to seven times it.
+ */
+export function primePoly(sim: Simulation, poly: MiamiPolyModule): void {
+  if (!sim.miamiDestruction || sim.miamiPolyOn) return;
+  const source = poly.primeSource(PRIME_AT.x, PRIME_AT.z);
+  // (No shared collider part stands behind them: taking one out of it, and putting it back, is nothing.)
+  sim.setMiamiPoly({ source, colliders: { exclude: () => false, include: () => false } });
+  const d = sim.destruction;
+  const reach = BLAST_CHUNK_RADIUS * HIMARS_REACH;
+  for (let round = 0; round < PRIME_ROUNDS; round++) {
+    for (let b = 0; b < source.count; b++) {
+      const cx = (source.bounds[b * 4]! + source.bounds[b * 4 + 2]!) / 2;
+      const cz = (source.bounds[b * 4 + 1]! + source.bounds[b * 4 + 3]!) / 2;
+      const far = Math.hypot(source.bounds[b * 4 + 2]! - cx, source.bounds[b * 4 + 3]! - cz) + 2;
+      // Rockets round it, a different way each round: each from outside in to its wall, low and then a storey up.
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4 + round * 0.37;
+        let r = far;
+        for (let i = 0; i < 12; i++) {
+          const gap = source.distance(b, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
+          if (gap < 0.3) break;
+          r -= gap - 0.2;
+        }
+        sim.breakChunks(d.near(cx + Math.cos(a) * r, 1.5 + (k % 3) * 3.5, cz + Math.sin(a) * r, reach));
+        // (The hand-over's slices, as the zone's ticks would make them.)
+        sim.stepPolyHandover(k % 2 === 1);
+      }
+    }
+    sim.stepPolyHandover(true);
+    for (const built of d.polyBuilt()) sim.restoreBuilding(built.index);
+  }
+  sim.setMiamiPoly(null);
 }
 
 /** What the zone asks of the room's rebuild (rebuilds.ts) for Miami's polygon buildings. */
@@ -133,13 +180,18 @@ export class MiamiZone {
       this.idle = 0;
       if (!this.awake) this.wake();
       this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
+      // Cut buildings' chunk colliders still going in: this tick's slice (Simulation's hand-over).
+      this.sim.stepPolyHandover();
       this.sweep();
       if (this.awake) this.districts.update(near);
       return;
     }
     if (!this.awake) return;
     if (++this.idle >= this.lingerTicks) this.sleep();
-    else this.districts.update(near);
+    else {
+      this.sim.stepPolyHandover();
+      this.districts.update(near);
+    }
   }
 
   /** A player is about to appear at (x, z) (a place link's start): wakes the zone first if that's near it. */
@@ -230,13 +282,15 @@ export class MiamiZone {
   /**
    * Works out the zone's ground and seawall pieces (Physics zonePieces: triangulations, wall boxes, trimesh arrays, once
    * a process) and makes and frees them once, so V8 has compiled that code: the server's warm-up calls it before anyone
-   * joins (warmup.ts), and the first wake then costs a tick what any wake does (~50 ms cold otherwise). The buildings'
-   * data stays unloaded. Leaves the zone asleep.
+   * joins (warmup.ts), and the first wake then costs a tick what any wake does (~50 ms cold otherwise). With `poly`
+   * (the polygon module, loaded by the caller) it also runs a polygon building's first hit on two made-up buildings
+   * (primePoly). The buildings' data stays unloaded. Leaves the zone asleep and the simulation as it was.
    */
-  prime(): void {
+  prime(poly?: MiamiPolyModule): void {
     if (!this.present || this.awake) return;
     this.physics.buildZone('miami');
     this.physics.freeZone('miami');
+    if (poly) primePoly(this.sim, poly);
   }
 
   /** Frees everything it holds (the room's dispose). */

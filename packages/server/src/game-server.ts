@@ -177,7 +177,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const prime = await primePhysicsStep();
     console.log(`Physics step ${prime.optimised ? 'optimised' : 'not yet optimised'} after ${prime.ms} ms`);
     const start = performance.now();
-    const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks);
+    // The polygon buildings' code (no Miami data: that loads at a room's first wake), for the warm-up's made-up first hit.
+    const miamiPoly = options.miamiDestruction === false ? undefined : await import('@game/shared/miami-poly');
+    const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks, undefined, miamiPoly);
     console.log(`Warmed up: ${w.ticks} ticks in ${Math.round(performance.now() - start)} ms (${w.cruisers} cruisers, ${w.officers} officers, ${w.chunks} chunks down)`);
   }
   const rooms = new RoomManager(

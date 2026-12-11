@@ -83,6 +83,13 @@ export const WARSHIP_ID_BASE = 96;
 /** The pilot's keys: Space climbs, C descends, Q swings the jet's nozzle, R works its gear. */
 const FLY_BUTTONS = { rise: Buttons.Rise, dive: Buttons.Dive, nozzle: Buttons.Switch, gear: Buttons.Reload } as const;
 
+/**
+ * A cut Miami polygon building's chunk colliders go into the physics this many a tick, over every building being
+ * handed over (Simulation's hand-over, below `setMiamiPoly`). Measured: about 7 microseconds a collider here, so a
+ * slice is under 2 ms, where a thousand-chunk tower's all at once was 4 to 10 ms in the tick of its first hit.
+ */
+export const POLY_COLLIDERS_A_TICK = 250;
+
 /** Impact speed (m/s, into the wall) that breaks a wall panel. A parked-speed nudge doesn't. */
 export const BREAK_SPEED = 6;
 /** A tank breaks walls from this speed (m/s): it pushes through them at a crawl. */
@@ -323,10 +330,9 @@ export class Simulation {
       this.addBuildings(buildings);
       this.onDistrictWake?.(buildings, district);
     };
-    // A polygon building's too: out of its tile's shared part (made again without it), its own chunks in.
-    this.destruction.onPolyWake = (building) => {
-      this.miamiPoly?.colliders.exclude(this.physics, building.poly!.b);
-      this.addBuildings([building]);
+    // A polygon building's too, a slice a tick: its own chunks in, then out of its tile's shared part (handOver).
+    this.destruction.onPolyWake = (building, at) => {
+      this.handOver(building, at);
       this.onPolyWake?.(building);
     };
     this.props = new PropField(layout);
@@ -407,11 +413,17 @@ export class Simulation {
     if (isTank(v) ? incoming < TANK_BREAK_SPEED : incoming < BREAK_SPEED || incoming * carSpec(v).mass < BREAK_MOMENTUM) return false;
     const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
-    const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
+    const cx = v.x - hit.nx * reach;
+    const cz = v.z - hit.nz * reach;
+    const near = this.destruction.near(cx, 0.9, cz, radius);
+    // A car is through the hole in the tick it makes it: a polygon building still being handed over here (just cut by
+    // this hit, or by a blast a tick or two ago) gets the rest of its colliders now and leaves its shared part.
+    const opened = this.polyHandover.length > 0 && this.finishHandoverAt(cx, cz, radius);
     if (hit.chunk === undefined) {
       // A zone's building mesh (SweepHit.mesh): `near` has just cut the polygon building behind it, if it is one that
       // can be destroyed. Its wall pieces at the contact break; nothing there (a hero, destruction off) is a plain crash.
-      if (!near.length) return false;
+      // (Nothing standing at the contact of a building just taken out of its part: its wall is already down there.)
+      if (!near.length) return opened;
       this.breakChunks(near, v.driver ?? 0);
       return true;
     }
@@ -602,7 +614,8 @@ export class Simulation {
    * world/miami/poly-source.ts polySource, `colliders` the BlockoutColliders that fills this physics world), or with
    * null takes them away. Does nothing when `miamiDestruction` is off.
    *
-   * Given: `Destruction.near`, `breakChunks`, `applyDestroyed` and vehicles' hard hits cut a building at its first hit;
+   * Given: `Destruction.near`, `breakChunks`, `applyDestroyed` and vehicles' hard hits cut a building at its first hit
+   * (its chunks' colliders go in a slice a tick, `stepPolyHandover`, and it stays in its shared part until the last);
    * chunk ids kept aside while there was no source (a client far from Miami) are applied now, their buildings cut, and
    * returned as `applyDestroyed` returns them (the caller's views show them), landed topples' debris fields with them.
    *
@@ -633,10 +646,131 @@ export class Simulation {
     return this.miamiPoly !== null;
   }
 
+  /**
+   * The hand-over of a cut polygon building from its tile's shared collider part to its own chunks' colliders.
+   *
+   * A big building is a thousand chunks, and making their colliders in the tick of its first hit cost 4 to 10 ms here
+   * (three times that on the production box). So they go in POLY_COLLIDERS_A_TICK a tick over every building being
+   * handed over (oldest first; a building's own nearest the hit that cut it first), the first slice in the tick of the
+   * hit itself: a building of up to 250 chunks (the median is 120) is handed over at once, as before. **Until its last
+   * chunk is in, the building stays in its shared part**: it is still its whole solid prism, so nothing is walk-through
+   * at any tick, and a hole blown in it opens only when the hand-over ends (at most `ceil(chunks / 250) - 1` ticks
+   * late: four ticks, 133 ms, for the biggest). Meanwhile the chunk colliders already in lie inside the prism or on
+   * its faces, solid twice over there, which no query here can tell from solid once (a ray or a sweep meets the prism
+   * or a chunk at the same wall face; the chunk a ray names, if any, is one standing). A chunk that falls before its
+   * turn gets no collider (only its rubble). When the last is in, the part is made again without the building, and
+   * from then on its collision is its standing chunks alone (test: poly-handover.test.ts). One exception to the pace:
+   * a vehicle's hard hit ends the hand-over of the building it hits in that tick (`finishHandoverAt`), because the car
+   * goes through the hole it makes in the same tick and would meet the prism in the next.
+   *
+   * The pace is the simulation's clock (`clock`, the room's tick on the server and the server's tick as a client
+   * reckons it): each of its ticks allows POLY_COLLIDERS_A_TICK colliders. `stepPolyHandover()` and `applyInput` both
+   * move it on, and neither twice in a tick (the server's Miami zone calls the first once a tick, so the hand-over
+   * doesn't wait for anyone's input; a client's prediction has the second).
+   */
+  private polyHandover: { building: DestructibleBuilding; ids: number[]; next: number }[] = [];
+  /** Chunk ids of the buildings being handed over whose collider isn't in yet. */
+  private polyWaiting = new Set<number>();
+  /** The clock's tick the hand-over's budget was last set in, and what is left of it. */
+  private polyTick = NaN;
+  private polyBudget = 0;
+
+  /** Chunk colliders still to go in for the buildings being handed over (0: every cut building is its chunks alone). */
+  get polyPending(): number {
+    return this.polyWaiting.size;
+  }
+
+  /** Whether a cut polygon building is still being handed over (its prism is still in its shared part). */
+  polyHandingOver(index: number): boolean {
+    return this.polyHandover.some((h) => h.building.index === index);
+  }
+
+  /** Starts a cut polygon building's hand-over: its chunks queued nearest `at` first, and this tick's share made now. */
+  private handOver(building: DestructibleBuilding, at?: { x: number; y: number; z: number }): void {
+    const ids: number[] = [];
+    for (let i = 0; i < building.count; i++) ids.push(building.first + i);
+    if (at) {
+      const d = this.destruction;
+      const far = new Float64Array(building.count);
+      for (let i = 0; i < building.count; i++) {
+        const c = d.chunk(building.first + i)!;
+        far[i] = (c.x - at.x) ** 2 + (c.y - at.y) ** 2 + (c.z - at.z) ** 2;
+      }
+      ids.sort((p, q) => far[p - building.first]! - far[q - building.first]! || p - q);
+    }
+    for (const id of ids) this.polyWaiting.add(id);
+    this.polyHandover.push({ building, ids, next: 0 });
+    this.pumpPoly();
+  }
+
+  /**
+   * Moves the polygon buildings' hand-over on: what this tick of the clock still allows of its POLY_COLLIDERS_A_TICK
+   * chunk colliders, and each building whose last is in leaves its shared part. Call once a tick while Miami's polygon
+   * buildings are given (the server's Miami zone does); with nothing to do it costs a length check. `all` puts in
+   * everything still waiting at once, whatever the clock says (tests, tools, the server's warm-up).
+   */
+  stepPolyHandover(all = false): void {
+    if (this.polyHandover.length) this.pumpPoly(all);
+  }
+
+  private pumpPoly(all = false): void {
+    const now = this.clock();
+    if (now !== this.polyTick) {
+      this.polyTick = now;
+      this.polyBudget = POLY_COLLIDERS_A_TICK;
+    }
+    if (all) this.polyBudget = Infinity;
+    const d = this.destruction;
+    while (this.polyHandover.length) {
+      const h = this.polyHandover[0]!;
+      while (h.next < h.ids.length && this.polyBudget > 0) {
+        const id = h.ids[h.next++]!;
+        // (One that fell meanwhile has left the set: no collider.)
+        if (!this.polyWaiting.delete(id)) continue;
+        this.physics.addChunk(d.chunk(id)!);
+        this.polyBudget--;
+      }
+      if (h.next < h.ids.length) return;
+      // Its last chunk is in: out of its shared part (made again without it), and its collision is its chunks alone.
+      this.polyHandover.shift();
+      this.miamiPoly?.colliders.exclude(this.physics, h.building.poly!.b);
+    }
+    if (all) this.polyBudget = 0;
+  }
+
+  /**
+   * Ends the hand-over of every building within `reach` of (x, z) (its box in plan) at once, whatever the tick's
+   * budget: a vehicle's hit, which must find the hole it makes open this tick. Returns whether any was ended.
+   */
+  private finishHandoverAt(x: number, z: number, reach: number): boolean {
+    const bounds = this.miamiPoly?.source.bounds;
+    if (!bounds) return false;
+    let any = false;
+    for (let k = this.polyHandover.length - 1; k >= 0; k--) {
+      const h = this.polyHandover[k]!;
+      const at = h.building.poly!.b * 4;
+      if (x < bounds[at]! - reach || z < bounds[at + 1]! - reach || x > bounds[at + 2]! + reach || z > bounds[at + 3]! + reach) continue;
+      for (; h.next < h.ids.length; h.next++) {
+        const id = h.ids[h.next]!;
+        if (this.polyWaiting.delete(id)) this.physics.addChunk(this.destruction.chunk(id)!);
+      }
+      this.polyHandover.splice(k, 1);
+      this.miamiPoly!.colliders.exclude(this.physics, h.building.poly!.b);
+      any = true;
+    }
+    return any;
+  }
+
   /** A cut polygon building's collision out (chunks, rubble, mound, field), its prism back in its shared part, the views told. */
   private dropPoly(b: DestructibleBuilding): void {
     const ids: number[] = [];
     for (let i = 0; i < b.count; i++) ids.push(b.first + i);
+    // Mid hand-over: what was still to come is forgotten (it never left its shared part).
+    const k = this.polyHandover.findIndex((h) => h.building.index === b.index);
+    if (k >= 0) {
+      this.polyHandover.splice(k, 1);
+      for (const id of ids) this.polyWaiting.delete(id);
+    }
     this.physics.removeBuilding(b.id, ids, fieldKey(b.id));
     this.miamiPoly?.colliders.include(this.physics, b.poly!.b);
     this.onPolyFree?.(b);
@@ -695,8 +829,11 @@ export class Simulation {
       let m = mounds.get(b.index);
       if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
       const buried = !!m && this.destruction.inMound(id, m);
+      const rubble = !buried && !this.destruction.toppled(id);
+      // A polygon building's chunk whose collider wasn't in yet (its hand-over): made only if it leaves rubble, which is cut from it.
+      if (this.polyWaiting.delete(id) && rubble) this.physics.addChunk(this.destruction.chunk(id)!);
       // A toppled block's pieces land in its field, not where they stood.
-      this.physics.removeChunk(id, !buried && !this.destruction.toppled(id));
+      this.physics.removeChunk(id, rubble);
     }
     for (const [index, m] of mounds) this.physics.setMound(this.destruction.building(index)!.id, m);
   }
@@ -988,6 +1125,8 @@ export class Simulation {
 
   /** Applies one input for one player: getting in or out, then walking or driving. */
   applyInput(id: number, input: InputCommand, dt: number): void {
+    // Cut polygon buildings' colliders still going in: the next slice once the clock has moved on (handOver).
+    if (this.polyHandover.length) this.pumpPoly();
     const p = this.players.get(id);
     if (!p) return;
     this.step(id, p, input, dt);

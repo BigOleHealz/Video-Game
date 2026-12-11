@@ -968,7 +968,7 @@ export function polyFracture(prisms: readonly PolyPrism[], options: PolyFracture
 }
 
 /** The building's prisms from the decoded blockout (heights from prismBottom / prismTop, to the millimetre; rings from prismRings). */
-export function blockoutPrisms(d: MiamiBlockout, b: number): PolyPrism[] {
+export function blockoutPrisms(d: Pick<MiamiBlockout, 'buildingPrism' | 'prismBottom' | 'prismTop' | 'prismRing' | 'ringStart' | 'xz'>, b: number): PolyPrism[] {
   const out: PolyPrism[] = [];
   for (let p = d.buildingPrism[b] ?? 0; p < (d.buildingPrism[b + 1] ?? 0); p++) out.push({ bottom: mm(d.prismBottom[p]!), top: mm(d.prismTop[p]!), rings: prismRings(d, p) });
   return out;

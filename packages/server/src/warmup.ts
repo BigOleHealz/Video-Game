@@ -1,5 +1,6 @@
 import { Buttons, MAINLAND, MAX_HEAT, physicsStepProbe, type InputCommand } from '@game/shared';
 import { setFlagsFromString } from 'node:v8';
+import type { MiamiPolyModule } from './miami-zone';
 import type { Room } from './room';
 
 /**
@@ -42,16 +43,18 @@ const WALKERS = 9;
  * tiers for 10 s and more: about a third over the warm cost per tick, on a server that runs for hours after it.
  *
  * `makeRoom` makes a room as the server's own are made, with these options on top: the police on for everyone and
- * every player kept at five stars. Each room is disposed afterwards.
+ * every player kept at five stars. Each room is disposed afterwards. `miamiPoly`: the polygon buildings' module, when
+ * Miami's buildings can be destroyed, for the first room's made-up first hit (miami-zone.ts primePoly).
  */
-export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number; k9s: boolean }) => Room, ticks = WARM_UP_TICKS, recheckTicks = WARM_UP_RECHECK_TICKS): WarmUpReport {
+export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: number; k9s: boolean }) => Room, ticks = WARM_UP_TICKS, recheckTicks = WARM_UP_RECHECK_TICKS, miamiPoly?: MiamiPolyModule): WarmUpReport {
   tierUpSooner();
   const extra = { policeOn: true, startingHeat: MAX_HEAT, k9s: false };
   const first = play(makeRoom(extra), ticks);
   for (let t = 1; t <= ticks; t++) first.step(t);
   const report = first.report();
-  // Real Miami's ground and seawalls, worked out and made once (miami-zone.ts prime): its first wake is then a tick like any.
-  first.room.miami.prime();
+  // Real Miami's ground and seawalls, worked out and made once (miami-zone.ts prime): its first wake is then a tick like
+  // any. With the polygon module, a made-up building's first hit too (primePoly), so a real one's isn't V8's first.
+  first.room.miami.prime(miamiPoly);
   first.room.dispose();
   if (recheckTicks > 0) {
     const second = play(makeRoom(extra), recheckTicks);

@@ -42,7 +42,12 @@ function world(ids: readonly string[], options: { miamiDestruction?: boolean } =
   sim.setMiamiPoly({ source, colliders });
   return { sim, colliders };
 }
-const cut = (sim: Simulation, id: string): DestructibleBuilding => sim.destruction.ensureBuilding(POLY_INDEX + at(id))!;
+/** Cuts a building and puts all its chunks' colliders in at once (the hand-over a slice a tick is poly-handover.test.ts). */
+const cut = (sim: Simulation, id: string): DestructibleBuilding => {
+  const b = sim.destruction.ensureBuilding(POLY_INDEX + at(id))!;
+  sim.stepPolyHandover(true);
+  return b;
+};
 /** A wall piece's outward normal in the world (its local +z). */
 const normal = (c: Chunk): { x: number; z: number } => ({ x: Math.sin(c.yaw!), z: Math.cos(c.yaw!) });
 /** A ray at a wall piece's middle from `back` m outside it, along its inward normal. */
@@ -343,6 +348,7 @@ describe("the simulation gives and takes Miami's polygon buildings", () => {
     const back = sim.setMiamiPoly({ source, colliders });
     expect([...back].sort((p, q) => p - q)).toEqual([...fallen].sort((p, q) => p - q));
     expect(woken).toEqual([TURNED, TOWER, TURNED]);
+    sim.stepPolyHandover(true);
     expect(colliders.excluded(at(TURNED))).toBe(true);
     expect(physics.raycast(wall.x + Math.sin(wall.yaw!) * 3, wall.y, wall.z + Math.cos(wall.yaw!) * 3, -Math.sin(wall.yaw!), 0, -Math.cos(wall.yaw!), 4.5)).toBeNull();
     // Giving the same source again changes nothing.
