@@ -9,6 +9,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
 | 5 | `py/handfix.py derive`, then `apply` | NOAA 2021 LiDAR roof plan + the shipped OSM outlines | `py/handfix.json` (committed); `apply` patches `buildings.json`, `meta.json` and the register in place (build.py also applies it) |
+| 6 | `py/coast.py` | `assets/miami/shoreline.json` (NOAA CUSP) + `landuse.json` (OSM beach and sand) | `packages/shared/src/world/miami/coast-data.ts` (the game's Miami lands, MI3) |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -21,6 +22,7 @@ python3 landmarks.py
 python3 build.py                        # applies py/handfix.json
 python3 handfix.py derive               # only to re-trace: Clevelander outline, tower shafts (~10 s, 25 tiles)
 python3 handfix.py apply                # patch the shipped files without a full rebuild
+python3 coast.py                        # Miami lands -> shared coast-data.ts; also lists buildings and streets over water; --plot out.png draws it
 python3 county_check.py                 # optional, local report
 python3 lidar.py spot                   # optional: the method against the packet's LiDAR controls
 cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appearance vs status, rights
