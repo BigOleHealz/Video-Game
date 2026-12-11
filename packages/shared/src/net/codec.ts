@@ -26,6 +26,7 @@ import { PROP_STATE_TYPE, PropCodecError, propSize, readProps, writeProps, type 
 import { FISH_MARKET_ACTION_TYPE, FISH_MARKET_STATE_TYPE, FishMarketCodecError, fishMarketSize, readFishMarket, writeFishMarket, type FishMarketActionMessage, type FishMarketStateMessage } from './fish-market-codec';
 import { FISHING_ACTION_TYPE, FISHING_LINES_TYPE, FISHING_STATE_TYPE, FishingCodecError, fishingSize, readFishing, writeFishing, type FishingActionMessage, type FishingLinesMessage, type FishingStateMessage } from './fishing-codec';
 import { DRINK_ACTION_TYPE, DRINK_STATE_TYPE, DrinkCodecError, drinkSize, readDrink, writeDrink, type DrinkActionMessage, type DrinkStateMessage } from './drink-codec';
+import { FORT_GUNS_TYPE, FortGunCodecError, fortGunsSize, readFortGuns, writeFortGuns, type FortGunsMessage } from './fort-gun-codec';
 import { TRUCK_ACTION_TYPE, TRUCK_STATE_TYPE, TruckCodecError, truckSize, readTruck, writeTruck, type TruckActionMessage, type TruckStateMessage } from './truck-codec';
 import { LOOKS_TYPE, OWNER_UNLOCK_TYPE, SET_LOOK_TYPE, LookCodecError, lookSize, readLookMessage, writeLookMessage, type LooksMessage, type OwnerUnlockMessage, type SetLookMessage } from './look-codec';
 import { WALL_STATE_TYPE, WallCodecError, wallSize, readWalls, writeWalls, type WallStateMessage } from './wall-codec';
@@ -68,6 +69,7 @@ export * from './throw-codec';
 export * from './gear-codec';
 export * from './gun-store-codec';
 export * from './fishing-codec';
+export * from './fort-gun-codec';
 export * from './session-codec';
 import { WANTED_OFF, type HeatPhase, type WantedView } from '../heat';
 import { MAX_PICKUPS_PER_SNAPSHOT, type WeaponPickup } from '../pickups';
@@ -126,6 +128,7 @@ export const MessageType = {
   FishMarketAction: FISH_MARKET_ACTION_TYPE,
   FishMarketState: FISH_MARKET_STATE_TYPE,
   TruckState: TRUCK_STATE_TYPE,
+  FortGuns: FORT_GUNS_TYPE,
   TruckAction: TRUCK_ACTION_TYPE,
   FishingAction: FISHING_ACTION_TYPE,
   FishingState: FISHING_STATE_TYPE,
@@ -455,7 +458,7 @@ export interface SnapshotMessage {
   mags?: readonly Mag[];
 }
 
-export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | GunStoreActionMessage | GunStoreStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | RaceActionMessage | FishMarketActionMessage | FishMarketStateMessage | TruckStateMessage | TruckActionMessage | SmuggleStateMessage | FishingActionMessage | FishingStateMessage | FishingLinesMessage;
+export type Message = HelloMessage | JoinMessage | InputMessage | SnapshotMessage | CasinoActionMessage | CasinoStateMessage | BankActionMessage | BankStateMessage | MarketActionMessage | MarketStateMessage | CourtStateMessage | EstateActionMessage | EstateStateMessage | VolleyStateMessage | SpearStateMessage | RidesMessage | SkateRunMessage | SkydiveStateMessage | GearActionMessage | GearStateMessage | GunStoreActionMessage | GunStoreStateMessage | DrinkActionMessage | DrinkStateMessage | ZombieStateMessage | ZombieActionMessage | SetLookMessage | LooksMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | OwnerUnlockMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | RaceActionMessage | FishMarketActionMessage | FishMarketStateMessage | TruckStateMessage | TruckActionMessage | SmuggleStateMessage | FishingActionMessage | FishingStateMessage | FishingLinesMessage | FortGunsMessage;
 
 const HEADER = 2;
 /** Swim state: mode and flags, vault/climb ticks, push ticks, and breath. */
@@ -721,6 +724,7 @@ export function encode(message: Message): ArrayBuffer {
   else if (message.type === MessageType.DrinkAction || message.type === MessageType.DrinkState) size += drinkSize(message);
   else if (message.type === MessageType.FishMarketAction || message.type === MessageType.FishMarketState) size += fishMarketSize(message);
   else if (message.type === MessageType.TruckAction || message.type === MessageType.TruckState) size += truckSize(message);
+  else if (message.type === MessageType.FortGuns) size += fortGunsSize(message);
   else if (message.type === MessageType.FishingAction || message.type === MessageType.FishingState || message.type === MessageType.FishingLines) size += fishingSize(message);
   else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) size += lookSize(message);
   else size += 4 + 4 + 2 + message.players.length * PLAYER_BYTES + message.players.filter((p) => p.ride).length * RIDE_BYTES + message.players.filter((p) => p.driveBy !== undefined).length * DRIVE_BY_BYTES + message.players.filter(hasLedge).length * LEDGE_BYTES + message.players.filter((p) => p.jetpack).length * JET_FUEL_BYTES + message.players.filter(hasScooter).length * SCOOTER_BYTES + message.players.filter(jetFlying).length * JET_VY_BYTES + message.players.filter(plainFall).length * THROW_VY_BYTES + message.players.filter(hasWing).length * (WING_BYTES + WING_JET_FLAG_BYTES) + message.players.filter(hasJet).length * WING_JET_BYTES + 1 + message.vehicles.length * VEHICLE_BYTES + message.vehicles.filter(dented).length * DENT_BYTES + message.vehicles.filter((v) => v.vy !== undefined).length * 4 + message.vehicles.filter((v) => aimed(v.model)).length * TURRET_BYTES + message.vehicles.filter((v) => v.model === VehicleModel.Destroyer).length * (MOUNT_BYTES + MAGAZINE_BYTES) + message.vehicles.filter((v) => flying(v.model)).length * FLARE_COUNT_BYTES + message.vehicles.filter((v) => loaded(v.model)).length * BAG_COUNT_BYTES + message.vehicles.filter(boatWreck).length * WRECK_AGE_BYTES + message.vehicles.filter(glazed).length * 2 + message.vehicles.filter((v) => v.crushed).length * CRUSH_BYTES + 2 + message.chunks.length * 2 + 1 + message.shots.length * SHOT_BYTES + message.shots.filter((s) => s.car !== undefined).length * 2 + 1 + message.blasts.length * BLAST_BYTES + 1 + message.peds.length * PED_BYTES + 1 + (message.drops?.length ?? 0) * DROP_BYTES + 1 + (message.swings?.length ?? 0) * SWING_BYTES + 1 + (message.pickups?.length ?? 0) * PICKUP_BYTES + 1 + (message.marine?.length ?? 0) * MARINE_BYTES + 1 + (message.helis?.length ?? 0) * HELI_BYTES + 1 + (message.treasures?.length ?? 0) * TREASURE_BYTES + 1 + (message.bridges?.length ?? 0) * BRIDGE_BYTES + 2 + (message.glass?.length ?? 0) * 4 + 1 + (message.rockets?.length ?? 0) * ROCKET_BYTES + 1 + (message.burning?.length ?? 0) * 2 + 1 + (message.flaming?.length ?? 0) * 2 + 1 + (message.squashed?.length ?? 0) * 2 + 1 + (message.splatted?.length ?? 0) * 2 + 1 + (message.ejected?.length ?? 0) * EJECT_BYTES + 1 + (message.flares?.length ?? 0) * SALVO_BYTES + 1 + (message.threats?.length ?? 0) * THREAT_BYTES + 1 + (message.smoke?.length ?? 0) * SMOKE_BYTES + 1 + (message.charges?.length ?? 0) * CHARGE_BYTES + throwBytes(message) + 1 + (message.dogs?.length ?? 0) * DOG_BYTES + droneBytes(message.drones) + magBytes(message.mags);
@@ -799,6 +803,8 @@ export function encode(message: Message): ArrayBuffer {
     writeFishMarket(message, view, o);
   } else if (message.type === MessageType.TruckAction || message.type === MessageType.TruckState) {
     writeTruck(message, view, o);
+  } else if (message.type === MessageType.FortGuns) {
+    writeFortGuns(message, view, o);
   } else if (message.type === MessageType.FishingAction || message.type === MessageType.FishingState || message.type === MessageType.FishingLines) {
     writeFishing(message, view, o);
   } else if (message.type === MessageType.SetLook || message.type === MessageType.Looks || message.type === MessageType.OwnerUnlock) {
@@ -1918,6 +1924,14 @@ function decodeMessage(data: ArrayBuffer | Uint8Array): Message {
       return readFishMarket(type, view, o, need);
     } catch (error) {
       if (error instanceof FishMarketCodecError) throw new ProtocolError(error.message);
+      throw error;
+    }
+  }
+  if (type === MessageType.FortGuns) {
+    try {
+      return readFortGuns(view, o, need);
+    } catch (error) {
+      if (error instanceof FortGunCodecError) throw new ProtocolError(error.message);
       throw error;
     }
   }

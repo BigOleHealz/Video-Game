@@ -971,4 +971,27 @@ Every building whose height is not measured or published.
 - MI4: **bascule leaves** (Brickell Avenue, South Miami Avenue, the two Venetian Way draws) are drawn closed at an estimated leaf length (21 m) and hinge position (mid span); they don't open yet.
 - MI4: **approaches on land** ease to the street level (y 0) within 3 m when the LiDAR ground is within 1 m of it, because MI3's land is flat; the causeway fill is a trapezoid with 1:2 slopes under the measured road, not the real island shapes.
 - MI4: **lane counts** follow OSM; FHWA lists MacArthur as 4 lanes each way in places where we draw 3.
+<!-- codex-civic:begin -->
+- **Civic landmarks (#1346, `tools/miami/py/codex_civic.py` -> `assets/miami/civic.json`, Codex handoffs 4a and 5a).** 20 landmark rows, 21 facade records, 40 site features, 42 OSM outlines (33 attached to `buildings.json`, largest deviation 0.0 m), 90 photo references ({'doubtful': 16, 'good': 52, 'not-a-photo': 22}); no image bytes ship.
+- Civic roofs are our NOAA 2021 LiDAR (class-6 P90 minus class-2 P50) as the research measured them; they equal the `buildings.json` roofs. Published heights are not used: no civic site was finished or altered after 2021.
+- **Courthouse crown:** `buildings.json` roof 89.45 m is a stepped-roof tread; the cupola apex 102.4 m (+-0.5 m, LiDAR return cluster plus the National Register's 336 ft) is `heightNotes` in `civic.json`. A larger overall figure from a county document is **not shipped** (county-derived); MI10 builds the pyramid from the 87.3-87.6 m ledge to the apex.
+- **Police HQ and Old City Hall** stay 15.31 m apart as mapped (open paved approach in the 2023 ortho; a connector, if any, is unverified): feature `hq-old-city-hall-gap`.
+- **Estimated in the research (not measured):** podium heights are blank for most sites; floor-to-floor values carry their own uncertainty; site-feature positions and sizes read from the orthophoto or drawings are estimates (see each row's `basis`, `positionUncertaintyM`); the Convention Center fin projection (0.99 m, band 0.89-1.09 m) and east canopy depth (18-23 m) are scaled from drawings and the aerial; 1111 Lincoln Road deck elevations are +-0.9 m estimates; the Arsht bridge clearance 6.1 +-0.6 m is estimated.
+- **Rejected under the county rule:** 5 values dropped (listed in `civic.json` `meta.rejected`), 5 county URLs stripped, 1 note sentences cut.
+- **Photos:** references only. NOAA orthophoto tiles and the one published rendering are flagged `not-a-photo`; rows with confidence below high or a stale-design flag are `doubtful`.
+- The generated **Landmarks** table above lists these rows after the next full `build.py` run.
+<!-- codex-civic:end -->
 
+<!-- codex-water:begin (tools/miami/py/codex_water.py rewrites this block) -->
+
+### Water, ground and port (Codex lane C, #1343 #1344 #1347)
+
+- **Bathymetry** (`assets/miami/water/bathymetry.bin`): NOAA BlueTopo + CUDEM 10 m grid, quantised to 1 cm. Holdout median absolute error 0.253 m, bias -0.226 m (grid deeper than ENC), max 4.464 m: 100 holdouts are over 1 m, so #1344's 1 m target is not met. 1377 water cells sit above MHW and 294 above +1 m NAVD88 (nearshore topography/structure); they keep their source values.
+- **Seawall crests** (`seawalls.json`): of 23.3 km of hard wall, 30.3% has a measured 2021 LiDAR cap (+-0.15-0.20 m), 22.9% an **estimated** crest (LiDAR strip proxy at an image edge, +-0.45 m, `crestBasis: estimated`) and 46.8% none (`open`). Estimated crests must never be shown as measured; open walls take a local rule and stay flagged. 2021 caps predate rebuilt walls (Fisher resident marina, Brickell Key works).
+- **Grade breaks** (`grade-breaks.json`): 62 estimated lines (ramp starts/ends are bracketing approach/deck elevations, not step heights) and 18 LiDAR-measured lines.
+- **Beach** (`beach.json`): station zero is Ocean Drive centreline + 5.5 m (kerb median 5.50 m in 2023); dune crest/toe, vegetation and dry-sand lines are estimated image/terrain picks; 157 stations have no usable ground (hydroflattened or overbuilt, raw kept).
+- **Bridges** (`bridges.json`): soffits are published MHW clearances plus local MHW; Venetian fixed spans give the middle-span centre only; Rickenbacker West's drawing-derived clearance is withheld (county document); I-395's as-built soffit is open.
+- **Marinas** (`marinas.json`): basin beds are medians of small water-cell windows (estimates); 1 without a position (maule-lake), 4 outside the bathymetry grid.
+- **PortMiami** (`port.json`): 45+ footprints/berth lines are imagery estimates (+-20-26 m ends); berth 4-6 crests are 2021 apron proxies; Terminal G is the Nov 2025 construction envelope with its December 2026 stage unverified; cargo groups are a Nov 2025 count before yard phase II.
+
+<!-- codex-water:end -->

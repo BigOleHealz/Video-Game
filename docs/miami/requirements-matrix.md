@@ -18,13 +18,13 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 830 |
+| Ticketed | 857 |
 | Built | 71 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
 | Epic decision | 1 |
-| **All** | **948** |
+| **All** | **975** |
 
 Open owner decisions are listed on epic [#1207] under *Questions for the owner*. Until one is answered, the ticket builds the default named in its body.
 
@@ -237,7 +237,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-10-MI7-3 | Española Way as a pedestrian lane. *(§10 Phases table, MI7)* | world | [#1274] | Ticketed |
 | SPEC-10-MI7-4 | Lincoln Road mall. *(§10 Phases table, MI7)* | world | [#1275], [#1437], [#1438] | Ticketed |
 | SPEC-10-MI7-5 | Flamingo Park. *(§10 Phases table, MI7)* | world | [#1276], [#1439] | Ticketed |
-| SPEC-10-MI7-6 | Lummus palms, cafés and lifeguard towers of our own design. *(§10 Phases table, MI7)* | visual | [#1277], [#1446], [#1447], [#1448], [#1449] | Ticketed |
+| SPEC-10-MI7-6 | Lummus palms, cafés and lifeguard towers of our own design. *(§10 Phases table, MI7)* | visual | [#1277], [#1446], [#1447], [#1449] | Ticketed |
 | SPEC-10-MI7-7 | Neon (emissive only) and parking in the South Beach fabric. *(§10 Phases table, MI7)* | visual | [#1276], [#1353], [#1356], [#1444], [#1502] | Ticketed |
 | SPEC-10-MI7-8 | Places ?at=espanola-way, ?at=lincoln-road, ?at=washington-ave. *(§10 Phases table, MI7 places)* | names | [#1270], [#1274], [#1275] | Ticketed |
 | SPEC-10-MI7-9 | MI7 gate: Low under 800k triangles and 270 draws at the new perf positions. *(§10 Phases table, MI7)* | perf | [#1278] | Ticketed |
@@ -394,7 +394,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DECO-WA7 | Española Way: the pink Mediterranean lane with string lights, with Kill Your Idle and Lost Weakend frontages. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1274] | Ticketed |
 | DECO-WA8 | Lincoln Road pedestrian mall with the Colony Theatre as 'Colonie Theatre'. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1275], [#1437] | Ticketed |
 | DECO-WA9 | Ocean Rescue headquarters (Streamline, at 10th Street) on the beach as the beach rescue HQ. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1447] | Ticketed |
-| DECO-WA10 | The real lifeguard towers are copyrighted artworks: ours are our own designs in the same spirit, each a different design in bright colours, code-built. *(§Slice 3 Deco District, Iconic buildings)* | rights | [#1277], [#1447], [#1448] | Ticketed |
+| DECO-WA10 | The real lifeguard towers are copyrighted artworks, so none is copied. **Amended by the owner 2026-12-11:** all ten stations reuse one existing stand model, each in its own bright colour scheme (no per-station design). *(§Slice 3 Deco District, Iconic buildings; owner reuse rule)* | rights | [#1277], [#1447] | Ticketed |
 | DECO-WA11 | Lincoln Road is pedestrian from the bayside to Washington then a street to Collins, with shade canopies, fountains, shops and restaurant tables down the middle; Española Way is pedestrian-only (cars blocked). *(§Slice 3 Deco District, Layout)* | world | [#1274], [#1275], [#1437], [#1438] | Ticketed |
 | DECO-WA12 | Lummus Park: rows of palms, lawn, wavy paved beachwalk, kiosks and restrooms. *(§Slice 3 Deco District, Layout)* | visual | [#1446] | Ticketed |
 | DECO-WA13 | Café terraces in front of every Ocean Drive hotel: tables, umbrellas and hostess stands on the pavement. *(§Slice 3 Deco District, Layout)* | visual | [#1449] | Ticketed |
@@ -448,7 +448,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DECO-46 | Hostesses with menus call to passers-by (barks, not text). *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1449], [#1555] | Ticketed |
 | DECO-47 | On the beach: the 2v2 volleyball game on one court, the other two courts with posed players. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1533] | Ticketed |
 | DECO-48 | A muscle-beach gym with pull-up bars and benches and NPC workout loops. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1533] | Ticketed |
-| DECO-49 | Lifeguard towers you can climb. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1447], [#1448] | Ticketed |
+| DECO-49 | Lifeguard towers you can climb. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1447] | Ticketed |
 | DECO-50 | Rollerbladers and skateboarders on the beachwalk. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1504], [#1533] | Ticketed |
 | DECO-51 | A banner plane flying the beach, shared and deterministic from the tick like the gulls. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1534], [#1559] | Ticketed |
 | DECO-52 | Cruising: Ocean Drive traffic held to about 25 mph with music from open cars. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1501] | Ticketed |
@@ -1015,11 +1015,11 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DATA-LM-lifeguard-8th | 8th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 | DATA-LM-lifeguard-10th | 10th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 | DATA-LM-lifeguard-12th | 12th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
-| DATA-LM-lifeguard-13th | 13th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-14th | 14th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-15th | 15th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-lincoln | Lincoln Road Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-17th | 17th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
+| DATA-LM-lifeguard-13th | 13th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-14th | 14th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-15th | 15th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-lincoln | Lincoln Road Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-17th | 17th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 
 ## `handoff-2/islands/brickell-key/notes-v2.md`
 
@@ -1108,15 +1108,50 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | AUD-5 | Perf positions exist for Downtown streets, the islands and crossings, the aerial worst case and the phone tier *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1326], [#1479], [#1480], [#1481], [#1541] | Ticketed |
 | AUD-6 | Fire cells, window holes, venue props and signs use per-district lazy tables like the chunk tables *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1325], [#1539] | Ticketed |
 | AUD-7 | Destruction is switched on per district (Ocean Drive, Collins, Washington/clubs) and traffic, police and pedestrians route round Miami rubble *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1325], [#1535], [#1536], [#1537], [#1538] | Ticketed |
-| AUD-8 | Civic landmarks missing from the packets are researched (G4) and then hand-built *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1346], [#1432], [#1433], [#1434], [#1435], [#1474], [#1475], [#1476], [#1477], [#1478] | Ticketed |
+| AUD-8 | Civic landmarks missing from the packets are researched (G4) and then hand-built *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1346], [#1432], [#1433], [#1434], [#1435], [#1474], [#1475], [#1476], [#1477], [#1478], [#1592], [#1593], [#1594], [#1595] | Ticketed |
 | AUD-9 | Every non-landmark footprint is dressed by the generic kit, one block-group ticket per tile, none skipped *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1296], [#1297], [#1362], [#1363], [#1365], [#1366], [#1367], [#1368], [#1369], [#1370], [#1371], [#1372], [#1373], [#1374], [#1375], [#1376], [#1377], [#1378], [#1379], [#1380], [#1381], [#1382], [#1383], [#1384], [#1386], [#1387], [#1388], [#1389], [#1390], [#1391], [#1392], [#1393], [#1394], [#1395], [#1396], [#1397], [#1398], [#1399], [#1400], [#1401], [#1402], [#1403], [#1404], [#1405], [#1406], [#1407], [#1408], [#1409], [#1410], [#1411], [#1412], [#1413], [#1414], [#1415], [#1416], [#1417], [#1418], [#1419], [#1420], [#1421] | Ticketed |
 | AUD-10 | Towers under construction in 2026 beyond the three MI9 crane sites are built at their evidenced stage *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1452], [#1453] | Ticketed |
 | AUD-11 | Every Miami data source has an attribution in CREDITS.md and the in-game credits *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1558] | Ticketed |
 | AUD-12 | A two-client Playwright test covers waking, sharing and sleeping the Miami zone *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1559] | Ticketed |
 | AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed |
 | AUD-14 | Roads, junctions, lanes and the walk graph exist for Miami before traffic and pedestrians *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1441], [#1450], [#1500], [#1503] | Ticketed |
+| AUD-CRYPTO-BEAR | A parody Crypto Bear stands at the real Miami Bull's spot (MDC Wolfson Campus, Building 1000, NE 1st Ave), in the bull's robotic faceted-metal, laser-eye design language, from a restyled CC bear model, stored in Miami-local coordinates *(owner 2026-12-11)* | visual | [#1637] | Ticketed |
 
 <!-- issue links -->
+
+## North extension (MI15, `docs/miami/NORTH.md`)
+
+Added 2026-12-11 when the owner answered question 2: the Convention Center, the Holocaust Memorial and the Botanical Garden wait for a separate phase after the south part. NORTH-20 to NORTH-26 (part B, the mainland to Wynwood) were added the same day.
+
+| Id | Requirement | Area | Tickets | Status |
+|---|---|---|---|---|
+| NORTH-1 | The north extension is a separate phase after the south part (owner, 2026-12-11): it starts only on the owner's go, and covers the land from z 1900 north to the Collins Canal and, east of Lake Pancoast, to about 24th Street, ending in an inlet; nothing of Mid-Beach is built *(NORTH.md, owner 2026-12-11)* | process | [#1584], [#1588] | Ticketed |
+| NORTH-2 | `MIAMI_NORTH` joins `MIAMI_SEA` in `MIAMI_EXTENT`; every "is this Miami" check reads it; the sea rectangles and `seaWalls()` are unchanged *(NORTH.md, owner 2026-12-11)* | world | [#1585] | Ticketed |
+| NORTH-3 | The zone's reach is re-measured with Miami land about 1.1 km from Isla Larga; idle and awake heap and tick stay within the gates *(NORTH.md, owner 2026-12-11)* | server | [#1585] | Ticketed |
+| NORTH-4 | Footprints, streets, land use, water and places north of z 1900 come from Overture with provenance and LiDAR roof heights; no footprint is clipped at z 1900 or at the new edge *(NORTH.md, owner 2026-12-11)* | data | [#1586] | Ticketed |
+| NORTH-5 | The extension follows the #1569 grid: one cell, tile and district per building; a new `collins-park` district of whole tiles; the tile row across z 1900 stays in `south-beach` *(NORTH.md, owner 2026-12-11)* | data | [#1586], [#1590] | Ticketed |
+| NORTH-6 | Lane counts for the extension's streets come from OSM tags (Geofabrik allowed 2026-12-11), class defaults only where untagged and flagged *(NORTH.md, owner 2026-12-11)* | data | [#1586], [#1603] | Ticketed |
+| NORTH-7 | The Codex "handoff-north" research (facades, photos, the memorial's layout, the garden, the canal's crests and bridges, the beach profile, lifeguard colours) is delivered and ingested *(NORTH.md, owner 2026-12-11)* | data | [#1587] | Ticketed |
+| NORTH-8 | The Collins Canal is the north shore with a seawall along Dade Boulevard; the bridges to Mid-Beach are left out and their approaches end in turnarounds *(NORTH.md, owner 2026-12-11)* | world | [#1588], [#1589] | Ticketed |
+| NORTH-9 | Beach, dunes, wrack line, seabed and Beachwalk continue north to the inlet with no seam at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1588], [#1602] | Ticketed |
+| NORTH-10 | Every street in the extension is driveable with sidewalks and joins the south's streets at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1589] | Ticketed |
+| NORTH-11 | Every building in the extension stands as massing at its real height, with map tile, POIs and `?at=` places *(NORTH.md, owner 2026-12-11)* | world | [#1590] | Ticketed |
+| NORTH-12 | The owner reviews the north blockout for scale and placement before anything is dressed *(NORTH.md, owner 2026-12-11)* | process | [#1591], [#1614] | Ticketed |
+| NORTH-13 | The extension's landmarks are hand-built: Convention Center, Holocaust Memorial, Botanical Garden, Bass Museum and Collins Park, Regional Library and Miami City Ballet, the Setai, the Shore Club, W South Beach, the 1 Hotel (brands under parody names) *(NORTH.md, owner 2026-12-11)* | buildings | [#1432], [#1592], [#1593], [#1594], [#1595], [#1596], [#1597], [#1598], [#1599] | Ticketed |
+| NORTH-14 | The Holocaust Memorial is treated with respect: not destructible, nothing placed on or in it, no decals, no parody or joke text near it, lit softly *(NORTH.md, owner 2026-12-11)* | buildings | [#1592] | Ticketed |
+| NORTH-15 | Every other footprint in the extension gets a kit facade (two fabric tiles) *(NORTH.md, owner 2026-12-11)* | buildings | [#1600], [#1601] | Ticketed |
+| NORTH-16 | Street furniture, lifeguard stations, palms and lamps north of z 1900 reuse existing models varied by scale, tint and rotation *(NORTH.md, owner 2026-12-11)* | world | [#1602], [#1632] | Ticketed |
+| NORTH-17 | Traffic, pedestrians, police, parked cars, map routing, respawn, the banner plane and ambience work in the extension *(NORTH.md, owner 2026-12-11)* | gameplay | [#1603], [#1633] | Ticketed |
+| NORTH-18 | The extension holds every budget at its new perf positions and passes a realism review and the owner's sign-off *(NORTH.md, owner 2026-12-11)* | perf | [#1604], [#1634] | Ticketed |
+| NORTH-19 | The Codex brief for the north extension is written before the phase starts so the research can run early *(NORTH.md, owner 2026-12-11)* | process | [#1587] | Ticketed |
+| NORTH-20 | The mainland north's landmarks are hand-built: the Wynwood Walls, the Margulies Collection, the Museum of Graffiti, Mana Wynwood and the Bakehouse, the Shops at Midtown (parody), the Edgewater towers *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1615], [#1616], [#1617], [#1618], [#1619], [#1620] | Ticketed |
+| NORTH-21 | The world makes room for the mainland north: the Westshore far region trimmed to z 200 with an exempt seam, the four backdrop keys removed, the north bay joined to today's bay as Miami sea with no step in the bed *(NORTH.md part B, owner 2026-12-11)* | world | [#1607], [#1611] | Ticketed |
+| NORTH-22 | With Miami land about 1.3 km from spawn, nothing of Miami's detail loads at spawn on the client or the server; spawn budgets and the Medium first download are unchanged *(NORTH.md part B, owner 2026-12-11)* | perf | [#1608] | Ticketed |
+| NORTH-23 | The Codex part B research (landmarks, Edgewater towers, Wynwood street character, Edgewater bay edge, edge interchanges) is delivered and ingested; mural photos never ship *(NORTH.md part B, owner 2026-12-11)* | data | [#1610] | Ticketed |
+| NORTH-24 | The mainland north from z 1900 to NE/NW 36th Street has clean data, land, driveable streets and massing at real heights, in districts `edgewater` and `wynwood` *(NORTH.md part B, owner 2026-12-11)* | world | [#1609], [#1611], [#1612], [#1613] | Ticketed |
+| NORTH-25 | No real mural or artwork is copied; Wynwood's walls use an original or CC0 street-art set *(NORTH.md part B, owner 2026-12-11)* | rights | [#1621], [#1615], [#1617] | Ticketed |
+| NORTH-26 | Every other footprint in the mainland north gets a kit facade or, west of I-95, the far shell *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1622], [#1623], [#1624], [#1625], [#1626], [#1627], [#1628], [#1629], [#1630], [#1631] | Ticketed |
+
 [#1184]: https://github.com/BigOleHealz/Video-Game/issues/1184
 [#1192]: https://github.com/BigOleHealz/Video-Game/issues/1192
 [#1193]: https://github.com/BigOleHealz/Video-Game/issues/1193
@@ -1351,7 +1386,6 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 [#1445]: https://github.com/BigOleHealz/Video-Game/issues/1445
 [#1446]: https://github.com/BigOleHealz/Video-Game/issues/1446
 [#1447]: https://github.com/BigOleHealz/Video-Game/issues/1447
-[#1448]: https://github.com/BigOleHealz/Video-Game/issues/1448
 [#1449]: https://github.com/BigOleHealz/Video-Game/issues/1449
 [#1450]: https://github.com/BigOleHealz/Video-Game/issues/1450
 [#1451]: https://github.com/BigOleHealz/Video-Game/issues/1451
@@ -1462,3 +1496,54 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 [#1557]: https://github.com/BigOleHealz/Video-Game/issues/1557
 [#1558]: https://github.com/BigOleHealz/Video-Game/issues/1558
 [#1559]: https://github.com/BigOleHealz/Video-Game/issues/1559
+[#1584]: https://github.com/BigOleHealz/Video-Game/issues/1584
+[#1585]: https://github.com/BigOleHealz/Video-Game/issues/1585
+[#1586]: https://github.com/BigOleHealz/Video-Game/issues/1586
+[#1587]: https://github.com/BigOleHealz/Video-Game/issues/1587
+[#1588]: https://github.com/BigOleHealz/Video-Game/issues/1588
+[#1589]: https://github.com/BigOleHealz/Video-Game/issues/1589
+[#1590]: https://github.com/BigOleHealz/Video-Game/issues/1590
+[#1591]: https://github.com/BigOleHealz/Video-Game/issues/1591
+[#1592]: https://github.com/BigOleHealz/Video-Game/issues/1592
+[#1593]: https://github.com/BigOleHealz/Video-Game/issues/1593
+[#1594]: https://github.com/BigOleHealz/Video-Game/issues/1594
+[#1595]: https://github.com/BigOleHealz/Video-Game/issues/1595
+[#1596]: https://github.com/BigOleHealz/Video-Game/issues/1596
+[#1597]: https://github.com/BigOleHealz/Video-Game/issues/1597
+[#1598]: https://github.com/BigOleHealz/Video-Game/issues/1598
+[#1599]: https://github.com/BigOleHealz/Video-Game/issues/1599
+[#1600]: https://github.com/BigOleHealz/Video-Game/issues/1600
+[#1601]: https://github.com/BigOleHealz/Video-Game/issues/1601
+[#1602]: https://github.com/BigOleHealz/Video-Game/issues/1602
+[#1603]: https://github.com/BigOleHealz/Video-Game/issues/1603
+[#1604]: https://github.com/BigOleHealz/Video-Game/issues/1604
+[#1606]: https://github.com/BigOleHealz/Video-Game/issues/1606
+[#1607]: https://github.com/BigOleHealz/Video-Game/issues/1607
+[#1608]: https://github.com/BigOleHealz/Video-Game/issues/1608
+[#1609]: https://github.com/BigOleHealz/Video-Game/issues/1609
+[#1610]: https://github.com/BigOleHealz/Video-Game/issues/1610
+[#1611]: https://github.com/BigOleHealz/Video-Game/issues/1611
+[#1612]: https://github.com/BigOleHealz/Video-Game/issues/1612
+[#1613]: https://github.com/BigOleHealz/Video-Game/issues/1613
+[#1614]: https://github.com/BigOleHealz/Video-Game/issues/1614
+[#1615]: https://github.com/BigOleHealz/Video-Game/issues/1615
+[#1616]: https://github.com/BigOleHealz/Video-Game/issues/1616
+[#1617]: https://github.com/BigOleHealz/Video-Game/issues/1617
+[#1618]: https://github.com/BigOleHealz/Video-Game/issues/1618
+[#1619]: https://github.com/BigOleHealz/Video-Game/issues/1619
+[#1620]: https://github.com/BigOleHealz/Video-Game/issues/1620
+[#1621]: https://github.com/BigOleHealz/Video-Game/issues/1621
+[#1622]: https://github.com/BigOleHealz/Video-Game/issues/1622
+[#1623]: https://github.com/BigOleHealz/Video-Game/issues/1623
+[#1624]: https://github.com/BigOleHealz/Video-Game/issues/1624
+[#1625]: https://github.com/BigOleHealz/Video-Game/issues/1625
+[#1626]: https://github.com/BigOleHealz/Video-Game/issues/1626
+[#1627]: https://github.com/BigOleHealz/Video-Game/issues/1627
+[#1628]: https://github.com/BigOleHealz/Video-Game/issues/1628
+[#1629]: https://github.com/BigOleHealz/Video-Game/issues/1629
+[#1630]: https://github.com/BigOleHealz/Video-Game/issues/1630
+[#1631]: https://github.com/BigOleHealz/Video-Game/issues/1631
+[#1632]: https://github.com/BigOleHealz/Video-Game/issues/1632
+[#1633]: https://github.com/BigOleHealz/Video-Game/issues/1633
+[#1634]: https://github.com/BigOleHealz/Video-Game/issues/1634
+[#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637
