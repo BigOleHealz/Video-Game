@@ -49,12 +49,21 @@ export interface DecoHeroesOptions {
   pause?: () => Promise<void>;
 }
 
-/** Every facade record shipped (assets/miami/facades/<key>.json), bundled into this lazy chunk. */
+/**
+ * Every facade record shipped (assets/miami/facades/<key>.json), bundled into this lazy chunk. In dev only, records
+ * set on `window.__decoRecords` before the page loads replace (by key) or join them: the screenshot script
+ * (tools/miami/deco-shots.mjs --record) previews a record that isn't in the folder yet.
+ */
 export function loadFacadeRecords(): FacadeRecord[] {
   const mods = import.meta.glob<FacadeRecord>('../../../../assets/miami/facades/*.json', { eager: true, import: 'default' });
-  return Object.keys(mods)
+  const records = Object.keys(mods)
     .sort()
     .map((k) => mods[k]!);
+  const extra = import.meta.env.DEV ? (globalThis as { __decoRecords?: FacadeRecord[] }).__decoRecords : undefined;
+  if (!Array.isArray(extra)) return records;
+  const keys = new Set(extra.map((r) => r.key));
+  const ids = new Set(extra.map((r) => r.buildingId));
+  return [...records.filter((r) => !keys.has(r.key) && !ids.has(r.buildingId)), ...extra];
 }
 
 const BUILDINGS = import.meta.glob<{ items: HeroFootprint[] }>('../../../../assets/miami/buildings.json', { import: 'default' });
@@ -75,85 +84,135 @@ const DETAIL_RANGE = { low: 150, medium: 300, high: 450 } as const;
 const ATLAS = 1024;
 
 /**
- * The sign atlas: a white texel for tubes, a soft bar and spot for halos and light pools, and each sign's lettering
- * shelf-packed in. One 1024 px canvas texture for every hero.
+ * The sign atlas: a white patch for tubes, a soft bar and spot for halos and light pools, and each sign's lettering.
+ * One 1024 px canvas texture for every hero. Signs are collected while the heroes build (each gets a provisional uv
+ * rect: u in [2 id, 2 id + 1]), then packed tallest first and painted, and the neon and halo uvs remapped (`remap`).
  */
 class SignAtlas implements DecoAtlas {
-  readonly white: [number, number] = [4 / ATLAS, 1 - 4 / ATLAS];
-  readonly bar: [number, number, number, number];
-  readonly spot: [number, number, number, number];
-  private x = 0;
-  private y = 0;
-  private row = 0;
-  private readonly g: CanvasRenderingContext2D;
-  readonly canvas: HTMLCanvasElement;
+  readonly white: [number, number] = [0.5, 0.5];
+  readonly bar: [number, number, number, number] = [2, 0, 3, 1];
+  readonly spot: [number, number, number, number] = [4, 0, 5, 1];
+  private readonly items: { w: number; h: number; paint: (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => void }[] = [];
+  /** Signs already asked for, by art and size (a fin's two flanks share one). */
+  private readonly ids = new Map<string, number>();
+  /** Final uv rect per item, once baked. */
+  private rects: [number, number, number, number][] = [];
 
   constructor() {
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = this.canvas.height = ATLAS;
-    this.g = this.canvas.getContext('2d')!;
-    const g = this.g;
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 8, 8);
-    // A soft bar: gaussian across, fading at the ends.
-    const bar = this.alloc(256, 64, 8)!;
-    const img = g.createImageData(256, 64);
-    for (let y = 0; y < 64; y++)
-      for (let x = 0; x < 256; x++) {
-        const ay = Math.exp(-(((y - 31.5) / 14) ** 2));
-        const ax = Math.min(1, x / 40, (255 - x) / 40);
-        const v = Math.round(255 * ay * Math.max(0, ax));
-        img.data.set([v, v, v, 255], (y * 256 + x) * 4);
-      }
-    g.putImageData(img, bar[0], bar[1]);
-    this.bar = this.rect(bar[0] + 1, bar[1] + 1, 254, 62);
-    const spot = this.alloc(128, 128, 0)!;
-    const s = g.createImageData(128, 128);
-    for (let y = 0; y < 128; y++)
-      for (let x = 0; x < 128; x++) {
-        const r2 = ((x - 63.5) ** 2 + (y - 63.5) ** 2) / 64 ** 2;
-        const v = Math.round((255 * Math.max(0, Math.exp(-r2 * 4) - Math.exp(-4))) / (1 - Math.exp(-4)));
-        s.data.set([v, v, v, 255], (y * 128 + x) * 4);
-      }
-    g.putImageData(s, spot[0], spot[1]);
-    this.spot = this.rect(spot[0] + 1, spot[1] + 1, 126, 126);
-  }
-
-  /** A uv rect for a pixel rect (v up). */
-  private rect(x: number, y: number, w: number, h: number): [number, number, number, number] {
-    return [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
-  }
-
-  /** Shelf packing with a 4 px gutter; null when full. */
-  private alloc(w: number, h: number, minX = 0): [number, number] | null {
-    if (this.x === 0) this.x = minX;
-    if (this.x + w > ATLAS) {
-      this.x = 0;
-      this.y += this.row + 4;
-      this.row = 0;
-    }
-    if (this.y + h > ATLAS) return null;
-    const at: [number, number] = [this.x, this.y];
-    this.x += w + 4;
-    this.row = Math.max(this.row, h);
-    return at;
+    // Big enough that the tubes' texel stays white (and opaque) down the mip chain.
+    this.items.push({
+      w: 32,
+      h: 32,
+      paint: (g, x, y, w, h) => {
+        g.fillStyle = '#fff';
+        g.fillRect(x, y, w, h);
+      },
+    });
+    this.items.push({ w: 256, h: 64, paint: (g, x, y) => paintBar(g, x, y) });
+    this.items.push({ w: 128, h: 128, paint: (g, x, y) => paintSpot(g, x, y) });
   }
 
   sign(art: DecoSignArt, wM: number, hM: number): [number, number, number, number] {
-    // About 90 px a metre, no side over 1000 px.
+    // About 90 px a metre, no side over 960 px.
     let pw = Math.max(16, wM * 90);
     let ph = Math.max(16, hM * 90);
-    const k = Math.min(1, 1000 / Math.max(pw, ph));
+    const k = Math.min(1, 960 / Math.max(pw, ph));
     pw = Math.round(pw * k);
     ph = Math.round(ph * k);
-    const at = this.alloc(pw, ph);
-    if (!at) {
-      console.warn(`deco signs: atlas full, "${art.text}" drawn blank`);
-      return [this.white[0], this.white[1], this.white[0], this.white[1]];
+    const key = `${art.text}|${art.colour}|${art.style}|${art.glow}|${art.vertical}|${art.panel}|${pw}x${ph}`;
+    let id = this.ids.get(key);
+    if (id === undefined) {
+      id = this.items.length;
+      this.ids.set(key, id);
+      this.items.push({ w: pw, h: ph, paint: (g, x, y, w, h) => paintSign(g, art, x, y, w, h) });
     }
-    paintSign(this.g, art, at[0], at[1], pw, ph);
-    return this.rect(at[0], at[1], pw, ph);
+    return [2 * id, 0, 2 * id + 1, 1];
   }
+
+  /** Packs and paints every item (shrinking all of them until they fit) onto a new canvas. */
+  bake(): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = ATLAS;
+    const g = canvas.getContext('2d')!;
+    const order = this.items.map((_, i) => i).sort((a, b) => Math.max(this.items[b]!.h, this.items[b]!.w) - Math.max(this.items[a]!.h, this.items[a]!.w));
+    for (let scale = 1; scale > 0.2; scale *= 0.85) {
+      const placed = packGuillotine(order.map((i) => [Math.ceil(this.items[i]!.w * (i < 3 ? 1 : scale)), Math.ceil(this.items[i]!.h * (i < 3 ? 1 : scale))]));
+      if (!placed) continue;
+      if (scale < 1) console.warn(`deco signs: atlas shrunk to ${Math.round(scale * 100)}%`);
+      this.rects = [];
+      order.forEach((i, k) => {
+        const [x, y, w, h] = placed[k]!;
+        this.items[i]!.paint(g, x, y, w, h);
+        // Inset half a texel so filtering never reaches the neighbour.
+        this.rects[i] = [(x + 0.5) / ATLAS, 1 - (y + h - 0.5) / ATLAS, (x + w - 0.5) / ATLAS, 1 - (y + 0.5) / ATLAS];
+      });
+      return canvas;
+    }
+    throw new Error('deco signs: too many signs for one atlas');
+  }
+
+  /** Maps a part's provisional uvs onto the baked atlas. */
+  remap(uvs: Float32Array): void {
+    for (let i = 0; i < uvs.length; i += 2) {
+      const id = Math.min(this.rects.length - 1, Math.max(0, Math.floor(uvs[i]! / 2)));
+      const r = this.rects[id]!;
+      const lu = uvs[i]! - 2 * id;
+      const lv = uvs[i + 1]!;
+      uvs[i] = r[0] + (r[2] - r[0]) * lu;
+      uvs[i + 1] = r[1] + (r[3] - r[1]) * lv;
+    }
+  }
+}
+
+/** Places rects (w, h) in an ATLAS square with a 4 px gutter, in the order given; null if they don't fit. */
+function packGuillotine(sizes: [number, number][]): [number, number, number, number][] | null {
+  let free: [number, number, number, number][] = [[0, 0, ATLAS, ATLAS]];
+  const out: [number, number, number, number][] = [];
+  for (const [w, h] of sizes) {
+    const [gw, gh] = [w + 4, h + 4];
+    let best = -1;
+    let score = Infinity;
+    free.forEach(([, , fw, fh], i) => {
+      if (fw >= gw && fh >= gh && Math.min(fw - gw, fh - gh) < score) {
+        score = Math.min(fw - gw, fh - gh);
+        best = i;
+      }
+    });
+    if (best < 0) return null;
+    const [fx, fy, fw, fh] = free[best]!;
+    free.splice(best, 1);
+    // Split so the larger leftover stays whole.
+    if (fw - gw > fh - gh) free.push([fx + gw, fy, fw - gw, fh], [fx, fy + gh, gw, fh - gh]);
+    else free.push([fx, fy + gh, fw, fh - gh], [fx + gw, fy, fw - gw, gh]);
+    free = free.filter(([, , a, b]) => a > 8 && b > 8);
+    out.push([fx + 2, fy + 2, w, h]);
+  }
+  return out;
+}
+
+/** A soft bar: gaussian across, fading at the ends (neon tube halos). */
+function paintBar(g: CanvasRenderingContext2D, x0: number, y0: number): void {
+  const img = g.createImageData(256, 64);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 256; x++) {
+      const ay = Math.exp(-(((y - 31.5) / 14) ** 2));
+      const ax = Math.min(1, x / 40, (255 - x) / 40);
+      const v = Math.round(255 * ay * Math.max(0, ax));
+      img.data.set([v, v, v, 255], (y * 256 + x) * 4);
+    }
+  g.putImageData(img, x0, y0);
+}
+
+/** A soft round spot with no rim (light pools, sign halos). */
+function paintSpot(g: CanvasRenderingContext2D, x0: number, y0: number): void {
+  const s = g.createImageData(128, 128);
+  for (let y = 0; y < 128; y++)
+    for (let x = 0; x < 128; x++) {
+      const r2 = ((x - 63.5) ** 2 + (y - 63.5) ** 2) / 64 ** 2;
+      const v = Math.round((255 * Math.max(0, Math.exp(-r2 * 4) - Math.exp(-4))) / (1 - Math.exp(-4)));
+      s.data.set([v, v, v, 255], (y * 128 + x) * 4);
+    }
+  g.putImageData(s, x0, y0);
 }
 
 const FONT = (px: number) => `800 ${px}px "Futura", "Century Gothic", "Avenir Next", "Josefin Sans", "Trebuchet MS", sans-serif`;
@@ -230,7 +289,11 @@ function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshSta
   const curtained = fromLeft.select(across.lessThan(drawn), across.greaterThan(float(1).sub(drawn)));
   const room = ceiling.mul(middle).mul(curtained.select(float(0.3), float(1)));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.06, metalness: 0.35 });
-  m.colorNode = attribute<'vec3'>('tint', 'vec3');
+  const tint = attribute<'vec3'>('tint', 'vec3');
+  // A little lighter up the pane, where it mirrors more sky, so a window doesn't read as one flat painted tone.
+  m.colorNode = tint.mul(mix(float(0.82), float(1.12), up));
+  // Pale glass (glass block, frosted) is rough: a mirror-smooth pale pane flares in the sun and the moon.
+  m.roughnessNode = mix(float(0.06), float(0.5), smoothstep(0.35, 0.6, tint.g));
   m.emissiveNode = bulb.mul(lit.mul(lit)).mul(room).mul(night).mul(1.1);
   m.name = 'deco-glass';
   return m;
@@ -324,7 +387,15 @@ export class DecoHeroesView {
       }
       const errs = checkFacade(r, fp.outline, fp.roofM);
       if (errs.length) this.problems.push(...errs);
-      builder.add(r, fp.outline, { atlas: atlas ?? PLAIN_ATLAS, halos: !this.ctx.bloom, ...(opts.groundY ? { groundY: opts.groundY } : {}) });
+      // A face at a time, pausing whenever a slice has run 6 ms, so no frame waits on a whole hotel.
+      let slice = performance.now();
+      const steps = builder.addSteps(r, fp.outline, { atlas: atlas ?? PLAIN_ATLAS, halos: !this.ctx.bloom, ...(opts.groundY ? { groundY: opts.groundY } : {}) });
+      while (!steps.next().done) {
+        if (performance.now() - slice < 6) continue;
+        await pause();
+        if (this.disposed) return;
+        slice = performance.now();
+      }
       const c = fp.outline.reduce((s, [x, z]) => [s[0] + x / fp.outline.length, s[1] + z / fp.outline.length], [0, 0]);
       this.centres.push([c[0]!, c[1]!]);
       this.heroes++;
@@ -333,7 +404,14 @@ export class DecoHeroesView {
     }
     if (this.problems.length) console.warn('Miami heroes:', this.problems.join('; '));
     const parts = builder.finish();
-    const tex = atlas ? new THREE.CanvasTexture(atlas.canvas) : new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    let tex: THREE.Texture;
+    if (atlas) {
+      tex = new THREE.CanvasTexture(atlas.bake());
+      for (const slot of ['neon', 'halo'] as const) {
+        const p = parts.get(slot);
+        if (p) atlas.remap(p.uv);
+      }
+    } else tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     tex.needsUpdate = true;

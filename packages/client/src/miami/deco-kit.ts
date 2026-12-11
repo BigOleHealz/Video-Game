@@ -369,10 +369,16 @@ export class DecoBuilder {
 
   /** Builds one hero on its footprint (world metres). `roofM` is the footprint's measured roof (the record's is used). */
   add(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): void {
+    const steps = this.addSteps(r, outline, opts);
+    while (!steps.next().done);
+  }
+
+  /** As `add`, one face (or the corners, roof, site) per step, so a caller can spread a hero over frames. */
+  *addSteps(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Generator<void> {
     this.atlas = opts.atlas ?? PLAIN_ATLAS;
     this.halos = !!opts.halos;
     this.heroes++;
-    new HeroBuild(this, r, outline, opts).build();
+    yield* new HeroBuild(this, r, outline, opts).build();
   }
 
   /** The merged buffers, base indices first. */
@@ -538,10 +544,14 @@ class HeroBuild {
     return this.arcs.get(atStart ? e : (e + 1) % this.n);
   }
 
-  build(): void {
-    for (let e = 0; e < this.n; e++) this.buildFace(e);
+  *build(): Generator<void> {
+    for (let e = 0; e < this.n; e++) {
+      this.buildFace(e);
+      yield;
+    }
     for (const arc of this.arcs.values()) this.buildArc(arc);
     this.buildRoof();
+    yield;
     for (const it of this.r.site ?? []) this.buildSite(it);
   }
 
