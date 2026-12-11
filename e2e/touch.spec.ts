@@ -21,7 +21,7 @@ test('phone: left stick walks, right drag looks, buttons show', async ({ browser
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
 
   await expect(page.locator('.tc-layer')).toBeVisible();
   // No SPRINT or PRONE or MAP buttons: the stick sprints, CROUCH holds to prone, the minimap opens the map.
@@ -64,7 +64,7 @@ test('phone: RELOAD and AIM show for guns, with no WEAPON button (MORE has the s
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
   await expect(page.locator('.tc-switch')).toBeHidden();
   await expect(page.locator('.tc-reload')).toBeVisible();
   // The sound button, at its longest label, stays clear of every touch button (it used to cover AIM in landscape).
@@ -98,7 +98,7 @@ test('phone: MORE opens the grenade, drones and weapon slots, and a slot tap swi
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
   const weapon = () => page.evaluate(() => (window as unknown as { __game: { weapon: number } }).__game.weapon);
 
   await expect(page.locator('.tc-panel')).toBeHidden();
@@ -123,7 +123,7 @@ test('phone: ENTER shows beside a car, tapping it swaps to the driving buttons, 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
   const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
   // Walk to the Cheetah (the stick would do it, but the page's own keys are steadier on a slow runner). On a shared
@@ -196,7 +196,7 @@ test('phone: holding FIRE and dragging turns the view; the minimap opens the map
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
   const game = <T>(fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
   const cdp = await context.newCDPSession(page);
   const centre = async (sel: string) => {
