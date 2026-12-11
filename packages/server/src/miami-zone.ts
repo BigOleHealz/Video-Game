@@ -1,4 +1,4 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -14,17 +14,33 @@ export function loadMiamiBlockout(): Promise<MiamiBlockout> {
 export interface ZoneWatcher {
   x: number;
   z: number;
+  /** Its own reaches (residency.ts ResidencyPoint), for a holder. */
+  reach?: number;
+  free?: number;
 }
 
 /**
  * What the zone makes a tick while it fills in, nearest the players first: its ground and seawalls (Physics.fillZone,
  * about a collider a unit) and its buildings (BlockoutColliders, triangles). Fixed counts, never the clock, sized so a
- * tick's share stays near a millisecond here (perf/miami-zone.ts; about three times that on the production box).
+ * tick's share stays well under a millisecond here (perf/miami-zone.ts; about three times that on the production box).
+ * Halved by F4 (#1572), which also stopped a big piece overrunning them (a building is now split between its blocks).
  */
-const GROUND_A_TICK = 40;
-const BUILDING_TRIANGLES_A_TICK = 300;
-/** Anything within this (m) of a player is made at once, whatever the budget: a few seconds' running, or a car's second. */
+const GROUND_A_TICK = 20;
+const BUILDING_TRIANGLES_A_TICK = 150;
+/**
+ * Anything within this (m) of a player is made at once, whatever the budget: a few seconds' running, or a car's second.
+ * Capped (NOW_CAP_*) so a jump into unbuilt ground (a jet's dive, a teleport) spreads over a few ticks rather than one.
+ */
 const BUILD_NOW = 40;
+const NOW_CAP_GROUND = GROUND_A_TICK * 2;
+const NOW_CAP_TRIANGLES = BUILDING_TRIANGLES_A_TICK * 2;
+/**
+ * A vehicle in Miami nobody is in keeps the tiles within this (m): the ground under it and what it could roll into, not
+ * a driver's look-ahead (its driver's own reach covers that).
+ */
+const HOLDER_REACH = 60;
+/** Tiles freed a tick at most (each frees a few dozen colliders: spread, so a jet leaving doesn't stall one tick). */
+const FREES_A_TICK = 2;
 /** Round a place link's start, what's made before the spot is checked (Room.startAt looks up to 6 m out). */
 const START_REACH = 12;
 
@@ -57,12 +73,15 @@ export class MiamiZone {
   /** Times it has woken (tests and the debug readout). */
   wakes = 0;
   private readonly lingerTicks: number;
+  /** Brings in the blockout (loadMiamiBlockout; tests give a failing one). */
+  private readonly load: () => Promise<MiamiBlockout>;
 
   constructor(
     private readonly physics: PhysicsWorld,
-    options: { lingerSeconds?: number } = {},
+    options: { lingerSeconds?: number; load?: () => Promise<MiamiBlockout> } = {},
   ) {
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
+    this.load = options.load ?? loadMiamiBlockout;
   }
 
   /** The layout has Miami at all (a test layout may not). */
@@ -74,38 +93,59 @@ export class MiamiZone {
     return this.awake;
   }
 
-  /** Once a tick, before anything moves: wakes the zone if anyone is near, puts it to sleep once nobody has been for long enough. */
-  update(watchers: Iterable<ZoneWatcher>): void {
-    const near: ZoneWatcher[] = [];
+  /**
+   * Once a tick, before anything moves: wakes the zone if any player is near, puts it to sleep once nobody has been for
+   * long enough; while awake, loads the tiles round every player and every `holder` (a vehicle in Miami: what stands on
+   * the ground must keep it), nearest first, and frees the tiles nobody is near any more.
+   */
+  update(watchers: Iterable<ZoneWatcher>, holders: Iterable<ZoneWatcher> = []): void {
+    const near = this.near;
+    near.length = 0;
     for (const w of watchers) if (miamiDistance(w.x, w.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH) near.push(w);
     if (near.length) {
       this.idle = 0;
       if (!this.awake) this.wake();
+      for (const h of holders) near.push({ x: h.x, z: h.z, reach: HOLDER_REACH, free: HOLDER_REACH + MIAMI_TILE_SLACK });
       this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
+      this.trim(near);
       return;
     }
     if (!this.awake) return;
     if (++this.idle >= this.lingerTicks) this.sleep();
   }
 
+  /** update's list of points, kept between ticks. */
+  private readonly near: ZoneWatcher[] = [];
+
   /** A player is about to appear at (x, z) (a place link's start): wakes the zone first if that's near it. */
   wakeFor(x: number, z: number): void {
     if (miamiDistance(x, z, MIAMI_ZONE_REACH + 1) > MIAMI_ZONE_REACH) return;
     this.idle = 0;
     if (!this.awake) this.wake();
-    // The ground, seawalls and buildings round the start, so the spot is checked against them.
-    this.fill([{ x, z }], 0, 0, START_REACH);
+    // The ground, seawalls and buildings round the start, so the spot is checked against them (uncapped: it runs
+    // in the join, not the tick).
+    this.fill([{ x, z }], 0, 0, START_REACH, false);
   }
 
-  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number): void {
+  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number, capped = true): void {
     if (!this.awake) return;
-    this.physics.fillZone('miami', points, ground, now);
-    this.colliders?.build(this.physics, points, triangles, now);
+    this.physics.fillZone('miami', points, ground, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_GROUND : Infinity);
+    this.colliders?.build(this.physics, points, triangles, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_TRIANGLES : Infinity);
   }
 
-  /** Whether everything is in: ground, seawalls and every building (tests). */
+  private trim(points: readonly ZoneWatcher[]): void {
+    this.physics.trimZone('miami', points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
+    this.colliders?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
+  }
+
+  /** Whether everything round the players is in: the ground, seawalls and buildings of every tile in reach (tests). */
   get filled(): boolean {
     return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false);
+  }
+
+  /** Tiles loaded now (ground and seawalls; buildings), and how many each has (tests, perf and the debug readout). */
+  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number } } {
+    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 } };
   }
 
   private wake(): void {
@@ -122,9 +162,16 @@ export class MiamiZone {
    */
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
-    this.loading ??= loadMiamiBlockout().then((d) => {
-      if (!this.disposed) this.colliders = new BlockoutColliders(d);
-    });
+    this.loading ??= this.load().then(
+      (d) => {
+        if (!this.disposed) this.colliders = new BlockoutColliders(d);
+      },
+      (error: unknown) => {
+        // A later wake (or join) tries again rather than holding a failed load for good.
+        this.loading = null;
+        throw error;
+      },
+    );
     return this.loading;
   }
 

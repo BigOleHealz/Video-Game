@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
-import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
@@ -180,7 +180,8 @@ export class MiamiView {
     if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
     const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
     // Then the blockout's tiles nearest the camera, then the far view (only seen past the far plane) with what's left.
-    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left());
+    // Only the tiles out to the far plane and a margin (past it the far proxy draws Miami): F4 #1572.
+    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left(), camera.far + MIAMI_VIEW_MARGIN);
     if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
   }
