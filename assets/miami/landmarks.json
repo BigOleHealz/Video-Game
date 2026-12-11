@@ -58,7 +58,7 @@
    ],
    "site": [
     4583.59,
-    3435.38
+    -8852.62
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w688392280",
@@ -101,7 +101,7 @@
    ],
    "site": [
     4583.39,
-    3510.5
+    -8777.5
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875541",
@@ -144,7 +144,7 @@
    ],
    "site": [
     4530.91,
-    3788.39
+    -8499.61
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435587753",
@@ -187,7 +187,7 @@
    ],
    "site": [
     4657.2,
-    3087.75
+    -9200.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861944",
@@ -230,7 +230,7 @@
    ],
    "site": [
     4663.84,
-    3045.0
+    -9243.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861903",
@@ -273,7 +273,7 @@
    ],
    "site": [
     4520.22,
-    3844.97
+    -8443.03
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861898",
@@ -316,7 +316,7 @@
    ],
    "site": [
     4618.61,
-    3252.41
+    -9035.59
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w301712972",
@@ -359,7 +359,7 @@
    ],
    "site": [
     4550.88,
-    3426.02
+    -8861.98
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435747736",
@@ -402,7 +402,7 @@
    ],
    "site": [
     4623.75,
-    3283.86
+    -9004.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875533",
@@ -445,7 +445,7 @@
    ],
    "site": [
     4642.59,
-    3166.03
+    -9121.97
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435564762",
@@ -489,7 +489,7 @@
    ],
    "site": [
     4507.7,
-    3910.13
+    -8377.87
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255394411",
@@ -532,7 +532,7 @@
    ],
    "site": [
     4655.21,
-    3112.9
+    -9175.1
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861927",
@@ -576,7 +576,7 @@
    ],
    "site": [
     4763.48,
-    2164.08
+    -10123.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592326",
@@ -619,7 +619,7 @@
    ],
    "site": [
     4771.56,
-    2190.58
+    -10097.42
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592327",
@@ -662,7 +662,7 @@
    ],
    "site": [
     4780.38,
-    1987.05
+    -10300.95
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592316",
@@ -705,7 +705,7 @@
    ],
    "site": [
     4541.42,
-    3144.96
+    -9143.04
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402013",
@@ -748,7 +748,7 @@
    ],
    "site": [
     4588.49,
-    3243.24
+    -9044.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w640953799",
@@ -791,7 +791,7 @@
    ],
    "site": [
     4536.91,
-    3174.75
+    -9113.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402268",
@@ -834,7 +834,7 @@
    ],
    "site": [
     4524.68,
-    3822.77
+    -8465.23
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861901",
@@ -877,7 +877,7 @@
    ],
    "site": [
     4607.7,
-    3384.64
+    -8903.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875534",
@@ -919,7 +919,7 @@
    ],
    "site": [
     4572.47,
-    3572.23
+    -8715.77
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402204",
@@ -961,7 +961,7 @@
    ],
    "site": [
     4501.4,
-    3091.35
+    -9196.65
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111126",
@@ -1003,7 +1003,7 @@
    ],
    "site": [
     4455.64,
-    3344.75
+    -8943.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w827412345",
@@ -1045,7 +1045,7 @@
    ],
    "site": [
     4610.37,
-    3369.44
+    -8918.56
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875535",
@@ -1087,7 +1087,7 @@
    ],
    "site": [
     4590.5,
-    2756.19
+    -9531.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1129,7 +1129,7 @@
    ],
    "site": [
     4590.5,
-    2756.19
+    -9531.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1171,7 +1171,7 @@
    ],
    "site": [
     4583.59,
-    3435.38
+    -8852.62
    ],
    "siteSource": "osm-footprint",
    "hostLandmark": "clevelander",
@@ -1214,7 +1214,7 @@
    ],
    "site": [
     4532.33,
-    2936.27
+    -9351.73
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111113",
@@ -1338,7 +1338,7 @@
    ],
    "site": [
     -1477.5,
-    4400.99
+    -7887.01
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w300232867",
@@ -1384,7 +1384,7 @@
    ],
    "site": [
     -1092.86,
-    4410.87
+    -7877.13
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w398246359",
@@ -1430,7 +1430,7 @@
    ],
    "site": [
     -1271.43,
-    4509.25
+    -7778.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -1476,7 +1476,7 @@
    ],
    "site": [
     -1465.32,
-    5898.23
+    -6389.77
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w933174532",
@@ -1522,7 +1522,7 @@
    ],
    "site": [
     -1352.16,
-    5423.67
+    -6864.33
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w676817045",
@@ -1567,7 +1567,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "shafts": [
@@ -1576,7 +1576,7 @@
      "name": "Rise",
      "site": [
       -1786.96,
-      5004.67
+      -7283.33
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.28,
@@ -1587,7 +1587,7 @@
      "name": "EAST",
      "site": [
       -1602.56,
-      5027.45
+      -7260.55
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 156.06,
@@ -1598,7 +1598,7 @@
      "name": "Reach",
      "site": [
       -1569.08,
-      4889.45
+      -7398.55
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.36,
@@ -1645,7 +1645,7 @@
    ],
    "site": [
     -1601.43,
-    4808.62
+    -7479.38
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1690,7 +1690,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1737,7 +1737,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1784,7 +1784,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1832,7 +1832,7 @@
    ],
    "site": [
     -1513.69,
-    3276.76
+    -9011.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w992535952",
@@ -1879,7 +1879,7 @@
    ],
    "site": [
     -1677.8,
-    3587.94
+    -8700.06
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1925,7 +1925,7 @@
    ],
    "site": [
     -1156.9,
-    4577.76
+    -7710.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059087",
@@ -1971,7 +1971,7 @@
    ],
    "site": [
     -1345.02,
-    3077.51
+    -9210.49
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r9396621",
@@ -2017,7 +2017,7 @@
    ],
    "site": [
     -1612.32,
-    5318.56
+    -6969.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745204",
@@ -2063,7 +2063,7 @@
    ],
    "site": [
     -1564.43,
-    5099.62
+    -7188.38
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w995060605",
@@ -2109,7 +2109,7 @@
    ],
    "site": [
     -1298.77,
-    3513.08
+    -8774.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w290629021",
@@ -2155,7 +2155,7 @@
    ],
    "site": [
     -1610.14,
-    5100.57
+    -7187.43
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745216",
@@ -2201,7 +2201,7 @@
    ],
    "site": [
     -1552.04,
-    5969.81
+    -6318.19
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w1071017393",
@@ -2247,7 +2247,7 @@
    ],
    "site": [
     -1751.03,
-    5643.73
+    -6644.27
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w435234024",
@@ -2293,7 +2293,7 @@
    ],
    "site": [
     -1627.56,
-    5910.85
+    -6377.15
    ],
    "siteSource": "osm-footprint",
    "partId": "pt-w1105662610",
@@ -2339,7 +2339,7 @@
    ],
    "site": [
     -1267.74,
-    5725.93
+    -6562.07
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300492232",
@@ -2386,7 +2386,7 @@
    ],
    "site": [
     -1177.85,
-    4759.0
+    -7529.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968438",
@@ -2431,7 +2431,7 @@
    ],
    "site": [
     -1179.57,
-    4843.07
+    -7444.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968436",
@@ -2476,7 +2476,7 @@
    ],
    "site": [
     -1195.5,
-    4800.25
+    -7487.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300220079",
@@ -2524,7 +2524,7 @@
    ],
    "site": [
     -1724.25,
-    5748.54
+    -6539.46
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2572,7 +2572,7 @@
    ],
    "site": [
     -1219.73,
-    3825.79
+    -8462.21
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1459955388",
@@ -2618,7 +2618,7 @@
    ],
    "site": [
     -1596.56,
-    5802.73
+    -6485.27
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321192",
@@ -2664,7 +2664,7 @@
    ],
    "site": [
     -1423.97,
-    4700.36
+    -7587.64
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300491451",
@@ -2709,7 +2709,7 @@
    ],
    "site": [
     -1977.75,
-    5457.15
+    -6830.85
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2753,7 +2753,7 @@
    ],
    "site": [
     -1503.99,
-    5782.16
+    -6505.84
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w671949120",
@@ -2798,7 +2798,7 @@
    ],
    "site": [
     -1345.37,
-    2969.82
+    -9318.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w483326775",
@@ -2840,7 +2840,7 @@
    ],
    "site": [
     -1685.6,
-    3049.74
+    -9238.26
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2884,7 +2884,7 @@
    ],
    "site": [
     -1589.27,
-    3045.05
+    -9242.95
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2928,7 +2928,7 @@
    ],
    "site": [
     -1590.12,
-    3152.81
+    -9135.19
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2973,7 +2973,7 @@
    ],
    "site": [
     -1345.79,
-    3170.01
+    -9117.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427738",
@@ -3015,7 +3015,7 @@
    ],
    "site": [
     -2204.33,
-    4811.21
+    -7476.79
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w436106585",
@@ -3057,7 +3057,7 @@
    ],
    "site": [
     -1845.64,
-    4702.18
+    -7585.82
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w465518927",
@@ -3099,7 +3099,7 @@
    ],
    "site": [
     -1340.06,
-    3279.42
+    -9008.58
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427739",
@@ -3141,7 +3141,7 @@
    ],
    "site": [
     -2426.32,
-    6959.82
+    -5328.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w474905113",
@@ -3183,7 +3183,7 @@
    ],
    "site": [
     -1334.0,
-    5204.25
+    -7083.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211766",
@@ -3225,7 +3225,7 @@
    ],
    "site": [
     -1268.07,
-    4598.22
+    -7689.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059089",
@@ -3270,7 +3270,7 @@
    ],
    "site": [
     -1698.95,
-    5639.04
+    -6648.96
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745206",
@@ -3312,7 +3312,7 @@
    ],
    "site": [
     -1460.29,
-    3517.63
+    -8770.37
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w463472271",
@@ -3354,7 +3354,7 @@
    ],
    "site": [
     -1573.76,
-    3580.33
+    -8707.67
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3398,7 +3398,7 @@
    ],
    "site": [
     -1852.13,
-    4842.93
+    -7445.07
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3440,7 +3440,7 @@
    ],
    "site": [
     -1247.09,
-    3682.64
+    -8605.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486637",
@@ -3482,7 +3482,7 @@
    ],
    "site": [
     -1740.68,
-    4325.32
+    -7962.68
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1363671536",
@@ -3524,7 +3524,7 @@
    ],
    "site": [
     -1579.18,
-    3378.22
+    -8909.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1198194479",
@@ -3566,7 +3566,7 @@
    ],
    "site": [
     -1148.81,
-    4119.24
+    -8168.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w587693106",
@@ -3608,7 +3608,7 @@
    ],
    "site": [
     -1763.39,
-    5090.05
+    -7197.95
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745212",
@@ -3650,7 +3650,7 @@
    ],
    "site": [
     -1719.83,
-    5129.07
+    -7158.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3692,7 +3692,7 @@
    ],
    "site": [
     -1544.76,
-    5317.14
+    -6970.86
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321958",
@@ -3734,7 +3734,7 @@
    ],
    "site": [
     -1214.75,
-    3910.56
+    -8377.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3776,7 +3776,7 @@
    ],
    "site": [
     -1214.75,
-    3910.56
+    -8377.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3818,7 +3818,7 @@
    ],
    "site": [
     -1170.58,
-    4502.78
+    -7785.22
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486635",
@@ -3860,7 +3860,7 @@
    ],
    "site": [
     -1346.86,
-    3036.08
+    -9251.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w237435619",
@@ -3902,7 +3902,7 @@
    ],
    "site": [
     -1719.83,
-    5129.07
+    -7158.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3944,7 +3944,7 @@
    ],
    "site": [
     -1347.19,
-    5254.36
+    -7033.64
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211768",
@@ -3986,7 +3986,7 @@
    ],
    "site": [
     -1807.73,
-    6268.78
+    -6019.22
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w301776791",
@@ -4028,7 +4028,7 @@
    ],
    "site": [
     -1842.55,
-    4620.12
+    -7667.88
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w429421646",
@@ -4070,7 +4070,7 @@
    ],
    "site": [
     -1987.98,
-    4014.86
+    -8273.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r21170654",
@@ -4112,7 +4112,7 @@
    ],
    "site": [
     -1350.1,
-    5722.86
+    -6565.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w400594464",
@@ -4154,7 +4154,7 @@
    ],
    "site": [
     -1907.44,
-    3660.7
+    -8627.3
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w583609776",
@@ -4196,7 +4196,7 @@
    ],
    "site": [
     -1271.43,
-    4509.25
+    -7778.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -4238,7 +4238,7 @@
    ],
    "site": [
     -1737.21,
-    4596.01
+    -7691.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059976",
@@ -4280,7 +4280,7 @@
    ],
    "site": [
     -1619.16,
-    3629.81
+    -8658.19
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w954335304",
@@ -4322,7 +4322,7 @@
    ],
    "site": [
     -1662.86,
-    3628.69
+    -8659.31
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w980774149",
@@ -4364,7 +4364,7 @@
    ],
    "site": [
     -1506.21,
-    5414.31
+    -6873.69
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w283161497",
@@ -4406,7 +4406,7 @@
    ],
    "site": [
     -1418.59,
-    3461.76
+    -8826.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w376446921",
