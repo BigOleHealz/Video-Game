@@ -142,7 +142,11 @@ test('two players see each other move, with no snapback for the mover', async ({
     return Math.hypot(r.x - finalSelf.x, r.z - finalSelf.z);
   }).toBeLessThan(0.5);
   expect((await game(b, (g) => g.remotes[0]!)).z).toBeLessThan(startOnB.z - 3);
-  expect(await game(a, (g) => g.pending)).toBeLessThan(15);
+  // Acks keep up: A's unacknowledged inputs drain below half a second's worth once it stands. Polled rather than read
+  // once: a page drawing a frame every 300 ms or more (a slow CI runner) adds inputs between snapshot passes, and a
+  // single read that landed just before one read exactly 15 (#1582's run, 2026-12-11). A backlog that never drains
+  // still fails.
+  await expect.poll(() => game(a, (g) => g.pending), { timeout: 5_000 }).toBeLessThan(15);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
