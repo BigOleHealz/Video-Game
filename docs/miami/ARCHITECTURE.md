@@ -34,7 +34,7 @@ packages/shared/src/world/miami/
   crossings.ts          viaducts/boxes from crossings.json                   (MI4)
   deco-facade.ts        facade record type + checks                          (MI5)
   heroes.ts             MIAMI_HERO_IDS                                       (MI5)
-  grid.ts               TARGET #1569: the only cell/tile/district math
+  grid.ts               the only cell/tile/square/district math (#1569; a test greps for any other)
   ground.ts             TARGET #1571: the only ground height
   road-graph.ts         TARGET #1450: decoder + pure builder (the tool calls the builder)
 packages/server/src/miami-zone.ts   MiamiZone: owned by Room, wakes/sleeps, owns every Miami server allocation
@@ -49,15 +49,30 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
 
 ## 3. Coordinates
 
-- **World frame:** x is east, z is south, +y is up, in metres. `world = (UTM17N_E − 587042.398, 2851015.762 − UTM17N_N) + (4500, 4100)`, with no rotation and no scaling. Ocean Drive & 5th St sits at world (4500, 4100). Use `miamiToWorld` and `miamiToLocal` in `frame.ts`; never re-derive them.
-- **Bounds** (`frame.ts`):
-  - `MIAMI_SEA` x −3600..5360, z 1900..7500
-  - `MIAMI_CHANNEL` x 600..5360, z 520..1900
+- **World frame:** x is east, z is south, +y is up, in metres. `world = packet-local + MIAMI_ORIGIN`, where packet-local is `(UTM17N_E − 587042.398, 2851015.762 − UTM17N_N)` (Ocean Drive & 5th St at local (0, 0)), with no rotation and no scaling. Use `miamiToWorld` and `miamiToLocal` in `frame.ts`; never re-derive them.
+- **Where it stands (moved 2026-12-11): north of the original map.** `MIAMI_ORIGIN = (4500, −8188)`. The owner asked for Miami to keep growing north (Wynwood, the Design District, later Fort Lauderdale), and at the first position (origin (4500, 4100), south of the map) every step north ran into the original world. Now the original map is south of Miami and nothing lies north of it. Facts every phase relies on:
+  - The move was `(0, −12288)`: **48 whole 256 m tiles**, so every building kept its 64 m cell, 256 m tile and stream order. x did not change, so Miami Beach still lines up with the barrier island's Atlantic beach, now to the *south* of it.
+  - North Point's tip (z −3003) to South Pointe is about 3.8 km of open sea and to Fisher Island about 3.0 km; Sawgrass Island's north hammock to the nearest Miami islet is 2.14 km, which is more than `MIAMI_RANGE` + slack (2000 m), so **nobody on the original map wakes the server zone or loads Miami's client chunk**. A test (`miami.test.ts`, "stands north of the original map") holds this.
+  - The Northgate backdrop (a far region, z −4000..−1160) stays south of the Miami sea's south wall; no far region is inside or touching the Miami seas.
+- **Bounds** (`frame.ts`; all Miami rectangles are written in packet-local metres and placed by the origin, never as world literals):
+  - `MIAMI_SEA` local x −8100..860, z −2200..3400 = world x −3600..5360, z −10388..−4788
+  - `MIAMI_CHANNEL` world x 560..5360, z −4788..−3300: the full width of the wetland annex sea (`GLADE_ANNEX`), whose north wall it opens. The bay's south wall (z 520) is whole again.
   - `SOUTH_BEACH_AREA`, `BRICKELL_AREA`
   - `MIAMI_ZONE_REACH` 1500 m, measured to Miami *land* (`miamiDistance`)
   - `MIAMI_ZONE_LINGER` 60 s
   - `MIAMI_RANGE` (client chunk): 2000 on main, 1800 on MI3, so it has drifted. #1578 settles one value.
-  - **Planned, MI15 (#1585, [NORTH.md](NORTH.md) §5):** `MIAMI_NORTH` x 3100..5360, z 1100..1900, joined with `MIAMI_SEA` in `MIAMI_EXTENT`. Every "is this Miami" test (data clip, respawn, map coverage, placement checks) reads `inMiamiExtent`, not `MIAMI_SEA`. The sea rectangles and `seaWalls()` don't change: the new land sits inside `MIAMI_CHANNEL`. The zone reach is re-measured then, because Miami land comes within about 1.1 km of Isla Larga. MI15b adds `MIAMI_MAINLAND_NORTH` (extent, x -3600..600, z 200..1900) and `MIAMI_BAY_NORTH` (sea, x -950..600, z 200..1900, which opens the bay's south wall between x -536 and 600), trims the Westshore far region to z 200 and removes four backdrop keys. Miami land then ends about 1.3 km from the mainland spawn, so the `edgewater` and `wynwood` districts load per tile by distance, never by `MIAMI_RANGE` (#1608).
+  - **Not reserved:** Virginia Key and Key Biscayne (south of local z 3400) would fall on the channel and Sawgrass Island. If they are ever built they come as a cut segment (below), not by moving the south wall.
+- **Moving the frame (rule):** only by a whole number of 256 m tiles in each axis. Change `MIAMI_ORIGIN` in `frame.ts`, `tools/miami/py/frame.py` and `tools/miami/src/data.ts` together (a tool test ties them and every data file's `miamiOrigin`), run `tools/miami/py/reframe.py`, then `coast.py` and `blockout.py`. Game code and tests never hold a Miami world literal: bounds use `placed()`, spots and places use `miamiToWorld`, and tables (`bank.ts`) are packet-local.
+- **Coordinates written before the move:** tickets, PRs and notes from before 2026-12-11 quote world coordinates in the first frame. The rule: new z = old z − 12288, x unchanged (or old world − (4500, 4100) = packet-local). Old `?at=x,z` links still work as written: `resolvePlace` reads a spot that is outside today's world but was inside the first Miami sea through `fromFirstMiamiFrame`. New tickets and docs quote packet-local metres or a named `?at=` place.
+- **Data frames (today, and the TARGET):** the MI0 files (`buildings`, `landmarks`, `landuse`, `rail`, `shoreline`, `streets`, `meta`), `civic.json`, `water/bathymetry.json` (`originWorld`) and `py/handfix.json` hold **world** metres and each records its `miamiOrigin`; `transit.json` and the other `water/*.json` hold **packet-local** metres. `reframe.py` lists which fields of which file are world coordinates; **a phase that adds a world-frame file adds it to that list in the same PR** (MI4's `crossings.json` is the first). TARGET (#1644, before the first cut segment): committed source data is packet-local only, and the generators place it through the frame, so a move or a cut touches no data file. Generated game modules (`coast-data.ts`, `blockout-data.ts`, tile tables) stay in world metres.
+- **Growing north (MI15):** there is no collision limit north of Miami, so the extension is plain rectangles. `MIAMI_EXTENT` is a list of packet-local rectangles; `MIAMI_SEA` is its first entry and each extension adds one (the first: the core north to about local z −5380, snapped to a tile line, with its east wall further east because the real coast runs north-north-east: the beach at 44th Street is near local x 1200, past today's east wall at 860). Each joins `SEA_BOUNDS` the way `MIAMI_SEA` does, so `seaWalls()` and the airspace follow. Every "is this Miami" test (data clip, respawn, map coverage, placement checks) reads `inMiamiExtent`, not `MIAMI_SEA`. Details in [NORTH.md](NORTH.md).
+- **Cut segments (Fort Lauderdale and anything else far away):** the owner wants the forgettable stretches between Miami and Fort Lauderdale cut out. The frame becomes a small table of **segments**: each has a packet-local band (the real stretch it keeps) and its own origin; `world = local + segment origin`. Rules:
+  - A segment's origin differs from `MIAMI_ORIGIN` by a multiple of 256 m in **both** axes (x too, so the coast and A1A can be lined up across a cut where the real coast has drifted east).
+  - Within a segment everything is still exactly 1:1. Nothing is ever scaled or rotated.
+  - Between two kept stretches is a **seam of 512 m** (two tiles): invented connector ground (the beach, the coast road, the waterway and generic fabric carried straight across), listed in `approximations.md`. Cut at a real inlet or causeway where there is one (Haulover, Port Everglades) so the seam is mostly water.
+  - `miamiToWorld` / `miamiToLocal` take the segment from the local z band; a point inside a cut has no world position, and tools drop it with a count.
+  - Every segment is its own set of districts (whole tiles) with per-tile residency (#1572) and lazy chunks (#1361). Nothing about a far segment loads or wakes for players in another.
+- **Precision limit:** player state and Rapier positions are 32-bit floats. Their step is 1 mm between 8 and 16 km from the world origin and 2 mm between 16 and 32 km. Miami's core (to z −13.6 km) is in the 1 mm band, which the move was checked at. **Nothing is built north of world z −16384 until the precision gate (#1645) passes** (parked and driven cars, walking on stairs, stacked debris, the camera at 25 km, with numbers), and no coordinate ever passes ±32768 without a rebase design (camera-relative rendering and zone-local physics). The cut plan in NORTH.md puts Fort Lauderdale's north end near z −27 km.
 - **Heights:**
   - Game y 0 is the ground on Miami land, and that is the rule today.
   - `navd88ToGameY` uses `MSL_NAVD88 = −0.25`, which is an estimate (NOAA datums are blocked from cloud).
@@ -65,30 +80,33 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
   - **TARGET #1571:** `miamiGroundY(x, z)` is the only ground source. Physics `carGround`, walkers, the zone's ground mesh, crossings `roadY`/`bedY`, the drawn ground and building bases all read it. A literal `0` for ground in Miami code is a bug.
 - **Winding:** outer rings are counter-clockwise on a north-up map (negative shoelace in raw x,z) and holes are clockwise, with no closing point.
 
-## 4. Spatial partition (TARGET #1569; today there are six or seven different ones)
+## 4. Spatial partition (built by #1569)
 
-Today the code uses several grids that disagree:
+Before #1569 the code used several grids that disagreed:
 - 64 m `CELL_SIZE`, owned by the footprint centre;
 - MI3's 256 m `MIAMI_TILE`, owned by the mean vertex of the first ring;
 - 512 m flat and ground tiles, 1500 m bed tiles and 2048 m proxy tiles;
 - 52 fabric tiles along street bands;
 - five different meanings of "district".
 
-Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 in different 256 m tiles. The contract:
+Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 in different 256 m tiles. The contract, as built (`shared/world/miami/grid.ts`, `tools/miami/py/grid.py`):
 
 | Unit | Definition | Used for |
 | --- | --- | --- |
 | **cell** | `(floor(x/64), floor(z/64))`, the world's `CELL_SIZE` | ownership, residency of kit/props/NPC spawns, AI spatial index |
 | **tile** | `(cx >> 2, cz >> 2)` = 256 m, MI3's `tileKey` encoding | collider parts, Low draw batches, hero view, residency of colliders, far masks |
 | **district** | a named **set of tiles** (never a polygon or box) with a `slot` and a lazy `chunk` | lazy chunk split (#1361), MI2 destruction id slots, sign atlases |
-| **fabric tile** | street-band tiles (#1362 rule) | **tools and tickets only**: never a runtime partition |
+| **square** | 2^n tiles a side (`squareIndex`): the flat ground and streets (2), the far proxy (8) | meshes merged wider than a tile; edges are tile edges |
+| **fabric tile** | street-band tiles (#1362 rule, `tools/miami/src/fabric-tiles.ts` with its test) | **tools and tickets only**: never a runtime partition |
 
-- **Owner point:** each building's area centroid. If that falls outside the footprint (L shapes, courtyards), use a point inside it. The data build works it out once and ships `cell` per building. No runtime code recomputes ownership, and a building lives in exactly one cell, tile and district for every system.
+- **Owner point:** each building's area centroid. If that falls outside the footprint (L shapes, courtyards: 241 of 9,412), its pole of inaccessibility. Rounded to 0.1 m and always inside the footprint (test). `py/grid.py` works it out once (build.py and `handfix.py apply` call it) and ships `owner` and `cell` per building in `buildings.json`; the blockout ships the cell. No runtime code recomputes ownership, and a building lives in exactly one cell, tile and district for every system (colliders, massing, district: test).
+- **Districts** are assigned per tile by `py/grid.py` `district_of_tiles`: the district most of the tile's buildings come from (`south-pointe` and Miami Beach `outer` count as `south-beach`); a tile of mainland `outer` buildings only takes the nearest Brickell or Downtown tile's. Slots: south-beach 1, brickell 2, downtown 3, islands 4, crossings 5. `islands` and `crossings` hold no tiles yet (the islands aren't built; MI4's decks are rebuilt by #1570): their slots are reserved so nothing renumbers. Runtime: `districtOfTile(blockout, tx, tz)`.
+- **Not tiles:** the bay bed's 1,500 m mesh squares (`miami-view.ts` `BED_TILE`, water only) and the far proxy's 128 m ground-clipping cells are geometry splits, not ownership; they own no building.
 - **Big buildings:** 485 footprints are wider than 64 m. They are still owned by one cell. Residency radii are padded by the tile's `bounds` so nothing pops.
-- **`assets/miami/tiles/index.json`** (core, small):
+- **`assets/miami/tiles/index.json`** (written by `py/blockout.py` with the blockout, so a move re-runs it rather than `reframe.py` moving it; it records `miamiOrigin`, one tile a line; `python3 blockout.py --check` fails if it or the blockout is stale):
 ```json
-{ "version": 1, "cell": 64, "tile": 256,
-  "districts": [ { "id": "south-beach", "slot": 1, "chunk": "miami-south-beach", "tiles": [[17, 8]] } ],
+{ "version": 1, "cell": 64, "tile": 256, "miamiOrigin": [4500.0, -8188.0],
+  "districts": [ { "id": "south-beach", "slot": 1, "chunk": "miami-south-beach", "tiles": [[12, -41]] } ],
   "tiles": [ { "t": [17, 8], "district": 0, "bounds": [x0, z0, x1, z1, yMax], "buildings": 42, "colliderTris": 3120 } ] }
 ```
 
@@ -97,10 +115,10 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 **Buildings** (`assets/miami/buildings.json`, MI0; spec §6):
 - `{id, osm, district, place, outline, holes?, roofM, roofTopM?, roofSource, roofConfidence, groundNavd88, levels?, landmark?, name?, lidarFlags?}`.
 - `id` is `<prefix>-w<osm way id>`. It is stable while OSM keeps the way, and MI5's tool throws if a hero id disappears.
-- **TARGET:** adds `cell` (#1569), `baseY` (#1571) and `destructible` (#1574).
+- `owner` ([x, z], world) and `cell` ([cx, cz]) per building (#1569; `reframe.py` moves `owner` as a point and `cell` by the move in cells). **TARGET:** adds `baseY` (#1571) and `destructible` (#1574).
 
 **Blockout encoding** (`blockout-data.ts`, MI3):
-- base64 varints of prisms, rings, heights and street lines, all with a global building index.
+- base64 varints of prisms, rings, heights and street lines, all with a global building index. Buildings come a tile at a time; the `cells` stream gives each tile's step, district and count, then each building's cell in its tile (`cellPlace`), and `districts` the district table (#1569).
 - It is decoded whole today. **TARGET #1569/#1361:** per-tile byte offsets, so one tile can be decoded alone. The far and collider data stay in a core chunk of about 380 KB brotli, and the kit fields go to the district chunks, keyed by building id.
 
 **Coast** (`coast-data.ts`, MI3):
@@ -144,7 +162,7 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 - One record per hero: volumes, bays, signs and site items.
 - Adding a hero means adding a JSON file and its id. There is no code change.
 
-**Destruction ids** (MI2): chunk `slot << 16 | local`, building `slot << 10 | local`; core-city ids are unchanged. **TARGET #1574:** the slot comes from the district in `tiles/index.json`.
+**Destruction ids** (MI2): chunk `slot << 16 | local`, building `slot << 10 | local`; core-city ids are unchanged. **TARGET #1574:** the slot comes from the building's tile's district (`districtOfTile`, `tiles/index.json`), not MI2's `Footprint.district` order (MI2 wasn't merged when #1569 landed, so its re-key moves to #1574).
 
 ## 6. Runtime contracts
 
@@ -209,7 +227,7 @@ The order these run in, and what each content ticket waits for, is in [ROADMAP.m
 
 | # | Task | Severity | Blocked by | Blocks |
 | --- | --- | --- | --- | --- |
-| #1569 | F1 one grid + owner point per building | before MI6/MI7 | MI3 merged | #1571 #1572 #1573 #1574 #1360 #1361 #1348 |
+| #1569 | F1 one grid + owner point per building (**built**) | before MI6/MI7 | MI3 merged | #1571 #1572 #1573 #1574 #1360 #1361 #1348 |
 | #1570 | F2 MI4 crossings on the sliced fill, baked deck heights, seawall gaps, drive test, rebase | **before MI4 merges** | MI3 merged | #1196 #1575 |
 | #1571 | F3 one ground function + `baseY` | before MI7 / terrain | #1569 | #1217 #1450 #1199 |
 | #1572 | F4 per-tile residency + fill spikes | before MI7 / MI12 | #1569 | #1360 #1507 #1501 #1199 |
@@ -221,9 +239,11 @@ The order these run in, and what each content ticket waits for, is in [ROADMAP.m
 | #1578 | F10 data hash, entry-chunk guard, range drift, no module state | before MI7 | MI3 merged | #1199 |
 | #1450 | CL1 road graph: amended to build offline with stable ids and deck links | MI12 | #1569 #1571 #1575 #1551 | CL2–CL8 |
 | #1551 | N1 Miami tables through the asset pipeline: reconcile with §2 (binary tables, manifest ids, per-tile offsets, data hash) and update §2 in the same PR | before #1450 and #1338 | #1569 #1578 | #1450 #1338 |
+| #1644 | F11 committed source data in packet-local metres, placed through the frame (so a move or a cut touches no data file) | before MI16 | #1569 #1570 #1578 | #1646 |
+| #1645 | F12 precision gate: 32-bit positions between 16 and 32 km from the origin, measured | before anything north of world z −16384 | none | #1646 |
 
 **What is solid and stays:**
-- the frame and the rights split;
+- the frame (moved north of the original map on 2026-12-11 by whole tiles, §3) and the rights split;
 - MI0 data kept out of runtime;
 - subpath exports plus dynamic imports;
 - per-process decode caches;

@@ -11,7 +11,10 @@ import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/bl
 import { decodeBlockout, prismRings } from '../../../packages/shared/src/world/miami/blockout';
 import { MIAMI_LANDS } from '../../../packages/shared/src/world/miami/lands';
 import { insideLand } from '../../../packages/shared/src/world/block';
-import { MIAMI_DATA_DIR, type Pt } from './data';
+import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
+
+/** Packet-local metres (Ocean Drive and 5th Street origin) to world metres. */
+const world = ([x, z]: readonly [number, number]): Pt => [x + MIAMI_ORIGIN[0], z + MIAMI_ORIGIN[1]];
 
 interface Building {
   id: string;
@@ -172,29 +175,30 @@ describe("Miami's blockout massing against the spec's spot checks (MI3)", () => 
   const top = (id: string) => Math.max(...prisms(id).map((p) => p.top));
 
   it.each([
-    ['clevelander', 20.53, [4598.37, 3426.48], 5.19],
-    ['breakwater', 15.78, [4584.3, 3510.66], 3],
+    ['clevelander', 20.53, [98.37, -673.52], 5.19],
+    ['breakwater', 15.78, [84.3, -589.34], 3],
     ['carlyle', 16.07, null, 3],
     ['panorama-tower', 252.04, null, 3],
     ['four-seasons', 236.735, null, 3],
   ] as const)('%s: roof within 0.5 m of %s m, anchor on the footprint', (key, roof, anchor, within) => {
     const m = mark(key);
     expect(Math.abs(top(m.buildingId!) - roof), key).toBeLessThanOrEqual(0.5);
-    const at = (anchor ?? m.site) as Pt;
+    // (Anchors are the packet's, in its local frame; a landmark's own site is already the world's.)
+    const at = (anchor ? world(anchor) : m.site) as Pt;
     expect(offFootprint(m.buildingId!, at), key).toBeLessThanOrEqual(within);
   });
 
   it('Breakwater: the built footprint is centred within 3 m of the anchor, and the roof over it is the main roof', () => {
     const id = mark('breakwater').buildingId!;
-    expect(dist(centroid(prisms(id)[0]!.ring), [4584.3, 3510.66])).toBeLessThanOrEqual(3);
-    expect(Math.abs(roofAt(id, [4584.3, 3510.66]) - 15.78)).toBeLessThanOrEqual(0.5);
+    expect(dist(centroid(prisms(id)[0]!.ring), world([84.3, -589.34]))).toBeLessThanOrEqual(3);
+    expect(Math.abs(roofAt(id, world([84.3, -589.34])) - 15.78)).toBeLessThanOrEqual(0.5);
   });
 
   it('Miami Tower: roof part within 0.5 m of 184.10 m and under the 190.5 m top; anchor within 3 m of the footprint', () => {
     const id = mark('miami-tower').buildingId!;
     expect(Math.abs(top(id) - 184.1)).toBeLessThanOrEqual(0.5);
     expect(top(id)).toBeLessThanOrEqual(190.5);
-    expect(offFootprint(id, [-1459.72, 4413.2])).toBeLessThanOrEqual(3);
+    expect(offFootprint(id, world([-5959.72, 313.2]))).toBeLessThanOrEqual(3);
   });
 
   it('Brickell City Centre: three shafts, each roof within 0.5 m of its LiDAR window at its own roof sample', () => {

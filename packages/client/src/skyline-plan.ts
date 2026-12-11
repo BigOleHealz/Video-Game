@@ -97,7 +97,7 @@ const CELL_LEVELS = [
 const SEA_REACH = 6300;
 /** Low's sea stops sooner: its haze has swallowed everything by then, and every triangle counts. */
 const SEA_REACH_LOW = 4500;
-/** How far past the Miami sea's walls (m) the far sea runs on south and east of it. */
+/** How far past the Miami sea's walls (m) the far sea runs on north and east of it (and south, were the sea ever to reach there). */
 const MIAMI_SEA_MARGIN = 2600;
 const BAY_MID = { x: (BAY_BOUNDS.west + BAY_BOUNDS.east) / 2, z: (BAY_BOUNDS.north + BAY_BOUNDS.south) / 2 };
 
@@ -134,10 +134,12 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   if (fill) for (const b of FAR_BRIDGES) planBridge(b, parts);
   const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
   const reach = fill ? SEA_REACH : SEA_REACH_LOW;
-  // Round the bay's middle, and (Medium and High) on south over the Miami sea and past it (docs/MIAMI-ISLAND.md). Low's
+  // Round the bay's middle, and (Medium and High) on north over the Miami sea and past it (docs/MIAMI-ISLAND.md). Low's
   // haze has swallowed it all by its reach, and the water's own surface (water.ts) runs out round the camera there.
+  // The box grows north by whole coarse cells, so the cells round the bay stay exactly where they were.
+  const top = CELL_LEVELS[0]!.size;
   const sx0 = BAY_MID.x - reach;
-  const sz0 = BAY_MID.z - reach;
+  const sz0 = fill ? BAY_MID.z - reach - top * Math.max(0, Math.ceil((BAY_MID.z - reach - (SEA_EXTENT.north - MIAMI_SEA_MARGIN)) / top)) : BAY_MID.z - reach;
   const sx1 = fill ? Math.max(BAY_MID.x + reach, SEA_EXTENT.east + MIAMI_SEA_MARGIN) : BAY_MID.x + reach;
   const sz1 = fill ? Math.max(BAY_MID.z + reach, SEA_EXTENT.south + MIAMI_SEA_MARGIN) : BAY_MID.z + reach;
   for (const cell of cellsOf(levels, sx0, sz0, sx1 - sx0, sz1 - sz0)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
