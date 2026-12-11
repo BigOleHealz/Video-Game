@@ -204,6 +204,8 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 
 ## 8. Known gaps and fix-first tasks (audit 2026-12-11)
 
+The order these run in, and what each content ticket waits for, is in [ROADMAP.md](ROADMAP.md). #1569, #1570, #1577 and #1578 are blocked by #1226 (MI3 accepted), not the MI3 phase issue, which made a cycle with #1551.
+
 | # | Task | Severity | Blocked by | Blocks |
 | --- | --- | --- | --- | --- |
 | #1569 | F1 one grid + owner point per building | before MI6/MI7 | MI3 merged | #1571 #1572 #1573 #1574 #1360 #1361 #1348 |
@@ -216,7 +218,8 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 | #1576 | F8 (CL0) AI search at Miami scale | before MI12 | none | #1500 #1501 #1504 #1505 |
 | #1577 | F9 explain and cut MI3's ~468 Low draws | **before MI6** | MI3 merged | #1198 #1199 |
 | #1578 | F10 data hash, entry-chunk guard, range drift, no module state | before MI7 | MI3 merged | #1199 |
-| #1450 | CL1 road graph: amended to build offline with stable ids and deck links | MI12 | #1569 #1571 #1575 | CL2–CL8 |
+| #1450 | CL1 road graph: amended to build offline with stable ids and deck links | MI12 | #1569 #1571 #1575 #1551 | CL2–CL8 |
+| #1551 | N1 Miami tables through the asset pipeline: reconcile with §2 (binary tables, manifest ids, per-tile offsets, data hash) and update §2 in the same PR | before #1450 and #1338 | #1569 #1578 | #1450 #1338 |
 
 **What is solid and stays:**
 - the frame and the rights split;

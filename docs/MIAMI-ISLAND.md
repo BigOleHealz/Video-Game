@@ -274,6 +274,8 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 
 Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 → review 2 → MI6, MI7, MI8 → review 3 → MI9, MI10 → MI11, MI12 → MI13, MI14. This follows the brief's priority: the Ocean Drive–Lummus–beach sequence, river mouth and Brickell Key, crossings and the bay skyline come first (MI3 blockout shows all of them at true scale), then the detail.
 
+**Superseded order (2026-12-11):** after the pre-Phase-4 audit, the build order is [docs/miami/ROADMAP.md](miami/ROADMAP.md) (roadmap v3). Ten foundation tickets (#1569 to #1578, rules in [docs/miami/ARCHITECTURE.md](miami/ARCHITECTURE.md)) now sit between MI3 and the content phases, and the Codex 5a/5b/5c waits are split into hard and soft there.
+
 ## 11. Process every phase follows
 
 - **Branch and PR:** descriptive branch names (`miami-data-pipeline`, `miami-blockout`, `miami-crossings`...). PR body with the attribution header. **Not merged without the owner's word.** Label `full-ci` when the phase touches netcode, a perf spec or the tick's hot path.
