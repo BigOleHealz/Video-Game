@@ -43,6 +43,9 @@ STATUS_FLAGS = {
     "confirmed_view_mismatch": ["view-mismatch"], "street-id-unresolved": ["subject-unresolved"], "shaft-id-unresolved": ["subject-unresolved"],
     "motion-blurred": ["motion-blurred"], "event-lighting": ["event-lighting"], "lighting-program-unresolved": ["lighting-unresolved"],
     "app-shell-only": ["image-unverified"],
+    # 6b audit vocabulary (inherited-photo-subject-audit-*)
+    "confirmed-context": ["context-only"], "historical-depiction": ["context-only", "historical"],
+    "misidentified": ["subject-mismatch"], "unverified": ["subject-unresolved"], "text-only": ["not-a-photo"],
 }
 KIND_FLAGS = {"ortho-tile": ["not-a-photo"], "postcard-back": ["not-a-photo"], "ortho-crop": ["site-only"], "site-photo": ["site-only"],
               "historical-print": ["historical"], "mapillary-app": ["image-unverified"]}
@@ -140,6 +143,19 @@ def landmark_keys(out_dir: Path) -> set[str]:
 
 
 # ---------------------------------------------------------------- photos
+# (file, column names, view hint). Rows that carry no open licence stay in the register as references; `usable` rules apply as before.
+SIXB_PHOTOS = [
+    ("photos/additional-downtown-ground-views.csv", dict(url="photo_url", artist="credit", licence="licence", licence_url="licence_url", date="capture_date_or_bound", side="face_or_camera_side"), "street"),
+    ("photos/south-beach-ground-view-additions.csv", dict(url="photo_url", artist="artist", licence="licence", licence_url="licence_url", date="capture_date_local", side="visible_face"), "street"),
+    ("photos/lifeguard-stand-photo-additions.csv", dict(url="source_url", artist="credit", licence="licence", licence_url="license_url", date="capture_date", side="visible_faces"), "street"),
+    ("photos/lifeguard-8th-reference-views.csv", dict(url="photo_url", artist="credit", licence="licence", licence_url="licence_url", date="capture_date_or_bound", side="state"), "street"),
+    ("photos/freedom-tower-current-evening.csv", dict(url="photo_url", artist="credit", licence="licence", date="capture_date", side="faces_visible"), "night"),
+    ("photos/miami-tower-current-evening.csv", dict(url="source_url", artist="credit", licence="licence", date="capture_date", side="visible_sides"), "night"),
+    ("photos/ordinary-mainland-night-sources.csv", dict(url="photo_url", artist="credit", licence="licence", licence_url="licence_url", date="capture_date", side="faces_visible"), "night"),
+    ("photos/south-beach-night-looks.csv", dict(url="photo_url", artist="credit", licence="licence", licence_url="licence_url", date="capture_date", side="faces_visible"), "night"),
+]
+
+
 def build_register(T: dict[str, list[dict[str, str]]], known: set[str]):
     entries: dict[tuple[str, str], dict] = {}
 
@@ -180,8 +196,10 @@ def build_register(T: dict[str, list[dict[str, str]]], known: set[str]):
             e["viewHints"].append("night")
     for r in T["photos/construction-photo-views.csv"]:
         e = entry(r["landmark_id"], r["photo_url"])
-        merge(e, "construction-views", author=r["artist"], license=lic(r), licenseUrl=r["licence_url"], year=year_of(r["year_taken"]),
-              codexHttp=r["verified_http"], captureDate=r["capture_date"], side=short(r["side"], 80))
+        merge(e, "construction-views", author=r["artist"], license=lic(r), licenseUrl=r["licence_url"],
+              year=year_of(r.get("year_taken") or r.get("capture_date")),
+              codexHttp=r.get("verified_http") or r.get("image_http"), captureDate=r["capture_date"],
+              side=short(r.get("side") or r.get("coverage", ""), 80))
         e["viewHints"].append("construction")
     for r in T["photos/downtown-priority-ground-views.csv"]:
         e = entry(r["landmark_id"], r["photo_url"])
@@ -194,6 +212,20 @@ def build_register(T: dict[str, list[dict[str, str]]], known: set[str]):
               codexHttp=r["image_http"], captureDate=r["capture_date_local"], side=short(r["face"], 80))
         e["viewHints"].append("street")
 
+    # 6b additions: each file names its own columns
+    for key, cols, hint in SIXB_PHOTOS:
+        for r in T.get(key, []):
+            url = r.get(cols["url"]) or ""
+            if not url:
+                continue
+            e = entry(r["landmark_id"], url)
+            merge(e, "6b-" + key.split("/")[-1].removesuffix(".csv"), author=r.get(cols["artist"]) if cols.get("artist") else None,
+                  license=lic({"licence": r.get(cols["licence"], "")}), licenseUrl=r.get(cols.get("licence_url", "-")),
+                  year=year_of(r.get(cols["date"], "")), codexHttp=r.get("image_http") or r.get("link_http"),
+                  captureDate=r.get(cols["date"]) or None,
+                  side=short(r.get(cols.get("side", "-")) or "", 80) or None)
+            e["viewHints"].append(hint)
+
     # subject audits (by URL; the non-Commons one also names landmarks)
     audit_c = {r["photo_url"]: r for r in T["photos/inherited-commons-subject-audit.csv"]}
     audit_n: dict[tuple[str, str], dict] = {}
@@ -202,6 +234,10 @@ def build_register(T: dict[str, list[dict[str, str]]], known: set[str]):
             if lm:
                 audit_n[(lm, r["photo_url"])] = r
     years = {(r["landmark_id"], r["photo_url"]): r for r in T["photos/capture-year-verification.csv"]}
+    # 6b re-audit of the 212 inherited rows overrides 5b's (by landmark and URL, then URL)
+    for k in ("photos/inherited-photo-subject-audit-001-106.csv", "photos/inherited-photo-subject-audit-107-212.csv"):
+        for r in T.get(k, []):
+            audit_n[(r["landmark_id"], r["photo_url"])] = {"identity_status": r["identity_status"], "kind": "", "landmark_ids": r["landmark_id"], "photo_url": r["photo_url"]}
 
     out_rows = []
     for (lm, url), e in sorted(entries.items()):
@@ -260,6 +296,10 @@ FALLBACK_FILES = {
     "photos/downtown-priority-visual-fallbacks.csv": (None, "street"),
     "photos/priority-open-ground-rendering-fallbacks.csv": (None, "street"),
 }
+SIXB_EXTRA = [k for k, _, _ in SIXB_PHOTOS] + ["photos/inherited-photo-subject-audit-001-106.csv", "photos/inherited-photo-subject-audit-107-212.csv",
+                                              "massing/construction-floor-evidence.csv"]
+# 5b tables that 6b's smaller v4 file extends rather than replaces: previous version first, then the new rows
+DELTA = ("photos/construction-photo-views.csv", "photos/construction-visual-fallbacks.csv")
 
 
 def build_fallbacks(T):
@@ -553,6 +593,19 @@ def main() -> None:
     if missing:
         sys.exit(f"missing Codex files: {missing}")
     T = {n: load(R[n], a.local) for n in needed}
+    for n in SIXB_EXTRA:
+        if n in R:
+            T[n] = load(R[n], a.local)
+            needed.append(n)
+    from codex_sources import LANES as _L, _ref as _r, HANDOFF_ROOT as _H, _VER as _V, Source as _S  # noqa: E402
+    import subprocess as _sp
+    for n in DELTA:   # previous handoff's rows first (one drop back), new rows after
+        prev = [p for p in _sp.run(["git", "ls-tree", "-r", "--name-only", _r(_L["b"][0]), "--", _H], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+                if p.split("/")[-1].startswith(n.split("/")[-1].removesuffix(".csv")) and "/handoff-5b/" in p and n.split("/")[0] in p]
+        for p in prev:
+            old = load(_S(n, _r(_L["b"][0]), p, "handoff-5b", 1), a.local)
+            seen = {(x["landmark_id"], x.get("photo_url") or x.get("source_url")) for x in T[n]}
+            T[n] = [x for x in old if (x["landmark_id"], x.get("photo_url") or x.get("source_url")) not in seen] + T[n]
     inputs = {n: f"{R[n].handoff} v{R[n].version}" for n in sorted(needed)}
     generated = max((r.get("verified_date") or r.get("checked_on") or r.get("level_verified_date") or "" for rows in T.values() for r in rows), default="")
     known = landmark_keys(a.out)
@@ -580,6 +633,12 @@ def main() -> None:
                  "note": "Appearance research (estimates, see basis/confidence). Join to landmarks.json by key. nightLooks entries with empty=true have no usable "
                          "colour (hero rows still waiting on an open photo): use the register's night fallback references."},
         "nightLooks": dict(sorted(nl.items())),
+        "constructionFloorEvidence": sorted(
+            ({"landmark": r["landmark_id"], "captured": r["capture_date"], "dateBasis": r["capture_date_basis"],
+              "highestFramedFloor": intval(r["highest_framed_floor"]), "claddingTopFloor": intval(r["cladding_top_floor"]),
+              "claddingRange": r["cladding_floor_range"] or None, "claddingStatus": r["cladding_status"] or None,
+              "framedObservation": short(r["framed_observation"], 200) or None, "claddingObservation": short(r["cladding_observation"], 200) or None,
+              "source": r["source_url"]} for r in T.get("massing/construction-floor-evidence.csv", [])), key=lambda x: x["landmark"]),
         "lifeguards": lifeguards(T), "shafts": shafts(T), "constructionStages": stages(T), "downtown6th": downtown6th(T),
         "coverage": {
             "nightLooksMissing": sorted(known - set(nl)), "nightLooksEmpty": sorted(k for k, v in nl.items() if v["empty"]),

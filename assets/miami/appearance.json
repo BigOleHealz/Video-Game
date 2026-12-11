@@ -1,4 +1,114 @@
 {
+ "constructionFloorEvidence": [
+  {
+   "captured": "2026-10",
+   "claddingObservation": "North-facing middle tower in the developer aerial looking south along the avenue. The highest continuous band in the north face lies about eleven slab intervals below the active dark screen/deck. Oct…",
+   "claddingRange": "18–20",
+   "claddingStatus": "estimated local glazing front",
+   "claddingTopFloor": null,
+   "dateBasis": "Ytech’s original filenames identify October. The gallery heading says November 2026. Exact capture day unavailable.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "1428-brickell",
+   "source": "https://1428brickell.com/construction-updates/"
+  },
+  {
+   "captured": "2026-09-26",
+   "claddingObservation": "The cylindrical wave-front tower rises behind the SE 14th Street viaduct from Brickell Avenue. Installed blue glass is visible behind the balcony line close to the elevated change to green netting an…",
+   "claddingRange": null,
+   "claddingStatus": "glazing observed up to screened upper zone",
+   "claddingTopFloor": null,
+   "dateBasis": "Camera date published in Commons file metadata.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "cipriani",
+   "source": "https://commons.wikimedia.org/wiki/File:Cipriani_Residences_under_construction_in_the_foreground.jpg"
+  },
+  {
+   "captured": "",
+   "claddingObservation": "The blue Beyond shaft is foreground alongside Club Space. Under the top concrete deck and green screen, isolated window panels and contiguous blue strips reach approximately four to six visible story…",
+   "claddingRange": "59–62",
+   "claddingStatus": "estimated local glazing front near top",
+   "claddingTopFloor": null,
+   "dateBasis": "Publication 2026-05-20. The capture day is unspecified.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "e11even-beyond",
+   "source": "https://www.jm-a.com/about/news/e11even-beyond-topping-out/"
+  },
+  {
+   "captured": "",
+   "claddingObservation": "The active Beyond tower is foreground center. Legacy is the shorter shell to its left, behind NE 10th Street. Isolated turquoise panels extend to about four to six visible slab intervals below the to…",
+   "claddingRange": null,
+   "claddingStatus": "partial glazing at lower shaft and podium",
+   "claddingTopFloor": null,
+   "dateBasis": "Publication 2026-05-20. The capture day is unspecified.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "legacy-hotels-and-residences",
+   "source": "https://www.jm-a.com/about/news/e11even-beyond-topping-out/"
+  },
+  {
+   "captured": "2026-10-08",
+   "claddingObservation": "LOFTY is the northern river-edge tower, on the right in the photographer’s oblique view. Exterior glazing reaches its highest regular occupied-looking band just below the open dark crown. The side ho…",
+   "claddingRange": "42–44",
+   "claddingStatus": "estimated highest visible glazed band",
+   "claddingTopFloor": null,
+   "dateBasis": "Photographer’s flight date in the title.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "lofty-brickell",
+   "source": "https://www.canziyal.com/post/lofty-brickell-standard-residences-brickell-10-08-2026"
+  },
+  {
+   "captured": "",
+   "claddingObservation": "The inspected official-branded frontage has unfinished concrete and rebar, with forms at the photographed base. Printed fence renderings, the existing low building behind the deck and the tall surrou…",
+   "claddingRange": null,
+   "claddingStatus": "none seen on photographed faces",
+   "claddingTopFloor": null,
+   "dateBasis": "Publication 2026-10-07. The exact capture day is unspecified.",
+   "framedObservation": "The site photograph shows one elevated slab or beam-and-deck segment on columns near the center, plus contiguous base work and exposed vertical reinforcement. This supports initial above-grade podium…",
+   "highestFramedFloor": null,
+   "landmark": "mercedes-benz-places",
+   "source": "https://floridiandevelopment.com/distressed-mercedes-benz-places-nears-construction-restart-as-1-1b-financing-advances/"
+  },
+  {
+   "captured": "2026-11-05",
+   "claddingObservation": "The foreground tower at 555 N Miami Avenue has two yellow luffing cranes, an open tower shaft rising above the glass and a red temporary hoist. Counting about 22–23 glass-bearing storey bands up from…",
+   "claddingRange": "33–36",
+   "claddingStatus": "estimated local glazing front",
+   "claddingTopFloor": null,
+   "dateBasis": "Photographer’s flight date in the title. Posted 2026-11-07.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "okan-tower",
+   "source": "https://www.canziyal.com/post/okan-tower-11-05-2026"
+  },
+  {
+   "captured": "",
+   "claddingObservation": "Visible exterior consists of concrete diagrid, open bays, temporary rails and shoring. No attached permanent glazing or opaque façade panels are visible on the corner or the Metromover-side elevation.",
+   "claddingRange": null,
+   "claddingStatus": "none seen on photographed faces",
+   "claddingTopFloor": null,
+   "dateBasis": "Publication 2026-12-10. The exact capture day is unspecified.",
+   "framedObservation": "The Brickell Avenue and SE 14th Street corner shows three formed-looking continuous slab edges above the tall ground opening with an additional, higher formwork deck. Shoring remains. Rebar and core…",
+   "highestFramedFloor": null,
+   "landmark": "santander-tower",
+   "source": "https://floridayimby.com/2026/12/vertical-construction-advances-at-santanders-50-story-brickell-tower.html"
+  },
+  {
+   "captured": "2026-10-19",
+   "claddingObservation": "Greybrook reports glass installed through L66 on September 8. Its contemporaneous report separately places masonry through L75 and poured concrete through L82. The October open photo identifies the s…",
+   "claddingRange": null,
+   "claddingStatus": "published numbered glazing milestone",
+   "claddingTopFloor": 66,
+   "dateBasis": "Phillip Pessar’s Commons capture date. The numeric glazing observation is dated 2026-09-08.",
+   "framedObservation": null,
+   "highestFramedFloor": null,
+   "landmark": "waldorf-astoria",
+   "source": "https://greybrook.com/waldorf-astoria-miami-begins-its-ninth-and-final-cube-as-floridas-first-supertall-nears-topping-out/"
+  }
+ ],
  "constructionStages": {
   "1428-brickell": {
    "basis": "published and visual evidence",
@@ -193,40 +303,7 @@
    "lifeguard-8th",
    "lifeguard-lincoln"
   ],
-  "nightLooksEmpty": [
-   "830-brickell",
-   "avant-at-met-square",
-   "avenue-brickell-tower",
-   "brickellhouse",
-   "deco-welcome-center",
-   "delano",
-   "downtown-5th-east-tower",
-   "downtown-5th-west-tower",
-   "elser-hotel-and-residences",
-   "essex-house",
-   "hispaniola",
-   "infinity-at-brickell",
-   "jade-at-brickell-bay",
-   "lifeguard-10th",
-   "lifeguard-12th",
-   "lifeguard-13th",
-   "lifeguard-14th",
-   "lifeguard-15th",
-   "lifeguard-17th",
-   "lifeguard-5th",
-   "lifeguard-6th",
-   "lifeguard-8th",
-   "lifeguard-lincoln",
-   "miami-beach-post-office",
-   "miami-river-phase-1",
-   "miami-world-towers-1",
-   "national",
-   "ocean-rescue-hq",
-   "parkline-south",
-   "shelborne",
-   "webster",
-   "wolfsonian"
-  ],
+  "nightLooksEmpty": [],
   "nightLooksMissing": [
    "1111-lincoln-road",
    "abbey-brewing",
@@ -514,31 +591,42 @@
  "meta": {
   "generated": "2026-12-11",
   "inputs": {
-   "appearance/hero-night-looks.csv": "handoff-5b v1",
-   "appearance/lifeguard-colour-additions.csv": "handoff-5b v3",
-   "appearance/night-look-additions.csv": "handoff-5b v3",
+   "appearance/hero-night-looks.csv": "handoff-6b v4",
+   "appearance/lifeguard-colour-additions.csv": "handoff-6b v4",
+   "appearance/night-look-additions.csv": "handoff-6b v4",
+   "massing/construction-floor-evidence.csv": "handoff-6b v4",
    "massing/construction-stage-additions.csv": "handoff-5b v3",
    "massing/downtown-6th-height-verification.csv": "handoff-5b v1",
    "massing/shaft-shape-additions.csv": "handoff-5b v3",
+   "photos/additional-downtown-ground-views.csv": "handoff-6b v4",
    "photos/capture-year-verification.csv": "handoff-5b v1",
-   "photos/construction-photo-views.csv": "handoff-5b v1",
-   "photos/construction-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/construction-photo-views.csv": "handoff-6b v4",
+   "photos/construction-visual-fallbacks.csv": "handoff-6b v4",
    "photos/downtown-priority-ground-views.csv": "handoff-6b v4",
    "photos/downtown-priority-visual-fallbacks.csv": "handoff-6b v4",
+   "photos/freedom-tower-current-evening.csv": "handoff-6b v4",
    "photos/hero-night-photo-additions.csv": "handoff-5b v1",
    "photos/hero-visual-fallbacks.csv": "handoff-5b v1",
    "photos/inherited-commons-subject-audit.csv": "handoff-5b v1",
    "photos/inherited-non-commons-subject-audit.csv": "handoff-5b v1",
+   "photos/inherited-photo-subject-audit-001-106.csv": "handoff-6b v4",
+   "photos/inherited-photo-subject-audit-107-212.csv": "handoff-6b v4",
    "photos/landmark-photos-additions.csv": "handoff-5b v3",
    "photos/landmark-street-coverage.csv": "handoff-5b v1",
    "photos/landmark-street-photo-views.csv": "handoff-5b v1",
    "photos/landmark-street-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/lifeguard-8th-reference-views.csv": "handoff-6b v4",
+   "photos/lifeguard-stand-photo-additions.csv": "handoff-6b v4",
+   "photos/miami-tower-current-evening.csv": "handoff-6b v4",
    "photos/night-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/ordinary-mainland-night-sources.csv": "handoff-6b v4",
    "photos/ordinary-night-photo-additions.csv": "handoff-5b v1",
    "photos/photo-attribution.csv": "handoff-5b v3",
    "photos/priority-open-ground-coverage.csv": "handoff-6b v4",
    "photos/priority-open-ground-rendering-fallbacks.csv": "handoff-6b v4",
    "photos/priority-open-ground-tower-views.csv": "handoff-6b v4",
+   "photos/south-beach-ground-view-additions.csv": "handoff-6b v4",
+   "photos/south-beach-night-looks.csv": "handoff-6b v4",
    "transit/brickell-station-order-verification.csv": "handoff-5b v1",
    "transit/transit-stations-additions.csv": "handoff-5b v3"
   },
@@ -546,7 +634,7 @@
  },
  "nightLooks": {
   "1010-brickell": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -558,7 +646,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60045p).jpg"
   },
   "1428-brickell": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -570,7 +658,7 @@
    "photoUrl": null
   },
   "1450-brickell": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": "none",
@@ -582,7 +670,7 @@
    "photoUrl": null
   },
   "50-biscayne": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#FF9D49",
    "crownPattern": "static",
@@ -594,19 +682,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_buildings_by_night_(Miami)_January_2022.JPG"
   },
   "830-brickell": {
-   "basis": "published",
+   "basis": "photo",
    "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownHex": "#F3D9A6",
+   "crownPattern": "pale warm edge near upper mechanical tiers",
+   "empty": false,
+   "facade": "Warm vertical blade and small lit office groups on dark curtain wall. The nearby residential balcony towers show more saturated light.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "The slim rectilinear shaft appears between SLS LUX and Brickell Flatiron. Identification uses recorded southwest camera position, site order, and its narrow office elevations. Lower facade overlaps n…",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg"
   },
   "900-biscayne-bay": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -618,19 +706,19 @@
    "photoUrl": "https://www.flickr.com/photos/miamism/3710835599/"
   },
   "aston-martin-residences": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "med",
-   "crownHex": "#F7D598",
-   "crownPattern": "static",
+   "crownHex": "#F2C88A",
+   "crownPattern": "Small warm ring beneath the top round feature.",
    "empty": false,
-   "facade": "Scattered warm interior windows, a warmly lit projecting amenity terrace high on the tower and an illuminated river walk.",
+   "facade": "Warm setback-terrace lighting and scattered interior windows. The darker rounded glazed shaft dominates the dusk frame.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. A small warm ring at the upper roof feature, with most upper roof edges remaining dark in this frame. See the linked visual in night-visual-fallbacks…",
+   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces.",
    "photoUrl": null
   },
   "avalon": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -642,43 +730,43 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Avalon_Miami_Beach.jpg"
   },
   "avant-at-met-square": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "Crown outside frame",
+   "empty": false,
+   "facade": "Warm luminous soffit over the named entry. The apartment levels and ordinary night settings remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The physical canopy diffuser is visible in the architect’s entrance photograph. Warm appearance is an exterior estimate from the visible canopy.",
    "photoUrl": null
   },
   "avenue-brickell-tower": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "med",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "Crown clipped by the upward view.",
+   "empty": false,
+   "facade": "The signed 1060 entry and pale balcony tiers identify East. Warm entry light and scattered residential windows are working estimates. Ordinary fixture colours remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No eligible individually identified ordinary-evening photograph. Developer daylight image resolves the 1060 East Tower silhouette. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces.",
    "photoUrl": null
   },
   "baccarat": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "rendering",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "No illuminated crown band rendered",
    "empty": false,
-   "facade": "Scattered warm window light plus a cool pale facade and stronger lights along the waterfront podium in the visualization.",
+   "facade": "Scattered luminous windows in the slender glazed tower, with warmer street and riverfront light at the podium.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. Rendered upper floors stay softly luminous without a distinct saturated crown band. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Developer concept shows the intended completed silhouette. Operating evidence is pending.",
    "photoUrl": null
   },
   "beacon": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#4BB9FF",
    "crownPattern": "static",
@@ -690,19 +778,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Beacon_Hotel_at_Night.jpg"
   },
   "bezel-at-miami-worldcenter": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
-   "crownHex": null,
-   "crownPattern": "none",
+   "crownHex": "#6488FF",
+   "crownPattern": "bright blue recessed vertical surround and pale outer portal",
    "empty": false,
-   "facade": "Patchy warm apartment windows against a dark gridded shaft. A pale roof frame bounds the dark crown, with no clear dedicated crown light.",
+   "facade": "Blue light traces the recessed opening. The pale outer frame and warm apartment windows read against noticeably darker glazing.",
    "hero": false,
-   "neonHex": "#D3E9FA",
-   "notes": "No verified openly licensed ordinary-evening photograph. The project rendering or restricted source image is linked for reference. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": null,
+   "notes": "Photographer shows the portal from ground level. The photo is all rights reserved; colour is approximate and captured once.",
    "photoUrl": null
   },
   "breakwater": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#517FFF",
    "crownPattern": "static",
@@ -714,7 +802,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Breakwater_Hotel_(Miami_Beach).jpg"
   },
   "brickell-city-centre": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
@@ -726,7 +814,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-city-centre-east": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -738,7 +826,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-city-centre-reach": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
@@ -750,7 +838,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-city-centre-rise": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": "none",
@@ -762,19 +850,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-flatiron": {
-   "basis": "published",
+   "basis": "photo",
    "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
+   "crownHex": "#4FAAF0",
+   "crownPattern": "partial cool-blue rooftop panel and warm upper glazing",
    "empty": false,
-   "facade": "Warm interior lighting through the glazing and orange street lighting in the architectural visualization.",
+   "facade": "Rounded bands enclose warm apartment windows. Near-white terraces stand out against the dark curved shaft.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. No definite coloured cap in the architect view. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "The rounded central high-rise is directly east of SLS LUX and in front of more distant downtown blocks, with curved horizontal strips and rooftop garden outline. Single stitched night capture.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg"
   },
   "brickell-heights-north-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#393BEE",
    "crownPattern": "static",
@@ -786,7 +874,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickell-heights-south-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#353BE9",
    "crownPattern": "static",
@@ -798,31 +886,31 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_City_Centre_-_Flickr_-_Phillip_Pessar.jpg"
   },
   "brickellhouse": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "rendering",
+   "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The design image shows deep horizontal balconies and the pale punched wall above the entry. Ordinary facade and roof lighting remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No eligible ordinary-evening frame positively verified for this exact building. Developer rendering shows warm daylight. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "cardozo": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": "none",
+   "crownPattern": "No dedicated roof band visible.",
    "empty": false,
-   "facade": "The published dusk exterior shows red-pink vertical facade accents, warm interior windows and white CARDOZO HOTEL lettering. Current ordinary-evening operation remains unconfirmed.",
+   "facade": "Pale spots around center windows, white entry sign and a warmer terrace.",
    "hero": false,
-   "neonHex": "#FFF0EB",
-   "notes": "No eligible open-licensed evening Cardozo image positively verified. Hotel sales brochure page 3 is a linked promotional dusk exterior showing the exact 13th Street corner, with no open licence state…",
+   "neonHex": "#C6EDFF",
+   "notes": "Signed night frame shows the central relief. A newer restricted image by Sunira Moses shows magenta column uplights and white letters, with no verified capture date.",
    "photoUrl": null
   },
   "carlyle": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": "none",
@@ -834,7 +922,7 @@
    "photoUrl": "https://www.flickr.com/photos/34128007@N04/54087295810/"
   },
   "casa-casuarina": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -846,7 +934,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_NB_past_11th_Street_Miami_Beach_at_night.jpeg"
   },
   "cipriani": {
-   "basis": "estimated",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -859,7 +947,7 @@
    "photoUrl": null
   },
   "clevelander": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
@@ -871,7 +959,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_NB_past_10th_Street_Miami_Beach_at_night.jpeg"
   },
   "colony": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#73B7FF",
    "crownPattern": "static",
@@ -883,7 +971,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami_Beach,_Ocean_Drive_Hotel,_The_Colony_Hotel.jpg"
   },
   "congress": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -895,7 +983,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_NB_past_10th_Street_Miami_Beach_at_night.jpeg"
   },
   "crescent": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -907,31 +995,31 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_by_night_3.jpg"
   },
   "deco-welcome-center": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "No distinct roof band in the frame.",
+   "empty": false,
+   "facade": "Blue-violet wash around entry and pillars, warm steps and warmer lobby light above.",
    "hero": false,
-   "neonHex": null,
-   "notes": "Ordinary exterior lighting remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": "#EAE7D3",
+   "notes": "The name and glazing grid verify 1001 Ocean Drive. The evening image proves an observed state. The schedule and event context remain unverified.",
    "photoUrl": null
   },
   "delano": {
-   "basis": "published",
-   "confidence": "low",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "basis": "photo",
+   "confidence": "med",
+   "crownHex": "#DCEAFF",
+   "crownPattern": "Cool-white floodlights on the projecting upper fins.",
+   "empty": false,
+   "facade": "Pale uplight on the stepped center and scattered warm room lights.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "Stepped white tower and rooftop fins verify Delano. The open photo predates the June 2026 reopening.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Southbeachdelanohotel01.JPG"
   },
   "downtown-1st": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -943,31 +1031,31 @@
    "photoUrl": null
   },
   "downtown-5th-east-tower": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The completed East shaft has pale vertical mullions and bands of recessed balconies. Scattered dwelling windows are a working lighting estimate. A dedicated crown colour remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. The project rendering or restricted source image is linked for reference. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "downtown-5th-west-tower": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The labelled West shaft shows closely spaced residential bays above the shared podium. Scattered window light is a working estimate. A completed crown programme remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. The project rendering or restricted source image is linked for reference. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "downtown-6th": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -979,7 +1067,7 @@
    "photoUrl": null
   },
   "e11even-beyond": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -991,7 +1079,7 @@
    "photoUrl": null
   },
   "e11even-hotel": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1003,7 +1091,7 @@
    "photoUrl": null
   },
   "echo-brickell": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": "none",
@@ -1015,7 +1103,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami,_Florida._USA_-_from_Key_Biscayne._(50626843943).jpg"
   },
   "edison": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": "none",
@@ -1027,67 +1115,67 @@
    "photoUrl": "https://www.flickr.com/photos/34128007@N04/54034078635/"
   },
   "elser-hotel-and-residences": {
-   "basis": "published",
-   "confidence": "high",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
-   "hero": false,
-   "neonHex": null,
-   "notes": "No qualifying open ordinary-evening shot positively verified. The hotel gallery full daylight image identifies the angled blue-glass cut on the podium and balcony slab silhouette. An alternative deve…",
-   "photoUrl": null
-  },
-  "epic-residences": {
-   "basis": "published",
-   "confidence": "med",
-   "crownHex": "#6144E7",
-   "crownPattern": "static",
-   "empty": false,
-   "facade": "Warm scattered windows, a thin continuous pale vertical seam and a violet accent on the angular podium frontage.",
-   "hero": false,
-   "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. Thin blue-violet lighting follows the curved upper edge and rises at the crown detail in this frame. See the linked visual in night-visual-fallbacks.…",
-   "photoUrl": null
-  },
-  "espanola-way": {
-   "basis": "published",
-   "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": false,
-   "facade": "Warm festoon bulbs span the pedestrian street, wall lanterns pool on plaster and red awnings, with warm restaurant spill beneath.",
-   "hero": false,
-   "neonHex": null,
-   "notes": "Observed lighting in the publisher image. Full operating schedule remains unverified. Excluded the June 26, 2017 Commons candidate because the Conference of Mayors staged its Havana Nights block part…",
-   "photoUrl": null
-  },
-  "essex-house": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The tall dark glazed shaft and angular blue podium cut are identified by the hotel photograph. Occupied windows and warm entry light are a working estimate. Roof and podium fixture colours remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
-  "fillmore": {
-   "basis": "published",
+  "epic-residences": {
+   "basis": "estimated",
    "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
+   "crownHex": "#5D6AFF",
+   "crownPattern": "Narrow violet-blue rim on the curved roof edge.",
    "empty": false,
-   "facade": "Cool blue uplights at some entry columns, white soffit and bright cool-white vertical decoration above the canopy.",
+   "facade": "The riverside shaft left of the Marriott/Met office building has scattered warm windows and restrained upper lighting.",
    "hero": false,
    "neonHex": null,
-   "notes": "Observed lighting in the publisher image. Full operating schedule remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces.",
+   "photoUrl": null
+  },
+  "espanola-way": {
+   "basis": "estimated",
+   "confidence": "low",
+   "crownHex": null,
+   "crownPattern": "No tower crown.",
+   "empty": false,
+   "facade": "Warm overhead lamps span the lane, with amber light under restaurant awnings.",
+   "hero": false,
+   "neonHex": null,
+   "notes": "Matching awnings and Mediterranean Revival facades establish the block. The June 2017 conference event was excluded.",
+   "photoUrl": null
+  },
+  "essex-house": {
+   "basis": "photo",
+   "confidence": "med",
+   "crownHex": "#9DDAFF",
+   "crownPattern": "Vertical illuminated spire letters.",
+   "empty": false,
+   "facade": "Warm amber street wash on the rounded corner and blue-white letters above the lower glass.",
+   "hero": false,
+   "neonHex": "#D7F9FF",
+   "notes": "Portholes, rounded brows, and the lit ESSEX HOUSE name verify the exact building. The 2007 exposure is historical and does not establish a current schedule.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Essex_House.JPG"
+  },
+  "fillmore": {
+   "basis": "estimated",
+   "confidence": "low",
+   "crownHex": "#CBE7F7",
+   "crownPattern": "Cool-white vertical fin above the entrance.",
+   "empty": false,
+   "facade": "Blue uplights at several entry columns and white canopy soffit.",
+   "hero": false,
+   "neonHex": null,
+   "notes": "Marquee and columned entrance identify the venue. Verified twilight image.",
    "photoUrl": null
   },
   "four-seasons": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#F1EFE3",
    "crownPattern": "static",
@@ -1099,7 +1187,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami,_Florida._USA_-_from_Key_Biscayne._(50626843943).jpg"
   },
   "freedom-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#F5E7CB",
    "crownPattern": "static",
@@ -1111,19 +1199,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Freedom_Tower_(Miami,_Fl.).jpg"
   },
   "hispaniola": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Night lighting unverified.",
    "hero": false,
    "neonHex": null,
-   "notes": "Ordinary exterior lighting remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "No exact night photograph of 1440 Pennsylvania Avenue was verified. The hotel on Euclid Avenue with a similar name is a different building.",
    "photoUrl": null
   },
   "icon-brickell-north-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1135,7 +1223,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_3.jpg"
   },
   "icon-brickell-south-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": "none",
@@ -1147,7 +1235,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_3.jpg"
   },
   "icon-brickell-viceroy": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1159,19 +1247,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_4.jpg"
   },
   "infinity-at-brickell": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The concept depicts a round crown element and pale balcony bands. Exterior fixture colour and the crown’s night state remain unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified open ordinary-evening photo for this landmark. This official project visual is a linked reference only. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "ivy": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1183,31 +1271,31 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_night_view_from_Plaza_on_Brickell.jpg"
   },
   "jade-at-brickell-bay": {
-   "basis": "published",
-   "confidence": "high",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "basis": "photo",
+   "confidence": "med",
+   "crownHex": "#F8F1DB",
+   "crownPattern": "pale lit sail at the crown",
+   "empty": false,
+   "facade": "Pale vertical wall accents and isolated warm living-room lights on the glass shaft. The waterfront podium and lower foreground carry warmer wash.",
    "hero": false,
    "neonHex": null,
-   "notes": "No eligible open ordinary-evening view positively verified. Developer daylight image only supports the physical appearance. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "Historical predawn frame. The curved central stacks and pointed roof sail identify Jade with Four Seasons behind. Evening operation and post-2012 changes remain unverified.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Jade_Brickell_just_before_Sunrise_120314-8585-jikatu.jpg"
   },
   "kent": {
-   "basis": "published",
-   "confidence": "med",
-   "crownHex": "#39ECA2",
-   "crownPattern": null,
+   "basis": "estimated",
+   "confidence": "low",
+   "crownHex": "#36C674",
+   "crownPattern": "Green upper parapet and fin.",
    "empty": false,
-   "facade": "Green uplights wash the horizontal eyebrows and stepped upper walls, with warm glazed entry and scattered interior lights.",
+   "facade": "Saturated green wash with a warmer lobby and bright ground-floor KENT sign.",
    "hero": false,
-   "neonHex": "#55F49F",
-   "notes": "No verified openly licensed ordinary-evening photograph. The hotel’s published night image is link-only. Green vertical KENT letters on the fin and separate horizontal letters above the entrance. See…",
+   "neonHex": "#70E59B",
+   "notes": "The Kent name and 1131 door number verify the property. Same reference rechecked; operating schedule unverified.",
    "photoUrl": null
   },
   "legacy-hotels-and-residences": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1219,7 +1307,7 @@
    "photoUrl": null
   },
   "leslie": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1231,151 +1319,151 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_at_Night_(3).jpg"
   },
   "lifeguard-10th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-12th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-13th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-14th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-15th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-17th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-5th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-6th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-8th": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lifeguard-lincoln": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Routine after-dark illumination remains unresolved.",
    "hero": false,
    "neonHex": null,
    "notes": "No independently identified ordinary-evening light reference. The city identifies this stand by street. See the linked visual in night-visual-fallbacks.csv.",
    "photoUrl": null
   },
   "lincoln-theatre": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "Crown outside the crop.",
    "empty": false,
-   "facade": "Warm grazing light on the ornament and thin cool-violet lines at lintels. Bright white LINCOLN letters.",
+   "facade": "Warm grazing light on relief and muted violet lights at the openings.",
    "hero": false,
    "neonHex": "#F0F3F4",
-   "notes": "Observed lighting in the publisher image. Full operating schedule remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Partial white LINCOLN lettering and carved relief verify the former theatre.",
    "photoUrl": null
   },
   "lofty-brickell": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
    "empty": false,
-   "facade": "Warm occupied-room and balcony lighting in the render.",
+   "facade": "Ordinary exterior lighting remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. Crown outside the render crop. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The prior 5b row preserves its candidate source. No newly verified exact image was retained here.",
    "photoUrl": null
   },
   "majestic": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1387,7 +1475,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Majestic_Hotel_(Miami_Beach).jpg"
   },
   "marina-blue": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1399,19 +1487,19 @@
    "photoUrl": "https://www.flickr.com/photos/miamism/3710835599/"
   },
   "marlin": {
-   "basis": "published",
-   "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
+   "basis": "estimated",
+   "confidence": "low",
+   "crownHex": "#DF57CC",
+   "crownPattern": "Pink light along upper rounded steps.",
    "empty": false,
-   "facade": "Cyan-blue and magenta wash the horizontal brow bands and white corner facade, with warmer entry light.",
+   "facade": "Alternating pink and cyan-blue wash along the rounded exterior and a bright restaurant entrance.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. The hotel’s published night image is link-only. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The curved corner and stair-step brows identify the hotel. Same reference rechecked; schedule unverified.",
    "photoUrl": null
   },
   "marquis": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
@@ -1423,7 +1511,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:The_World_Famous_One_Thousand_Museum-_1_of_2.jpg"
   },
   "mercedes-benz-places": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1435,43 +1523,43 @@
    "photoUrl": null
   },
   "met-2-marriott-marquis": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "med",
    "crownHex": "#F5F5F2",
-   "crownPattern": "none",
+   "crownPattern": "Roof-line lettering and scattered upper windows.",
    "empty": false,
-   "facade": "Mostly dark blue-green glazing with scattered lit rooms, brighter horizontal upper-mid levels and warm ground premises.",
+   "facade": "Aqua reflected light on the glazed slot and pale office windows. Roof-line Marriott letters appear warm white in the owner image.",
    "hero": false,
-   "neonHex": "#F5F5F2",
-   "notes": "No open-licence ordinary-evening photo confirmed. White channel-letter hotel name at top edge. No continuous coloured band apparent. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": "#FFF1D5",
+   "notes": "Verified subject in the referenced image. The source supports the visible state and identified faces.",
    "photoUrl": null
   },
   "miami-beach-post-office": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Night lighting unverified.",
    "hero": false,
    "neonHex": null,
-   "notes": "Ordinary exterior lighting remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The 1300 Washington Avenue rotunda and wing were identified in daylight. Current exterior night lighting remains unverified.",
    "photoUrl": null
   },
   "miami-river-phase-1": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "rendering",
+   "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "The white ribbed shaft and open podium terraces define the facade. The visual supplies no after-dark lighting state.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "miami-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#F5F3EE",
    "crownPattern": "static",
@@ -1483,19 +1571,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Bankofamericawhite.jpg"
   },
   "miami-world-towers-1": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Use the wavy balcony profile and central blue-glass seam to identify the tower. Window light can be represented as sparse occupancy. Ordinary decorative lighting remains unresolved.",
    "hero": false,
    "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. The project rendering or restricted source image is linked for reference. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Exact architectural subject opened. Lighting is described only to the extent supported by the reference.",
    "photoUrl": null
   },
   "mint-at-riverfront": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1507,7 +1595,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_night_view_from_Plaza_on_Brickell.jpg"
   },
   "natiivo": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1519,19 +1607,19 @@
    "photoUrl": null
   },
   "national": {
-   "basis": "published",
-   "confidence": "low",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "basis": "photo",
+   "confidence": "med",
+   "crownHex": "#F8D879",
+   "crownPattern": "Warm lantern spot and illuminated hotel name below.",
+   "empty": false,
+   "facade": "Warm street and entry light, a bright portico and scattered amber guestroom windows.",
    "hero": false,
-   "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "neonHex": "#F8DE8E",
+   "notes": "Domed lantern and letters identify National, with Delano on the left. Contemporary operating colours remain unverified.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Southbeachnationalhotel01.JPG"
   },
   "netherland": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#FFF7E9",
    "crownPattern": "static",
@@ -1543,19 +1631,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_by_night_1.jpg"
   },
   "ocean-rescue-hq": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "empty": false,
+   "facade": "Night lighting unverified.",
    "hero": false,
    "neonHex": null,
-   "notes": "Ordinary exterior lighting remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "A builder dusk image shows the newer adjacent visitor and operations wing. The historic facade is recognizable in an undated monochrome image, but the exposure and post-2025 lighting remain unverifie…",
    "photoUrl": null
   },
   "okan-tower": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": "#C7DAEF",
    "crownPattern": null,
@@ -1567,7 +1655,7 @@
    "photoUrl": null
   },
   "one-thousand-museum": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1579,7 +1667,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:The_World_Famous_One_Thousand_Museum-_1_of_2.jpg"
   },
   "panorama-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": "#4295FF",
    "crownPattern": "static",
@@ -1604,7 +1692,7 @@
    "photoUrl": null
   },
   "park-central": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
@@ -1616,19 +1704,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Night_architecture_-_South_Beach,_Miami.jpg"
   },
   "parkline-south": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "No crown band visible in this frame",
+   "empty": false,
+   "facade": "Warm dwelling lights and regularly spaced square openings in the station podium. A line of warm soffit light above the trains and multicolour accents on station supports provide the strongest illumination.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The left tower is the southern shaft in the east-side view along the terminal. The north tower is cropped on the right. The twilight sky, lit windows and train streaks are visible.",
    "photoUrl": null
   },
   "pelican": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1640,7 +1728,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Pelican_Hotel_(Miami_Beach,_Florida).jpg"
   },
   "plaza-on-brickell-tower-i": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
@@ -1652,7 +1740,7 @@
    "photoUrl": null
   },
   "plaza-on-brickell-tower-ii": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "med",
    "crownHex": null,
    "crownPattern": null,
@@ -1664,31 +1752,31 @@
    "photoUrl": null
   },
   "raleigh": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": "#8FC1D8",
-   "crownPattern": null,
+   "crownPattern": "Cool blue rooftop R in the concept.",
    "empty": false,
-   "facade": "Warm soft arrival canopy and selected warm windows in the twilight render.",
+   "facade": "Warm arrival lights and scattered warm rooms in the proposal.",
    "hero": false,
    "neonHex": "#8FC1D8",
-   "notes": "No verified openly licensed ordinary-evening photograph. Blue rooftop R in developer concept. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "Design reference only; installed lighting remains unverified.",
    "photoUrl": null
   },
   "sagamore": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
-   "crownHex": null,
-   "crownPattern": null,
+   "crownHex": "#EFFAFF",
+   "crownPattern": "Cool-white script across the upper street-facing wall.",
    "empty": false,
-   "facade": "Purple and warm-white light on garden foliage and the rear elevations. No front facade or crown evidence.",
+   "facade": "Center pilaster and entry glazing glow warm, with a separate white SAGAMORE marquee below.",
    "hero": false,
-   "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. The operator’s evening court image is link-only. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": "#F5FAFF",
+   "notes": "The verified full street photograph expands on the rear court reference. A 2025 article photo also shows lit letters; its capture date is unstated.",
    "photoUrl": null
   },
   "santa-maria": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#FFF1CA",
    "crownPattern": "static",
@@ -1700,7 +1788,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami,_Florida._USA_-_from_Key_Biscayne._(50626843943).jpg"
   },
   "santander-tower": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": "#C51918",
    "crownPattern": null,
@@ -1712,19 +1800,19 @@
    "photoUrl": null
   },
   "shelborne": {
-   "basis": "published",
-   "confidence": "low",
+   "basis": "photo",
+   "confidence": "med",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "Tower roof outside the frame.",
+   "empty": false,
+   "facade": "Warm horizontal bands, concentric lavender soffit rings and cool white entrance lettering.",
    "hero": false,
-   "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "neonHex": "#BCEAFF",
+   "notes": "The rounded porte-cochère and SHELBORNE letters identify the property. The open photo predates the 2025 renovation; a 2025 published eyewitness still describes concentric lights, with the current col…",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Shelborne.jpg"
   },
   "sls-brickell": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": "#6993A3",
    "crownPattern": "static",
@@ -1736,31 +1824,31 @@
    "photoUrl": null
   },
   "sls-lux-brickell": {
-   "basis": "published",
+   "basis": "photo",
    "confidence": "med",
-   "crownHex": null,
-   "crownPattern": null,
+   "crownHex": "#F9DBEB",
+   "crownPattern": "bright pink-white crown segment in this exposure",
    "empty": false,
-   "facade": "Warm white horizontal lines and pockets of gold low on the tower, with the upper balconies mostly subdued.",
+   "facade": "Scattered blues follow residential balcony bands, with warm windows and a multicolour podium at street level.",
    "hero": false,
    "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. See the linked visual in night-visual-fallbacks.csv.",
-   "photoUrl": null
+   "notes": "The tower directly left of the narrow 830 office shaft has the multicolour podium and rounded bands of SLS LUX. The land-side crown appears bright in this frame. The pattern schedule is unknown.",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg"
   },
   "solitair-brickell": {
-   "basis": "published",
-   "confidence": "med",
+   "basis": "estimated",
+   "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
+   "crownPattern": "Crown outside frame",
    "empty": false,
-   "facade": "White light tracing the stepped diagonal podium edges, cobalt-blue accents and warm apartment lights.",
+   "facade": "Cool-white grazing light emphasizes the zigzag balcony and mullion relief on the lower levels. Sign letters appear cool white.",
    "hero": false,
-   "neonHex": null,
-   "notes": "No open-licence ordinary-evening photo confirmed. Top appears subdued from the low viewpoint. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": "#C4DFFF",
+   "notes": "The upward view from below the SOLITAIR entrance identifies the hotel-side bay geometry and confirms its lower lighting. Upper roof treatment remains open.",
    "photoUrl": null
   },
   "southeast-financial-center": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1772,7 +1860,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami_Night_Skyline_from_Watson_Island.jpg"
   },
   "stephen-p-clark-center": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1784,7 +1872,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Downtown_Miami_da_Spring_Garden.JPG"
   },
   "ten-museum-park": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1796,7 +1884,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:The_World_Famous_One_Thousand_Museum-_1_of_2.jpg"
   },
   "tides": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1808,19 +1896,19 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_at_Night_(3).jpg"
   },
   "tiffany": {
-   "basis": "published",
-   "confidence": "med",
-   "crownHex": "#A3DDFF",
-   "crownPattern": null,
+   "basis": "estimated",
+   "confidence": "low",
+   "crownHex": "#78D8FF",
+   "crownPattern": "Cool cyan-white script tower fin.",
    "empty": false,
-   "facade": "Subdued pale-lilac facade at twilight, warm entry lights and visible roof deck lighting.",
+   "facade": "Pale pink and cream on low Deco wings and warm terrace and lobby light.",
    "hero": false,
-   "neonHex": "#A3DDFF",
-   "notes": "No verified openly licensed ordinary-evening photograph. The hotel’s published twilight image is link-only. Blue-white lit vertical Tiffany fin on the rounded corner. See the linked visual in night-v…",
+   "neonHex": "#C3F0FF",
+   "notes": "TIFFANY letters and rounded corner verify this property. Mapillary candidates were daylight by visual inspection or lacked the visible lit fin.",
    "photoUrl": null
   },
   "una-residences": {
-   "basis": "published",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1832,7 +1920,7 @@
    "photoUrl": null
   },
   "victor": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1844,7 +1932,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_NB_past_11th_Street_Miami_Beach_at_night.jpeg"
   },
   "vizcayne-north-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#F2F8F5",
    "crownPattern": "static",
@@ -1856,7 +1944,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Freedom_Tower_(Miami).jpg"
   },
   "vizcayne-south-tower": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "med",
    "crownHex": "#EFF6FB",
    "crownPattern": "static",
@@ -1868,7 +1956,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Freedom_Tower_(Miami).jpg"
   },
   "waldorf-astoria": {
-   "basis": "estimated",
+   "basis": "rendering",
    "confidence": "low",
    "crownHex": null,
    "crownPattern": null,
@@ -1881,7 +1969,7 @@
    "photoUrl": null
   },
   "waldorf-towers": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": null,
@@ -1893,22 +1981,22 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_at_Night_(2).jpg"
   },
   "webster": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
    "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownPattern": "Pink horizontal neon groups at the outer bays.",
+   "empty": false,
+   "facade": "White grazing light outlines the center relief frame and warm light spills from the entrance.",
    "hero": false,
-   "neonHex": null,
-   "notes": "No verified openly licensed ordinary-evening photograph. See the linked visual in night-visual-fallbacks.csv.",
+   "neonHex": "#79C8FF",
+   "notes": "Left panel of the verified collage shows the three-story facade and blue THE WEBSTER name. Present-day operation unverified.",
    "photoUrl": null
   },
   "wells-fargo-center": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
-   "crownHex": null,
-   "crownPattern": "none",
+   "crownHex": "#F0C85F",
+   "crownPattern": "roofline wordmark",
    "empty": false,
    "facade": "Rows of cool-white office lights in an otherwise dark glass shaft. Narrow pale blue-white vertical lighting on the blade edge.",
    "hero": true,
@@ -1917,7 +2005,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:DowntownMiamiNight-NearUS41w_(32454324514).jpg"
   },
   "wind": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1929,7 +2017,7 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Brickell_night_view_from_Plaza_on_Brickell.jpg"
   },
   "winter-haven": {
-   "basis": "estimated",
+   "basis": "photo",
    "confidence": "high",
    "crownHex": null,
    "crownPattern": "none",
@@ -1941,15 +2029,15 @@
    "photoUrl": "https://commons.wikimedia.org/wiki/File:Ocean_Drive_NB_past_14th_Street_Miami_Beach_at_night.jpeg"
   },
   "wolfsonian": {
-   "basis": "published",
+   "basis": "estimated",
    "confidence": "low",
-   "crownHex": null,
-   "crownPattern": null,
-   "empty": true,
-   "facade": null,
+   "crownHex": "#F3E3C1",
+   "crownPattern": "Warm-white light on the parapet.",
+   "empty": false,
+   "facade": "Warm grazing light on the projecting relief and blank warehouse facade. Green cast is visible at the doorway.",
    "hero": false,
    "neonHex": null,
-   "notes": "Ordinary exterior lighting remains unverified. See the linked visual in night-visual-fallbacks.csv.",
+   "notes": "The ornate relief and squared parapet identify the museum. Visible traffic signals complicate attribution of the green cast. Current program unverified.",
    "photoUrl": null
   }
  },
