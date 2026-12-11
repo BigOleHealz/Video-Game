@@ -1,0 +1,9 @@
+station_id,x_m,z_m,latitude,longitude,distance_from_shore_control_m,bluetopo_center_x_m,bluetopo_center_z_m,bluetopo_bed_m_navd88,bluetopo_depth_below_local_mllw_m,bluetopo_uncertainty_m,water_grid_4c_m_navd88,donor_id,donor_survey,survey_start_date,survey_end_date,donor_bathymetric_coverage,interpretation
+x44-approach-00,-4567,-915,25.7831843,-80.1774079,0.00,-4566.40,-916.24,-0.87,0.26,1.16,,0,NBS Generalization,,,0,generalized_unverified_nearshore
+x44-approach-01,-4569,-910,25.7831393,-80.1774282,5.39,-4570.40,-908.24,-0.73,0.12,0.41,-0.94,0,NBS Generalization,,,0,generalized_unverified_nearshore
+x44-approach-02,-4571,-906,25.7831033,-80.1774484,9.85,-4570.40,-904.24,-0.97,0.36,1.01,-1.23,945031,FL1806-TB-C_BLK01_US4FL2AI_mllw_5m_sb_clip_dem.upsampled,2018-11-20,2019-03-23,0,upsampled_or_interpolated_without_coverage
+x44-approach-03,-4573,-902,25.7830673,-80.1774686,14.32,-4574.40,-900.24,-3.02,2.41,1.05,-1.23,62639,MH_01_MIH_20231005_CS_2023_158_01_HF.interpolated,2023-10-05,2023-10-05,0,upsampled_or_interpolated_without_coverage
+x44-approach-04,-4575,-897,25.7830222,-80.1774888,19.70,-4574.40,-896.24,-3.26,2.65,1.06,-3.20,141327,MH_01_MIH_20260915_CS_2026_230_HF,2026-09-15,2026-09-15,1,survey_contributed_offshore_context
+x44-approach-05,-4578,-890,25.7829592,-80.1775192,27.31,-4578.40,-888.24,-5.83,5.22,1.11,-6.34,141327,MH_01_MIH_20260915_CS_2026_230_HF,2026-09-15,2026-09-15,1,survey_contributed_offshore_context
+x44-approach-06,-4581,-883,25.7828962,-80.1775495,34.93,-4582.40,-884.24,-8.01,7.40,1.15,-8.20,141327,MH_01_MIH_20260915_CS_2026_230_HF,2026-09-15,2026-09-15,1,survey_contributed_offshore_context
+x44-approach-07,-4584,-876,25.7828331,-80.1775799,42.54,-4582.40,-876.24,-10.47,9.86,1.21,-10.89,141327,MH_01_MIH_20260915_CS_2026_230_HF,2026-09-15,2026-09-15,1,survey_contributed_offshore_context
