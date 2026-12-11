@@ -8,7 +8,7 @@
  * index, facades and the road graph) plus anything listed in EXTRA_SHIPPED_DATA. Add a new shipped data directory there.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,14 +16,23 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const MIAMI_SHARED_DIR = join(ROOT, 'packages/shared/src/world/miami');
 export const DATA_HASH_FILE = join(MIAMI_SHARED_DIR, 'data-hash.ts');
 /** Further shipped data (repo-relative files or directories, scanned for `*.json` and `*-data.ts`). */
-export const EXTRA_SHIPPED_DATA: readonly string[] = [];
+export const EXTRA_SHIPPED_DATA: readonly string[] = [
+  // The data tables (#1551, tools/assets/src/miami/registry.ts: a test there checks every table source is listed).
+  'assets/miami/ground',
+  'assets/miami/water/bathymetry.json',
+  'assets/miami/water/bathymetry.bin',
+];
 
 function collect(dir: string, out: string[]): void {
   if (!existsSync(dir)) return;
+  if (!statSync(dir).isDirectory()) {
+    out.push(dir);
+    return;
+  }
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) collect(p, out);
-    else if (e.name.endsWith('-data.ts') || e.name.endsWith('.json')) out.push(p);
+    else if (e.name.endsWith('-data.ts') || e.name.endsWith('.json') || e.name.endsWith('.bin')) out.push(p);
   }
 }
 
@@ -39,7 +48,7 @@ export function computeMiamiDataHash(): string {
   const h = createHash('sha256');
   for (const f of shippedDataFiles()) {
     h.update(f + '\0');
-    h.update(readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'));
+    h.update(f.endsWith('.bin') ? readFileSync(join(ROOT, f)) : readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'));
     h.update('\0');
   }
   return h.digest('hex').slice(0, 8);

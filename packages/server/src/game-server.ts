@@ -7,6 +7,7 @@ import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { primePhysicsStep, warmUp } from './warmup';
 import { Room } from './room';
+import { MiamiTables, miamiTablesDir } from './miami-tables';
 import { BeachClub } from './beach-club';
 import { LuceroCrowd } from './club-lucero';
 import { PilarMarch } from './pilar-march';
@@ -90,6 +91,8 @@ export interface GameServerOptions {
   pedAt?: { x: number; z: number; yaw: number } | undefined;
   /** Local testing only (MIAMI_TEST_BLOCK=1): rooms carry the lazy-destruction test block in Miami (world/miami/test-block.ts); the client needs VITE_MIAMI_TEST_BLOCK=1 too. */
   miamiTestBlock?: boolean;
+  /** Where the built Miami data tables are (tests); by default STATIC_DIR's game-assets/, else dist-assets/ (miami-tables.ts). null: none. */
+  miamiTablesDir?: string | null;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
   blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
   toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | undefined;
@@ -122,6 +125,8 @@ export interface GameServerOptions {
 export interface GameServer {
   http: Server;
   rooms: RoomManager;
+  /** Real Miami's data tables, one loader for every room (null without a build). */
+  miamiTables: MiamiTables | null;
   /** The first room, which always exists (tests and perf drive the world through it). */
   readonly room: Room;
   /** One scheduler steps every room that has players. */
@@ -178,10 +183,14 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks);
     console.log(`Warmed up: ${w.ticks} ticks in ${Math.round(performance.now() - start)} ms (${w.cruisers} cruisers, ${w.officers} officers, ${w.chunks} chunks down)`);
   }
+  // Real Miami's data tables: one loader for the process, handed to every room (never to the warm-up's), read from the
+  // built assets on disk the first time a room's zone wakes (miami-tables.ts).
+  const tablesDir = options.miamiTablesDir === undefined ? miamiTablesDir(options.staticDir) : options.miamiTablesDir;
+  const miamiTables = tablesDir ? new MiamiTables(tablesDir) : null;
   const rooms = new RoomManager(
     // Every room plays the whole world, the military island included. Zombie Survival is the same living city
     // (pedestrians, traffic, police) with an outbreak on top.
-    (_index, mode) => new Room(layout, { ...roomOptions, mode, day: dayClockNow(), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    (_index, mode) => new Room(layout, { ...roomOptions, mode, day: dayClockNow(), miamiTables, ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,
@@ -712,6 +721,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   return {
     http,
     rooms,
+    miamiTables,
     // The first room is never reaped, so this stays readable after close() (perf reads its results then).
     room: firstRoom,
     loop,
