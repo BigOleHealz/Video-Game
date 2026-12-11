@@ -1,5 +1,5 @@
 import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, ringArea2, tileKey, tileOf, type MiamiBlockout } from './blockout';
-import { HERO_FOOT, heroColliders, ringCentroid, type FacadeShape, type HeroFootprint, type HeroSolid } from './deco-facade';
+import { HERO_FOOT, heroColliders, placeFacade, placeFootprint, ringCentroid, type FacadeShape, type HeroFootprint, type HeroSolid } from './deco-facade';
 import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
 
 /**
@@ -204,6 +204,7 @@ export function partsOf(d: MiamiBlockout): readonly BlockoutPart[] {
 }
 
 /** The heroes' records and footprints (`@game/shared/miami-heroes`, hero-data.ts), for their colliders. */
+/** The hero records and footprints as shipped (hero-data.ts: packet-local metres; heroPartsOf places them). */
 export interface MiamiHeroData {
   records: readonly FacadeShape[];
   footprints: readonly HeroFootprint[];
@@ -272,9 +273,10 @@ export function heroPartsOf(heroes: MiamiHeroData): readonly BlockoutPart[] {
   let parts = HERO_PARTS.get(heroes);
   if (parts) return parts;
   parts = MIAMI_HEROES.map((h) => {
-    const record = heroes.records.find((r) => r.buildingId === h.buildingId);
-    const fp = heroes.footprints.find((f) => f.id === h.buildingId);
-    if (!record || !fp) throw new Error(`Miami hero ${h.key}: no facade record or footprint in the hero data (run pnpm --filter @game/miami hero-footprints)`);
+    const shipped = heroes.records.find((r) => r.buildingId === h.buildingId);
+    const local = heroes.footprints.find((f) => f.id === h.buildingId);
+    if (!shipped || !local) throw new Error(`Miami hero ${h.key}: no facade record or footprint in the hero data (run pnpm --filter @game/miami hero-footprints)`);
+    const [record, fp] = [placeFacade(shipped), placeFootprint(local)];
     const [cx, cz] = ringCentroid(fp.outline);
     const tile = tileKey(Math.floor(cx / MIAMI_TILE), Math.floor(cz / MIAMI_TILE));
     const { tx, tz } = tileOf(tile);

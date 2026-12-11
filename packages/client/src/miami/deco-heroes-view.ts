@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, color, cos, dot, exp, float, fract, max, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
-import { checkFacade, type FacadeRecord } from '@game/shared';
+import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '@game/shared';
 import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, SHOP_LIT, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
 import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 
@@ -11,13 +11,14 @@ import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
  *
  * Adding a hero is adding its JSON (and its id to MIAMI_HEROES, then `pnpm --filter @game/miami hero-footprints`): no
  * code change. The records and the heroes' footprints (assets/miami/hero-footprints.json) are bundled into this chunk.
+ * Both are in packet-local metres as shipped; the build places each (placeFacade, placeFootprint) and works in the world.
  *
  * Neon is emissive, never a light. By day the tubes read as coloured glass and signs as painted channel letters; at night
  * they glow in their own colour, with additive halo cards on every tier (and bloom on Medium and High). A share of windows light up at night (the record's litShare), the ground
  * floor's café or bar glows, and light pools under canopies and porches.
  */
 
-/** A hero's footprint as hero-footprints.json has it (buildings.json's, copied). */
+/** A hero's footprint as hero-footprints.json has it (buildings.json's, copied; packet-local until placed). */
 export interface HeroFootprint {
   id: string;
   outline: [number, number][];
@@ -51,9 +52,9 @@ export interface DecoContext {
 }
 
 export interface DecoHeroesOptions {
-  /** Records to build (default: every assets/miami/facades/*.json). */
+  /** Records to build, as shipped: packet-local (default: every assets/miami/facades/*.json). */
   records?: readonly FacadeRecord[];
-  /** Footprints by id (default: assets/miami/hero-footprints.json). */
+  /** Footprints by id, as shipped: packet-local (default: assets/miami/hero-footprints.json). */
   footprints?: (ids: readonly string[]) => Promise<Map<string, HeroFootprint>>;
   groundY?: (x: number, z: number) => number;
   /** Paints signs on a canvas (default when there's a DOM). Off: a plain stand-in texture (tests). */
@@ -86,7 +87,7 @@ export function loadFacadeRecords(): FacadeRecord[] {
  */
 const HERO_FOOTPRINTS = import.meta.glob<{ items: HeroFootprint[] }>('../../../../assets/miami/hero-footprints.json', { eager: true, import: 'default' });
 
-/** The hero footprints by id (those of `ids` in hero-footprints.json). */
+/** The hero footprints by id (those of `ids` in hero-footprints.json), as shipped (packet-local metres). */
 export function loadHeroFootprints(ids: readonly string[]): Promise<Map<string, HeroFootprint>> {
   const doc = Object.values(HERO_FOOTPRINTS)[0];
   const out = new Map<string, HeroFootprint>();
@@ -630,12 +631,13 @@ export class DecoHeroesView {
     const builder = new DecoBuilder();
     /** The lowest ground under the heroes (the night wash fades up from it). */
     let ground = opts.groundY ? Infinity : 0;
-    for (const r of records) {
-      const fp = footprints.get(r.buildingId);
-      if (!fp) {
-        this.problems.push(`${r.key}: footprint ${r.buildingId} not found`);
+    for (const shipped of records) {
+      const local = footprints.get(shipped.buildingId);
+      if (!local) {
+        this.problems.push(`${shipped.key}: footprint ${shipped.buildingId} not found`);
         continue;
       }
+      const [r, fp] = [placeFacade(shipped), placeFootprint(local)];
       const errs = checkFacade(r, fp.outline, fp.roofM);
       if (errs.length) this.problems.push(...errs);
       // A face at a time, pausing whenever a slice has run 6 ms, so no frame waits on a whole hotel.

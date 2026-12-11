@@ -7,7 +7,7 @@
  *   node tools/miami/deco-shots.mjs --key breakwater
  *   node tools/miami/deco-shots.mjs --key breakwater --view front,aerial --quality low --time 22
  *   node tools/miami/deco-shots.mjs --record path/to/draft.json            # a record not in assets/miami/facades yet
- *   node tools/miami/deco-shots.mjs --key colony --camera 4560,8,3810,4530,6,3790 --name porch
+ *   node tools/miami/deco-shots.mjs --key colony --camera 60,8,-290,30,6,-310 --name porch
  *   node tools/miami/deco-shots.mjs --key breakwater --frames       # print the footprint's faces (edge, length,
  *                                                                    # facing, which vertex u 0 is) and stop; or --id <footprint id>
  *
@@ -17,8 +17,9 @@
  *                       shipped record with the same key or footprint, so a draft previews without being committed
  *   --view <list>       front, corner-left, corner-right, aerial, street (default: all five). Presets are framed on the
  *                       hero's front face: the one looking nearest east (toward Ocean Drive), as deco-kit.ts frontFace
- *   --camera x,y,z,tx,ty,tz   an explicit camera instead (name it with --name); several: separate with ';' and
- *                       give --name a comma list
+ *   --camera x,y,z,tx,ty,tz   an explicit camera instead (name it with --name), x and z in packet-local metres (from
+ *                       Ocean Drive and 5th, as the records' site items; placed by buildings.json's miamiOrigin);
+ *                       several: separate with ';' and give --name a comma list
  *   --quality <list>    low, medium (default: low,medium)
  *   --time <list>       hour of day, e.g. 14,22 (default: 14,22)
  *   --out <dir>         default /mnt/project-files/miami-island/mi5/<key>/
@@ -41,6 +42,9 @@ const args = Object.fromEntries(
 const list = (v, d) => (v ?? d).split(',').filter(Boolean);
 
 const buildings = JSON.parse(readFileSync(join(root, 'assets/miami/buildings.json'), 'utf8'));
+// buildings.json is in world metres, written with this origin (docs/miami/ARCHITECTURE.md section 3); --camera is
+// packet-local, so a camera written down keeps working after Miami moves.
+const [originX, originZ] = buildings.meta.frame.miamiOrigin;
 
 // --frames: print a footprint's faces (for writing a record) and stop.
 if (args.frames && (args.id || args.key || args.record)) {
@@ -56,7 +60,7 @@ if (args.frames && (args.id || args.key || args.record)) {
   console.log(`${b.id} (${b.name ?? ''}): roof ${b.roofM} m (${b.roofSource}), ${b.outline.length} edges`);
   for (const f of faceFrames(b.outline)) {
     const v1 = (f.edge + 1) % b.outline.length;
-    console.log(`  edge ${f.edge}: ${f.length.toFixed(2)} m, faces ${f.facing.toFixed(0)} deg, u 0 at (${f.x.toFixed(2)}, ${f.z.toFixed(2)}) = vertex ${b.outline[f.edge][0] === f.x && b.outline[f.edge][1] === f.z ? f.edge : v1}`);
+    console.log(`  edge ${f.edge}: ${f.length.toFixed(2)} m, faces ${f.facing.toFixed(0)} deg, u 0 at local (${(f.x - originX).toFixed(2)}, ${(f.z - originZ).toFixed(2)}) = vertex ${b.outline[f.edge][0] === f.x && b.outline[f.edge][1] === f.z ? f.edge : v1}`);
   }
   process.exit(0);
 }
@@ -113,7 +117,10 @@ const PRESETS = {
   street: () => { const [x, z] = at(L * 0.18, 9); const [tx, tz] = at(L * 0.5, 0); return [x, 1.65, z, tx, H * 0.5, tz]; },
 };
 const shots = args.camera
-  ? args.camera.split(';').map((c, i) => ({ name: (args.name ?? 'camera').split(',')[i] ?? `camera${i + 1}`, view: c.split(',').map(Number) }))
+  ? args.camera.split(';').map((c, i) => {
+      const [x, y, z, tx, ty, tz] = c.split(',').map(Number);
+      return { name: (args.name ?? 'camera').split(',')[i] ?? `camera${i + 1}`, view: [x + originX, y, z + originZ, tx + originX, ty, tz + originZ] };
+    })
   : list(args.view, Object.keys(PRESETS).join(',')).map((v) => {
       if (!PRESETS[v]) throw new Error(`unknown view ${v} (${Object.keys(PRESETS).join(', ')})`);
       return { name: v, view: PRESETS[v]().map((n) => Math.round(n * 100) / 100) };

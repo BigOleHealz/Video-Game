@@ -1,27 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
-import { checkFacade, faceFrames, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared';
+import { checkFacade, faceFrames, miamiToWorld, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared';
 import { buildDeco, DecoBuilder, DECO_SLOTS, defaultDayPaint, frontFace, SHOP_LIT, type DecoPart } from './deco-kit';
 import { DecoHeroesView, layoutAtlas, loadFacadeRecords, loadHeroFootprints, partGeometry, SignAtlas, type HeroFootprint } from './deco-heroes-view';
 import sample from './__fixtures__/deco-sample.json';
 
-/** The Cardozo's footprint (assets/miami/buildings.json sb-w380861903), which the fixture is written for. */
-const FOOTPRINT: HeroFootprint = {
+/**
+ * The Cardozo's footprint (assets/miami/hero-footprints.json sb-w380861903), which the fixture is written for: as
+ * shipped, in packet-local metres. The kit's tests read it placed (FOOTPRINT, world metres), as the view does.
+ */
+const SHIPPED_FOOTPRINT: HeroFootprint = {
   id: 'sb-w380861903',
   outline: [
-    [4683.64, 3035.45],
-    [4645.61, 3030.24],
-    [4642.25, 3054.46],
-    [4654.61, 3056.15],
-    [4656.26, 3044.25],
-    [4666.43, 3045.64],
-    [4664.34, 3060.76],
-    [4679.83, 3062.9],
+    [183.64, -1064.55],
+    [145.61, -1069.76],
+    [142.25, -1045.54],
+    [154.61, -1043.85],
+    [156.26, -1055.75],
+    [166.43, -1054.36],
+    [164.34, -1039.24],
+    [179.83, -1037.1],
   ],
   roofM: 11.57,
 };
-const record = sample as unknown as FacadeRecord;
+const FOOTPRINT = placeFootprint(SHIPPED_FOOTPRINT);
+/** The fixture as shipped (its site in packet-local metres) and placed in the world (what the kit reads). */
+const shipped = sample as unknown as FacadeRecord;
+const record = placeFacade(shipped);
+/** A packet-local point in the world (x, z), and as a pair. */
+const at = (x: number, z: number) => miamiToWorld(x, z);
+const pt = (x: number, z: number): [number, number] => [at(x, z).x, at(x, z).z];
+const footprints = async () => new Map([[SHIPPED_FOOTPRINT.id, SHIPPED_FOOTPRINT]]);
 
 const finite = (a: Float32Array) => a.every((v) => Number.isFinite(v));
 
@@ -127,12 +137,7 @@ describe('the Deco kit (deco-kit.ts)', () => {
 describe('stacked massing in the Deco kit (volumes)', () => {
   // The fixture's footprint, bare: a wing over its east leg (edges 5 to 7) two storeys taller than the main roof, and a
   // block on the main roof over the west leg one storey up.
-  const block: [number, number][] = [
-    [4648, 3036],
-    [4652, 3036],
-    [4652, 3040],
-    [4648, 3040],
-  ];
+  const block: [number, number][] = [pt(148, -1064), pt(152, -1064), pt(152, -1060), pt(148, -1060)];
   const stacked = {
     ...record,
     faces: [],
@@ -179,7 +184,7 @@ describe('stacked massing in the Deco kit (volumes)', () => {
     atRoof(topNear(wall, ...chordMid, 0.4), wingRoof);
     expect(topNear(glass, ...chordMid, 3)).toBeGreaterThan(mainRoof);
     // The block stands on the main roof with windows above it.
-    const bc: [number, number] = [4650, 3038];
+    const bc = pt(150, -1062);
     atRoof(topNear(wall, ...bc, 3), mainRoof + record.floorToFloorM);
     expect(topNear(glass, ...bc, 3)).toBeGreaterThan(mainRoof);
     for (const p of parts.values()) expect(finite(p.position) && finite(p.normal)).toBe(true);
@@ -200,7 +205,7 @@ describe('the hero view (deco-heroes-view.ts)', () => {
 
   it('merges every hero into one mesh per slot and frees all it made on dispose', async () => {
     const { made, source } = kit();
-    const view = new DecoHeroesView({ kit: source, tier: 'low', bloom: false }, { records: [record], footprints: async () => new Map([[FOOTPRINT.id, FOOTPRINT]]), canvas: false, pause: async () => {} });
+    const view = new DecoHeroesView({ kit: source, tier: 'low', bloom: false }, { records: [shipped], footprints, canvas: false, pause: async () => {} });
     await view.ready;
     expect(view.problems).toEqual([]);
     expect(view.heroes).toBe(1);
@@ -251,7 +256,7 @@ describe('the hero view (deco-heroes-view.ts)', () => {
     await empty.ready;
     expect(empty.drawCalls).toBe(0);
     empty.dispose();
-    const early = new DecoHeroesView({ kit: source, tier: 'medium', bloom: true }, { records: [record], footprints: async () => new Map([[FOOTPRINT.id, FOOTPRINT]]), canvas: false });
+    const early = new DecoHeroesView({ kit: source, tier: 'medium', bloom: true }, { records: [shipped], footprints, canvas: false });
     early.dispose();
     await early.ready;
     expect(early.drawCalls).toBe(0);
@@ -273,9 +278,9 @@ describe('the hero view (deco-heroes-view.ts)', () => {
     });
     const asked: string[] = [];
     const models = { has: () => true, gltf: async (id: string) => (asked.push(id), { scene }) };
-    const withPalms = { ...record, site: [...(record.site ?? []), { type: 'palm', x: 4670, z: 3070, h: 12 }] } as FacadeRecord;
+    const withPalms = { ...shipped, site: [...(shipped.site ?? []), { type: 'palm', x: 170, z: -1030, h: 12 }] } as FacadeRecord;
     for (const [tier, parts] of [['low', 2], ['medium', 4]] as const) {
-      const view = new DecoHeroesView({ kit: source, tier, bloom: tier !== 'low', models }, { records: [withPalms], footprints: async () => new Map([[FOOTPRINT.id, FOOTPRINT]]), canvas: false, pause: async () => {} });
+      const view = new DecoHeroesView({ kit: source, tier, bloom: tier !== 'low', models }, { records: [withPalms], footprints, canvas: false, pause: async () => {} });
       await view.ready;
       const palms: THREE.InstancedMesh[] = [];
       view.group.traverse((o) => {
@@ -488,27 +493,23 @@ describe('the Deco kit, MI5 review 2 (day look, neon, dressing)', () => {
   });
 
   it('stands palms, umbrellas, bar canopies and glass-block bars on the deck', () => {
-    const deck: [number, number][] = [
-      [4656.6, 3045.0],
-      [4665.9, 3046.3],
-      [4664.0, 3060.0],
-      [4655.0, 3058.5],
-    ];
+    const deck: [number, number][] = [pt(156.6, -1055), pt(165.9, -1053.7), pt(164, -1040), pt(155, -1041.5)];
+    const [c0, c1, bar] = [at(157, -1048), at(160, -1045), at(162, -1043)];
     const r = bare({
       site: [
         { type: 'deck', outline: deck, h: 0.45 },
-        { type: 'palm', x: 4660, z: 3050, h: 10 },
-        { type: 'palm', x: 4670, z: 3070 },
-        { type: 'umbrella', x: 4661, z: 3055, colour: 'accent', table: true },
-        { type: 'canopy', outline: [[4657, 3052], [4660, 3052], [4660, 3055], [4657, 3055]], h: 3 },
-        { type: 'bar', x: 4662, z: 3057, w: 3, d: 0.8, yaw: 0, front: 'glassblock' },
+        { type: 'palm', ...at(160, -1050), h: 10 },
+        { type: 'palm', ...at(170, -1030) },
+        { type: 'umbrella', ...at(161, -1045), colour: 'accent', table: true },
+        { type: 'canopy', outline: [pt(157, -1048), pt(160, -1048), pt(160, -1045), pt(157, -1045)], h: 3 },
+        { type: 'bar', ...bar, w: 3, d: 0.8, yaw: 0, front: 'glassblock' },
       ],
     });
     const b = new DecoBuilder();
     b.add(r, FOOTPRINT.outline);
     // Palms are placed (the view instances the game's palm), on the deck or the ground, at their height.
     expect(b.palms).toHaveLength(2);
-    expect(b.palms[0]).toMatchObject({ x: 4660, z: 3050, h: 10 });
+    expect(b.palms[0]).toMatchObject({ ...at(160, -1050), h: 10 });
     expect(b.palms[0]!.y).toBeCloseTo(0.45, 5);
     expect(b.palms[1]!.y).toBeCloseTo(0, 5);
     expect(b.palms[1]!.h).toBe(9);
@@ -518,7 +519,7 @@ describe('the Deco kit, MI5 review 2 (day look, neon, dressing)', () => {
     let roof = 0;
     for (let i = 0; i < count(paint); i++) {
       const [x, y, z] = vtx(paint, i);
-      if (x > 4656.9 && x < 4660.1 && z > 3051.9 && z < 3055.1 && Math.abs(y - 3.45) < 1e-3) roof++;
+      if (x > c0.x - 0.1 && x < c1.x + 0.1 && z > c0.z - 0.1 && z < c1.z + 0.1 && Math.abs(y - 3.45) < 1e-3) roof++;
     }
     expect(roof).toBeGreaterThan(0);
     // The glass-block bar's sides are lit glass round its box.
@@ -526,7 +527,7 @@ describe('the Deco kit, MI5 review 2 (day look, neon, dressing)', () => {
     let block = 0;
     for (let i = 0; i < count(glass); i++) {
       const [x, , z] = vtx(glass, i);
-      if (Math.abs(x - 4662) < 1.6 && Math.abs(z - 3057) < 0.5) {
+      if (Math.abs(x - bar.x) < 1.6 && Math.abs(z - bar.z) < 0.5) {
         block++;
         expect(col(glass, i)[0]).toBeCloseTo(0.8, 5);
       }
@@ -558,14 +559,17 @@ describe('the shipped hero records (assets/miami/facades) through the kit', () =
   it('builds each on its footprint: finite, wound to its normals, inside the triangle budget, its signs packed', async () => {
     const records = loadFacadeRecords();
     expect(records.length).toBeGreaterThanOrEqual(4);
-    const footprints = await loadHeroFootprints(records.map((r) => r.buildingId));
+    const shippedFootprints = await loadHeroFootprints(records.map((r) => r.buildingId));
     const atlas = new SignAtlas();
     const b = new DecoBuilder();
-    for (const r of records) {
-      const fp = footprints.get(r.buildingId);
-      expect(fp, `${r.key}: no footprint ${r.buildingId} in hero-footprints.json`).toBeDefined();
-      expect(checkFacade(r, fp!.outline, fp!.roofM)).toEqual([]);
-      b.add(r, fp!.outline, { atlas, halos: true });
+    for (const shippedRecord of records) {
+      // Placed in the world as the view places them (both are packet-local as shipped).
+      const r = placeFacade(shippedRecord);
+      const local = shippedFootprints.get(r.buildingId);
+      expect(local, `${r.key}: no footprint ${r.buildingId} in hero-footprints.json`).toBeDefined();
+      const fp = placeFootprint(local!);
+      expect(checkFacade(r, fp.outline, fp.roofM)).toEqual([]);
+      b.add(r, fp.outline, { atlas, halos: true });
     }
     const parts = b.finish();
     let tris = 0;

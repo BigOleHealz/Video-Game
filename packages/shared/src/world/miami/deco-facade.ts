@@ -1,4 +1,5 @@
 import { createRng } from '../../rng';
+import { miamiToWorld } from './frame';
 
 /**
  * Hero facade records for real Miami's landmark buildings (docs/MIAMI-ISLAND.md MI5, the Deco District spec in
@@ -14,7 +15,10 @@ import { createRng } from '../../rng';
  * Frames. A record speaks in metres. Each footprint edge i runs from outline[i] to outline[i + 1] (wrapping) and is one
  * FACE. A face's own frame: `u` along the wall from its LEFT end as seen by someone standing outside facing it (0 to
  * the edge's length), `y` up from the ground at the building, `out` outward from the wall plane (negative is a recess).
- * `faceFrames()` computes them. `site` items are in world metres (x east, z south).
+ * `faceFrames()` computes them. `site` items and blocks' outlines are in packet-local metres (x east, z south from Ocean
+ * Drive and 5th, docs/miami/ARCHITECTURE.md section 3), as are the hero footprints (hero-footprints.json): a record
+ * never holds a world coordinate, so moving Miami (MIAMI_ORIGIN) touches no record. Every reader places them first
+ * (`placeFacade`, `placeFootprint`), and works in world metres from there: the kit, `checkFacade`, `heroColliders`.
  *
  * Every value carries its provenance in `provenance` ('measured' LiDAR, 'published', 'photo' read off reference
  * photos, 'estimated'); photos themselves are links only, never in the repo.
@@ -191,7 +195,7 @@ export interface RooftopSpec {
  *   straight chord from `to` back to `from` (which must run inside the footprint). Its faces (edges `from` .. `to - 1`)
  *   build to this volume's storeys and roof, the rest of the footprint keeps the record's, and where the two roofs
  *   differ the taller part's wall stands on the chord above the lower roof, with windows. Lower or taller than the main.
- * - A **block** (`outline`, world metres, inside the footprint): stands on the roof under it (the main roof or a wing's)
+ * - A **block** (`outline`, packet-local metres like `site`, inside the footprint): stands on the roof under it (the main roof or a wing's)
  *   and rises to its own roof with windows on every side: a rooftop addition, a stair or lift tower.
  *
  * Storeys share the record's `groundM` and `floorToFloorM`; a volume's roof is groundM + (floors - 1) * floorToFloorM +
@@ -220,7 +224,8 @@ export interface Volume {
 }
 
 /**
- * Things outside the building on its lot, in world metres: the Brooklyner's pool deck, a forecourt. Each stands on the
+ * Things outside the building on its lot, in packet-local metres (world = local + MIAMI_ORIGIN; `placeFacade` places
+ * them): the Brooklyner's pool deck, a forecourt. Each stands on the
  * ground, or on a `deck` it is inside (palms, umbrellas, bars and canopies).
  */
 export type SiteItem =
@@ -280,6 +285,46 @@ export interface FacadeRecord {
 
 /** A record's look without its notes for people (provenance, photo links): what the kit and the colliders read. */
 export type FacadeShape = Omit<FacadeRecord, 'provenance' | 'refs'>;
+
+const placePt = ([x, z]: readonly [number, number]): [number, number] => {
+  const w = miamiToWorld(x, z);
+  return [w.x, w.z];
+};
+
+/**
+ * A record as shipped (its `site` and blocks' outlines in packet-local metres) placed in the world: every coordinate
+ * through `miamiToWorld`, nothing else changed. The one door from a record's frame into the world's: the kit, the
+ * checks and the colliders read what this returns.
+ */
+export function placeFacade<R extends FacadeShape>(r: R): R {
+  const out: R = { ...r };
+  if (r.volumes) out.volumes = r.volumes.map((v) => (v.outline ? { ...v, outline: v.outline.map(placePt) } : v));
+  if (r.site)
+    out.site = r.site.map((it): SiteItem => {
+      switch (it.type) {
+        case 'pool':
+        case 'deck':
+        case 'canopy':
+          return { ...it, outline: it.outline.map(placePt) };
+        case 'wall':
+          return { ...it, points: it.points.map(placePt) };
+        case 'steps':
+          return { ...it, points: [placePt(it.points[0]), placePt(it.points[1])] };
+        case 'bar':
+        case 'palm':
+        case 'umbrella': {
+          const [x, z] = placePt([it.x, it.z]);
+          return { ...it, x, z };
+        }
+      }
+    });
+  return out;
+}
+
+/** A hero footprint as shipped (hero-footprints.json, hero-data.ts: packet-local metres) placed in the world. */
+export function placeFootprint<F extends { outline: readonly (readonly [number, number])[] }>(f: F): F & { outline: [number, number][] } {
+  return { ...f, outline: f.outline.map(placePt) };
+}
 
 /** One footprint edge as a face: its left end, unit direction to the right (u), outward normal, length, compass. */
 export interface FaceFrame {
@@ -378,7 +423,10 @@ export function colourOf(r: FacadeRecord, c: ColourRef | undefined, fallback: ke
   return r.colours[ref as keyof FacadeColours] ?? r.colours[fallback] ?? r.colours.wall;
 }
 
-/** Problems with a record against its footprint (empty when it is sound). Roof checked to `tolerance` metres. */
+/**
+ * Problems with a record against its footprint (empty when it is sound). Roof checked to `tolerance` metres. Record and
+ * outline in one frame: both placed (placeFacade, placeFootprint or buildings.json's world outline) or both as shipped.
+ */
 export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number, number])[], roofM: number, tolerance = 0.5): string[] {
   const errs: string[] = [];
   const n = outline.length;
@@ -758,7 +806,10 @@ export function rooftopLayout(r: FacadeShape, L: FacadeLayout, inner: readonly (
 
 // --- Colliders -------------------------------------------------------------------------------------------------------
 
-/** A hero's footprint (assets/miami/hero-footprints.json: buildings.json's outline and measured roof, copied). */
+/**
+ * A hero's footprint (assets/miami/hero-footprints.json: buildings.json's outline and measured roof, copied). As shipped
+ * the outline is packet-local; `placeFootprint` puts it in the world, where the kit and `heroColliders` read it.
+ */
 export interface HeroFootprint {
   id: string;
   outline: [number, number][];
@@ -804,7 +855,8 @@ type Pt = [number, number];
  *
  * Left out, being overhead and out of reach or too thin to matter: eyebrows, bands, awnings, signs on the wall, neon,
  * sills and window reveals, café tables, umbrellas. A bay set back above its top (a loggia under the roof slab) is
- * solid. Pure and deterministic; each record's is worked out once a process (heroCollidersOnce).
+ * solid. Pure and deterministic; each hero's is worked out once a process (blockout-physics.ts heroPartsOf). The record and
+ * footprint are placed ones (placeFacade, placeFootprint): the solids are in world metres.
  */
 export function heroColliders(r: FacadeShape, footprint: Pick<HeroFootprint, 'outline'>): HeroSolid[] {
   const outline = footprint.outline;

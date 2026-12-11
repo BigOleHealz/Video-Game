@@ -3,12 +3,13 @@
  * its real footprint in buildings.json (roof within 0.5 m, edges, bays, colours), and the set of records is exactly
  * MIAMI_HEROES. Until the hotel records land the folder may be empty, but any record present must match a hero. The
  * client's copy of the heroes' footprints (hero-footprints.json) matches buildings.json, and each hero's ?at= place
- * looks at it from across the street.
+ * looks at it from across the street. Records and hero footprints are packet-local (docs/miami/ARCHITECTURE.md section 3:
+ * a Miami move touches neither); buildings.json is world metres, so the records are placed before they meet it.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkFacade, type FacadeRecord } from '../../../packages/shared/src/world/miami/deco-facade';
+import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '../../../packages/shared/src/world/miami/deco-facade';
 import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/heroes';
 import { PLACES } from '../../../packages/shared/src/world/places';
 import { loadBuildings, MIAMI_DATA_DIR } from './data';
@@ -33,7 +34,21 @@ describe('Miami hero facade records (MI5)', () => {
     for (const { record } of records) {
       const b = byId.get(record.buildingId);
       expect(b, `${record.key}: footprint ${record.buildingId} is not in buildings.json`).toBeDefined();
-      expect(checkFacade(record, b!.outline, b!.roofM, 0.5)).toEqual([]);
+      expect(checkFacade(placeFacade(record), b!.outline, b!.roofM, 0.5)).toEqual([]);
+    }
+  });
+
+  it('writes its site and blocks in packet-local metres: placed, each point is on the hero\'s lot', () => {
+    // A world coordinate typed into a record (or one left from before a move) lands kilometres away once placed.
+    const byId = new Map(loadBuildings().items.map((b) => [b.id, b]));
+    for (const { record } of records) {
+      const placed = placeFacade(record);
+      const pts = [
+        ...(placed.volumes ?? []).flatMap((v) => v.outline ?? []),
+        ...(placed.site ?? []).flatMap((it) => ('outline' in it ? it.outline : 'points' in it ? it.points : [[it.x, it.z] as [number, number]])),
+      ];
+      const outline = byId.get(record.buildingId)!.outline;
+      for (const [x, z] of pts) expect(distanceTo(outline, x, z), `${record.key}: (${x}, ${z}) is off its lot`).toBeLessThan(40);
     }
   });
 
@@ -66,7 +81,7 @@ describe('Miami hero footprints (assets/miami/hero-footprints.json)', () => {
   });
 
   it("puts each hero's ?at= place across the street from it, outside its footprint and facing it", () => {
-    const byId = new Map(doc.items.map((f) => [f.id, f]));
+    const byId = new Map(doc.items.map((f) => [f.id, placeFootprint(f)]));
     for (const h of MIAMI_HEROES) {
       if (!h.place) continue;
       const place = PLACES.find((p) => p.id === h.place);

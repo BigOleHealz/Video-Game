@@ -8,7 +8,8 @@ import { PLACES } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
 import { BlockoutColliders, heroPartKey, heroPartsOf, partsOf } from './blockout-physics';
-import { facadeLayout, insideRing, layoutRing } from './deco-facade';
+import { facadeLayout, insideRing, layoutRing, placeFacade, placeFootprint } from './deco-facade';
+import { miamiToWorld as mi } from './frame';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
 
@@ -23,8 +24,11 @@ beforeAll(() => initPhysics());
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 const heroes = { records: MIAMI_HERO_RECORDS, footprints: MIAMI_HERO_FOOTPRINTS };
-const record = (key: string) => MIAMI_HERO_RECORDS.find((r) => r.key === key)!;
-const footprint = (id: string) => MIAMI_HERO_FOOTPRINTS.find((f) => f.id === id)!;
+/** A hero's record and footprint placed in the world (both are packet-local as shipped). */
+const record = (key: string) => placeFacade(MIAMI_HERO_RECORDS.find((r) => r.key === key)!);
+const footprint = (id: string) => placeFootprint(MIAMI_HERO_FOOTPRINTS.find((f) => f.id === id)!);
+/** Round Ocean Drive's hotels (packet-local metres from Ocean Drive and 5th, placed). */
+const OCEAN_DRIVE = mi(100, -680);
 /** A hero's drawn outline (rounded corners swept). */
 const drawnRing = (key: string) => {
   const r = record(key);
@@ -77,18 +81,18 @@ describe("Miami's hero colliders as zone parts (issue #1573)", () => {
     expect(colliders.meshCount).toBe(partsOf(d).length + MIAMI_HEROES.length);
     physics.openZone('miami');
     // Round Ocean Drive's hotels: every hero part comes with the first fill within `now`.
-    colliders.build(physics, [{ x: 4600, z: 3420 }], 0, 700);
+    colliders.build(physics, [OCEAN_DRIVE], 0, 700);
     for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId)), h.key).toBe(true);
     // Not twice.
     const count = physics.zoneMeshCount('miami');
-    colliders.build(physics, [{ x: 4600, z: 3420 }], 0, 700);
+    colliders.build(physics, [OCEAN_DRIVE], 0, 700);
     expect(physics.zoneMeshCount('miami')).toBe(count);
     physics.freeZone('miami');
     for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId))).toBe(false);
     expect(physics.colliderCount).toBe(before);
     // And again on the next wake.
     physics.openZone('miami');
-    colliders.build(physics, [{ x: 4600, z: 3420 }], 0, 700);
+    colliders.build(physics, [OCEAN_DRIVE], 0, 700);
     for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId))).toBe(true);
     physics.dispose();
   });
@@ -99,7 +103,7 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
   let seq = 0;
   beforeAll(() => {
     sim.physics.buildZone('miami');
-    new BlockoutColliders(d, heroes).build(sim.physics, [{ x: 4620, z: 3420 }], 0, 800);
+    new BlockoutColliders(d, heroes).build(sim.physics, [mi(120, -680)], 0, 800);
   });
   const put = (x: number, z: number, y = 0) => sim.setPlayer(1, { x, y, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
   const me = () => sim.players.get(1)!;
@@ -142,13 +146,15 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
     const deck = record('clevelander').site!.find((s) => s.type === 'deck')!;
     const h = deck.type === 'deck' ? deck.h! : 0;
     // On the sidewalk east of the deck's Ocean Drive steps, walking west through the gap in its wall.
-    put(4624, 3439);
+    const sidewalk = mi(124, -661);
+    put(sidewalk.x, sidewalk.z);
     walk(Math.PI / 2 + 0.2, 3);
-    expect(me().x).toBeLessThan(4617);
+    expect(me().x).toBeLessThan(mi(117, 0).x);
     expect(deck.type === 'deck' && insideRing(deck.outline, me().x, me().z)).toBe(true);
     expect(me().y).toBeCloseTo(h, 1);
     // And north across the deck, down into the pool (a step deep) and out up the far side.
-    put(4605.3, 3436.5, h);
+    const poolside = mi(105.3, -663.5);
+    put(poolside.x, poolside.z, h);
     walk(0, 1.2);
     const pool = record('clevelander').site!.find((s) => s.type === 'pool')!;
     let lowest = Infinity;
@@ -160,6 +166,6 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
     expect(lowest).toBeGreaterThan(0);
     expect(pool.type === 'pool' && insideRing(pool.outline, me().x, me().z)).toBe(false);
     expect(me().y).toBeCloseTo(h, 1);
-    expect(me().z).toBeLessThan(3425.5);
+    expect(me().z).toBeLessThan(mi(0, -674.5).z);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facadeLayout, HERO_POOL_STEP, heroColliderMesh, heroColliders, insideRing, layoutRing, recordRoofM, type FacadeRecord, type HeroSolidKind } from '@game/shared';
+import { facadeLayout, HERO_POOL_STEP, heroColliderMesh, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type HeroSolidKind } from '@game/shared';
 import { buildDeco, type DecoSlot } from './deco-kit';
 import { loadFacadeRecords, loadHeroFootprints, type HeroFootprint } from './deco-heroes-view';
 
@@ -136,8 +136,9 @@ async function compare(r: FacadeRecord, fp: HeroFootprint, drop: readonly HeroSo
   return out;
 }
 
-const records = loadFacadeRecords();
-const footprints = await loadHeroFootprints(records.map((r) => r.buildingId));
+// Placed in the world as the hero view places them (records and footprints are packet-local as shipped).
+const records = loadFacadeRecords().map((r) => placeFacade(r));
+const footprints = new Map([...(await loadHeroFootprints(records.map((r) => r.buildingId)))].map(([id, fp]) => [id, placeFootprint(fp)]));
 
 describe("Miami's hero colliders match what is drawn (issue #1573)", () => {
   for (const r of records) {

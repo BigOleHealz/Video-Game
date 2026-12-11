@@ -4,6 +4,7 @@ import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
 import { BASE_SPAWN } from './military';
 import { mapPois } from './map';
+import { miamiToWorld as mi } from './miami/frame';
 import { MIAMI_SPOTS } from './miami/map-points';
 import { AIRBOAT_BERTHS } from './city';
 import { GLADE_DOCK } from './glades';
@@ -143,11 +144,12 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the water from Brickell Key', x: -846, z: 5243, look: { x: -1330, z: 5330 } },
   // Out on Biscayne Bay south-east of Brickell Key, looking north-west at Brickell Key, Brickell and Downtown.
   { id: 'bay', name: 'Miami: Biscayne Bay, the skyline from the water', x: -450, z: 5650, look: { x: -1250, z: 5000 }, sea: true },
-  // Miami's first four hero hotels (MI5, assets/miami/facades): across Ocean Drive from each front, looking at it.
-  { id: 'coloni', name: 'Miami: The Coloni (Colony Hotel, 736 Ocean Drive)', x: 4580, z: 3798, look: { x: 4549, z: 3792 } },
-  { id: 'breakwaiter', name: 'Miami: The Breakwaiter (Breakwater, 940 Ocean Drive)', x: 4640, z: 3522, look: { x: 4602, z: 3515 } },
-  { id: 'brooklyner', name: 'Miami: The Brooklyner pool deck (Clevelander, 1020 Ocean Drive)', x: 4645, z: 3437, look: { x: 4600, z: 3426 } },
-  { id: 'cardoza', name: 'Miami: The Cardoza (Cardozo, 1300 Ocean Drive)', x: 4694, z: 3052, look: { x: 4682, z: 3049 } },
+  // Miami's first four hero hotels (MI5, assets/miami/facades): across Ocean Drive from each front, looking at it. In
+  // packet-local metres (from Ocean Drive and 5th), placed by the frame's miamiToWorld.
+  { id: 'coloni', name: 'Miami: The Coloni (Colony Hotel, 736 Ocean Drive)', ...mi(80, -302), look: mi(49, -308) },
+  { id: 'breakwaiter', name: 'Miami: The Breakwaiter (Breakwater, 940 Ocean Drive)', ...mi(140, -578), look: mi(102, -585) },
+  { id: 'brooklyner', name: 'Miami: The Brooklyner pool deck (Clevelander, 1020 Ocean Drive)', ...mi(145, -663), look: mi(100, -674) },
+  { id: 'cardoza', name: 'Miami: The Cardoza (Cardozo, 1300 Ocean Drive)', ...mi(194, -1048), look: mi(182, -1051) },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

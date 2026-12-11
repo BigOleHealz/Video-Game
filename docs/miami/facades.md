@@ -1,6 +1,6 @@
 # Hero facade records (MI5)
 
-Real Miami's landmark hotels are hand-written **facade records**: one JSON file per hero in `assets/miami/facades/<key>.json`. The Deco kit (`packages/client/src/miami/deco-kit.ts`) builds each record on the hero's real footprint (`assets/miami/buildings.json`, read by `buildingId`; outlines are never edited or scaled), and `deco-heroes-view.ts` merges every hero into one mesh per material inside MiamiView's lazy chunk. The client reads the heroes' footprints from `assets/miami/hero-footprints.json`, a 1 KB copy of their entries in buildings.json (the 3.4 MB file as a module would stay in the heap after Miami is freed); `tools/miami/src/facades.test.ts` fails while it differs from buildings.json. Adding a hero is adding its JSON (and its key and footprint id to `MIAMI_HEROES` in `shared/world/miami/heroes.ts`), then `pnpm --filter @game/miami hero-footprints`: no code change. Its `?at=` place goes in `PLACES` (`shared/world/places.ts`): the same test checks it stands outside the footprint, within 60 m, looking at it.
+Real Miami's landmark hotels are hand-written **facade records**: one JSON file per hero in `assets/miami/facades/<key>.json`. The Deco kit (`packages/client/src/miami/deco-kit.ts`) builds each record on the hero's real footprint (`assets/miami/buildings.json`, read by `buildingId`; outlines are never edited or scaled), and `deco-heroes-view.ts` merges every hero into one mesh per material inside MiamiView's lazy chunk. The client reads the heroes' footprints from `assets/miami/hero-footprints.json`, a 1 KB copy of their entries in buildings.json, outlines made packet-local (the 3.4 MB file as a module would stay in the heap after Miami is freed); `tools/miami/src/facades.test.ts` fails while it differs from buildings.json. Adding a hero is adding its JSON (and its key and footprint id to `MIAMI_HEROES` in `shared/world/miami/heroes.ts`), then `pnpm --filter @game/miami hero-footprints`: no code change. Its `?at=` place goes in `PLACES` (`shared/world/places.ts`): the same test checks it stands outside the footprint, within 60 m, looking at it.
 
 The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts` (the type is the reference; this page explains it). `checkFacade()` validates a record against its footprint, and `tools/miami/src/facades.test.ts` runs it on every file in the folder.
 
@@ -9,7 +9,7 @@ The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts`
 - Metres. Each footprint edge `i` (from `outline[i]` to `outline[i + 1]`) is one **face**.
 - A face's own frame: `u` runs along the wall from its **left end as seen from outside, facing it** (0 to the edge's length); `y` is up from the ground; `out` is outward from the wall plane (negative is a recess). `faceFrames(outline)` gives each face's left end, directions, length and compass `facing` (0 N, 90 E).
 - To find which edge is which: `node tools/miami/deco-shots.mjs --key <hero> --frames` (or `--id <footprint id>`) prints every edge's length, compass facing and which vertex its `u` 0 is. Ocean Drive fronts face about 90 to 100 degrees; the screenshot presets frame the face looking nearest east.
-- `site` items are in world metres (x east, z south).
+- `site` items and blocks' `outline`s are in **packet-local metres** (x east, z south, from Ocean Drive and 5th Street; world = local + `MIAMI_ORIGIN`, `docs/miami/ARCHITECTURE.md` section 3), never world coordinates, so moving Miami touches no record. `assets/miami/hero-footprints.json` (and the generated `hero-data.ts`) hold the heroes' outlines packet-local too. Every reader places them first with `placeFacade` and `placeFootprint` (`shared/world/miami/deco-facade.ts`): the hero view, `heroPartsOf` (the colliders), the tests. To turn a world point (say, from `?at=` or the debug camera) into a record's: subtract `MIAMI_ORIGIN` (`miamiToLocal`).
 - Storeys: storey 0 is the ground floor (`groundM` tall); storey `s` starts at `groundM + (s - 1) * floorToFloorM`. The roof (top of parapet) is `groundM + (floors - 1) * floorToFloorM + parapetM` and must match the footprint's measured `roofM` within 0.5 m (with `volumes`, the tallest roof built, towers aside, must).
 
 ## A record by example
@@ -98,7 +98,7 @@ Positions are in the face's frame (`u`, `y` metres; `out` outward).
 
 Sign text is always the parody name (`gameName`), never the real one. `glow` (default 3) is how hard it shines at night; 0 is painted lettering. Lit signs are channel letters: by day their faces show `day` (default a deep shade of `colour`; on a `panel`, a pale tint of it), so a name reads on a pale wall; at night the faces and the neon tube round each letter glow in `colour`, which keeps its hue in the core (the halo carries the spill).
 
-Site items (`site`, world metres; each stands on a `deck` it is inside, otherwise on the ground):
+Site items (`site`, packet-local metres; each stands on a `deck` it is inside, otherwise on the ground):
 
 | Item | Fields |
 | --- | --- |
@@ -120,7 +120,7 @@ Every hero is solid as it is drawn (`heroColliders` in `shared/world/miami/deco-
 One footprint, several heights. `volumes` (optional) lists parts whose roof differs from the record's main one; storeys keep the record's `groundM` and `floorToFloorM`, and a volume's roof is `groundM + (floors - 1) * floorToFloorM + parapetM` (its `parapetM` defaults to the record's).
 
 - **Wing** `{ "from": 1, "to": 8, "floors": 4 }`: the outline from vertex `from` round to vertex `to`, closed by the straight chord from `to` back to `from` (it must run inside the footprint). Its faces (edges `from` .. `to - 1`) build to the wing's storeys and roof, so their features should stop at its top storey; the rest keeps the record's. Where the two roofs differ the taller side's wall stands on the chord over the lower roof, with windows on the storeys that clear it. Lower or taller than the main. Wings may not share edges, and a rounded corner may not sit on a wing's end vertex.
-- **Block** `{ "outline": [[x, z], ...], "floors": 6 }` (world metres, inside the footprint): stands on the roof under it (a wing's if its centre is in one, else the main) and rises to its own roof with walls and windows on every side: a rooftop addition, a stair or lift tower, a stepped tower (overlap neighbouring blocks by 0.2 m so their parapets hide inside each other). Keep it a little inside the outline (0.3 m clears the parapet).
+- **Block** `{ "outline": [[x, z], ...], "floors": 6 }` (packet-local metres like `site`, inside the footprint): stands on the roof under it (a wing's if its centre is in one, else the main) and rises to its own roof with walls and windows on every side: a rooftop addition, a stair or lift tower, a stepped tower (overlap neighbouring blocks by 0.2 m so their parapets hide inside each other). Keep it a little inside the outline (0.3 m clears the parapet).
 - **Tower** (a block with `"tower": true`): like fins and pylons it may rise past the measured roof, so the roof check leaves it out. All towers together may cover at most a tenth of the footprint: the LiDAR roof is the P90 of the roof points, so anything bigger would have set it.
 - `windows` (one kind, default `single`) and `spacing` (default 3.1 m) dress a volume's own walls; `colour` its stucco; `rooftop` its furniture (a wing defaults to the record's, a block to one AC unit). Roof furniture keeps off blocks.
 
@@ -146,7 +146,7 @@ With the game running locally (`pnpm assets` once, then `pnpm dev`):
 node tools/miami/deco-shots.mjs --key breakwater                      # every view, Low and Medium, 14:00 and 22:00
 node tools/miami/deco-shots.mjs --key breakwater --view front --quality low --time 22
 node tools/miami/deco-shots.mjs --record /tmp/breakwater-draft.json   # a draft not in assets/miami/facades yet
-node tools/miami/deco-shots.mjs --key colony --camera 4560,8,3810,4530,6,3790 --name porch
+node tools/miami/deco-shots.mjs --key colony --camera 60,8,-290,30,6,-310 --name porch   # x, z packet-local
 ```
 
 Views: `front`, `corner-left`, `corner-right`, `aerial`, `street`, framed on the hero's front face (the one looking nearest east). Shots go to `/mnt/project-files/miami-island/mi5/<key>/` as `<key>-<view>-<quality>-<time>.png`, with draw calls and triangles printed for each. One page load per quality and time takes about 25 s on Low and 45 s on Medium on the cloud box (4 CPUs, software GL), each view about 4 s more; the full set (5 views, Low and Medium, day and night) about 6 minutes. A record edited in `assets/miami/facades` hot-reloads in a running dev page; `--record` injects one through `window.__decoRecords` (dev builds only).
