@@ -1,0 +1,59 @@
+id,area,surface,local_xz_m,locator
+terminal-north-01,terminal-island,hard_wall,"[[-1362.15,232.11],[-1376.945,238.551]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-02,terminal-island,hard_wall,"[[-1378.045,239.03],[-1392.839,245.471]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-03,terminal-island,hard_wall,"[[-1393.939,245.95],[-1408.734,252.392]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-04,terminal-island,hard_wall,"[[-1409.834,252.871],[-1424.628,259.312]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-05,terminal-island,hard_wall,"[[-1425.728,259.792],[-1440.509,266.264]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-06,terminal-island,hard_wall,"[[-1441.609,266.745],[-1456.39,273.216]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-north-07,terminal-island,hard_wall,"[[-1457.489,273.698],[-1472.27,280.169]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-01,terminal-island,hard_wall,"[[-1472.565,280.953],[-1468.58,289.46],[-1463.785,297.16]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-02,terminal-island,hard_wall,"[[-1463.151,298.179],[-1453.39,313.853]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-03,terminal-island,hard_wall,"[[-1452.756,314.872],[-1451.68,316.6],[-1442.997,330.547]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-04,terminal-island,hard_wall,"[[-1442.363,331.566],[-1432.604,347.241]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-05,terminal-island,hard_wall,"[[-1431.969,348.26],[-1422.21,363.935]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-06,terminal-island,hard_wall,"[[-1421.576,364.954],[-1419.58,368.16],[-1411.746,380.585]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-07,terminal-island,hard_wall,"[[-1411.106,381.6],[-1401.259,397.22]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-08,terminal-island,hard_wall,"[[-1400.619,398.235],[-1390.771,413.855]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-09,terminal-island,hard_wall,"[[-1390.131,414.87],[-1380.283,430.49]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-10,terminal-island,hard_wall,"[[-1379.643,431.505],[-1369.796,447.125]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-11,terminal-island,hard_wall,"[[-1369.156,448.14],[-1362.17,459.22],[-1359.32,463.767]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-12,terminal-island,hard_wall,"[[-1358.682,464.784],[-1348.875,480.429]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-13,terminal-island,hard_wall,"[[-1348.237,481.446],[-1338.43,497.091]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-14,terminal-island,hard_wall,"[[-1337.793,498.107],[-1327.985,513.752]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-15,terminal-island,hard_wall,"[[-1327.348,514.769],[-1326.99,515.34],[-1315.014,528.497]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-16,terminal-island,hard_wall,"[[-1314.207,529.385],[-1301.778,543.04]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-17,terminal-island,hard_wall,"[[-1300.97,543.928],[-1288.541,557.583]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-west-18,terminal-island,hard_wall,"[[-1287.733,558.471],[-1275.304,572.126]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-01,terminal-island,hard_wall,"[[-1274.3,572.581],[-1273.86,572.589]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-01,terminal-island,hard_wall,"[[-1272.751,572.282],[-1257.163,562.545]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-02,terminal-island,hard_wall,"[[-1256.145,561.909],[-1240.557,552.171]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-03,terminal-island,hard_wall,"[[-1239.539,551.535],[-1223.951,541.798]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-04,terminal-island,hard_wall,"[[-1222.933,541.162],[-1207.345,531.424]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-05,terminal-island,hard_wall,"[[-1206.327,530.789],[-1190.739,521.051]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-06,terminal-island,hard_wall,"[[-1189.721,520.415],[-1174.133,510.678]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-07,terminal-island,hard_wall,"[[-1173.115,510.042],[-1168.63,507.24],[-1175.649,496.19]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-08,terminal-island,hard_wall,"[[-1176.293,495.177],[-1186.148,479.663]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-09,terminal-island,hard_wall,"[[-1186.791,478.65],[-1196.646,463.136]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-10,terminal-island,hard_wall,"[[-1197.29,462.123],[-1197.66,461.54],[-1207.117,446.591]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-11,terminal-island,hard_wall,"[[-1207.759,445.577],[-1217.585,430.044]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-12,terminal-island,hard_wall,"[[-1218.226,429.03],[-1228.052,413.498]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-13,terminal-island,hard_wall,"[[-1228.694,412.484],[-1238.52,396.951]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-14,terminal-island,hard_wall,"[[-1239.162,395.937],[-1239.28,395.75],[-1240.93,396.7],[-1244.44,391.07],[-1242.79,390.12],[-1246.899,383.589]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-15,terminal-island,hard_wall,"[[-1247.538,382.573],[-1257.325,367.016]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-16,terminal-island,hard_wall,"[[-1257.964,366.001],[-1267.751,350.444]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-17,terminal-island,hard_wall,"[[-1268.39,349.428],[-1275.41,338.27],[-1278.176,333.869]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-18,terminal-island,hard_wall,"[[-1278.814,332.853],[-1284.24,324.22],[-1285.9,325.18],[-1289.146,319.821]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-19,terminal-island,hard_wall,"[[-1289.768,318.795],[-1299.29,303.074]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-20,terminal-island,hard_wall,"[[-1299.912,302.048],[-1302.14,298.37],[-1309.607,286.434]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-21,terminal-island,hard_wall,"[[-1310.243,285.416],[-1319.991,269.834]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-22,terminal-island,hard_wall,"[[-1320.627,268.817],[-1330.375,253.235]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-23,terminal-island,hard_wall,"[[-1331.011,252.218],[-1338.16,240.79],[-1342.74,239.047]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+terminal-south-east-24,terminal-island,hard_wall,"[[-1343.861,238.62],[-1361.039,232.083]]",NOAA CUSP source ring 28625; NOAA 2023 RGBN visibly hardened perimeter
+monument-east-rock-a,monument-island,revetment_surface,"[[-2020,-1211],[-2018,-1198],[-2017,-1181],[-2019,-1167]]",NOAA 2023 RGBN exposed eastern shoreline margin
+monument-southeast-rock-b,monument-island,revetment_surface,"[[-2037,-1143],[-2046,-1132],[-2060,-1121],[-2075,-1108]]",NOAA 2023 RGBN exposed southeastern shoreline margin
+virginia-fill-north-toe-a,virginia-key-causeway,embankment_surface,"[[-4665,3122],[-4626,3120],[-4587,3120]]",NOAA 2023 RGBN north of the bridge landing east of William Powell Bridge
+virginia-fill-north-toe-b,virginia-key-causeway,embankment_surface,"[[-4560,3125],[-4530,3127],[-4505,3132]]","NOAA 2023 RGBN north of the causeway road, west of marina basin"
+virginia-fill-south-toe-a,virginia-key-causeway,embankment_surface,"[[-4015,3515],[-3970,3555],[-3930,3596]]",NOAA 2023 RGBN south of causeway and west of Marine Stadium basin road apron
+virginia-fill-south-toe-b,virginia-key-causeway,embankment_surface,"[[-3840,3696],[-3805,3731],[-3770,3757]]",NOAA 2023 RGBN south of the causeway across from Marine Stadium basin
+hobie-sand-west,hobie-beach,upper_beach_surface,"[[-4616,3206],[-4577,3215],[-4539,3229]]",NOAA 2023 RGBN top of visible sand south of turnout and west of Black Point marina basin
+hobie-sand-east,hobie-beach,upper_beach_surface,"[[-4527,3234],[-4480,3254],[-4430,3276]]",NOAA 2023 RGBN top of visible sand south of parking at windsurfer shore

@@ -1,0 +1,30 @@
+source_id,source_url,http_status,retrieval_date,request,licence
+city-brickell-bay-document,https://www.miami.gov/files/assets/public/document-resources/pdf-docs/capital-improvements/brickell-bay-drive-sewall-and-resiliency-improvements-presentation-2021.pdf,206,2026-12-11,range,City of Miami public meeting record; licence unspecified; facts only
+city-brickell-bay-project,https://www.miami.gov/My-Government/Departments/Resilience-and-Public-Works/Resilience-and-Public-Works-Projects-Per-District/District-2-Resilience-and-Public-Works-Projects/Brickell-Bay-Drive-Seawall-Resiliency-Improvements,200,2026-12-11,get,City of Miami public project record; licence unspecified; facts only
+city-jose-marti-project,https://www.miami.gov/My-Government/Departments/Office-of-Capital-Improvements/Capital-Improvements-Projects-Construction-Notices-Per-District/District-3-Capital-Improvements-Projects/Jos%C3%A9-Mart%C3%AD-Park-Adaptive-Redesign-Phase-I,200,2026-12-11,get,City of Miami public project record; licence unspecified; facts only
+city-shane,https://www.miamibeachfl.gov/projects/shanewatersports/,200,2026-12-11,get,City of Miami Beach public project record; licence unspecified; facts only
+city-terminal,https://docmgmt.miamibeachfl.gov/WebLink/ElectronicFile.aspx?dbid=0&docid=200886&repo=CityClerk,200,2026-12-11,get,City of Miami Beach public meeting record; licence unspecified; facts only
+county-hobie-resolution,https://www.miamidade.gov/govaction/matter.asp?file=true&fileAnalysis=false&matter=090778&yearFolder=Y2009,403,2026-12-11,get,County public meeting document; licence unspecified; facts only
+fdep-biscayne-bay,https://floridadep.gov/sites/default/files/Biscayne-Bay-AP-Management-Plan-2025_0.pdf,206,2026-12-11,range,FDEP public report; standard licence not specified
+fdep-eroded-beach-report,https://floridadep.gov/sites/default/files/FDEP_Critically%20Eroded%20Beaches%20Report_06-2026_FINAL_2.pdf,206,2026-12-11,range,FDEP public report; standard licence not specified
+fdep-format,https://publicfiles.dep.state.fl.us/DWRM/Beaches/HSSD/ProfileData/PFORMAT.TXT,200,2026-12-11,get,FDEP public record; attribution requested; standard licence not specified
+fdep-profile,https://publicfiles.dep.state.fl.us/DWRM/Beaches/HSSD/ProfileData/prof839088/DADPZ.ZIP,206,2026-12-11,range,FDEP public survey archive; attribution requested; standard licence not specified
+fdep-tabulation,https://publicfiles.dep.state.fl.us/DWRM/Beaches/reg-mon/s-east/rtab/Da02f.zip,206,2026-12-11,range,FDEP public record; attribution requested; standard licence not specified
+fdep-terms,https://floridadep.gov/rcp/beach-survey-services/content/historic-shoreline-database,200,2026-12-11,get,FDEP public record; attribution requested; standard licence not specified
+noaa-cusp,https://geodesy.noaa.gov/dist_shoreline/SC_GA_E_FL_Inclusive_20261022.zip,206,2026-12-11,range,US federal public domain (NOAA CUSP)
+noaa-cusp-metadata,https://www.fisheries.noaa.gov/inport/item/60812,200,2026-12-11,get,US federal public domain (NOAA CUSP)
+noaa-index,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/tileindex_fl2021_miami_dade_m10338.zip,206,2026-12-11,range,NOAA CC0
+noaa-lidar,https://www.fisheries.noaa.gov/inport/item/76028,200,2026-12-11,get,NOAA CC0
+noaa-quay-tile,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318751G.copc.laz,206,2026-12-11,range,NOAA CC0
+noaa-rgbn,https://www.fisheries.noaa.gov/inport/item/71599,200,2026-12-11,get,NOAA CC0
+noaa-rgbn-576000e2853000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/576000e2853000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-579000e2850000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/579000e2850000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-579000e2853000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/579000e2853000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-582000e2850000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/582000e2850000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-582000e2853000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/582000e2853000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-585000e2850000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/585000e2850000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-585000e2853000n,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/585000e2853000n.tif,206,2026-12-11,range,NOAA CC0
+noaa-rgbn-catalog,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/index.html,200,2026-12-11,get,NOAA CC0
+usace-brickell-hotel,https://www.saj.usace.army.mil/Missions/Regulatory/Public-Notices/Article/3705617/saj-2003-08818-sp-mjp/,403,2026-12-11,get,US federal public domain (USACE text)
+usace-brickell-key,https://publibrary.sec.usace.army.mil/api/download?filename=20261112-SAJ-2025-03081-Miami-Dade-1214-MJP.pdf&id=77690365-207e-476e-b812-cee85e6e7e59&preview=true&token=,200,2026-12-11,get,US government public notice; applicant drawing rights unspecified; facts only
+usace-jose-marti,https://www.saj.usace.army.mil/Missions/Regulatory/Public-Notices/Article/2469019/saj-2020-01480sp-ag/,403,2026-12-11,get,US federal public domain (USACE text)

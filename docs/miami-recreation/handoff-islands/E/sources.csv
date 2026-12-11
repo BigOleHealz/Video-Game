@@ -1,0 +1,64 @@
+source_url,http_status,retrieved,purpose,note
+https://www.fisheries.noaa.gov/inport/item/76028,200,2026-12-11,NOAA survey metadata,Dataset 10338; public CC0
+https://www.fisheries.noaa.gov/inport/item/60812,200,2026-12-11,NOAA CUSP island-boundary metadata,Existing packet-local CUSP polygons used only to assign island
+https://www.openstreetmap.org/copyright,200,2026-12-11,OpenStreetMap licence,
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1794622,25.7891700,-80.1715588,25.7912914",200,2026-12-11,Live OSM map response,biscayne-island
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1710559,25.7893804,-80.1657865,25.7915362",200,2026-12-11,Live OSM map response,san-marco
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1641687,25.7879276,-80.1617350,25.7935150",200,2026-12-11,Live OSM map response,san-marino
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1603522,25.7861818,-80.1576745,25.7956487",200,2026-12-11,Live OSM map response,di-lido
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1563222,25.7877454,-80.1538045,25.7944475",200,2026-12-11,Live OSM map response,rivo-alto
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1504066,25.7890808,-80.1457337,25.7929504",200,2026-12-11,Live OSM map response,belle-isle
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1525524,25.7739510,-80.1487386,25.7811672",200,2026-12-11,Live OSM map response,star-island
+"https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.1648,25.778,-80.1604,25.7815",200,2026-12-11,Live OSM sports and park geometry,Court IDs checked against shipping land use
+https://stac.overturemaps.org/catalog.json,200,2026-12-11,Latest-release check,Reported latest 2026-11-18.0
+https://stac.overturemaps.org/2026-11-18.0/buildings/building/collection.json,200,2026-12-11,Overture building collection,Selected OSM geometry only
+https://stac.overturemaps.org/2026-11-18.0/base/land_use/collection.json,200,2026-12-11,Overture land-use collection,Collection metadata only; also checked existing shipping extract
+https://stac.overturemaps.org/2026-11-18.0/buildings/building/00028/00028.json,200,2026-12-11,Matching Overture STAC item,
+https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/release/2026-11-18.0/theme=buildings/type=building/part-00028-41976da3-b70c-5f45-8091-9158ab37ac99-c000.zstd.parquet,206,2026-12-11,Overture GeoParquet range GET,Parquet magic and OSM-sourced matching row groups verified
+https://stac.overturemaps.org/2026-11-18.0/buildings/building/00031/00031.json,200,2026-12-11,Matching Overture STAC item,
+https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/release/2026-11-18.0/theme=buildings/type=building/part-00031-381b2399-388d-5208-84b7-cdbff74fa0d7-c000.zstd.parquet,206,2026-12-11,Overture GeoParquet range GET,Parquet magic and OSM-sourced matching row groups verified
+https://api.openstreetmap.org/api/0.6/way/602074291/full.json,200,2026-12-11,Live OSM building object,No numeric OSM height tag
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453J.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453K.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453N.copc.laz,200,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453O.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://api.openstreetmap.org/api/0.6/relation/8388014/full.json,200,2026-12-11,Live OSM building object,No numeric OSM height tag
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453G.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://api.openstreetmap.org/api/0.6/way/192036286/full.json,200,2026-12-11,Live OSM building object,No numeric OSM height tag
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318454I.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://api.openstreetmap.org/api/0.6/way/192461631/full.json,200,2026-12-11,Live OSM building object,No numeric OSM height tag
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318154N.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318454B.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318152O.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153K.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153O.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453C.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153L.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318154M.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318454M.copc.laz,206,2026-12-11,NOAA 2021 COPC tile,Full GET or successful byte-range verification
+https://www.miamibeachfl.gov/city-hall/parks-and-recreation/parks-facilities-directory/monument-park/,200,2026-12-11,City of Miami Beach published Flagler Memorial dimension,
+https://www.miamibeachfl.gov/wp-content/uploads/2021/05/HPS-10-Flagler-Memorial-Monument-Island.pdf,200,2026-12-11,City of Miami Beach published Flagler Memorial dimension,
+https://docmgmt.miamibeachfl.gov/WebLink/ElectronicFile.aspx?dbid=0&docid=203430&repo=CityClerk,200,2026-12-11,City of Miami Beach published Flagler Memorial dimension,
+https://docmgmt.miamibeachfl.gov/WebLink/ElectronicFile.aspx?dbid=0&docid=228584&repo=CityClerk,200,2026-12-11,City 2009 restoration article,96 ft text and illustration
+https://collections.si.edu/search/detail/edanmdm:siris_ari_302172,403,2026-12-11,Smithsonian alternate catalog endpoint attempt,Direct fetch denied; dimensions excluded
+https://overpass-api.de/api/interpreter,200,2026-12-11,Overpass endpoint attempt,Error payload said the query was declined; replaced with direct OSM map API
+https://overpass.private.coffee/api/interpreter,200,2026-12-11,Overpass mirror attempt,HTML runtime error; replaced with direct OSM map API
+https://overpass.kumi.systems/api/interpreter,200,2026-12-11,Overpass mirror attempt,HTML runtime error; replaced with direct OSM map API
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318152M.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318152N.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318152P.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153J.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153M.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153N.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318153P.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318154I.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318154J.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318452A.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318452B.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318452C.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453B.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318453D.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318454A.copc.laz,200,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318454N.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318754A.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification
+https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318754B.copc.laz,206,2026-12-11,NOAA 2021 COPC search tile,Full GET or successful byte-range verification

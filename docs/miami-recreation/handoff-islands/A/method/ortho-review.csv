@@ -1,0 +1,115 @@
+id,decision,reason
+5c-brickell-bay-drive-012-001,withhold,"step in vegetation and shadow, shoreline crest identification failed"
+5c-brickell-bay-drive-012-004,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-005,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-017,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-018,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-019,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-021,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-024,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-025,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-026,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-027,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-012-034,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-015-013,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-018-003,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-018-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-018-011,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-018-012,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-bay-drive-033-003,withhold,exposed step appears on vegetation/rock edge
+5c-brickell-key-034-049,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-brickell-key-034-050,withhold,hard coping position obscured at the pool frontage
+5c-brickell-key-034-052,withhold,"step on boulder-margin side of foreshore, coping position unclear"
+5c-hibiscus-071-067,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-hibiscus-071-069,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-002,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-004,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-008,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-010,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-012,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-north-021-014,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-south-016-007,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-south-032-005,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-south-032-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-miami-river-south-032-007,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-palm-070-066,withhold,canopy and shadow obscure a continuous hard crest
+5c-palm-070-097,withhold,"trace follows lawn edge, separated from dockside hard structure"
+5c-south-beach-bay-037-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-south-beach-bay-037-012,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-south-beach-bay-038-001,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-south-beach-bay-050-001,withhold,trace is inland of the visible cap behind overhang/vegetation
+5c-south-beach-bay-050-002,withhold,trace is inland of the visible cap behind overhang/vegetation
+5c-south-beach-bay-050-003,withhold,trace follows vegetated spur inland of visible wall
+5c-south-beach-bay-067-018,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-south-beach-bay-067-068,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-star-069-076,withhold,"trace is on the landward hardscape, separated from crest"
+5c-star-069-091,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-star-069-093,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-star-069-098,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-star-069-099,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-01,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-02,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-04,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-05,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-06,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-07,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-08,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-09,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-10,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-11,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-12,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-13,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-18,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-south-east-19,withhold,step follows the elevated inland pool deck side
+terminal-south-east-22,withhold,trace lies landward of the visible coping beside the grass
+terminal-west-06,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-west-12,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-west-15,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-west-16,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+terminal-west-18,withhold,step lies inland of the visible coping nearest the vessel
+5c-venetian-014-019,withhold,shadow and marina access hardscape obscure the coping
+5c-venetian-014-021,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-014-028,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-031-003,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-031-005,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-031-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-036-002,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-036-003,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-036-005,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-036-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-072,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-078,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-080,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-081,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-084,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-085,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-039-091,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-045-029,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-047-020,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-047-022,withhold,trace is landward of the image-visible coping
+5c-venetian-051-006~2,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-051-015,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-051-016,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-002,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-004,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-016,withhold,canopy and dock junction obscure the crest
+5c-venetian-054-040,withhold,shadow and docking hardscape obscure the crest
+5c-venetian-054-052,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-053,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-054,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-054-055,withhold,vegetation and shadow obscure the crest
+5c-venetian-057-005,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-057-006,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-057-009,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-057-010,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-057-011,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-057-014,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-059-030,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-059-045,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-059-046,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-059-048,withhold,step lies inland of the apparent cap at the lawn margin
+5c-venetian-059-051,withhold,trace lies in rock/vegetation and the top of a hard wall is unclear
+5c-venetian-059-068,withhold,step lies in vegetation with no visible continuous coping
+5c-venetian-062-002,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-062-003,keep,trace aligns with the visible hard shoreline edge on the 2023 RGBN image
+5c-venetian-062-004,withhold,trace is inland of the image-visible waterside coping
