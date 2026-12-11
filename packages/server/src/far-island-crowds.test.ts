@@ -18,6 +18,8 @@ describe('the far islands (Isla Larga, 4.5 km out)', () => {
     }
     expect(cars).toBe(TRAFFIC_COUNT);
     let people = 0;
+    // Nobody is near Cayo Pilar, so its camp residents stay away (they come only while a player is close).
+    expect(room.campCrowd.present()).toHaveLength(0);
     for (const p of room.peds.peds.values()) {
       expect(onFarIsland(CITY, p.x, p.z), `person at ${p.x}, ${p.z}`).toBe(false);
       people++;

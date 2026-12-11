@@ -7,6 +7,7 @@ import { GLADE_DOCK, GLADES_LANDS } from './glades';
 import { NORTH_POINT_LANDING, NORTH_POINT_LANDS } from './north-point';
 import { STRIP_BUILDINGS, STRIP_LANDS, STRIP_ROADS } from './the-strip';
 import { AIRPORT_FORECOURT_ROADS, INTERCHANGE_RAMP_VIADUCTS, INTERCHANGE_RAMPS, HIGHWAY_ROAD, HIGHWAY_VIADUCTS, PILAR_RAMP_ROADS } from './airport-interchange';
+import { PILAR_BUILDINGS } from './pilar-buildings';
 import { CAYO_PILAR_LANDS, CAYO_PILAR_ROADS } from './cayo-pilar';
 import { nearTunnelTaper, TUNNEL_BORES, TUNNEL_PORTAL_LANDS, TUNNEL_RAMPS } from './mudshark-tunnel';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Mooring, type Pose, type Road } from './block';
@@ -220,7 +221,7 @@ const CORE_ROADS: Road[] = [...MAINLAND_ROADS.filter((r) => !(r.axis === 'ns' &&
 /** Cayo Pilar's streets and the diamond's ramp streets (after the others, so no earlier road moves). */
 const PILAR_ROADS: Road[] = [...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS];
 const ROADS: Road[] = [...CORE_ROADS, ...CROSSING_ROADS, ...AIRPORT_FORECOURT_ROADS, ...STRIP_ROADS, ...PILAR_ROADS];
-const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS];
+const BUILDINGS: Footprint[] = [...MAINLAND_BUILDINGS, ...HARBOR_BUILDINGS, ...LANTERN_BUILDINGS, ...RESORT_BUILDINGS, ...ISLA_BUILDINGS, ...STRIP_BUILDINGS, ...PILAR_BUILDINGS];
 const LANDS: Land[] = [MAINLAND_LAND, CAUSEWAY, HARBOR_KEY, HARBOR_BEACH, LANTERN_BRIDGE, LANTERN_POINT, LANTERN_NORTH, LANTERN_LANDING, OVERLOOK, ...EAST_QUAY, ...MARE_DOCK_LANDS, ...CASA_DOCK, PALMA_QUAY, ...CROSSING_LANDS, ...CAY_LANDS, ...GLADES_LANDS, GLADE_DOCK, ...NORTH_POINT_LANDS, ...STRIP_LANDS, ...TUNNEL_PORTAL_LANDS, ...CAYO_PILAR_LANDS];
 
 /** The playable world: the mainland, the causeway, Harbor Key, the Lantern Bridge, Lantern Point and East Quay. */
