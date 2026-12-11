@@ -59,3 +59,21 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
 
 Lane c tables are packet-local metres (no world coordinates), so a `MIAMI_ORIGIN` move never touches them; only `water/bathymetry.json`'s `originWorld` is in `reframe.py`'s `FILES`. A dataset whose rows cite a county source is dropped row by row (counts in `water/sources.json`); FDOT values stay. New 7c drop: add its branch to `LANES['c']`, fetch, run `python3 codex_water.py`, then `pnpm exec vitest run tools/miami`.
+
+## Shipping a table to the game (#1551)
+
+The game never reads `assets/miami/` itself: `pnpm assets` builds each registered table into a content-hashed binary
+under `dist-assets/miami/` with a manifest id, and the server (`MiamiTables`) and the client's Miami chunk
+(`MiamiTablesClient`) load it by that id. To add one (docs/miami/ARCHITECTURE.md section 2, "Data tables"):
+
+1. Add its id to `MIAMI_TABLE_IDS` in `packages/shared/src/world/miami/tables.ts`.
+2. Add an entry to `tools/assets/src/miami/registry.ts`: its source files, a schema version, the meta fields it ships,
+   and `build`, which returns the sections (per packet-local tile where readers want one tile at a time; columns via
+   `encodeColumns`). Keep research-only fields (notes, photo lists, URLs, provenance) out.
+3. Add a round-trip case to `tools/assets/src/miami/tables.test.ts` (floats within 1 mm, heights within 0.5 cm).
+4. Add its sources to `EXTRA_SHIPPED_DATA` in `tools/miami/src/data-hash.ts` and run `pnpm miami:hash`.
+5. Read it with `tables.load('miami/<name>')` (server: from the zone, on wake; client: from the lazy chunk). A decoder
+   that turns sections into game structures goes in `packages/shared/src/world/miami/` and stays pure.
+
+Users to come: crossings (#1339), street furniture (#1340), waterfront/port (#1341), places/civic (#1342), islands
+(#1336), nightlife (#1334), bathymetry's reader (#1344), the road graph (#1450).

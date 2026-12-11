@@ -1,4 +1,4 @@
-import { MIAMI_TILE, tileAt, tileKey } from '@game/shared';
+import { tileAt, tileKey, tilesWithin } from '@game/shared';
 import { MiamiGroundStore, readMiamiTable, type Inflate, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
 
 /** A table's manifest entry and its URL (AssetLibrary.miamiTable), or null when the build has none. */
@@ -81,17 +81,7 @@ export class MiamiTablesClient {
     const key = tileKey(t.tx, t.tz);
     if (key === this.groundAt) return;
     this.groundAt = key;
-    const keys: number[] = [];
-    const r = Math.ceil(GROUND_TILE_REACH / MIAMI_TILE);
-    for (let dx = -r; dx <= r; dx++) {
-      for (let dz = -r; dz <= r; dz++) {
-        const x0 = (t.tx + dx) * MIAMI_TILE;
-        const z0 = (t.tz + dz) * MIAMI_TILE;
-        const ex = Math.max(x0 - x, 0, x - x0 - MIAMI_TILE);
-        const ez = Math.max(z0 - z, 0, z - z0 - MIAMI_TILE);
-        if (ex * ex + ez * ez <= GROUND_TILE_REACH * GROUND_TILE_REACH) keys.push(tileKey(t.tx + dx, t.tz + dz));
-      }
-    }
+    const keys = tilesWithin(x, z, GROUND_TILE_REACH);
     void this.ground.want(this, keys).catch((error: unknown) => console.warn('Miami ground tiles', error));
   }
 

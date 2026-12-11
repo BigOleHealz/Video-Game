@@ -1,6 +1,6 @@
 import type { MiamiGroundStore } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
-import { MIAMI_TILE, tileAt, tileKey, BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import { tileAt, tilesWithin, BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -101,20 +101,7 @@ export class MiamiZone {
     if (at === this.groundAt) return;
     this.groundAt = at;
     const keys = new Set<number>();
-    const r = Math.ceil(GROUND_TILE_REACH / MIAMI_TILE);
-    for (const p of points) {
-      const t = tileAt(p.x, p.z);
-      for (let dx = -r; dx <= r; dx++) {
-        for (let dz = -r; dz <= r; dz++) {
-          // Distance from the point to the tile's square.
-          const x0 = (t.tx + dx) * MIAMI_TILE;
-          const z0 = (t.tz + dz) * MIAMI_TILE;
-          const ex = Math.max(x0 - p.x, 0, p.x - x0 - MIAMI_TILE);
-          const ez = Math.max(z0 - p.z, 0, p.z - z0 - MIAMI_TILE);
-          if (ex * ex + ez * ez <= GROUND_TILE_REACH * GROUND_TILE_REACH) keys.add(tileKey(t.tx + dx, t.tz + dz));
-        }
-      }
-    }
+    for (const p of points) for (const k of tilesWithin(p.x, p.z, GROUND_TILE_REACH)) keys.add(k);
     void store.want(this, keys).catch((error: unknown) => console.error('Miami ground tiles', error));
   }
 

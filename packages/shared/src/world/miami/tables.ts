@@ -190,6 +190,3 @@ export function readStrings(data: Uint8Array): string[] {
   }
   return out;
 }
-
-/** Packs a packet-local tile into a number key (for maps of a table's tiles). */
-export const localTileKey = (tx: number, tz: number): number => (tx + 32768) * 65536 + (tz + 32768);

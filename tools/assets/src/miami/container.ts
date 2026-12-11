@@ -142,7 +142,12 @@ export function encodeColumns(records: readonly unknown[], columns: readonly Mia
         lines.forEach((l, i) => (offsets[i + 1] = offsets[i]! + l.length));
         const pts = new Float32Array(offsets[n]! * 2);
         let k = 0;
-        for (const l of lines) for (const [x, z] of l) ((pts[k++] = x), (pts[k++] = z));
+        for (const l of lines) {
+          for (const [x, z] of l) {
+            pts[k++] = x;
+            pts[k++] = z;
+          }
+        }
         bytes = new Uint8Array(offsets.byteLength + pts.byteLength);
         bytes.set(new Uint8Array(offsets.buffer), 0);
         bytes.set(new Uint8Array(pts.buffer), offsets.byteLength);
