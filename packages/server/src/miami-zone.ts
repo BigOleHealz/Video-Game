@@ -1,6 +1,6 @@
-import type { MiamiGroundStore } from '@game/shared/miami-tables';
+import { tilesWithin, type MiamiGroundStore } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
-import { tileAt, tilesWithin, BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import { tileAt, BlockoutColliders, decodeBlockout, groundFieldOf, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -180,7 +180,7 @@ export class MiamiZone {
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
     this.loading ??= loadMiamiBlockout().then((d) => {
-      if (!this.disposed) this.colliders = new BlockoutColliders(d);
+      if (!this.disposed) this.colliders = new BlockoutColliders(d, groundFieldOf(this.physics.lands));
     });
     // And the real ground's table, where the process has one (it never fails a join: without it, the datum).
     this.loadGround();

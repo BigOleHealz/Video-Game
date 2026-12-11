@@ -1,4 +1,5 @@
 import { decodeGroundTile, groundPackTileKey, type GroundPackMeta } from './ground-pack';
+import { squareSize, tileAt, tileCentre, tileKey } from './grid';
 import { sectionData, WHOLE_TABLE, type Inflate, type MiamiTableFile } from './tables';
 
 /**
@@ -11,6 +12,27 @@ import { sectionData, WHOLE_TABLE, type Inflate, type MiamiTableFile } from './t
  * The decoded tiles are never written after decoding (typed arrays with elements can't be frozen; nothing writes them).
  * Pure (no zlib: `inflate` comes from the platform) and no module state: everything hangs on the instance.
  */
+/**
+ * The keys of every tile whose square lies within `reach` m of (x, z): the tiles a holder wants round a player or the
+ * camera. (Here, not grid.ts, which is in the eager bundle; built on grid.ts's own tile math.)
+ */
+export function tilesWithin(x: number, z: number, reach: number): number[] {
+  const a = tileAt(x - reach, z - reach);
+  const b = tileAt(x + reach, z + reach);
+  const half = squareSize(1) / 2;
+  const out: number[] = [];
+  for (let tx = a.tx; tx <= b.tx; tx++) {
+    for (let tz = a.tz; tz <= b.tz; tz++) {
+      const key = tileKey(tx, tz);
+      const c = tileCentre(key);
+      const ex = Math.max(Math.abs(c.x - x) - half, 0);
+      const ez = Math.max(Math.abs(c.z - z) - half, 0);
+      if (ex * ex + ez * ez <= reach * reach) out.push(key);
+    }
+  }
+  return out;
+}
+
 /** Structurally ground.ts's MiamiGroundField (step and tiles by grid.ts tileKey). */
 export interface GroundStoreField {
   readonly step: number;

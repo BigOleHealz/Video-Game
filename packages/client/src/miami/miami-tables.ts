@@ -1,5 +1,5 @@
-import { tileAt, tileKey, tilesWithin } from '@game/shared';
-import { MiamiGroundStore, readMiamiTable, type Inflate, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
+import { tileAt, tileKey } from '@game/shared';
+import { MiamiGroundStore, readMiamiTable, tilesWithin, type Inflate, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
 
 /** A table's manifest entry and its URL (AssetLibrary.miamiTable), or null when the build has none. */
 export type MiamiTableLookup = (id: MiamiTableId) => { url: string; entry: MiamiTableEntry } | null;

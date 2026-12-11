@@ -44,21 +44,6 @@ export function tileAt(x: number, z: number): TileId {
 /** A tile's key from its column and row (both well inside ±2^15). Cells key the same way (miamiCellKey). */
 export const tileKey = (tx: number, tz: number): number => (tx + 32768) * 65536 + (tz + 32768);
 export const tileOf = (key: number): TileId => ({ tx: Math.floor(key / 65536) - 32768, tz: (key % 65536) - 32768 });
-/** The keys of every tile whose square lies within `reach` m of (x, z) (data held round a player: #1551). */
-export function tilesWithin(x: number, z: number, reach: number): number[] {
-  const a = tileAt(x - reach, z - reach);
-  const b = tileAt(x + reach, z + reach);
-  const out: number[] = [];
-  for (let tx = a.tx; tx <= b.tx; tx++) {
-    for (let tz = a.tz; tz <= b.tz; tz++) {
-      const ex = Math.max(tx * MIAMI_TILE - x, 0, x - (tx + 1) * MIAMI_TILE);
-      const ez = Math.max(tz * MIAMI_TILE - z, 0, z - (tz + 1) * MIAMI_TILE);
-      if (ex * ex + ez * ez <= reach * reach) out.push(tileKey(tx, tz));
-    }
-  }
-  return out;
-}
-
 /** A cell's key (the same encoding as tileKey). */
 export const miamiCellKey = (cx: number, cz: number): number => tileKey(cx, cz);
 

@@ -35,7 +35,8 @@ packages/shared/src/world/miami/
   deco-facade.ts        facade record type + checks                          (MI5)
   heroes.ts             MIAMI_HERO_IDS                                       (MI5)
   grid.ts               the only cell/tile/square/district math (#1569; a test greps for any other)
-  ground.ts             TARGET #1571: the only ground height
+  ground.ts             the only ground height: miamiGroundY, miamiBaseY, the height field (#1571); eager, kept small
+  ground-mesh.ts        making a field and cutting flat ground along it (@game/shared/miami-ground, lazy)
   road-graph.ts         TARGET #1450: decoder + pure builder (the tool calls the builder)
   tables.ts             the MIAT data-table container reader (#1551); with ground-pack.ts and ground-store.ts behind
                         the subpath export @game/shared/miami-tables (never the eager index)
@@ -86,11 +87,13 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
   - `miamiToWorld` / `miamiToLocal` take the segment from the local z band; a point inside a cut has no world position, and tools drop it with a count.
   - Every segment is its own set of districts (whole tiles) with per-tile residency (#1572) and lazy chunks (#1361). Nothing about a far segment loads or wakes for players in another.
 - **Precision limit:** player state and Rapier positions are 32-bit floats. Their step is 1 mm between 8 and 16 km from the world origin and 2 mm between 16 and 32 km. Miami's core (to z −13.6 km) is in the 1 mm band, which the move was checked at. **Nothing is built north of world z −16384 until the precision gate (#1645) passes** (parked and driven cars, walking on stairs, stacked debris, the camera at 25 km, with numbers), and no coordinate ever passes ±32768 without a rebase design (camera-relative rendering and zone-local physics). The cut plan in NORTH.md puts Fort Lauderdale's north end near z −27 km.
-- **Heights:**
-  - Game y 0 is the ground on Miami land, and that is the rule today.
-  - `navd88ToGameY` uses `MSL_NAVD88 = −0.25`, which is an estimate (NOAA datums are blocked from cloud).
-  - Real ground is about +1 to +1.6 m game y (`groundNavd88` in `buildings.json`). Until #1217 brings a DEM, all ground is y 0 and every building's base is 0.
-  - **TARGET #1571:** `miamiGroundY(x, z)` is the only ground source. Physics `carGround`, walkers, the zone's ground mesh, crossings `roadY`/`bedY`, the drawn ground and building bases all read it. A literal `0` for ground in Miami code is a bug.
+- **Heights (built by #1571, `shared/world/miami/ground.ts`):**
+  - **The datum rule:** Miami's ground is game y 0 (`MIAMI_GROUND_DATUM`) wherever no height data covers it. Today none does (`MIAMI_GROUND_FIELD` is null), so all ground is y 0 and every building's base is 0. Real terrain arrives only as a **ground field**, in game y: a NAVD88 height `h` goes in as `navd88ToGameY(h)` (`frame.ts`: mean sea level at the game's water surface, −0.9; `MSL_NAVD88 = −0.25` is an estimate, as NOAA datums are blocked from cloud). Real ground is about +1 to +1.6 m game y (`groundNavd88` in `buildings.json`), so the day a field ships, the city rises by that much with everything on it. #1217 (grade breaks, seawall crests) and #1338 (4 m DEMs) bring it.
+  - **One function:** `miamiGroundY(x, z, field = MIAMI_GROUND_FIELD)` is the only Miami ground height. Physics `carGround` (cars, aircraft, the sim) on a zone land, the walkers' `floorAt`, the zone's ground collider (`groundMesh` in `makeZonePieces`), the drawn paving, sand, streets and parks (`groundPieces`), the far proxy, and building bases all read it. A literal ground height in Miami code is a bug: `tools/miami/src/ground-literals.test.ts` greps for one. Crossings (MI4, `crossings.ts` `roadY`/`bedY`, `const ground = 0` on its branch) must read it when they merge.
+  - **The field** (`MiamiGroundField`): `step` metres between samples (it divides 256) and, per 256 m tile (`tileKey`), `(256/step + 1)²` heights row by row from the tile's north-west corner, so a tile's heights load and free with the tile. A tile with no entry is at the datum. Tiles that meet hold the same samples on their shared edge (the data's contract). Sampling is bilinear: one map lookup and four reads, nothing at all with no field. Where a field has a tile, ground meshes are cut along its sample lines (`groundPieces` in `ground-mesh.ts`; a field made by `makeGroundField` carries its `cut`, so the eager physics never imports the cutting code), so the collider and the drawing lie on the same surface; with no field they are byte-identical to before (tested).
+  - **Where the field comes from at runtime:** Miami's lands carry it (`Land.groundField`; unset means `MIAMI_GROUND_FIELD`), and `groundFieldOf(lands)` reads it: the physics world, `carGround`, the server zone's `BlockoutColliders` and the client views all get it from the lands, so a test (or later the DEM loader) gives the lands a field and everything moves together. The client's `?groundtest` draws Miami on `miamiTestHill()` (`ground-mesh.ts`) (a 2 m hill on the Ocean Drive tile; drawing only, the physics stay flat).
+  - **Building base:** `miamiBaseY(blockout, b, field)` is the lowest ground under the building's footprint corners. A prism's world heights are `baseY + prismBottom` / `baseY + prismTop`, and its walls' foot is `baseY + MASSING_FOOT` (1 m below), so no building floats on a slope; the uphill side meets the ground in its wall. It is derived from the field, not shipped in the blockout, so there is one source of height and the encoding stays as it was. **Never sit a base on `groundNavd88` or on 0**: kit, heroes and every later building read `miamiBaseY`.
+  - **Not yet on the field (stay at the datum until their data):** seawalls (drawn and physical; crests come with #1217's `seawalls.json`), the beach's wading slope (`beachGround`, `sandCoast`'s sweep; sloped beach colliders are #1218).
 - **Winding:** outer rings are counter-clockwise on a north-up map (negative shoelace in raw x,z) and holes are clockwise, with no closing point.
 
 ## 4. Spatial partition (built by #1569)
@@ -128,7 +131,7 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 **Buildings** (`assets/miami/buildings.json`, MI0; spec §6):
 - `{id, osm, district, place, outline, holes?, roofM, roofTopM?, roofSource, roofConfidence, groundNavd88, levels?, landmark?, name?, lidarFlags?}`.
 - `id` is `<prefix>-w<osm way id>`. It is stable while OSM keeps the way, and MI5's tool throws if a hero id disappears.
-- `owner` ([x, z], world) and `cell` ([cx, cz]) per building (#1569; `reframe.py` moves `owner` as a point and `cell` by the move in cells). **TARGET:** adds `baseY` (#1571) and `destructible` (#1574).
+- `owner` ([x, z], world) and `cell` ([cx, cz]) per building (#1569; `reframe.py` moves `owner` as a point and `cell` by the move in cells). The base height is not a field here: it is `miamiBaseY` (§3, #1571), derived from the ground field. **TARGET:** adds `destructible` (#1574).
 
 **Blockout encoding** (`blockout-data.ts`, MI3):
 - base64 varints of prisms, rings, heights and street lines, all with a global building index. Buildings come a tile at a time; the `cells` stream gives each tile's step, district and count, then each building's cell in its tile (`cellPlace`), and `districts` the district table (#1569).
@@ -255,7 +258,7 @@ The order these run in, and what each content ticket waits for, is in [ROADMAP.m
 | --- | --- | --- | --- | --- |
 | #1569 | F1 one grid + owner point per building (**built**) | before MI6/MI7 | MI3 merged | #1571 #1572 #1573 #1574 #1360 #1361 #1348 |
 | #1570 | F2 MI4 crossings on the sliced fill, baked deck heights, seawall gaps, drive test, rebase | **before MI4 merges** | MI3 merged | #1196 #1575 |
-| #1571 | F3 one ground function + `baseY` | before MI7 / terrain | #1569 | #1217 #1450 #1199 |
+| #1571 | F3 one ground function + `baseY` (**built**) | before MI7 / terrain | #1569 | #1217 #1450 #1199 |
 | #1572 | F4 per-tile residency + fill spikes | before MI7 / MI12 | #1569 | #1360 #1507 #1501 #1199 |
 | #1573 | F5 heroes per tile + hero colliders | **before MI6** | MI5, #1569 | #1198 #1200 #1201 #1574 |
 | #1574 | F6 destruction model for polygons | before MI14 (decide early) | #1569 #1573 MI2 | #1206 |

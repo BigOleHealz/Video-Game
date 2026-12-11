@@ -7405,7 +7405,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         void import('./miami/miami-view')
           .then(({ MiamiView }) => {
             if (!miamiGone && miamiWanted && !miamiView) {
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), (id) => assets.miamiTable(id));
+              // ?groundtest (or ?groundtest=6, its height in m): Miami drawn on a test hill (world/miami/ground-mesh.ts
+              // miamiTestHill; the drawing only, not the physics).
+              const hill = new URLSearchParams(location.search).get('groundtest');
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id));
               world.scene.add(miamiView.group);
             }
           })
