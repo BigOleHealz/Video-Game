@@ -221,9 +221,8 @@ export const blockoutColliderParts = (d: MiamiBlockout): readonly { readonly key
  * chunk colliders of its own and must not also be solid in its tile's shared part. `exclude` takes it out (its part,
  * if it is in, is made again without it), `include` puts it back; `build` makes every part without the excluded ones.
  * The set belongs to whoever excludes: the simulation (Sim.setMiamiPoly) excludes at a building's first hit and
- * includes at its rebuild or free, and includes every one when the polygon source is taken away. `freeZone` knows
- * nothing of it and clears nothing: a building still cut when the zone is freed and opened again stays out of its part,
- * which is right, because its chunk colliders are still in the world.
+ * includes at its rebuild or free, and includes every one when the polygon source is taken away. `freeZone` clears
+ * nothing of it: a building still cut when the zone is freed stays out, since its chunk colliders are still in.
  */
 export class BlockoutColliders {
   private readonly parts: readonly Part[];
@@ -288,8 +287,7 @@ export class BlockoutColliders {
 
   /**
    * Leaves building `b` out of its part: the part's mesh, if it is in, is made again without it (not at all if no
-   * building of it is left); if it isn't in yet, `build` makes it without `b` when its turn comes. False if `b` was
-   * already out (or is no building).
+   * building of it is left); otherwise `build` makes it without `b`. False if `b` was already out (or is no building).
    */
   exclude(physics: ZoneMeshHost, b: number): boolean {
     const k = partOf(this.d)[b] ?? -1;
@@ -304,8 +302,7 @@ export class BlockoutColliders {
 
   /**
    * Puts building `b` back in its part. While the zone is open the part's mesh is made now with it, whether or not the
-   * part was in (a building standing up again must be solid at once, not when `build` next comes round); a freed zone
-   * gets nothing. False if `b` wasn't out.
+   * part was in (a building standing up again is solid at once); a freed zone gets nothing. False if `b` wasn't out.
    */
   include(physics: ZoneMeshHost, b: number): boolean {
     const k = partOf(this.d)[b] ?? -1;
