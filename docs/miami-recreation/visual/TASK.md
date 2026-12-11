@@ -1,0 +1,3 @@
+# Visual reference research task
+
+Read [street-level-image-cross-check.md](street-level-image-cross-check.md) and [2026-pilot-photo-controls.md](2026-pilot-photo-controls.md). Work only on street-level appearance and sightline verification. Choose openly licensed images for missing priority views, inspect them, and add concise specs with photographer, date, license, location/bearing if known, and linked GIS feature. Send the implementation agent written observations and at most a couple of image links per scene; avoid an image bundle. Use GIS/LiDAR for scale and avoid restricted imagery as a derived-model source. Do not edit game code. Completion: enough views to judge the Brickell, river, bridge, rail, and South Beach pilot from ground level.
