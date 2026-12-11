@@ -1,0 +1,25 @@
+/**
+ * Real Miami's hero buildings (docs/MIAMI-ISLAND.md MI5 onwards): footprints dressed by a hand-written facade record
+ * (assets/miami/facades/<key>.json, read by the client's Deco kit) instead of the blockout's plain massing. MI3's
+ * blockout skips drawing massing for these ids but keeps their footprint colliders (heroes are solid until MI14).
+ * Each later landmark phase appends its own.
+ */
+export interface MiamiHero {
+  /** Landmark key (assets/miami/landmarks.json) and facade record name. */
+  key: string;
+  /** Footprint id (assets/miami/buildings.json). */
+  buildingId: string;
+  /** `?at=` place that shows it, if any. */
+  place?: string;
+}
+
+export const MIAMI_HEROES: readonly MiamiHero[] = [
+  { key: 'colony', buildingId: 'sb-w435587753' },
+  { key: 'breakwater', buildingId: 'sb-w380875541', place: 'breakwaiter' },
+  { key: 'clevelander', buildingId: 'sb-w688392280', place: 'brooklyner' },
+  { key: 'cardozo', buildingId: 'sb-w380861903' },
+];
+
+export const MIAMI_HERO_IDS: ReadonlySet<string> = new Set(MIAMI_HEROES.map((h) => h.buildingId));
+
+export const isMiamiHero = (buildingId: string): boolean => MIAMI_HERO_IDS.has(buildingId);
