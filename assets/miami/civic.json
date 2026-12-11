@@ -214,8 +214,7 @@
     ],
     "floor_to_floor": [
      "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5",
-     "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/",
-     "https://www.fisheries.noaa.gov/inport/item/76028"
+     "https://www.usmodernist.org/AR/AR-2010-06.pdf#page=138"
     ],
     "floors": [
      "https://www.openstreetmap.org/way/297682282"
@@ -281,8 +280,8 @@
      "https://pcparch.com/work/adrienne-arsht"
     ],
     "floor_to_floor": [
-     "https://www.arshtcenter.org/media/snwjez40/zboh-tech-specs-7325.pdf#page=6",
-     "https://www.arshtcenter.org/media/em5oxlup/kch-tech-specs-7325-v2.pdf"
+     "https://www.arshtcenter.org/tech/",
+     "https://atom.library.miami.edu/downloads/arc5000.pdf#page=47"
     ],
     "floors": [
      "https://www.arshtcenter.org/contentassets/fbe7f4a8e6ec4ee1b1741c37acad8a79/arsht-center-volunteer-training-manual-1.23.2019.pdf#page=25"
@@ -1015,7 +1014,7 @@
    "id": "miami-dade-county-courthouse",
    "identityBasis": "published",
    "name": "Historic Miami-Dade County Courthouse",
-   "notes": "OSM tags 28 levels. Gross pitch ~3.2–3.3 m from LiDAR P90, ±0.6 m; levels and base/crown vary. LiDAR top control 96.67 m differs from published overall figure. Night: subdued window occupancy and stone in reflected city light; current crown-light program unverified.",
+   "notes": "OSM tags 28 levels. Gross pitch ~3.2–3.3 m from LiDAR P90, ±0.6 m; levels and base/crown vary. LiDAR top control 96.67 m differs from published overall figure. Night: subdued window occupancy and stone in reflected city light; current crown-light program unverified. Roof control is the 87.5 m upper parapet below the ziggurat. The 102.4 ±0.5 m cupola tip shares the same 4a grade. The legacy 89.45 m P90 is an intermediate pyramid tread.",
    "podium": {
     "basis": "measured",
     "m": 14.7,
@@ -1023,8 +1022,8 @@
    },
    "roofReference": {
     "basis": "measured",
-    "m": 89.45,
-    "type": "lidar_roof_p90"
+    "m": 87.5,
+    "type": "upper_parapet_below_ziggurat"
    },
    "setbacks": "Broad lower base; narrower central tower and progressive crown steps leading to pyramidal top.",
    "signatureFeatures": "Historic broad masonry base, tall ribbed central shaft, narrow setbacks and stepped pyramid crown.",
@@ -1044,6 +1043,7 @@
      "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=5"
     ],
     "roof_reference": [
+     "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=7",
      "https://www.fisheries.noaa.gov/inport/item/76028"
     ],
     "visual": [
@@ -1088,7 +1088,9 @@
      "https://www.nws.edu/new-world-center/"
     ],
     "floor_to_floor": [
-     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=2"
+     "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony",
+     "https://www.nagata-i.com/wp-content/uploads/2019/06/NWS_NAGATA.pdf#page=1",
+     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=1"
     ],
     "floors": [
      "https://www.nws.edu/media/1769/nwc-tech-specs-101515.pdf#page=2"
@@ -1732,6 +1734,151 @@
    "start": [
     4205.26,
     1862.79
+   ]
+  }
+ ],
+ "floorIntervals": [
+  {
+   "basis": "scaled architect section",
+   "interval": "level 1 to 2",
+   "landmark": "new-world-center",
+   "m": 5.1,
+   "part": "south office wing",
+   "readAllowanceM": 0.6,
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony"
+   ]
+  },
+  {
+   "basis": "scaled architect section",
+   "interval": "level 2 to 3",
+   "landmark": "new-world-center",
+   "m": 5.1,
+   "part": "south office wing",
+   "readAllowanceM": 0.6,
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony"
+   ]
+  },
+  {
+   "basis": "scaled architect section",
+   "interval": "level 3 to 4",
+   "landmark": "new-world-center",
+   "m": 4.2,
+   "part": "south office wing",
+   "readAllowanceM": 0.6,
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony"
+   ]
+  },
+  {
+   "basis": "scaled architect section",
+   "interval": "level 4 to 5",
+   "landmark": "new-world-center",
+   "m": 4.2,
+   "part": "south office wing",
+   "readAllowanceM": 0.6,
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony"
+   ]
+  },
+  {
+   "basis": "scaled architect section with inferred upper datum",
+   "interval": "level 5 to probable upper terrace",
+   "landmark": "new-world-center",
+   "m": 5.1,
+   "part": "south office wing",
+   "readAllowanceM": 0.6,
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "street to deck 1",
+   "landmark": "1111-lincoln-road",
+   "m": 5.11,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 1 to 2",
+   "landmark": "1111-lincoln-road",
+   "m": 7.52,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 2 to 3",
+   "landmark": "1111-lincoln-road",
+   "m": 2.65,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 3 to 4",
+   "landmark": "1111-lincoln-road",
+   "m": 2.6,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 4 to 5",
+   "landmark": "1111-lincoln-road",
+   "m": 6.73,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 5 to 6",
+   "landmark": "1111-lincoln-road",
+   "m": 2.6,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "deck 6 to recessed occupied pavilion",
+   "landmark": "1111-lincoln-road",
+   "m": 6.22,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
+   ]
+  },
+  {
+   "basis": "scaled reconstruction section",
+   "interval": "recessed occupied pavilion to cover",
+   "landmark": "1111-lincoln-road",
+   "m": 3.99,
+   "part": "garage west section",
+   "readAllowanceM": 0.4,
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5"
    ]
   }
  ],
@@ -3363,12 +3510,12 @@
    ],
    "siteSource": "osm-pending",
    "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony",
     "https://commons.wikimedia.org/wiki/File:Miami_New_World_Center.jpg",
     "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=1",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=2",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=5",
-    "https://www.lampartners.com/projects/new-world-center/",
-    "https://www.nws.edu/media/1769/nwc-tech-specs-101515.pdf#page=2",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "status2026": "operating",
@@ -3685,6 +3832,7 @@
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/",
     "https://www.openstreetmap.org/way/297682282",
+    "https://www.usmodernist.org/AR/AR-2010-06.pdf#page=138",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "status2026": "built and operating; contemporary retail roster unverified",
@@ -3893,6 +4041,7 @@
    "nightNotes": null,
    "origin": "codex-civic",
    "photos": [
+    "https://commons.wikimedia.org/wiki/File:PAMM_MRD_20.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Art_Museum_Miami.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Museum,_Miami,_Florida,_USA_(51015423222).jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_museum,_Miami,_Florida,_Usa_(51015332721).jpg"
@@ -4056,7 +4205,7 @@
    "heightNote": "LiDAR roof P90 89.45 m is a stepped-roof tread; roofTop 96.67 m; cupola apex 102.4 m. A larger overall figure from a county document is not shipped.",
    "key": "miami-dade-county-courthouse",
    "kind": "public",
-   "measuredRoofM": 89.45,
+   "measuredRoofM": 87.5,
    "measuredRoofYear": 2021,
    "nightNotes": null,
    "origin": "codex-civic",
@@ -4077,6 +4226,7 @@
    "siteSource": "osm-pending",
    "sources": [
     "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=5",
+    "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=7",
     "https://www.fisheries.noaa.gov/inport/item/71599",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
@@ -4188,11 +4338,11 @@
    ],
    "siteSource": "osm-pending",
    "sources": [
+    "https://atom.library.miami.edu/downloads/arc5000.pdf#page=47",
     "https://commons.wikimedia.org/wiki/File:Knight_Concert_Hall.jpg",
     "https://pcparch.com/work/adrienne-arsht",
     "https://www.arshtcenter.org/contentassets/fbe7f4a8e6ec4ee1b1741c37acad8a79/arsht-center-volunteer-training-manual-1.23.2019.pdf#page=25",
-    "https://www.arshtcenter.org/media/em5oxlup/kch-tech-specs-7325-v2.pdf",
-    "https://www.arshtcenter.org/media/snwjez40/zboh-tech-specs-7325.pdf#page=6",
+    "https://www.arshtcenter.org/tech/",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
@@ -4214,22 +4364,25 @@
    "deckElevations": 9,
    "facades": 21,
    "finControls": 11,
+   "floorIntervals": 13,
    "footprints": 42,
    "footprintsInBuildings": 33,
    "landmarks": 20,
    "maxFootprintDeviationM": 0.0,
    "photoQuality": {
     "doubtful": 16,
-    "good": 52,
+    "good": 53,
     "not-a-photo": 22
    },
-   "photoReferences": 90,
+   "photoReferences": 91,
+   "projectionControls": 2,
+   "siteControls": 5,
    "siteFeatures": 40,
    "venueLayouts": 43
   },
   "description": "Civic landmark research of the Codex lane A drops (docs/miami/ROADMAP.md section 5): facade records, site features, fin and canopy controls, venue layouts, footprint checks and a photo REFERENCE register. World metres (local + MIAMI_ORIGIN); x east, z south. No image bytes ship.",
   "frame": "world metres = local metres + [4500, 4100]; origin Ocean Drive and 5th Street, UTM 17N",
-  "generated": "2026-12-11T16:11:38Z",
+  "generated": "2026-12-11T16:49:51Z",
   "generator": "tools/miami/py/codex_civic.py",
   "photoCoverage": [
    {
@@ -4386,6 +4539,7 @@
     "views": {
      "detail": 1,
      "front": 1,
+     "night-bayside-stair": 1,
      "side": 1
     }
    },
@@ -4407,8 +4561,69 @@
    "droppedVenueLayoutRows": 0,
    "noaaTileRowsFlaggedNotAPhoto": 21,
    "photoDuplicates": 8,
-   "photosBadLicence": 0,
-   "photosDropped": [],
+   "photosBadLicence": 12,
+   "photosDropped": [
+    {
+     "landmark": "miami-beach-city-hall",
+     "url": "https://myemail.constantcontact.com/Celebrate-Independence-Day-on-Miami-Beach-.html?aid=LEjTKvQGT1M&soid=1011085968389",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "miami-beach-city-hall",
+     "url": "https://www.miamibeachfl.gov/city-hall/",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "miami-beach-city-hall",
+     "url": "https://www.linkedin.com/company/cityofmiamibeach",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "frost-science",
+     "url": "https://www.frostscience.org/enhanced-experiences/",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "frost-science",
+     "url": "https://www.partyslate.com/event-spaces/13320",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "perez-art-museum",
+     "url": "https://whitehotmagazine.com/articles/director-franklin-sirmans-leads-way/3709",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "news-cafe",
+     "url": "https://www.thetonyhotel.com/gallery.htm",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "news-cafe",
+     "url": "https://www.modernluxury.com/new-miami-restaurant-openings-2023/",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "miami-beach-convention-center",
+     "url": "https://www.miamiandbeaches.com/l/business-resources/miami-beach-convention-center/2419",
+     "why": "licence 'Unconfirmed'"
+    },
+    {
+     "landmark": "palace",
+     "url": "https://fl-photos-static.idxboost.us/41/A11759641_3.jpeg",
+     "why": "licence 'SEFMLS restricted listing photo'"
+    },
+    {
+     "landmark": "palace",
+     "url": "https://fl-photos-static.idxboost.us/41/A11759641_24.jpeg",
+     "why": "licence 'SEFMLS restricted listing photo'"
+    },
+    {
+     "landmark": "mangos",
+     "url": "https://www.alamy.com/miami-fl-usa-march-30-2024-the-mangos-tropical-cafe-on-ocean-drive-in-the-historic-art-deco-district-of-miami-south-beach-includes-hotels-cafe-image639682193.html",
+     "why": "licence 'Alamy commercial royalty-free stock'"
+    }
+   ],
    "renderingRowsFlaggedNotAPhoto": 1,
    "strippedSourceUrls": 5,
    "values": [
@@ -4440,16 +4655,19 @@
    ]
   },
   "sources": {
-   "branch": "codex/miami-specs-5a",
+   "branch": "codex/miami-specs-6a",
    "geometry": "OpenStreetMap contributors (ODbL 1.0) via Overture Maps 2026-11-18.0",
    "heights": "NOAA 2021 Miami-Dade ITD LiDAR (CC0); NOAA 2023 orthophoto (CC0)",
    "rule": "LiDAR first; published heights only for buildings changed after 2021 (none here)",
    "tables": {
     "facades/civic-site-features-additions.csv": "handoff-4a v1 + handoff-5a v3",
+    "facades/civic-site-features-additions.csv (controls)": "handoff-6a v4",
     "facades/convention-center-fin-controls.csv": "handoff-5a v3",
+    "facades/convention-center-projections.csv": "handoff-6a v4",
     "facades/convention-center-west-canopy.csv": "handoff-5a v3",
-    "facades/landmark-facades-additions.csv": "handoff-5a v3",
+    "facades/landmark-facades-additions.csv": "handoff-6a v4",
     "facades/lincoln-road-deck-elevations.csv": "handoff-4a v1",
+    "facades/section-floor-intervals.csv": "handoff-6a v4",
     "interiors/venue-layout-additions.csv": "handoff-4a v1 + handoff-5a v3",
     "interiors/venue-photo-additions.csv": "handoff-4a v1 + handoff-5a v3",
     "landmarks/civic-footprints-additions.geojson": "handoff-4a v2",
@@ -4458,7 +4676,7 @@
     "photos/landmark-ortho-references.csv": "handoff-5a v3",
     "photos/landmark-photo-gap-additions.csv": "handoff-5a v3",
     "photos/landmark-photo-verification.csv": "handoff-5a v3",
-    "photos/landmark-photos-additions.csv": "handoff-5a v3",
+    "photos/landmark-photos-additions.csv": "handoff-5a v3 + handoff-6a v4",
     "photos/nightlife-exterior-photo-additions.csv": "handoff-5a v3",
     "photos/photo-gap-rendering-references.csv": "handoff-5a v3"
    }
@@ -6078,6 +6296,21 @@
    "year": 2014
   },
   {
+   "attribution": "Allison Meier · Perez Art Museum · CC BY-SA 2.0",
+   "author": "Allison Meier",
+   "confidence": "high",
+   "flags": [],
+   "kind": "photo",
+   "landmark": "perez-art-museum",
+   "licence": "CC BY-SA 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+   "quality": "good",
+   "register": "landmark-photos-additions.csv",
+   "url": "https://commons.wikimedia.org/wiki/File:PAMM_MRD_20.jpg",
+   "view": "night-bayside-stair",
+   "year": 2015
+  },
+  {
    "attribution": "Paolo Gamba, “Perez Museum, Miami, Florida, USA (51015423222).jpg”, Wikimedia Commons, CC BY 2.0.",
    "author": "Paolo Gamba",
    "confidence": "high",
@@ -6149,6 +6382,129 @@
    "url": "https://commons.wikimedia.org/wiki/File:New_World_Center_people_watching_wallcast.jpg",
    "view": "night",
    "year": 2011
+  }
+ ],
+ "projectionControls": [
+  {
+   "basis": "published",
+   "depthM": 11.58,
+   "facade": "east",
+   "id": "mbcc-east-entry-fin-cantilever",
+   "kind": "reported_cantilever",
+   "landmark": "miami-beach-convention-center",
+   "notes": "The construction feature reports 38 ft at one east entrance location. The canopy engineer confirms that the fins form the entrance glazing canopy and connect to the curtain wall. The 38 ft baseline and exact station are unspecified, so use it as an entry cantilever reference. East glass-to-tip dimensions along the ordinary fin run remain unresolved.",
+   "sources": [
+    "https://www.archpaper.com/2018/09/undulating-fins-miami-beach-convention-center-facade/",
+    "https://sentechas.com/projects/miami-beach-convention-center/"
+   ],
+   "station": "Washington Avenue entry"
+  },
+  {
+   "basis": "scaled_plan",
+   "depthM": 5.6,
+   "facade": "west",
+   "id": "mbcc-west-canopy-a2125-visible-max",
+   "kind": "curtain_wall_to_canopy_outline",
+   "landmark": "miami-beach-convention-center",
+   "notes": "At the left drawing limit the curtain wall and dashed LINE OF CANOPY ABOVE differ by about 235 px in a 4900 px raster. Grids 19 and 20 span about 1532 px for 120 ft. The shallow wall angle changes the normal distance by less than 0.02 m. This is the largest traceable point on A2125 and a lower bound on the whole-west maximum. The contour crosses the A2120 matchline within the sheet overlap and reaches the left visible trace limit. Handoff 5a's 4.1 m value still applies to its individual door bay.",
+   "sources": [
+    "https://media.governmentnavigator.com/media/bid/1716219394_ITB_2024-305-WG_MBCC_LED_Video_Walls..pdf#page=42"
+   ],
+   "station": "A2125 Level 01 Area 25 left trace limit near grid 19",
+   "uncertaintyM": 0.3
+  }
+ ],
+ "siteControls": [
+  {
+   "allowanceM": 2.5,
+   "basis": "estimated",
+   "control": "Tank upper ring center",
+   "dimensionKind": "nominal_tank_span",
+   "dimensionM": 30.48,
+   "feature": "gulf-stream-cone",
+   "kind": "centroid_proxy",
+   "landmark": "frost-science",
+   "notes": "NOAA 2021 top-return boundary circle fit returns 13.9 m radius and center spread below 0.1 m across three thresholds. Radius belongs to the visible pavilion opening. The 2015 USDA aperture independently centers near (−5622, −1125) before local registration. Working allowance includes the uncertain relation between aperture and vessel geometry.",
+   "sources": [
+    "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318451G.copc.laz",
+    "https://www.frostscience.org/wp-content/uploads/2022/12/VISTA-FLOOR-PLAN.pdf",
+    "https://www.frostscience.org/exhibition/aquarium/",
+    "https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP2015_CONUS/ImageServer"
+   ],
+   "xz": [
+    -1120.4,
+    2976.3
+   ]
+  },
+  {
+   "allowanceM": 3.5,
+   "basis": "estimated",
+   "control": "Oculus horizontal center",
+   "dimensionKind": "lens_nominal_diameter",
+   "dimensionM": 9.45,
+   "feature": "gulf-stream-oculus",
+   "kind": "centroid_estimate",
+   "landmark": "frost-science",
+   "notes": "Vista plan top-ring to smaller lens-circle centers differ by (+25,+38) page pixels at 1450 px page width. The deck edge registers at approximately −117° to the local x/z axes. Scaling by 0.133–0.159 m per page pixel gives a working offset of (+3.4,−5.8) m from the upper ring. The operator confirms the 31 ft lens and the lighting supplier reports 21° tilt. Under-cover as-built lens location remains unsurveyed.",
+   "sources": [
+    "https://www.frostscience.org/wp-content/uploads/2022/12/VISTA-FLOOR-PLAN.pdf",
+    "https://www.frostscience.org/wp-content/uploads/2022/12/THE-DEEP-FLOOR-PLAN.pdf",
+    "https://www.frostscience.org/about-the-building/engineering/",
+    "https://www.phoenixlighting.com/projects/frost-museum-aquarium"
+   ],
+   "xz": [
+    -1117.0,
+    2970.5
+   ]
+  },
+  {
+   "basis": "unresolved",
+   "control": "Column spacing",
+   "dimensionKind": "column_center_to_center",
+   "feature": "memorial-colonnade",
+   "kind": "column_pitch",
+   "landmark": "holocaust-memorial",
+   "notes": "Treister’s ground image shows paired posts and closer-spaced overhead slats. Column centers cannot be picked reliably in the vegetation-covered orthophoto or NOAA returns. The city index lists a boundary survey and plans for the addition, but their attachments could not be opened.",
+   "sources": [
+    "https://www.usmodernist.org/FA/FA-1991-01-02.pdf#page=15",
+    "https://miamibeach.novusagenda.com/agendapublic/CoverSheet.aspx?ItemID=25091&MeetingID=1041"
+   ]
+  },
+  {
+   "allowanceM": 3.0,
+   "basis": "estimated",
+   "control": "North visible roof-return end",
+   "feature": "memorial-colonnade",
+   "kind": "endpoint_proxy",
+   "landmark": "holocaust-memorial",
+   "notes": "In the 2021 NOAA cloud the 4.0–5.2 m NAVD88 arc of returns terminates near the north end of the visible walkway band. The corresponding crop point is about (417,176) on the 0.125 m per pixel display. Vegetation obscures the structural endpoint and the first column.",
+   "sources": [
+    "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318155I.copc.laz",
+    "https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/585000e2856000n.tif",
+    "https://www.usmodernist.org/FA/FA-1991-01-02.pdf#page=15"
+   ],
+   "xz": [
+    4071.0,
+    1775.0
+   ]
+  },
+  {
+   "allowanceM": 3.0,
+   "basis": "estimated",
+   "control": "South visible roof-return end",
+   "feature": "memorial-colonnade",
+   "kind": "endpoint_proxy",
+   "landmark": "holocaust-memorial",
+   "notes": "Picked the west end of the curved band south of the Dome of Contemplation at about (253,568) on the same display. The discernible return band can include planted cover. The last structural column is unresolved.",
+   "sources": [
+    "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210409_318155I.copc.laz",
+    "https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/585000e2856000n.tif",
+    "https://www.usmodernist.org/FA/FA-1991-01-02.pdf#page=15"
+   ],
+   "xz": [
+    4050.5,
+    1824.0
+   ]
   }
  ],
  "siteFeatures": [
