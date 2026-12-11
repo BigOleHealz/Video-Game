@@ -190,7 +190,20 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
   - #1360 for kit and props per 64 m cell.
 - MI7's kit mid tier *replaces* massing in a cell; it is never drawn over it.
 - Client prediction builds the same colliders as the server from the same data. Input is held until the colliders under the player exist. **TARGET #1572:** the hold times out instead of waiting forever if the import fails.
-- Budgets are never raised (CLAUDE.md): Low under 800k triangles and 270 draws at every perf position, Medium first download unchanged, Medium textures within 600 MB. MI3 reports about 468 Low draws at Ocean Drive, unexplained; #1577 fixes it before MI6.
+- Budgets are never raised (CLAUDE.md): Low under 800k triangles and 270 draws at every perf position, Medium first download unchanged, Medium textures within 600 MB.
+
+**Low draw batch (#1577)**
+- Gate: `perf/slice.spec.ts` "low views: draws and triangles in real Miami" puts the camera at each id in `MIAMI_VIEWS` (place ids, so they follow `MIAMI_ORIGIN`), looks four ways, builds Miami whole (`__game.buildMiami()`) and holds every view under 270 draws and 800k triangles. A new Miami perf position is a place id added there.
+- Measured 2026-12-11 on main after MI3, Low, night, Ocean Drive looking west (the worst way): 148 draws, 282k triangles. MI3's "about 468" did not reproduce on main at any heading, height or hour; it was most likely read on an earlier MI3 revision. Of the 148:
+  - Miami ~85: massing 27 (23 view + 4 shadow, 256 m tiles inside the 720 m far plane), far proxy 17 (2048 m squares), flat layers ~30 (ground 9, paths 8, streets 7, grass 6, sand 2), bay bed 6, beach 2, seawalls 2.
+  - Core city ~35, 5 km off: ~20 merged meshes (streets, kerbs, paint, signs, lamps, signals) wholly past the far plane, kept by three's plane test because their spheres are huge and off to one side; the drawbridge leaves 8 (4 materials, view and shadow, unculled); the casino fountains 2; the far layers (skyline, cays, glades, highway, warship) ~10, which are meant to be seen.
+- Fixed in #1577: `SmallFeatureCull` hides every culled mesh wholly past the far plane's corners on every tier (`pastFar`); the drawbridge's instanced leaves and the fountains got detail ranges. Ocean Drive's worst is now about 100 to 110 draws and 160 to 170k triangles; Brickell Avenue's about 100 to 125.
+- Rules for MI6/MI7, so their facades fit the ~150 draws left:
+  - The 64 m cell stays the unit of ownership and residency. The 256 m tile is the Low draw batch: one draw per material per tile, never per building or per cell.
+  - The kit mid tier *replaces* massing in a tile; it is never drawn over it.
+  - Hiding one cell inside a tile's batch (kit took it over, a building came down) must not split or rebuild the draw: give batched geometry a vertex `cell` attribute (0 to 15 within its tile) and each tile a 16-bit visibility mask (a uniform, or one small DataTexture for all tiles), and collapse the vertices of hidden cells in the vertex shader. Massing would use 4 vertex buffers of the 8 WebGPU allows. Not prototyped here: MI3 is under the gate without it.
+  - Anything Miami draws unculled (`frustumCulled = false`: animated water, instanced movers) registers a detail range with `smallCull.addRange`, or it draws from anywhere.
+  - Squeezed far layers (`squeezePastFar`) keep `frustumCulled = false`, or `pastFar` would hide them past the far plane, which is where they draw.
 
 **Heroes**
 - `MIAMI_HERO_IDS` buildings skip massing.
@@ -235,7 +248,7 @@ The order these run in, and what each content ticket waits for, is in [ROADMAP.m
 | #1574 | F6 destruction model for polygons | before MI14 (decide early) | #1569 #1573 MI2 | #1206 |
 | #1575 | F7 decks for 104 bridged streets without one | before MI12 | #1570 | #1450 #1501 |
 | #1576 | F8 (CL0) AI search at Miami scale | before MI12 | none | #1500 #1501 #1504 #1505 |
-| #1577 | F9 explain and cut MI3's ~468 Low draws | **before MI6** | MI3 merged | #1198 #1199 |
+| #1577 | F9 explain and cut MI3's ~468 Low draws (done: 468 not reproducible, 148 -> ~110, gated) | **before MI6** | MI3 merged | #1198 #1199 |
 | #1578 | F10 data hash, entry-chunk guard, range drift, no module state | before MI7 | MI3 merged | #1199 |
 | #1450 | CL1 road graph: amended to build offline with stable ids and deck links | MI12 | #1569 #1571 #1575 #1551 | CL2–CL8 |
 | #1551 | N1 Miami tables through the asset pipeline: reconcile with §2 (binary tables, manifest ids, per-tile offsets, data hash) and update §2 in the same PR | before #1450 and #1338 | #1569 #1578 | #1450 #1338 |
