@@ -721,12 +721,19 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let miamiWanted = false;
   let miamiGone = false;
   /**
-   * Miami's blockout (its own 670 KB chunk), fetched only within MIAMI_ZONE_REACH of its land (the camera or the player),
-   * so the mainland shore, even where it comes inside MIAMI_RANGE, never downloads it. Kept for the session once in.
+   * Miami's blockout (its own 670 KB chunk, ~380 KB brotli), fetched within MIAMI_RANGE of its land (the camera or the
+   * player near): early enough that the prediction world has its buildings before anyone reaches the zone, never from
+   * the spawn (2,067 m off). Drawn only within MIAMI_ZONE_REACH. Kept for the session once in.
    */
   let miamiBlockout: MiamiBlockoutLoaded | null = null;
   let miamiBlockoutLoading = false;
   let miamiPlayerNear = false;
+  /**
+   * In Miami's zone before the prediction world has its colliders round the player (its coast's rings or the blockout
+   * still downloading: a place link straight into Miami): movement is held, sent and predicted alike, so the player
+   * can't walk through a wall the server has and snap back. Seconds at most; the blockout is fetched from MIAMI_RANGE.
+   */
+  let miamiHold = false;
   /** Miami's buildings for the prediction world (blockout-physics.ts): ready once the blockout's data is in. */
   let miamiColliders: BlockoutColliders | null = null;
   /** Brings in Miami's coast rings (miami/coast.ts, a lazy chunk; kept for the page once in). */
@@ -4648,7 +4655,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
     /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
-    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null }; },
+    get miami() { return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -4798,12 +4805,14 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       miamiPlayerNear = miami <= MIAMI_ZONE_REACH;
       // (Not before the coast's rings are in: until then its lands are stand-in hulls, miami/coast.ts.)
       if (miamiPlayerNear && !miamiCoastReady()) loadMiamiCoast();
-      else if (miamiPlayerNear) {
+      // Until its coast and buildings are in round us, the player stands (miamiHold): a place link straight into Miami.
+      miamiHold = miamiPlayerNear && (!miamiCoastReady() || !miamiColliders);
+      if (miamiPlayerNear && miamiCoastReady()) {
         // Its ground and seawalls, then its buildings once the data is in: a share a frame, nearest the player first
         // (all at once within 40 m), as the server's zone makes them (miami-zone.ts).
         sim.physics.openZone('miami');
-        sim.physics.fillZone('miami', [predictor.state], 160, 40);
-        miamiColliders?.build(sim.physics, [predictor.state], 1200, 40);
+        sim.physics.fillZone('miami', [predictor.state], 80, 40);
+        miamiColliders?.build(sim.physics, [predictor.state], 600, 40);
       } else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
     }
     frameStats.push(now, now - last);
@@ -4903,6 +4912,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         raw.moveZ = 0;
         raw.buttons = 0;
         if (stompLock > 0) stompLock--;
+      }
+      if (miamiHold) {
+        raw.moveX = 0;
+        raw.moveZ = 0;
+        raw.buttons &= ~(Buttons.Jump | Buttons.Rise | Buttons.Sprint);
       }
       // Browsing the gun store's menu: standing at the counter, hands off the trigger.
       if (storeUi.isOpen) {
@@ -7210,7 +7224,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         miamiView.dispose();
         miamiView = null;
       }
-      const blockoutNear = d < MIAMI_ZONE_REACH || miamiPlayerNear;
+      // (Fetched from MIAMI_RANGE, well before the player can reach the zone, so its colliders are ready when they do.)
+      const blockoutNear = d < MIAMI_RANGE || miamiPlayerNear;
       if (blockoutNear && !miamiBlockout && !miamiBlockoutLoading) {
         miamiBlockoutLoading = true;
         void import('./miami/miami-view')

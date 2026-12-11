@@ -4,7 +4,7 @@ import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MI
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
-import { miamiGround } from './miami-ground';
+import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
 
@@ -22,6 +22,8 @@ import { MiamiFar } from './miami-far';
 
 /** Grid step (m) of the bay's bed: it is smooth and seen through 2 to 4 m of water. */
 const BED_STEP = 60;
+/** What the view builds a frame (ms): its ground, bed, blockout and far view, a step at a time. */
+const BUILD_MS = 3;
 /** The bed's tiles (m): each its own mesh, culled on its own. */
 const BED_TILE = 1500;
 /** How far past the Miami sea's walls (m) Low's added far sea runs. */
@@ -90,6 +92,8 @@ export class MiamiView {
   /** The ground and massing past the far plane (miami-far.ts), with the blockout. Register it as a far layer. */
   far: MiamiFar | null = null;
   private readonly kit: MiamiMaterials;
+  /** The ground's build while it runs (update). */
+  private job: Generator<void, void> | null;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
@@ -100,15 +104,38 @@ export class MiamiView {
     this.kit = materials;
     // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     provideCoast();
-    const parts = miamiGround(MIAMI_LANDS, layout.lands);
+    this.job = this.build(layout);
+    const m = MIAMI_APRON_MARGIN;
+    this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
+  }
+
+  /** The ground, seawalls and bay bed, a step at a time: about BUILD_MS a frame (update), meshes joining as they're made. */
+  private *build(layout: BlockLayout): Generator<void, void> {
+    const materials = this.kit;
+    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands);
     const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
     for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');
     const beach = this.own(shoreMaterial(materials.sand));
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
-    for (const g of bedTiles()) this.mesh(g, materials.sand, 'miami-bay-bed');
-    const m = MIAMI_APRON_MARGIN;
-    this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
+    yield;
+    const bed = bedBuild();
+    for (let r = bed.next(); !r.done; r = bed.next()) {
+      if (r.value) this.mesh(r.value, materials.sand, 'miami-bay-bed');
+      yield;
+    }
+  }
+
+  /** True while the ground and bed are still being built (tests, the debug readout). */
+  get building(): boolean {
+    return this.job !== null;
+  }
+
+  /** Builds the ground, bed and far view now (tests). */
+  buildAll(): void {
+    if (this.job) drain(this.job);
+    this.job = null;
+    this.far?.buildAll();
   }
 
   private own<T extends THREE.Material>(m: T): T {
@@ -141,9 +168,17 @@ export class MiamiView {
     this.group.add(mesh);
   }
 
-  /** Once a frame: builds a few more of the blockout's tiles, nearest the camera first, and picks the far squares to draw. */
+  /**
+   * Once a frame: builds on for about BUILD_MS (never all at once: the ground alone took 60-200 ms in one frame, the far
+   * view ~250 ms), and picks the far squares to draw.
+   */
   update(camera: THREE.PerspectiveCamera): void {
-    this.blockout?.update(camera.position.x, camera.position.z);
+    const start = performance.now();
+    if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
+    const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
+    // Then the blockout's tiles nearest the camera, then the far view (only seen past the far plane) with what's left.
+    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left());
+    if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
   }
 
@@ -171,6 +206,14 @@ export class MiamiView {
  * heights across them all, so the tiles meet without a seam; cells under land are left out (the slabs stand there).
  */
 export function bedTiles(step = BED_STEP, tile = BED_TILE): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  const job = bedBuild(step, tile);
+  for (let r = job.next(); !r.done; r = job.next()) if (r.value) out.push(r.value);
+  return out;
+}
+
+/** bedTiles a step at a time: each yield a tile's geometry, or nothing between a column of heights. */
+export function* bedBuild(step = BED_STEP, tile = BED_TILE): Generator<THREE.BufferGeometry | undefined, void> {
   const b = MIAMI_BANK_BOUNDS;
   const ni = Math.ceil((b.east - b.west) / step) + 1;
   const nj = Math.ceil((b.south - b.north) / step) + 1;
@@ -185,10 +228,10 @@ export function bedTiles(step = BED_STEP, tile = BED_TILE): THREE.BufferGeometry
       ys[i * nj + j] = Math.min(y, WATER_LEVEL - 0.6);
       wet[i * nj + j] = y < WATER_LEVEL - 0.3 ? 1 : 0;
     }
+    yield;
   }
   const y = (i: number, j: number) => ys[Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))]!;
   const per = Math.max(1, Math.round(tile / step));
-  const out: THREE.BufferGeometry[] = [];
   for (let ti = 0; ti < ni - 1; ti += per) {
     for (let tj = 0; tj < nj - 1; tj += per) {
       const [i1, j1] = [Math.min(ni - 1, ti + per), Math.min(nj - 1, tj + per)];
@@ -225,8 +268,7 @@ export function bedTiles(step = BED_STEP, tile = BED_TILE): THREE.BufferGeometry
       g.setIndex(index);
       g.computeBoundingBox();
       g.computeBoundingSphere();
-      out.push(g);
+      yield g;
     }
   }
-  return out;
 }

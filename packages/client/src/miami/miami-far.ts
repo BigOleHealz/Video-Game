@@ -3,7 +3,7 @@ import { attribute, cameraFar, cameraPosition, cameraViewMatrix, float, mix, pos
 import { MASSING_FOOT, prismRings, triangulate, type Land, type MiamiBlockout } from '@game/shared';
 import { squeezePastFar } from '../far-layers';
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from '../skyline';
-import { clipToBox } from './miami-ground';
+import { clipToBox, drain, stepFor } from './miami-ground';
 import { MASSING_AO, massingTone, ROOF_SHADE, wallShade } from './miami-blockout-view';
 
 /**
@@ -25,6 +25,9 @@ const PROXY_TILE = 2048;
 const GROUND_CELL = 128;
 /** Prisms lower or smaller than this are left out (a few pixels past the far plane). */
 const MIN_HEIGHT = 3;
+/** Between the build's steps (step): pieces of the land's triangles cut into cells, buildings boxed, about a millisecond. */
+const FAR_PIECES_A_STEP = 600;
+const BUILDINGS_A_STEP = 40;
 const MIN_AREA = 30;
 /** The town's ground from afar: paving, asphalt and lawn together. */
 const GROUND = new THREE.Color(0x8f8c84);
@@ -95,6 +98,8 @@ export class MiamiFar {
   private readonly tiles: { mesh: THREE.Mesh; sphere: THREE.Sphere }[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
+  /** The build, while it runs (step). */
+  private job: Generator<void, void> | null;
   /** Triangles in all its meshes, and those drawn this frame (tests and the debug readout). */
   readonly counts = { tiles: 0, triangles: 0, drawn: 0 };
 
@@ -117,7 +122,23 @@ export class MiamiFar {
     m.opacityNode = select(depth.lessThan(cameraFar), float(0), float(1));
     m.alphaTest = 0.5;
     this.material = m;
+    this.job = this.build(d, lands);
+  }
 
+  /** Builds on for about `ms` this frame (MiamiView.update): the meshes join the group as they're made. True once done. */
+  step(ms: number): boolean {
+    if (this.job && stepFor(this.job, ms)) this.job = null;
+    return !this.job;
+  }
+
+  /** Builds it all now (tests). */
+  buildAll(): void {
+    if (this.job) drain(this.job);
+    this.job = null;
+  }
+
+  private *build(d: MiamiBlockout, lands: readonly Land[]): Generator<void, void> {
+    const m = this.material;
     const parts = new Map<string, Part>();
     const at = (x: number, z: number) => {
       const key = `${Math.floor(x / PROXY_TILE)},${Math.floor(z / PROXY_TILE)}`;
@@ -131,13 +152,21 @@ export class MiamiFar {
       if (!ring || l.kind === 'bridge') continue;
       const tone = l.kind === 'sand' ? SAND : GROUND;
       const tris = triangulate(ring);
+      yield;
+      let work = 0;
       for (let t = 0; t < tris.length; t += 3) {
+        // (Counted in pieces cut, not triangles: ear clipping's slivers cross dozens of cells each.)
+        if (work >= FAR_PIECES_A_STEP) {
+          work = 0;
+          yield;
+        }
         const tri = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!].map(([x, z]) => [x, z] as [number, number]);
         const xs = tri.map((p) => p[0]);
         const zs = tri.map((p) => p[1]);
         for (let cx = Math.floor(Math.min(...xs) / C); cx <= Math.floor(Math.max(...xs) / C); cx++) {
           for (let cz = Math.floor(Math.min(...zs) / C); cz <= Math.floor(Math.max(...zs) / C); cz++) {
             const piece = clipToBox(tri, cx * C, (cx + 1) * C, cz * C, (cz + 1) * C);
+            work++;
             if (piece.length < 3) continue;
             const part = at((cx + 0.5) * C, (cz + 0.5) * C);
             const v0 = part.vertices;
@@ -155,6 +184,7 @@ export class MiamiFar {
     const head = new THREE.Color();
     const roof = new THREE.Color();
     for (let b = 0; b < d.ids.length; b++) {
+      if (b && b % BUILDINGS_A_STEP === 0) yield;
       let tallest = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
       const tone = massingTone(d.ids[b]!, tallest);
@@ -200,12 +230,18 @@ export class MiamiFar {
     }
     for (const part of parts.values()) {
       if (!part.idx.length) continue;
+      // An attribute a step (a square's arrays run to a few hundred thousand numbers).
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
+      yield;
       g.setAttribute('normal', new THREE.Float32BufferAttribute(part.nrm, 3));
+      yield;
       g.setAttribute('color', new THREE.Float32BufferAttribute(part.col, 3));
+      yield;
       g.setAttribute('ao', new THREE.Float32BufferAttribute(part.ao, 1));
+      yield;
       g.setIndex(part.idx);
+      yield;
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, m);
       mesh.name = 'miami-far';
@@ -218,6 +254,7 @@ export class MiamiFar {
       this.tiles.push({ mesh, sphere: g.boundingSphere!.clone() });
       this.counts.tiles++;
       this.counts.triangles += part.idx.length / 3;
+      yield;
     }
   }
 

@@ -56,9 +56,11 @@ class Tiles {
     const key = `${Math.floor(x / GROUND_TILE)},${Math.floor(z / GROUND_TILE)}`;
     return this.parts.get(key) ?? this.parts.set(key, new Part()).get(key)!;
   }
-  geometries(): THREE.BufferGeometry[] {
-    return [...this.parts.values()].filter((p) => p.idx.length).map((p) => p.geometry());
+  /** Each square's mesh, one at a time. */
+  *build(): Generator<THREE.BufferGeometry> {
+    for (const p of this.parts.values()) if (p.idx.length) yield p.geometry();
   }
+
 }
 
 /** A convex polygon (x, z) clipped to a box (Sutherland-Hodgman). */
@@ -85,6 +87,43 @@ export function clipToBox(poly: [number, number][], x0: number, x1: number, z0: 
 
 /** The ground of `lands` (Miami's), with `all` (the layout's lands) to judge which edges meet the water. */
 export function miamiGround(lands: readonly Land[], all: readonly Land[]): MiamiGroundParts {
+  return drain(miamiGroundBuild(lands, all));
+}
+
+/** Runs a build to its end at once (tests, and anything that can't wait). */
+export function drain<T>(job: Generator<void, T>): T {
+  for (;;) {
+    const r = job.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * Steps a build for about `ms` milliseconds of this frame (at least one step): its result once it's done, else
+ * undefined. The client's own clock (shared code never reads one): each step is a fraction of a millisecond.
+ */
+export function stepFor<T>(job: Generator<void, T>, ms: number): { value: T } | undefined {
+  const start = performance.now();
+  do {
+    const r = job.next();
+    if (r.done) return { value: r.value };
+  } while (performance.now() - start < ms);
+  return undefined;
+}
+
+/** A land's ground triangles, and the pieces they're cut into, between a build's steps (about a millisecond). */
+const TRIANGLES_A_STEP = 200;
+
+/** miamiGround a step at a time (a land's triangles a few dozen a step, its walls, each mesh): MiamiView spreads it over frames. */
+export function* miamiGroundBuild(lands: readonly Land[], all: readonly Land[]): Generator<void, MiamiGroundParts> {
+  // Each ring's grid and triangles first, a step each (the largest few milliseconds apiece): everything after reuses them.
+  for (const l of lands) {
+    if (!l.outline || l.kind === 'bridge') continue;
+    coastGrid(l.outline);
+    yield;
+    triangulate(l.outline);
+    yield;
+  }
   const paving = new Tiles();
   const sand: THREE.BufferGeometry[] = [];
   const wall = new WallBuilder();
@@ -93,6 +132,7 @@ export function miamiGround(lands: readonly Land[], all: readonly Land[]): Miami
     const ring = l.outline;
     if (!ring || l.kind === 'bridge') continue;
     const tris = triangulate(ring);
+    yield;
     if (l.kind === 'sand') {
       // An edge faces the sea where the water is a metre out from its middle (not the town behind the beach).
       const g = coastGrid(ring);
@@ -103,16 +143,23 @@ export function miamiGround(lands: readonly Land[], all: readonly Land[]): Miami
         return wet(all, (g.ax[e]! + g.bx[e]!) / 2 + g.nxs[e]!, (g.az[e]! + g.bz[e]!) / 2 + g.nzs[e]!);
       };
       sand.push(...sandCoast(ring, tris, seaward));
+      yield;
       continue;
     }
     // Each triangle cut into the squares it crosses (the coast's ear clipping leaves long slivers).
+    let work = 0;
     for (let t = 0; t < tris.length; t += 3) {
+      if (++work >= TRIANGLES_A_STEP) {
+        work = 0;
+        yield;
+      }
       const tri = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!].map(([x, z]) => [x, z] as [number, number]);
       const xs = tri.map((p) => p[0]);
       const zs = tri.map((p) => p[1]);
       for (let tx = Math.floor(Math.min(...xs) / T); tx <= Math.floor(Math.max(...xs) / T); tx++) {
         for (let tz = Math.floor(Math.min(...zs) / T); tz <= Math.floor(Math.max(...zs) / T); tz++) {
           const piece = clipToBox(tri, tx * T, (tx + 1) * T, tz * T, (tz + 1) * T);
+          work++;
           if (piece.length < 3) continue;
           const part = paving.at((tx + 0.5) * T, (tz + 0.5) * T);
           const v0 = part.pos.length / 3;
@@ -126,9 +173,20 @@ export function miamiGround(lands: readonly Land[], all: readonly Land[]): Miami
         }
       }
     }
+    yield;
     wall.coast(l, coastWalls(all, l));
+    yield;
   }
-  return { paving: paving.geometries(), sand, seawall: wall.tiles.geometries() };
+  const out: MiamiGroundParts = { paving: [], sand, seawall: [] };
+  for (const g of paving.build()) {
+    out.paving.push(g);
+    yield;
+  }
+  for (const g of wall.tiles.build()) {
+    out.seawall.push(g);
+    yield;
+  }
+  return out;
 }
 
 /** Seawall strips along runs of walled coast edges: the face to the land, the top, the face to the water, the ends. */

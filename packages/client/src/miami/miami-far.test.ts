@@ -22,6 +22,7 @@ describe("real Miami past the far plane (miami-far.ts)", () => {
 
   it('draws the ground and every building as a box, in a few squares, each one draw within the vertex-buffer limit', () => {
     const far = new MiamiFar(d, MIAMI_LANDS);
+    far.buildAll();
     expect(far.counts.tiles).toBeGreaterThan(5);
     expect(far.counts.tiles).toBeLessThan(80);
     // About ten triangles a prism (80k) and the ground in 128 m cells (25k); only the squares past the far plane draw.
@@ -36,6 +37,7 @@ describe("real Miami past the far plane (miami-far.ts)", () => {
 
   it('shows only the squares ahead of the camera that reach past its far plane', () => {
     const far = new MiamiFar(d, MIAMI_LANDS);
+    far.buildAll();
     // On Ocean Drive looking north up the beach, Low's far plane.
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 720);
     camera.position.set(4580, 2, 3765);
