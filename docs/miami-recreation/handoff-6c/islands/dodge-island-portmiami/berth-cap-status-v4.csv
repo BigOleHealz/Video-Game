@@ -1,0 +1,7 @@
+parent_5c_id,berth,historical_5c_proxy_m_navd88,historical_5c_proxy_kind,historical_edge_stations,historical_station_median_min_m_navd88,historical_station_median_p50_m_navd88,historical_station_median_max_m_navd88,historical_edge_working_uncertainty_m,dec_2026_physical_cap_m_navd88,status,project_source_url
+5c-port-cruise-berth-4,4,1.84,2021 inland apron median,17,1.605,1.895,1.985,0.35,,2021 cap-area stations; modern as-built unverified,https://www.miamidade.gov/apps/BOCC/GovAction/legislativeitem/262112
+5c-port-cruise-berth-5,5,1.81,2021 inland apron median,4,1.755,1.942,1.970,0.35,,2021 cap-area stations; modern as-built unverified,https://www.miamidade.gov/apps/BOCC/GovAction/legislativeitem/262112
+5c-port-cruise-berth-6,6,1.82,2021 inland apron median,3,1.731,1.751,1.971,0.35,,2021 cap-area stations; modern as-built unverified,https://www.miamidade.gov/apps/BOCC/GovAction/legislativeitem/262112
+5c-port-cruise-berth-8,8,2.21,2021 pre-project historical ground,0,,,,,,2021 cloud predates replacement bulkhead; installed cap unverified,https://www.exp.com/experience/portmiami-msc-terminal-terminal-aa/
+5c-port-cruise-berth-9,9,2.53,2021 pre-project historical ground,0,,,,,,2021 cloud predates replacement bulkhead; installed cap unverified,https://www.exp.com/experience/portmiami-msc-terminal-terminal-aa/
+5c-port-cruise-berth-10,10,2.87,2021 pre-project historical ground,0,,,,,,2021 cloud predates planned berth; design and early works observed,https://documents.miamidade.gov/opba/2026/2026-10-20-bcc-agenda-notes.pdf#page=29
