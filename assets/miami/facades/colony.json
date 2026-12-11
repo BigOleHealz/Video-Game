@@ -1,0 +1,229 @@
+{
+  "key": "colony",
+  "buildingId": "sb-w435587753",
+  "gameName": "The Coloni",
+  "floors": 3,
+  "groundM": 3.9,
+  "floorToFloorM": 3.0,
+  "parapetM": 1.35,
+  "windowPattern": "punched",
+  "colours": {
+    "wall": "#f3f1ea",
+    "trim": "#4e74b3",
+    "accent": "#8fb8e0",
+    "glass": "#465f6b",
+    "frame": "#ece9e1",
+    "neon": "#3a74ff",
+    "porch": "#d9d2c4",
+    "base": "#c9c4b8"
+  },
+  "corners": [
+    {
+      "at": 0,
+      "radius": 0.7
+    },
+    {
+      "at": 1,
+      "radius": 0.7
+    }
+  ],
+  "groundUse": "cafe",
+  "litShare": 0.4,
+  "rooftop": {
+    "units": 2,
+    "bulkhead": true
+  },
+  "faces": [
+    {
+      "edge": 0,
+      "bays": [
+        {
+          "w": 0,
+          "windows": [
+            "shopfront",
+            "corner"
+          ]
+        },
+        {
+          "w": 1.3,
+          "windows": [
+            "shopfront",
+            "single"
+          ],
+          "windowW": 0.7
+        },
+        {
+          "w": 1.9,
+          "windows": [
+            "door",
+            "none"
+          ]
+        },
+        {
+          "w": 1.3,
+          "windows": [
+            "shopfront",
+            "single"
+          ],
+          "windowW": 0.7
+        },
+        {
+          "w": 0,
+          "windows": [
+            "shopfront",
+            "corner"
+          ]
+        }
+      ],
+      "features": [
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2
+          ],
+          "out": 0.55,
+          "thick": 0.14,
+          "colour": "wall",
+          "wrap": 3
+        },
+        {
+          "type": "band",
+          "y0": 3.55,
+          "y1": 3.85,
+          "colour": "trim",
+          "out": 0.02
+        },
+        {
+          "type": "band",
+          "y0": 6.55,
+          "y1": 6.85,
+          "colour": "trim",
+          "out": 0.02
+        },
+        {
+          "type": "band",
+          "y0": 9.55,
+          "y1": 9.85,
+          "colour": "trim",
+          "out": 0.02
+        },
+        {
+          "type": "band",
+          "y0": 10.45,
+          "y1": 10.85,
+          "colour": "accent",
+          "lines": 3,
+          "out": 0.02
+        },
+        {
+          "type": "neonLine",
+          "u0": 0.7,
+          "u1": 4.2,
+          "y": 3.5,
+          "out": 0.05,
+          "colour": "neon"
+        },
+        {
+          "type": "neonLine",
+          "u0": 7.68,
+          "u1": 11.18,
+          "y": 3.5,
+          "out": 0.05,
+          "colour": "neon"
+        },
+        {
+          "type": "crown",
+          "u0": 3.9,
+          "u1": 7.98,
+          "steps": [
+            {
+              "inset": 0,
+              "h": 0.6
+            },
+            {
+              "inset": 0.7,
+              "h": 0.5
+            }
+          ],
+          "colour": "wall"
+        },
+        {
+          "type": "canopy",
+          "u0": 4.2,
+          "u1": 7.68,
+          "y": 3.0,
+          "out": 3.4,
+          "thick": 0.7,
+          "colour": "wall",
+          "neon": "neon",
+          "sign": {
+            "text": "COLONI",
+            "colour": "neon"
+          }
+        },
+        {
+          "type": "fin",
+          "u": 5.94,
+          "w": 0.6,
+          "out": 1.6,
+          "y0": 3.7,
+          "y1": 15.8,
+          "shape": "plain",
+          "colour": "wall",
+          "neon": "neon",
+          "sign": {
+            "text": "COLONI",
+            "colour": "neon"
+          }
+        },
+        {
+          "type": "porch",
+          "out": 3.6,
+          "h": 0.5,
+          "rail": true,
+          "steps": true,
+          "cafe": 4
+        }
+      ]
+    },
+    {
+      "edge": [
+        1,
+        3
+      ],
+      "windows": [
+        "single",
+        "pair"
+      ],
+      "spacing": 3.6
+    },
+    {
+      "edge": 2,
+      "windows": [
+        "none",
+        "single"
+      ],
+      "spacing": 3.4
+    }
+  ],
+  "provenance": {
+    "roof": "measured",
+    "footprint": "measured",
+    "floors": "estimated (codex handoff-2 v3)",
+    "storeyHeights": "estimated",
+    "colours": "estimated (codex handoff-2 v3 swatches #EEEAE0 / #4E71B1)",
+    "signAndCanopy": "published",
+    "eyebrowsAndCorners": "published",
+    "crown": "published",
+    "windows": "estimated",
+    "porch": "estimated"
+  },
+  "refs": {
+    "photos": [
+      "https://commons.wikimedia.org/wiki/File:Colony_Hotel_(Miami_Beach).jpg",
+      "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Colony_Hotel_(2011).jpg"
+    ],
+    "notes": "Commons photos could not be opened from this machine (Wikimedia blocked; ruskinarc.com, sah-archipedia.org and bluffton.edu also unreachable), so nothing was read off a photo. Published facts (from web-search summaries of the MDPL/Ruskin ARC 736 Ocean Dr record, SAH Archipedia, Miami New Times 'Miami Icons' and a Bluffton University page): Henry Hohauser 1935; symmetrical primary facade; inverted-T sign (vertical name fin standing on a horizontal neon marquee); continuous wraparound eyebrows rounded at the NE and SE corners; ribbon/steel corner windows in the outer bays; stepped ziggurat parapet; horizontal (teal/blue) banding between the floors; a wave/speed-line motif below the roofline. From memory/estimated: storey heights (fitted to the 11.25 m LiDAR roof), fin height (~4.5 m above the parapet), fin depth and thickness, canopy size, the narrow single windows flanking the fin, the corner radius (0.7 m, standing in for a near-sharp corner with wrapped corner glass), the colours (Codex swatches, tuned), the blue neon lines either side of the marquee, the porch terrace with caf\u00e9 tables, and all side/rear windows. Sign text is the parody name COLONI."
+  }
+}

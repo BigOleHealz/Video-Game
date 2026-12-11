@@ -10,7 +10,7 @@ The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts`
 - A face's own frame: `u` runs along the wall from its **left end as seen from outside, facing it** (0 to the edge's length); `y` is up from the ground; `out` is outward from the wall plane (negative is a recess). `faceFrames(outline)` gives each face's left end, directions, length and compass `facing` (0 N, 90 E).
 - To find which edge is which: `node tools/miami/deco-shots.mjs --key <hero> --frames` (or `--id <footprint id>`) prints every edge's length, compass facing and which vertex its `u` 0 is. Ocean Drive fronts face about 90 to 100 degrees; the screenshot presets frame the face looking nearest east.
 - `site` items are in world metres (x east, z south).
-- Storeys: storey 0 is the ground floor (`groundM` tall); storey `s` starts at `groundM + (s - 1) * floorToFloorM`. The roof (top of parapet) is `groundM + (floors - 1) * floorToFloorM + parapetM` and must match the footprint's measured `roofM` within 0.5 m.
+- Storeys: storey 0 is the ground floor (`groundM` tall); storey `s` starts at `groundM + (s - 1) * floorToFloorM`. The roof (top of parapet) is `groundM + (floors - 1) * floorToFloorM + parapetM` and must match the footprint's measured `roofM` within 0.5 m (with `volumes`, the tallest roof built, towers aside, must).
 
 ## A record by example
 
@@ -53,7 +53,7 @@ The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts`
 | --- | --- | --- |
 | floors | `floors` | Whole storeys including the ground floor. |
 | floor_to_floor_m | `floorToFloorM` | Upper storeys. The ground floor is `groundM` (usually taller: 3.8 to 4.5 m). Fit `groundM` and `parapetM` so the roof matches `roofM` within 0.5 m. |
-| podium height / setbacks | `faces[].bays[].top`, `out`, `setback` | A bay with `top` above the roof is a tower bay or frontispiece; `top` below the roof steps the wall above back by `setback` (default 2.5 m). Separate stacked volumes are not supported yet (see Limits). |
+| podium height / setbacks | `faces[].bays[].top`, `out`, `setback` | A bay with `top` above the roof is a tower bay or frontispiece; `top` below the roof steps the wall above back by `setback` (default 2.5 m). Wings of another height and blocks or towers on the roof: `volumes` (see Stacked massing). |
 | window pattern | `windowPattern` and per bay `windows` | `punched`, `ribbon` or `corner-wrap` for faces with no spec; bays name a `WindowKind` per storey (below). |
 | glass tint | `colours.glass` | The glazing colour by day. Frames are `colours.frame`. |
 | main colours | `colours.wall`, `colours.trim`, `colours.accent`, `colours.accent2` | Plus `neon`, `neon2`, `awning`, `porch`, `base` (a plinth band along the ground). Parts name these or give a `#rrggbb`. |
@@ -100,6 +100,17 @@ Sign text is always the parody name (`gameName`), never the real one. `glow` (de
 
 Site items (`site`, world metres): `pool` (outline; sunk into a `deck` that contains it, otherwise raised with a low wall), `deck`, `bar` (with a `neon` edge), `wall`.
 
+## Stacked massing (`volumes`)
+
+One footprint, several heights. `volumes` (optional) lists parts whose roof differs from the record's main one; storeys keep the record's `groundM` and `floorToFloorM`, and a volume's roof is `groundM + (floors - 1) * floorToFloorM + parapetM` (its `parapetM` defaults to the record's).
+
+- **Wing** `{ "from": 1, "to": 8, "floors": 4 }`: the outline from vertex `from` round to vertex `to`, closed by the straight chord from `to` back to `from` (it must run inside the footprint). Its faces (edges `from` .. `to - 1`) build to the wing's storeys and roof, so their features should stop at its top storey; the rest keeps the record's. Where the two roofs differ the taller side's wall stands on the chord over the lower roof, with windows on the storeys that clear it. Lower or taller than the main. Wings may not share edges, and a rounded corner may not sit on a wing's end vertex.
+- **Block** `{ "outline": [[x, z], ...], "floors": 6 }` (world metres, inside the footprint): stands on the roof under it (a wing's if its centre is in one, else the main) and rises to its own roof with walls and windows on every side: a rooftop addition, a stair or lift tower, a stepped tower (overlap neighbouring blocks by 0.2 m so their parapets hide inside each other). Keep it a little inside the outline (0.3 m clears the parapet).
+- **Tower** (a block with `"tower": true`): like fins and pylons it may rise past the measured roof, so the roof check leaves it out. All towers together may cover at most a tenth of the footprint: the LiDAR roof is the P90 of the roof points, so anything bigger would have set it.
+- `windows` (one kind, default `single`) and `spacing` (default 3.1 m) dress a volume's own walls; `colour` its stucco; `rooftop` its furniture (a wing defaults to the record's, a block to one AC unit). Roof furniture keeps off blocks.
+
+`checkFacade` checks the tallest roof built (main or volume, towers aside) against the footprint's `roofM`, so a record can't hide a wrong main roof under a taller volume, or rise past the LiDAR outside a slim tower. The Brooklyner (`clevelander.json`) uses all three: a four-storey west wing, a six-storey block at the measured 20.7 m roof, and a stepped tower to 24.8 m.
+
 Extensions added by the kit (all optional): `Bay.windowH`, `Bay.setback`, `FaceSpec.windowW`, `FaceSpec.windowH`, `fin.neon`, `rooftop { units, bulkhead, colour }` (default three AC units and a stair bulkhead, placed from the building id).
 
 ## Night
@@ -123,7 +134,7 @@ In the browser: `http://localhost:5173/?at=<x>,<z>,<yaw>&quality=low&time=22`.
 
 ## Limits (what the kit doesn't do yet)
 
-- One volume per footprint: towers set back over a podium need either bays with `top` (frontispieces) or a second footprint. A `top` below the roof makes a setback whose terrace sits under the main roof's edge (reads as a loggia).
+- Stacked massing is by `volumes` (wings bounded by outline vertices and a chord, blocks on a roof). A setback that doesn't fall on outline vertices still needs a bay `top` below the roof, whose terrace sits under the roof's edge (reads as a loggia). Face features (signs, neon lines) can reach a block's walls by `out` (negative, measured from the face's plane); bands and eyebrows can't.
 - Rounded corners only on convex corners; the tangent length is capped at half of each edge.
 - Eyebrows that wrap a sharp corner onto a face that has its own eyebrow at the same height will overlap: give the wrap to one face only.
 - Heroes are not destructible and have no colliders of their own yet (the MI3 blockout keeps their footprint colliders).

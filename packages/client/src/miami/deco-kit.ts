@@ -6,6 +6,8 @@ import {
   outlineArea,
   recordRoofM,
   storeyBase,
+  volumeRoofM,
+  wingVertices,
   type Bay,
   type ColourRef,
   type FaceFrame,
@@ -14,7 +16,9 @@ import {
   type Feature,
   type Rng,
   type SignSpec,
+  type RooftopSpec,
   type SiteItem,
+  type Volume,
   type WindowKind,
 } from '@game/shared';
 import { hexToLinear } from '../kit/assemble';
@@ -425,8 +429,16 @@ export class DecoBuilder {
 class HeroBuild {
   private readonly frames: FaceFrame[];
   private readonly n: number;
-  private readonly roof: number;
-  private readonly deck: number;
+  /** The roof, deck and storeys of the volume being built (the record's, or a wing's or block's: see `use`). */
+  private roof: number;
+  private deck: number;
+  private floors: number;
+  /** Per edge, the wing its face belongs to (undefined: the main volume). */
+  private readonly edgeVol: (Volume | undefined)[] = [];
+  /** Outline vertices at the ends of wings (their chords start there). */
+  private readonly wingEnds = new Set<number>();
+  /** Blocks standing on the roof being furnished (its AC units and bulkhead keep off them). */
+  private blocks: [number, number][][] = [];
   private readonly y0: number;
   private readonly rng: Rng;
   private readonly arcs = new Map<number, Arc>();
@@ -451,6 +463,13 @@ class HeroBuild {
     this.sign = outlineArea(outline) > 0 ? 1 : -1;
     this.roof = recordRoofM(r);
     this.deck = this.roof - r.parapetM;
+    this.floors = r.floors;
+    for (const v of r.volumes ?? []) {
+      if (v.from === undefined || v.to === undefined) continue;
+      const vs = wingVertices(v, this.n);
+      for (let k = 0; k + 1 < vs.length; k++) this.edgeVol[vs[k]!] = v;
+      this.wingEnds.add(v.from).add(v.to);
+    }
     const g = opts.groundY ?? (() => 0);
     this.y0 = Math.min(...outline.map(([x, z]) => g(x, z)));
     this.rng = createRng(hashString(r.buildingId));
@@ -543,13 +562,25 @@ class HeroBuild {
     return this.arcs.get(atStart ? e : (e + 1) % this.n);
   }
 
+  /** Build to a volume's storeys and roof from here on (undefined: the record's own). */
+  private use(v: Volume | undefined): void {
+    this.floors = v ? v.floors : this.r.floors;
+    this.roof = v ? volumeRoofM(this.r, v) : recordRoofM(this.r);
+    this.deck = this.roof - (v?.parapetM ?? this.r.parapetM);
+  }
+
   *build(): Generator<void> {
     for (let e = 0; e < this.n; e++) {
+      this.use(this.edgeVol[e]);
       this.buildFace(e);
       yield;
     }
-    for (const arc of this.arcs.values()) this.buildArc(arc);
-    this.buildRoof();
+    for (const arc of this.arcs.values()) {
+      this.use(this.edgeVol[arc.vertex]);
+      this.buildArc(arc);
+    }
+    this.use(undefined);
+    this.buildVolumes();
     yield;
     for (const it of this.r.site ?? []) this.buildSite(it);
   }
@@ -669,7 +700,7 @@ class HeroBuild {
   private bayOpenings(bay: LaidBay, prev: LaidBay | undefined, next: LaidBay | undefined): Opening[] {
     const ops: Opening[] = [];
     const w = bay.u1 - bay.u0;
-    for (let s = 0; s < this.r.floors; s++) {
+    for (let s = 0; s < this.floors; s++) {
       const kind = this.kindAt(bay.spec.windows, s);
       if (kind === 'none') continue;
       const [sill, head] = this.windowSpan(s, kind, bay.spec.windowH);
@@ -1000,7 +1031,7 @@ class HeroBuild {
     const a = endBay(ein);
     const c = endBay(eout);
     const bands: [number, number][] = [];
-    for (let s = 1; s < this.r.floors; s++) {
+    for (let s = 1; s < this.floors; s++) {
       const ka = a ? this.kindAt(a.spec.windows, s) : 'none';
       const kc = c ? this.kindAt(c.spec.windows, s) : 'none';
       if (ka === 'corner' || kc === 'corner') {
@@ -1066,10 +1097,11 @@ class HeroBuild {
   // --- Roof ---------------------------------------------------------------------------------------------------------
 
   /** The outline with its rounded corners swept as arcs, in the outline's winding. */
-  private ring(): [number, number][] {
+  /** The roof ring through outline vertices `verts` (default all), rounded corners swept (none at a wing's ends). */
+  private ring(verts: readonly number[] = Array.from({ length: this.n }, (_, i) => i)): [number, number][] {
     const out: [number, number][] = [];
-    for (let v = 0; v < this.n; v++) {
-      const arc = this.arcs.get(v);
+    for (const v of verts) {
+      const arc = this.wingEnds.has(v) ? undefined : this.arcs.get(v);
       if (!arc) {
         out.push([this.outline[v]![0], this.outline[v]![1]]);
         continue;
@@ -1117,9 +1149,108 @@ class HeroBuild {
     return [-this.sign * dz, this.sign * dx];
   }
 
-  private buildRoof(): void {
+  /**
+   * The roofs: the main one over the footprint (less its wings), each wing's over its part with the taller side's wall
+   * on the chord between them, then the blocks standing on whichever roof is under them. A record with no volumes builds
+   * exactly the one roof it always did.
+   */
+  private buildVolumes(): void {
+    const vols = this.r.volumes ?? [];
+    const wings = vols.filter((v) => v.from !== undefined && v.to !== undefined);
+    const inWing = new Set<number>();
+    for (const w of wings) for (const v of wingVertices(w, this.n).slice(1, -1)) inWing.add(v);
+    const mainVerts = Array.from({ length: this.n }, (_, i) => i).filter((v) => !inWing.has(v));
+    // Roof furniture keeps off the blocks.
+    this.blocks = vols.flatMap((v) => (v.outline && v.outline.length >= 3 ? [v.outline] : []));
+    this.use(undefined);
+    this.buildRoof(this.ring(mainVerts), this.r.rooftop ?? {}, 'roof');
+    const wingRings = wings.map((w) => this.ring(wingVertices(w, this.n)));
+    wings.forEach((w, i) => {
+      this.use(w);
+      this.buildRoof(wingRings[i]!, w.rooftop ?? this.r.rooftop ?? {}, `wing${i}`);
+    });
+    this.blocks = [];
+    wings.forEach((w) => this.chordWall(w));
+    vols.forEach((v, i) => {
+      if (!v.outline || v.outline.length < 3) return;
+      // The roof under the block: a wing's if its centre is in one, else the main.
+      const [cx, cz] = centroid(v.outline);
+      const k = wingRings.findIndex((ring) => pointIn(ring, cx, cz));
+      this.use(k >= 0 ? wings[k] : undefined);
+      this.buildBlock(v, this.deck, `block${i}`);
+    });
+    this.use(undefined);
+  }
+
+  /** The wall on a wing's chord where its roof and the main one differ: the taller side's, standing over the lower roof. */
+  private chordWall(w: Volume): void {
+    this.use(undefined);
+    const [mainRoof, mainDeck] = [this.roof, this.deck];
+    this.use(w);
+    const [wingRoof, wingDeck] = [this.roof, this.deck];
+    if (Math.abs(wingRoof - mainRoof) < 0.05) return;
+    const wingLower = wingRoof < mainRoof;
+    // The chord in the wing ring's order runs from `to` back to `from`; its inward normal points into the wing.
+    const [ax, az] = this.outline[w.to!]!;
+    const [bx, bz] = this.outline[w.from!]!;
+    const inn = this.inward(ax, az, bx, bz);
+    const n: [number, number] = wingLower ? inn : [-inn[0], -inn[1]];
+    this.use(wingLower ? undefined : w);
+    this.volumeWall(ax, az, bx, bz, n, wingLower ? wingDeck : mainDeck, wingLower ? wingRoof : mainRoof, this.col(wingLower ? undefined : w.colour), wingLower ? undefined : w);
+  }
+
+  /** A block on a roof: walls with windows above the roof it stands on, then its own deck, parapet and roof furniture. */
+  private buildBlock(v: Volume, baseDeck: number, seed: string): void {
+    let ring = v.outline!.map(([x, z]): [number, number] => [x, z]);
+    if ((outlineArea(ring) > 0 ? 1 : -1) !== this.sign) ring = ring.reverse();
+    this.use(v);
+    const c = this.col(v.colour);
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i]!;
+      const [bx, bz] = ring[(i + 1) % ring.length]!;
+      const inn = this.inward(ax, az, bx, bz);
+      this.volumeWall(ax, az, bx, bz, [-inn[0], -inn[1]], baseDeck, baseDeck + 0.15, c, v);
+    }
+    this.buildRoof(ring, v.rooftop ?? { units: 1, bulkhead: false }, seed);
+  }
+
+  /**
+   * A plain wall from a to b, facing n, from `y0` (the deck it stands on) to the current volume's roof, with windows on
+   * its storeys whose sills clear `above` by 0.15 m (a lower roof's coping, or the deck a block stands on). `v` names
+   * the window kind and spacing.
+   */
+  private volumeWall(ax: number, az: number, bx: number, bz: number, n: [number, number], y0: number, above: number, colour: Rgb, v: Volume | undefined): void {
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 0.05) return;
+    // The viewer faces the wall looking along -n; their right, (nz, -nx), runs u from the wall's left end.
+    const [rx, rz] = [n[1], -n[0]];
+    const forward = (bx - ax) * rx + (bz - az) * rz > 0;
+    const f: Frame = { ox: forward ? ax : bx, oy: this.y0, oz: forward ? az : bz, ux: rx, uz: rz, nx: n[0], nz: n[1] };
+    const kind = v?.windows ?? 'single';
+    const k = len < 1.6 || kind === 'none' ? 0 : Math.max(1, Math.round(len / (v?.spacing ?? 3.1)));
+    const windows: WindowKind[] = [];
+    for (let s = 0; s < this.floors; s++) windows.push(s > 0 && this.windowSpan(s, kind)[0] >= above + 0.15 ? kind : 'none');
+    const count = Math.max(1, k);
+    for (let i = 0; i < count; i++) {
+      const bay: LaidBay = {
+        u0: (i * len) / count,
+        u1: ((i + 1) * len) / count,
+        out: 0,
+        top: this.roof,
+        setback: 0,
+        colour,
+        spec: { w: len / count, windows: k ? windows : 'none' },
+        roundL: false,
+        roundR: false,
+      };
+      const ops = this.bayOpenings(bay, undefined, undefined);
+      this.panel(f, bay.u0, bay.u1, y0, this.roof, 0, colour, ops);
+      for (const o of ops) this.opening(f, colour, o, 0);
+    }
+  }
+
+  private buildRoof(outer: [number, number][], spec: RooftopSpec, seed: string): void {
     const b = this.b;
-    const outer = this.ring();
     const inner = this.inset(outer, PARAPET_T);
     const y = this.y0;
     // The deck, triangulated inside the parapet.
@@ -1153,19 +1284,19 @@ class HeroBuild {
       b._quad('wall', [[i0[0], y + this.roof, i0[1]], [i1[0], y + this.roof, i1[1]], [i1[0], y + top, i1[1]], [i0[0], y + top, i0[1]]], [nIn[0], 0, nIn[1]], [[s, 0], [s + len, 0], [s + len, 0.07], [s, 0.07]], this.c.trim);
       s += len;
     }
-    this.rooftop(inner);
+    this.rooftop(inner, spec, seed);
   }
 
   /** AC units and a stair bulkhead on the deck, placed from the building id. */
-  private rooftop(inner: [number, number][]): void {
-    const spec = this.r.rooftop ?? {};
-    const rng = createRng(hashString(`${this.r.buildingId}:roof`));
+  private rooftop(inner: [number, number][], spec: RooftopSpec, seed: string): void {
+    const rng = createRng(hashString(`${this.r.buildingId}:${seed}`));
     const xs = inner.map((p) => p[0]);
     const zs = inner.map((p) => p[1]);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const clear = (x: number, z: number) => pointIn(inner, x, z) && !this.blocks.some((ring) => pointIn(ring, x, z));
     const inside = (x: number, z: number, pad: number) => {
-      if (!pointIn(inner, x, z)) return false;
-      for (const [dx, dz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad], [pad, pad], [-pad, -pad], [pad, -pad], [-pad, pad]] as const) if (!pointIn(inner, x + dx, z + dz)) return false;
+      if (!clear(x, z)) return false;
+      for (const [dx, dz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad], [pad, pad], [-pad, -pad], [pad, -pad], [-pad, pad]] as const) if (!clear(x + dx, z + dz)) return false;
       return true;
     };
     const placed: [number, number, number][] = [];

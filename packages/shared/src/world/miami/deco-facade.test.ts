@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFacade, colourOf, faceFrames, outlineArea, recordRoofM, storeyBase, type FacadeRecord } from './deco-facade';
+import { checkFacade, colourOf, faceFrames, outlineArea, recordRoofM, storeyBase, tallestRoofM, volumeRoofM, wingVertices, type FacadeRecord } from './deco-facade';
 
 /** A 10 m square, clockwise seen from above (x east, z south): north edge first, then east, south, west. */
 const CW: [number, number][] = [
@@ -105,5 +105,79 @@ describe('facade records (deco-facade.ts)', () => {
     expect(errs).toMatch(/litShare/);
     expect(errs).toMatch(/colour 'accent' is neither/);
     expect(checkFacade(record({ refs: { photos: [] } }), CW, 11).join()).toMatch(/photo/);
+  });
+
+  describe('stacked massing (volumes)', () => {
+    /** A 20 by 10 m bar, clockwise, with a vertex halfway along each long side: the east half (vertices 1 to 4) is a wing. */
+    const BAR: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [20, 0],
+      [20, 10],
+      [10, 10],
+      [0, 10],
+    ];
+
+    it('checks the tallest roof, main or volume, against the measured one', () => {
+      const low = record({ volumes: [{ from: 1, to: 4, floors: 2 }] });
+      expect(volumeRoofM(low, low.volumes![0]!)).toBeCloseTo(4 + 3 + 1);
+      expect(tallestRoofM(low)).toBeCloseTo(11);
+      expect(checkFacade(low, BAR, 11)).toEqual([]);
+      // A block on the roof two storeys up is now the tallest: the measured roof must be its.
+      const block = record({ volumes: [{ from: 1, to: 4, floors: 2 }, { outline: [[3, 3], [7, 3], [7, 7], [3, 7]], floors: 5, colour: 'trim' }] });
+      expect(tallestRoofM(block)).toBeCloseTo(17);
+      expect(checkFacade(block, BAR, 11).join()).toMatch(/builds a 17.00 m roof/);
+      expect(checkFacade(block, BAR, 17)).toEqual([]);
+      // A slim tower may rise past it (like a pylon), up to a tenth of the footprint between them.
+      const tower = record({ volumes: [{ outline: [[3, 3], [7, 3], [7, 7], [3, 7]], floors: 6, tower: true }] });
+      expect(tallestRoofM(tower)).toBeCloseTo(11);
+      expect(checkFacade(tower, BAR, 11)).toEqual([]);
+      const fat = record({ volumes: [{ outline: [[2, 2], [8, 2], [8, 8], [2, 8]], floors: 6, tower: true }] });
+      expect(checkFacade(fat, BAR, 11).join()).toMatch(/towers cover 18.0% of the footprint/);
+      expect(checkFacade(record({ volumes: [{ from: 1, to: 4, floors: 6, tower: true }] }), BAR, 11).join()).toMatch(/a tower is a block/);
+      // Without volumes the tallest roof is the main one.
+      expect(tallestRoofM(record())).toBe(recordRoofM(record()));
+    });
+
+    it('walks a wing round the outline, wrapping', () => {
+      expect(wingVertices({ from: 1, to: 4, floors: 1 }, 6)).toEqual([1, 2, 3, 4]);
+      expect(wingVertices({ from: 4, to: 1, floors: 1 }, 6)).toEqual([4, 5, 0, 1]);
+    });
+
+    it('catches unsound volumes', () => {
+      const bad = record({
+        corners: [{ at: 4, radius: 2 }],
+        colours: { wall: '#f4efe6', trim: '#7fc8d8', glass: '#5a7d8a', frame: '#e8e8e8' },
+        volumes: [
+          { from: 1, to: 4, floors: 2 },
+          { from: 3, to: 5, floors: 2 },
+          { from: 0, to: 1, floors: 2 },
+          { from: 2, to: 9, floors: 2 },
+          { floors: 2 },
+          { from: 0, to: 2, outline: [[1, 1], [2, 1], [2, 2]], floors: 2 },
+          { outline: [[1, 1], [25, 1], [2, 2]], floors: 2.5, colour: 'accent' },
+        ],
+      });
+      const errs = checkFacade(bad, BAR, 11).join('\n');
+      expect(errs).toMatch(/volume 1: edge 3 is in two wings/);
+      expect(errs).toMatch(/volume 2: a wing spans 2 to 4 edges, not 1/);
+      expect(errs).toMatch(/volume 3: from 2 and to 9 must be vertices/);
+      expect(errs).toMatch(/volume 4 needs either/);
+      expect(errs).toMatch(/volume 5 needs either/);
+      expect(errs).toMatch(/volume 6 has floors 2.5/);
+      expect(errs).toMatch(/block point \(25, 1\) is outside/);
+      expect(errs).toMatch(/rounded corner at vertex 4 is a wing's end/);
+      expect(errs).toMatch(/colour 'accent' is neither/);
+      // A chord that cuts across the outside (an L's notch) is refused.
+      const L: [number, number][] = [
+        [0, 0],
+        [10, 0],
+        [10, 4],
+        [4, 4],
+        [4, 10],
+        [0, 10],
+      ];
+      expect(checkFacade(record({ volumes: [{ from: 2, to: 4, floors: 2 }] }), L, 11).join()).toMatch(/chord from vertex 4 to 2 leaves the footprint/);
+    });
   });
 });

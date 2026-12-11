@@ -142,6 +142,41 @@ export interface RooftopSpec {
   colour?: ColourRef;
 }
 
+/**
+ * Stacked massing (optional): a part of the building whose height differs from the record's main one. Two kinds:
+ *
+ * - A **wing** (`from`, `to`): the footprint from vertex `from` round, in outline order, to vertex `to`, closed by the
+ *   straight chord from `to` back to `from` (which must run inside the footprint). Its faces (edges `from` .. `to - 1`)
+ *   build to this volume's storeys and roof, the rest of the footprint keeps the record's, and where the two roofs
+ *   differ the taller part's wall stands on the chord above the lower roof, with windows. Lower or taller than the main.
+ * - A **block** (`outline`, world metres, inside the footprint): stands on the roof under it (the main roof or a wing's)
+ *   and rises to its own roof with windows on every side: a rooftop addition, a stair or lift tower.
+ *
+ * Storeys share the record's `groundM` and `floorToFloorM`; a volume's roof is groundM + (floors - 1) * floorToFloorM +
+ * parapetM. `checkFacade` checks the tallest roof (main or volume, towers aside) against the footprint's measured one.
+ */
+export interface Volume {
+  from?: number;
+  to?: number;
+  outline?: [number, number][];
+  /** Whole storeys from the ground (a block's lower storeys are the roof it stands on). */
+  floors: number;
+  /** Default the record's. */
+  parapetM?: number;
+  /** Windows on the volume's own walls (a chord wall above a lower roof, a block's sides): one kind every `spacing` m. Default 'single' every 3.1 m. */
+  windows?: WindowKind;
+  spacing?: number;
+  colour?: ColourRef;
+  /** A wing's default is the record's rooftop; a block's is one AC unit and no bulkhead. */
+  rooftop?: RooftopSpec;
+  /**
+   * A slim block (a stepped tower, a sign or lift tower): like fins and pylons it may rise past the measured roof, so
+   * the roof check leaves it out. All of a record's towers together may cover at most a tenth of the footprint: more
+   * would lift the LiDAR's roof (the P90 of its roof points), so it would be a block.
+   */
+  tower?: boolean;
+}
+
 /** Things outside the building on its lot, in world metres: the Brooklyner's pool deck, a forecourt. */
 export type SiteItem =
   | { type: 'pool'; outline: [number, number][]; coping?: ColourRef; deck?: ColourRef }
@@ -175,6 +210,8 @@ export interface FacadeRecord {
   litShare?: number;
   /** Roof furniture (default: 3 AC units and a stair bulkhead). */
   rooftop?: RooftopSpec;
+  /** Stacked massing: wings of another height and blocks on the roof (see Volume). Without it the footprint is one volume. */
+  volumes?: Volume[];
   provenance: Record<string, 'measured' | 'published' | 'photo' | 'estimated'>;
   /** Reference photo links (Wikimedia Commons) and notes. Links only. */
   refs: { photos: string[]; notes?: string };
@@ -233,6 +270,36 @@ export function recordRoofM(r: FacadeRecord): number {
   return r.groundM + (r.floors - 1) * r.floorToFloorM + r.parapetM;
 }
 
+/** Height of a volume's roof (top of its parapet), metres above ground. */
+export function volumeRoofM(r: FacadeRecord, v: Volume): number {
+  return r.groundM + (v.floors - 1) * r.floorToFloorM + (v.parapetM ?? r.parapetM);
+}
+
+/** The tallest roof a record builds, main or volume (towers aside): what the footprint's measured roof is checked against. */
+export function tallestRoofM(r: FacadeRecord): number {
+  return Math.max(recordRoofM(r), ...(r.volumes ?? []).filter((v) => !v.tower).map((v) => volumeRoofM(r, v)));
+}
+
+/** A wing's outline vertices, `from` round to `to` inclusive (wrapping), on an n-point outline. */
+export function wingVertices(v: Volume, n: number): number[] {
+  const out: number[] = [];
+  const from = v.from ?? 0;
+  const count = ((v.to ?? 0) - from + n) % n;
+  for (let k = 0; k <= count; k++) out.push((from + k) % n);
+  return out;
+}
+
+/** Whether (x, z) lies inside a ring (even-odd). */
+export function insideRing(ring: readonly (readonly [number, number])[], x: number, z: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i]!;
+    const [xj, zj] = ring[j]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 /** Bottom of storey `s` (0 is the ground floor), metres above ground. */
 export function storeyBase(r: FacadeRecord, s: number): number {
   return s === 0 ? 0 : r.groundM + (s - 1) * r.floorToFloorM;
@@ -251,8 +318,10 @@ export function colourOf(r: FacadeRecord, c: ColourRef | undefined, fallback: ke
 export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number, number])[], roofM: number, tolerance = 0.5): string[] {
   const errs: string[] = [];
   const n = outline.length;
-  const roof = recordRoofM(r);
+  // The tallest roof built (main or a volume) must be the measured one: a volume can't hide a wrong main roof under a taller one, nor rise past the LiDAR.
+  const roof = tallestRoofM(r);
   if (Math.abs(roof - roofM) > tolerance) errs.push(`${r.key}: builds a ${roof.toFixed(2)} m roof against the footprint's ${roofM.toFixed(2)} m`);
+  errs.push(...checkVolumes(r, outline));
   for (const [name, hex] of Object.entries(r.colours)) if (hex !== undefined && !HEX.test(hex)) errs.push(`${r.key}: colour ${name} '${hex}' is not #rrggbb`);
   const frames = faceFrames(outline);
   const seen = new Set<number>();
@@ -287,6 +356,55 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
   return errs;
 }
 
+function checkVolumes(r: FacadeRecord, outline: readonly (readonly [number, number])[]): string[] {
+  const errs: string[] = [];
+  const n = outline.length;
+  const taken = new Set<number>();
+  const ends = new Set<number>();
+  let towerArea = 0;
+  (r.volumes ?? []).forEach((v, i) => {
+    const name = `${r.key}: volume ${i}`;
+    if (!(v.floors >= 1) || !Number.isInteger(v.floors)) errs.push(`${name} has floors ${v.floors}, not a whole number of storeys`);
+    const wing = v.from !== undefined || v.to !== undefined;
+    if (wing === (v.outline !== undefined)) {
+      errs.push(`${name} needs either from and to (a wing) or an outline (a block)`);
+      return;
+    }
+    if (wing && v.tower) errs.push(`${name}: a tower is a block (an outline), not a wing`);
+    if (wing) {
+      const ok = (x: number | undefined) => x !== undefined && Number.isInteger(x) && x >= 0 && x < n;
+      if (!ok(v.from) || !ok(v.to)) {
+        errs.push(`${name}: from ${v.from} and to ${v.to} must be vertices of the ${n}-point outline`);
+        return;
+      }
+      const edges = (v.to! - v.from! + n) % n;
+      if (edges < 2 || edges > n - 2) {
+        errs.push(`${name}: a wing spans 2 to ${n - 2} edges, not ${edges}`);
+        return;
+      }
+      for (let k = 0; k < edges; k++) {
+        const e = (v.from! + k) % n;
+        if (taken.has(e)) errs.push(`${name}: edge ${e} is in two wings`);
+        taken.add(e);
+      }
+      ends.add(v.from!).add(v.to!);
+      // The chord runs inside the footprint.
+      const [ax, az] = outline[v.from!]!;
+      const [bx, bz] = outline[v.to!]!;
+      for (const t of [0.25, 0.5, 0.75]) if (!insideRing(outline, ax + (bx - ax) * t, az + (bz - az) * t)) errs.push(`${name}: the chord from vertex ${v.to} to ${v.from} leaves the footprint`);
+    } else {
+      const ring = v.outline!;
+      if (ring.length < 3) errs.push(`${name}: a block outline needs 3 or more points`);
+      for (const [x, z] of ring) if (!insideRing(outline, x, z)) errs.push(`${name}: block point (${x}, ${z}) is outside the footprint`);
+      if (v.tower) towerArea += Math.abs(outlineArea(ring));
+    }
+  });
+  const area = Math.abs(outlineArea(outline));
+  if (towerArea > area * 0.1) errs.push(`${r.key}: towers cover ${((100 * towerArea) / area).toFixed(1)}% of the footprint (at most 10%; past that they set the measured roof: make them blocks)`);
+  for (const c of r.corners ?? []) if (ends.has(c.at)) errs.push(`${r.key}: rounded corner at vertex ${c.at} is a wing's end (not supported)`);
+  return errs;
+}
+
 /** Every colour reference a record makes (bays, faces, features, signs, site items, rooftop). */
 export function colourRefs(r: FacadeRecord): ColourRef[] {
   const out: ColourRef[] = [];
@@ -314,5 +432,9 @@ export function colourRefs(r: FacadeRecord): ColourRef[] {
     if ('neon' in it) add(it.neon);
   }
   add(r.rooftop?.colour);
+  for (const v of r.volumes ?? []) {
+    add(v.colour);
+    add(v.rooftop?.colour);
+  }
   return out;
 }

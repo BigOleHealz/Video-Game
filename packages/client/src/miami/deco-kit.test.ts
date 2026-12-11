@@ -124,6 +124,68 @@ describe('the Deco kit (deco-kit.ts)', () => {
   });
 });
 
+describe('stacked massing in the Deco kit (volumes)', () => {
+  // The fixture's footprint, bare: a wing over its east leg (edges 5 to 7) two storeys taller than the main roof, and a
+  // block on the main roof over the west leg one storey up.
+  const block: [number, number][] = [
+    [4648, 3036],
+    [4652, 3036],
+    [4652, 3040],
+    [4648, 3040],
+  ];
+  const stacked = {
+    ...record,
+    faces: [],
+    corners: [],
+    site: [],
+    defaultFace: undefined,
+    rooftop: { units: 0, bulkhead: false },
+    volumes: [
+      { from: 5, to: 0, floors: 5 },
+      { outline: block, floors: 4 },
+    ],
+  } as unknown as FacadeRecord;
+  const mainRoof = recordRoofM(record);
+  const wingRoof = mainRoof + 2 * record.floorToFloorM;
+  /** The highest vertex of a slot within `r` metres (in plan) of (x, z). */
+  const topNear = (p: DecoPart, x: number, z: number, r: number) => {
+    let top = -Infinity;
+    for (let i = 0; i < p.position.length; i += 3) if (Math.hypot(p.position[i]! - x, p.position[i + 2]! - z) < r) top = Math.max(top, p.position[i + 1]!);
+    return top;
+  };
+  const mid = (e: number): [number, number] => {
+    const o = FOOTPRINT.outline;
+    const [a, b] = [o[e]!, o[(e + 1) % o.length]!];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  };
+
+  it('passes checkFacade on the tallest roof, the wing', () => {
+    expect(checkFacade(stacked, FOOTPRINT.outline, wingRoof)).toEqual([]);
+    expect(checkFacade(stacked, FOOTPRINT.outline, mainRoof).join()).toMatch(/roof/);
+  });
+
+  it("raises the wing's faces to its own roof, keeps the main faces at the main roof, and walls the chord with windows", () => {
+    const parts = buildDeco(stacked, FOOTPRINT.outline);
+    const wall = parts.get('wall')!;
+    const glass = parts.get('glass')!;
+    // A wall's top is its roof, give or take the coping (7 cm proud).
+    const atRoof = (y: number, roof: number) => expect(Math.abs(y - roof)).toBeLessThan(0.08);
+    atRoof(bounds(wall).max[1]!, wingRoof);
+    atRoof(topNear(wall, ...mid(6), 0.4), wingRoof);
+    atRoof(topNear(wall, ...mid(1), 0.4), mainRoof);
+    // The chord (vertex 0 to 5) carries the wing's wall over the main roof, with the top storey's windows in it.
+    const [c0, c5] = [FOOTPRINT.outline[0]!, FOOTPRINT.outline[5]!];
+    const chordMid: [number, number] = [(c0[0] + c5[0]) / 2, (c0[1] + c5[1]) / 2];
+    atRoof(topNear(wall, ...chordMid, 0.4), wingRoof);
+    expect(topNear(glass, ...chordMid, 3)).toBeGreaterThan(mainRoof);
+    // The block stands on the main roof with windows above it.
+    const bc: [number, number] = [4650, 3038];
+    atRoof(topNear(wall, ...bc, 3), mainRoof + record.floorToFloorM);
+    expect(topNear(glass, ...bc, 3)).toBeGreaterThan(mainRoof);
+    for (const p of parts.values()) expect(finite(p.position) && finite(p.normal)).toBe(true);
+  });
+});
+
 describe('the hero view (deco-heroes-view.ts)', () => {
   const kit = () => {
     const made: THREE.Material[] = [];

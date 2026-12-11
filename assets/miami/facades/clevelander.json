@@ -1,0 +1,903 @@
+{
+ "key": "clevelander",
+ "buildingId": "sb-w688392280",
+ "gameName": "The Brooklyner",
+ "floors": 5,
+ "groundM": 4.0,
+ "floorToFloorM": 3.05,
+ "parapetM": 1.6,
+ "windowPattern": "punched",
+ "colours": {
+  "wall": "#f5f0e4",
+  "trim": "#fbfaf6",
+  "accent": "#3a98a4",
+  "accent2": "#1b88d2",
+  "glass": "#3f5e66",
+  "frame": "#e8ecea",
+  "neon": "#35e4ff",
+  "neon2": "#ff3fae",
+  "awning": "#2f8f9b",
+  "porch": "#c8b597",
+  "base": "#cfc8bb"
+ },
+ "corners": [
+  {
+   "at": 9,
+   "radius": 1.5
+  }
+ ],
+ "groundUse": "bar",
+ "litShare": 0.45,
+ "volumes": [
+  {
+   "from": 1,
+   "to": 8,
+   "floors": 4,
+   "parapetM": 1.9
+  },
+  {
+   "outline": [
+    [
+     4585.2,
+     3405.04
+    ],
+    [
+     4589.36,
+     3405.92
+    ],
+    [
+     4587.02,
+     3416.92
+    ],
+    [
+     4582.86,
+     3416.04
+    ]
+   ],
+   "floors": 6,
+   "parapetM": 1.45,
+   "windows": "pair",
+   "spacing": 3.6,
+   "rooftop": {
+    "units": 2,
+    "bulkhead": false
+   }
+  },
+  {
+   "outline": [
+    [
+     4613.04,
+     3410.91
+    ],
+    [
+     4616.17,
+     3411.57
+    ],
+    [
+     4614.86,
+     3417.73
+    ],
+    [
+     4611.73,
+     3417.07
+    ]
+   ],
+   "floors": 6,
+   "parapetM": 1.45,
+   "windows": "none",
+   "rooftop": {
+    "units": 0,
+    "bulkhead": false
+   }
+  },
+  {
+   "outline": [
+    [
+     4609.12,
+     3410.07
+    ],
+    [
+     4613.23,
+     3410.95
+    ],
+    [
+     4611.92,
+     3417.11
+    ],
+    [
+     4607.81,
+     3416.24
+    ]
+   ],
+   "floors": 6,
+   "parapetM": 2.75,
+   "windows": "none",
+   "tower": true,
+   "rooftop": {
+    "units": 0,
+    "bulkhead": false
+   }
+  },
+  {
+   "outline": [
+    [
+     4605.41,
+     3409.28
+    ],
+    [
+     4609.32,
+     3410.12
+    ],
+    [
+     4608.01,
+     3416.28
+    ],
+    [
+     4604.1,
+     3415.45
+    ]
+   ],
+   "floors": 7,
+   "parapetM": 2.5,
+   "windows": "none",
+   "tower": true,
+   "rooftop": {
+    "units": 0,
+    "bulkhead": false
+   }
+  }
+ ],
+ "faces": [
+  {
+   "edge": 8,
+   "bays": [
+    {
+     "w": 0.9,
+     "windows": "none"
+    },
+    {
+     "w": 3.1,
+     "windows": [
+      "glassblock",
+      "pair"
+     ],
+     "windowW": 2.5
+    },
+    {
+     "w": 3.1,
+     "windows": [
+      "glassblock",
+      "pair"
+     ],
+     "windowW": 2.5
+    },
+    {
+     "w": 3.11,
+     "windows": [
+      "glassblock",
+      "pair"
+     ],
+     "windowW": 2.5
+    },
+    {
+     "w": 4.0,
+     "out": 0.3,
+     "windows": [
+      "door",
+      "triple"
+     ]
+    },
+    {
+     "w": 3.2,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.2,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.2,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 0,
+     "windows": [
+      "shopfront",
+      "single"
+     ]
+    }
+   ],
+   "features": [
+    {
+     "type": "eyebrow",
+     "y": [
+      4.3,
+      7.35,
+      10.4,
+      13.45
+     ],
+     "thick": 0.42,
+     "out": 0.04,
+     "colour": "accent",
+     "u0": 0.1,
+     "wrap": 40
+    },
+    {
+     "type": "eyebrow",
+     "storeys": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "u0": 23.0,
+     "out": 0.55,
+     "thick": 0.1,
+     "wrap": 5.0
+    },
+    {
+     "type": "eyebrow",
+     "storeys": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "u0": 0.6,
+     "u1": 4.0,
+     "out": 0.55,
+     "thick": 0.1
+    },
+    {
+     "type": "band",
+     "u0": 10.46,
+     "u1": 13.96,
+     "y0": 4.28,
+     "y1": 4.78,
+     "out": 0.36,
+     "colour": "trim",
+     "lines": 3
+    },
+    {
+     "type": "band",
+     "u0": 10.46,
+     "u1": 13.96,
+     "y0": 7.33,
+     "y1": 7.83,
+     "out": 0.36,
+     "colour": "trim",
+     "lines": 3
+    },
+    {
+     "type": "band",
+     "u0": 10.46,
+     "u1": 13.96,
+     "y0": 10.38,
+     "y1": 10.88,
+     "out": 0.36,
+     "colour": "trim",
+     "lines": 3
+    },
+    {
+     "type": "band",
+     "u0": 10.46,
+     "u1": 13.96,
+     "y0": 13.43,
+     "y1": 13.93,
+     "out": 0.36,
+     "colour": "trim",
+     "lines": 3
+    },
+    {
+     "type": "pylon",
+     "u0": 10.21,
+     "u1": 14.21,
+     "y0": 17.7,
+     "y1": 18.35,
+     "out": 0.3
+    },
+    {
+     "type": "pylon",
+     "u0": 10.760000000000002,
+     "u1": 13.66,
+     "y0": 18.35,
+     "y1": 18.9,
+     "out": 0.3
+    },
+    {
+     "type": "pylon",
+     "u0": 11.31,
+     "u1": 13.110000000000001,
+     "y0": 18.9,
+     "y1": 19.35,
+     "out": 0.3
+    },
+    {
+     "type": "sign",
+     "u": 12.21,
+     "y": 16.3,
+     "w": 10.5,
+     "h": 1.25,
+     "out": 0.37,
+     "sign": {
+      "text": "BROOKLYNER",
+      "colour": "accent2"
+     }
+    },
+    {
+     "type": "neonLine",
+     "u0": 1.0,
+     "u1": 10.1,
+     "y": 3.45,
+     "out": 0.08,
+     "colour": "neon2"
+    },
+    {
+     "type": "neonLine",
+     "u0": 0.2,
+     "u1": 10.16,
+     "y": 17.55,
+     "out": 0.1,
+     "colour": "neon2"
+    },
+    {
+     "type": "neonLine",
+     "u0": 14.260000000000002,
+     "u1": 25.4,
+     "y": 17.55,
+     "out": 0.1,
+     "colour": "neon2"
+    },
+    {
+     "type": "canopy",
+     "u0": 10.010000000000002,
+     "u1": 14.41,
+     "y": 3.25,
+     "out": 1.6,
+     "thick": 0.45,
+     "neon": "neon",
+     "sign": {
+      "text": "BROOKLYNER",
+      "colour": "neon",
+      "glow": 2
+     }
+    },
+    {
+     "type": "canopy",
+     "u0": 15.2,
+     "u1": 25.3,
+     "y": 3.25,
+     "out": 1.4,
+     "thick": 0.4,
+     "colour": "accent",
+     "neon": "neon2"
+    },
+    {
+     "type": "neonLine",
+     "u0": 10.21,
+     "u1": 14.21,
+     "y": 24.6,
+     "out": -5.38,
+     "colour": "neon"
+    },
+    {
+     "type": "neonLine",
+     "u0": 14.21,
+     "u1": 18.21,
+     "y": 21.8,
+     "out": -5.38,
+     "colour": "neon"
+    },
+    {
+     "type": "neonLine",
+     "u0": 18.21,
+     "u1": 21.21,
+     "y": 20.5,
+     "out": -5.38,
+     "colour": "neon"
+    }
+   ]
+  },
+  {
+   "edge": 9,
+   "bays": [
+    {
+     "w": 3.7,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.2,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.2,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 0,
+     "windows": [
+      "door",
+      "single"
+     ]
+    }
+   ],
+   "features": [
+    {
+     "type": "sign",
+     "u": 7.1,
+     "y": 16.3,
+     "w": 8.6,
+     "h": 1.15,
+     "out": 0.06,
+     "sign": {
+      "text": "BROOKLYNER",
+      "colour": "accent2"
+     }
+    },
+    {
+     "type": "canopy",
+     "u0": 1.6,
+     "u1": 12.6,
+     "y": 3.25,
+     "out": 1.8,
+     "thick": 0.45,
+     "colour": "accent",
+     "neon": "neon2"
+    },
+    {
+     "type": "eyebrow",
+     "storeys": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "u0": 10.6,
+     "out": 0.55,
+     "thick": 0.1
+    },
+    {
+     "type": "neonLine",
+     "u0": 1.55,
+     "u1": 12.7,
+     "y": 17.55,
+     "out": 0.1,
+     "colour": "neon2"
+    },
+    {
+     "type": "neonLine",
+     "u0": 5.43,
+     "u1": 11.73,
+     "y": 24.6,
+     "out": -12.7,
+     "colour": "neon"
+    },
+    {
+     "type": "neonLine",
+     "u0": 5.43,
+     "u1": 11.73,
+     "y": 21.8,
+     "out": -8.7,
+     "colour": "neon"
+    },
+    {
+     "type": "neonLine",
+     "u0": 5.43,
+     "u1": 11.73,
+     "y": 20.5,
+     "out": -5.7,
+     "colour": "neon"
+    }
+   ]
+  },
+  {
+   "edge": 6,
+   "bays": [
+    {
+     "w": 1.0,
+     "windows": "none"
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "door",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.3,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 0,
+     "windows": "none"
+    }
+   ],
+   "features": [
+    {
+     "type": "eyebrow",
+     "y": [
+      4.3,
+      7.35,
+      10.4
+     ],
+     "thick": 0.42,
+     "out": 0.04,
+     "colour": "accent"
+    },
+    {
+     "type": "eyebrow",
+     "storeys": [
+      1,
+      2,
+      3
+     ],
+     "out": 0.45,
+     "thick": 0.1
+    },
+    {
+     "type": "awning",
+     "u0": 1.2,
+     "u1": 24.0,
+     "y": 3.3,
+     "out": 1.6,
+     "drop": 0.6,
+     "colour": "awning",
+     "stripe": "trim"
+    }
+   ]
+  },
+  {
+   "edge": 4,
+   "bays": [
+    {
+     "w": 1.1,
+     "windows": "none"
+    },
+    {
+     "w": 3.4,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.4,
+     "windows": [
+      "door",
+      "pair"
+     ]
+    },
+    {
+     "w": 3.4,
+     "windows": [
+      "shopfront",
+      "pair"
+     ]
+    },
+    {
+     "w": 0,
+     "windows": "none"
+    }
+   ],
+   "features": [
+    {
+     "type": "eyebrow",
+     "y": [
+      4.3,
+      7.35,
+      10.4
+     ],
+     "thick": 0.42,
+     "out": 0.04,
+     "colour": "accent"
+    },
+    {
+     "type": "eyebrow",
+     "storeys": [
+      1,
+      2,
+      3
+     ],
+     "u0": 0.8,
+     "u1": 11.6,
+     "out": 0.45,
+     "thick": 0.1
+    },
+    {
+     "type": "canopy",
+     "u0": 0.6,
+     "u1": 11.8,
+     "y": 3.2,
+     "out": 1.0,
+     "thick": 0.4,
+     "colour": "accent",
+     "neon": "neon"
+    }
+   ]
+  }
+ ],
+ "defaultFace": {
+  "windows": [
+   "none",
+   "single"
+  ],
+  "spacing": 3.2,
+  "features": [
+   {
+    "type": "eyebrow",
+    "y": [
+     4.3,
+     7.35,
+     10.4
+    ],
+    "thick": 0.42,
+    "out": 0.04,
+    "colour": "accent"
+   }
+  ]
+ },
+ "site": [
+  {
+   "type": "deck",
+   "outline": [
+    [
+     4594.87,
+     3419.16
+    ],
+    [
+     4619.42,
+     3424.38
+    ],
+    [
+     4619.27,
+     3425.83
+    ],
+    [
+     4620.44,
+     3426.08
+    ],
+    [
+     4614.51,
+     3453.96
+    ],
+    [
+     4588.64,
+     3448.45
+    ]
+   ],
+   "h": 0.45,
+   "colour": "porch"
+  },
+  {
+   "type": "pool",
+   "outline": [
+    [
+     4602.94,
+     3425.22
+    ],
+    [
+     4609.0,
+     3426.51
+    ],
+    [
+     4609.54,
+     3427.34
+    ],
+    [
+     4608.67,
+     3431.45
+    ],
+    [
+     4607.84,
+     3431.99
+    ],
+    [
+     4601.77,
+     3430.7
+    ],
+    [
+     4601.23,
+     3429.87
+    ],
+    [
+     4602.11,
+     3425.76
+    ]
+   ],
+   "coping": "trim"
+  },
+  {
+   "type": "bar",
+   "x": 4612.77,
+   "z": 3439.07,
+   "w": 3.8,
+   "d": 0.9,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon2"
+  },
+  {
+   "type": "bar",
+   "x": 4611.9,
+   "z": 3443.18,
+   "w": 3.8,
+   "d": 0.9,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon2"
+  },
+  {
+   "type": "bar",
+   "x": 4610.92,
+   "z": 3440.82,
+   "w": 0.9,
+   "d": 3.3,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon2"
+  },
+  {
+   "type": "bar",
+   "x": 4613.05,
+   "z": 3431.05,
+   "w": 0.9,
+   "d": 7.0,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon"
+  },
+  {
+   "type": "bar",
+   "x": 4600.12,
+   "z": 3448.54,
+   "w": 11.0,
+   "d": 0.9,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon2"
+  },
+  {
+   "type": "bar",
+   "x": 4595.51,
+   "z": 3437.54,
+   "w": 0.9,
+   "d": 6.0,
+   "yaw": -0.2097,
+   "colour": "#d7ebe7",
+   "neon": "neon"
+  },
+  {
+   "type": "wall",
+   "points": [
+    [
+     4620.32,
+     3426.67
+    ],
+    [
+     4618.07,
+     3437.23
+    ]
+   ],
+   "h": 0.8
+  },
+  {
+   "type": "wall",
+   "points": [
+    [
+     4617.32,
+     3440.75
+    ],
+    [
+     4614.51,
+     3453.96
+    ],
+    [
+     4606.49,
+     3452.25
+    ]
+   ],
+   "h": 0.8
+  },
+  {
+   "type": "wall",
+   "points": [
+    [
+     4602.58,
+     3451.42
+    ],
+    [
+     4588.89,
+     3448.5
+    ]
+   ],
+   "h": 0.8
+  }
+ ],
+ "rooftop": {
+  "units": 4,
+  "bulkhead": true
+ },
+ "provenance": {
+  "roof": "measured",
+  "massing": "measured",
+  "outline": "measured",
+  "floors": "estimated (codex handoff-2 v3: 5)",
+  "floorToFloorM": "estimated",
+  "colours": "estimated (codex handoff-2 v3 swatches #F0EADB, #357580)",
+  "tripartite": "published",
+  "ziggurat": "published",
+  "eyebrows": "published",
+  "relief": "published",
+  "bands": "estimated",
+  "pool": "measured",
+  "bars": "measured",
+  "signs": "estimated",
+  "groundUse": "published",
+  "neon": "estimated",
+  "windows": "estimated"
+ },
+ "refs": {
+  "photos": [
+   "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Clevelander_Hotel.jpg",
+   "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Clevelander_Hotel_patio.jpg"
+  ],
+  "notes": "Massing read from the NOAA 2021 LiDAR (CC0) roof points inside the hand-traced footprint (1 m cells, ground 1.53 m NAVD88): the north wing (the 1938 hotel, facing south over the pool deck to 10th Street) is 17.5 to 18.9 m (5 storeys); the west wing 14 to 16 m (4 storeys); a block at the north-west end 20 to 21.5 m (the footprint's P90 roof, 20.7 m, is these and the tower); a stepped tower on the back half of the roof, 4 m wide and 7 m deep, falling toward Ocean Drive: 24 to 25 m, 22 m, 20 to 21 m. No historic tower is documented: it is modelled as measured. LiDAR also shows the pool (no returns at a 21 to 29, b 16 to 22 in the building's grid), 3 to 4 m covered bars ringing the deck, and one-storey canopies along the east and south faces. Published (MDPL / Ruskin Arc inventory via search snippets, Albert Anis 1938): tripartite symmetry, ziggurat parapet over the central bay, rounded eyebrows at the corners, relief under the central windows, fluted sides. From memory, not checked against a photo (Wikimedia blocked): white stucco with teal bands, the sign letters' colour and places, window sizes and rhythm, the glass-block bar front, neon colours. Not modelled (kit): palms, umbrellas and the bars' canopy roofs, the west wing's lower (11 to 12 m) strip on the pool side, the 16 m north annex."
+ }
+}

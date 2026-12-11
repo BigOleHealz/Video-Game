@@ -1,0 +1,432 @@
+{
+  "key": "breakwater",
+  "buildingId": "sb-w380875541",
+  "gameName": "The Breakwaiter",
+  "floors": 4,
+  "groundM": 4.2,
+  "floorToFloorM": 3.3,
+  "parapetM": 1.63,
+  "windowPattern": "punched",
+  "colours": {
+    "wall": "#f5efdd",
+    "trim": "#fbf9f2",
+    "accent": "#1f4f9e",
+    "accent2": "#ffd03a",
+    "glass": "#3d5965",
+    "frame": "#ece8de",
+    "neon": "#58b6ff",
+    "neon2": "#ffd25a",
+    "porch": "#d9d0bf",
+    "base": "#1f4f9e"
+  },
+  "groundUse": "restaurant",
+  "litShare": 0.4,
+  "rooftop": {
+    "units": 3,
+    "bulkhead": true
+  },
+  "faces": [
+    {
+      "edge": 6,
+      "bays": [
+        {
+          "w": 1.0,
+          "windows": "none"
+        },
+        {
+          "w": 5.2,
+          "windows": [
+            "shopfront",
+            "triple"
+          ]
+        },
+        {
+          "w": 3.2,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 1.4,
+          "windows": [
+            "none",
+            "single"
+          ],
+          "windowW": 0.6
+        },
+        {
+          "w": 4.18,
+          "windows": [
+            "door",
+            "none"
+          ],
+          "out": 0.3,
+          "top": 19.6
+        },
+        {
+          "w": 1.4,
+          "windows": [
+            "none",
+            "single"
+          ],
+          "windowW": 0.6
+        },
+        {
+          "w": 3.2,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 5.2,
+          "windows": [
+            "shopfront",
+            "triple"
+          ]
+        },
+        {
+          "w": 1.0,
+          "windows": "none"
+        }
+      ],
+      "features": [
+        {
+          "type": "porch",
+          "u0": 0.8,
+          "u1": 24.98,
+          "out": 4.2,
+          "h": 0.45,
+          "rail": true,
+          "steps": true,
+          "columns": 6,
+          "cafe": 8
+        },
+        {
+          "type": "canopy",
+          "u0": 0.6,
+          "u1": 25.18,
+          "y": 3.95,
+          "out": 4.35,
+          "thick": 0.32,
+          "colour": "trim",
+          "neon": "neon"
+        },
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2,
+            3
+          ],
+          "u0": 0,
+          "u1": 10.8,
+          "out": 0.55,
+          "wrap": 2.0
+        },
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2,
+            3
+          ],
+          "u0": 14.98,
+          "u1": 25.78,
+          "out": 0.55,
+          "wrap": 2.0
+        },
+        {
+          "type": "band",
+          "y0": 7.45,
+          "y1": 7.8,
+          "u0": 0,
+          "u1": 10.8,
+          "colour": "accent",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 7.86,
+          "y1": 7.96,
+          "u0": 0,
+          "u1": 10.8,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 7.45,
+          "y1": 7.8,
+          "u0": 14.98,
+          "u1": 25.78,
+          "colour": "accent",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 7.86,
+          "y1": 7.96,
+          "u0": 14.98,
+          "u1": 25.78,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 10.85,
+          "y1": 11.2,
+          "u0": 0,
+          "u1": 10.8,
+          "colour": "accent",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 11.26,
+          "y1": 11.36,
+          "u0": 0,
+          "u1": 10.8,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 10.85,
+          "y1": 11.2,
+          "u0": 14.98,
+          "u1": 25.78,
+          "colour": "accent",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 11.26,
+          "y1": 11.36,
+          "u0": 14.98,
+          "u1": 25.78,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 14.15,
+          "y1": 14.35,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 14.5,
+          "y1": 15.3,
+          "colour": "accent",
+          "out": 0.04,
+          "lines": 2
+        },
+        {
+          "type": "crown",
+          "u0": 9.4,
+          "u1": 16.38,
+          "steps": [
+            {
+              "inset": 0,
+              "h": 0.7
+            },
+            {
+              "inset": 0.9,
+              "h": 0.7
+            }
+          ],
+          "colour": "wall"
+        },
+        {
+          "type": "pylon",
+          "u0": 11.29,
+          "u1": 14.49,
+          "y0": 4.27,
+          "y1": 22.6,
+          "out": 1.1,
+          "colour": "wall"
+        },
+        {
+          "type": "band",
+          "y0": 5.0,
+          "y1": 21.4,
+          "u0": 11.39,
+          "u1": 11.69,
+          "colour": "accent",
+          "out": 1.14
+        },
+        {
+          "type": "band",
+          "y0": 5.0,
+          "y1": 21.4,
+          "u0": 14.09,
+          "u1": 14.39,
+          "colour": "accent",
+          "out": 1.14
+        },
+        {
+          "type": "band",
+          "y0": 21.6,
+          "y1": 22.0,
+          "u0": 11.29,
+          "u1": 14.49,
+          "colour": "accent2",
+          "out": 1.14
+        },
+        {
+          "type": "pylon",
+          "u0": 11.79,
+          "u1": 13.99,
+          "y0": 22.6,
+          "y1": 23.7,
+          "out": 0.85,
+          "colour": "accent"
+        },
+        {
+          "type": "pylon",
+          "u0": 12.29,
+          "u1": 13.49,
+          "y0": 23.7,
+          "y1": 24.7,
+          "out": 0.6,
+          "colour": "accent2"
+        },
+        {
+          "type": "fin",
+          "u": 12.89,
+          "w": 0.3,
+          "out": 0.5,
+          "y0": 24.7,
+          "y1": 26.6,
+          "shape": "round",
+          "colour": "trim",
+          "neon": "neon"
+        },
+        {
+          "type": "fin",
+          "u": 11.19,
+          "w": 0.2,
+          "out": 1.35,
+          "y0": 4.4,
+          "y1": 22.6,
+          "colour": "trim",
+          "neon": "neon"
+        },
+        {
+          "type": "fin",
+          "u": 14.59,
+          "w": 0.2,
+          "out": 1.35,
+          "y0": 4.4,
+          "y1": 22.6,
+          "colour": "trim",
+          "neon": "neon"
+        },
+        {
+          "type": "sign",
+          "u": 12.89,
+          "y": 7.4,
+          "w": 1.7,
+          "h": 13.4,
+          "out": 1.17,
+          "sign": {
+            "text": "BREAKWAITER",
+            "colour": "neon",
+            "style": "panel",
+            "panel": "accent",
+            "vertical": true,
+            "glow": 3
+          }
+        }
+      ]
+    },
+    {
+      "edge": 7,
+      "windows": [
+        "none",
+        "pair"
+      ],
+      "spacing": 4.2,
+      "features": [
+        {
+          "type": "band",
+          "y0": 14.15,
+          "y1": 14.35,
+          "u0": 0,
+          "u1": 8,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 14.5,
+          "y1": 15.3,
+          "u0": 0,
+          "u1": 8,
+          "colour": "accent",
+          "out": 0.04,
+          "lines": 2
+        }
+      ]
+    },
+    {
+      "edge": 5,
+      "windows": [
+        "none",
+        "pair"
+      ],
+      "spacing": 4.2,
+      "features": [
+        {
+          "type": "band",
+          "y0": 14.15,
+          "y1": 14.35,
+          "u0": 6.69,
+          "u1": 14.69,
+          "colour": "accent2",
+          "out": 0.03
+        },
+        {
+          "type": "band",
+          "y0": 14.5,
+          "y1": 15.3,
+          "u0": 6.69,
+          "u1": 14.69,
+          "colour": "accent",
+          "out": 0.04,
+          "lines": 2
+        }
+      ]
+    }
+  ],
+  "defaultFace": {
+    "windows": [
+      "single",
+      "single"
+    ],
+    "spacing": 3.6
+  },
+  "provenance": {
+    "roof": "measured",
+    "floors": "estimated",
+    "storeyHeights": "estimated",
+    "colours": "published",
+    "tower": "published",
+    "towerHeight": "estimated",
+    "porch": "published",
+    "bands": "published",
+    "windows": "estimated",
+    "sideFaces": "estimated"
+  },
+  "refs": {
+    "photos": [
+      "https://commons.wikimedia.org/wiki/File:Breakwater_Hotel_(2021).jpg",
+      "https://commons.wikimedia.org/wiki/File:Breakwater_Hotel_(Miami_Beach).jpg",
+      "https://commons.wikimedia.org/wiki/File:20111001_1492_South_Beach_Breakwater_Hotel_dusk_crop.jpg"
+    ],
+    "notes": "Photos could not be viewed (Wikimedia blocked from the build machine); the look is from memory of the real building plus text. Read from text sources (web search snippets of the MDPL/RuskinARC survey, Time Out, Culture Trip, hotel listings): Anton Skislewicz, 1939; symmetrical facade; 'projected central sign tower with ship-like prow', 'central vertical racing stripes', 'horizontal banding'; 'bright yellow and blue against its cream base'; 'symmetrical front porch of terrazzo and fluted posts'; the tower is 'a glowing blue beacon' at night; neon name on the central tower. Measured: main roof 15.73 m (NOAA 2021 LiDAR; docs/MIAMI-ISLAND.md also notes a separate lower part at 11.33 m and that the sign tower is separate from the roof). Estimated: 4 storeys (Codex v3; surveys call it three-storey, likely counting the floors above the porch level or the lower part; the LiDAR roof needs 4 at these storey heights), storey heights, tower height (~24.7 m to the stepped top, finial to 26.6 m), tower and fin widths, window grouping, the exact placement of the blue and yellow stripes, the porch canopy slab and its blue neon edge, the blue letter panel behind the neon letters, side faces. The lower 11.33 m part (likely the rear wing beyond the south light court) is built at the main height: one volume."
+  }
+}
