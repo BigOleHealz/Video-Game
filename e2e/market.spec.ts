@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { COUNTER_SIZE, MARKET_ALLEY, STALLS } from '../packages/shared/src/market';
 import { expect as baseExpect, test, type Page } from './fixtures';
 
 // Two software-rendered pages on a busy CI runner can stall for seconds between messages.
@@ -45,34 +46,16 @@ async function join(page: Page): Promise<void> {
 }
 
 /**
- * Walks to within `reach` metres of each point in turn, steering at it as it goes. `arrived` ends the last leg early: it is
- * the game's own answer to "is the shopper at the counter", which a distance to a point can't give on a slow page that
- * reacts a few hundred milliseconds late and so rides back and forth along a counter 2.2 m wide.
- * `onLine` holds each leg to the straight line from where it starts: it steers at a point a metre ahead on the line, and
- * when the shopper has drifted more than half a metre off it, at the line half a metre back, so drift is taken out as it
- * builds instead of being steered round (a lagging page aimed at the end point drifted 1.3 m north into the gap behind
- * Nora's counter and pushed on its back: "stuck at (11.50, -185.43)", three CI runs on 2026-12-11).
+ * Walks to within `reach` metres of each point in turn, steering at it as it goes. For the open streets: it steers
+ * every poll, so a page that reacts a few hundred ms late wanders off its line by a metre or more.
  */
-async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean, onLine = false): Promise<void> {
+async function walk(page: Page, points: [number, number][], reach = 1, sprint = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   const face = (sx: number, sz: number, x: number, z: number) =>
     page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - sx, z - sz]);
-  let start = (await game(page, (g) => g.self))!;
   for (const [i, [x, z]] of points.entries()) {
     const last = i === points.length - 1;
-    const from = { x: start.x, z: start.z };
-    const len = Math.max(1e-6, Math.hypot(x - from.x, z - from.z));
-    const ux = (x - from.x) / len;
-    const uz = (z - from.z) / len;
-    /** Where to steer from (sx, sz): the end point, or on `onLine` legs a point on the line (see above). */
-    const aimAt = (sx: number, sz: number): [number, number] => {
-      if (!onLine) return [x, z];
-      const along = (sx - from.x) * ux + (sz - from.z) * uz;
-      const off = Math.abs((sx - from.x) * uz - (sz - from.z) * ux);
-      const t = Math.min(len, Math.max(0, along + (off > 0.5 ? -0.5 : 1)));
-      return t >= len ? [x, z] : [from.x + ux * t, from.z + uz * t];
-    };
     const target = last ? reach : Math.max(reach, 1.5);
     // The last positions polled, for the failure message: circling a point and pressing on something in the way look
     // the same in one final position.
@@ -86,23 +69,11 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
           const s = (await game(page, (g) => g.self))!;
           trail.push(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
           if (trail.length > 12) trail.shift();
-          if (last && arrived && (await game(page, arrived))) {
-            // Stop, let the shopper settle, and only then call it arrived: a lagging page sees "served" while still
-            // walking past the counter's end, and a stop there coasts out of reach.
-            await game(page, (g) => g.press('KeyW', false));
-            await page.waitForTimeout(600);
-            if (await game(page, arrived)) return 0;
-            await game(page, (g) => g.press('KeyW', true));
-          }
           const left = Math.hypot(s.x - x, s.z - z);
           // Close in at walking pace, and if it still isn't closing in, stop, face the point and go again. Steered at a
           // point every poll, a page that reacts a few hundred ms late orbits it about a metre out and never arrives
-          // (CI: "stuck at (7.68, -186.11)" and "(6.57, -187.88) on the way to (6.5, -186.7)", 1.1 m out after two
-          // minutes; towers.spec's walkTo had the same and does the same).
-          // An `onLine` leg walks all the way: at a run, a page that reacts a few hundred ms late orbits the point a
-          // metre ahead on the line instead of following it (CI: circling 1.2 m round (6.8, -185.7), "stuck at
-          // (6.60, -186.15) on the way to (11.5, -186.7)", PR #1657).
-          const near = onLine || left < target + 2;
+          // (towers.spec's walkTo had the same and does the same).
+          const near = left < target + 2;
           if (near !== walking) {
             walking = near;
             await game(page, near ? (g) => g.press('AltLeft', true) : (g) => g.press('AltLeft', false));
@@ -111,14 +82,14 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
           stalled = left > best - 0.05 ? stalled + 1 : 0;
           if (near && stalled >= 8) {
             await game(page, (g) => g.press('KeyW', false));
-            await face(s.x, s.z, ...aimAt(s.x, s.z));
+            await face(s.x, s.z, x, z);
             await page.waitForTimeout(400);
             await game(page, (g) => g.press('KeyW', true));
             stalled = 0;
             best = Infinity;
             return left;
           }
-          await face(s.x, s.z, ...aimAt(s.x, s.z));
+          await face(s.x, s.z, x, z);
           return left;
         },
         { timeout: 120_000, intervals: [100] },
@@ -128,12 +99,75 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         const s = (await game(page, (g) => g.self))!;
         throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z}); last polls ${trail.join(' ')}\n${e.message}`);
       });
-    if (walking) await game(page, (g) => g.press('AltLeft', false));
-    start = { ...start, x, z };
+    if (walking && !last) await game(page, (g) => g.press('AltLeft', false));
   }
+  // Let go of W first: letting go of the walk key first broke into a run for as long as the page took to answer.
   await game(page, (g) => g.press('KeyW', false));
+  await game(page, (g) => g.press('AltLeft', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
   await page.waitForTimeout(400);
+}
+
+/**
+ * One straight step at walking pace along x or z, facing exactly that way: walks until the shopper reaches `to` (or the
+ * game serves them at `stall`), lets go, and waits until they stand still. Nothing steers on the way, so a page that
+ * reacts late overshoots along the line, never off it; and it watches from inside the page, letting go on the frame
+ * nearest `to` (allowing for the coast to a stop), so even a page that draws a frame every half second, walking most
+ * of a metre a frame, stops within half a frame's walk of it.
+ */
+async function step(page: Page, axis: 'x' | 'z', to: number, stall = -1): Promise<{ x: number; z: number }> {
+  return page.evaluate(
+    async ([axis, to, stall]) => {
+      const g = (window as unknown as { __game: GameDebug & { self: { x: number; z: number; vx: number; vz: number } } }).__game;
+      const at = () => g.self[axis as 'x' | 'z'];
+      const sign = Math.sign((to as number) - at());
+      // yaw 0 faces -Z, π/2 faces -X.
+      g.setYaw(axis === 'x' ? (sign > 0 ? -Math.PI / 2 : Math.PI / 2) : sign > 0 ? Math.PI : 0);
+      g.press('AltLeft', true);
+      g.press('KeyW', true);
+      const until = (done: () => boolean) =>
+        new Promise<void>((resolve) => {
+          const t0 = performance.now();
+          const id = setInterval(() => {
+            if (done() || performance.now() - t0 > 30_000) {
+              clearInterval(id);
+              resolve();
+            }
+          }, 20);
+        });
+      // How far the last frame moved the shopper, and the coast from a walk to a stop (WALK_SPEED / ACCELERATION in
+      // shared/movement).
+      let last = at();
+      let frame = 0;
+      const coast = 1.6 / 12;
+      await until(() => {
+        if (g.marketPanel?.stall === stall) return true;
+        const now = at();
+        if (now !== last) {
+          frame = Math.abs(now - last);
+          last = now;
+        }
+        return ((to as number) - now) * sign <= frame / 2 + coast;
+      });
+      g.press('KeyW', false);
+      g.press('AltLeft', false);
+      await until(() => Math.hypot(g.self.vx, g.self.vz) < 0.02);
+      return { x: g.self.x, z: g.self.z };
+    },
+    [axis, to, stall] as const,
+  );
+}
+
+/** Steps along `axis` until the shopper stands between `lo` and `hi` on it, aiming at the middle. */
+async function stepInto(page: Page, axis: 'x' | 'z', lo: number, hi: number): Promise<void> {
+  const trail: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const s = (await game(page, (g) => g.self))!;
+    trail.push(`${s.x.toFixed(2)},${s.z.toFixed(2)}`);
+    if (s[axis] >= lo && s[axis] <= hi) return;
+    await step(page, axis, (lo + hi) / 2);
+  }
+  throw new Error(`couldn't stop with ${axis} between ${lo} and ${hi}: stopped at ${trail.join(' ')}`);
 }
 
 // MarketActionCode in shared/market: Buy 1, Take 2, TakeAll 3, Use 4. Goods in order: snack 0, wrap 1, tape 2.
@@ -152,37 +186,46 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   // Both clients have the four counters as the server stocks them.
   for (const page of [a, b]) await expect.poll(() => game(page, (g) => g.market?.stalls.map((s) => s.stock.snack))).toEqual([0, 2, 6, 0]);
 
-  // North up avenue 0's east sidewalk, over the causeway onto Harbor Key, and into the alley between the market halls
-  // to the counter on its south side (stall 2, Nora's).
-  // Sprint up the sidewalk to just short of the alley's mouth, walk the last metres to the alley's line, then walk
-  // straight in along z -186.7 until the game serves the shopper at Nora's counter (stall 2).
-  // - That line keeps clear of both halls' corners (x 8, z -185 and -189), and runs 0.45 m in front of Nora's counter
-  //   front (z -186.25), so nothing on it can lead round the counter's ends. A leg aimed into the counter from the
-  //   side let a lagging page slip past the counter's end into the gap behind it (0.75 m to the wall), where it pushed
-  //   on the counter's back from the keeper's side and was never served (at 6x CPU throttling, stuck at (11.50, -185.43);
-  //   CI's two-minute failures 1.51 m and 1.12 m short were most likely this or the halls' corners).
-  // - On it, Nora's front is 0.45 m off and Isabel's (z -187.75) 1.05 m, so Nora serves; drift north toward Isabel's
-  //   just isn't "arrived", and the walk steers back.
-  // - The walk ends when the game serves the shopper, not at a distance from a point: a slow runner steering with a few
-  //   hundred ms of lag rides on past any point by a metre, but stays in front of a 2.2 m counter.
+  // North up avenue 0's east sidewalk, over the causeway onto Harbor Key, to the alley between the market halls, then
+  // to Nora's counter (stall 2) on the alley's south side in straight steps, each from a standstill:
+  // - west of the halls' corners (x 8), north into the strip between Nora's and Isabel's counter fronts;
+  // - east along it until Nora serves the shopper, or failing that (nearer Isabel's, who serves first there) until level
+  //   with Nora's counter, then south into its front.
+  // The shopper is 0.3 m round, so anywhere on the strip clears Isabel's counter, and walking east they are served
+  // before they could touch the end of Nora's. The alley used to be walked steering at points like the street, and on a
+  // slow runner that ended in the 0.75 m gap behind Nora's counter, pushing on its back from the keeper's side, never
+  // served ("stuck at (11.50, -185.43)", #1636): the shopper ran on north past the alley's line for as long as the page
+  // took to answer, the lagging steer back crossed the line and ran on toward the south hall's wall, and the next steer
+  // east slid along the counter's back.
+  const nora = STALLS[2]!;
+  const isabel = STALLS[0]!;
+  const noraFront = nora.z + nora.side * (COUNTER_SIZE.d / 2);
+  const isabelFront = isabel.z + isabel.side * (COUNTER_SIZE.d / 2);
+  const served = () => game(a, (g) => g.marketPanel?.stall);
   await walk(a, [[6.5, -150], [6.5, -183]], 2.5, true);
-  await walk(a, [[6.5, -186.7]], 0.6);
-  await walk(a, [[11.5, -186.7]], 0.6, false, (g) => g.marketPanel?.stall === 2, true);
+  await stepInto(a, 'x', MARKET_ALLEY.west - 2.5, MARKET_ALLEY.west - 0.8);
+  await stepInto(a, 'z', isabelFront + 0.35, noraFront - 0.05);
+  await step(a, 'x', nora.x, nora.id);
+  if ((await served()) !== nora.id) {
+    await stepInto(a, 'x', nora.x - (COUNTER_SIZE.w / 2 - 0.3), nora.x + (COUNTER_SIZE.w / 2 - 0.3));
+    await step(a, 'z', nora.z, nora.id);
+  }
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);
   expect(title).toContain('Nora');
 
   await a.evaluate(([action, stall, item]) => (window as unknown as { __game: GameDebug }).__game.marketAction(action!, stall!, item!), [BUY, 2, SNACK]);
+  // A reply is on screen for 2.5 s: look for it first and often, or a slow page's polls outlast it.
+  await expect.poll(() => game(a, (g) => g.marketNotice), { intervals: [100] }).toBe('Bought it.');
   await expect.poll(() => game(a, (g) => g.market?.you.items.snack)).toBe(1);
   await expect.poll(() => game(a, (g) => g.cash), { timeout: 20_000 }).toBe(92);
-  expect(await game(a, (g) => g.marketNotice)).toBe('Bought it.');
   // B, back at the spawn, sees Nora's stall one snack down; B's own pockets are still empty.
   await expect.poll(() => game(b, (g) => g.market?.stalls[2]!.stock.snack)).toBe(5);
   expect(await game(b, (g) => g.market?.you.items.snack)).toBe(0);
 
   // At full health the snack stays in the pocket, with the reason shown.
   await a.evaluate(([action, stall, item]) => (window as unknown as { __game: GameDebug }).__game.marketAction(action!, stall!, item!), [USE, 0, SNACK]);
-  await expect.poll(() => game(a, (g) => g.marketNotice)).toBe('You already have full health.');
+  await expect.poll(() => game(a, (g) => g.marketNotice), { intervals: [100] }).toBe('You already have full health.');
   expect(await game(a, (g) => g.market?.you.items.snack)).toBe(1);
 
   expect(errors).toEqual([]);
