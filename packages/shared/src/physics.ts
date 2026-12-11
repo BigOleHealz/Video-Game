@@ -6,6 +6,8 @@ import { luceroStatics } from './world/club-interior';
 import { CAFE, cafeFixedStatics } from './world/lantern-cafe';
 import { rentalShackStatics } from './world/rental-shack';
 import { hasTunnel, TUNNEL_CUTS, tunnelRoadAt, tunnelSeawallGaps, tunnelStatics } from './world/mudshark-tunnel';
+import { CAYO_PILAR_NAME } from './world/cayo-pilar';
+import { pilarCampStatics } from './world/pilar-camp';
 import { fishStallStatics } from './world/fish-stall';
 import { CASINO_STATICS, FORECOURT_STATICS, GARDEN_STATICS } from './casino/geometry';
 import { TERRACE_PIT, TERRACE_POOL_FLOORS, TERRACE_STATICS, terracePoolFloor, TURNTABLE, turntableAt, TURNTABLES } from './casino/terrace';
@@ -17,6 +19,8 @@ import { MARE_PIT, MARE_POOL_FLOORS } from './estates/palazzo-mare';
 import { CASA_PIT, CASA_POOL_FLOORS } from './estates/casa-luma';
 import { BANK_BUILDING_ID, VAULT_DOOR_BOX } from './bank/geometry';
 import { bankChunks } from './bank/chunks';
+import { bankStatics } from './bank/building';
+import { BANK_SITES, bankSitesIn } from './bank/sites';
 import { DOCK_PUMP_STATICS, FUEL_STATICS } from './fuel';
 import { DIVE_STATICS, hasDiveTower } from './dive';
 import { MARKET_STATICS } from './market';
@@ -425,7 +429,8 @@ export class PhysicsWorld {
   private readonly lazy: Box[] = [];
   /** Boxes apply() has set since the last refresh (`touched`), whose leaves it settles (settleLeaves). */
   private readonly touched: Box[] = [];
-  private vaultDoor: RAPIER.Collider;
+  /** Each branch's vault door, by site index (null where the layout has no such branch). */
+  private readonly vaultDoors: (RAPIER.Collider | null)[] = [];
   /** The layout has the walk-in bank (and so a vault door). */
   private hasBank = false;
   /** Knockable props (props.ts), by prop id, and back by handle. A knocked prop's collider is disabled until it stands again. */
@@ -470,8 +475,10 @@ export class PhysicsWorld {
     // The far lands' slabs first (the Strip's: Land.far), then the rest. Rapier builds its broad phase's tree by
     // inserting colliders in the order they're made, and the Strip's long, thin slabs made in the middle of the list
     // stretched the boxes of the city's branches: every moved car or walker then cost the broad phase about twice as
-    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own.
-    const slabOrder = [...layout.lands.filter((l) => l.far && !l.outline), ...layout.lands.filter((l) => !l.far || l.outline)];
+    // much each refresh (0.07 -> 0.14 ms, issue #1129). Made first, they sit in a branch of their own. The isles'
+    // heightfields too: Cayo Pilar's (700 m across, 300 m from the spawn), made after the city's slabs, doubled each
+    // refresh again (0.22 -> 0.44 ms with 16 players about the spawn).
+    const slabOrder = [...layout.lands.filter((l) => l.far || l.outline), ...layout.lands.filter((l) => !l.far && !l.outline)];
     // The Mudshark Tunnel's open cuts: the ground taken away down to its road (its deck is the floor there).
     this.tunnel = hasTunnel(layout.lands);
     const cuts = this.tunnel ? TUNNEL_CUTS : [];
@@ -530,6 +537,13 @@ export class PhysicsWorld {
       }
       // The median's crash cushions and the parapets' sloped ends: cars meet the shapes that are drawn.
       for (const hull of highwayTerminalHulls()) this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(hull))!);
+    }
+    // The camp under the highway on Cayo Pilar (world/pilar-camp.ts): its tents, drums, cars and the bigger things people keep.
+    if (layout.lands.some((l) => l.name === CAYO_PILAR_NAME)) {
+      for (const b of pilarCampStatics()) {
+        const half = Math.sin(b.yaw / 2);
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation({ x: 0, y: half, z: 0, w: Math.cos(b.yaw / 2) }));
+      }
     }
     // The Mudshark Tunnel's walls, its roof and its cuts' retaining walls (world/mudshark-tunnel.ts).
     if (this.tunnel) for (const c of tunnelStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
@@ -627,6 +641,12 @@ export class PhysicsWorld {
     this.hasBank = layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open);
     // Only the vault's block: the rest of the bank is destructible chunks, its furniture fixtures (bank/chunks.ts).
     if (this.hasBank) for (const b of bankChunks(0).statics) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    // The other branches (Ephue Bank on Cayo Pilar) stand whole: the same building's solid parts and furniture, moved.
+    const branches = bankSitesIn(layout.buildings);
+    for (const site of branches) {
+      if (site.destructible) continue;
+      for (const b of bankStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x + site.dx, b.y, b.z + site.dz));
+    }
     // Harbor Key Market's counters, where the layout has the market halls.
     if (layout.buildings.some((b) => b.kind === 'market')) for (const b of MARKET_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
     // Palazzo Mare's pool floor and steps: swimmers float over them.
@@ -749,10 +769,11 @@ export class PhysicsWorld {
         this.world.createCollider(desc);
       }
     }
+    // Each branch's vault door, shut. A layout without a branch (a test block) has no vault door standing on its own somewhere.
     const d = VAULT_DOOR_BOX;
-    this.vaultDoor = this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x, d.y, d.z));
-    // A layout without the bank (a test block) has no vault door standing on its own somewhere.
-    if (!this.hasBank) this.vaultDoor.setEnabled(false);
+    for (const site of BANK_SITES) {
+      this.vaultDoors[site.index] = branches.includes(site) ? this.world.createCollider(RAPIER.ColliderDesc.cuboid(d.hx, d.hy, d.hz).setTranslation(d.x + site.dx, d.y, d.z + site.dz)) : null;
+    }
     // Pelican Fuel's pump islands, where the layout has the station.
     if (layout.buildings.some((b) => b.kind === 'fuel')) {
       for (const b of FUEL_STATICS) this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
@@ -829,14 +850,20 @@ export class PhysicsWorld {
   }
 
   /** Opens or shuts the bank vault door. The server and every client switch it as the vault phase changes. */
-  setVaultOpen(open: boolean): void {
-    if (!this.hasBank || this.vaultDoor.isEnabled() === !open) return;
-    this.vaultDoor.setEnabled(!open);
+  setVaultOpen(open: boolean, site = 0): void {
+    const door = this.vaultDoors[site];
+    if (!door || door.isEnabled() === !open) return;
+    door.setEnabled(!open);
     this.dirty = true;
   }
 
   get vaultOpen(): boolean {
-    return !this.vaultDoor.isEnabled();
+    return this.vaultOpenAt(0);
+  }
+
+  /** Whether a branch's vault door stands open (or there is no such branch). */
+  vaultOpenAt(site: number): boolean {
+    return !this.vaultDoors[site]?.isEnabled();
   }
 
   addCharacter(id: number, x: number, y: number, z: number): void {

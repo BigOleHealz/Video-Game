@@ -2,6 +2,7 @@ import {
   isBoat,
   buildLanes,
   onFarIsland,
+  onTownLand,
   ISLA_PARKING,
   CHEETAH,
   CITY,
@@ -195,6 +196,8 @@ const PARKED_OUT_OF_VIEW = 60;
 const TUNNEL_NEAR = 60;
 const TUNNEL_HIDDEN = 150;
 const TUNNEL_CHANCE = 0.3;
+/** Cars spawnLocal put on a far street are cleared once this far from every player (m). */
+const LOCAL_FORGET = 300;
 /** Police patrol cars among the traffic when the police are on. */
 export const PATROL_COUNT = 2;
 /** A siren closing in within this range makes drivers pull over to the kerb and stop. */
@@ -373,6 +376,8 @@ export class Traffic {
   private highwayRng: Rng;
   /** The far islands' streets, where their own cars appear (isleTraffic), the box round them, and their own picks. */
   private isleLanes: Lane[];
+  /** isleTraffic's pick list, kept between checks. */
+  private readonly isleNear: Lane[] = [];
   private readonly isleBox = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
   private isleRng: Rng;
   /** The far islands' own cars on the road now. */
@@ -443,10 +448,31 @@ export class Traffic {
     b.south = Math.max(b.south, az, bz);
   }
 
-  /** Whether any player is within `range` of the far islands' streets (their box). */
+  /** Players out of town (onTownLand): only they bring a far island's own cars (isleTraffic finds them each pass). */
+  private readonly visitors: { x: number; z: number }[] = [];
+  private visitorCount = 0;
+  private findVisitors(): void {
+    let n = 0;
+    for (const p of this.sim.players.values()) {
+      if (onTownLand(this.sim.layout, p.x, p.z)) continue;
+      const v = (this.visitors[n++] ??= { x: 0, z: 0 });
+      v.x = p.x;
+      v.z = p.z;
+    }
+    this.visitorCount = n;
+  }
+
+  private nearestVisitor(x: number, z: number): number {
+    let best = Infinity;
+    for (let i = 0; i < this.visitorCount; i++) best = Math.min(best, Math.hypot(this.visitors[i]!.x - x, this.visitors[i]!.z - z));
+    return best;
+  }
+
+  /** Whether any player out of town is within `range` of the far islands' streets (their box). */
   private nearIsles(range: number): boolean {
     const b = this.isleBox;
-    for (const p of this.sim.players.values()) {
+    for (let i = 0; i < this.visitorCount; i++) {
+      const p = this.visitors[i]!;
       if (p.x > b.west - range && p.x < b.east + range && p.z > b.north - range && p.z < b.south + range) return true;
     }
     return false;
@@ -460,6 +486,7 @@ export class Traffic {
    */
   private isleTraffic(tick: number): void {
     if (tick % 15 !== 0 || this.count <= 0 || (!this.isleLanes.length && !this.parking.length)) return;
+    this.findVisitors();
     let count = 0;
     for (const [id, d] of this.drivers) {
       if (!d.isle) continue;
@@ -473,9 +500,15 @@ export class Traffic {
     this.isleCars = count;
     this.parkedCars();
     if (count >= ISLE_CARS || !this.isleLanes.length || !this.nearIsles(ISLE_CAR_NEAR)) return;
-    const lane = this.isleLanes[this.isleRng.int(0, this.isleLanes.length)]!;
+    // Picked among the streets near a player, so one island's streets don't thin out another's (Cayo Pilar's many
+    // streets, by the city, against Isla Larga's town 4 km out).
+    const near = this.isleNear;
+    near.length = 0;
+    for (const l of this.isleLanes) if (this.nearestVisitor((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
+    if (!near.length) return;
+    const lane = near[this.isleRng.int(0, near.length)]!;
     const s = 4 + this.isleRng.next() * (lane.length - 8);
-    if (this.nearestPlayer(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
+    if (this.nearestVisitor(lane.ax + lane.dx * s, lane.az + lane.dz * s) > ISLE_CAR_NEAR) return;
     if (this.spawn(lane, s, false, SPAWN_OUT_OF_VIEW, this.isleRng)) this.isleCars++;
   }
 
@@ -497,7 +530,7 @@ export class Traffic {
         }
         continue;
       }
-      if (!near || this.nearestPlayer(bay.x, bay.z) < PARKED_OUT_OF_VIEW || this.nearestPlayer(bay.x, bay.z) > ISLE_CAR_NEAR) continue;
+      if (!near || this.nearestPlayer(bay.x, bay.z) < PARKED_OUT_OF_VIEW || this.nearestVisitor(bay.x, bay.z) > ISLE_CAR_NEAR) continue;
       let clear = true;
       for (const v of this.sim.vehicles.values()) if (Math.abs(v.x - bay.x) < PARKED_CLEAR + 2 && Math.abs(v.z - bay.z) < PARKED_CLEAR) clear = false;
       if (!clear) continue;
@@ -627,7 +660,7 @@ export class Traffic {
     const ref = lane.ya !== undefined ? lane.ya + ((lane.yb ?? lane.ya) - lane.ya) * (s / lane.length) + 0.2 : undefined;
     const start = lane.highway ? { y: this.sim.physics.roadAt(x, z, ref), speed: (lane.speed ?? CRUISE_SPEED) * pace } : { speed: CRUISE_SPEED * pace * 0.6 };
     this.sim.setVehicle({ ...createVehicle(id, x, z, lane.yaw), ...start, health: VEHICLE_HEALTH, ai: true, occupant, police: patrol });
-    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true, isle: rng === this.isleRng,
+    this.drivers.set(id, { lane: lane.id, s, turn: -1, next: this.pickTurn(lane, undefined, rng === this.isleRng ? rng : this.rng), stopped: 0, unstick: 0, offset: 0, dOffset: 0, tilt: 0, passing: 0, committed: false, pace, yielding: 0, patrol, highway: lane.highway === true, isle: rng === this.isleRng,
       // Every field from the start, so all drivers share one shape (fields added later, in whatever order each driver
       // happened to need them, left the hot loops reading dozens of shapes).
       honk: undefined, honkWait: undefined, blockedTicks: undefined, markX: undefined, markZ: undefined, stalled: undefined, rerouted: undefined,
@@ -639,7 +672,7 @@ export class Traffic {
    * The turn to take at the end of `lane`: never into a dead end (a road that runs off into the
    * bay), and mostly straight on, like real traffic. -1 only on a lane that already dead-ends.
    */
-  private pickTurn(lane: Lane, goal?: number): number {
+  private pickTurn(lane: Lane, goal?: number, rng = this.rng): number {
     if (goal !== undefined) {
       const turn = this.turnToward(lane, goal);
       if (turn >= 0) return turn;
@@ -652,8 +685,8 @@ export class Traffic {
     if (!options.length) lane.turns.forEach((t, i) => { if (this.routable[t.to]) options.push(i); });
     if (!options.length) return -1;
     const straight = options.find((i) => lane.turns[i]!.kind === 'straight');
-    if (straight !== undefined && this.rng.next() < 0.55) return straight;
-    return options[this.rng.int(0, options.length)]!;
+    if (straight !== undefined && rng.next() < 0.55) return straight;
+    return options[rng.int(0, options.length)]!;
   }
 
   /** Swaps the driver's planned turn for another when a stopped car nobody's driving sits near the start of its exit. */
@@ -662,7 +695,15 @@ export class Traffic {
     if (!planned || !this.exitObstructed(planned)) return;
     const options: number[] = [];
     lane.turns.forEach((t, i) => { if (i !== d.next && this.routable[t.to] && !this.exitObstructed(t)) options.push(i); });
-    if (options.length) d.next = options[this.rng.int(0, options.length)]!;
+    if (options.length) d.next = options[this.turnRng(d).int(0, options.length)]!;
+  }
+
+  /**
+   * The stream a driver's turns draw from: a far island's own cars have theirs, so the city's traffic runs exactly as
+   * it would without them (Cayo Pilar's cars come round players at the mainland's spawn).
+   */
+  private turnRng(d: Driver): Rng {
+    return d.isle ? this.isleRng : this.rng;
   }
 
   /** A stopped car with no traffic driver within OBSTRUCTED_REACH of the start of the turn's exit lane, in the lane. */
@@ -798,7 +839,73 @@ export class Traffic {
     if (v) v.horn = false;
   }
 
+  /**
+   * Cars put on streets the city's traffic never drives (Cayo Pilar's march: spawnLocal), counted apart from the city's
+   * so its own count isn't eaten, and cleared once more than LOCAL_FORGET from every player.
+   */
+  private readonly localCars = new Set<number>();
+
+  /**
+   * A car on the street lane through (x, z) heading about `yaw`, out of every player's sight (SPAWN_OUT_OF_VIEW). It
+   * drives on like any traffic car from there. Returns its id, or 0 when there's no such lane or the spot isn't clear.
+   */
+  spawnLocal(x: number, z: number, yaw: number, follow?: { x: number; z: number; yaw: number }): number {
+    if (this.count <= 0) return 0;
+    const at = this.streetLane(x, z, yaw);
+    if (!at) return 0;
+    const id = this.spawn(at.lane, at.along, false, SPAWN_OUT_OF_VIEW);
+    if (!id) return 0;
+    this.localCars.add(id);
+    if (follow) this.followLocal(id, follow.x, follow.z, follow.yaw);
+    return id;
+  }
+
+  /** Sends a car from spawnLocal on toward the street lane through (x, z) heading about `yaw` (it turns that way at junctions). */
+  followLocal(id: number, x: number, z: number, yaw: number): void {
+    if (!this.localCars.has(id)) return;
+    const at = this.streetLane(x, z, yaw);
+    if (at) this.setGoal(id, at.lane.id);
+  }
+
+  /** The routable street lane (not the highway's) through (x, z), within 4 m, heading within 0.4 rad of `yaw`, and how far along it the spot is. */
+  private streetLane(x: number, z: number, yaw: number): { lane: Lane; along: number } | null {
+    let best: Lane | null = null;
+    let bestOff = 4;
+    let bestAlong = 0;
+    for (const lane of this.lanes) {
+      if (lane.highway || !this.routable[lane.id]) continue;
+      let turn = lane.yaw - yaw;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) > 0.4) continue;
+      const along = (x - lane.ax) * lane.dx + (z - lane.az) * lane.dz;
+      if (along < 4 || along > lane.length - 4) continue;
+      const off = Math.abs((x - lane.ax) * -lane.dz + (z - lane.az) * lane.dx);
+      if (off < bestOff) {
+        best = lane;
+        bestOff = off;
+        bestAlong = along;
+      }
+    }
+    return best ? { lane: best, along: bestAlong } : null;
+  }
+
+  /** Whether a car from spawnLocal is still driven by traffic. */
+  isLocalCar(id: number): boolean {
+    return this.localCars.has(id) && this.drivers.has(id);
+  }
+
+  /** Forgets local cars traffic no longer drives, and clears those far from everyone. */
+  private localTraffic(tick: number): void {
+    if (tick % 15 !== 0 || !this.localCars.size) return;
+    for (const id of [...this.localCars]) {
+      const v = this.sim.vehicles.get(id);
+      if (!v || !this.drivers.has(id)) this.localCars.delete(id);
+      else if (this.nearestPlayer(v.x, v.z) > LOCAL_FORGET) this.remove(id);
+    }
+  }
+
   private remove(id: number): void {
+    this.localCars.delete(id);
     this.drivers.delete(id);
     this.blocked.delete(id);
     this.heldUp.delete(id);
@@ -845,8 +952,9 @@ export class Traffic {
     this.clearUp(tick);
     this.highwayTraffic(tick);
     this.isleTraffic(tick);
+    this.localTraffic(tick);
     // Keep the grid topped up, out of everyone's sight: mid-block and well away from every player.
-    if (this.drivers.size - this.highwayCars - this.isleCars < this.count && this.spawnLanes.length && tick % 15 === 0) {
+    if (this.drivers.size - this.highwayCars - this.isleCars - this.localCars.size < this.count && this.spawnLanes.length && tick % 15 === 0) {
       const lane = this.spawnLanes[this.rng.int(0, this.spawnLanes.length)]!;
       this.spawn(lane, 4 + this.rng.next() * (lane.length - 8), false, SPAWN_OUT_OF_VIEW);
     }
@@ -1398,7 +1506,7 @@ export class Traffic {
       d.offset = 0;
       d.tilt = 0;
       d.rerouted = undefined;
-      d.next = this.pickTurn(this.lanes[u.to]!, d.goal);
+      d.next = this.pickTurn(this.lanes[u.to]!, d.goal, this.turnRng(d));
     }
     for (let guard = 0; guard < 3; guard++) {
       const lane = this.lanes[d.lane]!;
@@ -1418,7 +1526,7 @@ export class Traffic {
       d.s -= turn.length;
       d.lane = turn.to;
       d.turn = -1;
-      d.next = this.pickTurn(this.lanes[d.lane]!, d.goal);
+      d.next = this.pickTurn(this.lanes[d.lane]!, d.goal, this.turnRng(d));
     }
     const lane = this.lanes[d.lane]!;
     if (d.turn >= 0) {
