@@ -732,6 +732,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   disposers.push(() => {
     miamiGone = true;
     miamiWanted = false;
+    if (miamiView?.far) farLayers.remove(miamiView.far.group);
     miamiView?.dispose();
     miamiView = null;
   });
@@ -4637,7 +4638,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
     /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
-    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null }; },
+    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -7191,6 +7192,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
             miamiLoading = false;
           });
       } else if (!miamiWanted && miamiView) {
+        if (miamiView.far) farLayers.remove(miamiView.far.group);
         miamiView.dispose();
         miamiView = null;
       }
@@ -7209,8 +7211,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
             miamiBlockoutLoading = false;
           });
       }
-      if (miamiView && miamiBlockout && !miamiView.blockout && d < MIAMI_ZONE_REACH) miamiView.attachBlockout(miamiBlockout.data);
-      miamiView?.update(camera.position.x, camera.position.z);
+      if (miamiView && miamiBlockout && !miamiView.blockout && d < MIAMI_ZONE_REACH) {
+        miamiView.attachBlockout(miamiBlockout.data);
+        // Its far proxy hides under water with the other far layers.
+        if (miamiView.far) farLayers.add(miamiView.far.group);
+      }
+      miamiView?.setNight(world.night);
+      miamiView?.update(camera);
     }
     gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);

@@ -23,7 +23,8 @@ What goes in (docs/miami/approximations.md, "Phase notes", lists what this appro
   flagged bridge, tunnel or off level 0 without ranges), and clipped to the lands, so nothing runs over the water
   (causeways, piers, boardwalks): MI4 builds the crossings. Roads are asphalt; footways, paths, cycleways, steps,
   pedestrian streets and tracks are paving.
-- Land use: parks, grass, gardens, pitches, playgrounds and recreation grounds as grass, clipped to the lands less the
+- Land use: parks, grass, gardens, pitches, playgrounds, recreation grounds, heath, scrub, woods, the cemetery and
+  greenfield lots as grass, clipped to the lands less the
   beach's sand land (so Lummus Park's polygon gives its lawn, not the beach); beach and sand polygons as sand.
 
 Encoding (decoded by shared world/miami/blockout.ts): each stream is unsigned LEB128 varints, signed values zigzagged,
@@ -61,7 +62,9 @@ BLOCKED = {"venetian-islands", "palm-island", "hibiscus-island", "star-island", 
 LANDS = ["Miami Beach", "Miami Beach sand", "Miami Beach north of Collins Canal", "Downtown Miami", "Spring Garden", "Brickell", "Brickell Key"]
 SAND_LANDS = {"Miami Beach sand"}
 PAVING = {"footway", "cycleway", "path", "steps", "pedestrian", "track"}
-GRASS = {"grass", "park", "garden", "pitch", "dog_park", "playground", "recreation_ground", "village_green", "meadow"}
+# Lawns and parks, and the natural cover the blockout has no material of its own for yet (heath, scrub, woods, the
+# cemetery, greenfield lots): grass until later phases plant them.
+GRASS = {"grass", "park", "garden", "pitch", "dog_park", "playground", "recreation_ground", "village_green", "meadow", "heath", "scrub", "wood", "forest", "grave_yard", "greenfield"}
 SAND = {"beach", "sand"}
 # Pieces shorter than this (m) or smaller than this (m2) are dropped.
 MIN_LINE = 1.0

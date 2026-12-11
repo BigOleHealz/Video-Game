@@ -4,7 +4,8 @@ import { isMiamiHero, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, type Miami
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3, "every building as plain solid massing at its height"): the streets
  * as ribbons at their widths (asphalt; footways and paths as paving), the parks' grass and the beaches' sand from the
- * land use, and every building as a plain prism of light warm-grey concrete with a flat roof (a slight tint by id).
+ * land use, and every building as a plain prism with a flat roof: a stucco, cream or concrete tone by id (cooler greys for
+ * towers), its roof darker and its walls darker at the foot, its sky light cut (MASSING_AO) so it doesn't fade into the haze.
  * Built in tiles over several frames, nearest the camera first (update), so crossing into range doesn't freeze a
  * frame: flat things merged per FLAT_TILE square and material, buildings per MIAMI_TILE square, one draw each.
  * A hero building (heroes.ts) gets no massing here: its own view draws it (its collider stays).
@@ -31,9 +32,35 @@ export interface BlockoutMaterials {
   massing: THREE.Material;
 }
 
-/** Light warm-grey concrete tones, picked by a hash of the building's id; roofs a shade darker. */
-const TONES = [0xa39b8e, 0x9d968b, 0xa9a092, 0x968f86, 0xa29888, 0x9a9389, 0xada495, 0x948d82].map((c) => new THREE.Color(c));
-const ROOF_SHADE = 0.8;
+/**
+ * Wall tones by a hash of the building's id: warm stuccos, creams and concrete greys for the town, and for a tower (its
+ * top over TOWER_M) cooler, darker glass-and-concrete greys, so a skyline doesn't read as one pale block in the haze.
+ */
+const TONES = [0xb3a996, 0xa9a397, 0xbcb3a2, 0x9f9a91, 0xa7a092, 0xb6ae9f, 0x969189, 0xaea18c, 0x9ba0a1, 0xc0b8a8].map((c) => new THREE.Color(c));
+const TOWER_TONES = [0x8e979c, 0x99a1a4, 0x878f93, 0xa1a6a6, 0x93999a, 0x8a9094].map((c) => new THREE.Color(c));
+const TOWER_M = 60;
+/** Roofs a shade darker than their walls (the sun lights them far more), and walls darker at the foot (street shade). */
+export const ROOF_SHADE = 0.78;
+const FOOT_SHADE = 0.74;
+/** Height (m) over which a wall comes up from FOOT_SHADE to its full tone. */
+const FOOT_FADE = 14;
+
+/**
+ * How much of the sky's light the massing takes (its material's ambient occlusion). Fully open, a flat colour lit by the
+ * bright sky went its pale grey from a few hundred metres (grazing sheen and fill), and the blockout read as fog.
+ */
+export const MASSING_AO = 0.6;
+
+/** A building's wall tone (shared with the far proxy, miami-far.ts, so the two meet at the far plane). */
+export function massingTone(id: string, top: number): THREE.Color {
+  const tones = top >= TOWER_M ? TOWER_TONES : TONES;
+  return tones[hash(id) % tones.length]!;
+}
+
+/** A wall's shade at height y: darker at the foot. */
+export function wallShade(y: number): number {
+  return FOOT_SHADE + (1 - FOOT_SHADE) * Math.min(1, Math.max(0, y) / FOOT_FADE);
+}
 
 function hash(id: string): number {
   let h = 2166136261;
@@ -159,7 +186,9 @@ export class MiamiBlockoutView {
         continue;
       }
       this.counts.buildings++;
-      const tone = TONES[hash(id) % TONES.length]!;
+      let tallest = 0;
+      for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
+      const tone = massingTone(id, tallest);
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
         const raised = d.prismBottom[p]! > 0;
         const bottom = raised ? d.prismBottom[p]! : MASSING_FOOT;
@@ -167,7 +196,8 @@ export class MiamiBlockoutView {
         const rings = prismRings(d, p);
         // Each ring's walls, facing out (the outline counter-clockwise, holes clockwise, as prismCap winds them).
         const cap = prismCap(rings);
-        colour.copy(tone);
+        const foot = colour.copy(tone).multiplyScalar(wallShade(bottom)).toArray();
+        const head = colour.copy(tone).multiplyScalar(wallShade(top)).toArray();
         rings.forEach((ring, k) => {
           let area = 0;
           for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
@@ -181,10 +211,8 @@ export class MiamiBlockoutView {
             const [nx, nz] = [(sign * (z1 - z0)) / len, (sign * -(x1 - x0)) / len];
             const v0 = a.vertices;
             a.pos.push(x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0);
-            for (let q = 0; q < 4; q++) {
-              a.nrm.push(nx, 0, nz);
-              a.col.push(colour.r, colour.g, colour.b);
-            }
+            for (let q = 0; q < 4; q++) a.nrm.push(nx, 0, nz);
+            a.col.push(...foot, ...foot, ...head, ...head);
             // Front face towards the normal: (v0, v2, v1) faces (dz, 0, -dx).
             if (sign > 0) a.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
             else a.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);

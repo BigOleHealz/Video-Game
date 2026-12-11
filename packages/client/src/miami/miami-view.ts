@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
+import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
 import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { miamiGround } from './miami-ground';
-import { MiamiBlockoutView } from './miami-blockout-view';
+import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
+import { MiamiFar } from './miami-far';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -56,6 +58,25 @@ function layered<T extends THREE.Material>(m: T, factor: number, units: number):
   return m;
 }
 
+/**
+ * The ground between the streets (lots, yards, plazas: the blockout has no parking or yard data) as the paving's pavers
+ * mottled over tens of metres, a little darker and warmer, so it doesn't read as one plaza kilometres wide, and the
+ * footways drawn over it in the clean paving stand out as sidewalks.
+ */
+function mottled<T extends THREE.MeshStandardNodeMaterial>(m: T): T {
+  const n = mx_noise_float(positionWorld.xz.mul(0.011));
+  m.colorNode = materialColor.rgb.mul(mix(vec3(0.84, 0.82, 0.77), vec3(0.98, 0.97, 0.94), n.mul(0.5).add(0.5)));
+  m.name = 'miami-ground';
+  return m;
+}
+
+/** The blockout's massing: vertex-coloured concrete, its sky light cut (MASSING_AO) so it doesn't fade into the haze. */
+function massingMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' });
+  m.aoNode = float(MASSING_AO);
+  return m;
+}
+
 export class MiamiView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -63,6 +84,8 @@ export class MiamiView {
   private readonly apron: { dispose(): void } | null;
   /** The blockout over the ground, once attached (attachBlockout: within MIAMI_ZONE_REACH, its data loaded). */
   blockout: MiamiBlockoutView | null = null;
+  /** The ground and massing past the far plane (miami-far.ts), with the blockout. Register it as a far layer. */
+  far: MiamiFar | null = null;
   private readonly kit: MiamiMaterials;
 
   /**
@@ -73,7 +96,8 @@ export class MiamiView {
     this.group.name = 'miami';
     this.kit = materials;
     const parts = miamiGround(MIAMI_LANDS, layout.lands);
-    for (const g of parts.paving) this.mesh(g, materials.sidewalk, 'miami-ground');
+    const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
+    for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');
     const beach = this.own(shoreMaterial(materials.sand));
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
@@ -96,9 +120,11 @@ export class MiamiView {
       paving: this.own(layered(materials.sidewalk.clone(), -1.5, -3)),
       grass: this.own(layered(materials.grass.clone(), -1, -2)),
       sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
-      massing: this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' })),
+      massing: this.own(massingMaterial()),
     });
     this.group.add(this.blockout.group);
+    this.far = new MiamiFar(data, MIAMI_LANDS);
+    this.group.add(this.far.group);
     return this.blockout;
   }
 
@@ -110,15 +136,22 @@ export class MiamiView {
     this.group.add(mesh);
   }
 
-  /** Once a frame: builds a few more of the blockout's tiles, nearest the camera first. */
-  update(x: number, z: number): void {
-    this.blockout?.update(x, z);
+  /** Once a frame: builds a few more of the blockout's tiles, nearest the camera first, and picks the far squares to draw. */
+  update(camera: THREE.PerspectiveCamera): void {
+    this.blockout?.update(camera.position.x, camera.position.z);
+    this.far?.update(camera);
+  }
+
+  setNight(night: number): void {
+    this.far?.setNight(night);
   }
 
   dispose(): void {
     this.group.removeFromParent();
     this.blockout?.dispose();
     this.blockout = null;
+    this.far?.dispose();
+    this.far = null;
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;

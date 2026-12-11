@@ -62,7 +62,7 @@ class Tiles {
 }
 
 /** A convex polygon (x, z) clipped to a box (Sutherland-Hodgman). */
-function clipToBox(poly: [number, number][], x0: number, x1: number, z0: number, z1: number): [number, number][] {
+export function clipToBox(poly: [number, number][], x0: number, x1: number, z0: number, z1: number): [number, number][] {
   const planes: [(p: [number, number]) => number][] = [[(p) => p[0] - x0], [(p) => x1 - p[0]], [(p) => p[1] - z0], [(p) => z1 - p[1]]];
   let out = poly;
   for (const [side] of planes) {
