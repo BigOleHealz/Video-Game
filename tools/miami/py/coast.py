@@ -13,7 +13,7 @@ What it does (docs/miami/approximations.md, "Phase notes", lists what this appro
   Beachwalk), gaps up to DUNE_GAP closed, swept east to the CUSP waterline and cut by the CUSP polygon, so the urban
   edge is the dune / Beachwalk line and the sand runs out to the real waterline.
 - The mainland's CUSP tile is clipped with straight fake coasts across Downtown/Overtown (north) and Little Havana (west).
-  Each is filled out to the sea's walls (x -3600, z 1900, z 7500) with the triangle it cuts off. The Miami River stays
+  Each is filled out to the sea's walls (its west, north and south ones: frame.SEA_LOCAL) with the triangle it cuts off. The Miami River stays
   water: it splits the mainland into Downtown (north of it), Spring Garden (between the river and Wagner Creek) and
   Brickell (south of it).
 - The islands without data yet (Watson, the Venetians, Palm, Hibiscus, Star, Dodge, Fisher...) are their CUSP
@@ -27,6 +27,7 @@ import json
 import math
 from pathlib import Path
 
+import frame
 import shapely
 import shapely.affinity
 import shapely.validation
@@ -43,7 +44,9 @@ OUT = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "coast-data.ts"
 OUT_LANDS = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "coast-lands.ts"
 
 # The Miami sea's walls (world metres, frame.ts MIAMI_SEA).
-WEST, EAST, NORTH, SOUTH = -3600.0, 5360.0, 1900.0, 7500.0
+# The Miami sea's walls in world metres: frame.SEA_LOCAL moved by MIAMI_ORIGIN (x -3600..5360, z -10388..-4788).
+WEST, NORTH, EAST, SOUTH = (frame.SEA_LOCAL[0] + frame.MIAMI_ORIGIN[0], frame.SEA_LOCAL[1] + frame.MIAMI_ORIGIN[1],
+                            frame.SEA_LOCAL[2] + frame.MIAMI_ORIGIN[0], frame.SEA_LOCAL[3] + frame.MIAMI_ORIGIN[1])
 MIN_AREA = 2000.0
 # Gaps up to this (m) between the beach and the dunes behind it are closed (the closing's radius is half of it).
 DUNE_GAP = 40.0
@@ -181,7 +184,7 @@ def main():
     # Miami Beach and its Atlantic beach.
     beach_src = cusp("28815-1-1")
     uses = load(LANDUSE)["items"]
-    beach_items = [it for it in uses if it.get("class") == "beach" and "outline" in it and polygon(it["outline"]).intersects(beach_src) and polygon(it["outline"]).centroid.x > 4400]
+    beach_items = [it for it in uses if it.get("class") == "beach" and "outline" in it and polygon(it["outline"]).intersects(beach_src) and polygon(it["outline"]).centroid.x > frame.MIAMI_ORIGIN[0] - 100]
     atlantic = [polygon(it["outline"]) for it in beach_items]
     # The dunes behind the beach (OSM 'sand' in Lummus Park, east of the Beachwalk) go with it, so the town's edge is the
     # dune line, not the open sand's.

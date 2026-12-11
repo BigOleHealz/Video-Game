@@ -88,9 +88,13 @@ MI11 horizon and PortMiami, MI13 nightlife and crowds, MI14 beach life, destruct
 
 ### W6 · north extension (after the south part)
 
-MI15 has two halves, both after the south part. **MI15a** (#1583, [NORTH.md](NORTH.md) part A) extends Miami Beach from z 1900 north to the Collins Canal. The owner wants the south finished first, so the checkpoint #1584 (owner go, blocked by MI14 #1206) blocks every ticket in it. Then: #1585 (frame and zone reach) and the Codex research #1587 → data #1586 → land #1588 → streets #1589 → blockout #1590 → owner review N #1591 → the nine landmarks (#1432, #1592 to #1599), the fabric tiles #1600 and #1601 and the streetscape #1602 side by side → city systems #1603 → perf and sign-off #1604. The Codex brief can go out before #1584 closes, since research changes nothing in the game.
+**Position (2026-12-11):** all of real Miami moved 12,288 m north, to the north of the original map (`MIAMI_ORIGIN` (4500, −8188), [ARCHITECTURE.md](ARCHITECTURE.md) §3), so that it can keep growing north. Nothing in waves W0 to W5 changes order. Every branch that carries Miami data merges the move, takes the data from the other side and re-runs `reframe.py`, `coast.py` and `blockout.py`; #1569 and #1570 build on the new position.
 
-**MI15b** (#1606, NORTH.md part B) extends the mainland to Wynwood (NE/NW 36th Street): #1607 (frame, sea, the Westshore trim) → **#1608, the spawn gate** (Miami land ends about 1.3 km from spawn, so streaming and the spawn budgets are proven first) → data #1609 and research #1610 → land #1611 → streets #1612 → blockout #1613 → review #1614 → landmarks #1615 to #1620, street art #1621, fabric #1622 to #1631 and streetscape #1632 → city systems #1633 → sign-off #1634.
+MI15 has two halves, both after the south part, and since the move neither collides with anything. **MI15a** (#1583, [NORTH.md](NORTH.md) part A) extends Miami Beach north of the data edge: stage A1 to the Collins Canal and about 24th Street, then stage A2 (#1647) through Mid-Beach to about 47th Street with the Julia Tuttle Causeway. The owner wants the south finished first, so the checkpoint #1584 (owner go, blocked by MI14 #1206) blocks every ticket in it. Then: #1585 (the one frame rectangle for both halves) and the Codex research #1587 → data #1586 → land #1588 → streets #1589 → blockout #1590 → owner review N #1591 → the nine landmarks (#1432, #1592 to #1599), the fabric tiles #1600 and #1601 and the streetscape #1602 side by side → city systems #1603 → perf and sign-off #1604 → stage A2. The Codex brief can go out before #1584 closes, since research changes nothing in the game.
+
+**MI15b** (#1606, NORTH.md part B) extends the mainland to Wynwood (NE/NW 36th Street) and then the Design District (stage B2, #1648): #1607 (the mainland walls of the frame rectangle; the Westshore trim is cancelled) → **#1608, the streaming gate** (Miami becomes about 8.8 km long, so per-tile residency and per-district chunks are proven before content) → data #1609 and research #1610 → land #1611 → streets #1612 → blockout #1613 → review #1614 → landmarks #1615 to #1620, street art #1621, fabric #1622 to #1631 and streetscape #1632 → city systems #1633 → sign-off #1634 → stage B2.
+
+**MI16** (#1646, NORTH.md part C) is the way on to Fort Lauderdale by cut segments. Plan only. It waits for the owner's picks of what to keep, source data in packet-local metres (#1644), and the precision gate (#1645) before anything is built north of world z −16384.
 
 ### Critical paths
 
@@ -150,7 +154,8 @@ The requirements matrix is unchanged: no ticket gained or lost a requirement. On
 3. **Merge MI2 (#1213)** whenever convenient. It only has to land before #1574.
 4. ~~**Lane data.**~~ Answered 2026-12-11: `download.geofabrik.de` is allowed; #1450 reads the OSM lane tags.
 5. ~~**Owner question 2.**~~ Answered 2026-12-11: leave the Convention Center, the Holocaust Memorial and the Botanical Garden out of the current build and extend the data north in a separate phase after the south part: MI15, wave W6 in §4. #1432 moved into it; #1434 is City Hall only.
-6. **MI15's limits** (asked on #1584): the Beach to the Collins Canal and about 24th Street (default); the mainland to NE/NW 36th Street (default) or the Design District; remove the four backdrop keys in the north bay (default). See [NORTH.md](NORTH.md) §8 and B8.
+6. **MI15's limits** (asked on #1584): since the move north of the map (2026-12-11) the defaults are the Beach to the Collins Canal and about 24th Street, then Mid-Beach to about 47th Street; the mainland to NE/NW 36th Street, then the Design District to about NE 42nd. The backdrop keys question is gone. See [NORTH.md](NORTH.md) §0, §8 and B8.
+7. **Fort Lauderdale** (asked on #1646): which stretches between Mid-Beach and Fort Lauderdale to keep, and how the seams should feel. See NORTH.md part C.
 
 The other open owner questions on #1207 keep their defaults.
 

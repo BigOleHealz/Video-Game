@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { coastGrid, coastWalls, insideLand, SEA_BOUNDS, triangulate, type Land } from '@game/shared';
+import { coastGrid, coastWalls, insideLand, SEA_BOUNDS, squareIndex, squareSize, triangulate, type Land } from '@game/shared';
 import { SEAWALL_THICKNESS, SEAWALL_TOP } from '../block-view';
 import { coastNormals, faceUp, sandTone, sweep, tint, type Station } from '../beach-shore';
 
@@ -15,13 +15,13 @@ const WALL_FOOT = -6;
 /** The ground's height over the land (a centimetre up, as the city's paving). */
 const GROUND_Y = 0.01;
 
-/** The ground and its seawalls are cut into squares this big (m), each its own mesh, so the camera's far plane culls them. */
-const GROUND_TILE = 512;
+/** The ground and its seawalls are cut into squares this many Miami tiles a side (grid.ts), each its own mesh, so the camera's far plane culls them. */
+const GROUND_TILES = 2;
 /** A seawall's run is split into pieces no longer than this (m), each going to the square of its middle. */
 const WALL_PIECE = 48;
 
 export interface MiamiGroundParts {
-  /** Paving over every land but the sand, a mesh a GROUND_TILE square (position, normal, uv in metres). */
+  /** Paving over every land but the sand, a mesh a GROUND_TILES square (position, normal, uv in metres). */
   paving: THREE.BufferGeometry[];
   /** The beach: flat sand and its sloped shore (for the shore material: color and wet attributes). */
   sand: THREE.BufferGeometry[];
@@ -49,11 +49,11 @@ class Part {
   }
 }
 
-/** Parts by GROUND_TILE square. */
+/** Parts by GROUND_TILES square. */
 class Tiles {
   private readonly parts = new Map<string, Part>();
   at(x: number, z: number): Part {
-    const key = `${Math.floor(x / GROUND_TILE)},${Math.floor(z / GROUND_TILE)}`;
+    const key = `${squareIndex(x, GROUND_TILES)},${squareIndex(z, GROUND_TILES)}`;
     return this.parts.get(key) ?? this.parts.set(key, new Part()).get(key)!;
   }
   /** Each square's mesh, one at a time. */
@@ -127,7 +127,7 @@ export function* miamiGroundBuild(lands: readonly Land[], all: readonly Land[]):
   const paving = new Tiles();
   const sand: THREE.BufferGeometry[] = [];
   const wall = new WallBuilder();
-  const T = GROUND_TILE;
+  const T = squareSize(GROUND_TILES);
   for (const l of lands) {
     const ring = l.outline;
     if (!ring || l.kind === 'bridge') continue;
@@ -156,8 +156,8 @@ export function* miamiGroundBuild(lands: readonly Land[], all: readonly Land[]):
       const tri = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!].map(([x, z]) => [x, z] as [number, number]);
       const xs = tri.map((p) => p[0]);
       const zs = tri.map((p) => p[1]);
-      for (let tx = Math.floor(Math.min(...xs) / T); tx <= Math.floor(Math.max(...xs) / T); tx++) {
-        for (let tz = Math.floor(Math.min(...zs) / T); tz <= Math.floor(Math.max(...zs) / T); tz++) {
+      for (let tx = squareIndex(Math.min(...xs), GROUND_TILES); tx <= squareIndex(Math.max(...xs), GROUND_TILES); tx++) {
+        for (let tz = squareIndex(Math.min(...zs), GROUND_TILES); tz <= squareIndex(Math.max(...zs), GROUND_TILES); tz++) {
           const piece = clipToBox(tri, tx * T, (tx + 1) * T, tz * T, (tz + 1) * T);
           work++;
           if (piece.length < 3) continue;

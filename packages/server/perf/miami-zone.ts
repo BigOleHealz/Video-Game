@@ -9,7 +9,7 @@
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  */
 import { performance } from 'node:perf_hooks';
-import { CITY_WITH_BASE, initPhysics, MIAMI_ZONE_REACH, type BlockLayout } from '@game/shared';
+import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, type BlockLayout } from '@game/shared';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -63,10 +63,12 @@ if (process.env.PERF_PRIME !== '0') room.miami.prime();
 run(room, 300);
 const idle = run(room, TICKS);
 const memIdle = mem();
-// The wake: a boat comes within MIAMI_ZONE_REACH of the coast (a tick of its own: what waking costs the tick), then a
+// The wake: a boat coming north up the channel gets within MIAMI_ZONE_REACH of the coast (a tick of its own: what waking costs the tick), then a
 // place link's join on Ocean Drive (Room.startAt, in the join handler: what's round the start is made before the spot's
 // checked), then the rest fills in a share a tick (miami-zone.ts): its worst tick, p99, and how long it takes.
-const boat = room.addPlayer({ x: 4000, z: 2000 - MIAMI_ZONE_REACH + 200, yaw: 0 });
+let boatZ = MIAMI_CHANNEL.south;
+while (miamiDistance(4300, boatZ) > MIAMI_ZONE_REACH - 200) boatZ -= 10;
+const boat = room.addPlayer({ x: 4300, z: boatZ, yaw: 0 });
 const tWake = performance.now();
 room.step();
 const wakeTickMs = performance.now() - tWake;

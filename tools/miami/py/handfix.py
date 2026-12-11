@@ -522,6 +522,9 @@ def cmd_apply():
     path = frame.OUT / "buildings.json"
     d = json.loads(path.read_text())
     n = apply_overrides(d["items"], d["parts"], hf)
+    import grid
+
+    grid.stamp(d["items"])  # F1 (#1569): owner points follow redrawn outlines
     d["meta"]["sources"]["handFixes"] = HANDFIX_SOURCE
     build.write(path, d)
     mpath = frame.OUT / "meta.json"

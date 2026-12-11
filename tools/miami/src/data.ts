@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const MIAMI_ORIGIN = [4500, 4100] as const;
+export const MIAMI_ORIGIN = [4500, -8188] as const;
 export const MIAMI_DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/miami');
 
 export type RoofSource = 'lidar-2021' | 'osm-height' | 'osm-levels' | 'published' | 'planned' | 'estimate';
