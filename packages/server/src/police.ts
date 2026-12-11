@@ -1,4 +1,6 @@
 import {
+  SearchHeap,
+  SegmentGrid,
   aimedZone,
   HitZone,
   zonePoint,
@@ -153,11 +155,36 @@ export class Police {
   /** Cash truck guards: the player (0 for none) a guard posted at (x, z) should fight, picked by the truck. */
   guardFoe?: (x: number, z: number) => number;
 
+  /** Sidewalk corners by cell, for nearest and dispatch. */
+  private readonly grid: SegmentGrid;
+  // routeTo()'s A* state, kept between searches: a node's numbers count only while its stamp is this search's.
+  private readonly heap = new SearchHeap();
+  private readonly g: Float64Array;
+  private readonly f: Float64Array;
+  private readonly cameFrom: Int32Array;
+  private readonly seqOf: Float64Array;
+  private readonly mark: Uint32Array;
+  private readonly inOpen: Uint8Array;
+  private stamp = 0;
+  private readonly scratch: number[] = [];
+
   constructor(
     private sim: Simulation,
     private nodes: readonly WalkNode[],
     private rng: Rng,
-  ) {}
+  ) {
+    this.grid = new SegmentGrid(nodes.length, (i, o) => {
+      o[0] = o[2] = nodes[i]!.x;
+      o[1] = o[3] = nodes[i]!.z;
+    });
+    const n = nodes.length;
+    this.g = new Float64Array(n);
+    this.f = new Float64Array(n);
+    this.cameFrom = new Int32Array(n);
+    this.seqOf = new Float64Array(n);
+    this.mark = new Uint32Array(n);
+    this.inOpen = new Uint8Array(n);
+  }
 
   join(id: number, enabled = true): void {
     this.sessions.set(id, { enabled, heat: 0, lastContact: 0, lastX: 0, lastZ: 0, nextDispatch: 0 });
@@ -518,40 +545,51 @@ export class Police {
     const start = this.nearest(o.x, o.z);
     const goal = this.nearest(x, z);
     if (start < 0 || goal < 0 || start === goal) return start < 0 ? [] : [start];
-    // A* over the sidewalk graph (about a hundred nodes).
-    const g = new Map<number, number>([[start, 0]]);
-    const from = new Map<number, number>();
-    const open = new Set([start]);
+    // A* over the sidewalk graph. The heap pops ties in the order nodes joined the open set, as the scan of a Set it
+    // replaced did, so officers take the same ways.
+    if (++this.stamp === 0xffffffff) {
+      this.mark.fill(0);
+      this.stamp = 1;
+    }
+    const { heap, g, f, cameFrom, seqOf, mark, inOpen, stamp } = this;
+    heap.clear();
+    let seq = 0;
     const h = (i: number) => Math.hypot(this.nodes[i]!.x - x, this.nodes[i]!.z - z);
-    while (open.size) {
-      let best = -1;
-      let score = Infinity;
-      for (const i of open) {
-        const f = g.get(i)! + h(i);
-        if (f < score) {
-          score = f;
-          best = i;
-        }
+    const reach = (i: number, cost: number, prev: number): void => {
+      if (mark[i] !== stamp) {
+        mark[i] = stamp;
+        inOpen[i] = 0;
+        cameFrom[i] = -1;
       }
+      g[i] = cost;
+      if (prev >= 0) cameFrom[i] = prev;
+      f[i] = cost + h(i);
+      if (!inOpen[i]) {
+        inOpen[i] = 1;
+        seqOf[i] = seq++;
+      }
+      heap.push(i, f[i]!, seqOf[i]!);
+    };
+    reach(start, 0, -1);
+    while (heap.length) {
+      const best = heap.pop();
+      if (!inOpen[best] || heap.key !== f[best]) continue;
       if (best === goal) break;
-      open.delete(best);
+      inOpen[best] = 0;
       const a = this.nodes[best]!;
       for (const e of a.edges) {
         const b = this.nodes[e.to]!;
-        const cost = g.get(best)! + Math.hypot(b.x - a.x, b.z - a.z);
-        if (cost < (g.get(e.to) ?? Infinity)) {
-          g.set(e.to, cost);
-          from.set(e.to, best);
-          open.add(e.to);
-        }
+        const cost = g[best]! + Math.hypot(b.x - a.x, b.z - a.z);
+        if (cost < (mark[e.to] === stamp ? g[e.to]! : Infinity)) reach(e.to, cost, best);
       }
     }
-    if (!from.has(goal)) return [start];
+    if (mark[goal] !== stamp || cameFrom[goal]! < 0) return [start];
     const path = [goal];
     for (let at = goal; at !== start; ) {
-      at = from.get(at)!;
-      path.unshift(at);
+      at = cameFrom[at]!;
+      path.push(at);
     }
+    path.reverse();
     // Already past the first corner, on the way to the second: don't turn back for it.
     const [a, b] = [this.nodes[path[0]!]!, this.nodes[path[1]!]!];
     if (Math.hypot(b.x - o.x, b.z - o.z) < Math.hypot(b.x - a.x, b.z - a.z)) path.shift();
@@ -559,24 +597,16 @@ export class Police {
   }
 
   private nearest(x: number, z: number): number {
-    let best = -1;
-    let far = Infinity;
-    for (const n of this.nodes) {
-      const d = Math.hypot(n.x - x, n.z - z);
-      if (d < far) {
-        far = d;
-        best = n.id;
-      }
-    }
-    return best;
+    return this.grid.nearest(x, z, (i) => Math.hypot(this.nodes[i]!.x - x, this.nodes[i]!.z - z));
   }
 
   private dispatch(target: number, x: number, z: number, tick: number): void {
     // A corner in range, preferring one with a view of the suspect (they arrive on the scene).
     let pick = -1;
     let seen = false;
-    const order = this.nodes
-      .map((n) => ({ n, d: Math.hypot(n.x - x, n.z - z) }))
+    const order = this.grid
+      .around(x, z, ARRIVE_MAX, this.scratch)
+      .map((i) => ({ n: this.nodes[i]!, d: Math.hypot(this.nodes[i]!.x - x, this.nodes[i]!.z - z) }))
       .filter((e) => e.d >= ARRIVE_MIN && e.d <= ARRIVE_MAX)
       .sort((a, b) => a.d - b.d);
     for (const { n } of order) {

@@ -1,4 +1,6 @@
 import {
+  SearchHeap,
+  SegmentGrid,
   PUNCH_WINDUP,
   buildSidewalks,
   onFarIsland,
@@ -21,7 +23,7 @@ import {
   PED_WALK_SPEED,
   PANIC_SPEED,
   CHARRED_BODY_TICKS,
-  signalLight,
+  signalAt,
   barred,
   KNOCKDOWN_TICKS,
   TICK_DT,
@@ -264,7 +266,16 @@ export class Pedestrians {
   private readonly homes: number[];
   readonly peds = new Map<number, Ped>();
   private rng: Rng;
-  private nextId = PED_ID_BASE;
+  private nextId: number;
+  /** Person ids this instance gives out: [idBase, idEnd). */
+  private readonly idBase: number;
+  private readonly idEnd: number;
+  /** Every sidewalk edge (a -> b, in node then edge order) by cell, for attach. */
+  private edgeGrid!: SegmentGrid;
+  private edgeFrom!: Int32Array;
+  private edgeAt!: Int32Array;
+  /** plan()'s search arrays, kept between errands (shortestWalks resets what it touched). */
+  private readonly walks: WalkScratch;
   /** The living, rebuilt once per step: traffic and combat read it every tick, so it isn't allocated per caller. */
   private alive: Ped[] = [];
   /** People at fixed posts, who don't count towards `count`. */
@@ -306,8 +317,12 @@ export class Pedestrians {
     readonly count = PED_COUNT,
     /** The share of walkers who are on the beat: officers in uniform walking the sidewalks, who are people like anyone (they only come after a player through Police). */
     private readonly beat = 0,
+    /** Another sidewalk graph than the layout's, and the person ids to give out (a Miami zone's own instance). */
+    net: PedNet = {},
   ) {
-    this.nodes = buildSidewalks(sim.layout);
+    this.nodes = net.nodes ?? buildSidewalks(sim.layout);
+    [this.idBase, this.idEnd] = net.ids ?? [PED_ID_BASE, BANK_PED_ID_BASE];
+    this.nextId = this.idBase;
     // People start in the city, not on the far islands' sidewalks (Isla Larga, 4.5 km out).
     this.homes = this.nodes.flatMap((n, i) => (onFarIsland(sim.layout, n.x, n.z) ? [] : [i]));
     // ...which have walkers of their own, round players out there (isleStep).
@@ -326,6 +341,8 @@ export class Pedestrians {
     const park = parkWalks(this.nodes);
     for (const s of park) this.spots.push({ from: s.from, to: s.to, s: s.s, yaw: s.yaw, building: `lantern-park-${s.name}` });
     this.hasPark = park.length > 0;
+    this.indexEdges();
+    this.walks = { d: new Float64Array(this.nodes.length).fill(Infinity), prev: new Int32Array(this.nodes.length).fill(-1), touched: [], heap: new SearchHeap() };
     this.rng = createRng(seed);
     this.beatRng = createRng(seed + 41);
   }
@@ -345,7 +362,7 @@ export class Pedestrians {
     if (this.buried.size && node.edges.every((e) => this.blocked(at, e.to))) return 0;
     if (!force) for (const p of this.sim.players.values()) if (Math.hypot(p.x - node.x, p.z - node.z) < SPAWN_CLEAR) return 0;
     const id = this.nextId++;
-    if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
+    if (this.nextId >= this.idEnd) this.nextId = this.idBase;
     const rng = isle ? this.isleRng : this.rng;
     const open = this.buried.size ? node.edges.filter((e) => !this.blocked(at, e.to)) : node.edges;
     const to = open[rng.int(0, open.length)]!.to;
@@ -370,7 +387,7 @@ export class Pedestrians {
    */
   post(x: number, z: number, yaw: number, look: number, y = 0, fixedId = 0): number {
     const id = fixedId || this.nextId++;
-    if (!fixedId && this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
+    if (!fixedId && this.nextId >= this.idEnd) this.nextId = this.idBase;
     const ped: Ped = { id, x, y, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look, lane: 0, fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0, knockAt: 0, fight: 0, fightUntil: 0, nextPunch: 0, punchAt: 0, ...PED_LATER, posted: true };
     this.peds.set(id, ped);
     this.alive.push(ped);
@@ -450,7 +467,7 @@ export class Pedestrians {
    */
   eject(x: number, z: number, yaw: number, look: number, tick: number, shove: { x: number; z: number } | null, attacker = 0): number {
     const id = this.nextId++;
-    if (this.nextId >= BANK_PED_ID_BASE) this.nextId = PED_ID_BASE;
+    if (this.nextId >= this.idEnd) this.nextId = this.idBase;
     const ped: Ped = {
       id, x, y: 0, z, yaw, from: 0, to: 0, s: 0, speed: 0, health: PED_HEALTH, look: look % PED_LOOKS, lane: 0,
       fleeUntil: 0, fleeX: 0, fleeZ: 0, diedAt: 0, downUntil: 0, kvx: 0, kvz: 0, ox: 0, oz: 0,
@@ -504,30 +521,47 @@ export class Pedestrians {
     return this.peds.get(id)?.fight ?? 0;
   }
 
+  /** Builds attach's index of every sidewalk edge (after the park's walks join the graph). */
+  private indexEdges(): void {
+    const from: number[] = [];
+    const at: number[] = [];
+    this.nodes.forEach((n, a) => n.edges.forEach((_, i) => { from.push(a); at.push(i); }));
+    this.edgeFrom = Int32Array.from(from);
+    this.edgeAt = Int32Array.from(at);
+    this.edgeGrid = new SegmentGrid(from.length, (k, o) => {
+      const a = this.nodes[from[k]!]!;
+      const b = this.nodes[a.edges[at[k]!]!.to]!;
+      o[0] = a.x; o[1] = a.z; o[2] = b.x; o[3] = b.z;
+    });
+  }
+
+  /** Lets everyone this instance put on the street go (a Miami zone's instance when the zone sleeps). */
+  dispose(): void {
+    this.peds.clear();
+    this.alive.length = 0;
+    this.reported.clear();
+    this.buried.clear();
+    this.isleLive = 0;
+  }
+
   /**
    * Puts someone standing off the graph back on it: on the nearest sidewalk edge, with the gap kept
    * as the path offset (ox, oz), which fades as they walk on, so they cross back to the kerb.
    */
   private attach(p: Ped): void {
-    let best = Infinity;
-    for (let a = 0; a < this.nodes.length; a++) {
-      const na = this.nodes[a]!;
-      for (const e of na.edges) {
-        // Not back onto a sidewalk rubble lies across.
-        if (this.blocked(a, e.to)) continue;
-        const nb = this.nodes[e.to]!;
-        const ex = nb.x - na.x;
-        const ez = nb.z - na.z;
-        const len2 = ex * ex + ez * ez || 1;
-        const t = Math.max(0, Math.min(1, ((p.x - na.x) * ex + (p.z - na.z) * ez) / len2));
-        const d = Math.hypot(na.x + ex * t - p.x, na.z + ez * t - p.z);
-        if (d < best) {
-          best = d;
-          p.from = a;
-          p.to = e.to;
-          p.s = t * Math.sqrt(len2);
-        }
-      }
+    // The nearest edge by cell; ties to the first in node then edge order, as the scan of every edge this replaced.
+    const k = this.edgeGrid.nearest(p.x, p.z, (k) => {
+      const a = this.edgeFrom[k]!;
+      const b = this.nodes[a]!.edges[this.edgeAt[k]!]!.to;
+      // Not back onto a sidewalk rubble lies across.
+      return this.blocked(a, b) ? Infinity : edgeGap(this.nodes[a]!, this.nodes[b]!, p.x, p.z).d;
+    });
+    if (k >= 0) {
+      const a = this.edgeFrom[k]!;
+      const to = this.nodes[a]!.edges[this.edgeAt[k]!]!.to;
+      p.from = a;
+      p.to = to;
+      p.s = edgeGap(this.nodes[a]!, this.nodes[to]!, p.x, p.z).s;
     }
     const x = p.x;
     const z = p.z;
@@ -976,7 +1010,7 @@ export class Pedestrians {
       const len = this.edgeLength(p.from, p.to);
       const edge = this.nodes[p.from]!.edges.find((e) => e.to === p.to);
       // Wait at the kerb for the walk signal (the crossed traffic on red); the frightened just run.
-      if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalLight(edge.cross, seconds) !== 'red') continue;
+      if (edge?.cross !== undefined && p.s < 0.05 && !fleeing && signalAt(edge.junction, edge.cross, seconds) !== 'red') continue;
       // A bridge's gates down ahead (or a raised leaf's end): wait there until it's down and they lift.
       if (this.gated(p)) continue;
       p.s += p.speed * TICK_DT;
@@ -1192,7 +1226,7 @@ export class Pedestrians {
   private plan(p: Ped, start = p.to): boolean {
     if (!this.spots.length) return false;
     // Never the way through rubble lying across a sidewalk.
-    const dist = shortestWalks(this.nodes, start, this.buried.size ? (a, b) => this.blocked(a, b) : undefined);
+    const dist = shortestWalks(this.nodes, start, this.buried.size ? (a, b) => this.blocked(a, b) : undefined, this.walks);
     const near: number[] = [];
     this.spots.forEach((spot, i) => { if ((dist.d[spot.from] ?? Infinity) < ERRAND_RANGE && !(p.from === spot.from && p.to === spot.to)) near.push(i); });
     if (!near.length) return false;
@@ -1249,34 +1283,51 @@ export class Pedestrians {
   }
 }
 
+/** Another sidewalk graph for a Pedestrians instance, and the person ids it gives out ([base, end)). */
+export interface PedNet {
+  nodes?: WalkNode[];
+  ids?: readonly [number, number];
+}
+
 /** The sidewalk spots in front of every errand building: where a sidewalk edge runs along its face, at the middle of the face. */
 export function errandSpots(layout: BlockLayout, nodes: readonly WalkNode[]): ErrandSpot[] {
   const spots: ErrandSpot[] = [];
+  // Every edge (node then edge order) by cell: only edges within ERRAND_REACH of a building's footprint can be its spot.
+  const edgeFrom: number[] = [];
+  const edgeAt: number[] = [];
+  nodes.forEach((n, a) => n.edges.forEach((_, i) => { edgeFrom.push(a); edgeAt.push(i); }));
+  const grid = new SegmentGrid(edgeFrom.length, (k, o) => {
+    const a = nodes[edgeFrom[k]!]!;
+    const b = nodes[a.edges[edgeAt[k]!]!.to]!;
+    o[0] = a.x; o[1] = a.z; o[2] = b.x; o[3] = b.z;
+  });
+  const near: number[] = [];
   for (const b of layout.buildings) {
     if (!ERRAND_KINDS.has(b.kind)) continue;
     let best: ErrandSpot | null = null;
     let bestGap = ERRAND_REACH;
-    for (const a of nodes) {
-      for (const e of a.edges) {
-        if (e.cross !== undefined) continue;
-        const n = nodes[e.to]!;
-        const len = Math.hypot(n.x - a.x, n.z - a.z);
-        if (len < 4) continue;
-        const dx = (n.x - a.x) / len;
-        const dz = (n.z - a.z) / len;
-        // The point on the edge level with the building's centre, kept off the corners.
-        const s = Math.max(2, Math.min(len - 2, (b.x - a.x) * dx + (b.z - a.z) * dz));
-        const x = a.x + dx * s;
-        const z = a.z + dz * s;
-        // Distance from that point to the building's face (0 inside it).
-        const gap = Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2));
-        if (gap < bestGap) {
-          bestGap = gap;
-          // Face the shopfront: towards the nearest point of the footprint.
-          const fx = Math.max(b.x - b.w / 2, Math.min(b.x + b.w / 2, x));
-          const fz = Math.max(b.z - b.d / 2, Math.min(b.z + b.d / 2, z));
-          best = { from: a.id, to: e.to, s, yaw: Math.atan2(-(fx - x), -(fz - z)), building: b.id };
-        }
+    grid.within(b.x - b.w / 2 - ERRAND_REACH, b.z - b.d / 2 - ERRAND_REACH, b.x + b.w / 2 + ERRAND_REACH, b.z + b.d / 2 + ERRAND_REACH, near);
+    for (const k of near) {
+      const a = nodes[edgeFrom[k]!]!;
+      const e = a.edges[edgeAt[k]!]!;
+      if (e.cross !== undefined) continue;
+      const n = nodes[e.to]!;
+      const len = Math.hypot(n.x - a.x, n.z - a.z);
+      if (len < 4) continue;
+      const dx = (n.x - a.x) / len;
+      const dz = (n.z - a.z) / len;
+      // The point on the edge level with the building's centre, kept off the corners.
+      const s = Math.max(2, Math.min(len - 2, (b.x - a.x) * dx + (b.z - a.z) * dz));
+      const x = a.x + dx * s;
+      const z = a.z + dz * s;
+      // Distance from that point to the building's face (0 inside it).
+      const gap = Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2));
+      if (gap < bestGap) {
+        bestGap = gap;
+        // Face the shopfront: towards the nearest point of the footprint.
+        const fx = Math.max(b.x - b.w / 2, Math.min(b.x + b.w / 2, x));
+        const fz = Math.max(b.z - b.d / 2, Math.min(b.z + b.d / 2, z));
+        best = { from: a.id, to: e.to, s, yaw: Math.atan2(-(fx - x), -(fz - z)), building: b.id };
       }
     }
     if (best) spots.push(best);
@@ -1309,27 +1360,67 @@ function segmentInBox(ax: number, az: number, bx: number, bz: number, box: { x: 
   return true;
 }
 
-/** Shortest walking distances from `start` over the sidewalk graph, with each node's predecessor on the way. */
-export function shortestWalks(nodes: readonly WalkNode[], start: number, blocked?: (a: number, b: number) => boolean): { d: Float64Array; prev: Int32Array } {
-  const d = new Float64Array(nodes.length).fill(Infinity);
-  const prev = new Int32Array(nodes.length).fill(-1);
-  const done = new Uint8Array(nodes.length);
+/** Arrays shortestWalks can reuse between calls: `d` all Infinity and `prev` all -1 outside the entries in `touched`. */
+export interface WalkScratch {
+  d: Float64Array;
+  prev: Int32Array;
+  touched: number[];
+  heap: SearchHeap;
+}
+
+/**
+ * Shortest walking distances from `start` over the sidewalk graph, out to ERRAND_RANGE, with each node's predecessor
+ * on the way. Ties settle the lowest node first, as the index-order scan this replaced did, so the walks are the same.
+ * With `ws` its arrays are reset and reused: read the answer before the next call.
+ */
+export function shortestWalks(nodes: readonly WalkNode[], start: number, blocked?: (a: number, b: number) => boolean, ws?: WalkScratch): { d: Float64Array; prev: Int32Array } {
+  let d: Float64Array;
+  let prev: Int32Array;
+  let heap: SearchHeap;
+  let touched: number[] | null = null;
+  if (ws) {
+    ({ d, prev, heap, touched } = ws);
+    for (const i of touched) {
+      d[i] = Infinity;
+      prev[i] = -1;
+    }
+    touched.length = 0;
+    heap.clear();
+  } else {
+    d = new Float64Array(nodes.length).fill(Infinity);
+    prev = new Int32Array(nodes.length).fill(-1);
+    heap = new SearchHeap();
+  }
   d[start] = 0;
-  for (;;) {
-    let u = -1;
-    for (let i = 0; i < nodes.length; i++) if (!done[i] && d[i]! < Infinity && (u < 0 || d[i]! < d[u]!)) u = i;
-    if (u < 0 || d[u]! > ERRAND_RANGE) break;
-    done[u] = 1;
+  touched?.push(start);
+  heap.push(start, 0, start);
+  while (heap.length) {
+    const u = heap.pop();
+    // A stale entry, for a distance since bettered (each node pops once at its final distance: improvements are strict).
+    if (heap.key !== d[u]) continue;
+    if (heap.key > ERRAND_RANGE) break;
+    const du = heap.key;
     const a = nodes[u]!;
     for (const e of a.edges) {
       if (blocked?.(u, e.to)) continue;
       const n = nodes[e.to]!;
-      const w = d[u]! + Math.hypot(n.x - a.x, n.z - a.z);
+      const w = du + Math.hypot(n.x - a.x, n.z - a.z);
       if (w < d[e.to]!) {
+        if (d[e.to] === Infinity) touched?.push(e.to);
         d[e.to] = w;
         prev[e.to] = u;
+        heap.push(e.to, w, e.to);
       }
     }
   }
   return { d, prev };
+}
+
+/** How far (x, z) is from the sidewalk edge a -> b, and how far along it the nearest point is. */
+function edgeGap(na: WalkNode, nb: WalkNode, x: number, z: number): { d: number; s: number } {
+  const ex = nb.x - na.x;
+  const ez = nb.z - na.z;
+  const len2 = ex * ex + ez * ez || 1;
+  const t = Math.max(0, Math.min(1, ((x - na.x) * ex + (z - na.z) * ez) / len2));
+  return { d: Math.hypot(na.x + ex * t - x, na.z + ez * t - z), s: t * Math.sqrt(len2) };
 }
