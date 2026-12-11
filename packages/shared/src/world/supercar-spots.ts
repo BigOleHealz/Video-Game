@@ -1,33 +1,33 @@
 import type { BlockLayout, Pose } from './block';
 import { placeStart, PLACES } from './places';
+import { isSupercarSpot } from '../vehicle';
 
 /**
  * Supercars parked beside `?at=` spawn points, so a tester can jump to a place, get in and drive round to inspect it.
  * Each entry names a place (places.ts); its Cheetah stands on the nearest road, in the lane on the player's side, a few
  * metres ahead of where they start and facing along the road. A place with no road within SNAP_RANGE of it, or one
- * the layout lacks, gets no car (a key with no road, a dive site). Vehicle id = SUPERCAR_SPOT_ID_BASE + the entry's
- * index here, so **append new entries, never reorder** (an id is the car's wire id and its spawn).
+ * the layout lacks, gets no car (a key with no road, a dive site). Each entry has its own vehicle id (it is the car's wire id
+ * and its spawn), from the pools isSupercarSpot allows; never reuse or change one.
  */
-export const SUPERCAR_SPOT_PLACES: readonly string[] = [
-  'strip-avenue',
-  'airport-terminal',
-  'jet-center',
-  'cayo-pilar',
-  'pilar-diamond',
-  'pilar-camp',
-  'mudshark',
-  'mudshark-airport',
-  'apron-underpass',
-  'palazzo',
-  'casa-luma',
-  'bank',
-  'military',
+export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number }[] = [
+  // The main map and Isla Larga: ids 12 to 22.
+  { place: 'strip-avenue', id: 12 },
+  { place: 'airport-terminal', id: 13 },
+  { place: 'jet-center', id: 14 },
+  { place: 'cayo-pilar', id: 15 },
+  { place: 'pilar-diamond', id: 16 },
+  { place: 'pilar-camp', id: 17 },
+  { place: 'mudshark', id: 18 },
+  { place: 'mudshark-airport', id: 19 },
+  { place: 'apron-underpass', id: 20 },
+  { place: 'palazzo', id: 21 },
+  { place: 'casa-luma', id: 22 },
+  { place: 'bank', id: 23 },
+  { place: 'military', id: 24 },
+  // 25 to 29 and 42 to 49 are for the Miami area's places (blockout, crossings, Deco hotels), each branch its own ids.
 ];
 
-/** The room for them: vehicle ids 12 to 29 are free (the layout and the base's are 1 to 11, the airport's start at 30). */
-export const SUPERCAR_SPOT_ID_BASE = 12;
-export const SUPERCAR_SPOT_ID_END = 30;
-export const isSupercarSpot = (id: number): boolean => id >= SUPERCAR_SPOT_ID_BASE && id < SUPERCAR_SPOT_ID_END;
+export { isSupercarSpot };
 
 /** A road must pass within this of the spawn (m, from its edge) for the place to get a car. */
 const SNAP_RANGE = 40;
@@ -43,11 +43,10 @@ export interface SupercarSpot extends Pose {
 /** The supercar spots this layout has: one per listed place that exists here and has a road beside it. */
 export function supercarSpots(layout: BlockLayout): SupercarSpot[] {
   const spots: SupercarSpot[] = [];
-  SUPERCAR_SPOT_PLACES.forEach((place, i) => {
-    const id = SUPERCAR_SPOT_ID_BASE + i;
-    if (id >= SUPERCAR_SPOT_ID_END || !PLACES.some((p) => p.id === place)) return;
+  for (const { place, id } of SUPERCAR_SPOT_PLACES) {
+    if (!isSupercarSpot(id) || !PLACES.some((p) => p.id === place)) continue;
     const s = placeStart(layout, place);
-    if (!s) return;
+    if (!s) continue;
     let best: { gap: number; pose: Pose } | null = null;
     for (const r of layout.roads) {
       const along = r.axis === 'ns' ? s.z : s.x;
@@ -68,6 +67,6 @@ export function supercarSpots(layout: BlockLayout): SupercarSpot[] {
       best = { gap, pose: { x, z, yaw: Math.atan2(-dx, -dz) } };
     }
     if (best) spots.push({ id, place, ...best.pose });
-  });
+  }
   return spots;
 }

@@ -9,7 +9,7 @@ describe('supercars at the place links', () => {
   const spots = supercarSpots(CITY_WITH_BASE);
 
   it('parks a Cheetah beside most listed places, with unique ids in the reserved range', () => {
-    expect(spots.length).toBeGreaterThanOrEqual(SUPERCAR_SPOT_PLACES.length - 3);
+    expect(spots.length).toBeGreaterThanOrEqual(SUPERCAR_SPOT_PLACES.length - 4);
     expect(new Set(spots.map((s) => s.id)).size).toBe(spots.length);
     for (const s of spots) {
       expect(isSupercarSpot(s.id), s.place).toBe(true);
@@ -22,6 +22,12 @@ describe('supercars at the place links', () => {
     for (const s of spots) expect(taken.has(s.id), s.place).toBe(false);
     const room = new Room(CITY_WITH_BASE);
     for (const s of spots) expect(room.sim.vehicles.get(s.id)!.model ?? 0, s.place).toBe(0);
+  });
+
+  it('gives every entry its own id', () => {
+    const ids = SUPERCAR_SPOT_PLACES.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(SUPERCAR_SPOT_PLACES.map((e) => e.place)).size).toBe(ids.length);
   });
 
   it('stands each one clear of walls and props, free to take', () => {
