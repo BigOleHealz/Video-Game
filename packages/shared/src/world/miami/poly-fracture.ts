@@ -62,7 +62,10 @@ export interface PolyFracture {
    * measured from the building's BASE (no `baseY`), because the rules read `y - hy <= 0.05` as standing on the ground.
    */
   rule: Chunk[];
-  /** Per chunk (by index): a wall piece's real length along its wall (m), 0 for other kinds. */
+  /**
+   * Per chunk (by index): a wall piece's real length along its wall (m), 0 for other kinds. A band's lengths add up to
+   * the outline's; a piece's box is up to 0.3 m longer at each end that runs into an inside corner.
+   */
   wallLength: Float32Array;
   /** Per chunk: a wall piece's side in the frame by its outward normal (0: +u, 1: -u, 2: +v, 3: -v), 255 for other kinds. Matches `lopsided()`'s side order (+x, -x, +z, -z) with u as x and v as z. */
   wallSide: Uint8Array;
@@ -242,7 +245,7 @@ function frameOf(prisms: readonly RawPrism[]): PolyFrame {
   if (!prisms.length) u0 = u1 = v0 = v1 = 0;
   const [uc, vc] = [(u0 + u1) / 2, (v0 + v1) / 2];
   const cm = (v: number): number => Math.round(v * 100) / 100 + 0;
-  return { ox: cm(uc * cos + vc * sin), oz: cm(-uc * sin + vc * cos), yaw: Math.atan2(sin, cos) + 0, cos, sin };
+  return { ox: cm(uc * cos + vc * sin), oz: cm(-uc * sin + vc * cos), yaw: Math.atan2(sin, cos) + 0, cos: cos + 0, sin: sin + 0 };
 }
 
 /** Where each coordinate goes: values within SNAP of the lowest of their run move onto the run's middle. */
@@ -285,9 +288,9 @@ interface Prepared {
   bottom: number;
   top: number;
   rings: Pt[][];
-  /** Its plan area, holes out (m²), and its walls' length (m). */
+  /** Its plan area, holes out (m²), and each of its edges' length (m). */
   area: number;
-  perimeter: number;
+  edges: number[];
   /** Its triangles, holes bridged in: flat [au, av, bu, bv, cu, cv], counter-clockwise. */
   tris: number[];
   u0: number;
@@ -345,15 +348,15 @@ function prepare(raw: readonly RawPrism[], f: PolyFrame): Prepared[] {
       v0 = Math.min(v0, q[1]);
       v1 = Math.max(v1, q[1]);
     }
-    let perimeter = 0;
+    const edges: number[] = [];
     for (const ring of rings) {
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i]!;
         const b = ring[(i + 1) % ring.length]!;
-        perimeter += Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
+        edges.push(Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])));
       }
     }
-    out.push({ bottom: p.bottom, top: p.top, rings, area, perimeter, tris, u0, u1, v0, v1 });
+    out.push({ bottom: p.bottom, top: p.top, rings, area, edges, tris, u0, u1, v0, v1 });
   });
   return out;
 }
@@ -536,6 +539,9 @@ interface WallPiece {
   length: number;
   /** Lies along a frame axis. */
   straight: boolean;
+  /** How far its box runs on past a and past b (m): into an inside corner, to meet the wall round it. */
+  ext0: number;
+  ext1: number;
 }
 
 /** One partition panel in the frame: on a grid line, a cell's edge long. */
@@ -623,6 +629,18 @@ function planPrism(p: Prepared, cell: number, rows: Row[]): PrismPlan {
   const crossed = new Uint8Array(nu * nv);
   const walls: WallPiece[] = [];
   for (const ring of p.rings) {
+    // At an inside corner (the outline turns right, the solid being on its left) two wall boxes only meet along their
+    // outer faces' corner, leaving the corner post out: both run on by up to their thickness to close it.
+    const reach = ring.map((v, i) => {
+      const a = ring[(i + ring.length - 1) % ring.length]!;
+      const c = ring[(i + 1) % ring.length]!;
+      const [pu, pv, qu, qv] = [v[0] - a[0], v[1] - a[1], c[0] - v[0], c[1] - v[1]];
+      const scale = Math.sqrt((pu * pu + pv * pv) * (qu * qu + qv * qv));
+      const turn = (pu * qv - pv * qu) / scale;
+      const along = (pu * qu + pv * qv) / scale;
+      // tan(half the turn), at most 1 (a right angle or sharper).
+      return turn < -1e-9 ? POLY_WALL * (1 + along > -turn ? -turn / (1 + along) : 1) : 0;
+    });
     for (let e = 0; e < ring.length; e++) {
       const a = ring[e]!;
       const b = ring[(e + 1) % ring.length]!;
@@ -671,6 +689,8 @@ function planPrism(p: Prepared, cell: number, rows: Row[]): PrismPlan {
           bv: k + 2 === cuts.length ? b[1] : a[1] + dv * t1,
           length: cuts[k + 1]! - cuts[k]!,
           straight,
+          ext0: k === 0 ? reach[e]! : 0,
+          ext1: k + 2 === cuts.length ? reach[(e + 1) % ring.length]! : 0,
         });
       }
     }
@@ -794,12 +814,13 @@ function countOf(plans: readonly PrismPlan[]): { frame: number; panels: number }
  * - **Storey bands:** max(1, round(H / 3.4)) real storeys for roof height H, in bands of `bandStoreys`, all H / bands
  *   tall. A prism's end that would leave under a metre of a band joins the band beside it.
  * - **Grid, per prism:** lines at its bounding box's ends and on its walls that lie along a frame axis (the longest
- *   first, none within a metre of one already kept), then gaps wider than the cell split evenly. A right-angled
+ *   first, none within a metre of one already kept, or 2/7 of the cell if more), then gaps wider than the cell split evenly. A right-angled
  *   building's walls are then all on lines, and every cell wholly inside or outside.
  * - **Walls:** one chunk per straight piece per band: each edge along an axis cut at the grid lines it crosses (pieces
  *   under 0.4 m join their neighbour), any other edge cut evenly into pieces a cell long at most. An oriented box 0.3 m
- *   thick lying in the solid, its outer face on the edge. At a corner sharper than a right angle the two boxes' inner
- *   ends reach past the outline (by up to their thickness).
+ *   thick lying in the solid, its outer face on the edge. At an inside corner both boxes run on by up to their thickness,
+ *   so the corner is closed; at an outside corner sharper than a right angle their inner ends reach past the outline
+ *   (by up to their thickness).
  * - **Slabs and the roof:** one tile per grid cell in the solid: a band's floor for every band of the prism above its
  *   first, 0.3 m thick with its top at the band's floor; a floor at the bottom of a prism that starts above the base;
  *   the roof with its top at the prism's top. A cell an edge runs through is clipped exactly (the outline's triangles
@@ -846,12 +867,15 @@ export function polyFracture(prisms: readonly PolyPrism[], options: PolyFracture
     before = `${cell}:${bands}`;
     if (same) continue;
     const rows = prepared.map((p) => rowsOf(p, bands, bandH));
-    // A rung that can't fit isn't worth cutting: no tile is bigger than a cell, no wall piece much longer than one.
+    // A rung that can't fit isn't worth cutting: no tile is bigger than a cell (less a tenth for slivers dropped), and
+    // every edge is a wall piece at least, none much longer than a cell.
     if (r + 1 < POLY_LADDER.length) {
       let least = 0;
       prepared.forEach((p, k) => {
         const levels = 1 + rows[k]!.filter((row) => row.slab1 - row.slab0 >= MIN_SIZE).length;
-        least += 0.9 * ((levels * p.area) / (cell * cell) + (rows[k]!.length * p.perimeter) / (cell + 2 * MIN_WALL));
+        let walls = 0;
+        for (const length of p.edges) if (length >= MIN_SIZE) walls += Math.max(1, Math.ceil(length / (cell + 2 * MIN_WALL) - 1e-9));
+        least += (0.9 * levels * p.area) / (cell * cell) + rows[k]!.length * walls;
       });
       if (least > max) continue;
     }
@@ -904,17 +928,19 @@ export function polyFracture(prisms: readonly PolyPrism[], options: PolyFracture
           const du = (w.bu - w.au) / w.length;
           const dv = (w.bv - w.av) / w.length;
           // The solid is on the edge's left: (-dv, du) points in, (dv, -du) out.
-          const cu = (w.au + w.bu) / 2 - dv * halfWall;
-          const cv = (w.av + w.bv) / 2 + du * halfWall;
-          const hu = (Math.abs(du) * w.length) / 2 + Math.abs(dv) * halfWall;
-          const hv = (Math.abs(dv) * w.length) / 2 + Math.abs(du) * halfWall;
+          const long = w.length + w.ext0 + w.ext1;
+          const shift = (w.ext1 - w.ext0) / 2;
+          const cu = (w.au + w.bu) / 2 + du * shift - dv * halfWall;
+          const cv = (w.av + w.bv) / 2 + dv * shift + du * halfWall;
+          const hu = (Math.abs(du) * long) / 2 + Math.abs(dv) * halfWall;
+          const hv = (Math.abs(dv) * long) / 2 + Math.abs(du) * halfWall;
           const side = Math.abs(dv) >= Math.abs(du) ? (dv > 0 ? 0 : 1) : -du > 0 ? 2 : 3;
           // Its own turn puts local +z on the outward normal: in the frame that is a turn of atan2(out.u, out.v).
           const turn = w.straight ? (dv > 0 ? Math.PI / 2 : dv < 0 ? -Math.PI / 2 : du > 0 ? Math.PI : 0) : Math.atan2(dv, -du);
           let yaw = frame.yaw + turn;
           if (yaw > Math.PI) yaw -= 2 * Math.PI;
           else if (yaw <= -Math.PI) yaw += 2 * Math.PI;
-          add('wall', row.storey, cu, cv, hu, hv, row.y0, row.y1, yaw, w.length / 2, halfWall, w.length, side, null);
+          add('wall', row.storey, cu, cv, hu, hv, row.y0, row.y1, yaw, long / 2, halfWall, w.length, side, null);
         }
       }
       tiles(plan, 'slab', row.storey, row.slab0, row.slab1);

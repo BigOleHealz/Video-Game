@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Chunk } from '../../destruction';
+import { createRng } from '../../rng';
 import { storeyFloor } from '../../topple';
 import { OUTER_WALL, PARTITION_THICKNESS, SLAB_THICKNESS } from '../../walk-in';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
@@ -51,13 +52,19 @@ const corners = (c: Chunk): Pt[] => {
   return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, k]) => [c.x + i * c.hx * cos + k * c.hz * sin, c.z - i * c.hx * sin + k * c.hz * cos]);
 };
 
+/** Whether a chunk's box holds a point, in plan. */
+const holds = (c: Chunk, x: number, z: number): boolean => {
+  const [cos, sin] = [Math.cos(c.yaw ?? 0), Math.sin(c.yaw ?? 0)];
+  return Math.abs((x - c.x) * cos - (z - c.z) * sin) <= c.hx + 1e-3 && Math.abs((x - c.x) * sin + (z - c.z) * cos) <= c.hz + 1e-3;
+};
+
 /** The gap between two convex polygons in plan (0 when they overlap). */
 const gap = (a: Ring, b: Ring): number => {
   const apart = (p: Ring, q: Ring): boolean =>
     p.some((v, i) => {
       const w = p[(i + 1) % p.length]!;
       const [nx, nz] = [w[1] - v[1], v[0] - w[0]];
-      const side = (r: Ring): [number, number] => r.reduce(([lo, hi], t) => [Math.min(lo, t[0] * nx + t[1] * nz), Math.max(hi, t[0] * nx + t[1] * nz)], [Infinity, -Infinity]);
+      const side = (r: Ring): [number, number] => r.reduce<[number, number]>(([lo, hi], t) => [Math.min(lo, t[0] * nx + t[1] * nz), Math.max(hi, t[0] * nx + t[1] * nz)], [Infinity, -Infinity]);
       const [p0, p1] = side(p);
       const [q0, q1] = side(q);
       return p1 < q0 || q1 < p0;
@@ -273,6 +280,8 @@ describe("real Miami's polygon buildings cut into chunks (docs/miami/ARCHITECTUR
   it('tiles an L and a courtyard without covering the hole', () => {
     const ell: Pt[] = [[0, 0], [18, 0], [18, 8], [8, 8], [8, 20], [0, 20]];
     const yard = [box(30, 30), box(10, 10)];
+    // The corner posts at the inside corners (the L's one, the courtyard's four), 0.15 m into the solid each way.
+    const posts = { ell: [[7.85, 7.85]], yard: [[5.15, 5.15], [-5.15, 5.15], [5.15, -5.15], [-5.15, -5.15]] } as const;
     for (const [name, rings, yaw] of [['ell', [ell], 0], ['ell', [ell], 37 * RAD], ['yard', yard, 0], ['yard', yard, -20 * RAD]] as const) {
       const world = rings.map((r) => placed(r, yaw, -640, 2210));
       const f = polyFracture([{ bottom: 0, top: 10.2, rings: world }], { building: name, firstId: 7 });
@@ -292,6 +301,8 @@ describe("real Miami's polygon buildings cut into chunks (docs/miami/ARCHITECTUR
         expect(f.pieces[i]).toBeUndefined();
         expect(depth(world, c.x, c.z)).toBeGreaterThan(c.kind === 'partition' ? 0.3 : 0);
       });
+      // An inside corner is closed: both its walls run on through the corner post.
+      for (const [px, pz] of placed(posts[name], yaw, -640, 2210)) expect(f.chunks.filter((c) => c.kind === 'wall' && c.storey === 0 && holds(c, px, pz)).length).toBe(2);
       // The whole length of wall, the courtyard's included, on every band.
       const length = world.reduce((s, r) => s + lengthOf(r), 0);
       for (let storey = 0; storey <= 2; storey++) {
@@ -497,6 +508,51 @@ describe("real Miami's polygon buildings cut into chunks (docs/miami/ARCHITECTUR
     }
   });
 
+  it('cuts whatever it is given: ragged stars whole, scribbles without throwing', () => {
+    const rng = createRng(1574);
+    let stars = 0;
+    for (let k = 0; k < 600; k++) {
+      const kind = k % 3;
+      const prisms: PolyPrism[] = [];
+      for (let p = rng.int(1, 4); p > 0; p--) {
+        const n = rng.int(3, 34);
+        const size = 2 + rng.next() * 80;
+        const [cx, cz] = [rng.next() * 2000 - 1000, rng.next() * 2000 - 1000];
+        const ring: Pt[] = [];
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const r = size * (0.4 + rng.next() * 0.6);
+          // A star (a simple polygon); a scribble crossing itself; a scribble on a 3 m lattice (doubled and in-line points).
+          if (kind === 0) ring.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]);
+          else if (kind === 1) ring.push([cx + (rng.next() - 0.5) * size, cz + (rng.next() - 0.5) * size]);
+          else ring.push([cx + Math.round(((rng.next() - 0.5) * size) / 3) * 3, cz + Math.round(((rng.next() - 0.5) * size) / 3) * 3]);
+        }
+        const rings: Pt[][] = [ring];
+        if (rng.next() < 0.3) rings.push(box(size * 0.2, size * 0.2, cx, cz));
+        const bottom = rng.next() < 0.6 ? 0 : rng.next() * 40;
+        prisms.push({ bottom, top: bottom + 0.05 + rng.next() * rng.next() * 300, rings });
+      }
+      const f = polyFracture(prisms, { building: 'any', firstId: k, maxChunks: k % 5 ? 1000 : 50 });
+      try {
+        // (Not `footed`: a scribble's prisms may all start in the air.)
+        expect(f.rule.length).toBe(f.chunks.length);
+        for (const c of [...f.chunks, ...f.rule]) {
+          if (![c.x, c.y, c.z, c.hx, c.hy, c.hz].every((v) => Number.isFinite(v)) || !(Math.min(c.hx, c.hy, c.hz) > 0)) throw new Error(`chunk ${c.id}: not a box`);
+        }
+        if (kind !== 0 || prisms.length > 1 || prisms[0]!.rings.length > 1) continue;
+        stars++;
+        const want = areaOf(prisms[0]!.rings[0]!);
+        let roof = 0;
+        for (const [key, area] of levels(f)) if (key.startsWith('roof')) roof += area;
+        // (A star's thin points are slivers under the tile size: up to a few per cent of it.)
+        expect(Math.abs(roof - want)).toBeLessThan(0.05 * want);
+      } catch (e) {
+        throw new Error(`case ${k}: ${String(e)}`, { cause: e });
+      }
+    }
+    expect(stars).toBeGreaterThan(30);
+  });
+
   const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
   const prismCount = (b: number): number => d.buildingPrism[b + 1]! - d.buildingPrism[b]!;
 
@@ -556,14 +612,15 @@ describe("real Miami's polygon buildings cut into chunks (docs/miami/ARCHITECTUR
       });
     }
     counts.sort((a, b) => a - b);
-    // Measured (Node 22, 2026-12-11): mean 228 chunks, p50 120, p99 964, max 1,017; 1.4 s for all 7,837 (0.18 ms each),
-    // the slowest about 15 ms; 12% of tiles are clipped shapes. The bounds leave room for a slow runner, not for a regression.
+    // Measured (Node 22, 2026-12-11): mean 228 chunks, p50 120, p90 690, p99 964, max 1,017; 1.4 to 1.6 s for all 7,837
+    // (0.2 ms each; a typical low-rise 0.03 ms), the slowest about 9 ms (ot-w468023505: three curved prisms, 163 corners);
+    // 12% of tiles are clipped shapes. The bounds leave room for a slow runner, not for a regression.
     expect(total / n).toBeGreaterThan(150);
     expect(total / n).toBeLessThan(300);
     expect(counts[n >> 1]!).toBeGreaterThan(60);
     expect(counts[n >> 1]!).toBeLessThan(200);
     expect(counts[Math.floor(n * 0.99)]!).toBeLessThanOrEqual(POLY_MAX_CHUNKS);
-    // The last resort: one megablock (Brickell: 13 prisms, 67 x 465 m, 153 m tall) is 1,017 pieces at the coarsest cut.
+    // The last resort: one megablock (13 prisms, 67 x 465 m, 153 m tall) is 1,017 pieces at the coarsest cut, no partitions.
     expect(over).toEqual(['dt-w583609776']);
     expect(bare).toEqual(['dt-w583609776']);
     expect(counts[n - 1]!).toBeLessThan(1.05 * POLY_MAX_CHUNKS);
