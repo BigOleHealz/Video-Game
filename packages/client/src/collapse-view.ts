@@ -74,7 +74,7 @@ export class CollapseView {
       if (!live) continue;
       // Dust when floors come down (a slab or the roof), over where the fallen pieces stood (a toppling block's dust
       // comes where it lands: landed).
-      const chunks = list.filter((id) => !this.destruction.toppled(id)).map((id) => this.destruction.chunks[id]!);
+      const chunks = list.filter((id) => !this.destruction.toppled(id)).map((id) => this.destruction.chunk(id)!);
       if (!chunks.some((c) => c.kind === 'slab' || c.kind === 'roof')) continue;
       let [x0, x1, z0, z1, top] = [Infinity, -Infinity, Infinity, -Infinity, 0];
       for (const c of chunks) {
@@ -111,7 +111,7 @@ export class CollapseView {
   private fields = new Map<number, { key: string; mesh: THREE.Mesh }>();
 
   private syncField(index: number): Mound | null {
-    const b = this.destruction.buildings[index];
+    const b = this.destruction.building(index);
     if (!b) return null;
     const m = this.destruction.field(b);
     const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h}` : '';
@@ -134,7 +134,7 @@ export class CollapseView {
   /** Per frame: the heaps' smoke. */
   update(dt: number): void {
     for (const [index, t] of this.smoulders) {
-      const b = this.destruction.buildings[index];
+      const b = this.destruction.building(index);
       const m = b && this.destruction.mound(b);
       const strength = smoulderStrength(t + dt);
       if (!m || strength <= 0) {
@@ -159,7 +159,7 @@ export class CollapseView {
 
   /** Builds, rebuilds or drops building `index`'s mound mesh to match its mound now. */
   private sync(index: number): void {
-    const b = this.destruction.buildings[index];
+    const b = this.destruction.building(index);
     if (!b) return;
     const m = this.destruction.mound(b);
     const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h}` : '';

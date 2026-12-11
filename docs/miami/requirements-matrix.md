@@ -1158,6 +1158,40 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 | NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645] | Ticketed |
 | NORTH-32 | Standing in one segment loads and wakes nothing of another *(NORTH.md, moved north 2026-12-11)* | perf | [#1646] | Ticketed |
 
+
+## Island data pass, amendments 2026-12-11
+
+Ticket bodies #1216 to #1549 (islands, port, causeways, data) were re-read against the imported Codex water and civic data (PRs #1639, #1642, #1650, #1652), the move north and the foundation fixes. Row text above stays as the source wording; where a row changes, this list wins. Each ticket's own "Addendum 2026-12-11 (island data, move north, foundation fixes)" has the numbers.
+
+| Row or ticket | Change |
+|---|---|
+| ISL-45, DATA-ISL-key-biscayne, DATA-ISL-virginia-* (#1305, #1310, #1492, #1493) | The south extension (decision A) is impossible after the move north. Key Biscayne becomes horizon only (#1310, now unconditional) or a later cut segment (#1646). #1492 criteria 13 to 15 and #1493 criteria 6 to 8 are withdrawn. #1310 gains: the horizon group must not intersect the Northgate backdrop or the original map's far regions. |
+| ISL-50, DATA-ISL-virginia-key (#1492, #1305) | Virginia Key land is fed from the packet ring in `island-boundaries.geojson`, not `shoreline.json` (ring 28613 is split in four pieces). |
+| DATA-BR-874544 (#1310), DATA-BR-874543 (#1492) | 874544 samples change from 26 county rows to 2x30 on the OSM ways. 874543 pier deck samples need ingest via #1339 (only in `island-bridge-decks.csv`). |
+| DATA-ISL-fisher-main-marina, SPEC-8b-3, ISL-34 (#1491, #1303) | Reach and water-test point move to marinas.json (-1225, 1500) (the indexed point reads +1.03 m, a structure cell). |
+| DATA-ISL-fisher-ferry, DATA-ISL-terminal-ferry (#1491) | Add the two OSM ferry terminals to the mismatch list; the second Fisher landing (north-east) is optional. |
+| ISL-26, PKT-REQ-10 (#1489) | Ring 28611 is the Vanderbilt outer arm and belongs to #1491, not a neighbour. New tiny deliverable on #1489: Fisher heliport (SPEC-3-13). |
+| SPEC-8b-4 (#1490) | Criterion 4 was false against the data: an unnamed 43.16 m block is taller than Palazzo Del Sol (41.68 m). |
+| #1337 (footprints) | Venetians need at least 286 more footprints (584 vs county 966): +22 Biscayne, +57 San Marco, +44 San Marino, +77 Di Lido, +86 Rivo Alto, +2 Belle Isle; Star +7; Palm and Hibiscus none. |
+| #1482, #1484 | Add tower-kit decisions: Biscayne 3 towers, Belle Isle 9th tower (`ot-w192461631`). |
+| #1483 | Di Lido's north tip lies outside `MIAMI_SEA` since the move (17,157 m², 7.9%): needs #1585 or a recorded clip. |
+| #1485, #1339 | Draw-bridge clearances come from bridges.json (West 3.658 m, East 1.853 m, fixed spans 1.346 m, USCG), replacing the old FHWA 4.88 m. |
+| #1486 | Obelisk height is published-only (29.57 m, no LiDAR roof). Gatehouse candidates `ot-w602097115`, `ot-w602097116`. |
+| #1487 | Palm Island park test relaxed. |
+| #1224, #1494 | Watson has 45 footprints, not 88 (AC11 targets 45 plus #1337). AC2 ground moves to #1571/#1338. Place link `?at=watson-island`. |
+| #1467 | AC9 takes crests from seawalls.json, adds the riprap edge, and adds a tower-in-podium shaft outline for `bk-w300757099`. |
+| #1230 | AC3 and AC6 take the published NBI 876414 values (fixed, 2.438 m above MHW). |
+| #1344, #1341, #1343 | #1344 AC1, AC3 and AC8 amended (the 1 m holdout tolerance is unattainable: median 0.253 m, 100 holdouts over 1 m). #1341 AC3 coverage restated (7 non-wall reaches). #1343 Part A delivered in repo form; Part B (ingest and swap) open. |
+| #1515 | Brand test runs over 121 landmark rows. |
+| #1513 | Drops the #1335/#1336 land input: island lands already exist in `coast-data.ts`. |
+| #1315, #1310 | Out-of-zone marinas (Hurricane Cove, River Cove, River Landing, Maule Lake) are not built. |
+| #1495 | Crest tests per berth (19 lines, berths 8 to 10 have none); add a portal cap-height test (25.6 to 26.3 m NAVD88); lanes 3 per direction on the Port Boulevard bridges; non-overlap uses the new polygons; area target 2,060,270 m². Now blocked by #1571. |
+| #1496 | AA and C tests use the new polygons; Garage AA is 31 m; berth 10 is out; Garage A is 0.83 m lower than Terminal A. |
+| #1497 | Terminal G dates and stage (steel in place July 2026, operational 2027-12-01 target); F identified by its polygon; V is estimated, not published; check E against Terminal 10. |
+| #1498 | Yard envelope is the 74 ha polygon; straddle carriers become rubber-tyred gantries; no crane model exists in `assets/models`. |
+| #1227, #1233 | #1227: 4 lanes each way on the west structure only (3 on the east); published soffits (19.872 m, 10.745 m) replace the estimate. #1233: add the 18 NBI deck medians as controls; the flat 4.5 m street clearance fails real NBI values (4.1 to 4.7 m). Both now blocked by #1570. |
+| #1347 | All but the open gaps is delivered; stays open as the home for them (Terminal G floors, berths 8 to 9, I-395 as-built, channel footprints, container blocks, portal header, ship air drafts). |
+
 [#1184]: https://github.com/BigOleHealz/Video-Game/issues/1184
 [#1192]: https://github.com/BigOleHealz/Video-Game/issues/1192
 [#1193]: https://github.com/BigOleHealz/Video-Game/issues/1193
