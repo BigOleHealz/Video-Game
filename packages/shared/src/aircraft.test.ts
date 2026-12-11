@@ -6,11 +6,12 @@ import { Buttons, MoveMode } from './movement';
 import { isChute } from './chute';
 import type { InputCommand } from './input';
 import { VehicleModel } from './boat';
-import { AIR_CEILING, AIRSPACE_MARGIN, FAR_LAND_SOFT, farLandEdge, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
+import { AIR_CEILING, FAR_LAND_SOFT, farLandEdge, aircraftCrashDamage, aircraftSpec, createAircraft, stepAircraft, airborne, attitudeQuat, F35B, gearUp, hoverSet, isAircraft, isHelicopter, isJet, nozzle, ROTATE_PITCH, ROTATE_SPEED, STALL_SPEED } from './aircraft';
 import { flareLoad } from './flares';
 import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
-import { WATER_LEVEL } from './water';
+import { GLADE_ANNEX, SEA_BOUNDS, WATER_LEVEL } from './water';
+import { MIAMI_SEA } from './world/miami/frame';
 
 beforeAll(() => initPhysics());
 
@@ -311,25 +312,26 @@ describe('aircraft', () => {
   });
 
   it('the F-35B flown at the edge of the airspace is turned back along it at speed, not stopped dead to fall', () => {
-    const b = CITY_WITH_BASE.bounds;
-    const jet = createAircraft(9, (b.west + b.east) / 2, b.north - AIRSPACE_MARGIN + 100, 0, VehicleModel.F35B, 200);
+    // North over the glade annex, whose wall is the airspace's soft edge there.
+    const b = GLADE_ANNEX;
+    const jet = createAircraft(9, (b.west + b.east) / 2, b.north + 100, 0, VehicleModel.F35B, 200);
     Object.assign(jet, { shift: 0, siren: true, speed: 115, vy: 0, steer: 1 });
     const hold = { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 };
     let furthest = 0;
     for (let i = 0; i < 30 * 6; i++) {
-      stepAircraft(jet, hold, TICK_DT, true, undefined, undefined, b);
+      stepAircraft(jet, hold, TICK_DT, true, undefined, undefined, SEA_BOUNDS);
       furthest = Math.max(furthest, b.north - jet.z);
       expect(Math.hypot(jet.speed, jet.lateral)).toBeGreaterThan(STALL_SPEED);
     }
     // It went past the soft edge but was turned before the hard one (250 m on), and flies along the edge now.
-    expect(furthest).toBeGreaterThan(AIRSPACE_MARGIN);
-    expect(furthest).toBeLessThan(AIRSPACE_MARGIN + 250);
+    expect(furthest).toBeGreaterThan(0);
+    expect(furthest).toBeLessThan(250);
     expect(Math.abs(Math.cos(jet.yaw))).toBeLessThan(0.3);
     expect(jet.y).toBeGreaterThan(150);
   });
 
   it('aircraft are held off the far lands (the backdrop), helicopters stopped and jets turned, never over the coast (#931)', () => {
-    const b = CITY_WITH_BASE.bounds;
+    const b = SEA_BOUNDS;
     // Straight north from the mainland at the Apache's top speed, at the backdrop isles north of the bay.
     const heli = createAircraft(7, -134, -500, 0, VehicleModel.Apache, 150);
     Object.assign(heli, { speed: 70, vy: 0, steer: 1 });
@@ -350,6 +352,26 @@ describe('aircraft', () => {
       expect(Math.hypot(jet.speed, jet.lateral)).toBeGreaterThan(STALL_SPEED);
     }
     expect(closest).toBeGreaterThan(-1);
+  });
+
+  it('flies freely over Miami, 2 to 7 km south: the airspace follows the sea, not one box round the lands', () => {
+    // A helicopter flown west over Brickell goes as far as the same flight over the open channel: no edge holds it back.
+    const fly = (x: number, z: number) => {
+      const heli = createAircraft(7, x, z, Math.PI / 2, VehicleModel.Apache, 150);
+      Object.assign(heli, { speed: 60, vy: 0, steer: 1 });
+      for (let i = 0; i < 30 * 5; i++) stepAircraft(heli, { forward: 1, side: 0, lift: 0, heading: 0, aim: 0 }, TICK_DT, true, undefined, undefined, SEA_BOUNDS);
+      return Math.hypot(heli.x - x, heli.z - z);
+    };
+    expect(fly(-1500, 5000)).toBeCloseTo(fly(3000, 1200), 3);
+    // And past the Miami sea's west wall it's held back as at any other.
+    const out = createAircraft(7, MIAMI_SEA.west - 50, 5000, Math.PI / 2, VehicleModel.Apache, 150);
+    Object.assign(out, { speed: 60, vy: 0, steer: 1 });
+    let furthest = 0;
+    for (let i = 0; i < 30 * 20; i++) {
+      stepAircraft(out, { forward: 1, side: 0, lift: 0, heading: 0, aim: 0 }, TICK_DT, true, undefined, undefined, SEA_BOUNDS);
+      furthest = Math.max(furthest, MIAMI_SEA.west - out.x);
+    }
+    expect(furthest).toBeLessThan(250);
   });
 
   it('no playable land stands within the far lands\' soft edge, so flying over the game world is never held back by it', () => {
@@ -374,7 +396,7 @@ describe('aircraft', () => {
     // Climbing towards the ceiling with the stick centred, it levels off under it with its speed, rather than stalling.
     const climb = createAircraft(9, 0, 0, 0, VehicleModel.F35B, 300);
     Object.assign(climb, { shift: 0, siren: true, speed: 95, vy: 50, steer: 1 });
-    for (let i = 0; i < 30 * 20; i++) stepAircraft(climb, { ...hold, forward: 1 }, TICK_DT, true, undefined, undefined, CITY_WITH_BASE.bounds);
+    for (let i = 0; i < 30 * 20; i++) stepAircraft(climb, { ...hold, forward: 1 }, TICK_DT, true, undefined, undefined, SEA_BOUNDS);
     expect(climb.y).toBeLessThan(AIR_CEILING + 2);
     expect(Math.abs(climb.vy!)).toBeLessThan(3);
     expect(climb.speed).toBeGreaterThan(STALL_SPEED * 1.5);

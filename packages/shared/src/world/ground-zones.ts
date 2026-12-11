@@ -79,7 +79,7 @@ export function openGround(layout: BlockLayout, group: GroundGroup = 'city'): Gr
   if (!byGroup) grids.set(layout, (byGroup = new Map()));
   const cached = byGroup.get(group);
   if (cached) return cached;
-  const all = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l) && !TUNNEL_PORTAL_LANDS.includes(l));
+  const all = layout.lands.filter((l) => l.kind === 'land' && !l.zone && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l) && !TUNNEL_PORTAL_LANDS.includes(l));
   const lands = all.filter((l) => STRIP_LANDS.includes(l) === (group === 'strip'));
   const reserved = group === 'strip' ? STRIP_RESERVED : RESERVED;
   if (lands.length === 0) {
@@ -225,7 +225,7 @@ export function groundPalmPoses(layout: BlockLayout, spacing = 14): { x: number;
     const nz = Math.max(1, Math.floor((s - n) / spacing));
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) push(w + ((a + 0.5) * (e - w)) / nx, n + ((b + 0.5) * (s - n)) / nz);
   }
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.zone && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
   for (const e of shoreEdges(layout.lands)) {
     // Along this island's own seawalls only (not the beach, the quay or the docks).
     const inward = -e.out * 2;
@@ -255,7 +255,7 @@ export function promenadeBenchPoses(layout: BlockLayout): { x: number; z: number
     ![...layout.roads, ...(layout.highways ?? [])].some((r) => inRoadZone(r, x, z, layout.sidewalk)) &&
     !layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) &&
     !RESERVED.some((r) => inRect(r, x, z, 1));
-  const lands = layout.lands.filter((l) => l.kind === 'land' && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
+  const lands = layout.lands.filter((l) => l.kind === 'land' && !l.zone && !DOCK_LANDS.includes(l) && l.name !== PALMA_QUAY.name && !BASE_LANDS.some((b) => b.name === l.name) && !AIRPORT_LANDS.includes(l));
   for (const e of shoreEdges(layout.lands)) {
     const inward = -e.out * PROMENADE_BENCH_INSET;
     // Facing out over the water: the model faces +z at yaw 0, so its facing (sin yaw, cos yaw) is the edge's normal.

@@ -9,6 +9,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@dimforge/rapier3d-deterministic-compat": "0.21.0"
+    "@dimforge/rapier3d-compat": "0.21.0"
   }
 }
