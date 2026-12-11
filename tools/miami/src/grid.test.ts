@@ -7,8 +7,9 @@
  *   district, with the counts, boxes and collider triangles of the decoded data, at the current MIAMI_ORIGIN.
  * Byte-for-byte reruns: `python3 grid.py --check` and `python3 blockout.py --check` (py/) fail on any drift.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/blockout-data';
 import { blockoutTiles, decodeBlockout } from '../../../packages/shared/src/world/miami/blockout';
@@ -111,5 +112,26 @@ describe("Miami's grid data (F1 #1569)", () => {
       expect(tx).toBe(t.t[0]);
       expect(tz).toBe(t.t[1]);
     }
+  });
+
+  it('is the only place Miami code turns a position into a cell, tile or square', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const shared = join(root, 'packages/shared/src/world/miami');
+    const files = [
+      ...readdirSync(shared).map((f) => join(shared, f)),
+      ...readdirSync(join(root, 'packages/client/src/miami')).map((f) => join(root, 'packages/client/src/miami', f)),
+      join(root, 'packages/server/src/miami-zone.ts'),
+    ].filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('-data.ts') && !f.endsWith('/grid.ts'));
+    // Dividing by a cell or tile size (a literal or a constant), or unpacking a tile key by hand.
+    const banned = /\/\s*\(?\s*(64|128|256|512|1024|2048|4096|MIAMI_TILE|MIAMI_CELL|CELL_SIZE|TILE_CELLS|[A-Z_]*_TILES?)\b|\b65536\b|>>\s*2\b/;
+    const hits: string[] = [];
+    for (const f of files) {
+      readFileSync(f, 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (banned.test(line.replace(/\/\/.*$|^\s*\*.*$/, ''))) hits.push(`${relative(root, f)}:${i + 1}: ${line.trim()}`);
+        });
+    }
+    expect(hits).toEqual([]);
   });
 });

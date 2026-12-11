@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, cellOf } from '../cells';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
@@ -65,26 +62,5 @@ describe("Miami's grid (F1 #1569, docs/miami/ARCHITECTURE.md section 4)", () => 
     expect(d.districts.map((x) => x.slot)).toEqual([1, 2, 3, 4, 5]);
     expect(districtOfTile(d, 0, 0)).toBeNull();
     expect(miamiCellKey(3, -2)).toBe(tileKey(3, -2));
-  });
-
-  it('is the only place Miami code turns a position into a cell, tile or square', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const root = join(here, '../../../../..');
-    const files = [
-      ...readdirSync(here).map((f) => join(here, f)),
-      ...readdirSync(join(root, 'packages/client/src/miami')).map((f) => join(root, 'packages/client/src/miami', f)),
-      join(root, 'packages/server/src/miami-zone.ts'),
-    ].filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('-data.ts') && !f.endsWith('/grid.ts'));
-    // Dividing by a cell or tile size (a literal or a constant), or unpacking a tile key by hand.
-    const banned = /\/\s*\(?\s*(64|128|256|512|1024|2048|4096|MIAMI_TILE|MIAMI_CELL|CELL_SIZE|TILE_CELLS|[A-Z_]*_TILES?)\b|\b65536\b|>>\s*2\b/;
-    const hits: string[] = [];
-    for (const f of files) {
-      readFileSync(f, 'utf8')
-        .split('\n')
-        .forEach((line, i) => {
-          if (banned.test(line.replace(/\/\/.*$|^\s*\*.*$/, ''))) hits.push(`${relative(root, f)}:${i + 1}: ${line.trim()}`);
-        });
-    }
-    expect(hits).toEqual([]);
   });
 });

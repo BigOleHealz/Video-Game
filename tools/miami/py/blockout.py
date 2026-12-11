@@ -7,6 +7,7 @@ with their widths, and the grass and sand polygons, clipped to the lands they st
 varint-encoded as base64 strings. Deterministic: the same inputs give the same file, byte for byte.
 
     cd tools/miami/py && python3 blockout.py        # writes blockout-data.ts, prints counts and what it dropped
+    python3 blockout.py --check                      # fails if blockout-data.ts or tiles/index.json is stale
 
 What goes in (docs/miami/approximations.md, "Phase notes", lists what this approximates):
 - Buildings of the districts south-beach, south-pointe, brickell and downtown, and `outer` ones on the mainland or
@@ -33,6 +34,13 @@ coordinates in decimetres as steps from the previous coordinate written to the s
 - streets: count, then per line: kind (0 asphalt, 1 paving), width dm, points, steps.
 - landuse: count, then per polygon: kind (0 grass, 1 sand), rings, then per ring: vertices, steps.
 - ids: the buildings' ids, comma-separated, in order.
+- cells (F1, #1569, grid.py): the buildings come a 256 m tile at a time (their owner cell's tile, from buildings.json's
+  `cell`); count of tiles, then per tile: its column and row as steps from the previous tile's, its district (index
+  into `districts`), its buildings' count, then each building's cell in the tile as (cz & 3) * 4 + (cx & 3).
+- districts: `id:slot:chunk`, comma-separated, in slot order (grid.DISTRICTS).
+
+Also writes assets/miami/tiles/index.json (tile_index): the districts as tile sets, and per tile its box, building count
+and collider triangles. `--check` writes nothing and fails if either output would change (a byte-for-byte rerun).
 """
 from __future__ import annotations
 
