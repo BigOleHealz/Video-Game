@@ -51,6 +51,8 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 | --- | --- | --- |
 | a civic | `py/codex_civic.py` | `civic.json`, civic rows in `landmarks.json`/`buildings.json` |
 | b photos, looks, transit | `py/codex_appearance.py` | `appearance.json`, `transit.json`, `photo-register.json` (references only, no images), `photo-credits.json` |
-| c water, ground, crossings | `py/codex_water.py` | `water/` (bathymetry.bin + json, seawalls, beach, grade breaks, bridges, marinas, port, sources) |
+| c water, ground, crossings | `py/codex_water.py` (+ `codex_water_bathywest.py`, `_bridges.py`, `_port.py`, `_ground.py`, one per 6c dataset, hooked in) | `water/` (bathymetry.bin + json, bathymetry-west.bin + json, seawalls with crest audit, beach, grade breaks, bridges with interstate/Venetian/Signature tables, marinas with X44 bed, port with tunnel portals, berth caps, crane rails, sources) |
 
 New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
+
+Lane c tables are packet-local metres (no world coordinates), so a `MIAMI_ORIGIN` move never touches them; only `water/bathymetry.json`'s `originWorld` is in `reframe.py`'s `FILES`. A dataset whose rows cite a county source is dropped row by row (counts in `water/sources.json`); FDOT values stay. New 7c drop: add its branch to `LANES['c']`, fetch, run `python3 codex_water.py`, then `pnpm exec vitest run tools/miami`.
