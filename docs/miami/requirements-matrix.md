@@ -237,7 +237,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-10-MI7-3 | Española Way as a pedestrian lane. *(§10 Phases table, MI7)* | world | [#1274] | Ticketed |
 | SPEC-10-MI7-4 | Lincoln Road mall. *(§10 Phases table, MI7)* | world | [#1275], [#1437], [#1438] | Ticketed |
 | SPEC-10-MI7-5 | Flamingo Park. *(§10 Phases table, MI7)* | world | [#1276], [#1439] | Ticketed |
-| SPEC-10-MI7-6 | Lummus palms, cafés and lifeguard towers of our own design. *(§10 Phases table, MI7)* | visual | [#1277], [#1446], [#1447], [#1448], [#1449] | Ticketed |
+| SPEC-10-MI7-6 | Lummus palms, cafés and lifeguard towers of our own design. *(§10 Phases table, MI7)* | visual | [#1277], [#1446], [#1447], [#1449] | Ticketed |
 | SPEC-10-MI7-7 | Neon (emissive only) and parking in the South Beach fabric. *(§10 Phases table, MI7)* | visual | [#1276], [#1353], [#1356], [#1444], [#1502] | Ticketed |
 | SPEC-10-MI7-8 | Places ?at=espanola-way, ?at=lincoln-road, ?at=washington-ave. *(§10 Phases table, MI7 places)* | names | [#1270], [#1274], [#1275] | Ticketed |
 | SPEC-10-MI7-9 | MI7 gate: Low under 800k triangles and 270 draws at the new perf positions. *(§10 Phases table, MI7)* | perf | [#1278] | Ticketed |
@@ -394,7 +394,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DECO-WA7 | Española Way: the pink Mediterranean lane with string lights, with Kill Your Idle and Lost Weakend frontages. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1274] | Ticketed |
 | DECO-WA8 | Lincoln Road pedestrian mall with the Colony Theatre as 'Colonie Theatre'. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1275], [#1437] | Ticketed |
 | DECO-WA9 | Ocean Rescue headquarters (Streamline, at 10th Street) on the beach as the beach rescue HQ. *(§Slice 3 Deco District, Iconic buildings, Washington Avenue and beyond)* | visual | [#1447] | Ticketed |
-| DECO-WA10 | The real lifeguard towers are copyrighted artworks: ours are our own designs in the same spirit, each a different design in bright colours, code-built. *(§Slice 3 Deco District, Iconic buildings)* | rights | [#1277], [#1447], [#1448] | Ticketed |
+| DECO-WA10 | The real lifeguard towers are copyrighted artworks, so none is copied. **Amended by the owner 2026-12-11:** all ten stations reuse one existing stand model, each in its own bright colour scheme (no per-station design). *(§Slice 3 Deco District, Iconic buildings; owner reuse rule)* | rights | [#1277], [#1447] | Ticketed |
 | DECO-WA11 | Lincoln Road is pedestrian from the bayside to Washington then a street to Collins, with shade canopies, fountains, shops and restaurant tables down the middle; Española Way is pedestrian-only (cars blocked). *(§Slice 3 Deco District, Layout)* | world | [#1274], [#1275], [#1437], [#1438] | Ticketed |
 | DECO-WA12 | Lummus Park: rows of palms, lawn, wavy paved beachwalk, kiosks and restrooms. *(§Slice 3 Deco District, Layout)* | visual | [#1446] | Ticketed |
 | DECO-WA13 | Café terraces in front of every Ocean Drive hotel: tables, umbrellas and hostess stands on the pavement. *(§Slice 3 Deco District, Layout)* | visual | [#1449] | Ticketed |
@@ -448,7 +448,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DECO-46 | Hostesses with menus call to passers-by (barks, not text). *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1449], [#1555] | Ticketed |
 | DECO-47 | On the beach: the 2v2 volleyball game on one court, the other two courts with posed players. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1533] | Ticketed |
 | DECO-48 | A muscle-beach gym with pull-up bars and benches and NPC workout loops. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1533] | Ticketed |
-| DECO-49 | Lifeguard towers you can climb. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1447], [#1448] | Ticketed |
+| DECO-49 | Lifeguard towers you can climb. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1447] | Ticketed |
 | DECO-50 | Rollerbladers and skateboarders on the beachwalk. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1504], [#1533] | Ticketed |
 | DECO-51 | A banner plane flying the beach, shared and deterministic from the tick like the gulls. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1324], [#1534], [#1559] | Ticketed |
 | DECO-52 | Cruising: Ocean Drive traffic held to about 25 mph with music from open cars. *(§Slice 3 Deco District, Nightlife and things to do)* | gameplay | [#1501] | Ticketed |
@@ -1015,11 +1015,11 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DATA-LM-lifeguard-8th | 8th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 | DATA-LM-lifeguard-10th | 10th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 | DATA-LM-lifeguard-12th | 12th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
-| DATA-LM-lifeguard-13th | 13th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-14th | 14th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-15th | 15th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-lincoln | Lincoln Road Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
-| DATA-LM-lifeguard-17th | 17th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1448] | Ticketed |
+| DATA-LM-lifeguard-13th | 13th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-14th | 14th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-15th | 15th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-lincoln | Lincoln Road Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
+| DATA-LM-lifeguard-17th | 17th Street Lifeguard Tower is built/placed per its data row (footprint, height, facade record). *((branch codex/miami-specs-2))* | data | [#1332], [#1333], [#1447] | Ticketed |
 
 ## `handoff-2/islands/brickell-key/notes-v2.md`
 
@@ -1351,7 +1351,6 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 [#1445]: https://github.com/BigOleHealz/Video-Game/issues/1445
 [#1446]: https://github.com/BigOleHealz/Video-Game/issues/1446
 [#1447]: https://github.com/BigOleHealz/Video-Game/issues/1447
-[#1448]: https://github.com/BigOleHealz/Video-Game/issues/1448
 [#1449]: https://github.com/BigOleHealz/Video-Game/issues/1449
 [#1450]: https://github.com/BigOleHealz/Video-Game/issues/1450
 [#1451]: https://github.com/BigOleHealz/Video-Game/issues/1451

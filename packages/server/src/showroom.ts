@@ -1,4 +1,4 @@
-import { isDead, SHOWROOM_CARS, type Simulation } from '@game/shared';
+import { isDead, SHOWROOM_CARS, type Pose, type Simulation } from '@game/shared';
 
 const SECOND = 30;
 /** How long a turntable car must be left alone elsewhere before it's back on its table. */
@@ -18,13 +18,24 @@ export class Showroom {
   /** The tick each away car was last seen attended. */
   private attended = new Map<number, number>();
 
-  constructor(private readonly sim: Simulation) {}
+  /** `cars` are the parked cars to look after: the turntables' by default, or the place links' supercars. */
+  constructor(
+    private readonly sim: Simulation,
+    private readonly cars: readonly (Pose & { id: number })[] = SHOWROOM_CARS,
+  ) {}
 
   step(tick: number): void {
     if (tick % CHECK_TICKS !== 0) return;
-    for (const c of SHOWROOM_CARS) {
+    for (const c of this.cars) {
       const v = this.sim.vehicles.get(c.id);
       if (!v || v.wrecked || !this.sim.spawns.has(c.id)) continue;
+      // A car made before its ground existed (a bridge deck in Miami's zone, built when someone arrives) sits at the
+      // old ground's height: once someone is near, stand it on the real surface.
+      if (!v.driver && this.near(c.x, c.z) && Math.hypot(v.x - c.x, v.z - c.z) < HOME) {
+        const ground = this.sim.physics.carGround(c.x, c.z).y;
+        const fresh = Math.abs(v.y - ground) > 1 ? this.sim.respawnVehicle(c.id) : undefined;
+        if (fresh) this.sim.replaceVehicle({ ...fresh, y: Math.fround(ground) });
+      }
       if (Math.hypot(v.x - c.x, v.z - c.z) < HOME) {
         this.attended.delete(c.id);
         continue;
