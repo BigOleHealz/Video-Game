@@ -27,6 +27,7 @@ Each ticket body now ends with an *Addendum 2026-12-11 (architecture audit and r
 7. **The server memory gate comes early after all.** #1572 already measures two rooms filling at once on the production image. #1507 (P5) is the later gate with AI running, and its per-district sub-zone fallback is replaced by per-tile residency.
 8. **One blocker was a cycle.** #1569, #1570, #1577 and #1578 were blocked by the MI3 phase issue, whose child #1551 now waits on #1569. They are blocked by #1226 (MI3 accepted) instead.
 9. **Codex waits are split into hard and soft.** Only 9 tickets truly cannot start without the next drops. Everything else builds now from the records it has, flags the estimate and re-runs a small step when the drop lands (§5).
+10. **Reuse before you build (owner rule, added the same day).** Low-value variants come from scaling, tinting or rotating an existing model, not from building each one. The ten lifeguard stations now reuse the existing stand with ten colour schemes, so #1448 is merged into #1447. Palms, lamps, furniture, canopies, boats and beach props carry the same note. The rule is in the spec's §11 process.
 
 ## 3. Owner gates
 
@@ -108,7 +109,7 @@ The briefs are in `/mnt/project-files/miami-island/codex-handoff-5/`. Each drop 
 **Soft waits** (build now, flag the estimate, update when the drop lands; labels `codex-5a`, `codex-5b`, `codex-5c`):
 
 - **5a:** New World Center, 1111 Lincoln, Kaseya, Bayside, Flagler core (Courthouse height), Arsht night; the Mango's and Palace exteriors; club interiors (#1316 to #1319); News Café; the landmark ingest #1332 and nightlife table #1334.
-- **5b:** night-look rows for the MI6 hotels and the MI8 and MI9 towers; street and construction photos for the MI9 and construction-site towers (#1288 to #1293, #1452 to #1455); the MI10 tower groups #1456 to #1464; Freedom Tower; lifeguard paint (#1447, #1448: our own designs anyway); Metro station order and levels; night skyline (#1306, #1308, #1548).
+- **5b:** night-look rows for the MI6 hotels and the MI8 and MI9 towers; street and construction photos for the MI9 and construction-site towers (#1288 to #1293, #1452 to #1455); the MI10 tower groups #1456 to #1464; Freedom Tower; lifeguard colours (#1447: one reused stand, recoloured per station); Metro station order and levels; night skyline (#1306, #1308, #1548).
 - **5c:** seawall crests (#1341 and every waterfront ticket through it), grade breaks in the parks and Brickell Key, bridge clearances and soffits (#1339, #1232, #1485, #1228, #1233, #1506), the beach profiles and kerb offset (#1338, #1449), bathymetry notes (#1344), PortMiami details (#1495, #1497 to #1499), two river marinas (#1511).
 
 **Not in any drop: OSM lane counts.** Overture has no lanes, and #1450 planned to read them from Geofabrik's Florida extract, which this cloud environment refuses (checked 2026-12-11, along with planet.openstreetmap.org). Without them every city street gets a class-default lane count. Either the owner allows `download.geofabrik.de` for the cloud environment, or a Codex session extracts the OSM lane tags for the Miami way ids. That is needed before #1450 (W3), so it isn't urgent today.
@@ -132,6 +133,7 @@ Each correction is written into the affected ticket's addendum.
 | P5 measured early by #1572 | #1507 |
 | Built in a PR that the audit amends | MI3 #1218 to #1225, MI4 #1227 to #1233, MI5 #1234 to #1238, MI2 #1194 |
 | Inputs: ingested tables, newest Codex folder wins | every ticket |
+| Reuse before you build: one model, varied by scale and tint (owner rule) | #1447 (absorbs #1448), #1445, #1446, #1437, #1438, #1440, #1442, #1449, #1510 to #1512, #1499, #1532 to #1534, #1454, #1355, #1356, #1436, #1324, #1277 |
 
 The requirements matrix is unchanged: no ticket gained or lost a requirement. Only the order, the blockers and the method changed.
 
@@ -313,7 +315,6 @@ Phase issues (#1193 to #1206) and the epic are left out. "Codex" shows the drop 
 | #1445 | MI7 | MI7: Street trees and palms (defaults per street, park planting) | #1226, #1336, #1340, **#1569**, **#1572** |  | grid, sf |
 | #1446 | MI7 | MI7: Lummus Park lawn, palms, sea-grape dune and Beachwalk (5th to 15th St) | #1226, #1338, #1445, **#1571**, **#1572** | 5c | grid |
 | #1447 | MI7 | MI7: Lifeguard stations 5th, 6th, 8th, 10th and 12th Street and Ocean Rescue HQ | #1239, #1333 | 5b | destr |
-| #1448 | MI7 | MI7: Lifeguard stations 13th, 14th, 15th Street, Lincoln Road and 17th Street | #1239, #1333 | 5b |  |
 | #1449 | MI7 | MI7: Ocean Drive sidewalk café terraces (5th to 15th Street) | #1239, #1340, **#1569**, **#1572** | 5c | grid, sf |
 | #1451 | MI7 | MI7: Road markings and crosswalks | #1450, #1500 |  | grid, road |
 | #1552 | MI7 | MI7: M3 and Twirl club exteriors (1235 and 1057 Washington Ave) | #1239, #1333, #1334, **#1571**, **#1573**, **#1577** |  | base, hero, destr |
