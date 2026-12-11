@@ -103,6 +103,14 @@ function peopleBucket(cx: number, cz: number): number {
   return (Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663)) & (PEOPLE_BUCKETS - 1);
 }
 
+/**
+ * Cell size (m) of the grid ahead() finds vehicles in (they hash into PEOPLE_BUCKETS buckets as people do), and how far
+ * (m) a vehicle may have gone from where the grid put it by the time ahead() looks: traffic moves its own cars, a
+ * lane's step at a time (under a metre a tick), while it drives them.
+ */
+const CAR_CELL = 32;
+const CAR_DRIFT = 4;
+
 /** Not the city's: a far island's streets, or the highway's network (its carriageways, ramps and the airport island). */
 const farLane = (layout: BlockLayout, l: Lane): boolean => l.highway === true || onFarIsland(layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2);
 
@@ -392,6 +400,15 @@ export class Traffic {
   private peopleNext = new Int32Array(64);
   private readonly peopleSeen = new Uint32Array(PEOPLE_BUCKETS);
   private peopleStamp = 0;
+  /**
+   * The vehicles by grid cell for ahead(), built on the first look of a tick (carGridSize -1 until then, or when the
+   * vehicles have come or gone since): `carList` in the vehicles' map order, the first in each bucket and the next after
+   * each, -1 ending a list. A car that has gone since is passed over (it's no longer in the map).
+   */
+  private carList: VehicleState[] = [];
+  private readonly carHead = new Int32Array(PEOPLE_BUCKETS).fill(-1);
+  private carNext = new Int32Array(128);
+  private carGridSize = -1;
   /** Scratch: the cars someone is pulling their driver out of this tick. */
   private jacked = new Set<number>();
   /** Scratch: this tick's police cars with sirens on, for sirenNear. */
@@ -1117,6 +1134,7 @@ export class Traffic {
     }
     for (const p of this.peds?.targets() ?? []) people.push(p.x, p.z);
     this.gridPeople();
+    this.carGridSize = -1;
     for (const [id, d] of this.drivers) {
       const v = this.sim.vehicles.get(id);
       // Taken by a player, burning or blown up: no longer traffic's to drive.
@@ -1755,6 +1773,35 @@ export class Traffic {
     }
   }
 
+  /** A fresh mark for peopleSeen (ahead's buckets looked through), clearing the marks when they run out. */
+  private nextStamp(): number {
+    let stamp = ++this.peopleStamp;
+    if (stamp > 0xffff_fff0) {
+      this.peopleSeen.fill(0);
+      stamp = this.peopleStamp = 1;
+    }
+    return stamp;
+  }
+
+  /** Buckets the vehicles by cell where they stand now (carList, carHead, carNext). */
+  private gridCars(): void {
+    const list = this.carList;
+    list.length = 0;
+    for (const o of this.sim.vehicles.values()) list.push(o);
+    if (this.carNext.length < list.length) this.carNext = new Int32Array(list.length * 2);
+    const head = this.carHead;
+    const next = this.carNext;
+    head.fill(-1);
+    // Last to first, so each bucket's list runs in map order.
+    for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i]!;
+      const b = peopleBucket(Math.floor(o.x / CAR_CELL), Math.floor(o.z / CAR_CELL));
+      next[i] = head[b]!;
+      head[b] = i;
+    }
+    this.carGridSize = this.sim.vehicles.size;
+  }
+
   private ahead(x: number, z: number, yaw: number, self: number, ignoreTraffic: boolean, skip: number, reach?: number): { gap: number; id: number } {
     const v = this.sim.vehicles.get(self)!;
     const fx = -Math.sin(yaw);
@@ -1768,19 +1815,43 @@ export class Traffic {
     // limit), so it is passed over before the projections; a metre's margin keeps rounding from cutting anything.
     const carFar = range + ARMORED_TRUCK_SHAPE.halfLength + CHEETAH.halfWidth * 2 + 1.3;
     const carSide = CHEETAH.halfWidth * 2 + 0.3;
-    for (const o of this.sim.vehicles.values()) {
-      const dx = o.x - x;
-      const dz = o.z - z;
-      if (dx > carFar || dx < -carFar || dz > carFar || dz < -carFar) continue;
-      // Aircraft in the sky are no obstacle on the road.
-      if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || (isAircraft(o) && airborne(o))) continue;
-      const along = dx * fx + dz * fz;
-      if (along <= 0 || along > range + ARMORED_TRUCK_SHAPE.halfLength) continue;
-      if (Math.abs(dx * -fz + dz * fx) > carSide) continue;
-      const gap = along - own - landShape(o).halfLength;
-      if (gap < best) {
-        best = gap;
-        id = o.id;
+    // Only the grid cells the corridor's square can reach, with room for a car's drift since the grid was made. Of
+    // equal gaps the first in the vehicles' map order wins (`first`), as it did when every vehicle was walked in turn.
+    const vehicles = this.sim.vehicles;
+    if (this.carGridSize !== vehicles.size) this.gridCars();
+    const list = this.carList;
+    const head = this.carHead;
+    const nextCar = this.carNext;
+    const seen = this.peopleSeen;
+    let stamp = this.nextStamp();
+    let first = -1;
+    const near = carFar + CAR_DRIFT;
+    const ax0 = Math.floor((x - near) / CAR_CELL);
+    const ax1 = Math.floor((x + near) / CAR_CELL);
+    const az0 = Math.floor((z - near) / CAR_CELL);
+    const az1 = Math.floor((z + near) / CAR_CELL);
+    for (let cx = ax0; cx <= ax1; cx++) {
+      for (let cz = az0; cz <= az1; cz++) {
+        const b = peopleBucket(cx, cz);
+        if (seen[b] === stamp) continue;
+        seen[b] = stamp;
+        for (let k = head[b]!; k >= 0; k = nextCar[k]!) {
+          const o = list[k]!;
+          const dx = o.x - x;
+          const dz = o.z - z;
+          if (dx > carFar || dx < -carFar || dz > carFar || dz < -carFar) continue;
+          // Aircraft in the sky are no obstacle on the road.
+          if (o.id === self || o.id === skip || (ignoreTraffic && this.drivers.has(o.id)) || (isAircraft(o) && airborne(o))) continue;
+          const along = dx * fx + dz * fz;
+          if (along <= 0 || along > range + ARMORED_TRUCK_SHAPE.halfLength) continue;
+          if (Math.abs(dx * -fz + dz * fx) > carSide) continue;
+          const gap = along - own - landShape(o).halfLength;
+          if ((gap < best || (gap === best && k < first)) && vehicles.get(o.id) === o) {
+            best = gap;
+            id = o.id;
+            first = k;
+          }
+        }
       }
     }
     // People are 0.4 m long and 0.5 m wide.
@@ -1792,20 +1863,15 @@ export class Traffic {
     const cx1 = Math.floor((x + personFar) / PEOPLE_CELL);
     const cz0 = Math.floor((z - personFar) / PEOPLE_CELL);
     const cz1 = Math.floor((z + personFar) / PEOPLE_CELL);
-    const head = this.peopleHead;
+    const pHead = this.peopleHead;
     const next = this.peopleNext;
-    const seen = this.peopleSeen;
-    let stamp = ++this.peopleStamp;
-    if (stamp > 0xffff_fff0) {
-      seen.fill(0);
-      stamp = this.peopleStamp = 1;
-    }
+    stamp = this.nextStamp();
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cz = cz0; cz <= cz1; cz++) {
         const b = peopleBucket(cx, cz);
         if (seen[b] === stamp) continue;
         seen[b] = stamp;
-        for (let k = head[b]!; k >= 0; k = next[k]!) {
+        for (let k = pHead[b]!; k >= 0; k = next[k]!) {
           const dx = people[k * 2]! - x;
           const dz = people[k * 2 + 1]! - z;
           if (dx > personFar || dx < -personFar || dz > personFar || dz < -personFar) continue;
