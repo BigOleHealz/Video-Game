@@ -1,0 +1,14 @@
+landmark_id,subassembly,interval,lower_y_px,upper_y_px,metres,read_allowance_m,source_url,basis
+new-world-center,south office wing,level 1 to 2,200,182,5.1,0.6,https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony,scaled architect section
+new-world-center,south office wing,level 2 to 3,182,164,5.1,0.6,https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony,scaled architect section
+new-world-center,south office wing,level 3 to 4,164,149,4.2,0.6,https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony,scaled architect section
+new-world-center,south office wing,level 4 to 5,149,134,4.2,0.6,https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony,scaled architect section
+new-world-center,south office wing,level 5 to probable upper terrace,134,116,5.1,0.6,https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony,scaled architect section with inferred upper datum
+1111-lincoln-road,garage west section,street to deck 1,1868,1758,5.11,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 1 to 2,1758,1596,7.52,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 2 to 3,1596,1539,2.65,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 3 to 4,1539,1483,2.60,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 4 to 5,1483,1338,6.73,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 5 to 6,1338,1282,2.60,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,deck 6 to recessed occupied pavilion,1282,1148,6.22,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
+1111-lincoln-road,garage west section,recessed occupied pavilion to cover,1148,1062,3.99,0.4,https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5,scaled reconstruction section
