@@ -32,6 +32,7 @@ import { ATLANTIC_AVE_X, STRIP_STREETS, STRIP_X } from './the-strip';
  *
  * A place is either a showcase spot (its own x/z) or a map pin (map.ts mapPois) stood `from` metres off, so it
  * follows the world when the pin moves. Either way the player faces `look` (default: the pin itself).
+ * A place with a road beside it can also get a parked supercar: add its id to SUPERCAR_SPOT_PLACES (supercar-spots.ts).
  */
 export interface PlaceSpec {
   id: string;

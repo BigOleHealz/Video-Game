@@ -51,6 +51,7 @@ export * from './world/cay-scrub';
 export * from './world/north-point';
 export * from './world/north-point-bank';
 export * from './world/miami';
+export * from './world/supercar-spots';
 export * from './world/north-point-works';
 export * from './world/the-strip';
 export * from './world/strip-works';

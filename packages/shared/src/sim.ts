@@ -43,6 +43,7 @@ import { isDiving, stepDive, tryDive } from './dive';
 import { dismountRide, isRiding, mountRide, resetRide, rideInReach, stepRide, type Ride, type RideEvent } from './ride';
 import { skateParkFloor } from './leisure/skate-park';
 import { SHOWROOM_CARS, TURNTABLE, turnOnTable, turntableAt } from './casino/terrace';
+import { supercarSpots } from './world/supercar-spots';
 import { PALMA_QUAY } from './world/resort';
 import { isTank } from './armor';
 import { AIRPORT_BAGGAGE_TRUCKS } from './world/airport-ground-vehicles';
@@ -634,6 +635,11 @@ export class Simulation {
         this.spawns.set(b.id, pose);
         this.setVehicle(createLand(b.id, pose));
       }
+    }
+    // A supercar by each place link's start (world/supercar-spots.ts), free to take and back when abandoned (server/supercar-spots).
+    for (const c of supercarSpots(this.layout)) {
+      this.spawns.set(c.id, { x: c.x, z: c.z, yaw: c.yaw });
+      this.setVehicle(createVehicle(c.id, c.x, c.z, c.yaw));
     }
     // The casino terrace's turntable supercars, where the layout has the resort quay.
     if (this.layout.lands.some((l) => l.name === PALMA_QUAY.name)) {

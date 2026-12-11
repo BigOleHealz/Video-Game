@@ -1,0 +1,45 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CITY_WITH_BASE, carClassIndex, initPhysics, supercarSpots, SUPERCAR_SPOT_PLACES, isSupercarSpot } from '@game/shared';
+import { Room } from './room';
+import { SHOWROOM_RETURN_SECONDS } from './showroom';
+
+beforeAll(() => initPhysics());
+
+describe('supercars at the place links', () => {
+  const spots = supercarSpots(CITY_WITH_BASE);
+
+  it('parks a Cheetah beside most listed places, with unique ids in the reserved range', () => {
+    expect(spots.length).toBeGreaterThanOrEqual(SUPERCAR_SPOT_PLACES.length - 3);
+    expect(new Set(spots.map((s) => s.id)).size).toBe(spots.length);
+    for (const s of spots) {
+      expect(isSupercarSpot(s.id), s.place).toBe(true);
+      expect(carClassIndex(s.id), s.place).toBe(0);
+    }
+  });
+
+  it('never lands on the id of a layout car, boat or aircraft (a collision would turn it into a tank)', () => {
+    const taken = new Set<number>([...CITY_WITH_BASE.vehicles.keys()].map((i) => i + 1));
+    for (const s of spots) expect(taken.has(s.id), s.place).toBe(false);
+    const room = new Room(CITY_WITH_BASE);
+    for (const s of spots) expect(room.sim.vehicles.get(s.id)!.model ?? 0, s.place).toBe(0);
+  });
+
+  it('stands each one clear of walls and props, free to take', () => {
+    const room = new Room(CITY_WITH_BASE);
+    for (const s of spots) {
+      const v = room.sim.vehicles.get(s.id)!;
+      expect(v, s.place).toBeDefined();
+      expect(v.driver, s.place).toBeFalsy();
+      expect(v.wrecked, s.place).toBeFalsy();
+    }
+  });
+
+  it('puts a fresh one back after it is driven off and left alone', () => {
+    const room = new Room(CITY_WITH_BASE);
+    const s = spots[0]!;
+    room.sim.setVehicle({ ...room.sim.vehicles.get(s.id)!, x: s.x + 300, z: s.z + 300 });
+    for (let t = 0; t < (SHOWROOM_RETURN_SECONDS + 5) * 30; t++) room.step();
+    const v = room.sim.vehicles.get(s.id)!;
+    expect(Math.hypot(v.x - s.x, v.z - s.z)).toBeLessThan(2);
+  });
+});
