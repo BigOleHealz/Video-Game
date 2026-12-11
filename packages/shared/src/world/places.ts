@@ -1,4 +1,5 @@
 import { inBay } from '../water';
+import { MIAMI_BEACH_SAND } from './miami/lands';
 import { PLACE_TEXT } from '../net/session-codec';
 import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
@@ -108,6 +109,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'bank', name: 'Bank', poi: 'bank', from: [12, 0] },
   { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
   { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
+  // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
+  // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
+  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

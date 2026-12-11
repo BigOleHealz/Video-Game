@@ -1,5 +1,6 @@
 import { CROSSING_ROADS } from './isla-larga';
 import type { StaticBox } from '../casino/geometry';
+import { MIAMI_LANDS } from './miami/lands';
 import { curbLamps, landBounds, type BlockLayout, type Footprint, type Land, type Road } from './block';
 import { VehicleModel } from '../boat';
 import { CITY, HARBOR_KEY, HARBOR_STREETS_Z } from './city';
@@ -117,6 +118,8 @@ const ROADS: Road[] = CITY.roads.map((r) => (r.axis === 'ew' && r.at === BASE_RO
 ROADS.push(...SPINE_ROADS);
 
 const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS];
+/** Every land a room has: the city's, the base's, and last (so no other index moves) real Miami's, south of the map. */
+const ROOM_LANDS: Land[] = [...LANDS, ...MIAMI_LANDS];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
 
 /** The fence line: FENCE_INSET in from the shore all round the island and the airfield, open at the gate. */
@@ -400,8 +403,10 @@ export const hasBase = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.l
  */
 export const CITY_WITH_BASE: BlockLayout = {
   ...CITY,
+  // The box the map fits its whole view to: the city and the base. Miami, 2 to 7 km south, isn't on the map yet (MI3),
+  // and aircraft keep to the sea's walls (aircraft.ts), not to this box.
   bounds: landBounds(LANDS),
-  lands: LANDS,
+  lands: ROOM_LANDS,
   roads: ROADS,
   buildings: BUILDINGS,
   // The city's cars keep their ids (1 up); the motor pool's follow.

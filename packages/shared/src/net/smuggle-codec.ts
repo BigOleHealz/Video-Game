@@ -10,7 +10,7 @@ export const MAX_SMUGGLE_CARRIERS = 64;
  * Server → everyone, when it changes (a warning, a drop, a package taken or dropped, a sale, an expiry), and to a
  * newcomer: the phase, the zone, the plane's pass, the packages still out there and who carries how many. The client
  * flies the plane and drops the packages from the ticks, so nothing streams. No strings: the HUD words its own lines.
- * 28 bytes, plus 15 a package and 3 a carrier.
+ * 36 bytes, plus 19 a package and 3 a carrier.
  */
 export interface SmuggleStateMessage {
   type: typeof SMUGGLE_STATE_TYPE;
@@ -30,13 +30,13 @@ export interface SmuggleStateMessage {
   carriers: { id: number; count: number }[];
 }
 
-const PACKAGE_BYTES = 1 + 2 + 2 + 2 + 4 + 2 + 1 + 1;
+const PACKAGE_BYTES = 1 + 4 + 4 + 2 + 4 + 2 + 1 + 1;
 const CARRIER_BYTES = 2 + 1;
-const HEAD_BYTES = 2 + 1 + 2 + 2 + 1 + 4 + 2 + 2 + 2 + 4 + 4 + 1 + 1;
+const HEAD_BYTES = 2 + 1 + 4 + 4 + 1 + 4 + 4 + 4 + 2 + 4 + 4 + 1 + 1;
 
 export class SmuggleCodecError extends Error {}
 
-/** Decimetres in an int16 (±3.2 km). */
+/** Decimetres in an int16 (±3.2 km): heights only. World x/z are float32 (the map spans about -3.6 km to 7.5 km). */
 const dm = (m: number): number => Math.max(-32768, Math.min(32767, Math.round(m * 10)));
 
 export const smuggleStateSize = (m: SmuggleStateMessage): number => HEAD_BYTES + Math.min(m.packages.length, MAX_SMUGGLE_PACKAGES) * PACKAGE_BYTES + Math.min(m.carriers.length, MAX_SMUGGLE_CARRIERS) * CARRIER_BYTES;
@@ -45,12 +45,12 @@ export function writeSmuggleState(m: SmuggleStateMessage, view: DataView, start:
   let o = start;
   view.setUint16(o, m.round & 0xffff); o += 2;
   view.setUint8(o, m.phase); o += 1;
-  view.setInt16(o, dm(m.zone.x)); o += 2;
-  view.setInt16(o, dm(m.zone.z)); o += 2;
+  view.setFloat32(o, m.zone.x); o += 4;
+  view.setFloat32(o, m.zone.z); o += 4;
   view.setUint8(o, Math.min(255, m.buyer)); o += 1;
   view.setUint32(o, m.warned >>> 0); o += 4;
-  view.setInt16(o, dm(m.pass.x)); o += 2;
-  view.setInt16(o, dm(m.pass.z)); o += 2;
+  view.setFloat32(o, m.pass.x); o += 4;
+  view.setFloat32(o, m.pass.z); o += 4;
   view.setUint16(o, Math.round((((m.pass.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * 65535)); o += 2;
   view.setUint32(o, m.pass.start >>> 0); o += 4;
   view.setUint32(o, m.stash >>> 0); o += 4;
@@ -60,8 +60,8 @@ export function writeSmuggleState(m: SmuggleStateMessage, view: DataView, start:
   view.setUint8(o, carriers.length); o += 1;
   for (const p of packages) {
     view.setUint8(o, p.id & 0xff); o += 1;
-    view.setInt16(o, dm(p.x)); o += 2;
-    view.setInt16(o, dm(p.z)); o += 2;
+    view.setFloat32(o, p.x); o += 4;
+    view.setFloat32(o, p.z); o += 4;
     view.setInt16(o, dm(p.y)); o += 2;
     view.setUint32(o, p.release >>> 0); o += 4;
     // The land tick as an offset from the release (a dropped package lands at once).
@@ -82,11 +82,11 @@ export function readSmuggleState(view: DataView, start: number, need: (bytes: nu
   const round = view.getUint16(o); o += 2;
   const phase = view.getUint8(o) as SmugglePhase; o += 1;
   if (phase > 2) throw new SmuggleCodecError('bad smuggling phase');
-  const zone = { x: view.getInt16(o) / 10, z: view.getInt16(o + 2) / 10 }; o += 4;
+  const zone = { x: view.getFloat32(o), z: view.getFloat32(o + 4) }; o += 8;
   const buyer = view.getUint8(o); o += 1;
   const warned = view.getUint32(o); o += 4;
-  const px = view.getInt16(o) / 10; o += 2;
-  const pz = view.getInt16(o) / 10; o += 2;
+  const px = view.getFloat32(o); o += 4;
+  const pz = view.getFloat32(o); o += 4;
   const yaw = (view.getUint16(o) / 65535) * 2 * Math.PI; o += 2;
   const pstart = view.getUint32(o); o += 4;
   const stash = view.getUint32(o); o += 4;
@@ -97,8 +97,8 @@ export function readSmuggleState(view: DataView, start: number, need: (bytes: nu
   const packages: SmugglePackage[] = [];
   for (let i = 0; i < count; i++) {
     const id = view.getUint8(o); o += 1;
-    const x = view.getInt16(o) / 10; o += 2;
-    const z = view.getInt16(o) / 10; o += 2;
+    const x = view.getFloat32(o); o += 4;
+    const z = view.getFloat32(o); o += 4;
     const y = view.getInt16(o) / 10; o += 2;
     const release = view.getUint32(o); o += 4;
     const land = release + view.getUint16(o); o += 2;
@@ -106,6 +106,7 @@ export function readSmuggleState(view: DataView, start: number, need: (bytes: nu
     o += 1;
     packages.push({ id, x, z, y, release, land, sinker });
   }
+  if (![zone.x, zone.z, px, pz, ...packages.flatMap((q) => [q.x, q.z])].every(Number.isFinite)) throw new SmuggleCodecError('bad smuggling position');
   const carriers: SmuggleStateMessage['carriers'] = [];
   for (let i = 0; i < carrierCount; i++) {
     const id = view.getUint16(o); o += 2;

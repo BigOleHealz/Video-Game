@@ -216,7 +216,7 @@ export class BeachView {
     const m = new THREE.Matrix4();
     const place = (g: THREE.BufferGeometry, x: number, z: number, yaw: number) => g.applyMatrix4(m.makeRotationY(yaw).setPosition(x, 0, z));
     // Dune grass: two crossed quads per tuft, alpha-tested, lit from above so the back faces aren't dark.
-    const tufts = grassTufts(layout.lands, quality.tier === 'low' ? 110 : 280);
+    const tufts = grassTufts(layout.lands.filter((l) => !l.zone), quality.tier === 'low' ? 110 : 280);
     if (tufts.length) {
       const blades: THREE.BufferGeometry[] = [];
       const rng = createRng(0x7f7);

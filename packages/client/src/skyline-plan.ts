@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BAY_BOUNDS, createRng, FAR_BRIDGES, FAR_REGIONS, insidePolygon, regionCoast, regionIntensity, type FarRegion, type Rng } from '@game/shared';
+import { BAY_BOUNDS, SEA_EXTENT, createRng, FAR_BRIDGES, FAR_REGIONS, insidePolygon, regionCoast, regionIntensity, type FarRegion, type Rng } from '@game/shared';
 import { activityFor, assignTowerTypes, packUse, towerType, TowerUse, type TowerSite } from './skyline-towers';
 
 /**
@@ -97,6 +97,8 @@ const CELL_LEVELS = [
 const SEA_REACH = 6300;
 /** Low's sea stops sooner: its haze has swallowed everything by then, and every triangle counts. */
 const SEA_REACH_LOW = 4500;
+/** How far past the Miami sea's walls (m) the far sea runs on south and east of it. */
+const MIAMI_SEA_MARGIN = 2600;
 const BAY_MID = { x: (BAY_BOUNDS.west + BAY_BOUNDS.east) / 2, z: (BAY_BOUNDS.north + BAY_BOUNDS.south) / 2 };
 
 /**
@@ -132,8 +134,32 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   if (fill) for (const b of FAR_BRIDGES) planBridge(b, parts);
   const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
   const reach = fill ? SEA_REACH : SEA_REACH_LOW;
-  for (const cell of cellsOf(levels, -reach + BAY_MID.x, -reach + BAY_MID.z, reach * 2)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
+  // Round the bay's middle, and (Medium and High) on south over the Miami sea and past it (docs/MIAMI-ISLAND.md). Low's
+  // haze has swallowed it all by its reach, and the water's own surface (water.ts) runs out round the camera there.
+  const sx0 = BAY_MID.x - reach;
+  const sz0 = BAY_MID.z - reach;
+  const sx1 = fill ? Math.max(BAY_MID.x + reach, SEA_EXTENT.east + MIAMI_SEA_MARGIN) : BAY_MID.x + reach;
+  const sz1 = fill ? Math.max(BAY_MID.z + reach, SEA_EXTENT.south + MIAMI_SEA_MARGIN) : BAY_MID.z + reach;
+  for (const cell of cellsOf(levels, sx0, sz0, sx1 - sx0, sz1 - sz0)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
   return { parts, land, sea, waterfront, towers: towers.map((t, i) => ({ x: t.x, z: t.z, h: t.h, id: built.types[i]! })) };
+}
+
+/** The far sea's box on Low (it stops at Low's reach round the bay's middle). */
+export const LOW_SEA_BOX = { west: BAY_MID.x - SEA_REACH_LOW, east: BAY_MID.x + SEA_REACH_LOW, north: BAY_MID.z - SEA_REACH_LOW, south: BAY_MID.z + SEA_REACH_LOW } as const;
+
+/**
+ * Far sea in Low's coarsest cells over a box, leaving out cells inside `skip` (the plan's own sea): real Miami's lazy
+ * view adds this on Low near Miami, where the plan's sea stops short (docs/MIAMI-ISLAND.md), so nothing of it is drawn
+ * from the city.
+ */
+export function apronCells(box: { west: number; east: number; north: number; south: number }, skip: { west: number; east: number; north: number; south: number }): SkyMeshData {
+  const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
+  for (const c of cellsOf(CELL_LEVELS.slice(0, 1), box.west, box.north, box.east - box.west, box.south - box.north)) {
+    const [cx, cz] = [(c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2];
+    if (cx > skip.west && cx < skip.east && cz > skip.north && cz < skip.south) continue;
+    pushRect(sea, c, SEA_Y, SkyStyle.Ground, 0);
+  }
+  return sea;
 }
 
 interface Cell {
@@ -144,7 +170,7 @@ interface Cell {
 }
 
 /** The square cells of the nested grids over an area: a cell within a finer level's reach of the bay is split up. */
-function cellsOf(levels: typeof CELL_LEVELS, x0: number, z0: number, size: number): Cell[] {
+function cellsOf(levels: typeof CELL_LEVELS, x0: number, z0: number, size: number, sizeZ = size): Cell[] {
   const out: Cell[] = [];
   const top = levels[0]!.size;
   const visit = (cx: number, cz: number, s: number, level: number) => {
@@ -162,7 +188,7 @@ function cellsOf(levels: typeof CELL_LEVELS, x0: number, z0: number, size: numbe
   };
   const a = Math.floor(x0 / top) * top;
   const b = Math.floor(z0 / top) * top;
-  for (let x = a; x < x0 + size; x += top) for (let z = b; z < z0 + size; z += top) visit(x, z, top, 0);
+  for (let x = a; x < x0 + size; x += top) for (let z = b; z < z0 + sizeZ; z += top) visit(x, z, top, 0);
   return out;
 }
 
