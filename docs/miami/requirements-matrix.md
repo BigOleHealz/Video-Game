@@ -18,13 +18,13 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 856 |
+| Ticketed | 857 |
 | Built | 71 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
 | Epic decision | 1 |
-| **All** | **974** |
+| **All** | **975** |
 
 Open owner decisions are listed on epic [#1207] under *Questions for the owner*. Until one is answered, the ticket builds the default named in its body.
 
@@ -1115,6 +1115,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | AUD-12 | A two-client Playwright test covers waking, sharing and sleeping the Miami zone *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1559] | Ticketed |
 | AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed |
 | AUD-14 | Roads, junctions, lanes and the walk graph exist for Miami before traffic and pedestrians *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1441], [#1450], [#1500], [#1503] | Ticketed |
+| AUD-CRYPTO-BEAR | A parody Crypto Bear stands at the real Miami Bull's spot (MDC Wolfson Campus, Building 1000, NE 1st Ave), in the bull's robotic faceted-metal, laser-eye design language, from a restyled CC bear model, stored in Miami-local coordinates *(owner 2026-12-11)* | visual | [#1637] | Ticketed |
 
 <!-- issue links -->
 
@@ -1545,3 +1546,4 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 [#1632]: https://github.com/BigOleHealz/Video-Game/issues/1632
 [#1633]: https://github.com/BigOleHealz/Video-Game/issues/1633
 [#1634]: https://github.com/BigOleHealz/Video-Game/issues/1634
+[#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637
