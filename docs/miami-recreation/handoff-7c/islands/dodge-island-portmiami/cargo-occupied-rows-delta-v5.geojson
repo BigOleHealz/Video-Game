@@ -1,0 +1,353 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "row_mode": "delta",
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "observed_row_segments": 8,
+    "area": "PortMiami east cargo yard, open pad west of dense RTG-served stacks",
+    "scope": "Visible occupied row segments in the 2025 image. Partial coverage."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-01",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2465.704,
+              698.87
+            ],
+            [
+              -2446.796,
+              699.161
+            ],
+            [
+              -2446.923,
+              701.858
+            ],
+            [
+              -2465.831,
+              701.567
+            ],
+            [
+              -2465.704,
+              698.87
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-02",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2431.485,
+              699.282
+            ],
+            [
+              -2355.613,
+              701.659
+            ],
+            [
+              -2355.155,
+              704.684
+            ],
+            [
+              -2431.626,
+              702.279
+            ],
+            [
+              -2431.485,
+              699.282
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-03",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2467.481,
+              742.935
+            ],
+            [
+              -2442.894,
+              743.794
+            ],
+            [
+              -2442.75,
+              747.105
+            ],
+            [
+              -2467.651,
+              746.531
+            ],
+            [
+              -2467.481,
+              742.935
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-04",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2432.078,
+              743.703
+            ],
+            [
+              -2400.285,
+              744.602
+            ],
+            [
+              -2400.113,
+              747.313
+            ],
+            [
+              -2432.205,
+              746.4
+            ],
+            [
+              -2432.078,
+              743.703
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-05",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2394.278,
+              744.585
+            ],
+            [
+              -2359.788,
+              745.611
+            ],
+            [
+              -2359.316,
+              748.336
+            ],
+            [
+              -2394.419,
+              747.582
+            ],
+            [
+              -2394.278,
+              744.585
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-06",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2467.998,
+              766.637
+            ],
+            [
+              -2393.91,
+              768.629
+            ],
+            [
+              -2393.438,
+              771.354
+            ],
+            [
+              -2468.126,
+              769.334
+            ],
+            [
+              -2467.998,
+              766.637
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-07",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2471.47,
+              789.299
+            ],
+            [
+              -2445.385,
+              790.228
+            ],
+            [
+              -2445.512,
+              792.925
+            ],
+            [
+              -2471.611,
+              792.295
+            ],
+            [
+              -2471.47,
+              789.299
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-naip-20251117-occupied-east-08",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2456.531,
+              816.432
+            ],
+            [
+              -2419.644,
+              817.571
+            ],
+            [
+              -2419.172,
+              820.296
+            ],
+            [
+              -2456.659,
+              819.129
+            ],
+            [
+              -2456.531,
+              816.432
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "row_mode": "delta",
+        "kind": "occupied_container_row_segment_observation",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2025-11-17",
+        "source_image_url": "https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif",
+        "source_image_metadata_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "source_ground_sample_distance_m": 0.3,
+        "working_horizontal_allowance_m": 4,
+        "operator_block_id": null
+      }
+    }
+  ]
+}
