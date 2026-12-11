@@ -1017,6 +1017,8 @@ def main(argv=None) -> int:
     used = {"bathymetry.json": bathy["sourceFamilies"], "bathymetry-west.json": bathywest["sourceFamilies"], "seawalls.json": sea["sourceFamilies"], "beach.json": beach["sourceFamilies"],
             "grade-breaks.json": grade["sourceFamilies"], "bridges.json": bridges["sourceFamilies"], "marinas.json": marinas["sourceFamilies"],
             "port.json": port["sourceFamilies"]}
+    import codex_water_7c  # 7c deltas (crest steps, berth cap evidence, X44 permit, cargo rows) -> water/delta-7c.json
+    used["delta-7c.json"] = codex_water_7c.main(a.local)["sourceFamilies"]
     build_sources(screen, gen, used, f"{ref}@{sha}")
     if not a.no_register:
         write_register(sea, bathy, grade, bridges, marinas, port, beach)
