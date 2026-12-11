@@ -495,6 +495,8 @@ def build_seawalls(S, local, screen, gen):
     }
     if missing_parent:
         out["tracesWithoutParent"] = sorted(missing_parent)
+    from codex_water_ground import apply_seawall_audit
+    apply_seawall_audit(S, local, screen, out)
     write_json("seawalls.json", out)
     return out
 
@@ -638,6 +640,11 @@ def build_grade_breaks(S, local, screen, gen):
            "counts": dict(sorted(Counter(l["basis"] for l in out_lines).items())), "kinds": dict(sorted(Counter(l["kind"] for l in out_lines).items())),
            "droppedPrior": dict(sorted(dropped.items())), "lines": out_lines,
            "sourceFamilies": ["noaa-lidar-2021", "noaa-dem-2021", "usda-naip", "noaa-imagery-2023"]}
+    from codex_water_ground import ground_audit
+    ground_audit(S, local, screen, out_lines, out)
+    out_lines.sort(key=lambda l: l["id"])
+    out["counts"] = dict(sorted(Counter(l["basis"] for l in out_lines).items()))
+    out["kinds"] = dict(sorted(Counter(l["kind"] for l in out_lines).items()))
     write_json("grade-breaks.json", out)
     return out
 
@@ -716,11 +723,20 @@ def build_bridges(S, local, screen, gen):
                     "Venetian fixed spans: 1.346 m above MHW at the middle span centre only; full-width minima open",
                     "Rickenbacker West: clearance withheld (county drawing basis)"],
            "sourceFamilies": ["fhwa-nbi", "noaa-coast-pilot", "noaa-enc", "uscg", "federal-register", "fdot-d6", "noaa-coops", "i395-project"]}
+    from codex_water_bridges import build_bridges_6c   # 6c interstate decks, Venetian spans, Signature inventory, datum crosswalk
+    build_bridges_6c(S, local, screen, gen, out)
     write_json("bridges.json", out)
     return out
 
 
 # ---------------------------------------------------------------------------------------------- marinas
+
+def _no_county_design(note):
+    """The X44 ramp's planned toe (-4.5 ft NGVD) is quoted from the county permit: drop that sentence."""
+    if not note:
+        return note
+    return " ".join(x for x in re.split(r"(?<=\.)\s+", note) if "NGVD" not in x) or None
+
 
 def build_marinas(S, local, screen, gen):
     rows = []
@@ -737,7 +753,7 @@ def build_marinas(S, local, screen, gen):
             "slips": intval(r.get("slip_count")), "maxVesselM": num(r.get("max_vessel_m"), 2),
             "bedNavd88": num(r.get("basin_depth_m_navd88"), 2), "bedBasis": text(r.get("depth_basis")) if r.get("basin_depth_m_navd88") else None,
             "bedSpreadM": num(r.get("depth_spread_m"), 2), "basis": r.get("basis"), "confidence": r.get("confidence"),
-            "status": text(r.get("facility_status")), "note": text(r.get("notes")),
+            "status": text(r.get("facility_status")), "note": _no_county_design(text(r.get("notes"))),
         }))
     ctrl = cs.read_csv(S["water/marina-position-controls.csv"], local)
     for r in ctrl:
@@ -755,6 +771,10 @@ def build_marinas(S, local, screen, gen):
            "x44Approach": {"format": "[x, z, distance from shore control m, BlueTopo bed m NAVD88, interpretation]", "samples": x44,
                            "note": "Watson seaplane/X44 ramp shore control (-4567, -915) +-6 m; ramp bed, toe and slip count open"},
            "sourceFamilies": ["operators", "city-miami", "faa", "usda-naip", "noaa-bluetopo", "osm"]}
+    from codex_water_ground import x44_bed_stations
+    bed = x44_bed_stations(S, local, screen)
+    if bed:
+        out["x44Approach"]["bedStations"] = bed
     write_json("marinas.json", out)
     return out
 
@@ -832,8 +852,16 @@ def build_port(S, local, screen, gen):
     for f in yard["features"]:
         p = screen.row("islands/dodge-island-portmiami/cargo-yard-blocks-v3.geojson", f["properties"], ["source_url"])
         if p:
-            c = f["geometry"]["coordinates"]
-            groups.append([round(c[0], 1), round(c[1], 1), p["status"], p["visual_sector"]])
+            g = f["geometry"]
+            if g["type"] == "Polygon":   # 6c: Dec 2026 storage polygons (~10 m source pixels); keep the ring and a centroid
+                ring = g["coordinates"][0]
+                cx = sum(q[0] for q in ring) / len(ring)
+                cz = sum(q[1] for q in ring) / len(ring)
+                groups.append([round(cx, 1), round(cz, 1), p.get("status") or "polygon", p.get("visual_sector") or p.get("kind", ""),
+                               [[round(q[0], 1), round(q[1], 1)] for q in ring], p.get("area_ha_approx")])
+            else:
+                c = g["coordinates"]
+                groups.append([round(c[0], 1), round(c[1], 1), p["status"], p["visual_sector"]])
     groups.sort()
     ym = yard["metadata"]
     fleet = []
@@ -864,13 +892,19 @@ def build_port(S, local, screen, gen):
     out = {"generated": gen,
            "format": "features: Point pt / LineString pts / Polygon rings in local metres; heights m (structural above grade unless *Navd88)",
            "features": features, "kinds": dict(sorted(Counter(f["kind"] for f in features).items())),
-           "cargoYard": {"format": "[x, z, counted|uncertain, sector]", "groups": groups, "observed": ym.get("observation_date"),
-                         "distinctGroups": ym.get("distinct_visible_storage_groups"), "uncertainExcluded": ym.get("uncertain_groups_excluded"),
+           "cargoYard": {"format": "[x, z, counted|uncertain|polygon, sector, ring?, areaHa?] (ring and area only on the Dec 2026 polygons)", "groups": groups, "observed": ym.get("observation_date"),
+                         "distinctGroups": ym.get("distinct_visible_storage_groups") or len(groups), "uncertainExcluded": ym.get("uncertain_groups_excluded"),
                          "note": "Visible container storage groups in the Nov 2025 ortho, before the June 2026 yard phase II; the operator block count is unverified."},
            "cranes": {"fleet": fleet, "observed": observed, "note": "13 operating ids; matches between ids and the 2025 rail positions are unresolved."},
            "typicalShips": ships,
            "terminalG": stage,
            "sourceFamilies": ["usda-naip", "noaa-lidar-2021", "osm", "operators", "port-builders", "portmiami-tunnel"]}
+    import codex_water_port   # 6c tunnel portals, berth caps, crane rails, Terminal G state
+    extra = codex_water_port.build_port_6c(S, local, screen, gen)
+    out["terminalG"].update(extra.pop("terminalG", {}))
+    out.update(extra)
+    SOURCE_FAMILIES.update({k: v for k, v in codex_water_port.FAMILIES.items() if k not in SOURCE_FAMILIES})
+    out["sourceFamilies"] = sorted(set(out["sourceFamilies"]) | set(codex_water_port.USED))
     write_json("port.json", out)
     return out
 
@@ -882,6 +916,7 @@ SOURCE_FAMILIES = {
     "noaa-cudem": ("NOAA NCEI Continuously Updated DEM (CUDEM) ninth arc-second topobathy", "US federal public domain", "https://www.ncei.noaa.gov/products/coastal-elevation-models"),
     "noaa-cusp": ("NOAA NGS Continually Updated Shoreline Product (CUSP)", "US federal public domain (credit NOAA NGS)", "https://geodesy.noaa.gov/dist_shoreline/"),
     "noaa-coops": ("NOAA CO-OPS tidal datums, Virginia Key 8723214 and nearby stations", "US federal public domain", "https://tidesandcurrents.noaa.gov/"),
+    "noaa-lidar": ("NOAA Office for Coastal Management, 2021 Miami-Dade topobathy LiDAR point cloud (Digital Coast; bridge deck and clearance sampling)", "US federal public domain / CC0", "https://www.fisheries.noaa.gov/inport/item/76028"),
     "noaa-lidar-2021": ("NOAA Office for Coastal Management, 2021 Miami-Dade topobathy LiDAR (Digital Coast)", "US federal public domain / CC0", "https://www.fisheries.noaa.gov/inport/item/76028"),
     "noaa-dem-2021": ("NOAA Office for Coastal Management, 2021 LiDAR-derived 2 ft bare-earth DEM", "US federal public domain / CC0", "https://www.fisheries.noaa.gov/inport/item/76039"),
     "noaa-imagery-2023": ("NOAA Office for Coastal Management, October 2023 RGBN coastal imagery", "US federal public domain / CC0", "https://www.fisheries.noaa.gov/inport/item/71599"),
@@ -900,6 +935,8 @@ SOURCE_FAMILIES = {
     "city-miami-beach": ("City of Miami Beach commission record (bay-end railings)", "Published facts (values only)", "https://www.miamibeachfl.gov/"),
     "faa": ("FAA Chart Supplement (Watson Island seaplane base X44)", "US federal public domain", "https://aeronav.faa.gov/"),
     "operators": ("Marina, terminal, crane and cruise-line operators' published facts", "Published facts (values only)", ""),
+    "usace-ehydro": ("US Army Corps of Engineers Jacksonville District, eHydro hydrographic surveys 26-253 (2026) and 23-191 (2023)", "US federal public domain", "https://navigation.usace.army.mil/Survey/Hydro"),
+    "noaa-vdatum": ("NOAA National Geodetic Survey VDatum datum transformation", "US federal public domain", "https://vdatum.noaa.gov/"),
     "port-builders": ("Terminal builders' published dimensions", "Published facts (values only)", ""),
     "portmiami-tunnel": ("Port of Miami Tunnel concessionaire fact sheet", "Published facts (values only)", "https://www.portofmiamitunnel.com/"),
     "osm": ("OpenStreetMap contributors (inherited geometry ids and port footprints)", "ODbL 1.0 (credit (c) OpenStreetMap contributors)", "https://www.openstreetmap.org/copyright"),
@@ -969,15 +1006,19 @@ def main(argv=None) -> int:
     gen = f"tools/miami/py/codex_water.py from {ref.removeprefix('origin/')}@{sha}"
     screen = Screen()
     bathy = build_bathymetry(S, a.local, screen, gen)
+    from codex_water_bathywest import build_bathywest
+    bathywest = build_bathywest(S, a.local, screen, gen)
     sea = build_seawalls(S, a.local, screen, gen)
     beach = build_beach(S, a.local, screen, gen)
     grade = build_grade_breaks(S, a.local, screen, gen)
     bridges = build_bridges(S, a.local, screen, gen)
     marinas = build_marinas(S, a.local, screen, gen)
     port = build_port(S, a.local, screen, gen)
-    used = {"bathymetry.json": bathy["sourceFamilies"], "seawalls.json": sea["sourceFamilies"], "beach.json": beach["sourceFamilies"],
+    used = {"bathymetry.json": bathy["sourceFamilies"], "bathymetry-west.json": bathywest["sourceFamilies"], "seawalls.json": sea["sourceFamilies"], "beach.json": beach["sourceFamilies"],
             "grade-breaks.json": grade["sourceFamilies"], "bridges.json": bridges["sourceFamilies"], "marinas.json": marinas["sourceFamilies"],
             "port.json": port["sourceFamilies"]}
+    import codex_water_7c  # 7c deltas (crest steps, berth cap evidence, X44 permit, cargo rows) -> water/delta-7c.json
+    used["delta-7c.json"] = codex_water_7c.main(a.local)["sourceFamilies"]
     build_sources(screen, gen, used, f"{ref}@{sha}")
     if not a.no_register:
         write_register(sea, bathy, grade, bridges, marinas, port, beach)
