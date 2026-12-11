@@ -583,6 +583,12 @@ interface Part {
   shadowOnly?: boolean;
 }
 
+/** Whether two calipers (their boxes in the hub's frame) are the same shape in the same place, within a centimetre. */
+function sameCaliper(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
+  if (!a || !b) return false;
+  return a.min.distanceTo(b.min) < 0.01 && a.max.distanceTo(b.max) < 0.01;
+}
+
 /** Whether two wheels (their boxes in the hub's frame) are the same size, so one can be drawn as the other. */
 function sameWheel(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
   if (!a || !b) return false;
@@ -796,6 +802,7 @@ export class CarFleet {
     });
     const groups = new Map<string, { material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }>();
     const wheelBox = new Map<Corner, THREE.Box3>();
+    const caliperBox = new Map<Corner, THREE.Box3>();
     const wheelParts = new Map<Corner, THREE.BufferGeometry[]>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -812,6 +819,10 @@ export class CarFleet {
           const box = wheelBox.get(mount.corner) ?? new THREE.Box3();
           wheelBox.set(mount.corner, box.union(g.boundingBox!));
           wheelParts.set(mount.corner, [...(wheelParts.get(mount.corner) ?? []), g]);
+        } else {
+          g.computeBoundingBox();
+          const box = caliperBox.get(mount.corner) ?? new THREE.Box3();
+          caliperBox.set(mount.corner, box.union(g.boundingBox!));
         }
       }
       const where = mount.kind === 'body' ? 'body' : `${mount.kind}:${mount.corner}`;
@@ -852,14 +863,19 @@ export class CarFleet {
       // Each left wheel draws its axle's right one (a scanned pair is the same wheel); the front left takes the rear axle
       // too where the rear wheel is the front's size.
       const rearFolds = sameWheel(wheelBox.get('FL'), wheelBox.get('RL'));
-      const leads: [Corner, readonly Corner[]][] = [['FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['RL', ['RR']]];
-      for (const [lead, others] of leads) {
+      const leads: ['wheel' | 'caliper', Corner, readonly Corner[]][] = [['wheel', 'FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['wheel', 'RL', ['RR']]];
+      // A caliper can't be turned round onto the other side (it would sit on the wrong side of the disc), but a rear one
+      // where the front one sits (the same shape in the same place on its hub) is the front one on the rear hub.
+      for (const side of ['L', 'R'] as const) {
+        if (sameCaliper(caliperBox.get(`F${side}`), caliperBox.get(`R${side}`))) leads.push(['caliper', `F${side}`, [`R${side}`]]);
+      }
+      for (const [kind, lead, others] of leads) {
         for (const [key, e] of [...groups.entries()]) {
-          if (e.mount.kind !== 'wheel' || e.mount.corner !== lead || !this.hubs.has(lead)) continue;
+          if (e.mount.kind === 'body' || e.mount.kind !== kind || e.mount.corner !== lead || !this.hubs.has(lead)) continue;
           const also: Corner[] = [];
           for (const corner of others) {
-            // The same material and attributes on that corner's wheel (the key differs only in its corner).
-            const other = key.replace(`wheel:${lead}:`, `wheel:${corner}:`);
+            // The same material and attributes on that corner's part (the key differs only in its corner).
+            const other = key.replace(`${kind}:${lead}:`, `${kind}:${corner}:`);
             const o = groups.get(other);
             if (!o || !this.hubs.has(corner)) continue;
             also.push(corner);
@@ -1227,7 +1243,8 @@ export class CarFleet {
           for (let k = 0; k < part.also.length; k++) {
             const corner = part.also[k]!;
             const m = this.wheelMatrix(part.mount.kind, corner, car, turns);
-            part.mesh.setMatrixAt(at + 1 + k, corner[1] === 'R' ? m.multiply(HALF_TURN) : m);
+            // A wheel on the other side is this one turned half round (so its outer face looks out there).
+            part.mesh.setMatrixAt(at + 1 + k, corner[1] !== part.mount.corner[1] ? m.multiply(HALF_TURN) : m);
           }
         }
         if (car.wrecked && !car.crushed) this.c.copy(BURNT);

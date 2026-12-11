@@ -270,6 +270,44 @@ describe('car fleet', () => {
     }
   });
 
+  it('draws a rear caliper as its side\'s front one on the rear hub (Low), never turned onto the other side', () => {
+    const share = (car: THREE.Group) => {
+      const by = new Map<string, THREE.Material>();
+      car.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const name = (mesh.material as THREE.Material).name;
+        if (!by.has(name)) by.set(name, mesh.material as THREE.Material);
+        mesh.material = by.get(name)!;
+      });
+      return car;
+    };
+    const single = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false);
+    const paired = new CarFleet(4, new THREE.MeshBasicMaterial(), undefined, false, true);
+    single.setModel(share(wheeledCar()));
+    paired.setModel(share(wheeledCar()));
+    const calipers = (f: CarFleet) => (f.group.children as THREE.InstancedMesh[]).filter((m) => m.name.startsWith('caliper:'));
+    expect(calipers(paired).map((m) => m.name).sort()).toEqual(['caliper:FL+RL', 'caliper:FR+RR']);
+    const cars = [pose({ id: 1, wheel: 0.3, speed: 5 })];
+    single.update(cars, 0.1);
+    paired.update(cars, 0.1);
+    const at = (mesh: THREE.InstancedMesh, i: number) => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(i, m);
+      return m;
+    };
+    for (const [name, corners] of [['caliper:FL+RL', ['FL', 'RL']], ['caliper:FR+RR', ['FR', 'RR']]] as const) {
+      const mesh = calipers(paired).find((m) => m.name === name)!;
+      expect(mesh.count).toBe(2);
+      corners.forEach((corner, k) => {
+        const want = at(calipers(single).find((m) => m.name === `caliper:${corner}`)!, 0);
+        at(mesh, k).elements.forEach((v, n) => expect(v).toBeCloseTo(want.elements[n]!, 5));
+      });
+    }
+    single.dispose();
+    paired.dispose();
+  });
+
   it('keeps a rear wheel of another size apart from the front one', () => {
     const car = wheeledCar();
     let shared: THREE.Material | undefined;
