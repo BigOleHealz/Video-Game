@@ -244,6 +244,15 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 | **MI13** Nightlife and crowds | Deco spec D5: the four enterable clubs, the Brooklyner pool deck party, café seating, drunk people, the instanced crowd tier, anchored crowds. | `club-m3` (parody name), `brooklyner-pool` | Crowd tier within Low draws |
 | **MI14** Beach life, destruction on, polish | Deco spec D6: volleyball, muscle beach, sunbathers, banner plane; destructible heroes switched on (needs MI2); every Miami perf position in the perf check; a realism pass hunting ugliness. | | Full suite green |
 
+**MI1 as built (2026-12-11, PR on branch `miami-world-frame`):** differences from the row above, for later phases.
+- **Backdrop edges (Mid-Beach, Little Havana, Edgewater) moved to MI11**, with the rest of the horizon. MI1 has only the placeholder slabs (South Beach, South Pointe, Downtown, Brickell), `zone: 'miami'`, in `shared/world/miami/lands.ts`.
+- **Zone reach is measured to Miami's land, not its sea** (`miamiDistance`): the airport island is within 1.5 km of the sea's north wall, so a sea-box distance kept the zone awake from the airport.
+- **Lands with a `zone` are skipped by everything city-wide** (`ground-zones.ts` filters, core streets, map bake and labels, grass tufts): `ROOM_LANDS` appends them and a test checks every city-derived output is unchanged. Physics builds them only through `buildZone`/`freeZone`; the server's `MiamiZone` (owned by `Room`) wakes within `MIAMI_ZONE_REACH` of a player or their vehicle and sleeps after `MIAMI_ZONE_LINGER`; the client's prediction world does the same round the local player.
+- **Far sea:** Medium and High extend the planned far sea south and east; Low draws its far sea past Miami only inside the lazy `miami-view` chunk (`apronCells`), so Low's city counts are unchanged.
+- **Bay bed:** `shared/world/miami/bank.ts` gives Biscayne Bay's 3 m flats, the Atlantic shelf and the fall into the channel (approximate depths, `docs/miami/approximations.md`).
+- **Not yet:** map tile (MI3), respawn in Miami (MI12), lobby choice (MI12). `?at=miami` drops you on the placeholder at Ocean Drive and 5th.
+- Measured (`pnpm --filter @game/server perf:miami`): idle-room heap +0.1 to 0.3 MB with Miami's lands, tick unchanged within noise; the awake zone is 51 colliders and frees them all.
+
 Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 → review 2 → MI6, MI7, MI8 → review 3 → MI9, MI10 → MI11, MI12 → MI13, MI14. This follows the brief's priority: the Ocean Drive–Lummus–beach sequence, river mouth and Brickell Key, crossings and the bay skyline come first (MI3 blockout shows all of them at true scale), then the detail.
 
 ## 11. Process every phase follows
