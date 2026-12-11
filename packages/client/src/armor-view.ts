@@ -107,8 +107,8 @@ export class ArmorView {
   constructor(
     private assets: AssetLibrary | null,
     private placeholderMaterial: THREE.Material,
-    /** The tank model's LOD (0 on High). */
-    private tankLod: number,
+    /** The Humvee, HIMARS and tank models' LOD (0 on High, 1 on Medium, 2 on Low): the motor pool sits ~250 m from the spawn, at the edge of BASE_MODEL_RANGE, and LOD 0 cost Low ~117k triangles in view. */
+    private lod: number,
     private shadows: boolean,
     /** The ground's tilt under a vehicle (beaches, bridge decks), as the cars get it. */
     private ground?: (x: number, z: number, yaw: number) => { pitch: number; roll: number },
@@ -213,17 +213,17 @@ export class ArmorView {
         this.bus = model;
       }).catch((e: unknown) => console.warn('bus model failed to load', e));
     } else if (kind === 'himars') {
-      void this.assets.instantiate(HIMARS_MODEL).then((model) => {
+      void this.assets.instantiate(HIMARS_MODEL, this.lod).then((model) => {
         bakePaintFrame(model);
         restyleModel(model, himarsMaterial);
         this.himars = model;
       }).catch((e: unknown) => console.warn('himars model failed to load', e));
     } else if (kind === 'tank') {
-      void this.assets.gltf(TANK_MODEL, this.tankLod).then((gltf) => {
+      void this.assets.gltf(TANK_MODEL, this.lod).then((gltf) => {
         this.tank = cutTank(gltf.scene, new Map());
       }).catch((e: unknown) => console.warn('tank model failed to load', e));
     } else {
-      void this.assets.instantiate(HUMVEE_MODEL).then((model) => {
+      void this.assets.instantiate(HUMVEE_MODEL, this.lod).then((model) => {
         restyleModel(model, humveeMaterial);
         this.humvee = model;
       }).catch((e: unknown) => console.warn('humvee model failed to load', e));

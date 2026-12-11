@@ -1830,7 +1830,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const inSea = (x: number, y: number, z: number): boolean => y <= WATER_LEVEL + 0.05 && !onLandOrWall(layout.lands, x, z);
   aircraftView.water = (x, z) => !onLandOrWall(layout.lands, x, z);
   // The base's aircraft and vehicles download their models only once the camera comes near them (BASE_MODEL_RANGE).
-  const nearCamera = (x: number, z: number): boolean => Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
+  // Not before the camera has followed our player for a frame: before the spawn it sits at the origin, ~241 m from the
+  // motor pool's tank, so whether the tank loaded at the spawn hung on a race (CI's Low count read +16k triangles at random).
+  let cameraOnPlayer = false;
+  const nearCamera = (x: number, z: number): boolean => cameraOnPlayer && Math.hypot(x - camera.position.x, z - camera.position.z) < BASE_MODEL_RANGE;
   aircraftView.near = nearCamera;
   // A stand-in model swapped for the full one is already on screen: its shaders build at once, or it would blink out
   // while they waited in the background queue (deferred-builds.ts, #930).
@@ -1863,7 +1866,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     for (const piece of marine.pieces(boatPieces)) fx.burningPiece(piece, dt);
   };
   /** The base's Humvees and tank (armor.ts): their own view, with the tank's turret, gun and tracks. */
-  const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : 1, profile.tier !== 'low', carGroundTilt);
+  const armorView = new ArmorView(haveAssets ? assets : null, placeholderMaterial, profile.tier === 'high' ? 0 : profile.tier === 'medium' ? 1 : 2, profile.tier !== 'low', carGroundTilt);
   armorView.near = nearCamera;
   world.scene.add(armorView.group);
   /** Suitcases shaken off the airport's baggage trucks: client-only debris. */
@@ -6995,6 +6998,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     // Hulls are drawn round the viewer: the screenshot camera's target when it's set, like the streamed cells.
     tankRide.apply(armorPoses, carPoses, frameDt);
     armorView.update(armorPoses, frameDt);
+    // From the next frame on the camera has been placed behind our player (nearCamera).
+    if (predictor) cameraOnPlayer = true;
     baggageDrops.update(armorPoses, frameDt);
     // Big hulls are drawn just inside the far plane; past it their squeezed silhouette takes over.
     marine.bigRange = camera.far * 0.78;

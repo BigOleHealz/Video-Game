@@ -385,6 +385,9 @@ for (const tier of ['low', 'medium'] as const) {
     if (tier === 'low') {
       expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
       expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
+      // The motor pool's vehicles sit ~250 m from the spawn, just outside BASE_MODEL_RANGE: they load only once a player
+      // goes near. They used to load at random while the camera still sat at the origin before the spawn (+16k triangles).
+      expect(worldGroups?.armor?.triangles ?? 0, 'military vehicles built at the spawn').toBeLessThan(1000);
     }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });
