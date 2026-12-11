@@ -4627,6 +4627,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
+    /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
+    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami') }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -7167,7 +7169,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         void import('./miami/miami-view')
           .then(({ MiamiView }) => {
             if (miamiWanted && !miamiView && !miamiGone) {
-              miamiView = new MiamiView(layout, materials);
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea));
               world.scene.add(miamiView.group);
             }
           })

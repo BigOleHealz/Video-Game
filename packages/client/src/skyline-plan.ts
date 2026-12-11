@@ -144,6 +144,24 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   return { parts, land, sea, waterfront, towers: towers.map((t, i) => ({ x: t.x, z: t.z, h: t.h, id: built.types[i]! })) };
 }
 
+/** The far sea's box on Low (it stops at Low's reach round the bay's middle). */
+export const LOW_SEA_BOX = { west: BAY_MID.x - SEA_REACH_LOW, east: BAY_MID.x + SEA_REACH_LOW, north: BAY_MID.z - SEA_REACH_LOW, south: BAY_MID.z + SEA_REACH_LOW } as const;
+
+/**
+ * Far sea in Low's coarsest cells over a box, leaving out cells inside `skip` (the plan's own sea): real Miami's lazy
+ * view adds this on Low near Miami, where the plan's sea stops short (docs/MIAMI-ISLAND.md), so nothing of it is drawn
+ * from the city.
+ */
+export function apronCells(box: { west: number; east: number; north: number; south: number }, skip: { west: number; east: number; north: number; south: number }): SkyMeshData {
+  const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
+  for (const c of cellsOf(CELL_LEVELS.slice(0, 1), box.west, box.north, box.east - box.west, box.south - box.north)) {
+    const [cx, cz] = [(c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2];
+    if (cx > skip.west && cx < skip.east && cz > skip.north && cz < skip.south) continue;
+    pushRect(sea, c, SEA_Y, SkyStyle.Ground, 0);
+  }
+  return sea;
+}
+
 interface Cell {
   x0: number;
   z0: number;

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { MIAMI_BANK_BOUNDS, MIAMI_LANDS, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
+import { MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
 import { buildStreets } from '../block-view';
+import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1): a lazy chunk, imported and built only once the camera comes
@@ -14,6 +15,8 @@ import { buildStreets } from '../block-view';
 
 /** Grid step (m) of the bay's bed: it is smooth and seen through 2 to 4 m of water. */
 const BED_STEP = 60;
+/** How far past the Miami sea's walls (m) Low's added far sea runs. */
+const MIAMI_APRON_MARGIN = 3000;
 
 export interface MiamiMaterials {
   asphalt: THREE.Material;
@@ -29,7 +32,13 @@ export class MiamiView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly streets: { group: THREE.Group; dispose(): void };
 
-  constructor(layout: BlockLayout, materials: MiamiMaterials) {
+  private readonly apron: { dispose(): void } | null;
+
+  /**
+   * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
+   * bay, about 4.4 km south of the spawn; in Miami, past the water's own 1.5 km round the camera, it would end in haze.
+   */
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
     // The slabs as the city's ground is drawn: paving, sand sloping into the water, seawalls with their coping.
     this.streets = buildStreets({ ...layout, lands: [...MIAMI_LANDS], roads: [], buildings: [], highways: [], viaducts: [], ramps: [] }, materials, { rects: [], edges: [] });
@@ -40,11 +49,14 @@ export class MiamiView {
     bed.receiveShadow = true;
     this.geometries.push(bed.geometry);
     this.group.add(bed);
+    const m = MIAMI_APRON_MARGIN;
+    this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
 
   dispose(): void {
     this.group.removeFromParent();
     this.streets.dispose();
+    this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
   }

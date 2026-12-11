@@ -5,6 +5,7 @@
  *
  *   pnpm --filter @game/server perf:miami          # 30 s of ticks per phase
  *   PERF_SECONDS=10 pnpm --filter @game/server perf:miami
+ *   PERF_LAYOUT=without pnpm --filter @game/server perf:miami   # the same room before Miami, to compare
  */
 import { performance } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, type BlockLayout } from '@game/shared';
@@ -41,17 +42,21 @@ const make = (layout: BlockLayout) => {
   return room;
 };
 
+// One layout per process (PERF_LAYOUT=without runs the room as it was before Miami): caches kept per layout would
+// otherwise count against whichever ran second.
 const withoutMiami: BlockLayout = { ...CITY_WITH_BASE, lands: CITY_WITH_BASE.lands.filter((l) => !l.zone) };
+if (process.env.PERF_LAYOUT === 'without' || process.env.PERF_LAYOUT === 'idle') {
+  const base = mem();
+  const before = make(process.env.PERF_LAYOUT === 'idle' ? CITY_WITH_BASE : withoutMiami);
+  run(before, 300);
+  const idleBefore = run(before, TICKS);
+  console.log(`Room ${process.env.PERF_LAYOUT === 'idle' ? 'with Miami idle' : 'without Miami'}, ${SECONDS} s: tick mean ${idleBefore.mean.toFixed(3)} ms, p99 ${idleBefore.p99.toFixed(3)} ms; ${fmt(mem())} (process before the room: ${fmt(base)})`);
+  before.dispose();
+  process.exit(0);
+}
 const base0 = mem();
-const before = make(withoutMiami);
-run(before, 60);
-const idleBefore = run(before, TICKS);
-const memBefore = mem();
-before.dispose();
-mem();
-
 const room = make(CITY_WITH_BASE);
-run(room, 60);
+run(room, 300);
 const idle = run(room, TICKS);
 const memIdle = mem();
 const start = room.startAt('miami')!;
@@ -67,7 +72,6 @@ const asleep = !room.miami.active;
 room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
-console.log(`  room without Miami : tick mean ${idleBefore.mean.toFixed(3)} ms, p99 ${idleBefore.p99.toFixed(3)} ms; ${fmt(memBefore)}`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
 console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);
