@@ -448,7 +448,17 @@ export class ChunkSkin {
     for (const [name, part] of mergeByMaterial(shells.map((s) => s.shell))) this.parts.push(this.add(kit.material(name), part, name, true));
     // Fixed dressing (the café's counter and tables) never falls.
     const inside = assemble(kit.pieces, cut.flatMap((b) => chunkedPlacements(b, layout)).filter((p) => p.interior));
-    meshes(this.group, kit, inside, this.geometries);
+    const dressing = new THREE.Group();
+    meshes(dressing, kit, inside, this.geometries);
+    // Like the rooms' furniture below, it casts only on Medium and up, and there through one merged proxy, not a shadow
+    // draw per material.
+    for (const m of dressing.children) (m as THREE.Mesh).castShadow = false;
+    if (furnitureShadows && inside.size) {
+      const proxy = shadowProxy([...inside].filter(([name]) => !NO_SHADOW.has(name)).map(([, p]) => p), kit.shadowCasterMaterial);
+      this.geometries.push(proxy.geometry);
+      dressing.add(proxy);
+    }
+    this.group.add(...dressing.children);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
     // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
     for (const [name, part] of mergeByMaterial(buildings.map((b) => source.interiors(b)))) {
