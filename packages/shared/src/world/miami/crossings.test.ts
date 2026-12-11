@@ -6,6 +6,7 @@ import { CHEETAH, createVehicle } from '../../vehicle';
 import { coastGrid } from '../coast-grid';
 import { coastWalls, SEAWALL_TOP } from '../../water';
 import { CITY_WITH_BASE } from '../military';
+import { SUPERCAR_SPOT_PLACES } from '../supercar-spots';
 import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { BlockoutColliders, decodeBlockout } from './index';
@@ -309,6 +310,29 @@ function segDistance(ax: number, az: number, bx: number, bz: number, cx: number,
   };
   return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
 }
+
+describe("the crossings' place-link cars (F2 #1570)", () => {
+  // Regression: MacArthur's Cheetah stood 24 degrees across its deck, 3 m off centre, and ran into the parapet 24 m on
+  // (found driving it in game); Brickell Avenue's 12 degrees. Each now sits on its deck, square to it, so a tester who
+  // gets in and holds the throttle drives along the crossing.
+  it('parks each one on its carriageway, square to the road', () => {
+    const near: Record<string, string> = { macarthur: 'macarthur-eb', venetian: 'venetian', 'brickell-bridge': 'brickell-ave-bridge', rickenbacker: 'rickenbacker-eb' };
+    for (const [place, id] of Object.entries(near)) {
+      const at = SUPERCAR_SPOT_PLACES.find((e) => e.place === place)!.at!;
+      const m = crossings().find((c) => c.data.id === id)!;
+      const len = m.viaduct.s[m.viaduct.s.length - 1]!;
+      let best = { d: Infinity, dx: 0, dz: 0 };
+      for (let s = 0; s <= len; s += 0.5) {
+        const p = crossingPose(m.viaduct, s);
+        const d = Math.hypot(p.x - at.x, p.z - at.z);
+        if (d < best.d) best = { d, dx: p.dx, dz: p.dz };
+      }
+      expect(best.d, place).toBeLessThan(m.viaduct.width / 2 - 2);
+      const along = Math.abs(-Math.sin(at.yaw) * best.dx - Math.cos(at.yaw) * best.dz);
+      expect(along, place).toBeGreaterThan(Math.cos((3 * Math.PI) / 180));
+    }
+  });
+});
 
 describe('driving the crossings end to end (AC5)', () => {
   /** Every carriageway with a street at one end at least (I-395 and I-95 are scenery, seen and not driven). */
