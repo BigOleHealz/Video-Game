@@ -28,29 +28,32 @@ describe('the Isla Larga highway profile', () => {
     for (let x = HIGHWAY_WEST; x < HIGHWAY_EAST; x += 1) {
       const [a, b, c] = [HIGHWAY_PROFILE(x - 1), HIGHWAY_PROFILE(x), HIGHWAY_PROFILE(x + 1)];
       worstGrade = Math.max(worstGrade, Math.abs(c - a) / 2);
-      // Between the airport exit's climb and the island's landing, where cars are flat out: under 0.1 g at top speed.
+      // Between Cayo Pilar's entry and the island's landing, where cars are flat out: under 0.1 g at top speed.
       if (x > 1300 && x < 4540) worstBend = Math.max(worstBend, Math.abs(a - 2 * b + c) * TOP * TOP);
       // The landing's sag, where they're braking for the island's streets: under 0.3 g even flat out.
       else if (x >= 4540) worstLanding = Math.max(worstLanding, Math.abs(a - 2 * b + c) * TOP * TOP);
     }
-    expect(worstGrade).toBeLessThanOrEqual(0.046);
+    // The climb to the crest is 4.8 % since the deck holds low over Cayo Pilar (the owner's choice B2), the climb off the mainland under that.
+    expect(worstGrade).toBeLessThanOrEqual(0.0485);
     expect(worstBend).toBeLessThan(0.1 * G);
     expect(worstLanding).toBeLessThan(0.3 * G);
   });
 
-  it('crests over +84 across the cruise channel, with 80 m of air under the girder at reserved high water', () => {
+  // The crest came down from +85 to +75 with the deck held low over Cayo Pilar (the owner's choice B2): still over
+  // nearly every cruise ship's air draft.
+  it('crests over +74 across the cruise channel, with 70 m of air under the girder at reserved high water', () => {
     for (let x = CHANNEL.west; x <= CHANNEL.east; x += 5) {
-      expect(HIGHWAY_PROFILE(x)).toBeGreaterThanOrEqual(84);
-      expect(HIGHWAY_PROFILE(x) - girderDepth(x) - (WATER_LEVEL + 1)).toBeGreaterThanOrEqual(80);
+      expect(HIGHWAY_PROFILE(x)).toBeGreaterThanOrEqual(74);
+      expect(HIGHWAY_PROFILE(x) - girderDepth(x) - (WATER_LEVEL + 1)).toBeGreaterThanOrEqual(70);
     }
     expect(Math.max(...Array.from({ length: 400 }, (_, i) => HIGHWAY_PROFILE(2300 + i)))).toBeCloseTo(CREST, 3);
   });
 
-  it('leaves the mainland and lands on Isla Larga at street level, and clears the airport spur under it', () => {
+  it('leaves the mainland and lands on Isla Larga at street level, and clears Cayo Pilar\'s streets under it', () => {
     expect(HIGHWAY_PROFILE(HIGHWAY_WEST)).toBeCloseTo(0.02, 3);
     expect(HIGHWAY_PROFILE(HIGHWAY_EAST)).toBeLessThan(0.1);
-    // The spur passes under at +6 with its own 1.5 m deck: at least 5.1 m clear (the US interstate standard) over x 640..730.
-    for (let x = 640; x <= 730; x += 5) expect(HIGHWAY_PROFILE(x) - girderDepth(x) - 6).toBeGreaterThan(5.1);
+    // Over the island's ground (street level) from its west end street to its east one: at least 5.1 m clear (the US interstate standard).
+    for (let x = 355; x <= 940; x += 5) expect(HIGHWAY_PROFILE(x) - girderDepth(x)).toBeGreaterThan(5.1);
   });
 });
 

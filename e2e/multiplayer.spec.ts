@@ -708,10 +708,18 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('AltLeft', false));
   const parked = (await cheetah())!;
 
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(100);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
+  // Tap E again while A is still on foot, as drive-by.spec does: a busy runner can draw no frame inside a 100 ms tap,
+  // so the client never sends it, and Use is ignored mid-stumble (failed this way on CI with A 4 m from the car, #1154).
+  // Never while seated: E gets out.
+  const driving = () => game(a, (g) => (g as unknown as { driving: number }).driving);
+  await expect.poll(async () => {
+    if ((await driving()) !== 0) return true;
+    await game(a, (g) => g.press('KeyE', true));
+    await a.waitForTimeout(100);
+    await game(a, (g) => g.press('KeyE', false));
+    return false;
+  }, { timeout: 15_000, intervals: [2_000] }).toBe(true);
+  expect(await driving()).toBe(1);
 
   // Hold the throttle until A's own car has gone 12 m (a launch is traction-limited, about
   // 8 m/s², and a slow headless runner steps fewer ticks per wall-clock second).

@@ -49,7 +49,7 @@ One whale shark (12 m, a big adult) cruising a long ellipse through the deep wat
 
 Tickets #793 and #794. Two humpbacks, a bull sperm whale and a giant squid, all pure functions of the room's clock (`shared/src/whales.ts`, seconds = server tick x `TICK_DT`): the server simulates and sends nothing, and every client in a room sees the same blow, breach and fight.
 
-- **Humpbacks** (14 m and 11.5 m) circle the deep strip east of the plateau (`HUMPBACK_ROUTE`, x 455..665, z -630..-130). A 330 s cycle: 70 s at the surface blowing every 17 s, a fluke-up dive, about 4 minutes at ~20 m, a slow rise. 40% of the leader's surface spells end in a breach (`humpbackBreach`, seeded by cycle).
+- **Humpbacks** (14 m and 11.5 m) circle the deep strip east of the plateau (`HUMPBACK_ROUTE`, x 450..670, z -630..-330, north of Cayo Pilar). A 330 s cycle: 70 s at the surface blowing every 17 s, a fluke-up dive, about 4 minutes at ~20 m, a slow rise. 40% of the leader's surface spells end in a breach (`humpbackBreach`, seeded by cycle).
 - **Sperm whale** (15.5 m) circles open water south-east of the keys (`SPERM_ROUTE`). A 14-minute cycle: logging at the surface with his low forward-left blow every 13 s, then about 10 minutes at ~38 m.
 - **Giant squid** (8 m with its arms): only about for 9 minutes before each fight, hovering ~34 m deep near `fightSite()` (about x 1434, z 166).
 - **The fight**: one sperm cycle in four (`FIGHT_EVERY`), so about once every 56 minutes of room time, 80 s long, at `fightSite()` ~24 m deep. He comes down on the squid, it grips his head with its mantle along his flank, he rolls and twists, it inks at 14, 27, 39 and 50 s. Then either it escapes in a big ink cloud and jets away (`fightOutcome` 'escape') or he carries it down ('eaten').

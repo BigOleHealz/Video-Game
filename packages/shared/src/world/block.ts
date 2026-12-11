@@ -59,6 +59,14 @@ export interface Road {
    * the interchange's ramps, so city cars never wander out there.
    */
   highway?: boolean;
+  /** Passes under the highways on structure (Cayo Pilar's streets under the deck): no crossing with them for traffic. */
+  underpass?: boolean;
+  /**
+   * Fronts only the buildings it runs past (kit-plan.ts `sides`). Older roads count as a street for any face within
+   * 16 m of their line, however far along it they end; a new island's streets set this so they don't turn the walls of
+   * buildings on other islands on the same line into street fronts.
+   */
+  frontsAlong?: boolean;
 }
 
 /**
@@ -574,6 +582,14 @@ function indexedDistance(poly: readonly (readonly [number, number])[], ix: Coast
  */
 export function onFarIsland(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
   return layout.lands.some((l) => (l.outline || l.far) && insideLand(l, x, z));
+}
+
+/**
+ * Whether (x, z) stands on the city's own ground (a land that is neither a far island nor a bridge): a player there
+ * is in town, and doesn't bring a far island's own cars and walkers (Cayo Pilar is in sight of the mainland's spawn).
+ */
+export function onTownLand(layout: Pick<BlockLayout, 'lands'>, x: number, z: number): boolean {
+  return layout.lands.some((l) => !l.outline && !l.far && l.kind !== 'bridge' && x >= l.west && x <= l.east && z >= l.north && z <= l.south);
 }
 
 /** Whether (x, z) is on a land: inside its outline for an isle, its rectangle otherwise. */
