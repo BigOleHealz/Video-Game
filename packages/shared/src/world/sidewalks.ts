@@ -7,6 +7,8 @@ export interface WalkEdge {
    * Undefined along a sidewalk.
    */
   cross?: 0 | 1;
+  /** The junction the crosswalk is at, for its own signal cycle (signalAt); unset in the city. */
+  junction?: number;
 }
 
 export interface WalkNode {
