@@ -4,11 +4,20 @@ import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutTiles, decodeBlockout } from './blockout';
 import { blockoutColliderParts } from './blockout-physics';
 import { miamiToWorld } from './frame';
-import { cellInTile, cellPlace, districtOfTile, MIAMI_CELL, MIAMI_TILE, miamiCellKey, squareIndex, squareSize, tileAt, tileCentre, tileKey, tileOf, tileOfCell } from './grid';
+import { cellInTile, cellPlace, districtOfTile, isMiamiDistrict, MIAMI_CELL, MIAMI_DISTRICT_SLOT_MAX, MIAMI_DISTRICT_SLOTS, MIAMI_DISTRICTS, MIAMI_TILE, miamiCellKey, squareIndex, squareSize, tileAt, tileCentre, tileKey, tileOf, tileOfCell } from './grid';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 
 describe("Miami's grid (F1 #1569, docs/miami/ARCHITECTURE.md section 4)", () => {
+  it("keeps an eager table of the canonical districts equal to the one the blockout ships (MI2's destruction slots, F6 #1574)", () => {
+    expect(MIAMI_DISTRICTS).toEqual(d.districts);
+    expect(MIAMI_DISTRICT_SLOTS).toEqual({ 'south-beach': 1, brickell: 2, downtown: 3, islands: 4, crossings: 5 });
+    expect(MIAMI_DISTRICT_SLOT_MAX).toBe(5);
+    for (const x of d.districts) expect(isMiamiDistrict(x.id)).toBe(true);
+    for (const name of ['miami-test-north', 'toString', 'constructor', '']) expect(isMiamiDistrict(name), name).toBe(false);
+  });
+
+
   it('is the world cell, four by four cells a tile, and squares of whole tiles', () => {
     expect(MIAMI_CELL).toBe(CELL_SIZE);
     expect(MIAMI_TILE).toBe(4 * CELL_SIZE);

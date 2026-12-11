@@ -76,15 +76,16 @@ export class Rebuilds {
   /**
    * A lazy district everyone has left (districts.ts): its damaged buildings stand up now, whatever their timers (nobody
    * is near to watch), and everyone is told as for any rebuild. False, and nothing restored, while a person or a vehicle
-   * stands in one of them (or one is still burning): the district waits.
+   * stands in one of them (or one is still burning): the district waits. `force` (the Miami zone going to sleep): they
+   * stand up whoever is in them.
    */
-  restoreDistrict(name: string): boolean {
+  restoreDistrict(name: string, force = false): boolean {
     const d = this.sim.destruction;
     const damaged = [...this.lastHit.keys()].sort((a, b) => a - b).flatMap((index) => {
       const b = d.building(index);
       return b && b.district === name ? [b] : [];
     });
-    if (damaged.some((b) => this.occupied(b) || this.holdIf?.(b))) return false;
+    if (!force && damaged.some((b) => this.occupied(b) || this.holdIf?.(b))) return false;
     for (const b of damaged) this.restore(b);
     return true;
   }

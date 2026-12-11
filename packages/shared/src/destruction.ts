@@ -10,6 +10,7 @@ import { BACK_WALL_Z, BANK_BUILDING_ID, BANK_ROOF, GROUND_TOP } from './bank/geo
 import { storeyFloor, TOPPLE_OFFSET, toppleBlock, toppleField, type Topple, type ToppleDir } from './topple';
 import type { PolyFracture, PolyFrame } from './world/miami/poly-fracture';
 import type { PolySource } from './world/miami/poly-source';
+import { MIAMI_DISTRICT_SLOT_MAX, MIAMI_DISTRICT_SLOTS } from './world/miami/grid';
 
 export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
@@ -709,8 +710,11 @@ const GRID = 8;
 
 /**
  * Lazy districts (docs/MIAMI-ISLAND.md MI2): a district's chunk ids are `slot << DISTRICT_ID_SHIFT | local` and its
- * buildings' indices `slot << DISTRICT_INDEX_SHIFT | local`, slot 1 and up in the order the districts first appear in
- * the layout. The core city is slot 0, so its ids and indices are exactly what they were before districts existed.
+ * buildings' indices `slot << DISTRICT_INDEX_SHIFT | local`. A district named for one of Miami's canonical districts
+ * (world/miami/grid.ts MIAMI_DISTRICT_SLOTS: south-beach 1, brickell 2, downtown 3, islands 4, crossings 5, the slots
+ * `assets/miami/tiles/index.json` holds) has that slot whatever else the layout carries; one of any other name takes
+ * the next free slot above them, in the order the names first appear. The core city is slot 0, so its ids and indices
+ * are exactly what they were before districts existed.
  */
 export const DISTRICT_ID_SHIFT = 16;
 export const DISTRICT_INDEX_SHIFT = 10;
@@ -756,21 +760,25 @@ export interface LazyDistrict {
   south: number;
 }
 
-/** The layout's lazy districts, in slot order (deterministic: the server and every client agree). */
+/**
+ * The layout's lazy districts, in slot order (deterministic: the server and every client agree). A Miami district's
+ * slot is its canonical one; any other name's is the next above them, by first appearance in the layout.
+ */
 export function districtsOf(layout: BlockLayout): LazyDistrict[] {
   const by = new Map<string, LazyDistrict>();
+  let free = MIAMI_DISTRICT_SLOT_MAX;
   for (const b of layout.buildings) {
     if (!b.destructible || !b.district) continue;
     let d = by.get(b.district);
-    if (!d) by.set(b.district, (d = { name: b.district, slot: by.size + 1, footprints: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
+    if (!d) by.set(b.district, (d = { name: b.district, slot: MIAMI_DISTRICT_SLOTS[b.district] ?? ++free, footprints: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
     d.footprints.push(b);
     d.west = Math.min(d.west, b.x - b.w / 2);
     d.east = Math.max(d.east, b.x + b.w / 2);
     d.north = Math.min(d.north, b.z - b.d / 2);
     d.south = Math.max(d.south, b.z + b.d / 2);
   }
-  const out = [...by.values()];
-  if (out.length > MAX_DISTRICTS) throw new Error(`${out.length} lazy districts, at most ${MAX_DISTRICTS}`);
+  const out = [...by.values()].sort((p, q) => p.slot - q.slot);
+  if (free > MAX_DISTRICTS) throw new Error(`${free - MIAMI_DISTRICT_SLOT_MAX} lazy districts beside Miami's, at most ${MAX_DISTRICTS - MIAMI_DISTRICT_SLOT_MAX}`);
   return out;
 }
 
@@ -898,8 +906,14 @@ export class Destruction {
   readonly chunks: Chunk[] = [];
   /** The core city's buildings, by index. A district's are reached through `building(index)` and `loadedBuildings()`. */
   readonly buildings: DestructibleBuilding[] = [];
-  /** The layout's lazy districts, by slot - 1. */
+  /** The layout's lazy districts, in slot order (a slot is a Miami district's canonical one, so they need not run 1, 2, 3). */
   readonly districts: readonly LazyDistrict[];
+  /**
+   * When set, `near` builds only the districts it allows on a first hit (the server's Miami zone, miami-zone.ts: a
+   * Miami district's table exists only while the zone is awake, so a rocket landing in sleeping Miami builds nothing).
+   * `wake` and the ids the server names are not asked.
+   */
+  districtOpen: ((district: LazyDistrict) => boolean) | null = null;
   /** Tables by slot (0: the core); a district's while it is built. */
   private tables: (Table | undefined)[] = [];
   /** Miami's polygon buildings' tables, by blockout index, while each is built (its first hit to its rebuild). */
@@ -1177,7 +1191,7 @@ export class Destruction {
       return;
     }
     if (slot === 0 || this.tables[slot]) return;
-    const d = this.districts[slot - 1];
+    const d = this.districts.find((x) => x.slot === slot);
     if (d) this.wake(d.name);
   }
 
@@ -1306,7 +1320,7 @@ export class Destruction {
    */
   near(x: number, y: number, z: number, radius: number): number[] {
     for (const d of this.districts) {
-      if (!this.tables[d.slot] && districtDistance(d, x, z) <= radius) this.wake(d.name);
+      if (!this.tables[d.slot] && districtDistance(d, x, z) <= radius && (!this.districtOpen || this.districtOpen(d))) this.wake(d.name);
     }
     // A polygon building the query reaches that isn't cut yet: this is its first hit.
     const source = this.polySource;

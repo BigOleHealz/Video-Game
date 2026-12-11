@@ -1,5 +1,6 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type PhysicsWorld, type Simulation } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, isMiamiDistrict, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type PhysicsWorld, type Simulation } from '@game/shared';
 import type { PolySource } from '@game/shared/miami-poly';
+import { Districts } from './districts';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -25,6 +26,8 @@ export interface ZoneRebuilds {
   lastDamage(index: number): number;
   /** Every cut polygon building back to its prism, everyone told of the damaged ones. */
   restorePoly(): void;
+  /** A kit district's damaged buildings stood up, everyone told: false while it can't (someone in a ruin), unless `force`. */
+  restoreDistrict(name: string, force?: boolean): boolean;
 }
 
 /** How often (ticks) the zone frees polygon buildings something cut but didn't break (a blast that only reached them). */
@@ -63,7 +66,20 @@ const START_REACH = 12;
  * (18 s) of fill at a mean 1.1 to 1.3 ms a tick (the room alone: 0.5) and a p99 of 3.4 to 4.9 ms (the room alone: 1 to
  * 1.4). Before: the wake made all ~5,100 ground and seawall colliders in one tick (93 ms cold, 29 ms warm), decoded the
  * blockout in it, and a place link's join made every building within 160 m (161 ms); the fill's p99 was 7.3 ms. Later
- * phases hang their Miami-only systems (streets, people, destruction tables) on wake and sleep.
+ * phases hang their Miami-only systems (streets, people) on wake and sleep.
+ *
+ * Destruction (F6, docs/miami/ARCHITECTURE.md §9): awake with the blockout loaded, the zone gives the simulation the
+ * polygon source and its BlockoutColliders (Simulation.setMiamiPoly), so a blast or a car cuts a building at its first
+ * hit. Every POLY_SWEEP_TICKS it frees the ones something cut but left whole. Going to sleep (and on dispose) it takes
+ * everything down in this order: the physics zone freed (so no shared part is made again for nothing), every cut
+ * building stood up and freed through the room's rebuild (clients told in one Rebuild message, every reader of the
+ * destruction log moved), then the source taken away. Asleep, `Destruction.polyCounts` is all zeros and the colliders'
+ * exclusion set is empty (test).
+ *
+ * MI2's kit districts in Miami (a `Footprint.district` naming one of the grid's canonical districts; today only the
+ * development test block) are the zone's too (`districts`): built when a player comes within DISTRICT_REACH of their
+ * buildings or a blast reaches them, but only while the zone is awake (`Destruction.districtOpen`), freed after their
+ * own linger, and all of them stood up and freed when the zone sleeps.
  */
 export class MiamiZone {
   /** Adds the buildings' colliders while awake (made once the blockout has loaded: loadMiamiBlockout). */
@@ -84,15 +100,20 @@ export class MiamiZone {
   private sweepIn = POLY_SWEEP_TICKS;
   /** Polygon buildings the sweep has freed (tests and the debug readout). */
   swept = 0;
+  /** MI2's kit districts inside Miami (the grid's canonical districts): theirs to build and free while the zone is awake. */
+  readonly districts: Districts;
 
   constructor(
     private readonly sim: Simulation,
     /** The room's rebuild, which stands polygon buildings up and tells everyone (null: a zone with no destruction, tests). */
     private readonly rebuilds: ZoneRebuilds | null = null,
-    options: { lingerSeconds?: number } = {},
+    options: { lingerSeconds?: number; districtLingerSeconds?: number } = {},
   ) {
     this.physics = sim.physics;
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
+    this.districts = new Districts(sim, (name, force) => rebuilds?.restoreDistrict(name, force) ?? true, { only: (d) => isMiamiDistrict(d.name), ...(options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds }) });
+    // A Miami district's table exists only while the zone is awake: a blast into sleeping Miami builds nothing.
+    sim.destruction.districtOpen = (d) => this.awake || !isMiamiDistrict(d.name);
   }
 
   /** The layout has Miami at all (a test layout may not). */
@@ -113,10 +134,12 @@ export class MiamiZone {
       if (!this.awake) this.wake();
       this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
       this.sweep();
+      if (this.awake) this.districts.update(near);
       return;
     }
     if (!this.awake) return;
     if (++this.idle >= this.lingerTicks) this.sleep();
+    else this.districts.update(near);
   }
 
   /** A player is about to appear at (x, z) (a place link's start): wakes the zone first if that's near it. */
@@ -126,6 +149,7 @@ export class MiamiZone {
     if (!this.awake) this.wake();
     // The ground, seawalls and buildings round the start, so the spot is checked against them.
     this.fill([{ x, z }], 0, 0, START_REACH);
+    if (this.awake) this.districts.wakeFor(x, z);
   }
 
   private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number): void {
@@ -196,6 +220,8 @@ export class MiamiZone {
       else this.sim.freeAllPoly();
       this.sim.setMiamiPoly(null);
     }
+    // MI2's kit districts in Miami: stood up (everyone told) and freed.
+    this.districts.freeAll();
     this.sweepIn = POLY_SWEEP_TICKS;
     this.awake = false;
     this.idle = 0;
@@ -217,5 +243,6 @@ export class MiamiZone {
   dispose(): void {
     this.disposed = true;
     if (this.awake) this.sleep();
+    this.districts.dispose();
   }
 }

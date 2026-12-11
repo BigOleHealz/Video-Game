@@ -1,4 +1,4 @@
-import { inBay, isCoastalGun, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, isMiamiDistrict, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
@@ -351,7 +351,7 @@ export class Room {
   tick = 0;
   /** Real Miami's lazy zone (docs/MIAMI-ISLAND.md): built near a player, freed when none is. */
   readonly miami: MiamiZone;
-  /** Lazy destruction districts (districts.ts): built near a player or on a hit, freed when nobody is near. */
+  /** Lazy destruction districts outside Miami (districts.ts): built near a player or on a hit, freed when nobody is near. Miami's are `miami.districts`. */
   readonly districts: Districts;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
@@ -388,8 +388,9 @@ export class Room {
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter, options.miamiPolyCap);
-    this.miami = new MiamiZone(this.sim, this.rebuilds, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
-    this.districts = new Districts(this.sim, (name) => this.rebuilds.restoreDistrict(name), options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds });
+    this.miami = new MiamiZone(this.sim, this.rebuilds, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), ...(options.districtLingerSeconds === undefined ? {} : { districtLingerSeconds: options.districtLingerSeconds }) });
+    // Real Miami's kit districts are the zone's (miami.districts); a lazy district of any other name is the room's.
+    this.districts = new Districts(this.sim, (name, force) => this.rebuilds.restoreDistrict(name, force), { only: (d) => !isMiamiDistrict(d.name), ...(options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds }) });
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
     if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));

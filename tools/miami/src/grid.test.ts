@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/blockout-data';
 import { blockoutTiles, decodeBlockout } from '../../../packages/shared/src/world/miami/blockout';
 import { prismTriangles } from '../../../packages/shared/src/world/miami/blockout-physics';
-import { districtOfTile, miamiCellKey, miamiCellOf, MIAMI_CELL, MIAMI_TILE, tileKey, tileOf } from '../../../packages/shared/src/world/miami/grid';
+import { districtOfTile, miamiCellKey, miamiCellOf, MIAMI_CELL, MIAMI_DISTRICT_SLOT_MAX, MIAMI_DISTRICT_SLOTS, MIAMI_DISTRICTS, MIAMI_TILE, tileKey, tileOf } from '../../../packages/shared/src/world/miami/grid';
 import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
 
 interface Building {
@@ -48,6 +48,14 @@ function inside(ring: readonly Pt[], x: number, z: number): boolean {
 }
 
 describe("Miami's grid data (F1 #1569)", () => {
+  it("holds the canonical districts' ids, slots and chunks the game's eager table has (MI2's destruction slots, F6 #1574)", () => {
+    // tiles/index.json is the record; grid.ts MIAMI_DISTRICTS is the copy the game reads before the blockout loads.
+    expect(index.districts.map(({ id, slot, chunk }) => ({ id, slot, chunk }))).toEqual(MIAMI_DISTRICTS);
+    expect(Object.fromEntries(index.districts.map((x) => [x.id, x.slot]))).toEqual(MIAMI_DISTRICT_SLOTS);
+    expect(Math.max(...index.districts.map((x) => x.slot))).toBe(MIAMI_DISTRICT_SLOT_MAX);
+    expect(new Set(index.districts.map((x) => x.slot)).size).toBe(index.districts.length);
+  });
+
   it('gives every building an owner point inside its footprint, and the cell holding it', () => {
     let offCentroid = 0;
     for (const b of buildings) {

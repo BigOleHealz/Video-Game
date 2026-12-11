@@ -80,6 +80,27 @@ export interface MiamiDistrict {
   readonly chunk: string;
 }
 
+/**
+ * The grid's canonical districts, by slot (docs/miami/ARCHITECTURE.md section 4). The blockout ships the same table
+ * (`districts`) and `assets/miami/tiles/index.json` holds it; this copy is the eager one, for what must know a
+ * district's slot before the blockout (a lazy chunk) is loaded: MI2's kit destruction ids (destruction.ts districtsOf).
+ * Tests hold all three equal (shared grid.test.ts against the decoded blockout, tools/miami grid.test.ts against
+ * tiles/index.json). `islands` and `crossings` own no tiles yet: their slots are reserved so nothing renumbers.
+ */
+export const MIAMI_DISTRICTS: readonly MiamiDistrict[] = [
+  { id: 'south-beach', slot: 1, chunk: 'miami-south-beach' },
+  { id: 'brickell', slot: 2, chunk: 'miami-brickell' },
+  { id: 'downtown', slot: 3, chunk: 'miami-downtown' },
+  { id: 'islands', slot: 4, chunk: 'miami-islands' },
+  { id: 'crossings', slot: 5, chunk: 'miami-crossings' },
+];
+/** A canonical district's slot by its id (undefined: not one of Miami's). */
+export const MIAMI_DISTRICT_SLOTS: Readonly<Record<string, number>> = Object.fromEntries(MIAMI_DISTRICTS.map((d) => [d.id, d.slot]));
+/** The highest slot Miami's districts hold: a district of any other name takes the next free one above. */
+export const MIAMI_DISTRICT_SLOT_MAX = Math.max(...MIAMI_DISTRICTS.map((d) => d.slot));
+/** Whether a district name is one of Miami's canonical districts. */
+export const isMiamiDistrict = (name: string): boolean => Object.hasOwn(MIAMI_DISTRICT_SLOTS, name);
+
 /** The districts from their shipped form (`id:slot:chunk`, comma-separated, in slot order). */
 export function parseDistricts(s: string): MiamiDistrict[] {
   return s.split(',').map((d) => {
