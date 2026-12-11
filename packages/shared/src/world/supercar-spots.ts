@@ -6,10 +6,11 @@ import { isSupercarSpot } from '../vehicle';
  * Supercars parked beside `?at=` spawn points, so a tester can jump to a place, get in and drive round to inspect it.
  * Each entry names a place (places.ts); its Cheetah stands on the nearest road, in the lane on the player's side, a few
  * metres ahead of where they start and facing along the road. A place with no road within SNAP_RANGE of it, or one
- * the layout lacks, gets no car (a key with no road, a dive site). Each entry has its own vehicle id (it is the car's wire id
+ * the layout lacks, gets no car (a key with no road, a dive site). An entry with `at` is placed exactly there instead
+ * (Miami's streets aren't in `layout.roads`; its poses are worked out from the street data by hand). Each entry has its own vehicle id (it is the car's wire id
  * and its spawn), from the pools isSupercarSpot allows; never reuse or change one.
  */
-export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number }[] = [
+export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number; at?: Pose }[] = [
   // The main map and Isla Larga: ids 12 to 22.
   { place: 'strip-avenue', id: 12 },
   { place: 'airport-terminal', id: 13 },
@@ -57,10 +58,14 @@ export interface SupercarSpot extends Pose {
 /** The supercar spots this layout has: one per listed place that exists here and has a road beside it. */
 export function supercarSpots(layout: BlockLayout): SupercarSpot[] {
   const spots: SupercarSpot[] = [];
-  for (const { place, id } of SUPERCAR_SPOT_PLACES) {
+  for (const { place, id, at } of SUPERCAR_SPOT_PLACES) {
     if (!isSupercarSpot(id) || !PLACES.some((p) => p.id === place)) continue;
     const s = placeStart(layout, place);
     if (!s) continue;
+    if (at) {
+      spots.push({ id, place, ...at });
+      continue;
+    }
     let best: { gap: number; pose: Pose } | null = null;
     for (const r of layout.roads) {
       const along = r.axis === 'ns' ? s.z : s.x;
