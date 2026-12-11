@@ -9,7 +9,8 @@ import { blockoutBuildingAt, blockoutTiles, decodeBlockout, MASSING_FOOT } from 
 import { blockoutTileMesh } from './blockout-physics';
 import { miamiToWorld } from './frame';
 import { MIAMI_TILE, tileAt, tileKey } from './grid';
-import { clipToBox, groundFieldOf, groundMesh, groundPieces, miamiBaseY, miamiGroundY, MIAMI_GROUND_DATUM, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
+import { groundFieldOf, groundMesh, miamiBaseY, miamiGroundY, MIAMI_GROUND_DATUM, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
+import { clipToBox, groundPieces, makeGroundField } from './ground-mesh';
 
 beforeAll(() => initPhysics());
 
@@ -24,7 +25,7 @@ const TOP = 2;
 function tentField(tx: number, tz: number): MiamiGroundField {
   const h = new Float32Array((N + 1) * (N + 1));
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) h[j * (N + 1) + i] = TOP * (1 - Math.abs((2 * i) / N - 1));
-  return { step: STEP, tiles: new Map([[tileKey(tx, tz), h]]) };
+  return makeGroundField(STEP, new Map([[tileKey(tx, tz), h]]));
 }
 /** The tent's true height (it is linear across every sample cell, so the field is exact). */
 const tent = (x0: number, x: number) => TOP * (1 - Math.abs((2 * (x - x0)) / MIAMI_TILE - 1));
@@ -62,9 +63,10 @@ describe("Miami's one ground height (F3 #1571, docs/miami/ARCHITECTURE.md sectio
     const h = new Float32Array((N + 1) * (N + 1));
     h[1] = 4;
     h[N + 1] = 2;
-    const saddle = { step: STEP, tiles: new Map([[tileKey(0, 0), h]]) };
+    const saddle = makeGroundField(STEP, new Map([[tileKey(0, 0), h]]));
     expect(miamiGroundY(STEP / 2, STEP / 2, saddle)).toBeCloseTo(1.5, 6);
-    expect(() => miamiGroundY(1, 1, { step: 3, tiles: saddle.tiles })).toThrow();
+    expect(() => makeGroundField(3, saddle.tiles)).toThrow();
+    expect(() => makeGroundField(STEP, new Map([[0, new Float32Array(9)]]))).toThrow();
   });
 
   it('cuts flat ground along the samples only where the field has a tile, keeping the winding', () => {

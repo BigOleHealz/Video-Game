@@ -4,6 +4,7 @@ import { BlockoutColliders, decodeBlockout, groundFieldOf, type MiamiGroundField
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
+import { miamiTestHill } from '@game/shared/miami-ground';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
@@ -99,16 +100,12 @@ export class MiamiView {
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  /**
-   * `field`: the ground heights it's drawn on (world/miami/ground.ts): Miami's own, or a test field (`?groundtest`,
-   * drawn only: the physics stay on Miami's own).
-   */
-  constructor(
-    layout: BlockLayout,
-    materials: MiamiMaterials,
-    apron?: (sea: SkyMeshData) => { dispose(): void },
-    private readonly field: MiamiGroundField | null = groundFieldOf(MIAMI_LANDS),
-  ) {
+  /** The ground heights it's drawn on (world/miami/ground.ts): Miami's own, or the test hill. */
+  private readonly field: MiamiGroundField | null;
+
+  /** `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). */
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, testHill?: number) {
+    this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
     this.kit = materials;
     // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).

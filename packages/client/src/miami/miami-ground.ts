@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { clipToBox, coastGrid, coastWalls, groundFieldOf, groundFieldTouches, groundPieces, insideLand, MIAMI_GROUND_DATUM, SEA_BOUNDS, squareIndex, squareSize, triangulate, type Land, type MiamiGroundField } from '@game/shared';
+import { clipToBox, groundPieces } from '@game/shared/miami-ground';
+import { coastGrid, coastWalls, groundFieldOf, groundFieldTouches, insideLand, MIAMI_GROUND_DATUM, SEA_BOUNDS, squareIndex, squareSize, triangulate, type Land, type MiamiGroundField } from '@game/shared';
 import { SEAWALL_THICKNESS, SEAWALL_TOP } from '../block-view';
 import { coastNormals, faceUp, sandTone, sweep, tint, type Station } from '../beach-shore';
 
