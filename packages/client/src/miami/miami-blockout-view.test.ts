@@ -42,7 +42,7 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(view.counts.buildings).toBe(d.ids.length - 1);
     view.dispose();
     // The collider mesh still holds every building (blockout-physics.ts doesn't look at heroes).
-    expect(new BlockoutColliders(d).tileCount).toBeGreaterThan(0);
+    expect(new BlockoutColliders(d).meshCount).toBeGreaterThan(0);
   });
 
   it('draws the ground as each land polygon, the beach with its slope, and seawalls only where the land meets the water', () => {

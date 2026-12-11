@@ -1187,98 +1187,133 @@ export class PhysicsWorld {
     return made;
   }
 
-  /**
-   * The seawall along each edge of an outlined land's coast that meets the water (water.ts coastWalls): the parapet and
-   * the invisible rail over it, as addSeawalls makes them, each a box turned to its edge. At a corner that turns away
-   * from the land (where the two walls' outer faces part) each runs on past the corner far enough to close the gap.
-   */
-  private addCoastWalls(l: Land): RAPIER.Collider[] {
-    const made: RAPIER.Collider[] = [];
-    const walls = coastWalls(this.lands, l);
-    const g = coastGrid(l.outline!);
-    const n = walls.length;
-    const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
-    const t = SEAWALL_THICKNESS / 2;
-    const [wHalf, wMid] = [(SEAWALL_TOP - foot) / 2, (SEAWALL_TOP + foot) / 2];
-    const [railHalf, railMid] = [(SEAWALL_TOP + RAIL_HEIGHT - foot) / 2, (SEAWALL_TOP + RAIL_HEIGHT + foot) / 2];
-    // How far past corner k (the end of edge `into`, the start of edge `out`) the walls must reach: their full thickness
-    // times the tangent of half the turn, where the coast turns away from the land and the wall carries on round it.
-    const pad = (into: number, out: number): number => {
-      if (!walls[into] || !walls[out]) return 0;
-      const turn = g.nxs[into]! * g.nzs[out]! - g.nzs[into]! * g.nxs[out]!;
-      const along = g.nxs[into]! * g.nxs[out]! + g.nzs[into]! * g.nzs[out]!;
-      const angle = Math.atan2(Math.abs(turn), along);
-      // Which way the coast turns: at an outer corner (round which the land's edge bends away) the outward normal swings
-      // forward, the way the first edge runs.
-      const [ex, ez] = [g.ax[into]! - g.bx[into]!, g.az[into]! - g.bz[into]!];
-      const outer = (g.nxs[out]! - g.nxs[into]!) * ex + (g.nzs[out]! - g.nzs[into]!) * ez > 0;
-      return outer ? Math.min(1, (SEAWALL_THICKNESS + RAIL_PROUD) * Math.tan(Math.min(angle, 2.6) / 2)) : 0;
-    };
-    for (let i = 0; i < n; i++) {
-      if (!walls[i]) continue;
-      const [bx, bz, ax, az] = [g.bx[i]!, g.bz[i]!, g.ax[i]!, g.az[i]!];
-      const len = Math.hypot(ax - bx, az - bz);
-      if (len < 1e-6) continue;
-      const [dx, dz] = [(ax - bx) / len, (az - bz) / len];
-      const [nx, nz] = [g.nxs[i]!, g.nzs[i]!];
-      // Edge i runs from vertex i - 1 to vertex i: the corner before it ends edge i - 1, the one after starts edge i + 1.
-      const padFrom = pad((i + n - 1) % n, i);
-      const padTo = pad(i, (i + 1) % n);
-      const half = len / 2 + (padFrom + padTo) / 2;
-      const mid = (padTo - padFrom) / 2;
-      const [cx, cz] = [(ax + bx) / 2 + dx * mid + nx * t, (az + bz) / 2 + dz * mid + nz * t];
-      const yaw = Math.atan2(-dz, dx);
-      const q = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
-      made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(cx, wMid, cz).setRotation(q)));
-      const rail = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, railHalf, t + RAIL_PROUD).setTranslation(cx, railMid, cz).setRotation(q));
-      this.rails.add(rail.handle);
-      made.push(rail);
-    }
-    return made;
-  }
-
-  /** A zone's lands (Land.zone: Miami's), whose colliders wait for buildZone, and the colliders it has made, while built. */
+  /** A zone's lands (Land.zone: Miami's), whose colliders wait for openZone and fillZone. */
   private readonly zoneLands = new Map<string, Land[]>();
+  /** The colliders a zone's pieces have made, while it's open. */
   private readonly zoneColliders = new Map<string, RAPIER.Collider[]>();
+  /** The pieces (zonePieces) an open zone has still to make. */
+  private readonly zoneWaiting = new Map<string, ZonePiece[]>();
+  /** fillZone's distances, kept between calls. */
+  private zoneScratch = new Float64Array(0);
 
   /**
-   * Builds a zone's colliders (docs/MIAMI-ISLAND.md: the room's MiamiZone wakes it when a player comes near, the client's
-   * prediction world when its player does): each land's slab and the seawalls round them. True if it was built now.
+   * Opens a zone (docs/MIAMI-ISLAND.md: the room's MiamiZone when a player comes near, the client's prediction world
+   * when its player does) without making anything yet: its ground and seawalls come in pieces through fillZone, nearest
+   * the players first, so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
    */
-  buildZone(zone: NonNullable<Land['zone']>): boolean {
+  openZone(zone: NonNullable<Land['zone']>): boolean {
     if (this.zoneColliders.has(zone)) return false;
-    const lands = this.zoneLands.get(zone) ?? [];
-    const made: RAPIER.Collider[] = [];
-    for (const l of lands) {
-      if (l.kind === 'bridge') continue;
-      const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
-      // An outlined land (real Miami's coast): its polygon, flat at street level, one triangle mesh (no isle heightfield:
-      // kilometres of it at 2 m would cost tens of megabytes), and a seawall along every edge that meets the water.
-      if (l.outline) {
-        const ring = l.outline;
-        const vertices = new Float32Array(ring.length * 3);
-        ring.forEach(([x, z], i) => {
-          vertices[i * 3] = x - cx;
-          vertices[i * 3 + 2] = z - cz;
-        });
-        const ground = this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, triangulate(ring)).setTranslation(cx, 0, cz));
-        this.addGround(ground.handle);
-        made.push(ground, ...this.addCoastWalls(l));
-        continue;
-      }
-      const slab = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
-      this.addGround(slab.handle);
-      made.push(slab);
-    }
-    made.push(...this.addSeawalls(lands.filter((l) => !l.outline), this.lands));
-    this.zoneColliders.set(zone, made);
-    this.dirty = true;
+    this.zoneColliders.set(zone, []);
+    this.zoneWaiting.set(zone, this.zoneLands.has(zone) ? [...zonePieces(this.lands, zone)] : []);
     return true;
   }
 
-  /** Frees everything buildZone made for the zone, and its meshes (addZoneMesh). True if it was built. */
+  /** Whether the zone is open (its pieces made or coming, and its buildings' meshes taken). */
+  zoneOpen(zone: NonNullable<Land['zone']>): boolean {
+    return this.zoneColliders.has(zone);
+  }
+
+  /** Pieces an open zone has still to make (0 once it's whole, or when it isn't open). */
+  zonePending(zone: NonNullable<Land['zone']>): number {
+    return this.zoneWaiting.get(zone)?.length ?? 0;
+  }
+
+  /**
+   * Makes an open zone's pieces, nearest to `points` first (a piece's distance is to its box): up to `budget` in cost
+   * (ZonePiece.cost, about a collider each; a fixed count sized from measurement, never the clock, so what exists
+   * follows from the tick and the positions alone), and every piece within `now` metres of a point whatever the budget
+   * (what anyone could reach in a second or two, and a place link's start). Returns the cost spent.
+   */
+  fillZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, budget: number, now = 0): number {
+    const waiting = this.zoneWaiting.get(zone);
+    const colliders = this.zoneColliders.get(zone);
+    if (!waiting?.length || !colliders) return 0;
+    const at = [...points];
+    // Each waiting piece's squared distance to the nearest point (0 inside its box); a tick takes the nearest few by
+    // scanning, so nothing is sorted or allocated per piece (this code runs too rarely to be optimised).
+    const n = waiting.length;
+    const d = this.zoneScratch.length >= n ? this.zoneScratch : (this.zoneScratch = new Float64Array(n));
+    for (let i = 0; i < n; i++) {
+      const p = waiting[i]!;
+      let best = Infinity;
+      for (let k = 0; k < at.length; k++) {
+        const dx = Math.max(p.west - at[k]!.x, 0, at[k]!.x - p.east);
+        const dz = Math.max(p.north - at[k]!.z, 0, at[k]!.z - p.south);
+        best = Math.min(best, dx * dx + dz * dz);
+      }
+      d[i] = at.length ? best : 0;
+    }
+    const now2 = now * now;
+    let spent = 0;
+    let made = 0;
+    for (;;) {
+      let k = -1;
+      for (let i = 0; i < n; i++) if (d[i]! < Infinity && (k < 0 || d[i]! < d[k]!)) k = i;
+      if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
+      d[k] = Infinity;
+      this.makePiece(waiting[k]!, colliders);
+      spent += waiting[k]!.cost;
+      made++;
+    }
+    if (made) {
+      let kept = 0;
+      for (let i = 0; i < n; i++) if (d[i]! < Infinity) waiting[kept++] = waiting[i]!;
+      waiting.length = kept;
+      this.dirty = true;
+    }
+    return spent;
+  }
+
+  /**
+   * Builds a zone whole at once (tests, and a caller that can take the stall): openZone and every piece. True if it
+   * was opened now.
+   */
+  buildZone(zone: NonNullable<Land['zone']>): boolean {
+    const opened = this.openZone(zone);
+    this.fillZone(zone, [], Infinity, Infinity);
+    return opened;
+  }
+
+  private makePiece(piece: ZonePiece, made: RAPIER.Collider[]): void {
+    if (piece.ground) {
+      const g = piece.ground;
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.trimesh(g.vertices, g.indices).setTranslation(g.x, 0, g.z));
+      this.addGround(collider.handle);
+      made.push(collider);
+    }
+    if (piece.walls) {
+      const w = piece.walls;
+      const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+      const t = SEAWALL_THICKNESS / 2;
+      const [wHalf, wMid] = [(SEAWALL_TOP - foot) / 2, (SEAWALL_TOP + foot) / 2];
+      const [railHalf, railMid] = [(SEAWALL_TOP + RAIL_HEIGHT - foot) / 2, (SEAWALL_TOP + RAIL_HEIGHT + foot) / 2];
+      for (let k = 0; k < w.length; k += 4) {
+        const cx = w[k]!;
+        const cz = w[k + 1]!;
+        const half = w[k + 2]!;
+        const q = { x: 0, y: Math.sin(w[k + 3]! / 2), z: 0, w: Math.cos(w[k + 3]! / 2) };
+        made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(cx, wMid, cz).setRotation(q)));
+        const rail = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, railHalf, t + RAIL_PROUD).setTranslation(cx, railMid, cz).setRotation(q));
+        this.rails.add(rail.handle);
+        made.push(rail);
+      }
+    }
+    if (piece.slabs) {
+      // A zone's plain rectangles (none of Miami's today): a slab each, and the seawalls round them.
+      for (const l of piece.slabs) {
+        const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
+        const slab = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
+        this.addGround(slab.handle);
+        made.push(slab);
+      }
+      made.push(...this.addSeawalls(piece.slabs, this.lands));
+    }
+  }
+
+  /** Frees everything the zone's pieces made, and its meshes (addZoneMesh), and closes it. True if it was open. */
   freeZone(zone: NonNullable<Land['zone']>): boolean {
     this.freeZoneMeshes(zone);
+    this.zoneWaiting.delete(zone);
     const made = this.zoneColliders.get(zone);
     if (!made) return false;
     for (const c of made) {
@@ -2739,4 +2774,121 @@ export function seawallPieces(e: ShoreEdge, gaps: readonly { at: number; from: n
   }
   if (x < e.to || !out.length) out.push({ ...e, from: x, to: e.to, foot, padFrom: x === e.from ? SEAWALL_THICKNESS : 0, padTo: SEAWALL_THICKNESS });
   return out;
+}
+
+/**
+ * A piece of a zone's ground (Physics.fillZone): one outlined land's flat ground, the seawalls of one ZONE_WALL_BIN
+ * square of its coast, or the zone's plain rectangles. Worked out once a process (zonePieces), made as often as the zone
+ * wakes.
+ */
+export interface ZonePiece {
+  /** Its box (nearest first, and the `now` reach). */
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+  /** About how many colliders' work it is: what fillZone's budget counts. */
+  cost: number;
+  /** A land's polygon as one triangle mesh, flat at street level, its vertices from (x, z). */
+  ground?: { x: number; z: number; vertices: Float32Array; indices: Uint32Array };
+  /** Seawalls, four numbers each: centre x and z, half length, yaw (Physics.makePiece adds the parapet and its rail). */
+  walls?: Float32Array;
+  /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
+  slabs?: Land[];
+}
+
+/** The squares (m) a zone's coast walls are grouped in: a few dozen walls each, a fraction of a millisecond to make. */
+const ZONE_WALL_BIN = 128;
+/** A ground mesh's cost per triangle (Rapier's tree over it), in colliders: measured, ~1/10 of a cuboid's. */
+const GROUND_TRIANGLE_COST = 0.1;
+
+const ZONE_PIECES = new WeakMap<readonly Land[], Map<string, readonly ZonePiece[]>>();
+
+/**
+ * A zone's pieces (cached per layout's lands and zone: pure functions of constants, so a process works them out once,
+ * and every room and wake after reuses them; Rapier copies what it's given).
+ */
+export function zonePieces(all: readonly Land[], zone: NonNullable<Land['zone']>): readonly ZonePiece[] {
+  let byZone = ZONE_PIECES.get(all);
+  if (!byZone) ZONE_PIECES.set(all, (byZone = new Map()));
+  let pieces = byZone.get(zone);
+  if (!pieces) byZone.set(zone, (pieces = makeZonePieces(all, all.filter((l) => l.zone === zone))));
+  return pieces;
+}
+
+function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece[] {
+  const out: ZonePiece[] = [];
+  const rects = lands.filter((l) => l.kind !== 'bridge' && !l.outline);
+  if (rects.length) out.push({ ...boundsOf(rects), cost: rects.length * 9, slabs: rects });
+  for (const l of lands) {
+    if (l.kind === 'bridge' || !l.outline) continue;
+    // Its polygon, flat at street level, one triangle mesh (no isle heightfield: kilometres of it at 2 m would cost tens
+    // of megabytes).
+    const ring = l.outline;
+    const [cx, cz] = [(l.west + l.east) / 2, (l.north + l.south) / 2];
+    const vertices = new Float32Array(ring.length * 3);
+    ring.forEach(([x, z], i) => {
+      vertices[i * 3] = x - cx;
+      vertices[i * 3 + 2] = z - cz;
+    });
+    const indices = triangulate(ring);
+    out.push({ west: l.west, east: l.east, north: l.north, south: l.south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices } });
+    out.push(...coastWallPieces(all, l));
+  }
+  return out;
+}
+
+/** The union of lands' boxes. */
+function boundsOf(lands: readonly Land[]): Bounds {
+  return { west: Math.min(...lands.map((l) => l.west)), east: Math.max(...lands.map((l) => l.east)), north: Math.min(...lands.map((l) => l.north)), south: Math.max(...lands.map((l) => l.south)) };
+}
+
+/**
+ * The seawall along each edge of an outlined land's coast that meets the water (water.ts coastWalls), grouped in
+ * ZONE_WALL_BIN squares by each wall's middle: the parapet and the invisible rail over it, as addSeawalls makes them, each
+ * a box turned to its edge. At a corner that turns away from the land (where the two walls' outer faces part) each runs on
+ * past the corner far enough to close the gap.
+ */
+function coastWallPieces(all: readonly Land[], l: Land): ZonePiece[] {
+  const walls = coastWalls(all, l);
+  const g = coastGrid(l.outline!);
+  const n = walls.length;
+  const t = SEAWALL_THICKNESS / 2;
+  // How far past corner k (the end of edge `into`, the start of edge `out`) the walls must reach: their full thickness
+  // times the tangent of half the turn, where the coast turns away from the land and the wall carries on round it.
+  const pad = (into: number, out: number): number => {
+    if (!walls[into] || !walls[out]) return 0;
+    const turn = g.nxs[into]! * g.nzs[out]! - g.nzs[into]! * g.nxs[out]!;
+    const along = g.nxs[into]! * g.nxs[out]! + g.nzs[into]! * g.nzs[out]!;
+    const angle = Math.atan2(Math.abs(turn), along);
+    // Which way the coast turns: at an outer corner (round which the land's edge bends away) the outward normal swings
+    // forward, the way the first edge runs.
+    const [ex, ez] = [g.ax[into]! - g.bx[into]!, g.az[into]! - g.bz[into]!];
+    const outer = (g.nxs[out]! - g.nxs[into]!) * ex + (g.nzs[out]! - g.nzs[into]!) * ez > 0;
+    return outer ? Math.min(1, (SEAWALL_THICKNESS + RAIL_PROUD) * Math.tan(Math.min(angle, 2.6) / 2)) : 0;
+  };
+  const bins = new Map<number, { nums: number[]; west: number; east: number; north: number; south: number }>();
+  for (let i = 0; i < n; i++) {
+    if (!walls[i]) continue;
+    const [bx, bz, ax, az] = [g.bx[i]!, g.bz[i]!, g.ax[i]!, g.az[i]!];
+    const len = Math.hypot(ax - bx, az - bz);
+    if (len < 1e-6) continue;
+    const [dx, dz] = [(ax - bx) / len, (az - bz) / len];
+    const [nx, nz] = [g.nxs[i]!, g.nzs[i]!];
+    // Edge i runs from vertex i - 1 to vertex i: the corner before it ends edge i - 1, the one after starts edge i + 1.
+    const padFrom = pad((i + n - 1) % n, i);
+    const padTo = pad(i, (i + 1) % n);
+    const half = len / 2 + (padFrom + padTo) / 2;
+    const mid = (padTo - padFrom) / 2;
+    const [cx, cz] = [(ax + bx) / 2 + dx * mid + nx * t, (az + bz) / 2 + dz * mid + nz * t];
+    const key = Math.floor(cx / ZONE_WALL_BIN) * 65536 + Math.floor(cz / ZONE_WALL_BIN);
+    let bin = bins.get(key);
+    if (!bin) bins.set(key, (bin = { nums: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
+    bin.nums.push(cx, cz, half, Math.atan2(-dz, dx));
+    bin.west = Math.min(bin.west, ax, bx);
+    bin.east = Math.max(bin.east, ax, bx);
+    bin.north = Math.min(bin.north, az, bz);
+    bin.south = Math.max(bin.south, az, bz);
+  }
+  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums) }));
 }

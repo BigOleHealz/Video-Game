@@ -799,6 +799,15 @@ export class Room {
    * a few metres round it; swimming over water. Null (the room's own spawn) for an unknown place, a spot off the map or
    * in the pocket rooms' fence, or nowhere clear near it. Asked once per join, never in the tick.
    */
+  /**
+   * What a place link's join must wait for before startAt, or null for nothing: a start in Miami's reach waits for its
+   * buildings' data the first time (miami-zone.ts loadMiamiBlockout), so the spot is checked against them.
+   */
+  prepareStart(text: string): Promise<void> | null {
+    const at = resolvePlace(this.sim.layout, text);
+    return at && this.miami.needsLoad(at.x, at.z) ? this.miami.ready() : null;
+  }
+
   startAt(text: string): PlaceSpawn | null {
     const at = resolvePlace(this.sim.layout, text);
     if (!at) return null;

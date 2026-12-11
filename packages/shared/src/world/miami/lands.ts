@@ -73,18 +73,30 @@ export const isMiamiLand = (l: Land): boolean => l.zone === 'miami';
  * Miami and a few near it.
  */
 export function miamiDistance(x: number, z: number, cap = Infinity): number {
-  const boxes: { l: Land; d: number }[] = [];
-  for (const l of MIAMI_LANDS) {
-    const d = Math.hypot(Math.max(l.west - x, 0, x - l.east), Math.max(l.north - z, 0, z - l.south));
-    if (d < cap) boxes.push({ l, d });
-  }
-  boxes.sort((a, b) => a.d - b.d);
+  // (Plain loops, no sorting or objects: the server asks for every player every tick.) Lands are taken in order of
+  // their box's distance (ties by index), each after the last one looked at, while that's under the best so far.
   let best = cap;
-  for (const { l, d } of boxes) {
-    if (d >= best) break;
-    const g = coastGrid(l.outline!);
+  let lastD = -1;
+  let lastI = -1;
+  for (;;) {
+    let pick = -1;
+    let pickD = Infinity;
+    for (let i = 0; i < MIAMI_LANDS.length; i++) {
+      const l = MIAMI_LANDS[i]!;
+      const dx = Math.max(l.west - x, 0, x - l.east);
+      const dz = Math.max(l.north - z, 0, z - l.south);
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= best || d < lastD || (d === lastD && i <= lastI)) continue;
+      if (d < pickD) {
+        pick = i;
+        pickD = d;
+      }
+    }
+    if (pick < 0) return best;
+    const g = coastGrid(MIAMI_LANDS[pick]!.outline!);
     if (coastInside(g, x, z)) return 0;
     best = Math.min(best, coastDistance(g, x, z));
+    lastD = pickD;
+    lastI = pick;
   }
-  return best;
 }

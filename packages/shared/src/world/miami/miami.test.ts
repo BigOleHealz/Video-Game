@@ -201,6 +201,39 @@ describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
   });
 });
 
+describe('real Miami: its zone made a share at a time (Physics.openZone, fillZone)', () => {
+  it('opens with nothing made, then makes its ground and seawalls nearest first, within the budget, all within `now` at once', () => {
+    const physics = new PhysicsWorld(layout);
+    const idle = physics.colliderCount;
+    expect(physics.openZone('miami')).toBe(true);
+    expect(physics.openZone('miami')).toBe(false);
+    expect(physics.colliderCount).toBe(idle);
+    const all = physics.zonePending('miami');
+    expect(all).toBeGreaterThan(100);
+    const at = [{ x: 4580, z: 3765 }];
+    // Within the budget (one piece past it at most): a fraction of the whole.
+    const spent = physics.fillZone('miami', at, 40);
+    expect(spent).toBeGreaterThanOrEqual(40);
+    expect(spent).toBeLessThan(200);
+    expect(physics.zonePending('miami')).toBeLessThan(all);
+    // The ground under the point came first: it's stood on.
+    expect(physics.standingAt(at[0]!.x, at[0]!.z).feet).toBeCloseTo(0, 1);
+    // Everything within `now` at once, whatever the budget.
+    const before = physics.zonePending('miami');
+    physics.fillZone('miami', at, 0, 1500);
+    expect(physics.zonePending('miami')).toBeLessThan(before);
+    while (physics.zonePending('miami')) physics.fillZone('miami', at, 500);
+    // Whole: as many colliders as buildZone makes at once.
+    const filled = physics.colliderCount;
+    physics.freeZone('miami');
+    expect(physics.colliderCount).toBe(idle);
+    physics.buildZone('miami');
+    expect(physics.colliderCount).toBe(filled);
+    expect(physics.zonePending('miami')).toBe(0);
+    physics.dispose();
+  });
+});
+
 describe('real Miami on the map (docs/MIAMI-ISLAND.md, MI3)', () => {
   const pois = mapPois(layout).filter((p) => p.id.startsWith('miami-'));
 

@@ -511,6 +511,24 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // server was given a spawn of its own (SPAWN, for tests).
     // A place link (`?at=`, world/places.ts) starts a fresh character there, if the room finds it safe (Room.startAt);
     // only here, at the join, never mid-game. An unknown place or a bad spot falls back to the room's spawn.
+    // A start in Miami waits once for its buildings' data (Room.prepareStart), then goes on as any other.
+    const waiting = message.at ? target.room.prepareStart(message.at) : null;
+    if (waiting) {
+      waiting.then(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (draining) return ws.close(CloseCode.Restarting, 'restarting');
+        if (!rooms.slots.has(target.id)) return ws.close(CloseCode.Restarting, 'room closed');
+        placeIn(ws, target, message, signedIn);
+      }, (error: unknown) => {
+        console.error('could not load Miami', error);
+        placeIn(ws, target, { ...message, at: '' }, signedIn);
+      });
+      return;
+    }
+    placeIn(ws, target, message, signedIn);
+  };
+
+  const placeIn = (ws: WebSocket, target: RoomSlot, message: Pick<JoinMessage, 'room' | 'mode' | 'at'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const linked = message.at ? target.room.startAt(message.at) : null;
     const start = linked ?? (!message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined);
     const id = target.room.addPlayer(start).id;

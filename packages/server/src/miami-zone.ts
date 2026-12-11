@@ -1,5 +1,14 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type PhysicsWorld } from '@game/shared';
-import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+
+/**
+ * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
+ * first time any room's zone wakes, not at boot: a process whose players never go to Miami never holds it. The import is
+ * cached by the module system and the decode by decodeBlockout's WeakMap, so every room and wake after shares one.
+ * (esbuild keeps it in the one server.mjs, its module run on first import.)
+ */
+export function loadMiamiBlockout(): Promise<MiamiBlockout> {
+  return import('@game/shared/miami-blockout').then((m) => decodeBlockout(m.MIAMI_BLOCKOUT_DATA));
+}
 
 /** Where the zone looks for players: anything with a position. */
 export interface ZoneWatcher {
@@ -7,10 +16,17 @@ export interface ZoneWatcher {
   z: number;
 }
 
-/** Building tiles added a tick while the zone fills in (median ~0.5 ms here, the biggest ~3 ms; about three times that on the production box). */
-const TILES_A_TICK = 1;
-/** Tiles within this (m) of a player are added at once, whatever the count: what anyone could reach in a second or two. */
-const BUILD_NOW = 160;
+/**
+ * What the zone makes a tick while it fills in, nearest the players first: its ground and seawalls (Physics.fillZone,
+ * about a collider a unit) and its buildings (BlockoutColliders, triangles). Fixed counts, never the clock, sized so a
+ * tick's share stays near a millisecond here (perf/miami-zone.ts; about three times that on the production box).
+ */
+const GROUND_A_TICK = 40;
+const BUILDING_TRIANGLES_A_TICK = 300;
+/** Anything within this (m) of a player is made at once, whatever the budget: a few seconds' running, or a car's second. */
+const BUILD_NOW = 40;
+/** Round a place link's start, what's made before the spot is checked (Room.startAt looks up to 6 m out). */
+const START_REACH = 12;
 
 /**
  * Real Miami's server zone (docs/MIAMI-ISLAND.md, "Lazy server zone"): the area is bigger than the rest of the world,
@@ -18,15 +34,23 @@ const BUILD_NOW = 160;
  * until a player comes within MIAMI_ZONE_REACH of Miami's land, and all of it goes MIAMI_ZONE_LINGER seconds after the
  * last one leaves. Owned by the Room (online-ready rules 1 and 2): disposed with it.
  *
- * It holds the ground's colliders (Physics.buildZone: the coast's ground and its seawalls) and, from MI3, every
- * building's (one triangle mesh a tile, world/miami/blockout-physics.ts, from the blockout data this module imports;
- * made a tile a tick after it wakes, nearest the players first, and at once within BUILD_NOW of one; the
- * meshes aren't kept: Rapier holds its own copy). Later phases hang their Miami-only systems (streets, people,
- * destruction tables) on wake and sleep.
+ * It holds the ground's colliders (Physics.openZone and fillZone: the coast's ground and its seawalls) and, from MI3,
+ * every building's (a few triangle meshes a tile, world/miami/blockout-physics.ts, from the blockout data this module
+ * imports; the meshes aren't kept: Rapier holds its own copy). Waking makes nothing: the ground, seawalls and buildings
+ * come a fixed share a tick, nearest the players first, and at once within BUILD_NOW of one; the buildings' data loads
+ * at the first wake, between ticks (loadMiamiBlockout). Measured (perf/miami-zone.ts, a 4-core cloud dev box,
+ * 2026-12-11, after the warm-up's prime): the wake tick 3.4 to 4 ms, a place link's join 6 to 8 ms, then ~540 ticks
+ * (18 s) of fill at a mean 1.1 to 1.3 ms a tick (the room alone: 0.5) and a p99 of 3.4 to 4.9 ms (the room alone: 1 to
+ * 1.4). Before: the wake made all ~5,100 ground and seawall colliders in one tick (93 ms cold, 29 ms warm), decoded the
+ * blockout in it, and a place link's join made every building within 160 m (161 ms); the fill's p99 was 7.3 ms. Later
+ * phases hang their Miami-only systems (streets, people, destruction tables) on wake and sleep.
  */
 export class MiamiZone {
-  /** Adds the buildings' colliders while awake (made at the first wake: the blockout's decode is once a process). */
+  /** Adds the buildings' colliders while awake (made once the blockout has loaded: loadMiamiBlockout). */
   private colliders: BlockoutColliders | null = null;
+  /** The blockout's load, from the first wake (it resolves between ticks; until then the buildings wait). */
+  private loading: Promise<void> | null = null;
+  private disposed = false;
   /** Ticks since a player was last near, while awake. */
   private idle = 0;
   private awake = false;
@@ -57,7 +81,7 @@ export class MiamiZone {
     if (near.length) {
       this.idle = 0;
       if (!this.awake) this.wake();
-      this.colliders?.build(this.physics, near, TILES_A_TICK, BUILD_NOW);
+      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
       return;
     }
     if (!this.awake) return;
@@ -69,21 +93,44 @@ export class MiamiZone {
     if (miamiDistance(x, z, MIAMI_ZONE_REACH + 1) > MIAMI_ZONE_REACH) return;
     this.idle = 0;
     if (!this.awake) this.wake();
-    // The buildings round the start, so the spot is checked against them.
-    this.colliders?.build(this.physics, [{ x, z }], 0, BUILD_NOW);
+    // The ground, seawalls and buildings round the start, so the spot is checked against them.
+    this.fill([{ x, z }], 0, 0, START_REACH);
   }
 
-  /** Whether every building tile is in (tests). */
+  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number): void {
+    if (!this.awake) return;
+    this.physics.fillZone('miami', points, ground, now);
+    this.colliders?.build(this.physics, points, triangles, now);
+  }
+
+  /** Whether everything is in: ground, seawalls and every building (tests). */
   get filled(): boolean {
-    return this.colliders?.done(this.physics) ?? false;
+    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false);
   }
 
   private wake(): void {
     if (!this.present) return;
-    this.physics.buildZone('miami');
-    this.colliders ??= new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA));
+    this.physics.openZone('miami');
+    void this.ready();
     this.awake = true;
     this.wakes++;
+  }
+
+  /**
+   * Resolves once the buildings' data is in (loading it the first time): a place link's join waits on it before the
+   * start is checked (game-server.ts), so the spot is checked against the buildings too.
+   */
+  ready(): Promise<void> {
+    if (!this.present) return Promise.resolve();
+    this.loading ??= loadMiamiBlockout().then((d) => {
+      if (!this.disposed) this.colliders = new BlockoutColliders(d);
+    });
+    return this.loading;
+  }
+
+  /** Whether a place link's start at (x, z) needs ready() first: it's in reach and the buildings aren't loaded. */
+  needsLoad(x: number, z: number): boolean {
+    return this.present && !this.colliders && miamiDistance(x, z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH;
   }
 
   private sleep(): void {
@@ -92,8 +139,21 @@ export class MiamiZone {
     this.idle = 0;
   }
 
+  /**
+   * Works out the zone's ground and seawall pieces (Physics zonePieces: triangulations, wall boxes, trimesh arrays, once
+   * a process) and makes and frees them once, so V8 has compiled that code: the server's warm-up calls it before anyone
+   * joins (warmup.ts), and the first wake then costs a tick what any wake does (~50 ms cold otherwise). The buildings'
+   * data stays unloaded. Leaves the zone asleep.
+   */
+  prime(): void {
+    if (!this.present || this.awake) return;
+    this.physics.buildZone('miami');
+    this.physics.freeZone('miami');
+  }
+
   /** Frees everything it holds (the room's dispose). */
   dispose(): void {
+    this.disposed = true;
     if (this.awake) this.sleep();
   }
 }

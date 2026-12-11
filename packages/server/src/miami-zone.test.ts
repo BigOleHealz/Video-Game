@@ -10,7 +10,7 @@ const quiet = { traffic: 0, peds: 0, police: false, marine: false, dogs: 0, truc
 const LINGER = quiet.miamiLingerSeconds;
 
 describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
-  it('builds nothing until a player comes near, then frees every collider it made once nobody has been near for a minute', () => {
+  it('builds nothing until a player comes near, then frees every collider it made once nobody has been near for a minute', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
     const physics = room.sim.physics;
     expect(physics.zones).toEqual(['miami']);
@@ -21,6 +21,8 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(room.miami.active).toBe(false);
     expect(physics.zoneBuilt('miami')).toBe(0);
     // A second player starts on Miami Beach (?at=miami): the zone wakes before they're placed, and they stand on its ground.
+    // (Its buildings' data loads at the first wake: the join waits for it, Room.prepareStart.)
+    await room.prepareStart('miami');
     const start = room.startAt('miami');
     expect(start).not.toBeNull();
     expect(start!.sea).toBe(false);
@@ -29,12 +31,12 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     const visitor = room.addPlayer(start!);
     for (let i = 0; i < 30; i++) room.step();
     expect(physics.zoneBuilt('miami')).toBeGreaterThan(MIAMI_LANDS.length);
-    // The buildings round the start came with the wake; the rest fill in a tile a tick (MI3: every building solid).
+    // The buildings round the start came with the wake; the rest fill in a share a tick (MI3: every building solid).
     const nearStart = physics.zoneMeshCount('miami');
     expect(nearStart).toBeGreaterThan(0);
-    for (let i = 0; i < 600 && !room.miami.filled; i++) room.step();
+    for (let i = 0; i < 1500 && !room.miami.filled; i++) room.step();
     expect(room.miami.filled).toBe(true);
-    expect(physics.zoneMeshCount('miami')).toBe(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).tileCount);
+    expect(physics.zoneMeshCount('miami')).toBe(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).meshCount);
     // Standing on the slab, not sunk into the sea.
     expect(room.sim.players.get(visitor.id)!.y).toBeGreaterThan(-0.2);
     // They go home: the zone lingers a minute, then everything it made is gone.
@@ -66,9 +68,10 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(room.miami.active).toBe(false);
   }, 120_000);
 
-  it("starts each MI3 place link on the street, among the buildings' colliders, not on a roof or in the water", () => {
+  it("starts each MI3 place link on the street, among the buildings' colliders, not on a roof or in the water", async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
     for (const id of ['miami', 'ocean-drive', 'lummus-park', 'south-beach', 'miami-river', 'brickell-key', 'brickell-ave', 'bay-skyline']) {
+      await room.prepareStart(id);
       const start = room.startAt(id);
       expect(start, id).not.toBeNull();
       expect(start!.sea, id).toBe(false);

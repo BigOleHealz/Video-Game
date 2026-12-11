@@ -1,4 +1,4 @@
-import { triangulate } from '../triangulate';
+import { triangulateOnce } from '../triangulate';
 
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3), decoded: every built building as solid massing (prisms), the
@@ -290,9 +290,9 @@ export function bridgeHoles(rings: readonly Ring[]): Ring {
 }
 
 /** A prism's top as triangles over its rings (holes bridged in): the joined ring and index triples into it (up-facing). */
-export function prismCap(rings: readonly Ring[]): { ring: Ring; tris: Uint32Array } {
+export function prismCap(rings: readonly Ring[]): { ring: Ring; tris: readonly number[] } {
   const ring = rings.length > 1 ? bridgeHoles(rings) : rings[0]!;
-  return { ring, tris: triangulate(ring) };
+  return { ring, tris: triangulateOnce(ring) };
 }
 
 /** Lines (walls) of a prism: each ring's edges, as [a, b] pairs. */

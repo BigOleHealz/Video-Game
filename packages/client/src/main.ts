@@ -4787,9 +4787,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const miami = miamiDistance(predictor.state.x, predictor.state.z, MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK + 1);
       miamiPlayerNear = miami <= MIAMI_ZONE_REACH;
       if (miamiPlayerNear) {
-        sim.physics.buildZone('miami');
-        // Its buildings, a tile a frame nearest the player first (all at once within 160 m), once the data is in.
-        miamiColliders?.build(sim.physics, [predictor.state], 1, 160);
+        // Its ground and seawalls, then its buildings once the data is in: a share a frame, nearest the player first
+        // (all at once within 40 m), as the server's zone makes them (miami-zone.ts).
+        sim.physics.openZone('miami');
+        sim.physics.fillZone('miami', [predictor.state], 160, 40);
+        miamiColliders?.build(sim.physics, [predictor.state], 1200, 40);
       } else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
     }
     frameStats.push(now, now - last);

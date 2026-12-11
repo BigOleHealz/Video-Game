@@ -46,7 +46,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(ring.length).toBe(4 + 4 + 2);
   });
 
-  it('makes every building solid while the zone is built, a mesh a tile, and frees them all with it', () => {
+  it('makes every building solid while the zone is built, a few meshes a tile, and frees them all with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
     const colliders = new BlockoutColliders(d);
@@ -54,12 +54,13 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1000)).toBe(0);
     physics.buildZone('miami');
     const ground = physics.colliderCount;
-    // A tile a call, nearest first; everything within `now` at once.
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBe(1);
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 0, 300)).toBeGreaterThan(4);
-    while (!colliders.done(physics)) colliders.build(physics, [{ x: 0, z: 0 }], 50);
-    expect(physics.zoneMeshCount('miami')).toBe(colliders.tileCount);
-    expect(physics.colliderCount).toBe(ground + colliders.tileCount);
+    // Up to a budget of triangles a call (one part past it at most), nearest first; everything within `now` at once.
+    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBeGreaterThan(0);
+    expect(physics.zoneMeshCount('miami')).toBe(1);
+    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 0, 300)).toBeGreaterThan(4 * 400);
+    while (!colliders.done(physics)) colliders.build(physics, [{ x: 0, z: 0 }], 20_000);
+    expect(physics.zoneMeshCount('miami')).toBe(colliders.meshCount);
+    expect(physics.colliderCount).toBe(ground + colliders.meshCount);
     // The Clevelander's wall stops a shot along Ocean Drive's sidewalk; its roof is stood on at its height.
     const b = d.ids.indexOf('sb-w688392280');
     expect(b).toBeGreaterThanOrEqual(0);
@@ -78,7 +79,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(physics.colliderCount).toBe(before);
     // And built again on the next wake.
     physics.buildZone('miami');
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBe(1);
+    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBeGreaterThan(0);
     physics.freeZone('miami');
     expect(physics.colliderCount).toBe(before);
   }, 60_000);

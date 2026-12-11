@@ -6,9 +6,10 @@
  *   pnpm --filter @game/server perf:miami          # 30 s of ticks per phase
  *   PERF_SECONDS=10 pnpm --filter @game/server perf:miami
  *   PERF_LAYOUT=without pnpm --filter @game/server perf:miami   # the same room before Miami, to compare
+ *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  */
 import { performance } from 'node:perf_hooks';
-import { CITY_WITH_BASE, initPhysics, type BlockLayout } from '@game/shared';
+import { CITY_WITH_BASE, initPhysics, MIAMI_ZONE_REACH, type BlockLayout } from '@game/shared';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -56,14 +57,27 @@ if (process.env.PERF_LAYOUT === 'without' || process.env.PERF_LAYOUT === 'idle')
 }
 const base0 = mem();
 const room = make(CITY_WITH_BASE);
+// As the server's warm-up does before taking players (warmup.ts): Miami's ground and seawalls worked out and made once.
+// PERF_PRIME=0 measures a process that never warmed up.
+if (process.env.PERF_PRIME !== '0') room.miami.prime();
 run(room, 300);
 const idle = run(room, TICKS);
 const memIdle = mem();
+// The wake: a boat comes within MIAMI_ZONE_REACH of the coast (a tick of its own: what waking costs the tick), then a
+// place link's join on Ocean Drive (Room.startAt, in the join handler: what's round the start is made before the spot's
+// checked), then the rest fills in a share a tick (miami-zone.ts): its worst tick, p99, and how long it takes.
+const boat = room.addPlayer({ x: 4000, z: 2000 - MIAMI_ZONE_REACH + 200, yaw: 0 });
+const tWake = performance.now();
+room.step();
+const wakeTickMs = performance.now() - tWake;
+if (!room.miami.active) throw new Error('the zone did not wake');
+room.removePlayer(boat.id);
+// (The buildings' data loads at the first wake, between ticks; a place link's join waits for it.)
+await room.prepareStart('ocean-drive');
 const wakeStart = performance.now();
-const start = room.startAt('miami')!;
+const start = room.startAt('ocean-drive')!;
 const wakeMs = performance.now() - wakeStart;
 const visitor = room.addPlayer(start);
-// The buildings fill in a couple of tiles a tick (miami-zone.ts): the worst tick while they do, and how long it takes.
 let fillTicks = 0;
 let fillWorst = 0;
 const fillTimes: number[] = [];
@@ -90,5 +104,5 @@ room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
-console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes; waking took ${wakeMs.toFixed(0)} ms (the start's buildings with it); the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
+console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes; the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);
