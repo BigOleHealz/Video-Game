@@ -203,7 +203,14 @@ def main():
         lm.pop("partId", None)
         fi = None
         how = None
-        if lm.get("site"):
+        pre = lm.pop("civicBuildingId", None)   # civic rows name their footprint (codex_civic.py)
+        part_pre = lm.pop("civicPartId", None)
+        lm.pop("outlineSite", None)
+        if pre and pre in by_id:
+            fi, how = by_id[pre], "Codex civic research (OSM footprint named by the 5a footprint packet)"
+            if part_pre:
+                lm["partId"] = part_pre
+        elif lm.get("site"):
             x, z = lm["site"]
             if lm.get("siteSource") == "lidar-roof-sample":
                 pi, d = part_at(x, z)

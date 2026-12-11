@@ -18,13 +18,13 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 849 |
+| Ticketed | 857 |
 | Built | 71 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
 | Epic decision | 1 |
-| **All** | **967** |
+| **All** | **975** |
 
 Open owner decisions are listed on epic [#1207] under *Questions for the owner*. Until one is answered, the ticket builds the default named in its body.
 
@@ -1115,12 +1115,13 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | AUD-12 | A two-client Playwright test covers waking, sharing and sleeping the Miami zone *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1559] | Ticketed |
 | AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed |
 | AUD-14 | Roads, junctions, lanes and the walk graph exist for Miami before traffic and pedestrians *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1441], [#1450], [#1500], [#1503] | Ticketed |
+| AUD-CRYPTO-BEAR | A parody Crypto Bear stands at the real Miami Bull's spot (MDC Wolfson Campus, Building 1000, NE 1st Ave), in the bull's robotic faceted-metal, laser-eye design language, from a restyled CC bear model, stored in Miami-local coordinates *(owner 2026-12-11)* | visual | [#1637] | Ticketed |
 
 <!-- issue links -->
 
 ## North extension (MI15, `docs/miami/NORTH.md`)
 
-Added 2026-12-11 when the owner answered question 2: the Convention Center, the Holocaust Memorial and the Botanical Garden wait for a separate phase after the south part.
+Added 2026-12-11 when the owner answered question 2: the Convention Center, the Holocaust Memorial and the Botanical Garden wait for a separate phase after the south part. NORTH-20 to NORTH-26 (part B, the mainland to Wynwood) were added the same day.
 
 | Id | Requirement | Area | Tickets | Status |
 |---|---|---|---|---|
@@ -1135,14 +1136,21 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 | NORTH-9 | Beach, dunes, wrack line, seabed and Beachwalk continue north to the inlet with no seam at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1588], [#1602] | Ticketed |
 | NORTH-10 | Every street in the extension is driveable with sidewalks and joins the south's streets at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1589] | Ticketed |
 | NORTH-11 | Every building in the extension stands as massing at its real height, with map tile, POIs and `?at=` places *(NORTH.md, owner 2026-12-11)* | world | [#1590] | Ticketed |
-| NORTH-12 | The owner reviews the north blockout for scale and placement before anything is dressed *(NORTH.md, owner 2026-12-11)* | process | [#1591] | Ticketed |
+| NORTH-12 | The owner reviews the north blockout for scale and placement before anything is dressed *(NORTH.md, owner 2026-12-11)* | process | [#1591], [#1614] | Ticketed |
 | NORTH-13 | The extension's landmarks are hand-built: Convention Center, Holocaust Memorial, Botanical Garden, Bass Museum and Collins Park, Regional Library and Miami City Ballet, the Setai, the Shore Club, W South Beach, the 1 Hotel (brands under parody names) *(NORTH.md, owner 2026-12-11)* | buildings | [#1432], [#1592], [#1593], [#1594], [#1595], [#1596], [#1597], [#1598], [#1599] | Ticketed |
 | NORTH-14 | The Holocaust Memorial is treated with respect: not destructible, nothing placed on or in it, no decals, no parody or joke text near it, lit softly *(NORTH.md, owner 2026-12-11)* | buildings | [#1592] | Ticketed |
 | NORTH-15 | Every other footprint in the extension gets a kit facade (two fabric tiles) *(NORTH.md, owner 2026-12-11)* | buildings | [#1600], [#1601] | Ticketed |
-| NORTH-16 | Street furniture, lifeguard stations, palms and lamps north of z 1900 reuse existing models varied by scale, tint and rotation *(NORTH.md, owner 2026-12-11)* | world | [#1602] | Ticketed |
-| NORTH-17 | Traffic, pedestrians, police, parked cars, map routing, respawn, the banner plane and ambience work in the extension *(NORTH.md, owner 2026-12-11)* | gameplay | [#1603] | Ticketed |
-| NORTH-18 | The extension holds every budget at its new perf positions and passes a realism review and the owner's sign-off *(NORTH.md, owner 2026-12-11)* | perf | [#1604] | Ticketed |
+| NORTH-16 | Street furniture, lifeguard stations, palms and lamps north of z 1900 reuse existing models varied by scale, tint and rotation *(NORTH.md, owner 2026-12-11)* | world | [#1602], [#1632] | Ticketed |
+| NORTH-17 | Traffic, pedestrians, police, parked cars, map routing, respawn, the banner plane and ambience work in the extension *(NORTH.md, owner 2026-12-11)* | gameplay | [#1603], [#1633] | Ticketed |
+| NORTH-18 | The extension holds every budget at its new perf positions and passes a realism review and the owner's sign-off *(NORTH.md, owner 2026-12-11)* | perf | [#1604], [#1634] | Ticketed |
 | NORTH-19 | The Codex brief for the north extension is written before the phase starts so the research can run early *(NORTH.md, owner 2026-12-11)* | process | [#1587] | Ticketed |
+| NORTH-20 | The mainland north's landmarks are hand-built: the Wynwood Walls, the Margulies Collection, the Museum of Graffiti, Mana Wynwood and the Bakehouse, the Shops at Midtown (parody), the Edgewater towers *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1615], [#1616], [#1617], [#1618], [#1619], [#1620] | Ticketed |
+| NORTH-21 | The world makes room for the mainland north: the Westshore far region trimmed to z 200 with an exempt seam, the four backdrop keys removed, the north bay joined to today's bay as Miami sea with no step in the bed *(NORTH.md part B, owner 2026-12-11)* | world | [#1607], [#1611] | Ticketed |
+| NORTH-22 | With Miami land about 1.3 km from spawn, nothing of Miami's detail loads at spawn on the client or the server; spawn budgets and the Medium first download are unchanged *(NORTH.md part B, owner 2026-12-11)* | perf | [#1608] | Ticketed |
+| NORTH-23 | The Codex part B research (landmarks, Edgewater towers, Wynwood street character, Edgewater bay edge, edge interchanges) is delivered and ingested; mural photos never ship *(NORTH.md part B, owner 2026-12-11)* | data | [#1610] | Ticketed |
+| NORTH-24 | The mainland north from z 1900 to NE/NW 36th Street has clean data, land, driveable streets and massing at real heights, in districts `edgewater` and `wynwood` *(NORTH.md part B, owner 2026-12-11)* | world | [#1609], [#1611], [#1612], [#1613] | Ticketed |
+| NORTH-25 | No real mural or artwork is copied; Wynwood's walls use an original or CC0 street-art set *(NORTH.md part B, owner 2026-12-11)* | rights | [#1621], [#1615], [#1617] | Ticketed |
+| NORTH-26 | Every other footprint in the mainland north gets a kit facade or, west of I-95, the far shell *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1622], [#1623], [#1624], [#1625], [#1626], [#1627], [#1628], [#1629], [#1630], [#1631] | Ticketed |
 
 [#1184]: https://github.com/BigOleHealz/Video-Game/issues/1184
 [#1192]: https://github.com/BigOleHealz/Video-Game/issues/1192
@@ -1509,3 +1517,33 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 [#1602]: https://github.com/BigOleHealz/Video-Game/issues/1602
 [#1603]: https://github.com/BigOleHealz/Video-Game/issues/1603
 [#1604]: https://github.com/BigOleHealz/Video-Game/issues/1604
+[#1606]: https://github.com/BigOleHealz/Video-Game/issues/1606
+[#1607]: https://github.com/BigOleHealz/Video-Game/issues/1607
+[#1608]: https://github.com/BigOleHealz/Video-Game/issues/1608
+[#1609]: https://github.com/BigOleHealz/Video-Game/issues/1609
+[#1610]: https://github.com/BigOleHealz/Video-Game/issues/1610
+[#1611]: https://github.com/BigOleHealz/Video-Game/issues/1611
+[#1612]: https://github.com/BigOleHealz/Video-Game/issues/1612
+[#1613]: https://github.com/BigOleHealz/Video-Game/issues/1613
+[#1614]: https://github.com/BigOleHealz/Video-Game/issues/1614
+[#1615]: https://github.com/BigOleHealz/Video-Game/issues/1615
+[#1616]: https://github.com/BigOleHealz/Video-Game/issues/1616
+[#1617]: https://github.com/BigOleHealz/Video-Game/issues/1617
+[#1618]: https://github.com/BigOleHealz/Video-Game/issues/1618
+[#1619]: https://github.com/BigOleHealz/Video-Game/issues/1619
+[#1620]: https://github.com/BigOleHealz/Video-Game/issues/1620
+[#1621]: https://github.com/BigOleHealz/Video-Game/issues/1621
+[#1622]: https://github.com/BigOleHealz/Video-Game/issues/1622
+[#1623]: https://github.com/BigOleHealz/Video-Game/issues/1623
+[#1624]: https://github.com/BigOleHealz/Video-Game/issues/1624
+[#1625]: https://github.com/BigOleHealz/Video-Game/issues/1625
+[#1626]: https://github.com/BigOleHealz/Video-Game/issues/1626
+[#1627]: https://github.com/BigOleHealz/Video-Game/issues/1627
+[#1628]: https://github.com/BigOleHealz/Video-Game/issues/1628
+[#1629]: https://github.com/BigOleHealz/Video-Game/issues/1629
+[#1630]: https://github.com/BigOleHealz/Video-Game/issues/1630
+[#1631]: https://github.com/BigOleHealz/Video-Game/issues/1631
+[#1632]: https://github.com/BigOleHealz/Video-Game/issues/1632
+[#1633]: https://github.com/BigOleHealz/Video-Game/issues/1633
+[#1634]: https://github.com/BigOleHealz/Video-Game/issues/1634
+[#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637
