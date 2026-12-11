@@ -8,7 +8,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 2 | `py/lidar.py heights` | NOAA 2021 Miami-Dade LiDAR, COPC tiles on S3 (`py/lidar-tiles.json` indexes the 282 tiles) | `.cache/heights.json`, `.cache/part-heights.json` |
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
-| 5 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-5a`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
+| 5 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-6a`, which builds on 5a; 6a photo files are deltas and are layered over 5a, the 6a site-controls table is read as `siteControls`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```

@@ -22,7 +22,7 @@ from frame import ROOT
 
 # Newest branch per lane. Each newer branch contains the older drops of its lane. Add the 6a branch here when it lands.
 LANES = {
-    "a": ["codex/miami-specs-5a"],
+    "a": ["codex/miami-specs-6a"],
     "b": ["codex/miami-specs-6b"],
     "c": ["codex/miami-specs-6c"],
 }
