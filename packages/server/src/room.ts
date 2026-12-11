@@ -1,4 +1,5 @@
-import { inBay, isCoastalGun, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { provideMiamiCoast } from '@game/shared/miami-crossings-code';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS } from '@game/shared/miami-crossings';
 import { supercarSpots } from '@game/shared';

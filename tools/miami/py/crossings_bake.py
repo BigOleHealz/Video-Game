@@ -275,7 +275,7 @@ def road_heights(cw, path, sections, coast, joined):
     for i, p in enumerate(path):
         y = lifted[i]
         if land[i]:
-            ground = 0.0  # TODO(#1571): miamiGroundY
+            ground = 0.0  # MIAMI_GROUND_DATUM (world/miami/ground.ts, #1571): no field ships yet; read the DEM field once #1661 lands
             e = y - ground
             if e >= STREET_FULL:
                 street = y

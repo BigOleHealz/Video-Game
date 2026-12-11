@@ -1,3 +1,4 @@
+import type { MiamiGroundField } from './miami/ground';
 import type { Viaduct } from '../viaduct';
 import { coastGrid, coastInside } from './coast-grid';
 /**
@@ -148,6 +149,11 @@ export interface Land extends Bounds {
    * over it). Given with the ring (provideMiamiCoast); water.ts coastWalls reads it.
    */
   seawallGaps?: ReadonlyMap<number, 0 | 2>;
+  /**
+   * A zone land's ground heights (world/miami/ground.ts: Miami's terrain, read through miamiGroundY). Unset: the shipped
+   * field (none yet, so street level). Tests give Miami's lands one to raise or tilt the ground.
+   */
+  groundField?: MiamiGroundField | null;
 }
 
 /**

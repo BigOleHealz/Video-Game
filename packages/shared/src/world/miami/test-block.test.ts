@@ -6,7 +6,8 @@ import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, decodeBlockout } from './blockout';
 import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS } from './crossings-data';
-import { MIAMI_BEACH, provideMiamiCoast } from './lands';
+import { MIAMI_BEACH } from './lands';
+import { provideMiamiCoast } from './coast-provide';
 import { MIAMI_TEST_SPOT, withMiamiTestBlock } from './test-block';
 
 describe("MI2's lazy-destruction test block", () => {

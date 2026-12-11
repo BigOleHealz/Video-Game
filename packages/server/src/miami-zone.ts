@@ -1,4 +1,4 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, groundFieldOf, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
 import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
 import { MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
@@ -136,7 +136,7 @@ export class MiamiZone {
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
     this.loading ??= loadMiamiBlockout().then((d) => {
-      if (!this.disposed) this.colliders = new BlockoutColliders(d);
+      if (!this.disposed) this.colliders = new BlockoutColliders(d, groundFieldOf(this.physics.lands));
     });
     return this.loading;
   }

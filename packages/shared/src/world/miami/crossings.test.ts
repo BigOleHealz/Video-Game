@@ -15,7 +15,8 @@ import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
-import { MIAMI_LANDS, provideMiamiCoast } from './lands';
+import { MIAMI_LANDS } from './lands';
+import { provideMiamiCoast } from './coast-provide';
 
 /** The shipped data with everything (crossings.json: the controls the runtime copy leaves out). */
 const FULL = CROSSINGS_JSON as unknown as CrossingsData;

@@ -1,5 +1,5 @@
-import { provideMiamiCoast, type ZoneCrossings } from '@game/shared';
-import { decodeCrossings, miamiCrossings, zoneCrossings, type MiamiCrossing } from '@game/shared/miami-crossings-code';
+import type { ZoneCrossings } from '@game/shared';
+import { decodeCrossings, miamiCrossings, provideMiamiCoast, zoneCrossings, type MiamiCrossing } from '@game/shared/miami-crossings-code';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 

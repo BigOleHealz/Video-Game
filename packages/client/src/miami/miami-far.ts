@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraFar, cameraPosition, cameraViewMatrix, float, mix, positionGeometry, select, smoothstep, uniform, vec4 } from 'three/tsl';
-import { MASSING_FOOT, prismRings, squareIndex, triangulate, type Land, type MiamiBlockout } from '@game/shared';
+import { groundFieldOf, MASSING_FOOT, type MiamiGroundField, miamiBaseY, miamiGroundY, prismRings, squareIndex, triangulate, type Land, type MiamiBlockout } from '@game/shared';
 import { squeezePastFar } from '../far-layers';
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from '../skyline';
 import { clipToBox, drain, stepFor } from './miami-ground';
@@ -34,6 +34,8 @@ const GROUND = new THREE.Color(0x8f8c84);
 const SAND = new THREE.Color(0xd2c4a2);
 /** How much sky light reaches the ground (its textures' occlusion near by) and the massing (MASSING_AO, as near). */
 const GROUND_AO = 0.5;
+/** The far ground's lift over Miami's ground (a centimetre, as the near paving). */
+const GROUND_LIFT = 0.01;
 
 class Part {
   readonly pos: number[] = [];
@@ -103,7 +105,8 @@ export class MiamiFar {
   /** Triangles in all its meshes, and those drawn this frame (tests and the debug readout). */
   readonly counts = { tiles: 0, triangles: 0, drawn: 0 };
 
-  constructor(d: MiamiBlockout, lands: readonly Land[]) {
+  /** `field`: the ground heights it stands on (world/miami/ground.ts): the lands' own unless a test gives one. */
+  constructor(d: MiamiBlockout, lands: readonly Land[], field: MiamiGroundField | null = groundFieldOf(lands)) {
     this.group.name = 'miami-far';
     // Lit as the near view is (a standard surface), its sky light cut by each vertex's `ao` as the near ground's
     // textures cut theirs: flat-coloured and unoccluded, the ground and sand went the sky's pale grey at grazing angles.
@@ -122,7 +125,7 @@ export class MiamiFar {
     m.opacityNode = select(depth.lessThan(cameraFar), float(0), float(1));
     m.alphaTest = 0.5;
     this.material = m;
-    this.job = this.build(d, lands);
+    this.job = this.build(d, lands, field);
   }
 
   /** Builds on for about `ms` this frame (MiamiView.update): the meshes join the group as they're made. True once done. */
@@ -137,7 +140,7 @@ export class MiamiFar {
     this.job = null;
   }
 
-  private *build(d: MiamiBlockout, lands: readonly Land[]): Generator<void, void> {
+  private *build(d: MiamiBlockout, lands: readonly Land[], field: MiamiGroundField | null): Generator<void, void> {
     const m = this.material;
     const parts = new Map<string, Part>();
     const at = (x: number, z: number) => {
@@ -145,6 +148,7 @@ export class MiamiFar {
       return parts.get(key) ?? parts.set(key, new Part()).get(key)!;
     };
     const up = [0, 1, 0] as const;
+    // On Miami's ground heights (world/miami/ground.ts): far off, each piece's corners on them (a few metres off a curve is lost in the haze).
     // The ground: every land's polygon in GROUND_CELL pieces.
     const C = GROUND_CELL;
     for (const l of lands) {
@@ -170,7 +174,7 @@ export class MiamiFar {
             if (piece.length < 3) continue;
             const part = at((cx + 0.5) * C, (cz + 0.5) * C);
             const v0 = part.vertices;
-            for (const [x, z] of piece) part.vertex(x, 0.01, z, up, tone, GROUND_AO);
+            for (const [x, z] of piece) part.vertex(x, miamiGroundY(x, z, field) + GROUND_LIFT, z, up, tone, GROUND_AO);
             // Up-facing whichever way the land is wound.
             const [a, b, c] = [piece[0]!, piece[1]!, piece[2]!];
             const flip = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) < 0;
@@ -189,12 +193,15 @@ export class MiamiFar {
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
       const tone = massingTone(d.ids[b]!, tallest);
       roof.copy(tone).multiplyScalar(ROOF_SHADE);
+      // On its base (ground.ts miamiBaseY), as the near massing stands.
+      const base = miamiBaseY(d, b, field);
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
-        const top = d.prismTop[p]!;
-        const bottom = d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT;
-        foot.copy(tone).multiplyScalar(wallShade(bottom));
-        head.copy(tone).multiplyScalar(wallShade(top));
-        if (top < MIN_HEIGHT) continue;
+        const above = d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT;
+        foot.copy(tone).multiplyScalar(wallShade(above));
+        head.copy(tone).multiplyScalar(wallShade(d.prismTop[p]!));
+        if (d.prismTop[p]! < MIN_HEIGHT) continue;
+        const top = base + d.prismTop[p]!;
+        const bottom = base + above;
         const rect = minAreaRect(prismRings(d, p)[0]!);
         if (rect.length < 4) continue;
         const [r0, r1, r2] = [rect[0]!, rect[1]!, rect[2]!];
