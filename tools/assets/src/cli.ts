@@ -13,6 +13,7 @@ import { buildAudio } from './audio';
 import { buildMenu } from './menu';
 import { buildClipSet, clipSetKey, listClipSets } from './animations';
 import { precompress } from './precompress';
+import { buildMiamiTables } from './miami/build';
 import { Ktx2Cache } from './ktx2-cache';
 import { nameTexturesByContent } from './texture-names';
 import { FAR_LODS, sloppySimplify } from './sloppy-lod';
@@ -160,6 +161,7 @@ async function build(): Promise<void> {
   manifest.audio = buildAudio(repo, outRoot);
   manifest.menu = buildMenu(repo, outRoot);
   manifest.environments = buildEnvironments();
+  manifest.miami = buildMiamiTables(repo, outRoot, cache as unknown as Parameters<typeof buildMiamiTables>[2]);
   writeFileSync(join(outRoot, 'manifest.json'), JSON.stringify(manifest, null, 2));
   const packed = precompress(outRoot);
   if (packed.files) console.log(`brotli: ${packed.files} files, ${(packed.raw / 1e6).toFixed(1)} → ${(packed.compressed / 1e6).toFixed(1)} MB`);

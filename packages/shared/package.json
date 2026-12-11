@@ -7,6 +7,7 @@
     "./miami-blockout": "./src/world/miami/blockout-data.ts",
     "./miami-coast": "./src/world/miami/coast-data.ts",
     "./miami-heroes": "./src/world/miami/hero-solids.ts",
+    "./miami-tables": "./src/world/miami/tables-entry.ts",
     "./miami-ground": "./src/world/miami/ground-mesh.ts"
   },
   "scripts": {

@@ -514,14 +514,14 @@ export function insideRing(ring: readonly (readonly [number, number])[], x: numb
 }
 
 /** Bottom of storey `s` (0 is the ground floor), metres above ground. */
-export function storeyBase(r: FacadeRecord, s: number): number {
+export function storeyBase(r: FacadeShape, s: number): number {
   return s === 0 ? 0 : r.groundM + (s - 1) * r.floorToFloorM;
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** Resolve a colour reference to a hex, or undefined if it names a colour the record doesn't set. */
-export function colourOf(r: FacadeRecord, c: ColourRef | undefined, fallback: keyof FacadeColours = 'wall'): Hex {
+export function colourOf(r: FacadeShape, c: ColourRef | undefined, fallback: keyof FacadeColours = 'wall'): Hex {
   const ref = c ?? fallback;
   if (HEX.test(ref)) return ref;
   return r.colours[ref as keyof FacadeColours] ?? r.colours[fallback] ?? r.colours.wall;
@@ -531,7 +531,7 @@ export function colourOf(r: FacadeRecord, c: ColourRef | undefined, fallback: ke
  * Problems with a record against its footprint (empty when it is sound). Roof checked to `tolerance` metres. Record and
  * outline in one frame: both placed (placeFacade, placeFootprint or buildings.json's world outline) or both as shipped.
  */
-export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number, number])[], roofM: number, tolerance = 0.5): string[] {
+export function checkFacade(r: FacadeShape & { refs?: FacadeRecord['refs'] }, outline: readonly (readonly [number, number])[], roofM: number, tolerance = 0.5): string[] {
   const errs: string[] = [];
   const n = outline.length;
   // The tallest roof built (main or a volume) must be the measured one: a volume can't hide a wrong main roof under a taller one, nor rise past the LiDAR.
@@ -580,11 +580,12 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
   if (!(r.floors >= 1) || !Number.isInteger(r.floors)) errs.push(`${r.key}: floors ${r.floors} is not a whole number of storeys`);
   if (r.litShare !== undefined && !(r.litShare >= 0 && r.litShare <= 1)) errs.push(`${r.key}: litShare ${r.litShare} is not 0..1`);
   for (const ref of colourRefs(r)) if (!HEX.test(ref) && r.colours[ref as keyof FacadeColours] === undefined) errs.push(`${r.key}: colour '${ref}' is neither #rrggbb nor one of the record's colours`);
-  if (!r.refs.photos.length) errs.push(`${r.key}: no reference photo links`);
+  // A full record (an authored JSON) needs its photo links; the shipped shapes (hero-data.ts) leave them out.
+  if (r.refs && !r.refs.photos.length) errs.push(`${r.key}: no reference photo links`);
   return errs;
 }
 
-function checkVolumes(r: FacadeRecord, outline: readonly (readonly [number, number])[]): string[] {
+function checkVolumes(r: FacadeShape, outline: readonly (readonly [number, number])[]): string[] {
   const errs: string[] = [];
   const n = outline.length;
   const taken = new Set<number>();
@@ -634,7 +635,7 @@ function checkVolumes(r: FacadeRecord, outline: readonly (readonly [number, numb
 }
 
 /** Every colour reference a record makes (bays, faces, features, signs, site items, rooftop). */
-export function colourRefs(r: FacadeRecord): ColourRef[] {
+export function colourRefs(r: FacadeShape): ColourRef[] {
   const out: ColourRef[] = [];
   const add = (c: ColourRef | undefined) => {
     if (c !== undefined) out.push(c);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facadeLayout, heroColliderMesh, HERO_POOL_STEP, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type HeroSolidKind } from '@game/shared/miami-heroes';
+import { facadeLayout, heroColliderMesh, HERO_POOL_STEP, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, recordRoofM, type FacadeShape, type HeroSolidKind } from '@game/shared/miami-heroes';
 import { buildDeco, type DecoSlot } from './deco-kit';
 import { loadFacadeRecords, loadHeroFootprints, type HeroFootprint } from './deco-heroes-view';
 
@@ -65,7 +65,7 @@ class Columns {
 }
 
 /** Every solid slot's triangles in one position array (indices rebased). */
-function drawn(r: FacadeRecord, outline: [number, number][]): Columns {
+function drawn(r: FacadeShape, outline: [number, number][]): Columns {
   const parts = buildDeco(r, outline);
   const pos: number[] = [];
   const idx: number[] = [];
@@ -93,7 +93,7 @@ interface Compared {
   bad: { x: number; z: number; drawn: number; collider: number }[];
 }
 
-async function compare(r: FacadeRecord, fp: HeroFootprint, drop: readonly HeroSolidKind[] = []): Promise<Compared> {
+async function compare(r: FacadeShape, fp: HeroFootprint, drop: readonly HeroSolidKind[] = []): Promise<Compared> {
   const solids = heroColliders(r, fp).filter((s) => !drop.includes(s.kind));
   const mesh = heroColliderMesh(solids, -1, 0, 0);
   const coll = new Columns(mesh.vertices, mesh.indices);

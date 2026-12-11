@@ -40,6 +40,10 @@ packages/shared/src/world/miami/
   ground.ts             the only ground height: miamiGroundY, miamiBaseY, the height field (#1571); eager, kept small
   ground-mesh.ts        making a field and cutting flat ground along it (@game/shared/miami-ground, lazy)
   road-graph.ts         TARGET #1450: decoder + pure builder (the tool calls the builder)
+  tables.ts             the MIAT data-table container reader (#1551); with ground-pack.ts and ground-store.ts behind
+                        the subpath export @game/shared/miami-tables (never the eager index)
+packages/server/src/miami-tables.ts MiamiTables: one per process (game-server.ts), passed to every Room; reads tables on wake
+tools/assets/src/miami/             the asset step: registry.ts (one entry a table), container.ts (writer), build.ts
 packages/server/src/miami-zone.ts   MiamiZone: owned by Room, wakes/sleeps, owns every Miami server allocation
 packages/client/src/miami/          everything here is in the lazy Miami chunk (imported by miami-view.ts)
 ```
@@ -49,6 +53,15 @@ packages/client/src/miami/          everything here is in the lazy Miami chunk (
 - Shared code stays deterministic and DOM-free. No module-level mutable state. `provideMiamiCoast` mutating `MIAMI_LANDS` is the one known exception, and #1578 removes it.
 - Each generated data module is decoded once per process and cached in a WeakMap keyed by the constant data, then shared by both rooms. Rapier objects, graphs, NPCs and destruction tables are per room and owned by `MiamiZone`.
 - Data is rebuilt by re-running `tools/miami`. No hand edits in `assets/miami/` except through the pipeline's hand-fix inputs (`py/handfix.json`).
+
+**Data tables (#1551, built).** Two ways ship generated data, and new data takes the second:
+- *TS modules* (MI3's `blockout-data.ts`, `coast-data.ts`): imported through subpath exports. They stay until a phase moves them over; nothing new is added this way.
+- *Binary tables through `pnpm assets`*: each table in `tools/assets/src/miami/registry.ts` (its sources, a schema version, the meta fields it ships, a `build`) becomes `dist-assets/miami/<name>.<hash>.bin` with the manifest id `miami/<name>` (`Manifest.miami`: file, bytes, records, schemaVersion, sourceSha256). The container (`MIAT`, `shared/world/miami/tables.ts`) is a header, the shipped meta as JSON, and a directory of sections, one per column per **packet-local tile** (or `WHOLE_TABLE`), each 4-byte aligned and optionally raw deflate: one tile is read without the rest. Columnar tables use `f32` metres, `cm16` heights, `u8` enums, `u32`, `str` (one deduplicated string table) and `line` (offsets + flat x, z) columns (`encodeColumns`). Research-only fields never ship: `build` lists what it keeps.
+- Registered today: `miami/ground` (#1338's 505 DEM tiles, 521 KB) and `miami/bathymetry` (#1344's 10 m bed, 443 KB). Next to register when their runtime lands: crossings (#1339), street furniture (#1340), seawalls/waterfront/port (#1341), places/civic (#1342), islands (#1336), nightlife (#1334), the road graph (#1450). The how-to is in `tools/miami/README.md`.
+- **Server:** `MiamiTables` (one per process, made by the game server and handed to each `Room`, never to the warm-up's) reads a table from its own built files (`STATIC_DIR/game-assets/` in the image, `dist-assets/` in development), never over HTTP, the first time a zone wakes, and every room shares it. Nothing is read at start-up.
+- **Client:** `MiamiTablesClient` (lazy chunk, made by `MiamiView`) fetches by manifest id from `game-assets/` (immutable) and drops everything with the view.
+- **Ground:** `MiamiGroundStore` keeps the ground table's tiles compressed and decodes a tile (17 KB) only while a holder wants it; each zone holds the tiles within 600 m of its players, the view those within 600 m of the camera, and the store keeps the union. `zone.groundField` / `view.tables.groundField` is a `MiamiGroundField` whose tiles come and go. **Not read yet:** the physics and the drawn ground take it when the DEM ground goes live (#1338 runtime, after #1341's seawall crests), since that is a visible change.
+- **Guards:** no code under `packages/` names `assets/miami/` or imports a Miami JSON (`read-by-id.test.ts`); every table source is in `MIAMI_DATA_HASH` (`EXTRA_SHIPPED_DATA`, a test checks), so regenerated data reloads clients; round trips per table in `tools/assets/src/miami/tables.test.ts`.
 
 ## 3. Coordinates
 

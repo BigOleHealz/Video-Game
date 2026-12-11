@@ -9,6 +9,7 @@ import { miamiTestHill } from '@game/shared/miami-ground';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
+import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -103,6 +104,12 @@ export class MiamiView {
   private job: Generator<void, void> | null;
 
   /**
+   * Miami's data tables (#1551), fetched by manifest id and dropped with the view. The ground's tiles round the camera
+   * are held decoded; nothing draws them yet (the DEM ground goes live with #1338's runtime half).
+   */
+  readonly tables: MiamiTablesClient | null;
+
+  /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
@@ -110,9 +117,10 @@ export class MiamiView {
   private readonly field: MiamiGroundField | null;
 
   /** `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, testHill?: number) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, testHill?: number, tables?: MiamiTableLookup) {
     this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
+    this.tables = tables ? new MiamiTablesClient(tables) : null;
     this.kit = materials;
     // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     provideCoast();
@@ -200,6 +208,7 @@ export class MiamiView {
     // The hero hotels' detail range (MI5).
     this.heroes?.update(camera.position.x, camera.position.z);
     this.far?.update(camera);
+    this.tables?.update(camera.position.x, camera.position.z);
   }
 
   setNight(night: number): void {
@@ -209,6 +218,7 @@ export class MiamiView {
   dispose(): void {
     this.group.removeFromParent();
     this.heroes?.dispose();
+    this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;
     this.far?.dispose();

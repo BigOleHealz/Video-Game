@@ -27,7 +27,7 @@ import {
   type FacadeLayout,
   type FaceFrame,
   type FaceSpec,
-  type FacadeRecord,
+  type FacadeShape,
   type Feature,
   type SignSpec,
   type RooftopSpec,
@@ -238,7 +238,7 @@ const WASH_TINT = 0.2;
  * pavement at night, in a warm white tinted a little by the hotel's own accent (or neon). The tint is a pale wash of
  * the hue times the warm white, not a mix of the two (a warm white mixed with a blue turns pink).
  */
-export function washOf(r: FacadeRecord): [number, number, number, number] {
+export function washOf(r: FacadeShape): [number, number, number, number] {
   const norm = (c: Rgb): Rgb => {
     const m = Math.max(c[0], c[1], c[2], 1e-3);
     return [c[0] / m, c[1] / m, c[2] / m];
@@ -445,13 +445,13 @@ export class DecoBuilder {
   // --- The building --------------------------------------------------------------------------------------------------
 
   /** Builds one hero on its footprint (world metres). `roofM` is the footprint's measured roof (the record's is used). */
-  add(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): void {
+  add(r: FacadeShape, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): void {
     const steps = this.addSteps(r, outline, opts);
     while (!steps.next().done);
   }
 
   /** As `add`, one face (or the corners, roof, site) per step, so a caller can spread a hero over frames. */
-  *addSteps(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Generator<void> {
+  *addSteps(r: FacadeShape, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Generator<void> {
     this.atlas = opts.atlas ?? PLAIN_ATLAS;
     this.halos = !!opts.halos;
     this.haloGain = opts.haloGain ?? 1;
@@ -539,11 +539,11 @@ class HeroBuild {
   private readonly faceOcc: Occluder[][] = [];
 
   /** The record with its decks and low walls seated against the building (shared seatFacade: the colliders read the same). */
-  private readonly r: FacadeRecord;
+  private readonly r: FacadeShape;
 
   constructor(
     private readonly b: DecoBuilder,
-    record: FacadeRecord,
+    record: FacadeShape,
     private readonly outline: readonly (readonly [number, number])[],
     opts: DecoOptions,
   ) {
@@ -2186,7 +2186,7 @@ export function frontFace(outline: readonly (readonly [number, number])[], towar
 }
 
 /** Convenience: build a single hero (tests and tools). */
-export function buildDeco(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Map<DecoSlot, DecoPart> {
+export function buildDeco(r: FacadeShape, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Map<DecoSlot, DecoPart> {
   const b = new DecoBuilder();
   b.add(r, outline, opts);
   return b.finish();

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, color, cos, dot, exp, float, fract, max, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
-import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '@game/shared/miami-heroes';
+import { checkFacade, MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS, placeFacade, placeFootprint, type FacadeShape } from '@game/shared/miami-heroes';
 import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, SHOP_LIT, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
 import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 
@@ -10,8 +10,9 @@ import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
  * (8 draws for every hero, plus the palms: two on Low). Part of MiamiView's lazy chunk: built near Miami, freed with it.
  *
  * Adding a hero is adding its JSON (and its id to MIAMI_HEROES, then `pnpm --filter @game/miami hero-footprints`): no
- * code change. The records and the heroes' footprints (assets/miami/hero-footprints.json) are bundled into this chunk.
- * Both are in packet-local metres as shipped; the build places each (placeFacade, placeFootprint) and works in the world.
+ * code change. The records and the heroes' footprints come from the generated hero-data.ts (`@game/shared/miami-heroes`,
+ * the same data the colliders are made from), never the JSON files (read-by-id.test.ts). Both are in packet-local metres
+ * as shipped; the build places each (placeFacade, placeFootprint) and works in the world.
  *
  * Neon is emissive, never a light. By day the tubes read as coloured glass and signs as painted channel letters; at night
  * they glow in their own colour, with additive halo cards on every tier (and bloom on Medium and High). A share of windows light up at night (the record's litShare), the ground
@@ -52,9 +53,9 @@ export interface DecoContext {
 }
 
 export interface DecoHeroesOptions {
-  /** Records to build, as shipped: packet-local (default: every assets/miami/facades/*.json). */
-  records?: readonly FacadeRecord[];
-  /** Footprints by id, as shipped: packet-local (default: assets/miami/hero-footprints.json). */
+  /** Records to build, as shipped: packet-local (default: every shipped record, hero-data.ts). */
+  records?: readonly FacadeShape[];
+  /** Footprints by id, as shipped: packet-local (default: hero-data.ts's). */
   footprints?: (ids: readonly string[]) => Promise<Map<string, HeroFootprint>>;
   groundY?: (x: number, z: number) => number;
   /** Paints signs on a canvas (default when there's a DOM). Off: a plain stand-in texture (tests). */
@@ -64,35 +65,26 @@ export interface DecoHeroesOptions {
 }
 
 /**
- * Every facade record shipped (assets/miami/facades/<key>.json), bundled into this lazy chunk. In dev only, records
- * set on `window.__decoRecords` before the page loads replace (by key) or join them: the screenshot script
- * (tools/miami/deco-shots.mjs --record) previews a record that isn't in the folder yet.
+ * Every facade record shipped (hero-data.ts, generated from assets/miami/facades/<key>.json without their provenance and
+ * photo links; the same records the colliders are made from), in this lazy chunk. Never the JSON itself: game code reads
+ * no Miami source file (read-by-id.test.ts). In dev only, records set on `window.__decoRecords` before the page loads
+ * replace (by key) or join them: the screenshot script (tools/miami/deco-shots.mjs --record) previews a record that isn't
+ * shipped yet.
  */
-export function loadFacadeRecords(): FacadeRecord[] {
-  const mods = import.meta.glob<FacadeRecord>('../../../../assets/miami/facades/*.json', { eager: true, import: 'default' });
-  const records = Object.keys(mods)
-    .sort()
-    .map((k) => mods[k]!);
-  const extra = import.meta.env.DEV ? (globalThis as { __decoRecords?: FacadeRecord[] }).__decoRecords : undefined;
+export function loadFacadeRecords(): FacadeShape[] {
+  const records = [...MIAMI_HERO_RECORDS].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const extra = import.meta.env.DEV ? (globalThis as { __decoRecords?: FacadeShape[] }).__decoRecords : undefined;
   if (!Array.isArray(extra)) return records;
   const keys = new Set(extra.map((r) => r.key));
   const ids = new Set(extra.map((r) => r.buildingId));
   return [...records.filter((r) => !keys.has(r.key) && !ids.has(r.buildingId)), ...extra];
 }
 
-/**
- * The hero footprints (assets/miami/hero-footprints.json: each MIAMI_HEROES id's outline and roof, about 1 KB, written
- * from buildings.json by tools/miami/src/hero-footprints.ts), bundled into this lazy chunk. Not buildings.json itself: as
- * a module it would stay in the heap (3.4 MB of JSON) after Miami is freed.
- */
-const HERO_FOOTPRINTS = import.meta.glob<{ items: HeroFootprint[] }>('../../../../assets/miami/hero-footprints.json', { eager: true, import: 'default' });
-
-/** The hero footprints by id (those of `ids` in hero-footprints.json), as shipped (packet-local metres). */
+/** The hero footprints by id (those of `ids` in hero-data.ts, about 1 KB), as shipped (packet-local metres). */
 export function loadHeroFootprints(ids: readonly string[]): Promise<Map<string, HeroFootprint>> {
-  const doc = Object.values(HERO_FOOTPRINTS)[0];
   const out = new Map<string, HeroFootprint>();
   const want = new Set(ids);
-  for (const b of doc?.items ?? []) if (want.has(b.id)) out.set(b.id, { id: b.id, outline: b.outline, roofM: b.roofM });
+  for (const b of MIAMI_HERO_FOOTPRINTS) if (want.has(b.id)) out.set(b.id, { id: b.id, outline: b.outline, roofM: b.roofM });
   return Promise.resolve(out);
 }
 

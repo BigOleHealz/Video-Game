@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { MiamiTableEntry, MiamiTableId } from '@game/shared/miami-tables';
 
 /** Written by tools/assets (`pnpm assets`). Assets are referenced by id, never by path. */
 export interface AssetManifest {
@@ -14,6 +15,8 @@ export interface AssetManifest {
   materials?: Record<string, MaterialEntry>;
   /** Equirectangular HDR environments for interiors, as built file names. */
   environments?: Record<string, string>;
+  /** Real Miami's data tables by id (`miami/ground`, ...), read only by the lazy Miami chunk (miami/miami-tables.ts). */
+  miami?: Record<string, MiamiTableEntry>;
 }
 
 export interface MaterialEntry {
@@ -102,6 +105,12 @@ export class AssetLibrary {
   triangles(id: string, lod = 0): number {
     const lods = this.manifest?.models[id]?.lods;
     return lods?.[Math.min(lod, lods.length - 1)]?.triangles ?? 0;
+  }
+
+  /** A Miami data table's manifest entry and URL by id (#1551), or null when the build has none. */
+  miamiTable(id: MiamiTableId): { url: string; entry: MiamiTableEntry } | null {
+    const entry = this.manifest?.miami?.[id];
+    return entry ? { url: `${BASE}${entry.file}`, entry } : null;
   }
 
   material(name: string): MaterialEntry | null {

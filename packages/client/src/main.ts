@@ -4820,7 +4820,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
      */
     get miami() {
       const heroes = miamiView?.heroes;
-      return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, heroes: heroes?.heroes ?? 0, heroProblems: heroes ? [...heroes.problems] : [] };
+      return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, heroes: heroes?.heroes ?? 0, heroProblems: heroes ? [...heroes.problems] : [], tables: miamiView?.tables?.counts ?? null };
     },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
@@ -7414,7 +7414,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
               // ?groundtest (or ?groundtest=6, its height in m): Miami drawn on a test hill (world/miami/ground-mesh.ts
               // miamiTestHill; the drawing only, not the physics).
               const hill = new URLSearchParams(location.search).get('groundtest');
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), hill === null ? undefined : Number(hill) || 2);
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id));
               world.scene.add(miamiView.group);
             }
           })
