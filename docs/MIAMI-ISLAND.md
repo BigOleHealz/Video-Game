@@ -325,3 +325,5 @@ Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 �
 ## 14. Issues
 
 Epic #1207. Phases: MI0 #1192, MI1 #1193, MI2 #1194, MI3 #1195, MI4 #1196, MI5 #1197, MI6 #1198, MI7 #1199, MI8 #1200, MI9 #1201, MI10 #1202, MI11 #1203, MI12 #1204, MI13 #1205, MI14 #1206. Handoff comments go on the phase issue.
+
+Ticket map v2 (2026-12-11): the phases split into about 340 agent-sized tickets (one landmark, fabric tile, crossing, island or system slice each), listed on epic #1207. Every ticket body has Goal, Scope, Inputs, Requirements covered, Acceptance criteria, Visual checks, Performance limits, Network and protocol, Dependencies and Definition of done. **`docs/miami/requirements-matrix.md`** maps every requirement in this spec, the research packet, handoff 2 and the landmark table (948 rows) to the tickets that deliver it; a requirement with no ticket is a bug in the plan. When a ticket changes what it delivers, update the matrix in the same docs PR.
