@@ -89,7 +89,7 @@ async function settle(page: Page, bytes: () => number): Promise<number> {
   return before;
 }
 
-type Groups = Record<string, { main: number; shadow: number; triangles: number }>;
+type Groups = Record<string, { main: number; shadow: number; triangles: number; shadowTriangles?: number }>;
 
 /** The worst frame's counts over a short window, since shadow and post passes vary by frame. */
 async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
@@ -110,7 +110,7 @@ async function sampleFrames(page: Page, ms: number, withGroups: boolean): Promis
   return page.evaluate(async ({ ms, withGroups }) => {
     type Geo = { index: { count: number } | null; attributes: { position?: { count: number } }; drawRange: { start: number; count: number } };
     type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; geometry?: Geo; count?: number; onBeforeRender: (...a: unknown[]) => void };
-    type Counts = Record<string, { main: number; shadow: number; triangles: number }>;
+    type Counts = Record<string, { main: number; shadow: number; triangles: number; shadowTriangles?: number }>;
     type Hook = (this: Obj, r: unknown, s: unknown, camera: { isOrthographicCamera?: boolean }) => void;
     const g = (window as unknown as { __game: { renderInfo(): RenderInfo; scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game;
     // Each render item counts as the draw that issues it, hooked on the meshes' shared onBeforeRender.
@@ -138,13 +138,17 @@ async function sampleFrames(page: Page, ms: number, withGroups: boolean): Promis
           const top = topOf(this);
           const key = top.name || top.type;
           const c = (counts[key] ??= { main: 0, shadow: 0, triangles: 0 });
-          // The sun's shadow camera is the only orthographic one in the world.
-          if (camera.isOrthographicCamera) c.shadow++;
-          else {
+          // What this draw submits: the index (or vertices) inside its draw range, times the instances.
+          const geo = this.geometry;
+          const tris = geo ? Math.round((Math.min(geo.drawRange.count, (geo.index?.count ?? geo.attributes.position?.count ?? 0) - geo.drawRange.start) / 3) * (this.count ?? 1)) : 0;
+          // The sun's shadow camera is the only orthographic one in the world. Its triangles count in renderInfo's total
+          // too (about a third of Low's), so they're kept apart: `triangles` stays the view pass's.
+          if (camera.isOrthographicCamera) {
+            c.shadow++;
+            c.shadowTriangles = (c.shadowTriangles ?? 0) + tris;
+          } else {
             c.main++;
-            // What this draw submits: the index (or vertices) inside its draw range, times the instances.
-            const geo = this.geometry;
-            if (geo) c.triangles += Math.round((Math.min(geo.drawRange.count, (geo.index?.count ?? geo.attributes.position?.count ?? 0) - geo.drawRange.start) / 3) * (this.count ?? 1));
+            c.triangles += tris;
           }
         };
       }
