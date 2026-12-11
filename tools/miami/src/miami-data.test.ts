@@ -191,7 +191,7 @@ describe('the Miami frame (docs/miami/ARCHITECTURE.md section 3)', () => {
     expect(py && [Number(py[1]), Number(py[2])]).toEqual([...MIAMI_ORIGIN]);
     // Each data file records the origin its coordinates were written with (tools/miami/py/reframe.py moves them).
     let recorded = 0;
-    for (const f of readdirSync(MIAMI_DATA_DIR)) {
+    for (const f of readdirSync(MIAMI_DATA_DIR).filter((n) => n.endsWith('.json'))) {
       const m = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000).match(/"miamiOrigin":\s*\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/);
       if (!m) continue;
       recorded++;
