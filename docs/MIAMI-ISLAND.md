@@ -31,7 +31,7 @@ The owner's draft build brief (2026-12-10), kept verbatim because every phase an
 
 ## 2. The research packet (what we have)
 
-Pinned at commit `7bc65fbefd09a31fcc61c169542a20e946df730a` (branch `codex/miami-data-handoff`, not on main), folder `docs/miami-recreation/data/`. Read it with `git fetch origin 7bc65fbefd09a31fcc61c169542a20e946df730a && git show 7bc65fb:docs/miami-recreation/data/<file>`. **Don't merge the packet into main** (county-derived vectors; see Rights). Tools read it from the pinned commit or a local checkout path.
+The [research packet](miami-recreation/data/README.md) and [Biscayne Bay island supplement](miami-recreation/data/islands/README.md) live under `docs/miami-recreation/data/`. The original pilot and expanded island snapshots remain pinned at `7bc65fbefd09a31fcc61c169542a20e946df730a` and `a8a17c91f793fa33cd3088fee13999da86aafa6b`. The owner's approval to archive the packet on main covers research reference files. The shipping-source rules in section 5 still apply.
 
 | File | Records | Use |
 | --- | ---: | --- |
@@ -50,7 +50,7 @@ Pinned at commit `7bc65fbefd09a31fcc61c169542a20e946df730a` (branch `codex/miami
 
 Frame: origin **Ocean Drive and 5th Street** (WGS84 −80.1319218, 25.7746580), UTM 17N. Local `x = E − 587042.398`, `z = 2851015.762 − N`, metres; x east, z south, y up (same handedness as the game). NAVD88 elevations are absolute.
 
-Gaps the packet itself lists: no continuous terrain or water surface, no seawall geometry, no surveyed dune line, partial bridge approaches and undersides, no station envelopes, no distinct shaft footprints for new towers, South Beach south of 5th St (South Pointe) not covered.
+The island supplement adds 4 m bare-earth terrain for 17 areas, 5,556 building footprint parts, 1,084 street segments, 219 bridge deck samples and 34 landmark and waterfront controls. The original pilot gaps include continuous terrain outside the new island coverage, water and bathymetry, seawall geometry, surveyed dune lines, bridge undersides, station envelopes, distinct new tower shafts, and detailed South Pointe coverage. See the [island placement checks](miami-recreation/data/islands/requirements.md#placement-checks).
 
 **Scale check (correcting earlier rough numbers):** South Beach 5th–17th is about **1.95 km** north–south and 1.45 km from West Avenue to the sand. Brickell/Downtown is **2.6 km × 4.9 km**. Brickell's easternmost footprints (local x −4950) to South Beach's West Avenue (−1059) is about **3.9 km of open bay**. With the bay, the islands between and a margin, the new area is about **9 km × 5.6 km**: bigger than the whole current world (about 5.9 × 3.8 km), though most of it is water.
 
@@ -213,6 +213,21 @@ Every room holds the whole world, Render's starter box is 512 MB with two rooms 
 
 Palms, cars, traffic, pedestrians (Rocketbox), beach loungers and umbrellas, lifeguard-stand logic, café furniture (Caffè Lanterna), Beach Club party system, Club Lucero interiors and drinks, the drawbridge system (Brickell Avenue bridge), the Isla highway viaduct and ramps code (MacArthur, I-395), marine growth on piles and seawalls, the beach swash/wrack shader, Strip pools (`SWIM_POOLS`), `signs.ts` canvas text for neon, skyline tower types, the existing stucco/glass/concrete material sets. New assets source-first (ambientCG / Poly Haven CC0, then CC BY Sketchfab), each in `CREDITS.md` with `pnpm assets:credits`. No Megascans or Fab. No stylised low-poly packs.
 
+## 8b. Island research received
+
+The [island supplement](miami-recreation/data/islands/README.md) supplies terrain, building, crossing and landmark controls for the areas previously waiting on research. The next step for the affected phases is an MI0-style intake. Apply section 5's shipping-source rules, compare existing placements with the research controls, and record unresolved differences before adding detail. The phase reviews and the playable pilot boundaries in this spec still apply.
+
+| Area | Checks for intake |
+| --- | --- |
+| Venetian Islands | Match the six islands and their crossings. Keep the low fixed spans and the two drawbridge profiles distinct. |
+| Fisher Island | Preserve the ferry gap and the two main marina openings. Check building massing against the dated roof and footprint evidence. |
+| PortMiami | Keep the cruise quay, cargo wharves, bridge decks and tunnel distinct. Check recent terminal and construction sites against dated evidence. |
+| Star, Palm, Hibiscus and Watson | Match the separate access routes, low relief, waterfront form and public landmarks. |
+| Virginia Key and Key Biscayne | Use the terrain, bridge and landmark controls where they overlap the current phase scope. Treat the wider data coverage as reference for future scope decisions. |
+| Any area outside the research coverage | Keep the existing placeholder treatment until there are source controls for that area. |
+
+This applies to the relevant parts of MI3, MI4, MI10 and MI11. Check the pinned research and current phase scope before replacing any placeholder. Keep county data a cross-check and preserve the owner review gates.
+
 ## 9. What this supersedes
 
 - **The Deco District slice of the Isla Larga barrier island** (docs/PLAN.md "Slice 3, the Deco District", issue #1170, PRs #1171/#1172/#1175): its **location and its "what gets cut" compression** are superseded: real South Beach is built here at 1:1, nothing cut or reordered. **Everything else in it carries over** and is the spec for MI2 and MI5–MI7 and MI13–MI14: the iconic-building list and parody names, the Deco kit pieces, neon rules, the nightlife table and the four enterable clubs, drunk people, the instanced crowd tier, anchored crowds, lazy destruction (D0), and the owner's decisions of 2026-12-10 (Night lobby choice at 22:00, destructible heroes, crowd tier, real street names, parody building names, every recognisable building at true size).
@@ -252,6 +267,8 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 - **Bay bed:** `shared/world/miami/bank.ts` gives Biscayne Bay's 3 m flats, the Atlantic shelf and the fall into the channel (approximate depths, `docs/miami/approximations.md`).
 - **Not yet:** map tile (MI3), respawn in Miami (MI12), lobby choice (MI12). `?at=miami` drops you on the placeholder at Ocean Drive and 5th.
 - Measured (`pnpm --filter @game/server perf:miami`): idle-room heap +0.1 to 0.3 MB with Miami's lands, tick unchanged within noise; the awake zone is 51 colliders and frees them all.
+
+**Island research intake** for the affected phases is tracked in section 8b. Use the existing placeholders until the applicable clean-source data has been checked against the supplement.
 
 Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 → review 2 → MI6, MI7, MI8 → review 3 → MI9, MI10 → MI11, MI12 → MI13, MI14. This follows the brief's priority: the Ocean Drive–Lummus–beach sequence, river mouth and Brickell Key, crossings and the bay skyline come first (MI3 blockout shows all of them at true scale), then the detail.
 
