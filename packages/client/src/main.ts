@@ -9,6 +9,8 @@ import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
+import { MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiDistance } from '@game/shared';
+import type { MiamiMaterials, MiamiView } from './miami/miami-view';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
 import { BANK_SITES, bankPersonOf, bankSitesIn, nearestBankSite, protesterOf, type BankSite } from '@game/shared';
@@ -20,7 +22,7 @@ import { BUYER_LEVEL, BUYER_PED_ID, BUYER_REACH, SmugglePhase, ZONE_RADIUS, type
 import { MARE_MAIN, MARE_WING, FireCells } from '@game/shared';
 import { disposeDyes, dyeBody } from './outfit-dye';
 import { CASINO_CAST } from './casino-cast';
-import { disposeAccessories, dressBody } from './accessories';
+import { accessoryGeometries, disposeAccessories, dressBody } from './accessories';
 import { bodyOf, clipsOf, loadLook, loadOwnerCode, stripOwnerCodeFlag } from './player-look';
 import { RemoteLooks } from './remote-looks';
 import { BARS, CAFE, inLucero, ownDrawn, LUCERO, LUCERO_PARTITION, luceroPlan, luceroRoomAt } from '@game/shared';
@@ -733,6 +735,18 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let stripStreets: THREE.Group | null = null;
   /** Cayo Pilar's kerbs and road paint (buildStreets' detail), drawn only near it. */
   let pilarDetail: THREE.Group | null = null;
+  /** Real Miami's lazy view (miami/miami-view.ts): built within MIAMI_RANGE of its land, freed past MIAMI_RANGE_SLACK more. */
+  let miamiMaterials: MiamiMaterials | null = null;
+  let miamiView: MiamiView | null = null;
+  let miamiLoading = false;
+  let miamiWanted = false;
+  let miamiGone = false;
+  disposers.push(() => {
+    miamiGone = true;
+    miamiWanted = false;
+    miamiView?.dispose();
+    miamiView = null;
+  });
   let seaOats: SeaOats | null = null;
   let gladesCamp: GladesCampView | null = null;
   let pinnedCamera: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
@@ -886,7 +900,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const lawnsOf = (strip: boolean) => ({ rects: allLawns.filter(([w, n]) => onStrip(w, n) === strip), edges: allEdges.filter((e) => onStrip(e.x0, e.z0) === strip) });
     // Cayo Pilar's kerbs and paint are a group of their own, drawn only near it (its paving and beaches always are).
     const pilarRoads = new Set<Road>([...CAYO_PILAR_ROADS, ...PILAR_RAMP_ROADS]);
-    const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l)), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false), (r) => pilarRoads.has(r));
+    const streets = buildStreets({ ...layout, lands: layout.lands.filter((l) => !STRIP_LANDS.includes(l) && !l.zone), roads: layout.roads.filter((r) => !stripRoads.has(r)) }, streetMaterials, lawnsOf(false), (r) => pilarRoads.has(r));
     streets.detail.name = 'pilar-street-detail';
     streets.detail.visible = false;
     pilarDetail = streets.detail;
@@ -901,6 +915,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       world.scene.add(strip.group);
       disposers.push(() => strip.dispose());
     }
+    // Real Miami, 2 to 7 km south (docs/MIAMI-ISLAND.md): a lazy chunk, imported and built only near it (frame loop).
+    miamiMaterials = streetMaterials;
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
     const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };
@@ -922,7 +938,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     };
     world.setGroundVisible(false);
     // The bay (with the kit's streets, as before; the dev grey box has none) and the causeway out of it.
-    const { lands, shelves } = bayLands(layout.lands, SEAWALL_THICKNESS, causewayFootprints(spans));
+    // (Not real Miami's: its shores come with its own view, and the shore field would stretch over 10 km: MI3.)
+    const { lands, shelves } = bayLands(layout.lands.filter((l) => !l.zone), SEAWALL_THICKNESS, causewayFootprints(spans));
     // The tropical keys' coasts (cays.ts) foam at their beaches' waterline from a field of their own.
     // (Not Sawgrass Island's hammocks: they stand in a calm marsh behind the mangroves, with no surf.)
     const coasts = layout.lands.filter((l) => l.relief && l.outline && !GLADES_LANDS.includes(l)).map((l) => l.outline!);
@@ -1694,10 +1711,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const policeLights = new PoliceLights(16, (car, out) => fleet.bodyMatrix(car, out), profile.tier !== 'low', () => policeFleet.roof);
   world.scene.add(policeLights.group);
   // Headlights and tail lights after dark; a real headlight spot only on High (a light costs every lit shader).
-  const carLights = new CarLights(profile.maxCars && Number.isFinite(profile.maxCars) ? profile.maxCars : 64, (car, out) => fleet.bodyMatrix(car, out), (car) => {
+  const carLights = new CarLights(profile.maxCars && Number.isFinite(profile.maxCars) ? profile.maxCars : 64, (car, out, level) => fleet.bodyMatrix(car, out, level), (car) => {
     const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
     return (f?.loaded ? f : fleet).extent;
-  }, profile.tier === 'high');
+  }, profile.tier === 'high', (car) => {
+    const f = fleets[styleIndexFor(car.id, car.police, profile.carStyles)];
+    return (f?.loaded ? f : fleet).headlamp;
+  });
   world.scene.add(carLights.group);
   // Patrol boats carry a bar on the cabin roof. No real light from these: two more point lights would change every shader.
   const boatLights = new PoliceLights(4, (boat, out) => marine.matrixOf(boat.id, out), false, () => marine.roof);
@@ -3863,6 +3883,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     set hideTraffic(on: boolean) { hideTraffic = on; },
     /** Drops every drawn person and the drivers' spare bodies while on (see holdPeople above). */
     set holdPeople(on: boolean) { holdPeople = on; },
+    /** Drops home furniture and shows none while on (the perf soak counts GPU resources without it: see VenueProps.holdHomes). */
+    set holdHomes(on: boolean) { if (venueProps) venueProps.holdHomes = on; },
     /** People drawn and driver bodies held for reuse: all 0 a frame after holdPeople is set. */
     get peopleHeld() { return pedView.drawn + drivers.drawn + drivers.spares + boatCrewView.drawn + boatCrewView.spares; },
     /**
@@ -4335,11 +4357,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     drawnPeople: () => pedView.drawnIds(),
     get seaWarm() { return !haveAssets || seaLife.allWarm; },
     /** Warms sea life up now (tests that count GPU resources), resolving once it's done. */
-    warmSea: () => warmSea(),
+    warmSea: () => warmSea().then(() => (haveAssets ? seaLife.upload(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     /** Where each sea-life warm-up's time went (load, compile, herd), for the perf soak's log. */
     get seaWarmTimes() { return seaLife.warmTimes; },
     /** Loads the cash truck guards' bodies onto the GPU (done when the first truck sets out; the soak does it up front). */
     warmGuards: () => warmGuards(),
+    /** Draws every accessory the street cast can wear once, so it is on the GPU (tests that count GPU resources; a game uploads each on first sight). */
+    warmAccessories: () => pedsWarmed.then(() => (haveAssets ? pedView.warmAccessories(renderer, world.scene, camera, shaderBuilds.hurry) : undefined)),
     get backend() { return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2'; },
     get tier() { return profile.tier; },
     get assets() { return haveAssets; },
@@ -4446,6 +4470,21 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** The vehicle a Use press would get into now (0 for none). */
     get boardable() { return predictor?.state ? sim.boardableVehicle(predictor.state)?.id ?? 0 : -1; },
     renderInfo: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+    /**
+     * Of renderInfo()'s geometries and textures, how many are shared, load-once resources on the GPU: the loaded models'
+     * (AssetLibrary.modelResources) and the accessories' cache. Both are bounded, so the perf soak takes them out of its
+     * growth check: which of them the laps happened to draw first moved the totals with no leak.
+     */
+    sharedOnGpu: () => {
+      const r = renderer as unknown as { _geometries?: { has(g: object): boolean }; info: { memoryMap?: WeakMap<object, unknown> } };
+      const { geometries, textures } = haveAssets ? assets.modelResources() : { geometries: new Set<THREE.BufferGeometry>(), textures: new Set<THREE.Texture>() };
+      for (const g of accessoryGeometries()) geometries.add(g);
+      let geo = 0;
+      let tex = 0;
+      for (const g of geometries) if (r._geometries?.has(g)) geo++;
+      for (const t of textures) if (r.info.memoryMap?.has(t)) tex++;
+      return { geometries: geo, textures: tex };
+    },
     /** Isla Larga's dressing: triangles drawn per mesh (visible meshes only) and the draws. */
     islaDressing: () => islaDressingView?.stats() ?? null,
     /** Hides Isla Larga's dressing (A/B measurements). */
@@ -4650,6 +4689,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     },
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
+    /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
+    get miami() { return { view: miamiView !== null, colliders: sim.physics.zoneBuilt('miami') }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -4794,6 +4835,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     if (predictor?.state) {
       sim.physics.buildIslesNear(predictor.state.x, predictor.state.z, ISLE_REACH);
       sim.physics.buildIslesNear(camera.position.x, camera.position.z, ISLE_REACH);
+      // Real Miami's colliders, as the server's zone has them: built near the player, freed once well clear.
+      const miami = miamiDistance(predictor.state.x, predictor.state.z);
+      if (miami <= MIAMI_ZONE_REACH) sim.physics.buildZone('miami');
+      else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
     }
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);
@@ -6941,6 +6986,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const f = styleIndexFor(car.id, car.police, profile.carStyles);
       fleetCars[fleets[f]!.loaded ? f : 0]!.push(car);
     }
+    // Head, tail and brake lamp levels, which the fleets light the models' own lenses by.
+    carLights.prepare(carPoses, frameDt);
     fleets.forEach((f, i) => f.update(fleetCars[i]!, frameDt, camera, profile.carRange));
     // The cash truck's armoured box rides its cab, drawn only while the cab is (its own model, not a stand-in while that loads).
     truckCar = truckState?.vehicle ? carPoses.find((c) => c.id === truckState!.vehicle) : undefined;
@@ -7192,6 +7239,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const mask = (near ? 1 << FAR_STRIP : 0) | (nearPilar ? 1 << FAR_PILAR : 0);
       lamps.limit(mask);
       props?.limitSignals(mask);
+    }
+    {
+      // Real Miami's ground and bay bed: imported and built as the camera comes within MIAMI_RANGE of its land, freed
+      // when it's MIAMI_RANGE_SLACK past that.
+      const d = miamiDistance(camera.position.x, camera.position.z);
+      miamiWanted = d < MIAMI_RANGE || (miamiWanted && d < MIAMI_RANGE + MIAMI_RANGE_SLACK);
+      if (miamiWanted && !miamiView && !miamiLoading && miamiMaterials) {
+        miamiLoading = true;
+        const materials = miamiMaterials;
+        void import('./miami/miami-view')
+          .then(({ MiamiView }) => {
+            if (miamiWanted && !miamiView && !miamiGone) {
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea));
+              world.scene.add(miamiView.group);
+            }
+          })
+          .catch((e: unknown) => console.warn('Miami view failed to load', e))
+          .finally(() => {
+            miamiLoading = false;
+          });
+      } else if (!miamiWanted && miamiView) {
+        miamiView.dispose();
+        miamiView = null;
+      }
     }
     gladesCamp?.frame(camera.position);
     gladesWorks?.setNight(world.night);

@@ -1,0 +1,83 @@
+/**
+ * Types and a loader for the MI0 Miami data in assets/miami (docs/MIAMI-ISLAND.md section 6). Written by
+ * tools/miami/py (Overture/OSM outlines, NOAA 2021 LiDAR heights, NOAA CUSP shoreline, packet landmark facts).
+ * Coordinates are world metres: x east, z south, Ocean Drive and 5th Street at MIAMI_ORIGIN.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const MIAMI_ORIGIN = [4500, 4100] as const;
+export const MIAMI_DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/miami');
+
+export type RoofSource = 'lidar-2021' | 'osm-height' | 'osm-levels' | 'published' | 'planned' | 'estimate';
+export type RoofConfidence = 'measured' | 'published' | 'estimated';
+export type Appearance = 'existing' | 'future-complete' | 'construction' | 'cleared-lot' | 'omit';
+export type Pt = [number, number];
+
+export interface MiamiBuilding {
+  id: string;
+  osm: string;
+  district: 'south-beach' | 'south-pointe' | 'brickell' | 'downtown' | 'outer';
+  place?: string;
+  outline: Pt[];
+  holes?: Pt[][];
+  roofM: number;
+  roofSource: RoofSource;
+  roofConfidence: RoofConfidence;
+  /** Highest roof level with real area, for podium-plus-tower polygons (LiDAR `multi-level` flag). */
+  roofTopM?: number;
+  groundNavd88?: number;
+  lidarFlags?: string[];
+  name?: string;
+  levels?: number;
+  landmark?: string;
+}
+
+export interface MiamiBuildingPart {
+  id: string;
+  osm: string;
+  buildingId: string | null;
+  outline: Pt[];
+  roofM?: number;
+  roofSource?: RoofSource;
+  roofConfidence?: RoofConfidence;
+  minHeightM?: number;
+  levels?: number;
+  name?: string;
+}
+
+export interface MiamiLandmark {
+  key: string;
+  kind: string;
+  district: string;
+  realName: string;
+  realAddress: string;
+  gameName: string | null;
+  gameNamePending: string | null;
+  status2026: string | null;
+  statusEvidenceDate: string | null;
+  appearance: Appearance | null;
+  appearanceSource: string | null;
+  measuredRoofM: number | null;
+  publishedHeightM: number | null;
+  plannedHeightM: number | null;
+  site: Pt | null;
+  siteSource: string | null;
+  buildingId: string | null;
+  partId?: string;
+  locatedBy: string | null;
+  sources: string[];
+  shafts?: { key: string; site: Pt; measuredRoofM: number }[];
+}
+
+interface Doc<T> {
+  meta: Record<string, unknown>;
+  items: T[];
+}
+
+const read = <T>(name: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR, name), 'utf8')) as T;
+
+export const loadBuildings = (): Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] } =>
+  read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings.json');
+export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');

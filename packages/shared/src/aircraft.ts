@@ -3,7 +3,7 @@ import type { PhysicsWorld } from './physics';
 import type { VehicleHooks, VehicleState } from './vehicle';
 import type { Bounds } from './world/block';
 import { VehicleModel } from './boat';
-import { WATER_LEVEL } from './water';
+import { pastRects, WATER_LEVEL } from './water';
 import { quantYaw, yawFrom } from './net/codec';
 import type { Ray, WeaponDef } from './combat';
 import { RocketKind } from './rockets';
@@ -504,7 +504,7 @@ export function aircraftCrashDamage(v: Pick<VehicleState, 'model'>, incoming: nu
  * and reports impacts through `hooks.crash`. `input` is the pilot's, or NO_PILOT for an empty cockpit; a burning
  * aircraft (health 0) ignores it and goes down.
  */
-export function stepAircraft(v: VehicleState, input: FlyInput, dt: number, piloted: boolean, physics?: PhysicsWorld, hooks?: VehicleHooks, airspace?: Bounds): VehicleState {
+export function stepAircraft(v: VehicleState, input: FlyInput, dt: number, piloted: boolean, physics?: PhysicsWorld, hooks?: VehicleHooks, airspace?: readonly Bounds[]): VehicleState {
   const spec = aircraftSpec(v);
   const dying = v.health === 0 && !v.wrecked;
   // Sinking only goes on over the bay. One on dry ground has been put back on its pad (a respawn): the wire doesn't
@@ -832,20 +832,19 @@ export function attitudeFrom(r: { x: number; y: number; z: number }, u: { x: num
 }
 
 /** Out at the edge of the airspace, near a backdrop coast or at the ceiling: the move outward stops there, and it slides along. */
-function keepInAirspace(v: VehicleState, b: Bounds, dt: number, keepSpeed: boolean): void {
+function keepInAirspace(v: VehicleState, airspace: readonly Bounds[], dt: number, keepSpeed: boolean): void {
   const vel = airVelocity(v);
   let out = false;
-  const m = AIRSPACE_MARGIN;
   // Each edge it's past: how far past the soft edge (m, positive outward) and the unit direction outward. The airspace's
-  // four sides, and the nearest far land's coast.
+  // edge, and the nearest far land's coast.
   const edges: { past: number; hard: number; nx: number; nz: number }[] = [];
   const side = (past: number, nx: number, nz: number, hard = AIRSPACE_HARD) => {
     if (past > 0) edges.push({ past, hard, nx, nz });
   };
-  side(b.west - m - v.x, -1, 0);
-  side(v.x - b.east - m, 1, 0);
-  side(b.north - m - v.z, 0, -1);
-  side(v.z - b.south - m, 0, 1);
+  // Past the airspace's rectangles (the sea's: its walls stand about AIRSPACE_MARGIN past the outermost lands), by how
+  // far and which way out. (Since Miami, one box round every land would take in kilometres with no sea under them.)
+  const past = pastRects(airspace, v.x, v.z);
+  side(past.past, past.nx, past.nz);
   const far = farLandEdge(v.x, v.z);
   if (far) side(FAR_LAND_SOFT - far.off, far.nx, far.nz, FAR_LAND_SOFT - FAR_LAND_STOP);
   if (keepSpeed) {

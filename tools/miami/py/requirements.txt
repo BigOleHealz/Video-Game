@@ -1,0 +1,10 @@
+# Offline data tools (not needed to build or play the game). pip install -r tools/miami/py/requirements.txt
+numpy>=2
+pyproj>=3.7
+shapely>=2.1
+pyarrow>=22
+fsspec>=2025.1
+aiohttp>=3.12
+requests>=2.32
+laspy>=2.7
+lazrs>=0.8

@@ -517,8 +517,13 @@ interface HistorySlot {
   tick: number;
   players: Target[];
   people: Target[];
+  /** By id: built from `poses` the first time anything asks (carsAt), since most ticks nothing does. */
   cars: Map<number, CarPose>;
   poses: CarPose[];
+  /** How many of `poses` this tick filled. */
+  count: number;
+  /** Whether `cars` holds this tick's poses yet. */
+  built: boolean;
 }
 
 /** What a round meets on its way through cars: a pane it cracks, the person at a wheel, or a car body that stops it. */
@@ -1460,8 +1465,20 @@ export class Combat {
 
   /** Cars as they stood at `tick` (the nearest recorded tick at or before it). */
   private carsAt(tick: number): Map<number, CarPose> | undefined {
-    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.tick <= tick) return this.history[i]!.cars;
-    return this.history[0]?.cars;
+    let slot = this.history[0];
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (this.history[i]!.tick <= tick) {
+        slot = this.history[i];
+        break;
+      }
+    }
+    if (!slot) return undefined;
+    if (!slot.built) {
+      slot.cars.clear();
+      for (let i = 0; i < slot.count; i++) slot.cars.set(slot.poses[i]!.id, slot.poses[i]!);
+      slot.built = true;
+    }
+    return slot.cars;
   }
 
   /**
@@ -3368,7 +3385,7 @@ export class Combat {
    * thousands of survivors to copy, and its pauses landed mid-tick.
    */
   private record(tick: number): void {
-    const slot = this.history.length >= HISTORY ? this.history.shift()! : { tick, players: [], people: [], cars: new Map<number, CarPose>(), poses: [] };
+    const slot = this.history.length >= HISTORY ? this.history.shift()! : { tick, players: [], people: [], cars: new Map<number, CarPose>(), poses: [], count: 0, built: false };
     slot.tick = tick;
     slot.players.length = 0;
     for (const [id, p] of this.sim.players) if (!isDead(p) && !p.vehicle) slot.players.push(keep(slot, id, p.x, p.y, p.z, p.stance || undefined, p.yaw));
@@ -3376,7 +3393,6 @@ export class Combat {
     for (const t of this.peds?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
     for (const t of this.police?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
     for (const t of this.zombies?.targets() ?? []) slot.players.push(keep(slot, t.id, t.x, t.y, t.z, t.stance, t.yaw));
-    slot.cars.clear();
     let n = 0;
     for (const v of this.sim.vehicles.values()) {
       const pose = slot.poses[n] ?? (slot.poses[n] = { id: 0, x: 0, y: 0, z: 0, yaw: 0 });
@@ -3386,8 +3402,9 @@ export class Combat {
       pose.y = v.y;
       pose.z = v.z;
       pose.yaw = v.yaw;
-      slot.cars.set(v.id, pose);
     }
+    slot.count = n;
+    slot.built = false;
     this.history.push(slot);
   }
 

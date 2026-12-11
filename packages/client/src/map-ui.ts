@@ -642,7 +642,7 @@ export class MapUi {
     c.font = '700 12px system-ui,sans-serif';
     c.fillStyle = 'rgba(255,255,255,.55)';
     for (const l of this.layout.lands) {
-      if (l.kind === 'bridge' || l.west - l.east > -60 || l.south - l.north < 60 || l.name.includes('beach') || l.name.includes('lawn') || l.name.includes('landing')) continue;
+      if (l.zone || l.kind === 'bridge' || l.west - l.east > -60 || l.south - l.north < 60 || l.name.includes('beach') || l.name.includes('lawn') || l.name.includes('landing')) continue;
       const s = worldToScreen(v, w, h, l.west - 5, (l.north + l.south) / 2);
       c.fillText(l.name.toUpperCase(), s.x, s.z);
     }
