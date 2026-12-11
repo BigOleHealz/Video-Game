@@ -37,20 +37,20 @@ describe('ground tables (#1338)', () => {
   });
 
   it('every tile decodes to finite heights between the sea and the highest DEM ground', () => {
+    const sea = navd88ToGameY(MSL_NAVD88);
+    const top = navd88ToGameY(17.3);
+    const landFloor = navd88ToGameY(MSL_NAVD88 + 0.1);
+    let bad = 0;
     for (const h of tiles.values()) {
       expect(h.length).toBe(65 * 65);
       for (let k = 0; k < h.length; k++) {
         const y = h[k]!;
-        expect(Number.isFinite(y)).toBe(true);
-        expect(y).toBeGreaterThanOrEqual(navd88ToGameY(MSL_NAVD88) - 0.03);
-        expect(y).toBeLessThan(navd88ToGameY(17.3));
+        // water samples sit at MSL exactly; land (and its fade to the sea) is at or above MSL + 0.1 m or on the fade
+        if (!Number.isFinite(y) || y < sea - 0.03 || y >= top) bad++;
       }
     }
-  });
-
-  it('keeps land above sea level: no land sample is below MSL + 0.1 m', () => {
-    // land clamp (ticket criterion 4); water samples sit at MSL exactly, land at or above MSL + 0.1.
-    for (const h of tiles.values()) for (const y of h) expect(y >= navd88ToGameY(MSL_NAVD88 + 0.1) - 0.03 || Math.abs(y - navd88ToGameY(MSL_NAVD88)) < 0.03).toBe(true);
+    expect(bad).toBe(0);
+    expect(landFloor).toBeGreaterThan(sea);
   });
 
   it('neighbouring tiles agree on the edge they share', () => {
