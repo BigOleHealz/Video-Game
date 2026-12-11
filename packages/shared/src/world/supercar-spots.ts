@@ -11,7 +11,7 @@ import { isSupercarSpot } from '../vehicle';
  * and its spawn), from the pools isSupercarSpot allows; never reuse or change one.
  */
 export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number; at?: Pose }[] = [
-  // The main map and Isla Larga: ids 12 to 22.
+  // The main map and Isla Larga: ids 12 to 24.
   { place: 'strip-avenue', id: 12 },
   { place: 'airport-terminal', id: 13 },
   { place: 'jet-center', id: 14 },
@@ -22,9 +22,8 @@ export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number; at?: Po
   { place: 'mudshark-airport', id: 19 },
   { place: 'apron-underpass', id: 20 },
   { place: 'palazzo', id: 21 },
-  { place: 'casa-luma', id: 22 },
-  { place: 'bank', id: 23 },
   { place: 'military', id: 24 },
+  // (ids 22 and 23 were Casa Luma and the bank: a parked car in their busy x=0 avenue changes city traffic and broke road-rubble.test; left unused, don't park cars on a traffic avenue)
   // The Miami area (MI3 blockout, MI4 crossings, the Deco hotels): their poses (a lane on the nearest street from the
   // blockout's street data, or 8 m ahead of the place's start on a causeway), skipped while the place isn't in the layout,
   // so each appears when its branch merges. A rebuilt street moves its car: redo the pose.

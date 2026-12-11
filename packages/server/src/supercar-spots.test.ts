@@ -9,7 +9,7 @@ describe('supercars at the place links', () => {
   const spots = supercarSpots(CITY_WITH_BASE);
 
   it('parks a Cheetah beside most listed places, with unique ids in the reserved range', () => {
-    expect(spots.length).toBeGreaterThanOrEqual(11);
+    expect(spots.length).toBeGreaterThanOrEqual(9);
     expect(new Set(spots.map((s) => s.id)).size).toBe(spots.length);
     for (const s of spots) {
       expect(isSupercarSpot(s.id), s.place).toBe(true);
