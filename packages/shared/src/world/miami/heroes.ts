@@ -14,10 +14,10 @@ export interface MiamiHero {
 }
 
 export const MIAMI_HEROES: readonly MiamiHero[] = [
-  { key: 'colony', buildingId: 'sb-w435587753' },
+  { key: 'colony', buildingId: 'sb-w435587753', place: 'coloni' },
   { key: 'breakwater', buildingId: 'sb-w380875541', place: 'breakwaiter' },
   { key: 'clevelander', buildingId: 'sb-w688392280', place: 'brooklyner' },
-  { key: 'cardozo', buildingId: 'sb-w380861903' },
+  { key: 'cardozo', buildingId: 'sb-w380861903', place: 'cardoza' },
 ];
 
 export const MIAMI_HERO_IDS: ReadonlySet<string> = new Set(MIAMI_HEROES.map((h) => h.buildingId));

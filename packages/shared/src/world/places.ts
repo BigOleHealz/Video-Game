@@ -112,6 +112,11 @@ export const PLACES: readonly PlaceSpec[] = [
   // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
   // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
   { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
+  // Miami's first four hero hotels (MI5, assets/miami/facades): across Ocean Drive from each front, looking at it.
+  { id: 'coloni', name: 'Miami: The Coloni (Colony Hotel, 736 Ocean Drive)', x: 4580, z: 3798, look: { x: 4549, z: 3792 } },
+  { id: 'breakwaiter', name: 'Miami: The Breakwaiter (Breakwater, 940 Ocean Drive)', x: 4640, z: 3522, look: { x: 4602, z: 3515 } },
+  { id: 'brooklyner', name: 'Miami: The Brooklyner pool deck (Clevelander, 1020 Ocean Drive)', x: 4645, z: 3437, look: { x: 4600, z: 3426 } },
+  { id: 'cardoza', name: 'Miami: The Cardoza (Cardozo, 1300 Ocean Drive)', x: 4694, z: 3052, look: { x: 4682, z: 3049 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

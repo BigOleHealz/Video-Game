@@ -91,3 +91,15 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
     before.dispose();
   });
 });
+
+describe('Miami hero places (MI5)', () => {
+  it('drops a player across Ocean Drive from each hero hotel with a place, facing it', async () => {
+    const { MIAMI_HEROES } = await import('./heroes');
+    for (const h of MIAMI_HEROES.filter((x) => x.place)) {
+      const start = placeStart(layout, h.place!);
+      expect(start, h.place).not.toBeNull();
+      expect(start!.sea, h.place).toBe(false);
+      expect(miamiDistance(start!.x, start!.z), h.place).toBe(0);
+    }
+  });
+});
