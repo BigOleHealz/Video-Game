@@ -1,0 +1,2165 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "vertical_datum": "NAVD88",
+    "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+    "relative_0p15m_target": "Conditional local fit at retained profiles. Absolute horizontal LiDAR specification is \u00b11.15 m at 95%.",
+    "usage": "Additive to handoff-4c. Replace only IDs explicitly linked and see the companion baseline review for geometry to withhold."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "gb5-key-walk-01",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5458.866,
+            887.782
+          ],
+          [
+            -5458.529,
+            889.522
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-key-walk-01",
+        "area": "Brickell Key west podium baywalk",
+        "kind": "terrace_edge",
+        "replaces": "grade-brickell-key-west",
+        "upper_m_navd88": 5.619,
+        "lower_m_navd88": 1.229,
+        "median_profile_rise_m": 4.39,
+        "basis": "measured",
+        "confidence": "low",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.0,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318751L.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://websites.kw-ic.com/brickellkeymaster/",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": -0.144,
+            "x_m": -5458.866,
+            "z_m": 887.782,
+            "lower_m_navd88": 1.269,
+            "upper_m_navd88": 5.649,
+            "upper_side": "left",
+            "lower_count": 306,
+            "upper_count": 447,
+            "return_gap_m": -0.115,
+            "relative_half_gap_m": 0.057,
+            "station_m": 4.77
+          },
+          {
+            "offset_m": -0.361,
+            "x_m": -5458.529,
+            "z_m": 889.522,
+            "lower_m_navd88": 1.189,
+            "upper_m_navd88": 5.589,
+            "upper_side": "left",
+            "lower_count": 294,
+            "upper_count": 326,
+            "return_gap_m": 0.169,
+            "relative_half_gap_m": 0.085,
+            "station_m": 6.529
+          }
+        ],
+        "notes": "West condominium podium terrace above the shore path. Upper is the exposed slab surface; lower is the basin-facing paving. Short two-station control beside the lower Baywalk. The 4c west podium's offshore line is unsuitable."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-key-east-02",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5178.988,
+            918.637
+          ],
+          [
+            -5179.252,
+            921.038
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-key-east-02",
+        "area": "Brickell Key east podium baywalk",
+        "kind": "terrace_edge",
+        "replaces": null,
+        "upper_m_navd88": 3.834,
+        "lower_m_navd88": 1.869,
+        "median_profile_rise_m": 1.965,
+        "basis": "measured",
+        "confidence": "low",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.0,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318751L.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://websites.kw-ic.com/brickellkeymaster/",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "right",
+        "profiles": [
+          {
+            "offset_m": 0.439,
+            "x_m": -5178.988,
+            "z_m": 918.637,
+            "lower_m_navd88": 1.889,
+            "upper_m_navd88": 3.829,
+            "upper_side": "right",
+            "lower_count": 146,
+            "upper_count": 297,
+            "return_gap_m": -0.051,
+            "relative_half_gap_m": 0.025,
+            "station_m": 5.846
+          },
+          {
+            "offset_m": -0.305,
+            "x_m": -5179.252,
+            "z_m": 921.038,
+            "lower_m_navd88": 1.849,
+            "upper_m_navd88": 3.839,
+            "upper_side": "right",
+            "lower_count": 144,
+            "upper_count": 96,
+            "return_gap_m": 0.033,
+            "relative_half_gap_m": 0.025,
+            "station_m": 8.144
+          }
+        ],
+        "notes": "East condominium lower terrace edge above the perimeter walk. Short two-station control where the separate exposed bands are repeatable."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-bay-amph-01",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5444.355,
+            -179.643
+          ],
+          [
+            -5442.458,
+            -180.512
+          ],
+          [
+            -5434.533,
+            -182.417
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-bay-amph-01",
+        "area": "Bayfront Park amphitheater north bowl",
+        "kind": "terrace_edge",
+        "replaces": "grade-bayfront-bowl",
+        "upper_m_navd88": 4.402,
+        "lower_m_navd88": 3.872,
+        "median_profile_rise_m": 0.49,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.308,
+        "relative_0p15m_target_met": false,
+        "edge_alignment_fit_max_residual_m": 0.191,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318451P.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://www.bayfrontparkmiami.com/bayfront-park",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": -0.584,
+            "x_m": -5444.355,
+            "z_m": -179.643,
+            "lower_m_navd88": 3.872,
+            "upper_m_navd88": 4.402,
+            "upper_side": "left",
+            "lower_count": 458,
+            "upper_count": 447,
+            "return_gap_m": 0.614,
+            "relative_half_gap_m": 0.307,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": -0.136,
+            "x_m": -5442.458,
+            "z_m": -180.512,
+            "lower_m_navd88": 3.952,
+            "upper_m_navd88": 4.432,
+            "upper_side": "left",
+            "lower_count": 445,
+            "upper_count": 445,
+            "return_gap_m": 0.613,
+            "relative_half_gap_m": 0.307,
+            "station_m": 3.287
+          },
+          {
+            "offset_m": 0.052,
+            "x_m": -5434.533,
+            "z_m": -182.417,
+            "lower_m_navd88": 3.862,
+            "upper_m_navd88": 4.352,
+            "upper_side": "left",
+            "lower_count": 455,
+            "upper_count": 447,
+            "return_gap_m": 0.615,
+            "relative_half_gap_m": 0.308,
+            "station_m": 11.436
+          }
+        ],
+        "notes": "Outer edge of the north bowl's paved concourse next to the sloped amphitheater lawn. Local interface includes a sloped shoulder; the elevations are opposite surfaces, not a vertical riser."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-bay-hills-01",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5451.198,
+            141.199
+          ],
+          [
+            -5449.433,
+            142.815
+          ],
+          [
+            -5447.542,
+            144.273
+          ],
+          [
+            -5445.626,
+            145.699
+          ],
+          [
+            -5443.777,
+            147.208
+          ],
+          [
+            -5441.917,
+            148.705
+          ],
+          [
+            -5440.216,
+            150.402
+          ],
+          [
+            -5438.233,
+            151.744
+          ],
+          [
+            -5436.312,
+            153.164
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-bay-hills-01",
+        "area": "Bayfront Park Tina Hills pavilion",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 2.348,
+        "lower_m_navd88": 2.028,
+        "median_profile_rise_m": 0.32,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.204,
+        "relative_0p15m_target_met": false,
+        "edge_alignment_fit_max_residual_m": 0.204,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318751D.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://www.bayfrontparkmiami.com/bayfront-park",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "right",
+        "profiles": [
+          {
+            "offset_m": 0.038,
+            "x_m": -5451.198,
+            "z_m": 141.199,
+            "lower_m_navd88": 2.018,
+            "upper_m_navd88": 2.348,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 150,
+            "return_gap_m": 0.174,
+            "relative_half_gap_m": 0.087,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": -0.127,
+            "x_m": -5449.433,
+            "z_m": 142.815,
+            "lower_m_navd88": 2.018,
+            "upper_m_navd88": 2.348,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 161,
+            "return_gap_m": 0.063,
+            "relative_half_gap_m": 0.031,
+            "station_m": 3.637
+          },
+          {
+            "offset_m": -0.091,
+            "x_m": -5447.542,
+            "z_m": 144.273,
+            "lower_m_navd88": 2.028,
+            "upper_m_navd88": 2.348,
+            "upper_side": "right",
+            "lower_count": 155,
+            "upper_count": 156,
+            "return_gap_m": 0.005,
+            "relative_half_gap_m": 0.025,
+            "station_m": 6.025
+          },
+          {
+            "offset_m": -0.013,
+            "x_m": -5445.626,
+            "z_m": 145.699,
+            "lower_m_navd88": 2.028,
+            "upper_m_navd88": 2.368,
+            "upper_side": "right",
+            "lower_count": 148,
+            "upper_count": 169,
+            "return_gap_m": 0.181,
+            "relative_half_gap_m": 0.09,
+            "station_m": 8.412
+          },
+          {
+            "offset_m": -0.043,
+            "x_m": -5443.777,
+            "z_m": 147.208,
+            "lower_m_navd88": 2.038,
+            "upper_m_navd88": 2.348,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 156,
+            "return_gap_m": 0.164,
+            "relative_half_gap_m": 0.082,
+            "station_m": 10.799
+          },
+          {
+            "offset_m": -0.055,
+            "x_m": -5441.917,
+            "z_m": 148.705,
+            "lower_m_navd88": 2.028,
+            "upper_m_navd88": 2.368,
+            "upper_side": "right",
+            "lower_count": 136,
+            "upper_count": 162,
+            "return_gap_m": 0.108,
+            "relative_half_gap_m": 0.054,
+            "station_m": 13.187
+          },
+          {
+            "offset_m": -0.324,
+            "x_m": -5440.216,
+            "z_m": 150.402,
+            "lower_m_navd88": 2.038,
+            "upper_m_navd88": 2.338,
+            "upper_side": "right",
+            "lower_count": 158,
+            "upper_count": 154,
+            "return_gap_m": 0.244,
+            "relative_half_gap_m": 0.122,
+            "station_m": 15.574
+          },
+          {
+            "offset_m": -0.139,
+            "x_m": -5438.233,
+            "z_m": 151.744,
+            "lower_m_navd88": 2.038,
+            "upper_m_navd88": 2.358,
+            "upper_side": "right",
+            "lower_count": 138,
+            "upper_count": 156,
+            "return_gap_m": 0.024,
+            "relative_half_gap_m": 0.025,
+            "station_m": 17.962
+          },
+          {
+            "offset_m": -0.055,
+            "x_m": -5436.312,
+            "z_m": 153.164,
+            "lower_m_navd88": 2.038,
+            "upper_m_navd88": 2.348,
+            "upper_side": "right",
+            "lower_count": 145,
+            "upper_count": 158,
+            "return_gap_m": 0.228,
+            "relative_half_gap_m": 0.114,
+            "station_m": 20.349
+          }
+        ],
+        "notes": "Stone tread of the landscaped amphitheater seating opposite the Tina Hills Pavilion."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-bay-hills-02",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5451.238,
+            142.629
+          ],
+          [
+            -5449.363,
+            144.106
+          ],
+          [
+            -5447.491,
+            145.588
+          ],
+          [
+            -5445.635,
+            147.09
+          ],
+          [
+            -5443.766,
+            148.575
+          ],
+          [
+            -5441.923,
+            150.093
+          ],
+          [
+            -5440.033,
+            151.553
+          ],
+          [
+            -5438.18,
+            153.057
+          ],
+          [
+            -5436.333,
+            154.571
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-bay-hills-02",
+        "area": "Bayfront Park Tina Hills pavilion",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 2.668,
+        "lower_m_navd88": 2.358,
+        "median_profile_rise_m": 0.31,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.104,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.022,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318751D.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://www.bayfrontparkmiami.com/bayfront-park",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "right",
+        "profiles": [
+          {
+            "offset_m": -0.026,
+            "x_m": -5451.238,
+            "z_m": 142.629,
+            "lower_m_navd88": 2.348,
+            "upper_m_navd88": 2.658,
+            "upper_side": "right",
+            "lower_count": 155,
+            "upper_count": 156,
+            "return_gap_m": 0.188,
+            "relative_half_gap_m": 0.094,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": -0.014,
+            "x_m": -5449.363,
+            "z_m": 144.106,
+            "lower_m_navd88": 2.348,
+            "upper_m_navd88": 2.668,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 160,
+            "return_gap_m": 0.141,
+            "relative_half_gap_m": 0.071,
+            "station_m": 3.637
+          },
+          {
+            "offset_m": -0.008,
+            "x_m": -5447.491,
+            "z_m": 145.588,
+            "lower_m_navd88": 2.368,
+            "upper_m_navd88": 2.678,
+            "upper_side": "right",
+            "lower_count": 149,
+            "upper_count": 160,
+            "return_gap_m": 0.177,
+            "relative_half_gap_m": 0.089,
+            "station_m": 6.025
+          },
+          {
+            "offset_m": -0.028,
+            "x_m": -5445.635,
+            "z_m": 147.09,
+            "lower_m_navd88": 2.358,
+            "upper_m_navd88": 2.658,
+            "upper_side": "right",
+            "lower_count": 152,
+            "upper_count": 153,
+            "return_gap_m": 0.127,
+            "relative_half_gap_m": 0.063,
+            "station_m": 8.412
+          },
+          {
+            "offset_m": -0.026,
+            "x_m": -5443.766,
+            "z_m": 148.575,
+            "lower_m_navd88": 2.358,
+            "upper_m_navd88": 2.668,
+            "upper_side": "right",
+            "lower_count": 159,
+            "upper_count": 151,
+            "return_gap_m": 0.16,
+            "relative_half_gap_m": 0.08,
+            "station_m": 10.799
+          },
+          {
+            "offset_m": -0.066,
+            "x_m": -5441.923,
+            "z_m": 150.093,
+            "lower_m_navd88": 2.358,
+            "upper_m_navd88": 2.698,
+            "upper_side": "right",
+            "lower_count": 145,
+            "upper_count": 163,
+            "return_gap_m": 0.155,
+            "relative_half_gap_m": 0.078,
+            "station_m": 13.187
+          },
+          {
+            "offset_m": -0.031,
+            "x_m": -5440.033,
+            "z_m": 151.553,
+            "lower_m_navd88": 2.348,
+            "upper_m_navd88": 2.678,
+            "upper_side": "right",
+            "lower_count": 154,
+            "upper_count": 160,
+            "return_gap_m": 0.181,
+            "relative_half_gap_m": 0.09,
+            "station_m": 15.574
+          },
+          {
+            "offset_m": -0.054,
+            "x_m": -5438.18,
+            "z_m": 153.057,
+            "lower_m_navd88": 2.378,
+            "upper_m_navd88": 2.688,
+            "upper_side": "right",
+            "lower_count": 149,
+            "upper_count": 162,
+            "return_gap_m": 0.208,
+            "relative_half_gap_m": 0.104,
+            "station_m": 17.962
+          },
+          {
+            "offset_m": -0.088,
+            "x_m": -5436.333,
+            "z_m": 154.571,
+            "lower_m_navd88": 2.358,
+            "upper_m_navd88": 2.658,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 154,
+            "return_gap_m": 0.185,
+            "relative_half_gap_m": 0.092,
+            "station_m": 20.349
+          }
+        ],
+        "notes": "Stone tread of the landscaped amphitheater seating opposite the Tina Hills Pavilion."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-01",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -48.051,
+            1011.832
+          ],
+          [
+            -48.721,
+            1016.611
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-01",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 2.818,
+        "lower_m_navd88": 2.403,
+        "median_profile_rise_m": 0.415,
+        "basis": "measured",
+        "confidence": "low",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.0,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.335,
+            "x_m": -48.051,
+            "z_m": 1011.832,
+            "lower_m_navd88": 2.403,
+            "upper_m_navd88": 2.803,
+            "upper_side": "left",
+            "lower_count": 131,
+            "upper_count": 127,
+            "return_gap_m": -0.12,
+            "relative_half_gap_m": 0.06,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.257,
+            "x_m": -48.721,
+            "z_m": 1016.611,
+            "lower_m_navd88": 2.403,
+            "upper_m_navd88": 2.833,
+            "upper_side": "left",
+            "lower_count": 123,
+            "upper_count": 114,
+            "return_gap_m": 0.165,
+            "relative_half_gap_m": 0.083,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-02",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -46.869,
+            1011.817
+          ],
+          [
+            -47.143,
+            1014.214
+          ],
+          [
+            -47.46,
+            1016.606
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-02",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 3.283,
+        "lower_m_navd88": 2.813,
+        "median_profile_rise_m": 0.47,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.095,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.015,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.216,
+            "x_m": -46.869,
+            "z_m": 1011.817,
+            "lower_m_navd88": 2.798,
+            "upper_m_navd88": 3.283,
+            "upper_side": "left",
+            "lower_count": 114,
+            "upper_count": 123,
+            "return_gap_m": 0.191,
+            "relative_half_gap_m": 0.095,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.239,
+            "x_m": -47.143,
+            "z_m": 1014.214,
+            "lower_m_navd88": 2.848,
+            "upper_m_navd88": 3.273,
+            "upper_side": "left",
+            "lower_count": 122,
+            "upper_count": 138,
+            "return_gap_m": 0.126,
+            "relative_half_gap_m": 0.063,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.218,
+            "x_m": -47.46,
+            "z_m": 1016.606,
+            "lower_m_navd88": 2.813,
+            "upper_m_navd88": 3.283,
+            "upper_side": "left",
+            "lower_count": 128,
+            "upper_count": 130,
+            "return_gap_m": 0.139,
+            "relative_half_gap_m": 0.07,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-03",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -45.58,
+            1011.816
+          ],
+          [
+            -45.877,
+            1014.21
+          ],
+          [
+            -46.142,
+            1016.609
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-03",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 3.723,
+        "lower_m_navd88": 3.263,
+        "median_profile_rise_m": 0.46,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.071,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.011,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.205,
+            "x_m": -45.58,
+            "z_m": 1011.816,
+            "lower_m_navd88": 3.283,
+            "upper_m_navd88": 3.733,
+            "upper_side": "left",
+            "lower_count": 135,
+            "upper_count": 122,
+            "return_gap_m": 0.136,
+            "relative_half_gap_m": 0.068,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.204,
+            "x_m": -45.877,
+            "z_m": 1014.21,
+            "lower_m_navd88": 3.263,
+            "upper_m_navd88": 3.723,
+            "upper_side": "left",
+            "lower_count": 126,
+            "upper_count": 118,
+            "return_gap_m": 0.142,
+            "relative_half_gap_m": 0.071,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.236,
+            "x_m": -46.142,
+            "z_m": 1016.609,
+            "lower_m_navd88": 3.263,
+            "upper_m_navd88": 3.723,
+            "upper_side": "left",
+            "lower_count": 121,
+            "upper_count": 112,
+            "return_gap_m": 0.123,
+            "relative_half_gap_m": 0.062,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-04",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -44.285,
+            1011.815
+          ],
+          [
+            -44.56,
+            1014.212
+          ],
+          [
+            -44.849,
+            1016.608
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-04",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 4.173,
+        "lower_m_navd88": 3.713,
+        "median_profile_rise_m": 0.46,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.085,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.005,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.2,
+            "x_m": -44.285,
+            "z_m": 1011.815,
+            "lower_m_navd88": 3.723,
+            "upper_m_navd88": 4.183,
+            "upper_side": "left",
+            "lower_count": 120,
+            "upper_count": 111,
+            "return_gap_m": 0.17,
+            "relative_half_gap_m": 0.085,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.222,
+            "x_m": -44.56,
+            "z_m": 1014.212,
+            "lower_m_navd88": 3.713,
+            "upper_m_navd88": 4.173,
+            "upper_side": "left",
+            "lower_count": 118,
+            "upper_count": 117,
+            "return_gap_m": 0.149,
+            "relative_half_gap_m": 0.074,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.229,
+            "x_m": -44.849,
+            "z_m": 1016.608,
+            "lower_m_navd88": 3.713,
+            "upper_m_navd88": 4.173,
+            "upper_side": "left",
+            "lower_count": 105,
+            "upper_count": 120,
+            "return_gap_m": 0.133,
+            "relative_half_gap_m": 0.067,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-lummus-wall-07a",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            95.914,
+            -302.795
+          ],
+          [
+            96.211,
+            -300.716
+          ],
+          [
+            96.506,
+            -298.636
+          ],
+          [
+            97.194,
+            -290.263
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-lummus-wall-07a",
+        "area": "Lummus Park Serpentine Walkway north of 7th Street",
+        "kind": "wall",
+        "replaces": null,
+        "upper_m_navd88": 2.863,
+        "lower_m_navd88": 2.253,
+        "median_profile_rise_m": 0.605,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.102,
+        "geometry_definition": "wall_cap_centerline",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318455N.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://miamibeach.novusagenda.com/agendapublic/AttachmentViewer.ashx?AttachmentID=45122&ItemID=20841#page=2",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "cap_centerline",
+        "profiles": [
+          {
+            "offset_m": 0.326,
+            "x_m": 95.914,
+            "z_m": -302.795,
+            "lower_m_navd88": 2.263,
+            "upper_m_navd88": 2.863,
+            "upper_side": "cap_centerline",
+            "lower_count": 79,
+            "upper_count": 44,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.363,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.387,
+            "x_m": 96.211,
+            "z_m": -300.716,
+            "lower_m_navd88": 2.253,
+            "upper_m_navd88": 2.833,
+            "upper_side": "cap_centerline",
+            "lower_count": 83,
+            "upper_count": 47,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.399,
+            "station_m": 3.349
+          },
+          {
+            "offset_m": 0.445,
+            "x_m": 96.506,
+            "z_m": -298.636,
+            "lower_m_navd88": 2.253,
+            "upper_m_navd88": 2.863,
+            "upper_side": "cap_centerline",
+            "lower_count": 83,
+            "upper_count": 45,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.47,
+            "station_m": 5.449
+          },
+          {
+            "offset_m": 0.185,
+            "x_m": 97.194,
+            "z_m": -290.263,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.903,
+            "upper_side": "cap_centerline",
+            "lower_count": 88,
+            "upper_count": 57,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.476,
+            "station_m": 13.846
+          }
+        ],
+        "notes": "Cap and west walkway grades along the Serpentine Walkway north of 7th Street."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-lummus-wall-07b",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            97.576,
+            -283.753
+          ],
+          [
+            97.663,
+            -281.396
+          ],
+          [
+            97.691,
+            -279.038
+          ],
+          [
+            97.729,
+            -276.681
+          ],
+          [
+            97.736,
+            -274.323
+          ],
+          [
+            97.778,
+            -271.965
+          ],
+          [
+            97.789,
+            -269.607
+          ],
+          [
+            97.809,
+            -267.249
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-lummus-wall-07b",
+        "area": "Lummus Park Serpentine Walkway south of 7th Street",
+        "kind": "wall",
+        "replaces": null,
+        "upper_m_navd88": 2.87,
+        "lower_m_navd88": 2.233,
+        "median_profile_rise_m": 0.63,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.041,
+        "geometry_definition": "wall_cap_centerline",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318455N.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://miamibeach.novusagenda.com/agendapublic/AttachmentViewer.ashx?AttachmentID=45122&ItemID=20841#page=2",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "cap_centerline",
+        "profiles": [
+          {
+            "offset_m": 0.107,
+            "x_m": 97.576,
+            "z_m": -283.753,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.868,
+            "upper_side": "cap_centerline",
+            "lower_count": 77,
+            "upper_count": 39,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.405,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.142,
+            "x_m": 97.663,
+            "z_m": -281.396,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.873,
+            "upper_side": "cap_centerline",
+            "lower_count": 85,
+            "upper_count": 45,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.385,
+            "station_m": 3.608
+          },
+          {
+            "offset_m": 0.116,
+            "x_m": 97.691,
+            "z_m": -279.038,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.873,
+            "upper_side": "cap_centerline",
+            "lower_count": 86,
+            "upper_count": 48,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.46,
+            "station_m": 5.966
+          },
+          {
+            "offset_m": 0.101,
+            "x_m": 97.729,
+            "z_m": -276.681,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.823,
+            "upper_side": "cap_centerline",
+            "lower_count": 95,
+            "upper_count": 43,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.477,
+            "station_m": 8.324
+          },
+          {
+            "offset_m": 0.055,
+            "x_m": 97.736,
+            "z_m": -274.323,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.813,
+            "upper_side": "cap_centerline",
+            "lower_count": 89,
+            "upper_count": 47,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.364,
+            "station_m": 10.681
+          },
+          {
+            "offset_m": 0.043,
+            "x_m": 97.778,
+            "z_m": -271.965,
+            "lower_m_navd88": 2.223,
+            "upper_m_navd88": 2.843,
+            "upper_side": "cap_centerline",
+            "lower_count": 79,
+            "upper_count": 48,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.414,
+            "station_m": 13.039
+          },
+          {
+            "offset_m": 0.001,
+            "x_m": 97.789,
+            "z_m": -269.607,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.883,
+            "upper_side": "cap_centerline",
+            "lower_count": 76,
+            "upper_count": 57,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.447,
+            "station_m": 15.397
+          },
+          {
+            "offset_m": -0.033,
+            "x_m": 97.809,
+            "z_m": -267.249,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.913,
+            "upper_side": "cap_centerline",
+            "lower_count": 85,
+            "upper_count": 45,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.448,
+            "station_m": 17.755
+          }
+        ],
+        "notes": "Cap and west walkway grades along the Serpentine Walkway. This located wall is landward of the rejected 4c dune line."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-lummus-wall-06a",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            105.266,
+            -192.54
+          ],
+          [
+            105.758,
+            -190.3
+          ],
+          [
+            107.169,
+            -183.568
+          ],
+          [
+            107.739,
+            -181.342
+          ],
+          [
+            108.147,
+            -179.087
+          ],
+          [
+            108.86,
+            -174.557
+          ],
+          [
+            109.159,
+            -172.282
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-lummus-wall-06a",
+        "area": "Lummus Park Serpentine Walkway north of 6th Street",
+        "kind": "wall",
+        "replaces": null,
+        "upper_m_navd88": 2.913,
+        "lower_m_navd88": 2.243,
+        "median_profile_rise_m": 0.67,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": null,
+        "relative_0p15m_target_met": null,
+        "edge_alignment_fit_max_residual_m": 0.175,
+        "geometry_definition": "wall_cap_centerline",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318455N.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://miamibeach.novusagenda.com/agendapublic/AttachmentViewer.ashx?AttachmentID=45122&ItemID=20841#page=2",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "cap_centerline",
+        "profiles": [
+          {
+            "offset_m": 0.127,
+            "x_m": 105.266,
+            "z_m": -192.54,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.893,
+            "upper_side": "cap_centerline",
+            "lower_count": 117,
+            "upper_count": 75,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.494,
+            "station_m": 3.542
+          },
+          {
+            "offset_m": 0.205,
+            "x_m": 105.758,
+            "z_m": -190.3,
+            "lower_m_navd88": 2.233,
+            "upper_m_navd88": 2.923,
+            "upper_side": "cap_centerline",
+            "lower_count": 111,
+            "upper_count": 84,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.549,
+            "station_m": 5.834
+          },
+          {
+            "offset_m": 0.375,
+            "x_m": 107.169,
+            "z_m": -183.568,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.933,
+            "upper_side": "cap_centerline",
+            "lower_count": 120,
+            "upper_count": 77,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.524,
+            "station_m": 12.71
+          },
+          {
+            "offset_m": 0.533,
+            "x_m": 107.739,
+            "z_m": -181.342,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.913,
+            "upper_side": "cap_centerline",
+            "lower_count": 120,
+            "upper_count": 67,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.538,
+            "station_m": 15.002
+          },
+          {
+            "offset_m": 0.526,
+            "x_m": 108.147,
+            "z_m": -179.087,
+            "lower_m_navd88": 2.243,
+            "upper_m_navd88": 2.913,
+            "upper_side": "cap_centerline",
+            "lower_count": 110,
+            "upper_count": 73,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.554,
+            "station_m": 17.294
+          },
+          {
+            "offset_m": 0.408,
+            "x_m": 108.86,
+            "z_m": -174.557,
+            "lower_m_navd88": 2.238,
+            "upper_m_navd88": 2.888,
+            "upper_side": "cap_centerline",
+            "lower_count": 120,
+            "upper_count": 71,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.521,
+            "station_m": 21.878
+          },
+          {
+            "offset_m": 0.29,
+            "x_m": 109.159,
+            "z_m": -172.282,
+            "lower_m_navd88": 2.248,
+            "upper_m_navd88": 2.903,
+            "upper_side": "cap_centerline",
+            "lower_count": 106,
+            "upper_count": 73,
+            "return_gap_m": null,
+            "relative_half_gap_m": null,
+            "cap_return_width_m_p90": 0.541,
+            "station_m": 24.17
+          }
+        ],
+        "notes": "Cap and west walkway grades along the Serpentine Walkway near 6th Street."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-bay-hills-03",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5451.241,
+            144.013
+          ],
+          [
+            -5449.363,
+            145.486
+          ],
+          [
+            -5447.492,
+            146.97
+          ],
+          [
+            -5445.64,
+            148.476
+          ],
+          [
+            -5443.77,
+            149.96
+          ],
+          [
+            -5441.9,
+            151.445
+          ],
+          [
+            -5440.056,
+            152.961
+          ],
+          [
+            -5438.18,
+            154.437
+          ],
+          [
+            -5436.317,
+            155.931
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-bay-hills-03",
+        "area": "Bayfront Park Tina Hills pavilion",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 2.988,
+        "lower_m_navd88": 2.668,
+        "median_profile_rise_m": 0.32,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.093,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.018,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318751D.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://www.bayfrontparkmiami.com/bayfront-park",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "right",
+        "profiles": [
+          {
+            "offset_m": -0.031,
+            "x_m": -5451.241,
+            "z_m": 144.013,
+            "lower_m_navd88": 2.658,
+            "upper_m_navd88": 2.968,
+            "upper_side": "right",
+            "lower_count": 145,
+            "upper_count": 155,
+            "return_gap_m": 0.177,
+            "relative_half_gap_m": 0.089,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": -0.014,
+            "x_m": -5449.363,
+            "z_m": 145.486,
+            "lower_m_navd88": 2.658,
+            "upper_m_navd88": 2.978,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 162,
+            "return_gap_m": 0.145,
+            "relative_half_gap_m": 0.072,
+            "station_m": 3.637
+          },
+          {
+            "offset_m": -0.01,
+            "x_m": -5447.492,
+            "z_m": 146.97,
+            "lower_m_navd88": 2.668,
+            "upper_m_navd88": 2.988,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 153,
+            "return_gap_m": 0.154,
+            "relative_half_gap_m": 0.077,
+            "station_m": 6.025
+          },
+          {
+            "offset_m": -0.035,
+            "x_m": -5445.64,
+            "z_m": 148.476,
+            "lower_m_navd88": 2.668,
+            "upper_m_navd88": 2.968,
+            "upper_side": "right",
+            "lower_count": 154,
+            "upper_count": 153,
+            "return_gap_m": 0.164,
+            "relative_half_gap_m": 0.082,
+            "station_m": 8.412
+          },
+          {
+            "offset_m": -0.032,
+            "x_m": -5443.77,
+            "z_m": 149.96,
+            "lower_m_navd88": 2.678,
+            "upper_m_navd88": 2.998,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 157,
+            "return_gap_m": 0.164,
+            "relative_half_gap_m": 0.082,
+            "station_m": 10.799
+          },
+          {
+            "offset_m": -0.029,
+            "x_m": -5441.9,
+            "z_m": 151.445,
+            "lower_m_navd88": 2.678,
+            "upper_m_navd88": 2.998,
+            "upper_side": "right",
+            "lower_count": 147,
+            "upper_count": 171,
+            "return_gap_m": 0.159,
+            "relative_half_gap_m": 0.079,
+            "station_m": 13.187
+          },
+          {
+            "offset_m": -0.067,
+            "x_m": -5440.056,
+            "z_m": 152.961,
+            "lower_m_navd88": 2.678,
+            "upper_m_navd88": 2.998,
+            "upper_side": "right",
+            "lower_count": 156,
+            "upper_count": 157,
+            "return_gap_m": 0.148,
+            "relative_half_gap_m": 0.074,
+            "station_m": 15.574
+          },
+          {
+            "offset_m": -0.054,
+            "x_m": -5438.18,
+            "z_m": 154.437,
+            "lower_m_navd88": 2.668,
+            "upper_m_navd88": 2.988,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 156,
+            "return_gap_m": 0.181,
+            "relative_half_gap_m": 0.09,
+            "station_m": 17.962
+          },
+          {
+            "offset_m": -0.063,
+            "x_m": -5436.317,
+            "z_m": 155.931,
+            "lower_m_navd88": 2.668,
+            "upper_m_navd88": 2.968,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 157,
+            "return_gap_m": 0.186,
+            "relative_half_gap_m": 0.093,
+            "station_m": 20.349
+          }
+        ],
+        "notes": "Stone tread of the landscaped amphitheater seating opposite the Tina Hills Pavilion."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-bay-hills-04",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -5451.31,
+            145.419
+          ],
+          [
+            -5449.458,
+            146.925
+          ],
+          [
+            -5447.559,
+            148.373
+          ],
+          [
+            -5445.703,
+            149.875
+          ],
+          [
+            -5443.834,
+            151.361
+          ],
+          [
+            -5441.958,
+            152.837
+          ],
+          [
+            -5440.117,
+            154.358
+          ],
+          [
+            -5438.299,
+            155.907
+          ],
+          [
+            -5436.396,
+            157.35
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-bay-hills-04",
+        "area": "Bayfront Park Tina Hills pavilion",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 3.368,
+        "lower_m_navd88": 2.978,
+        "median_profile_rise_m": 0.39,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.192,
+        "relative_0p15m_target_met": false,
+        "edge_alignment_fit_max_residual_m": 0.063,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210410_318751D.copc.laz"
+        ],
+        "imagery_date": "2023-10-21",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "context_source_url": "https://www.bayfrontparkmiami.com/bayfront-park",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "right",
+        "profiles": [
+          {
+            "offset_m": -0.141,
+            "x_m": -5451.31,
+            "z_m": 145.419,
+            "lower_m_navd88": 2.968,
+            "upper_m_navd88": 3.368,
+            "upper_side": "right",
+            "lower_count": 140,
+            "upper_count": 152,
+            "return_gap_m": 0.265,
+            "relative_half_gap_m": 0.133,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": -0.166,
+            "x_m": -5449.458,
+            "z_m": 146.925,
+            "lower_m_navd88": 2.978,
+            "upper_m_navd88": 3.398,
+            "upper_side": "right",
+            "lower_count": 151,
+            "upper_count": 154,
+            "return_gap_m": 0.368,
+            "relative_half_gap_m": 0.184,
+            "station_m": 3.637
+          },
+          {
+            "offset_m": -0.116,
+            "x_m": -5447.559,
+            "z_m": 148.373,
+            "lower_m_navd88": 2.988,
+            "upper_m_navd88": 3.358,
+            "upper_side": "right",
+            "lower_count": 150,
+            "upper_count": 155,
+            "return_gap_m": 0.213,
+            "relative_half_gap_m": 0.107,
+            "station_m": 6.025
+          },
+          {
+            "offset_m": -0.137,
+            "x_m": -5445.703,
+            "z_m": 149.875,
+            "lower_m_navd88": 2.978,
+            "upper_m_navd88": 3.348,
+            "upper_side": "right",
+            "lower_count": 153,
+            "upper_count": 154,
+            "return_gap_m": 0.249,
+            "relative_half_gap_m": 0.124,
+            "station_m": 8.412
+          },
+          {
+            "offset_m": -0.135,
+            "x_m": -5443.834,
+            "z_m": 151.361,
+            "lower_m_navd88": 2.988,
+            "upper_m_navd88": 3.348,
+            "upper_side": "right",
+            "lower_count": 155,
+            "upper_count": 156,
+            "return_gap_m": 0.214,
+            "relative_half_gap_m": 0.107,
+            "station_m": 10.799
+          },
+          {
+            "offset_m": -0.122,
+            "x_m": -5441.958,
+            "z_m": 152.837,
+            "lower_m_navd88": 2.988,
+            "upper_m_navd88": 3.338,
+            "upper_side": "right",
+            "lower_count": 158,
+            "upper_count": 161,
+            "return_gap_m": 0.219,
+            "relative_half_gap_m": 0.109,
+            "station_m": 13.187
+          },
+          {
+            "offset_m": -0.165,
+            "x_m": -5440.117,
+            "z_m": 154.358,
+            "lower_m_navd88": 2.988,
+            "upper_m_navd88": 3.378,
+            "upper_side": "right",
+            "lower_count": 148,
+            "upper_count": 152,
+            "return_gap_m": 0.227,
+            "relative_half_gap_m": 0.113,
+            "station_m": 15.574
+          },
+          {
+            "offset_m": -0.246,
+            "x_m": -5438.299,
+            "z_m": 155.907,
+            "lower_m_navd88": 2.978,
+            "upper_m_navd88": 3.408,
+            "upper_side": "right",
+            "lower_count": 149,
+            "upper_count": 160,
+            "return_gap_m": 0.384,
+            "relative_half_gap_m": 0.192,
+            "station_m": 17.962
+          },
+          {
+            "offset_m": -0.189,
+            "x_m": -5436.396,
+            "z_m": 157.35,
+            "lower_m_navd88": 2.968,
+            "upper_m_navd88": 3.373,
+            "upper_side": "right",
+            "lower_count": 145,
+            "upper_count": 160,
+            "return_gap_m": 0.215,
+            "relative_half_gap_m": 0.107,
+            "station_m": 20.349
+          }
+        ],
+        "notes": "Stone tread of the landscaped amphitheater seating opposite the Tina Hills Pavilion."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-05",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -42.978,
+            1011.816
+          ],
+          [
+            -43.236,
+            1014.215
+          ],
+          [
+            -43.527,
+            1016.61
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-05",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 4.623,
+        "lower_m_navd88": 4.163,
+        "median_profile_rise_m": 0.46,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.078,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.011,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.207,
+            "x_m": -42.978,
+            "z_m": 1011.816,
+            "lower_m_navd88": 4.173,
+            "upper_m_navd88": 4.623,
+            "upper_side": "left",
+            "lower_count": 113,
+            "upper_count": 126,
+            "return_gap_m": 0.146,
+            "relative_half_gap_m": 0.073,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.246,
+            "x_m": -43.236,
+            "z_m": 1014.215,
+            "lower_m_navd88": 4.163,
+            "upper_m_navd88": 4.623,
+            "upper_side": "left",
+            "lower_count": 126,
+            "upper_count": 128,
+            "return_gap_m": 0.157,
+            "relative_half_gap_m": 0.078,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.251,
+            "x_m": -43.527,
+            "z_m": 1016.61,
+            "lower_m_navd88": 4.163,
+            "upper_m_navd88": 4.623,
+            "upper_side": "left",
+            "lower_count": 124,
+            "upper_count": 125,
+            "return_gap_m": 0.145,
+            "relative_half_gap_m": 0.073,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-06",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -41.668,
+            1011.817
+          ],
+          [
+            -41.977,
+            1014.21
+          ],
+          [
+            -42.27,
+            1016.605
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-06",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 5.073,
+        "lower_m_navd88": 4.613,
+        "median_profile_rise_m": 0.46,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.09,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.006,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.217,
+            "x_m": -41.668,
+            "z_m": 1011.817,
+            "lower_m_navd88": 4.613,
+            "upper_m_navd88": 5.073,
+            "upper_side": "left",
+            "lower_count": 124,
+            "upper_count": 121,
+            "return_gap_m": 0.155,
+            "relative_half_gap_m": 0.077,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.204,
+            "x_m": -41.977,
+            "z_m": 1014.21,
+            "lower_m_navd88": 4.613,
+            "upper_m_navd88": 5.073,
+            "upper_side": "left",
+            "lower_count": 123,
+            "upper_count": 117,
+            "return_gap_m": 0.131,
+            "relative_half_gap_m": 0.066,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.208,
+            "x_m": -42.27,
+            "z_m": 1016.605,
+            "lower_m_navd88": 4.613,
+            "upper_m_navd88": 5.073,
+            "upper_side": "left",
+            "lower_count": 116,
+            "upper_count": 111,
+            "return_gap_m": 0.18,
+            "relative_half_gap_m": 0.09,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-07",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -40.393,
+            1011.814
+          ],
+          [
+            -40.681,
+            1014.21
+          ],
+          [
+            -40.965,
+            1016.606
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-07",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 5.523,
+        "lower_m_navd88": 5.073,
+        "median_profile_rise_m": 0.45,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.087,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.001,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.192,
+            "x_m": -40.393,
+            "z_m": 1011.814,
+            "lower_m_navd88": 5.063,
+            "upper_m_navd88": 5.523,
+            "upper_side": "left",
+            "lower_count": 116,
+            "upper_count": 117,
+            "return_gap_m": 0.155,
+            "relative_half_gap_m": 0.078,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.201,
+            "x_m": -40.681,
+            "z_m": 1014.21,
+            "lower_m_navd88": 5.073,
+            "upper_m_navd88": 5.523,
+            "upper_side": "left",
+            "lower_count": 114,
+            "upper_count": 124,
+            "return_gap_m": 0.174,
+            "relative_half_gap_m": 0.087,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.213,
+            "x_m": -40.965,
+            "z_m": 1016.606,
+            "lower_m_navd88": 5.073,
+            "upper_m_navd88": 5.523,
+            "upper_side": "left",
+            "lower_count": 124,
+            "upper_count": 131,
+            "return_gap_m": 0.142,
+            "relative_half_gap_m": 0.071,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gb5-southp-seat-08",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -39.096,
+            1011.814
+          ],
+          [
+            -39.383,
+            1014.209
+          ],
+          [
+            -39.672,
+            1016.605
+          ]
+        ]
+      },
+      "properties": {
+        "grade_id": "gb5-southp-seat-08",
+        "area": "South Pointe Park splash-play amphitheater",
+        "kind": "step",
+        "replaces": null,
+        "upper_m_navd88": 5.973,
+        "lower_m_navd88": 5.523,
+        "median_profile_rise_m": 0.45,
+        "basis": "measured",
+        "confidence": "med",
+        "relative_profile_location_uncertainty_m": 0.104,
+        "relative_0p15m_target_met": true,
+        "edge_alignment_fit_max_residual_m": 0.0,
+        "geometry_definition": "observed_surface_interface",
+        "lidar_horizontal_spec_95pct_m": 1.15,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tiles": [
+          "20210409_318755J.copc.laz"
+        ],
+        "imagery_date": "2025-11-17",
+        "imagery_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "context_source_url": "https://www.archdaily.com/152230/south-pointe-park-hargreaves-associates",
+        "survey_year": 2021,
+        "checked_date": "2026-12-11",
+        "upper_side_along_feature": "left",
+        "profiles": [
+          {
+            "offset_m": 0.189,
+            "x_m": -39.096,
+            "z_m": 1011.814,
+            "lower_m_navd88": 5.543,
+            "upper_m_navd88": 5.973,
+            "upper_side": "left",
+            "lower_count": 127,
+            "upper_count": 118,
+            "return_gap_m": 0.208,
+            "relative_half_gap_m": 0.104,
+            "station_m": 1.25
+          },
+          {
+            "offset_m": 0.198,
+            "x_m": -39.383,
+            "z_m": 1014.209,
+            "lower_m_navd88": 5.523,
+            "upper_m_navd88": 5.973,
+            "upper_side": "left",
+            "lower_count": 126,
+            "upper_count": 112,
+            "return_gap_m": 0.155,
+            "relative_half_gap_m": 0.077,
+            "station_m": 3.663
+          },
+          {
+            "offset_m": 0.206,
+            "x_m": -39.672,
+            "z_m": 1016.605,
+            "lower_m_navd88": 5.513,
+            "upper_m_navd88": 5.973,
+            "upper_side": "left",
+            "lower_count": 124,
+            "upper_count": 113,
+            "return_gap_m": 0.094,
+            "relative_half_gap_m": 0.047,
+            "station_m": 6.075
+          }
+        ],
+        "notes": "Individual tier interface of the splash-play amphitheater. The adjacent south ramp is outside the profile stations."
+      }
+    }
+  ]
+}
