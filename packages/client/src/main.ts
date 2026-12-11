@@ -340,7 +340,7 @@ const boxGap = (x: number, z: number, b: { west: number; east: number; north: nu
  * Detail ranges on Low, m (small-cull.ts addRange; the tier's `detailScale` multiplies them): past them a few pixels each,
  * though from the water or the air every bed and cleat in the bay is in view.
  */
-const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150 } as const;
+const DETAIL = { plants: 40, foliage: 150, fittings: 40, baseModels: 150, interiors: 24, interiorsOutside: 10, glassInteriors: 40, terraceFurniture: 150, fountains: 300, bridgeLeaves: 1200 } as const;
 /** Planting under a view's group: instanced plant models, foliage beds and hedges (not the architecture beside them). */
 const PLANTING = /^instances:|-foliage$|:hedges$|^lantern-cafe:/;
 const isPlanting = (mesh: THREE.Object3D): boolean => {
@@ -602,8 +602,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   world.scene.add(lamps.group);
   // Point lights come and go (interiors, light bars, flashes); the scene only ever holds this fixed set (light-pool.ts).
   const pointLights = new PointLightPool(renderer, world.scene, camera, profile.pointLights);
-  /** Low: meshes a few pixels across aren't drawn (see small-cull.ts). */
-  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale);
+  /**
+   * Low: meshes a few pixels across aren't drawn (see small-cull.ts). Every tier: nor is what lies wholly past the far
+   * plane (the core city's merged streets and signs seen from Miami, #1577).
+   */
+  const smallCull = new SmallFeatureCull(world.scene, profile.minFeatureSize, 4, profile.detailScale, true);
   const frame = createFrame(renderer, world.scene, camera, profile);
   await initPhysics();
   // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
@@ -1023,6 +1026,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     disposers.push(() => bay?.dispose());
     causeway = new Causeway({ concrete: growth.material(kit.material('concrete'), 'concrete', BayWater.seabedFloor(WATER_LEVEL)), metal: kit.material('metal'), stucco: kit.material('stucco') }, BayWater.seabedFloor(WATER_LEVEL), spans, { asphalt: kit.material('asphalt'), sidewalk: kit.material('sidewalk') });
     world.scene.add(causeway.group);
+    // The bascule leaves, gate arms and lamps are instanced and unculled (they move): past the far plane's reach they
+    // were still eight draws, half of them shadows, from Miami 5 km off (#1577). Measured by the nearest leaf.
+    smallCull.addRange(causeway.group, DETAIL.bridgeLeaves, (m) => (m as THREE.InstancedMesh).isInstancedMesh);
     disposers.push(() => causeway?.dispose());
     // The fixed highway to Isla Larga: near cells in full, a squeezed proxy for the rest of its length.
     if (layout.highways?.length) {
@@ -1245,6 +1251,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const forecourt = new CasinoForecourtView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(forecourt.group);
   smallCull.addRange(forecourt.group, DETAIL.foliage, isPlanting);
+  // The fountains' water is unculled (it moves): drawn from anywhere, Miami included (#1577).
+  const fountain = forecourt.group.getObjectByName('palma-fountain');
+  if (fountain) smallCull.addRange(fountain, DETAIL.fountains);
   disposers.push(() => forecourt.dispose());
   const clubLucero = new ClubLuceroView(profile.tier !== 'low');
   world.scene.add(clubLucero.group);
@@ -1274,6 +1283,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const garden = new CasinoGardenView(profile.tier !== 'low', haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(garden.group);
   smallCull.addRange(garden.group, DETAIL.foliage, isPlanting);
+  const gardenFountain = garden.group.getObjectByName('palma-garden-fountain');
+  if (gardenFountain) smallCull.addRange(gardenFountain, DETAIL.fountains);
   disposers.push(() => garden.dispose());
   const terrace = new CasinoTerraceView(layout.lands, { shadows: profile.tier !== 'low', textureSize: profile.kitTextureSize, models: profile.tier !== 'low', lean: profile.tier === 'low', shimmer: profile.water.refraction }, haveAssets ? assets : null, profile.tier === 'high' ? 0 : 1);
   world.scene.add(terrace.group);
@@ -4630,6 +4641,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       } finally {
         for (const o of culled) o.frustumCulled = true;
       }
+    },
+    /**
+     * Debug: builds real Miami's view whole now (its ground, bay bed, blockout and far proxy, normally a few ms a frame,
+     * minutes of SwiftShader frames), once the camera has brought it in and its blockout is attached. True once built.
+     */
+    buildMiami: () => {
+      if (!miamiView?.blockout) return false;
+      miamiView.buildAll();
+      return true;
     },
     /** Debug: draws the view once with every shader in it built at once (deferred-builds.ts), so counts taken next see it whole. */
     buildView: () => shaderBuilds.hurry(() => renderer.renderAsync(world.scene, camera)),

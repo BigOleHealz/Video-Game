@@ -139,10 +139,11 @@ export class MiamiView {
     return this.job !== null;
   }
 
-  /** Builds the ground, bed and far view now (tests). */
+  /** Builds the ground, bed, blockout and far view now (tests, the perf check's Miami views). */
   buildAll(): void {
     if (this.job) drain(this.job);
     this.job = null;
+    this.blockout?.buildAll();
     this.far?.buildAll();
   }
 
