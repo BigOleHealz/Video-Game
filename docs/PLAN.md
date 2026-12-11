@@ -1990,6 +1990,8 @@ How it's made, for anyone extending it:
 
 #### Slice 3, the Deco District: real South Beach (spec only, 2026-12-10, owner decisions recorded: not built until the owner says go)
 
+> **Superseded in part (2026-12-10):** real South Beach is now built at 1:1 in the separate Miami area south of the map ([docs/MIAMI-ISLAND.md](MIAMI-ISLAND.md)). This slice's *location on Isla Larga* and its *"what gets cut"* compression no longer apply. Everything else below (the iconic list and parody names, the Deco kit, neon, nightlife, crowds, lazy destruction, the owner's decisions) carries over as the spec for Miami phases MI2, MI5 to MI7, MI13 and MI14.
+
 The owner's ask (2026-12-10): "spec out the Deco District next", meaning real South Beach: Ocean Drive's Art Deco hotels with neon, sidewalk cafés, clubs and things to do, drunk people and dense crowds. They also said the Strip's towers are "all boxes" (issue #1169) and the Strip still looks generated. So this slice is held to a stricter rule than the first two: **the buildings you see from the street are hand-built, one at a time, as close lookalikes of the real Ocean Drive, Collins Avenue and Washington Avenue buildings (renamed), on a street plan taken from OpenStreetMap. Procedural generation is only for filler you don't look at.** Plan image: [`docs/deco-district.svg`](deco-district.svg) (to scale, numbered buildings).
 
 **Where it is.** z -170..-1050 on Isla Larga, between South Pointe (today's town, north edge about z -150) and the Strip's south street (z -1062). Today that is open water: the Strip's isle ends in a beach at z -1010 and Isla's own outline stops at about z -160. Phase D1 joins them: the long isle in `north-point.ts` carries on south (its `STRIP_COAST` south-end corners are replaced by the Deco coast) until it overlaps Isla's north shore, so the island is one shoreline from North Point to the south tip. The Atlantic beach swings in from x about 5015 to meet Isla's north-east corner (x 4843) around z -200, as South Beach's beach wraps round South Pointe. If the brother supplies the south end (South Pointe), it meets this slice at a clean line at z -170: our streets end in T junctions there and nothing of ours crosses it.
@@ -2438,6 +2440,19 @@ Later, each on its own go: the jet centre's lounge and hangar, flyable private j
 6. **Fort Boomer's place (2026-12-10): a headland on Cayo Pilar's north-west side**, centre about (460, -250), reached by road, cannons raised to about 600 m (see "Where Fort Boomer goes"). It replaces the owner's first pick, north-west of Lantern Point.
 
 Still spec only: nothing is built until the owner says go.
+
+### Real Miami at 1:1, a separate area south of the map (spec only: not built until the owner says go)
+
+The owner's ask (2026-12-10): build real South Beach (5th to 17th Street) and the Brickell/Downtown riverfront at 1:1 from the research packet pinned at commit `7bc65fb` (`docs/miami-recreation/data/` on that commit), as a brand-new area that doesn't mix with the existing map. **Full spec: [docs/MIAMI-ISLAND.md](MIAMI-ISLAND.md)**, plan image [docs/miami-island.svg](miami-island.svg).
+
+- **Where:** south of today's world, Ocean Drive and 5th Street at world (4500, 4100), so South Beach's Atlantic beach lines up under Isla Larga's and Brickell lands south-west of the city past the airport. About 1.7 km of open sea from Isla Larga, no road link. New sea: `MIAMI_SEA` x -3600..5360, z 1900..7500, plus a channel x 600..5360, z 520..1900. The airport island, Cayo Pilar and the casino pocket rooms are untouched.
+- **Size:** about 9 x 5.6 km with the bay, bigger than the current world; South Beach 1.95 km north to south, Brickell/Downtown 2.6 x 4.9 km.
+- **Getting there:** lobby "Start in Miami", ferries as fast travel from Isla Larga and the city, or by boat and air.
+- **Rights:** county-derived geometry never ships (the repo is public and main deploys). Footprints and streets from Overture/OSM (ODbL), heights measured from NOAA 2021 LiDAR (CC0), shoreline NOAA CUSP. Every estimate and appearance choice is traceable in `docs/miami/approximations.md`; appearance (Waldorf, Cipriani, Baccarat finished; cranes at Okan, 1428 Brickell, Mercedes-Benz Places) is stored apart from the 2026 status.
+- **Budgets:** never raised. A lazy server zone (built when a player comes within 1.5 km, freed after they leave) and a lazy client chunk keep idle rooms, spawn and Medium's first download unchanged.
+- **Phases:** MI0 data pipeline, MI1 world frame/sea/lazy zone, MI2 lazy destruction, MI3 geography and true-scale blockout (owner review 1), MI4 crossings, MI5 Deco kit and four hero hotels (review 2), MI6 Ocean Drive and Collins, MI7 South Beach fabric, MI8 tower kit and hero towers (review 3), MI9 skyline stages, MI10 Brickell/Downtown fabric, MI11 horizon, MI12 travel and city life, MI13 nightlife and crowds, MI14 beach life and polish.
+- **Supersedes** the Deco District slice's location on Isla Larga (above); recommends closing #1184.
+- Epic #1207, phase issues #1192 to #1206.
 
 ### Warship: a guided-missile destroyer (owner said go 2026-12-05; being built in phases)
 
