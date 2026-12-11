@@ -792,7 +792,7 @@ def build(local: Path | None = None) -> dict:
         "description": "Civic landmark research of the Codex lane A drops (docs/miami/ROADMAP.md section 5): facade records, "
                        "site features, fin and canopy controls, venue layouts, footprint checks and a photo REFERENCE "
                        "register. World metres (local + MIAMI_ORIGIN); x east, z south. No image bytes ship.",
-        "frame": "world metres = local metres + [4500, 4100]; origin Ocean Drive and 5th Street, UTM 17N",
+        "frame": f"world metres = local metres + [{ORIGIN[0]:g}, {ORIGIN[1]:g}]; origin Ocean Drive and 5th Street, UTM 17N",
         "generator": "tools/miami/py/codex_civic.py",
         "sources": {"branch": cs.LANES["a"][-1], "tables": dict(sorted(r.used.items())),
                     "geometry": "OpenStreetMap contributors (ODbL 1.0) via Overture Maps 2026-11-18.0",

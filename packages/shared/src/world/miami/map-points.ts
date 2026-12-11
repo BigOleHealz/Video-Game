@@ -1,29 +1,30 @@
 import type { Land } from '../block';
+import { miamiToWorld as at } from './frame';
 import { MIAMI_LANDS, miamiCentroid } from './lands';
 
 /**
  * Real Miami's named spots (docs/MIAMI-ISLAND.md, MI3): the street-level points the map marks and the `?at=` places start
- * from, in world metres. Each one is the frame's projection (tools/miami/py/frame.py lonlat_to_local, plus MIAMI_ORIGIN)
- * of a public point on the ground, its WGS84 position given beside it; the islands are marked from their own lands
+ * from. Each one is written in packet-local metres (the frame's projection, tools/miami/py/frame.py lonlat_to_local, of
+ * a public point on the ground, its WGS84 position given beside it) and placed by frame.ts miamiToWorld; the islands are marked from their own lands
  * (miamiLandMark). Real public names only: brands get parody names (section 8, Names).
  */
 export const MIAMI_SPOTS = {
   /** Washington Avenue and 5th Street (25.7747 N, 80.1343 W). */
-  southBeach: { x: 4265, z: 4096 },
+  southBeach: at(-235, -4),
   /** Ocean Drive at 8th Street, on the Lummus Park side (25.7777 N, 80.1311 W). */
-  oceanDrive: { x: 4580, z: 3765 },
+  oceanDrive: at(80, -335),
   /** Lummus Park's lawn between Ocean Drive and the beach, at 10th Street (25.7795 N, 80.1307 W). */
-  lummusPark: { x: 4645, z: 3560 },
+  lummusPark: at(145, -540),
   /** The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall (about 25.7697 N, 80.1888 W). */
-  miamiRiver: { x: -1200, z: 4684 },
+  miamiRiver: at(-5700, 584),
   /** Brickell Avenue at SE 8th Street (25.7661 N, 80.1909 W). */
-  brickell: { x: -1405, z: 5090 },
+  brickell: at(-5905, 990),
   /** Flagler Street and SE 2nd Avenue, the old downtown's middle (25.7745 N, 80.1925 W). */
-  downtown: { x: -1574, z: 4156 },
+  downtown: at(-6074, 56),
   /** Bayfront Park's lawn on Biscayne Bay (25.7752 N, 80.1862 W). */
-  bayfrontPark: { x: -943, z: 4075 },
+  bayfrontPark: at(-5443, -25),
   /** Watson Island's middle, by the MacArthur Causeway (25.7848 N, 80.1745 W). */
-  watsonIsland: { x: 223, z: 3004 },
+  watsonIsland: at(-4277, -1096),
 } as const;
 
 /** Area-weighted centroid of a land's outline (its box's centre for a plain rectangle; a Miami land's from its table, ring or not). */

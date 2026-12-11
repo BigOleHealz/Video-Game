@@ -1,10 +1,10 @@
-# Real Miami: a separate 1:1 area south of the map (spec)
+# Real Miami: a separate 1:1 area north of the map (spec)
 
 > **Architecture contract:** [docs/miami/ARCHITECTURE.md](miami/ARCHITECTURE.md) locks the module boundaries, data schemas and runtime contracts every phase builds on, and lists the fix-first tasks (#1569-#1578) from the 2026-12-11 audit.
 
 Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic: #1207; phase issues are listed at the end. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
 
-Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
+Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). It was drawn for the first position, south of the map: the layout inside Miami is unchanged, but the original map now lies to its south (§3). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
 
 ## 1. What the owner asked for
 
@@ -56,35 +56,36 @@ The island supplement adds 4 m bare-earth terrain for 17 areas, 5,556 building f
 
 **Scale check (correcting earlier rough numbers):** South Beach 5th–17th is about **1.95 km** north–south and 1.45 km from West Avenue to the sand. Brickell/Downtown is **2.6 km × 4.9 km**. Brickell's easternmost footprints (local x −4950) to South Beach's West Avenue (−1059) is about **3.9 km of open bay**. With the bay, the islands between and a margin, the new area is about **9 km × 5.6 km**: bigger than the whole current world (about 5.9 × 3.8 km), though most of it is water.
 
-## 3. Where it goes: south, lined up under the barrier island
+## 3. Where it goes: north of the original map, lined up above the barrier island
 
-**Choice: south of the current world, with Ocean Drive and 5th Street at world `(4500, 4100)`** (`MIAMI_ORIGIN`). Every packet coordinate maps to the world by `world = local + MIAMI_ORIGIN`; nothing is rotated or scaled.
+**Choice (changed 2026-12-11): north of the original world, with Ocean Drive and 5th Street at world `(4500, −8188)`** (`MIAMI_ORIGIN`). Every packet coordinate maps to the world by `world = local + MIAMI_ORIGIN`; nothing is rotated or scaled. The first choice was south of the map, at `(4500, 4100)`; MI0, MI1 and MI3 were built there and moved by exactly 12,288 m (48 whole 256 m tiles) with `tools/miami/py/reframe.py`.
 
-Where that puts things (world metres):
+Where that puts things (packet-local metres are the same numbers anywhere; world = local + origin):
 
-| Part | World x | World z |
-| --- | --- | --- |
-| South Beach detail area (West Ave to the Atlantic, 5th–17th) | 3441..4895 (sand to ~5000) | 2145..4118 |
-| Brickell/Downtown detail area | −3024..−450 | 2188..7045 |
-| Proposed Miami sea (`MIAMI_SEA`) | −3600..5360 | 1900..7500 |
-| Channel joining it to today's sea (`MIAMI_CHANNEL`) | 600..5360 | 520..1900 |
+| Part | Packet-local x, z | World x | World z |
+| --- | --- | --- | --- |
+| South Beach detail area (West Ave to the Atlantic, 5th–17th) | −1059..395 (sand to ~500), −1955..18 | 3441..4895 | −10143..−8170 |
+| Brickell/Downtown detail area | −7524..−4950, −1912..2945 | −3024..−450 | −10100..−5243 |
+| Miami sea (`MIAMI_SEA`) | −8100..860, −2200..3400 | −3600..5360 | −10388..−4788 |
+| Channel joining it to today's sea (`MIAMI_CHANNEL`) | | 560..5360 | −4788..−3300 |
 
-Why south:
+Why north (the owner's call, 2026-12-11: "it's got to keep going north"):
 
-- **Nothing to collide with.** The south edge of today's world is the bay wall at z 520. South of it there are only four small backdrop keys (Coral Key, Star Island, Pelican Key, Heron Key, x −621..446, z 590..1130), which stay as scenery west of the channel. North is crowded (the tropical keys, Sawgrass Island to z −2990, North Point to z −3000) and further from spawn.
-- **Closer.** Spawn is at the origin. Miami's nearest shore is about 2 km from spawn to the south; the same gap to the north would put it 5 km away.
-- **It reads like real geography.** With x 4500, South Beach's Atlantic beach (world x ~4950–5000) lines up with the barrier island's Atlantic beach to the north (the Strip and North Point, ~5015; Isla Larga's own town shore is at 4843), so the barrier-island chain runs on south the way Miami Beach does, and the real Biscayne Bay, Brickell and Downtown fall south-west of the city, past the airport. Planes from the airport head south straight into the Miami skyline.
-- **Still separate.** About **1.7 km of open sea** lies between Isla Larga's south tip (z 154) and the north tip of Miami Beach (the land runs about 300 m past 17th Street to the Collins Canal, ending near z 1850), with **no road link**. Nothing of Miami's streets, NPC routes or data mixes with the existing map; it is its own set of lands, roads and districts under `shared/world/miami/`.
-- **Rules kept:** the airport island (x 160..750, z 240..445) is untouched (the channel starts at z 520 and x 600); the brother's Cayo Pilar (x 305..985, z −250..320) and the casino pocket rooms (z 125..212) are north of the new walls; the barrier island and the Strip are unchanged.
+- **Miami has to grow north, and the map was in the way.** The owner wants Wynwood, the Design District and, later, Fort Lauderdale (with the forgettable stretches between cut out). At the south position Miami's north edge sat 1.7 km under Isla Larga, and every extension north needed a workaround: the Westshore backdrop trimmed, four backdrop keys removed, the bay's south wall opened, Miami land 1.3 km from the mainland spawn, and Miami Beach unable to follow the mainland north. With Miami north of the map, **nothing lies north of it at all**. Every extension is a plain rectangle of new sea and land ([docs/miami/NORTH.md](miami/NORTH.md)).
+- **Nothing to collide with.** The north edge of the original world is the wetland annex wall at z −3300 (Sawgrass Island reaches z −2990, North Point z −3003, the Northgate backdrop z −4000 west of x 452). Miami's sea starts at z −4788.
+- **It still reads like real geography.** x did not change: South Beach's Atlantic beach (world x ~4950–5000) lines up with the barrier island's Atlantic beach (the Strip and North Point, ~5015), now to the south of it, so the chain runs Isla Larga, the Strip, North Point, open sea, then Miami Beach.
+- **Still separate, and now invisible to the original map.** About **3.8 km of open sea** lies between North Point's tip and South Pointe (3.0 km to Fisher Island), with **no road link**. Every land of the original map is more than 2 km from Miami's coast, so nobody there wakes the server's Miami zone or downloads Miami's client chunk (a test holds this).
+- **The cost of north:** Miami is further from the mainland spawn (about 9 km to South Beach instead of 2 to 4), so boats take longer (a jet ski needs about 2 minutes from North Point, 5 from the city) and the lobby start and the ferries matter more. Virginia Key and Key Biscayne, south of the Miami sea, are not reserved. Coordinates are bigger, so 32-bit precision sets a limit further north (ARCHITECTURE.md §3).
+- **Rules kept:** the airport island (x 160..750, z 240..445), the brother's Cayo Pilar and the casino pocket rooms are nowhere near; the bay's south wall at z 520 is whole again and the four backdrop keys south of it stay as they are; the barrier island and the Strip are unchanged.
 
-Rejected alternatives: north (crowded, 5 km out); a separate world per room (every system reads the world from module constants today, so making the world a room parameter is a refactor of most of `shared/world`, and players couldn't fly or sail over); east past the Atlantic (puts the mainland Brickell east of an ocean beach, which is backwards).
+Rejected alternatives: staying south and shifting Miami further south (it works for collisions, but "north" would then grow toward the map again and the mainland spawn would sit between Miami and Fort Lauderdale's direction); a separate world per room (every system reads the world from module constants today, so making the world a room parameter is a refactor of most of `shared/world`, and players couldn't fly or sail over); east past the Atlantic (puts the mainland Brickell east of an ocean beach, which is backwards).
 
 **The gap and the edges.** Real Miami Beach carries on north of 17th Street and the mainland carries on west of I-95 and north of I-395. Rules (from the review of how far regions work):
 
 - **No far region inside or touching the Miami sea.** Far regions (`shared/world/regions.ts`) have no colliders ("none is reachable"), aircraft are pushed back 150 m short of their shores (`aircraft.ts` `FAR_LAND_SOFT`), and every authored outline goes through `moveIn()`, which would shift 1:1 coordinates. So **everything inside the Miami walls is a real `Land`** (solid, outlined), never a far region, and Miami never goes through `moveIn`.
-- **Miami Beach ends in a natural inlet** at the Collins Canal (Dade Boulevard), about 300 m north of 17th Street, as a real beach and land tail. No Mid-Beach in the channel: the gap to Isla Larga is open water.
-  - *Correction 2026-12-11:* the canal is not 300 m north of 17th Street. It runs diagonally along Dade Boulevard from the bay at about world (3190, 2270) to Lake Pancoast at about (4925, 1240), so the data edge at z 1900 cuts through the Convention Center, Pride Park and the Shore Club. Until the north extension (MI15, [docs/miami/NORTH.md](miami/NORTH.md)) the land ends at z 1900; MI15 moves the shore to the real canal and ends the beach strip in an inlet near 24th Street.
-- **The mainland beyond the detail area** (Little Havana and the Roads west and south-west of Brickell, Edgewater north of Downtown) is real `Land` up to the sea wall, with low-detail solid massing (the kit's far shell from the same footprint source) and roads that end in closed ramps or dead ends. Past the west and north walls it may continue as a far region (meeting the existing Westshore backdrop, which ends at z 1780); exempt that seam from `farLandEdge` so aircraft over playable Brickell aren't pushed back.
+- **Miami Beach ends at the data edge** (packet-local z −2200, about 18th Street) until the north extension, which carries it on north with nothing in the way.
+  - *Correction 2026-12-11:* the Collins Canal is not 300 m north of 17th Street. It runs diagonally along Dade Boulevard from the bay at about packet-local (−1310, −1830) to Lake Pancoast at about (425, −2860), so the data edge at local z −2200 cuts through the Convention Center, Pride Park and the Shore Club. Until the north extension (MI15, [docs/miami/NORTH.md](miami/NORTH.md)) the land ends at that edge.
+- **The mainland beyond the detail area** (Little Havana and the Roads west and south-west of Brickell, Edgewater north of Downtown) is real `Land` up to the sea wall, with low-detail solid massing (the kit's far shell from the same footprint source) and roads that end in closed ramps or dead ends. Past the west wall it may continue as a far region of Miami's own (since the move there is no Westshore backdrop to meet: MI11 closes that backdrop's coast itself); exempt the seam from `farLandEdge` so aircraft over playable Brickell aren't pushed back. Nothing goes past the north wall: that is where the north extension grows.
 
 **What's in the new area besides the two detail districts** (lower detail): the MacArthur Causeway (driveable, it links South Beach to Downtown), Watson Island, Star, Palm and Hibiscus Islands, Dodge Island (PortMiami: cranes, cruise ships) and Fisher Island, all **real solid `Land`s** with real outlines and low-detail dressing (not playable destinations yet, but boats run aground on them and players can land), the Venetian Causeway and the Rickenbacker Causeway as short driveable stubs that end at the edge, and South Pointe (south of 5th St, not in the packet: a simplified park and the Government Cut jetty from Overture/OSM).
 
@@ -93,8 +94,8 @@ Rejected alternatives: north (crowded, 5 km out); a separate world per room (eve
 No road connects the two areas (the owner's "don't mix"). Ways in:
 
 1. **Lobby spawn choice:** Free Roam rooms get "Start in Miami" next to the usual spawn, and `?at=` places (below) drop you straight in. **Respawn in Miami** for players who die there: today `Combat` respawns everyone through `room.spawnPoint()` (the mainland spawn), so MI12 adds a per-player respawn region.
-2. **Ferry (fast travel):** a water-taxi dock at Isla Larga town and one at the city's waterfront, each with a "Ferry to Miami Beach / Downtown Miami" prompt (`pressHint`, plus a phone button). The server moves the player (and only on foot) to the matching Miami dock (Miami Beach Marina on the bay side by 5th St, Bayside on Downtown's waterfront) after a short fade; the reverse trip from the Miami docks. Server-authoritative: it validates the dock and the cooldown, like `?at=`.
-3. **Drive a boat or fly.** The channel joins the seas, so jet skis (36 m/s: about 2.5 minutes from the city to South Beach), boats, helicopters and jets can make the trip; the Miami skyline stands on the horizon from the city as a target.
+2. **Ferry (fast travel):** a water-taxi dock on the barrier island (North Point's pier is the natural one since the move; Isla Larga town as well) and one at the city's waterfront, each with a "Ferry to Miami Beach / Downtown Miami" prompt (`pressHint`, plus a phone button). The server moves the player (and only on foot) to the matching Miami dock (Miami Beach Marina on the bay side by 5th St, Bayside on Downtown's waterfront) after a short fade; the reverse trip from the Miami docks. Server-authoritative: it validates the dock and the cooldown, like `?at=`.
+3. **Drive a boat or fly.** The channel joins the seas, so jet skis (36 m/s: about 2 minutes from North Point to South Pointe, about 5 from the city), boats, helicopters and jets can make the trip; from the original map Miami is past the fog, so the map and a waypoint are the guide (a distant skyline silhouette from North Point is MI11's to add).
 
 A long causeway (a Rickenbacker-style road link) is a possible later add if the owner wants driving between the two; it is not in this plan.
 
@@ -176,7 +177,7 @@ Tolerances: position within 3 m of the packet's centroid (shoreline within 5 m: 
 - `water.ts`: `SEA_BOUNDS` grows by `MIAMI_SEA` and `MIAMI_CHANNEL`. `seaWalls()` is hand-written for two rectangles today; it becomes a general union-of-rectangles outline (with a test that no wall stands inside another rectangle). `AIRSPACE_MARGIN` stays tied to the walls (offshore.test).
 - **Airspace:** aircraft are bounded by one box, `layout.bounds` = `landBounds(LANDS)` (`city.ts`, used by `stepAircraft` in `sim.ts`). With Miami added that box would cover x −3024..5000, z −3300..7045, much of it with no sea under it. MI1 replaces it with the sea's union of rectangles plus the margin. `offshore.test` takes the southernmost land and assumes two rectangles: update it with the general walls. Use east 5360 everywhere (no jog in the wall).
 - **Whole-world bakes:** `bakeShoreField` (one 512-texel square over every non-outline land, `client/src/water/water.ts`, `shore.ts`) and `bakeMap` (all core non-outline lands on one canvas, `map-bake.ts`) would stretch over ~10 km and lose resolution or exceed phone canvas limits. Miami lands use outlines and their own tiles, excluded from both the way the Strip is.
-- **Sea rendering is sized to `BAY_BOUNDS`:** the under-surface quad (`underwater.ts`), the far sea's reach (`skyline-plan.ts`: Low draws none south of z ~4355) and the skyline planner's 2,600 m limit. MI1 extends them to the Miami sea without raising Low's counts (the far sea is cells; only cells in view draw).
+- **Sea rendering is sized to `BAY_BOUNDS`:** the under-surface quad (`underwater.ts`), the far sea's reach (`skyline-plan.ts`; since the move the far sea box grows north in whole 900 m cells to cover the Miami sea, and Low draws only the cells in view) and the skyline planner's 2,600 m limit. MI1 extends them to the Miami sea without raising Low's counts (the far sea is cells; only cells in view draw).
 - Miami's lands carry `Land.far` (the Strip's trap: without it `onFarIsland` misses them and city traffic and pedestrians spawn there).
 - Audit every codec in `shared/net` for coordinates squeezed into narrow integers (positions are mostly float32; check the int16 fields such as the bounty cell `cx/cz`) so z up to 7,500 and x down to −3,600 round-trip; one round-trip test per codec touched.
 
@@ -261,8 +262,8 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 | **MI12** Getting there and city life | Lobby "Start in Miami"; respawn in Miami for players who die there; ferries (both ways, phone button); traffic, pedestrians (island rule: walkers within 450 m of a player), police, parked cars, marinas and boats inside the zone. | `miami-ferry` | Tick within the 2 ms gate with the zone active |
 | **MI13** Nightlife and crowds | Deco spec D5: the four enterable clubs, the Brooklyner pool deck party, café seating, drunk people, the instanced crowd tier, anchored crowds. | `club-m3` (parody name), `brooklyner-pool` | Crowd tier within Low draws |
 | **MI14** Beach life, destruction on, polish | Deco spec D6: volleyball, muscle beach, sunbathers, banner plane; destructible heroes switched on (needs MI2); every Miami perf position in the perf check; a realism pass hunting ugliness. | | Full suite green |
-| **MI15** North extension (after the south part) | Data and land from z 1900 north to the Collins Canal and about 24th Street: the Convention Center, the Holocaust Memorial, the Botanical Garden, Collins Park and the Bass Museum, the Collins Avenue hotels from the Shore Club to the 1 Hotel. Plan: [docs/miami/NORTH.md](miami/NORTH.md). | `convention-center`, `collins-park`, `collins-canal` | **Owner review N** (#1591), then sign-off (#1604) |
-| **MI15b** North extension, mainland (after the south part) | The mainland from z 1900 north through Edgewater, Midtown and Wynwood to NE/NW 36th Street (about 2,350 footprints): the Westshore backdrop trimmed, the north bay joined to today's bay, the spawn view proven first. Plan: [docs/miami/NORTH.md](miami/NORTH.md) part B. | `wynwood`, `wynwood-walls`, `edgewater`, `midtown` | **Owner review M** (#1614), then sign-off (#1634) |
+| **MI15** North extension (after the south part) | Data and land from the data edge (packet-local z −2200) north to the Collins Canal and about 24th Street, then on through Mid-Beach to about 47th Street: the Convention Center, the Holocaust Memorial, the Botanical Garden, Collins Park and the Bass Museum, the Collins Avenue hotels from the Shore Club to the 1 Hotel. Plan: [docs/miami/NORTH.md](miami/NORTH.md). | `convention-center`, `collins-park`, `collins-canal` | **Owner review N** (#1591), then sign-off (#1604) |
+| **MI15b** North extension, mainland (after the south part) | The mainland from the data edge north through Edgewater, Midtown and Wynwood to NE/NW 36th Street (about 2,350 footprints), then the Design District to about NE 42nd Street. Since the move north of the map there is nothing to trim or remove; streaming per tile is proven first. Plan: [docs/miami/NORTH.md](miami/NORTH.md) part B. | `wynwood`, `wynwood-walls`, `edgewater`, `midtown` | **Owner review M** (#1614), then sign-off (#1634) |
 
 **MI1 as built (2026-12-11, PR on branch `miami-world-frame`):** differences from the row above, for later phases.
 - **Backdrop edges (Mid-Beach, Little Havana, Edgewater) moved to MI11**, with the rest of the horizon. MI1 has only the placeholder slabs (South Beach, South Pointe, Downtown, Brickell), `zone: 'miami'`, in `shared/world/miami/lands.ts`.
@@ -332,7 +333,7 @@ Order: MI0 → MI1 → MI3 (MI2 alongside) → owner review 1 → MI4 and MI5 �
 
 ## 13. Owner decisions (defaults chosen; say if you want any changed)
 
-1. **Location:** south, Ocean Drive and 5th at world (4500, 4100), about 1.7 km of sea from Isla Larga. *(Alternative: north of Sawgrass, ~5 km from spawn.)*
+1. **Location:** ~~south, Ocean Drive and 5th at world (4500, 4100)~~. Changed by the owner on 2026-12-11: **north of the original map**, Ocean Drive and 5th at world (4500, −8188), about 3.8 km of sea from North Point, so Miami can keep growing north.
 2. **Travel:** no road link; lobby spawn choice, ferries (fast travel), and boats or aircraft. *(Alternative: a long causeway later.)*
 3. **Isla Larga's Deco gap:** leave it; decide later what fills it. Close #1184.
 4. **Names:** real public names, parody brands (Deco spec table carried over).

@@ -118,7 +118,7 @@ const ROADS: Road[] = CITY.roads.map((r) => (r.axis === 'ew' && r.at === BASE_RO
 ROADS.push(...SPINE_ROADS);
 
 const LANDS: Land[] = [...CITY.lands, MILITARY_BRIDGE, ...BASE_LANDS];
-/** Every land a room has: the city's, the base's, and last (so no other index moves) real Miami's, south of the map. */
+/** Every land a room has: the city's, the base's, and last (so no other index moves) real Miami's, north of the map. */
 const ROOM_LANDS: Land[] = [...LANDS, ...MIAMI_LANDS];
 const BUILDINGS: Footprint[] = [...CITY.buildings, ...BASE_BUILDINGS];
 
@@ -403,7 +403,7 @@ export const hasBase = (layout: Pick<BlockLayout, 'lands'>): boolean => layout.l
  */
 export const CITY_WITH_BASE: BlockLayout = {
   ...CITY,
-  // The box the map fits its whole view to: the city and the base. Miami, 2 to 7 km south, isn't on the map yet (MI3),
+  // The box the map fits its whole view to: the city and the base. Miami, 3 to 10 km north, has a map image of its own (MI3),
   // and aircraft keep to the sea's walls (aircraft.ts), not to this box.
   bounds: landBounds(LANDS),
   lands: ROOM_LANDS,
