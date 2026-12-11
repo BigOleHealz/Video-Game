@@ -522,5 +522,71 @@ Chunk ids are `uint16`; the whole city fits with room to spare even after adding
 
 ### Lazy districts (Miami MI2, 2026-12-11)
 
-A destructible footprint with a `district` is built only when a player comes near its district or something hits it, and freed when the district empties (docs/MIAMI-ISLAND.md, "MI2 as built"). Its chunk ids are `slot << 16 | local` and its building indices `slot << 10 | local`, so the core city's ids never move and the 16-bit limit applies per district, not to the world. On the wire, snapshot chunk ids are uint32 and Rebuild/Topple building indices uint16 (protocol 141). Code that looks a chunk or building up by id goes through `Destruction.chunk(id)`, `building(index)`, `chunksOf(b)` and `loadedBuildings()`; `chunks` and `buildings` are the core's only. Fire cells, window holes, venue props and signs still cover the core only.
+A destructible footprint with a `district` is built only when a player comes near its district or something hits it, and freed when the district empties (docs/MIAMI-ISLAND.md, "MI2 as built"). Its chunk ids are `slot << 16 | local` and its building indices `slot << 10 | local`, so the core city's ids never move and the 16-bit limit applies per district, not to the world. On the wire, snapshot chunk ids and Rebuild/Topple building indices are uint32 (protocol 143; the indices were uint16 until Miami's polygon buildings, below). Code that looks a chunk or building up by id goes through `Destruction.chunk(id)`, `building(index)`, `chunksOf(b)` and `loadedBuildings()`; `chunks` and `buildings` are the core's only. Fire cells, window holes, venue props and signs still cover the core only.
 
+### Miami's polygon buildings (F6, built 2026-12-11, server side)
+
+Real Miami's blockout buildings (7,837 of them, every one but the heroes) can be destroyed. The model, its ids and its data are in `docs/miami/ARCHITECTURE.md` section 9; this is what is built, what it costs and what is left. The client's side (drawing a cut building, giving its prediction the polygon source) is a separate piece: until it lands a client keeps the fallen chunk ids aside, drops a polygon building's Topple, and still sees and collides with the whole building.
+
+**What a player sees (once the client draws it).** A rocket, a HIMARS warhead or a car at speed opens a hole in the wall it hits and nothing else. Gunfire does nothing to a wall. Break enough of a low building and what the hole held up comes down; break half the wall length of a tower's storey band and the tower collapses, or topples toward the side that was knocked out, along one of its own four axes. Whatever a falling piece or a landing tower comes down on takes 250 damage. A toppling tower breaks what it lands on across the whole width of its fall, and stops against a neighbour tall and whole enough to hold it. Ten minutes after its last damage, with nobody within 150 m and nobody inside, the building stands whole again.
+
+**Rules that hold (`server/src/miami-poly-combat.test.ts`, on real buildings in a real `Room`).**
+- Explosives and vehicles break walls, guns don't. A player's rocket opens a hole, cuts only the buildings its blast reaches, and counts as demolition for the police. A rifle's magazine and a pistol's into a wall cut nothing and break nothing.
+- One HIMARS rocket does not level a building: on a facade or through a roof it does a lot of damage and leaves the building standing.
+- A wall piece blown out upstairs kills whoever is under it. A piece that falls from above wrecks the car under it and dents the tank, measured in the piece's own turn. Nobody standing clear is hurt.
+- A tower knocked out on one side topples that way. A player and a car under its landing are crushed, at the edge of its swath as in the middle. A lower neighbour in the way is cut only when the block reaches it, and breaks there.
+- A late joiner's baseline carries the fallen chunks and a standing topple. A zone that goes to sleep with damage tells everyone the rebuild.
+- `MIAMI_DESTRUCTION=0` (room option `miamiDestruction: false`): nothing is ever cut, and the Hello says so.
+
+**Lazy, with a hand-over.** Nothing of a building exists until its first hit. Then it is cut (its fracture, its table), and its chunks' colliders go into the physics 250 a tick (`POLY_COLLIDERS_A_TICK`), nearest the hit first, the first 250 in the tick of the hit. Until the last is in, the building stays in its tile's shared collider part, so it is solid everywhere at every tick; the hole opens when the hand-over ends, at most `ceil(chunks / 250) - 1` ticks later (four ticks, 133 ms, for the biggest building). In that time the chunk colliders already in overlap the prism, which no query can tell from solid once. A piece that falls before its turn gets no collider. A vehicle's hard hit ends the hand-over of the building it hits in that tick, because the car goes through its hole in the same tick. All of this is in `Simulation` (`shared/sim.ts`), paced by the simulation's clock, so a client's prediction does the same (`shared/poly-handover.test.ts`).
+
+**Lifecycle (`server/src/miami-zone.ts`, `rebuilds.ts`; `server/src/miami-poly.test.ts`).**
+- The zone gives the simulation the polygon source (`@game/shared/miami-poly`, a lazy import beside the blockout) and its `BlockoutColliders` once it is awake with the blockout loaded.
+- Going to sleep, and on dispose: the physics zone is freed first, every cut building is stood up and freed through the room's rebuild (one Rebuild message, every reader of the destruction log moved), then the source is taken away. Asleep, `Destruction.polyCounts` is all zeros, no polygon collider is left, the colliders' exclusion set is empty, and a second wake makes the same meshes as a fresh one.
+- Rebuild: the room's 10 minute rule covers them (`footprintPoint` puts the players into each building's own frame). A rebuilt building's table is freed.
+- Sweep: every 5 s the zone frees buildings something cut but did not break (a blast that only reached their footprint).
+- Cap: at most 48 damaged polygon buildings a room (`MIAMI_POLY_CAP`). Past it the one damaged longest ago is rebuilt early, whether or not anyone is watching, but never round someone standing in it (the next oldest goes instead). At the 340 KB of heap a big damaged building holds, 48 are about 16 MB; a block of small and middling ones measured about 200 KB each.
+- The server's warm-up cuts, breaks and rebuilds two made-up buildings (`primePoly`, none of Miami's data loaded) so the process's first real hit is not V8's first.
+
+**Headless triggers.** `BLAST_AT=x,y,z,seconds` and `TOPPLE_AT=building,dir,seconds` (server env, read in `main.ts`) work on Miami's buildings. At a point in Miami, or for a blockout id, the seconds count from the moment a player's arrival wakes the zone, since nothing can be hit while it sleeps. `TOPPLE_AT=bk-w294683622,0,10` knocks out the base band's walls on the building's own +u side (0 +u, 1 -u, 2 +v, 3 -v) until a little over half their length is gone. Each goes off once a room.
+
+**Measured (2026-12-11, a 4-core cloud dev box; Render's 0.5 CPU is about three times slower).**
+
+First hit, a HIMARS rocket on the wall, the tick of the hit (`pnpm --filter @game/server perf:first-hit`; "before" is every collider at once, the all-pairs neighbour pass and hulls):
+
+| Building | Chunks cut | Before | After | Hand-over after it |
+| --- | --- | --- | --- | --- |
+| typical low-rise (two storeys, 158 chunks; the blast also cuts its neighbour) | 452 | 4.4 ms | 3.4 ms | 1 tick, 0.9 ms |
+| 30 m tower | 621 | 5.1 ms | 3.0 ms | 2 ticks, 0.9 ms each |
+| 54 m tower of 1,000 chunks, and its neighbour | 1,651 | 15.2 ms | 7.0 ms | 6 ticks, 1.4 ms |
+| 77 m tower, 208 clipped tiles | 1,000 | 9.6 ms | 4.2 ms | 3 ticks, 1.5 ms |
+| 164 m tower, the slowest fracture | 997 | 22.2 ms | 12.9 ms | 3 ticks, 3.2 ms |
+| the most clipped tiles (349) | 956 | 13.2 ms | 4.8 ms | 3 ticks, 3.5 ms |
+| the most chunks, 153 m | 1,017 | 17.4 ms | 9.5 ms | 4 ticks, 2.1 ms |
+
+- The process's first hit: 31 ms without the warm-up's prime, 7.5 ms with it. The prime itself is 160 ms at boot.
+- What changed the numbers: the hand-over (a slice is 250 colliders, about 7 microseconds each), the neighbour pass by cells for buildings of 256 chunks or more (a 1,000-chunk building: 2.3 to 3.4 ms down to 0.7 to 2.1 ms, the same lists in the same order, `shared/destruction-neighbours.test.ts`), and clipped tiles given to Rapier as convex meshes instead of hulls to search for (0 to 33% less a collider, `shared/poly-clipped-colliders.test.ts`).
+- Not in those numbers: the physics refresh at the next query. With Miami awake (38,500 colliders) it is 0.5 to 0.8 ms after colliders were only added, and 2 to 3.5 ms in any tick in which a collider was removed (a piece fell, a building left its shared part, a rebuild). That is Rapier's own cost, the same for the kit's buildings.
+
+A bombardment (`pnpm --filter @game/server perf:bombard`): the production population, the zone awake, 20 explosions a second for 10 s (every fourth a HIMARS warhead) on the 13 real buildings round a 30 m tower, the tower toppled a third of a second in.
+
+| | Mean | p99 | Worst |
+| --- | --- | --- | --- |
+| zone awake, nothing happening | 0.74 ms | 1.66 ms | 1.78 ms |
+| the process's first bombardment | 2.42 ms | 19.1 ms | 27.1 ms |
+| the same block again | 2.04 ms | 10.8 ms | 15.7 ms |
+| the 18 s of rebuild after the first | 0.79 ms | 2.9 ms | 10.8 ms |
+
+- 15 buildings cut (2,579 chunks), 1,411 chunks down, one topple of 609 chunks (9 to 12 ms in its tick). The worst ticks are first hits: a blast that cuts a building and breaks it, and the two refreshes round it.
+- Heap: 120.9 MB before, 124.2 MB with the 15 cut (about 200 KB a building), 122.0 MB after the rebuild. Colliders: 38,547 before, 40,327 at the peak, 38,547 after. In an empty room over eight passes (`PERF_QUIET=1 PERF_PASSES=8`) the heap after each rebuild rises about 2 MB over the first four and then holds within 0.1 MB a pass.
+- `perf:miami` (three alternating runs each of before and after, 15 s a phase): the room idle and awake are within noise of before (awake mean 0.56 to 0.76 ms before, 0.58 to 0.63 ms after); the heap is 0.3 MB up idle and 0.7 MB up awake and after sleep; the fill is unchanged.
+- `pnpm perf:server` fails its 2 ms / 4 ms budget on this box before and after alike: mean 2.39 to 2.65 ms and p99 4.5 to 5.8 ms before, mean 2.53 to 2.63 ms and p99 4.8 to 5.3 ms after. `rebuilds.test`: 7 tests, 17.5 s before, 14.3 s after.
+
+**Limits and what is not built.**
+- The client: nothing of this is drawn or predicted yet (see the top of this section).
+- On Render the worst first hits are near a whole tick: the 164 m tower's fracture alone is 8.5 ms here, so about 25 ms there, once per building per rebuild. The fracture is not sliced.
+- A hole in a building of more than 250 chunks opens up to four ticks after the blast.
+- A polygon toppler does not see the kit's buildings as obstacles or break them (none stand in Miami but the local test block), and a kit toppler does not see polygon buildings.
+- A topple's obstacles are the neighbours' real outlines clipped to the strip the tower falls along; what is left of an outline inside the strip under 0.01 m² is ignored.
+- Fire cells, shot-out window holes, venue props and the heroes are not covered (MI14).
+- The far proxy still shows a collapsed building whole from beyond the massing's range.

@@ -157,6 +157,51 @@ const hitAt = (room: Room, b: number): number => {
   return room.sim.destruction.order.length - before;
 };
 
+describe("an e2e server's scheduled blast and topple (BLAST_AT, TOPPLE_AT) in Miami", () => {
+  it('wait for a player to arrive, then go off their seconds later: a hole in the wall, a tower toppling along its own frame', async () => {
+    const wall = outside(polyAt(TURNED), 0.3, 1.5);
+    const room = new Room(CITY_WITH_BASE, { ...quiet, blastAt: { ...wall, tick: 60 }, toppleAt: { building: TOWER, dir: 0, tick: 90 } });
+    const d = room.sim.destruction;
+    room.addPlayer();
+    // Long past both ticks with nobody in Miami: nothing happened, and nothing was thrown away.
+    for (let i = 0; i < 200; i++) room.step();
+    expect(room.miami.active).toBe(false);
+    expect(d.order.length).toBe(0);
+    // A player arrives (a place link's join): the buildings are given, and the clock of both starts.
+    await wakeAt(room, polyAt(TURNED));
+    expect(room.sim.miamiPolyOn).toBe(true);
+    const given = room.tick;
+    for (let i = 0; i < 50; i++) room.step();
+    expect(d.order.length).toBe(0);
+    while (room.tick < given + 62) room.step();
+    // The blast: a hole in that wall.
+    expect(d.order.length).toBeGreaterThan(0);
+    expect(d.order.map(polyOfChunk)).toContain(polyAt(TURNED));
+    expect(d.topples.size).toBe(0);
+    const afterBlast = d.order.length;
+    while (room.tick < given + 95) room.step();
+    // The topple: the tower's base band gone on its +u side, and it is falling that way.
+    expect(d.order.length).toBeGreaterThan(afterBlast);
+    const topple = d.topples.get(polyIndex(TOWER));
+    expect(topple?.dir).toBe(0);
+    // Each goes off once: no second hole in the low building while the tower comes down beside it.
+    const holed = (): number => d.order.filter((id) => polyOfChunk(id) === polyAt(TURNED)).length;
+    const once = holed();
+    for (let i = 0; i < 150; i++) room.step();
+    expect(holed()).toBe(once);
+    room.dispose();
+  }, 120_000);
+
+  it('at a kit building go off at their tick of the room, as before', () => {
+    const room = new Room(CITY_WITH_BASE, { ...quiet, blastAt: { x: 8, y: 13.4, z: 42, tick: 20 } });
+    for (let i = 0; i < 19; i++) room.step();
+    expect(room.sim.destruction.order.length).toBe(0);
+    room.step();
+    expect(room.sim.destruction.order.length).toBeGreaterThan(0);
+    room.dispose();
+  }, 60_000);
+});
+
 describe("the warm-up's made-up first hit", () => {
   it('cuts, breaks and rebuilds two made-up buildings and leaves the room as it was, the zone asleep', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);

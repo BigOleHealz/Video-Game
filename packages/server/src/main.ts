@@ -45,6 +45,8 @@ const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ?
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
 // BLAST_AT=x,y,z,seconds sets off one explosion there that long after each room opens (the e2e tower test's breach).
+// At a point in real Miami the seconds count from a player's arrival there instead (its buildings can't be hit while
+// the zone sleeps): join with ?at=x,z and the blast goes off that long after (Room.scheduled).
 const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
 const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
 // GLASS_AT=x,y,z,r shoots out every window within r m of a point as each room opens (screenshots of climbing through).
@@ -64,6 +66,8 @@ const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
 const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
 // TOPPLE_AT=building,dir,seconds knocks out one half of that tower's street floor that long after each room opens, so
 // it topples that way (dir 0 east, 1 west, 2 south, 3 north): screenshots of traffic turning back from the debris field.
+// `building` may be one of real Miami's (its blockout id, like bk-w294683622): then dir is along the building's own
+// frame (0 +u, 1 -u, 2 +v, 3 -v) and the seconds count from a player's arrival in Miami.
 const [tb, td, ts] = (process.env.TOPPLE_AT ?? '').split(',');
 const toppleAt = tb && Number.isFinite(Number(td)) && Number.isFinite(Number(ts)) ? { building: tb, dir: Number(td) as 0 | 1 | 2 | 3, tick: Math.round(Number(ts) * TICK_HZ) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;

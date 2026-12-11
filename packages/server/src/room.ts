@@ -1,4 +1,4 @@
-import { inBay, isCoastalGun, isMiamiDistrict, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, isMiamiDistrict, MIAMI_ZONE_REACH, miamiDistance, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
@@ -362,6 +362,8 @@ export class Room {
   private blastAt: { x: number; y: number; z: number; tick: number } | null;
   /** An e2e or screenshot server's one scheduled topple (TOPPLE_AT): half a tower's street floor knocked out, at a tick. */
   private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
+  /** The tick Miami's polygon buildings were given to the simulation in this wake of its zone, or -1 (scheduled). */
+  private polyOnAt = -1;
   /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
   private shipHits: { count: number; tick: number } | null;
   /** Where each warship was last tick (Simulation.carryOnDecks). */
@@ -1107,8 +1109,7 @@ export class Room {
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
-    if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
-    if (this.toppleAt && this.tick === this.toppleAt.tick) this.knockOutHalfBase(this.toppleAt.building, this.toppleAt.dir);
+    if (this.blastAt || this.toppleAt) this.scheduled();
     if (this.shipHits && this.tick === this.shipHits.tick) {
       // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
       const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
@@ -1414,8 +1415,30 @@ export class Room {
     if (this.combat.crush(v, this.tick, tank.driver, tank)) this.sim.syncFlat(v);
   }
 
-  /** Traffic drivers abandon a burning car and run. */
-  /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  /**
+   * The e2e server's scheduled blast and topple (BLAST_AT, TOPPLE_AT), each once: at its tick of the room's life.
+   *
+   * In real Miami nothing can be hit while the zone sleeps, so there the time counts from the tick a player's arrival
+   * gave the simulation Miami's buildings (`sim.miamiPolyOn`), not from the room's opening: a headless client that
+   * joins at a place link (`?at=x,z`) sees the blast `seconds` after it arrives, whenever that is. "In Miami": a blast
+   * within MIAMI_ZONE_REACH of its land, a topple of a building that is none of the layout's (a blockout id).
+   */
+  private scheduled(): void {
+    if (!this.sim.miamiPolyOn) this.polyOnAt = -1;
+    else if (this.polyOnAt < 0) this.polyOnAt = this.tick;
+    const due = (tick: number, miami: boolean): boolean => (miami && this.sim.miamiDestruction ? this.polyOnAt >= 0 && this.tick >= this.polyOnAt + tick : this.tick >= tick);
+    const blast = this.blastAt;
+    if (blast && due(blast.tick, miamiDistance(blast.x, blast.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH)) {
+      this.blastAt = null;
+      this.combat.blast(blast.x, blast.y, blast.z, this.tick);
+    }
+    const topple = this.toppleAt;
+    if (topple && due(topple.tick, !this.sim.layout.buildings.some((b) => b.id === topple.building))) {
+      this.toppleAt = null;
+      this.knockOutHalfBase(topple.building, topple.dir);
+    }
+  }
+
   /**
    * Knocks out the street-floor walls on the `dir` side of a tower's middle (a little past it), so it topples that way
    * (TOPPLE_AT; the same cut tower-floors.test.ts uses). Returns how many chunks fell.

@@ -12,6 +12,7 @@
  *   pnpm --filter @game/server perf:bombard
  *   PERF_SECONDS=10 PERF_BLASTS=20 PERF_BLOCK=90 PERF_PASSES=2 pnpm --filter @game/server perf:bombard
  *   PERF_TRACE=1 pnpm --filter @game/server perf:bombard   # each pass's worst ticks and what happened in them
+ *   PERF_QUIET=1 PERF_PASSES=8 pnpm --filter @game/server perf:bombard   # an empty room: the heap after each rebuild is the leak check
  */
 import { performance } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, MAX_HEALTH, POLY_INDEX, polyOfChunk, TICK_HZ } from '@game/shared';
@@ -42,7 +43,10 @@ const stats = (times: number[]) => {
 };
 const fmt = (s: { mean: number; p99: number; worst: number }): string => `mean ${s.mean.toFixed(2)} ms, p99 ${s.p99.toFixed(2)} ms, worst ${s.worst.toFixed(2)} ms`;
 
-const room = new Room(CITY_WITH_BASE, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, rebuildAfter: REBUILD_SECONDS * TICK_HZ });
+// PERF_QUIET=1: an empty room and explosions at nobody's hand, so the heap over several passes is the buildings' alone
+// (no chase, no bodies, no crime record): what the leak check reads.
+const QUIET = process.env.PERF_QUIET === '1';
+const room = new Room(CITY_WITH_BASE, QUIET ? { traffic: 0, peds: 0, police: false, marine: false, dogs: 0, truck: false, smuggling: false, warships: 0, seed: 7, rebuildAfter: REBUILD_SECONDS * TICK_HZ } : { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, rebuildAfter: REBUILD_SECONDS * TICK_HZ });
 // As the server's warm-up does: the zone's ground worked out, a made-up building's first hit run.
 room.miami.prime(await import('@game/shared/miami-poly'));
 
@@ -93,8 +97,9 @@ const fire = (i: number): void => {
   const z = wall.z + wall.nx * along + wall.nz * 0.3;
   const top = SOURCE.top[b]!;
   const y = Math.min(top - 0.5, 1.5 + ((i * 7) % 5) * 3.2);
-  if (i % 4 === 3) room.combat.himarsBurst(i % 8 === 7 ? { x: wall.x - wall.nx * 3, y: top + 0.2, z: wall.z - wall.nz * 3 } : { x, y, z }, room.tick, watcher.id);
-  else room.combat.blast(x, y, z, room.tick, 0, watcher.id);
+  const by = QUIET ? 0 : watcher.id;
+  if (i % 4 === 3) room.combat.himarsBurst(i % 8 === 7 ? { x: wall.x - wall.nx * 3, y: top + 0.2, z: wall.z - wall.nz * 3 } : { x, y, z }, room.tick, by);
+  else room.combat.blast(x, y, z, room.tick, 0, by);
 };
 const keepWatcher = (x: number, z: number): void => {
   // (The watcher stays alive and where it is put: the measurement is the buildings.)
@@ -181,7 +186,7 @@ function bombard(label: string): boolean {
 }
 
 const sizes = [...chunksOf.values()].sort((a, b) => a - b);
-console.log(`Miami bombardment: ${BLASTS_A_SECOND} explosions a second for ${SECONDS} s (a HIMARS warhead every fourth) on ${block.length} real buildings within ${BLOCK} m of ${TOWER} (${MIAMI.ids.length} in the blockout; the block's are ${sizes[0]} to ${sizes[sizes.length - 1]} chunks, ${sizes.reduce((s, n) => s + n, 0)} in all); ${TRAFFIC_COUNT} cars and ${PED_COUNT} people in the room; ms on this machine (Render is about three times slower)`);
+console.log(`Miami bombardment: ${BLASTS_A_SECOND} explosions a second for ${SECONDS} s (a HIMARS warhead every fourth) on ${block.length} real buildings within ${BLOCK} m of ${TOWER} (${MIAMI.ids.length} in the blockout; the block's are ${sizes[0]} to ${sizes[sizes.length - 1]} chunks, ${sizes.reduce((s, n) => s + n, 0)} in all); ${QUIET ? 'an empty room' : `${TRAFFIC_COUNT} cars and ${PED_COUNT} people in the room`}; ms on this machine (Render is about three times slower)`);
 console.log(`  zone awake, nothing happening: ${fmt(quiet)}`);
 let clean = true;
 for (let pass = 0; pass < PASSES; pass++) clean = bombard(pass === 0 ? "the process's first bombardment" : 'again, the same block (everything it runs has run before)') && clean;
