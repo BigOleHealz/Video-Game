@@ -8,7 +8,7 @@ The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts`
 
 - Metres. Each footprint edge `i` (from `outline[i]` to `outline[i + 1]`) is one **face**.
 - A face's own frame: `u` runs along the wall from its **left end as seen from outside, facing it** (0 to the edge's length); `y` is up from the ground; `out` is outward from the wall plane (negative is a recess). `faceFrames(outline)` gives each face's left end, directions, length and compass `facing` (0 N, 90 E).
-- To find which edge is which: run `faceFrames` on the outline (or read the screenshot script's output). Ocean Drive fronts face about 90 to 100 degrees.
+- To find which edge is which: `node tools/miami/deco-shots.mjs --key <hero> --frames` (or `--id <footprint id>`) prints every edge's length, compass facing and which vertex its `u` 0 is. Ocean Drive fronts face about 90 to 100 degrees; the screenshot presets frame the face looking nearest east.
 - `site` items are in world metres (x east, z south).
 - Storeys: storey 0 is the ground floor (`groundM` tall); storey `s` starts at `groundM + (s - 1) * floorToFloorM`. The roof (top of parapet) is `groundM + (floors - 1) * floorToFloorM + parapetM` and must match the footprint's measured `roofM` within 0.5 m.
 

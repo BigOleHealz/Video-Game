@@ -8,6 +8,8 @@
  *   node tools/miami/deco-shots.mjs --key breakwater --view front,aerial --quality low --time 22
  *   node tools/miami/deco-shots.mjs --record path/to/draft.json            # a record not in assets/miami/facades yet
  *   node tools/miami/deco-shots.mjs --key colony --camera 4560,8,3810,4530,6,3790 --name porch
+ *   node tools/miami/deco-shots.mjs --key breakwater --frames       # print the footprint's faces (edge, length,
+ *                                                                    # facing, which vertex u 0 is) and stop; or --id <footprint id>
  *
  * Options (comma lists make one shot per combination):
  *   --key <key>         hero key: reads assets/miami/facades/<key>.json (or MIAMI_HEROES' footprint with --record)
@@ -38,6 +40,27 @@ const args = Object.fromEntries(
 );
 const list = (v, d) => (v ?? d).split(',').filter(Boolean);
 
+const buildings = JSON.parse(readFileSync(join(root, 'assets/miami/buildings.json'), 'utf8'));
+
+// --frames: print a footprint's faces (for writing a record) and stop.
+if (args.frames && (args.id || args.key || args.record)) {
+  let id = args.id;
+  if (!id && args.record) id = JSON.parse(readFileSync(resolve(args.record), 'utf8')).buildingId;
+  if (!id && args.key) {
+    const file = join(root, 'assets/miami/facades', `${args.key}.json`);
+    const heroes = readFileSync(join(root, 'packages/shared/src/world/miami/heroes.ts'), 'utf8');
+    id = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).buildingId : new RegExp(`key: '${args.key}', buildingId: '([^']+)'`).exec(heroes)?.[1];
+  }
+  const b = buildings.items.find((x) => x.id === id);
+  if (!b) throw new Error(`footprint ${id} not in buildings.json`);
+  console.log(`${b.id} (${b.name ?? ''}): roof ${b.roofM} m (${b.roofSource}), ${b.outline.length} edges`);
+  for (const f of faceFrames(b.outline)) {
+    const v1 = (f.edge + 1) % b.outline.length;
+    console.log(`  edge ${f.edge}: ${f.length.toFixed(2)} m, faces ${f.facing.toFixed(0)} deg, u 0 at (${f.x.toFixed(2)}, ${f.z.toFixed(2)}) = vertex ${b.outline[f.edge][0] === f.x && b.outline[f.edge][1] === f.z ? f.edge : v1}`);
+  }
+  process.exit(0);
+}
+
 // The record: a draft file, or the shipped one.
 let record = null;
 if (args.record) record = JSON.parse(readFileSync(resolve(args.record), 'utf8'));
@@ -48,7 +71,6 @@ if (!record) {
   if (!existsSync(file)) throw new Error(`no ${file}; pass --record <draft.json>`);
   record = JSON.parse(readFileSync(file, 'utf8'));
 }
-const buildings = JSON.parse(readFileSync(join(root, 'assets/miami/buildings.json'), 'utf8'));
 const fp = buildings.items.find((b) => b.id === record.buildingId);
 if (!fp) throw new Error(`footprint ${record.buildingId} not in buildings.json`);
 
