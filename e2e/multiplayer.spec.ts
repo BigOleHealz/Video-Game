@@ -222,6 +222,9 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
 });
 
 test('a player shoots another: the target loses health and both see the shots', async ({ browser }) => {
+  // Two joins and 20 s of fire took 35-40 s on two local cores, and ran out of the default 60 s on a slow CI runner (#1550's
+  // run, 2026-12-11, B still at full health when the clock ran out). A harness timeout: it only guards against a hang.
+  test.setTimeout(120_000);
   const a = await (await browser.newContext()).newPage();
   const b = await secondPlayer(browser);
   const errors: string[] = [];
