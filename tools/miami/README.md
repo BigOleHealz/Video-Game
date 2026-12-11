@@ -8,6 +8,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 2 | `py/lidar.py heights` | NOAA 2021 Miami-Dade LiDAR, COPC tiles on S3 (`py/lidar-tiles.json` indexes the 282 tiles) | `.cache/heights.json`, `.cache/part-heights.json` |
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
+| 5 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-5a`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -30,3 +31,15 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 **Heights:** LiDAR class-6 P90 inside the footprint (2 m in) minus class-2 P50 in a 3–12 m ring, the packet's own method; then published/planned heights for buildings that changed after 2021, OSM tags, levels × 3.2 m, an area estimate. Every record carries `roofSource` and `roofConfidence`; every estimate is in the register.
 
 **Open:** `MSL_NAVD88` (NOAA Virginia Key 8723214 datums) couldn't be looked up: tidesandcurrents.noaa.gov is not on the cloud network allowlist. Put the datums in `py/msl.json` (`{station, epoch, MSL_m, NAVD88_m, MSL_NAVD88_m, source_url}`) and re-run `build.py`.
+
+## Codex research drops (ingest)
+
+`py/codex_sources.py` resolves the newest file per name from the `codex/miami-specs-*` branches (`LANES` lists the branch per lane; newest handoff folder, then highest `-vN`, wins). Three re-runnable ingests read it and write `assets/miami/`:
+
+| Lane | Script | Writes |
+| --- | --- | --- |
+| a civic | `py/codex_civic.py` | `civic.json`, civic rows in `landmarks.json`/`buildings.json` |
+| b photos, looks, transit | `py/codex_appearance.py` | `appearance.json`, `transit.json`, `photo-register.json` (references only, no images), `photo-credits.json` |
+| c water, ground, crossings | `py/codex_water.py` | `water/` (bathymetry.bin + json, seawalls, beach, grade breaks, bridges, marinas, port, sources) |
+
+New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
