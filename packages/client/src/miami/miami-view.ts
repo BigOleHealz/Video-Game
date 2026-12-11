@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
 import { buildStreets } from '../block-view';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
+import { DecoHeroesView, type DecoContext } from './deco-heroes-view';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1): a lazy chunk, imported and built only once the camera comes
@@ -25,6 +26,8 @@ export interface MiamiMaterials {
   sand: THREE.Material;
   grass: THREE.Material;
   seawall?: THREE.Material;
+  /** The city kit's surfaces and the tier, for the hero hotels (deco-heroes-view.ts). Absent: no heroes. */
+  deco?: DecoContext;
 }
 
 export class MiamiView {
@@ -33,6 +36,8 @@ export class MiamiView {
   private readonly streets: { group: THREE.Group; dispose(): void };
 
   private readonly apron: { dispose(): void } | null;
+  /** The hero hotels (MI5), built over a few frames. */
+  readonly heroes: DecoHeroesView | null;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
@@ -50,11 +55,19 @@ export class MiamiView {
     this.geometries.push(bed.geometry);
     this.group.add(bed);
     const m = MIAMI_APRON_MARGIN;
+    this.heroes = materials.deco ? new DecoHeroesView(materials.deco) : null;
+    if (this.heroes) this.group.add(this.heroes.group);
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
+  }
+
+  /** Per frame: the heroes' detail range. */
+  update(camX: number, camZ: number): void {
+    this.heroes?.update(camX, camZ);
   }
 
   dispose(): void {
     this.group.removeFromParent();
+    this.heroes?.dispose();
     this.streets.dispose();
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();

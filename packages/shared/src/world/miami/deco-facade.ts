@@ -69,6 +69,13 @@ export interface Bay {
   colour?: ColourRef;
   /** The bay's wall rises to this height (m above ground) instead of the main roof: a frontispiece or tower bay. */
   top?: number;
+  /** Window height override (m) for every storey's window in this bay. */
+  windowH?: number;
+  /**
+   * With `top` below the main roof: how far (m) the wall above it steps back (a setback terrace). Default 2.5. The main
+   * roof slab still covers the terrace (it reads as a loggia); a true stepped massing needs separate volumes.
+   */
+  setback?: number;
 }
 
 /** A sign's lettering. Text is the parody name, never the real one. */
@@ -91,10 +98,11 @@ export type Feature =
   /** Horizontal band of colour, flat or proud; `lines` cuts that many speed lines across it. */
   | { type: 'band'; y0: number; y1: number; u0?: number; u1?: number; out?: number; colour: ColourRef; lines?: number }
   /** Vertical fin standing out of the wall (the Deco blade), optionally carrying a sign on both faces. */
-  | { type: 'fin'; u: number; w: number; out: number; y0: number; y1: number; shape?: 'plain' | 'stepped' | 'round'; colour?: ColourRef; sign?: SignSpec }
+  /** `w` is its thickness along the wall, `out` how far it stands out; `neon` runs a tube up both sides of its outer edge. */
+  | { type: 'fin'; u: number; w: number; out: number; y0: number; y1: number; shape?: 'plain' | 'stepped' | 'round'; colour?: ColourRef; sign?: SignSpec; neon?: ColourRef }
   /** A raised frontispiece in the plane of the face (or proud of it), rising above the roof. */
   | { type: 'pylon'; u0: number; u1: number; y0?: number; y1: number; out?: number; colour?: ColourRef }
-  /** A flat sign on the wall, on a parapet or standing on the roof (`mount: 'roof'` stands it on posts at the roof edge). */
+  /** A flat sign on the wall, on a parapet or standing on the roof (`mount: 'roof'` stands it on posts at the roof edge). `u` is its centre, `y` its bottom. */
   | { type: 'sign'; u: number; y: number; w: number; h: number; out?: number; mount?: 'face' | 'roof'; sign: SignSpec }
   /** Flat entrance canopy / marquee slab out over the sidewalk, with an optional neon edge and sign on its fascia. */
   | { type: 'canopy'; u0: number; u1: number; y: number; out: number; thick?: number; colour?: ColourRef; neon?: ColourRef; sign?: SignSpec }
@@ -118,7 +126,19 @@ export interface FaceSpec {
   /** Window per storey (as Bay.windows) when the face has no bays; spaced every `spacing` metres. */
   windows?: WindowKind | WindowKind[];
   spacing?: number;
+  /** Window size overrides (m) for the spaced windows of a face with no bays. */
+  windowW?: number;
+  windowH?: number;
   features?: Feature[];
+  colour?: ColourRef;
+}
+
+/** What stands on the main roof besides the parapet: AC units and a stair bulkhead, placed from the building id. */
+export interface RooftopSpec {
+  /** AC / plant boxes (default 3; 0 for none). */
+  units?: number;
+  /** A stucco stair bulkhead (default true). */
+  bulkhead?: boolean;
   colour?: ColourRef;
 }
 
@@ -153,6 +173,8 @@ export interface FacadeRecord {
   groundUse?: 'cafe' | 'bar' | 'lobby' | 'shop' | 'restaurant';
   /** Share of upper windows lit at night (0..1). */
   litShare?: number;
+  /** Roof furniture (default: 3 AC units and a stair bulkhead). */
+  rooftop?: RooftopSpec;
   provenance: Record<string, 'measured' | 'published' | 'photo' | 'estimated'>;
   /** Reference photo links (Wikimedia Commons) and notes. Links only. */
   refs: { photos: string[]; notes?: string };
@@ -251,7 +273,46 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
       }
     }
   }
-  for (const c of r.corners ?? []) if (!Number.isInteger(c.at) || c.at < 0 || c.at >= n) errs.push(`${r.key}: rounded corner at vertex ${c.at} is not on the outline`);
+  for (const c of r.corners ?? []) {
+    if (!Number.isInteger(c.at) || c.at < 0 || c.at >= n) errs.push(`${r.key}: rounded corner at vertex ${c.at} is not on the outline`);
+    else {
+      const room = Math.min(frames[(c.at - 1 + n) % n]!.length, frames[c.at]!.length) / 2;
+      if (!(c.radius > 0) || c.radius > room) errs.push(`${r.key}: rounded corner at vertex ${c.at} has radius ${c.radius} (0 < r <= ${room.toFixed(2)})`);
+    }
+  }
+  if (!(r.floors >= 1) || !Number.isInteger(r.floors)) errs.push(`${r.key}: floors ${r.floors} is not a whole number of storeys`);
+  if (r.litShare !== undefined && !(r.litShare >= 0 && r.litShare <= 1)) errs.push(`${r.key}: litShare ${r.litShare} is not 0..1`);
+  for (const ref of colourRefs(r)) if (!HEX.test(ref) && r.colours[ref as keyof FacadeColours] === undefined) errs.push(`${r.key}: colour '${ref}' is neither #rrggbb nor one of the record's colours`);
   if (!r.refs.photos.length) errs.push(`${r.key}: no reference photo links`);
   return errs;
+}
+
+/** Every colour reference a record makes (bays, faces, features, signs, site items, rooftop). */
+export function colourRefs(r: FacadeRecord): ColourRef[] {
+  const out: ColourRef[] = [];
+  const add = (c: ColourRef | undefined) => {
+    if (c !== undefined) out.push(c);
+  };
+  const sign = (s: SignSpec | undefined) => {
+    add(s?.colour);
+    add(s?.panel);
+  };
+  for (const f of [...(r.faces ?? []), ...(r.defaultFace ? [r.defaultFace] : [])]) {
+    add(f.colour);
+    for (const b of f.bays ?? []) add(b.colour);
+    for (const ft of f.features ?? []) {
+      if ('colour' in ft) add(ft.colour);
+      if ('stripe' in ft) add(ft.stripe);
+      if ('neon' in ft) add(ft.neon);
+      if ('sign' in ft) sign(ft.sign);
+    }
+  }
+  for (const it of r.site ?? []) {
+    if ('colour' in it) add(it.colour);
+    if ('coping' in it) add(it.coping);
+    if ('deck' in it) add(it.deck);
+    if ('neon' in it) add(it.neon);
+  }
+  add(r.rooftop?.colour);
+  return out;
 }
