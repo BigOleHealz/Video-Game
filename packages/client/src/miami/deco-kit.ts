@@ -45,9 +45,12 @@ import { hexToLinear } from '../kit/assemble';
 export const DECO_SLOTS = ['wall', 'glass', 'metal', 'tile', 'paint', 'neon', 'halo', 'water'] as const;
 export type DecoSlot = (typeof DECO_SLOTS)[number];
 
-/** Floats per vertex in a slot's `extra` attribute (glass: tint rgb; neon: glow and 1 on sign art, 0 on tubes). */
-export const DECO_EXTRA: Record<DecoSlot, { name: string; size: number } | null> = {
-  wall: null,
+/**
+ * Floats per vertex in a slot's `extra` attribute (glass: tint rgb; neon: glow and 1 on sign art, 0 on tubes; wall: the
+ * night's uplight wash, rgb and strength, stored as bytes: `unorm8`).
+ */
+export const DECO_EXTRA: Record<DecoSlot, { name: string; size: number; unorm8?: true } | null> = {
+  wall: { name: 'wash', size: 4, unorm8: true },
   glass: { name: 'tint', size: 3 },
   metal: null,
   tile: null,
@@ -211,6 +214,28 @@ interface Opening {
   /** The opening runs on past this end (ribbon into the next bay or round a corner): no reveal there. */
   openL: boolean;
   openR: boolean;
+}
+
+/** Added to a lit ground-floor pane's glow value to mark it a shopfront (glass vertex colour red over 1.5). */
+export const SHOP_LIT = 2;
+
+/** The warm white of the street's floodlights (about 3500 K, linear) and how far a hotel's own colour tints them. */
+const WASH_WARM: Rgb = [1, 0.9, 0.78];
+const WASH_TINT = 0.2;
+
+/**
+ * A hero's uplight wash colour (rgb, brightest channel 1) and strength: Ocean Drive's hotels are floodlit from the
+ * pavement at night, in a warm white tinted a little by the hotel's own accent (or neon). The tint is a pale wash of
+ * the hue times the warm white, not a mix of the two (a warm white mixed with a blue turns pink).
+ */
+export function washOf(r: FacadeRecord): [number, number, number, number] {
+  const norm = (c: Rgb): Rgb => {
+    const m = Math.max(c[0], c[1], c[2], 1e-3);
+    return [c[0] / m, c[1] / m, c[2] / m];
+  };
+  const hue = norm(lin(r.colours.accent ?? r.colours.neon ?? r.colours.trim));
+  const c = norm([0, 1, 2].map((k) => WASH_WARM[k]! * (1 - WASH_TINT + hue[k]! * WASH_TINT)) as Rgb);
+  return [c[0], c[1], c[2], 1];
 }
 
 /**
@@ -430,7 +455,12 @@ export class DecoBuilder {
     this.halos = !!opts.halos;
     this.haloGain = opts.haloGain ?? 1;
     this.heroes++;
+    const wall = this.slot('wall');
+    const from = wall.ext.length;
     yield* new HeroBuild(this, r, outline, opts).build();
+    // Every wall vertex of this hero carries its uplight wash (the night's floodlit stucco, deco-heroes-view.ts).
+    const wash = washOf(r);
+    for (let i = from; i < wall.ext.length; i += 4) for (let k = 0; k < 4; k++) wall.ext[i + k] = wash[k]!;
   }
 
   /** The merged buffers, base indices first. */
@@ -680,12 +710,16 @@ class HeroBuild {
     return w[Math.min(s, w.length - 1)] ?? 'none';
   }
 
+  /**
+   * A pane's night glow (the glass vertex colour's red): 0 dark, 0.55 to 1 a lit room; a lit ground-floor shopfront,
+   * door or arcade is SHOP_LIT plus its glow (the glass shader draws a café's interior there, not a room's).
+   */
   private litValue(s: number, kind: WindowKind): number {
     if (s === 0 && (kind === 'shopfront' || kind === 'door' || kind === 'arch' || kind === 'corner')) {
       const use = this.r.groundUse;
       const v = use === 'cafe' || use === 'bar' || use === 'restaurant' ? 1 : use === 'lobby' ? 0.85 : use === 'shop' ? 0.8 : 0;
       this.rng.next();
-      return v;
+      return v > 0 ? SHOP_LIT + v : 0;
     }
     const share = this.r.litShare ?? 0.35;
     const roll = this.rng.next();
@@ -1573,8 +1607,9 @@ class HeroBuild {
         }
         if (ft.sign) {
           const art = this.art(ft.sign, false);
-          const w = Math.min(ft.u1 - ft.u0 - 0.4, Math.max(2, ft.sign.text.length * 0.55));
-          if (thick >= 0.5) this.b._signQuad(P(f, (ft.u0 + ft.u1) / 2, ft.y + thick / 2, ft.out + 0.015), wallN, w, thick * 0.78, art);
+          // On the fascia the letters fill it, as a marquee's do (the Colony's name runs the canopy's whole face).
+          const w = Math.min(ft.u1 - ft.u0 - 0.3, Math.max(2, ft.sign.text.length * 0.7));
+          if (thick >= 0.5) this.b._signQuad(P(f, (ft.u0 + ft.u1) / 2, ft.y + thick / 2, ft.out + 0.015), wallN, w, thick * 0.9, art);
           else this.b._signQuad(P(f, (ft.u0 + ft.u1) / 2, ft.y + thick + 0.35, ft.out - 0.12), wallN, w, 0.7, art);
         }
         // Downlights under the canopy pool on the sidewalk at night.
@@ -1722,7 +1757,7 @@ class HeroBuild {
       // Down the front edge, to the street: as wide as the blade (on a round nose, just proud of its crown).
       if (face !== 'flanks') {
         const o = (shape === 'stepped' ? ft.out : flat + (shape === 'round' ? ft.w / 2 : 0)) + 0.015;
-        const w = ft.w * 0.86;
+        const w = ft.w * 0.94;
         this.b._signQuad(P(f, ft.u, ft.y0 + span / 2, o), D(f, 0, 0, 1), w, art.vertical ? hM : Math.min(hM, w * 0.3), art);
       }
     }

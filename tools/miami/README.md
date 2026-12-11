@@ -9,6 +9,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
 | 5 | `py/handfix.py derive`, then `apply` | NOAA 2021 LiDAR roof plan + the shipped OSM outlines | `py/handfix.json` (committed); `apply` patches `buildings.json`, `meta.json` and the register in place (build.py also applies it) |
+| 6 | `src/hero-footprints.ts` (`pnpm --filter @game/miami hero-footprints`) | `assets/miami/buildings.json` and `MIAMI_HEROES` | `assets/miami/hero-footprints.json` (the hero hotels' footprints the client reads; run after steps 4 or 5 or a new hero; `src/facades.test.ts` fails while it is stale) |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```

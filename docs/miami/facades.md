@@ -1,6 +1,6 @@
 # Hero facade records (MI5)
 
-Real Miami's landmark hotels are hand-written **facade records**: one JSON file per hero in `assets/miami/facades/<key>.json`. The Deco kit (`packages/client/src/miami/deco-kit.ts`) builds each record on the hero's real footprint (`assets/miami/buildings.json`, read by `buildingId`; outlines are never copied or scaled), and `deco-heroes-view.ts` merges every hero into one mesh per material inside MiamiView's lazy chunk. Adding a hero is adding its JSON (and its key and footprint id to `MIAMI_HEROES` in `shared/world/miami/heroes.ts`): no code change.
+Real Miami's landmark hotels are hand-written **facade records**: one JSON file per hero in `assets/miami/facades/<key>.json`. The Deco kit (`packages/client/src/miami/deco-kit.ts`) builds each record on the hero's real footprint (`assets/miami/buildings.json`, read by `buildingId`; outlines are never edited or scaled), and `deco-heroes-view.ts` merges every hero into one mesh per material inside MiamiView's lazy chunk. The client reads the heroes' footprints from `assets/miami/hero-footprints.json`, a 1 KB copy of their entries in buildings.json (the 3.4 MB file as a module would stay in the heap after Miami is freed); `tools/miami/src/facades.test.ts` fails while it differs from buildings.json. Adding a hero is adding its JSON (and its key and footprint id to `MIAMI_HEROES` in `shared/world/miami/heroes.ts`), then `pnpm --filter @game/miami hero-footprints`: no code change. Its `?at=` place goes in `PLACES` (`shared/world/places.ts`): the same test checks it stands outside the footprint, within 60 m, looking at it.
 
 The schema is `FacadeRecord` in `packages/shared/src/world/miami/deco-facade.ts` (the type is the reference; this page explains it). `checkFacade()` validates a record against its footprint, and `tools/miami/src/facades.test.ts` runs it on every file in the folder.
 
@@ -129,7 +129,9 @@ The heroes' stucco is their own material over the city kit's stucco maps (shared
 
 ## Night
 
-Rooms are held at 14:00 unless the server runs with `DAYNIGHT=1`; `?time=22` shows night locally. A share of the windows (`litShare`, default 0.35) light up with warm or cool rooms and drawn curtains (the city kit's glass shader), the ground floor glows by `groundUse`, canopies and porches throw light pools on the pavement, and neon glows through additive halo cards in its own colour (full strength on Low, which has no bloom; weaker on Medium and High, where bloom adds to them). Glass-block bars glow from within. Neon is emissive only, never a light.
+Rooms are held at 14:00 unless the server runs with `DAYNIGHT=1`; `?time=22` shows night locally. A share of the windows (`litShare`, default 0.35) light up with warm or cool rooms and drawn curtains (the city kit's glass shader), the ground floor glows by `groundUse` as a café seen through the glass (a warm bulb held to 0.6, a lit ceiling over a darker floor, pools under pendant lamps every 2.4 m, the dark band of tables and people low down), canopies and porches throw light pools on the pavement, and neon glows through additive halo cards in its own colour (full strength on Low, which has no bloom; weaker on Medium and High, where bloom adds to them). Glass-block bars glow from within. The stucco is floodlit, as Ocean Drive's fronts are: an emissive uplight wash strongest at the foot of the walls and fading up them (undersides catch more), in a warm white tinted a little by the hotel's accent (`washOf` in the kit). Neon and the wash are emissive only, never lights.
+
+Signs share one 1024 px atlas (fins' tall signs lie on their side in it). If they ever outgrow it, all signs shrink together (to 30% at most), and past that the sign that still doesn't fit is left out and named in the view's `problems` (`window.__game.miami.heroProblems`); the other heroes keep theirs. The shipped records' signs must fit at full size (`deco-kit.test.ts`).
 
 ## Previewing and screenshots
 
@@ -151,7 +153,7 @@ In the browser: `http://localhost:5173/?at=<x>,<z>,<yaw>&quality=low&time=22`.
 - Stacked massing is by `volumes` (wings bounded by outline vertices and a chord, blocks on a roof). A setback that doesn't fall on outline vertices still needs a bay `top` below the roof, whose terrace sits under the roof's edge (reads as a loggia). Face features (signs, neon lines) can reach a block's walls by `out` (negative, measured from the face's plane); bands and eyebrows can't.
 - Rounded corners only on convex corners; the tangent length is capped at half of each edge.
 - Eyebrows that wrap a sharp corner onto a face that has its own eyebrow at the same height will overlap: give the wrap to one face only.
-- Heroes are not destructible and have no colliders of their own yet (the MI3 blockout keeps their footprint colliders).
+- Heroes are not destructible and have no colliders yet: they get them when the MI3 blockout (branch `miami-blockout`) lands, which keeps a solid collider for every footprint, heroes included.
 - Café tables are simple stand-ins (a disc and two chairs); real café furniture can replace them. Umbrellas are simple eight-panel cones.
 - The baked shading is per vertex: it follows ledges and canopies along a face, not round fins or onto neighbouring buildings (no real contact shadows).
 - A porch wrap and an eyebrow wrap don't check what is already on the next face: give a wrap to one face only.

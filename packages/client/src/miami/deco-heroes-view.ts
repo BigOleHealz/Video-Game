@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { attribute, color, dot, float, fract, max, mix, normalWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
+import { attribute, color, cos, dot, exp, float, fract, max, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
 import { checkFacade, type FacadeRecord } from '@game/shared';
-import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
+import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, SHOP_LIT, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
 import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 
 /**
@@ -9,15 +9,15 @@ import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
  * assets/miami/facades/*.json built by the Deco kit on its real footprint, all heroes merged into one mesh per material
  * (8 draws for every hero, plus the palms: two on Low). Part of MiamiView's lazy chunk: built near Miami, freed with it.
  *
- * Adding a hero is adding its JSON (and its id to MIAMI_HEROES): no code change. The records are bundled into this
- * chunk; the footprints come from buildings.json, imported lazily here (its own chunk, fetched only near Miami).
+ * Adding a hero is adding its JSON (and its id to MIAMI_HEROES, then `pnpm --filter @game/miami hero-footprints`): no
+ * code change. The records and the heroes' footprints (assets/miami/hero-footprints.json) are bundled into this chunk.
  *
  * Neon is emissive, never a light. By day the tubes read as coloured glass and signs as painted channel letters; at night
  * they glow in their own colour, with additive halo cards on every tier (and bloom on Medium and High). A share of windows light up at night (the record's litShare), the ground
  * floor's café or bar glows, and light pools under canopies and porches.
  */
 
-/** A footprint as buildings.json has it. */
+/** A hero's footprint as hero-footprints.json has it (buildings.json's, copied). */
 export interface HeroFootprint {
   id: string;
   outline: [number, number][];
@@ -43,12 +43,17 @@ export interface DecoContext {
   /** The quality tier (the settings object's): Low gets halo cards (no bloom) and drops detail past 150 m. */
   tier: 'low' | 'medium' | 'high';
   bloom: boolean;
+  /**
+   * Builds an object's shaders off the frame (the renderer's compileAsync against the world scene and camera): the
+   * heroes' meshes join the scene only after it, so their first draw doesn't compile them. Absent (tests): they join at once.
+   */
+  compile?: (object: THREE.Object3D) => Promise<unknown>;
 }
 
 export interface DecoHeroesOptions {
   /** Records to build (default: every assets/miami/facades/*.json). */
   records?: readonly FacadeRecord[];
-  /** Footprints by id (default: the lazily imported buildings.json). */
+  /** Footprints by id (default: assets/miami/hero-footprints.json). */
   footprints?: (ids: readonly string[]) => Promise<Map<string, HeroFootprint>>;
   groundY?: (x: number, z: number) => number;
   /** Paints signs on a canvas (default when there's a DOM). Off: a plain stand-in texture (tests). */
@@ -74,39 +79,65 @@ export function loadFacadeRecords(): FacadeRecord[] {
   return [...records.filter((r) => !keys.has(r.key) && !ids.has(r.buildingId)), ...extra];
 }
 
-const BUILDINGS = import.meta.glob<{ items: HeroFootprint[] }>('../../../../assets/miami/buildings.json', { import: 'default' });
+/**
+ * The hero footprints (assets/miami/hero-footprints.json: each MIAMI_HEROES id's outline and roof, about 1 KB, written
+ * from buildings.json by tools/miami/src/hero-footprints.ts), bundled into this lazy chunk. Not buildings.json itself: as
+ * a module it would stay in the heap (3.4 MB of JSON) after Miami is freed.
+ */
+const HERO_FOOTPRINTS = import.meta.glob<{ items: HeroFootprint[] }>('../../../../assets/miami/hero-footprints.json', { eager: true, import: 'default' });
 
-/** The hero footprints from buildings.json (imported on first use; its chunk is fetched only near Miami). */
-export async function loadHeroFootprints(ids: readonly string[]): Promise<Map<string, HeroFootprint>> {
-  const load = Object.values(BUILDINGS)[0];
+/** The hero footprints by id (those of `ids` in hero-footprints.json). */
+export function loadHeroFootprints(ids: readonly string[]): Promise<Map<string, HeroFootprint>> {
+  const doc = Object.values(HERO_FOOTPRINTS)[0];
   const out = new Map<string, HeroFootprint>();
-  if (!load) return out;
-  const doc = await load();
   const want = new Set(ids);
-  for (const b of doc.items) if (want.has(b.id)) out.set(b.id, { id: b.id, outline: b.outline, roofM: b.roofM });
-  return out;
+  for (const b of doc?.items ?? []) if (want.has(b.id)) out.set(b.id, { id: b.id, outline: b.outline, roofM: b.roofM });
+  return Promise.resolve(out);
 }
 
 /** Detail (frames, rails, furniture, rooftop units) drawn within this far of a hero (m). */
 const DETAIL_RANGE = { low: 150, medium: 300, high: 450 } as const;
 const ATLAS = 1024;
 
+/** Atlas items that are not signs: the white patch, the bar, the spot and a blank cell (a dropped sign maps there). */
+const FIXED_ITEMS = 4;
+/** The smallest the signs are shrunk to before one is dropped instead. */
+const MIN_SIGN_SCALE = 0.3;
+
+/**
+ * How an atlas's items were placed: a rect per item in atlas pixels (x, y, w, h as placed; null: dropped), whether it
+ * was turned a quarter (a tall sign lies on its side, so the fins' long strips pack as rows), and the signs' scale.
+ */
+export interface AtlasLayout {
+  rects: ([number, number, number, number] | null)[];
+  turned: boolean[];
+  scale: number;
+  /** Items that didn't fit even at MIN_SIGN_SCALE (their signs are left out). */
+  dropped: number[];
+}
+
 /**
  * The sign atlas: a white patch for tubes, a soft bar and spot for halos and light pools, and each sign's lettering.
  * One 1024 px canvas texture for every hero. Signs are collected while the heroes build (each gets a provisional uv
- * rect: u in [2 id, 2 id + 1]), then packed tallest first and painted, and the neon and halo uvs remapped (`remap`).
+ * rect: u in [2 id, 2 id + 1]), then packed largest first and painted, and the neon and halo uvs remapped (`remap`).
+ * A tall sign (a fin's) is packed on its side. If they don't fit they are all shrunk (to MIN_SIGN_SCALE at most); a sign that still doesn't fit is left out (its
+ * quads map to a blank cell and the alpha test drops them) and named in `dropped`, so one sign too many never costs the
+ * other heroes theirs.
  */
-class SignAtlas implements DecoAtlas {
+export class SignAtlas implements DecoAtlas {
   readonly white: [number, number] = [0.5, 0.5];
   readonly bar: [number, number, number, number] = [2, 0, 3, 1];
   readonly spot: [number, number, number, number] = [4, 0, 5, 1];
-  private readonly items: { w: number; h: number; paint: (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => void }[] = [];
+  private readonly items: { w: number; h: number; text?: string; paint: (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => void }[] = [];
   /** Signs already asked for, by art and size (a fin's two flanks share one). */
   private readonly ids = new Map<string, number>();
-  /** Final uv rect per item, once baked. */
+  /** Final uv rect per item, once laid out, and whether it lies on its side. */
   private rects: [number, number, number, number][] = [];
+  private turned: boolean[] = [];
+  /** The signs left out (their text), once laid out. */
+  readonly dropped: string[] = [];
 
-  constructor() {
+  constructor(private readonly size = ATLAS) {
     // Big enough that the tubes' texel stays white (and opaque) down the mip chain.
     this.items.push({
       w: 32,
@@ -118,6 +149,13 @@ class SignAtlas implements DecoAtlas {
     });
     this.items.push({ w: 256, h: 64, paint: (g, x, y) => paintBar(g, x, y) });
     this.items.push({ w: 128, h: 128, paint: (g, x, y) => paintSpot(g, x, y) });
+    // Left transparent.
+    this.items.push({ w: 8, h: 8, paint: () => {} });
+  }
+
+  /** Signs asked for so far. */
+  get signs(): number {
+    return this.items.length - FIXED_ITEMS;
   }
 
   sign(art: DecoSignArt, wM: number, hM: number): [number, number, number, number] {
@@ -132,50 +170,112 @@ class SignAtlas implements DecoAtlas {
     if (id === undefined) {
       id = this.items.length;
       this.ids.set(key, id);
-      this.items.push({ w: pw, h: ph, paint: (g, x, y, w, h) => paintSign(g, art, x, y, w, h) });
+      this.items.push({ w: pw, h: ph, text: art.text, paint: (g, x, y, w, h) => paintSign(g, art, x, y, w, h) });
     }
     return [2 * id, 0, 2 * id + 1, 1];
   }
 
-  /** Packs and paints every item (shrinking all of them until they fit) onto a new canvas. */
-  bake(): HTMLCanvasElement {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = ATLAS;
-    const g = canvas.getContext('2d')!;
-    const order = this.items.map((_, i) => i).sort((a, b) => Math.max(this.items[b]!.h, this.items[b]!.w) - Math.max(this.items[a]!.h, this.items[a]!.w));
-    for (let scale = 1; scale > 0.2; scale *= 0.85) {
-      const placed = packGuillotine(order.map((i) => [Math.ceil(this.items[i]!.w * (i < 3 ? 1 : scale)), Math.ceil(this.items[i]!.h * (i < 3 ? 1 : scale))]));
-      if (!placed) continue;
-      if (scale < 1) console.warn(`deco signs: atlas shrunk to ${Math.round(scale * 100)}%`);
-      this.rects = [];
-      order.forEach((i, k) => {
-        const [x, y, w, h] = placed[k]!;
-        this.items[i]!.paint(g, x, y, w, h);
-        // Inset half a texel so filtering never reaches the neighbour.
-        this.rects[i] = [(x + 0.5) / ATLAS, 1 - (y + h - 0.5) / ATLAS, (x + w - 0.5) / ATLAS, 1 - (y + 0.5) / ATLAS];
-      });
-      return canvas;
-    }
-    throw new Error('deco signs: too many signs for one atlas');
+  /** Places every item (no canvas needed): see the class comment. Sets the uv rects `remap` uses. */
+  layout(): AtlasLayout {
+    const out = layoutAtlas(this.items.map((it) => [it.w, it.h]), FIXED_ITEMS, this.size);
+    const blank = out.rects[FIXED_ITEMS - 1]!;
+    const S = this.size;
+    this.rects = out.rects.map((r) => {
+      const [x, y, w, h] = r ?? blank;
+      // Inset half a texel so filtering never reaches the neighbour.
+      return [(x + 0.5) / S, 1 - (y + h - 0.5) / S, (x + w - 0.5) / S, 1 - (y + 0.5) / S];
+    });
+    this.turned = out.turned;
+    this.dropped.length = 0;
+    for (const i of out.dropped) this.dropped.push(this.items[i]!.text ?? `item ${i}`);
+    return out;
   }
 
-  /** Maps a part's provisional uvs onto the baked atlas. */
+  /** Lays out and paints every item onto a new canvas. */
+  bake(): HTMLCanvasElement {
+    const out = this.layout();
+    if (out.scale < 1) console.warn(`deco signs: atlas shrunk to ${Math.round(out.scale * 100)}%`);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = this.size;
+    const g = canvas.getContext('2d')!;
+    out.rects.forEach((r, i) => {
+      if (!r) return;
+      if (!out.turned[i]) return this.items[i]!.paint(g, r[0], r[1], r[2], r[3]);
+      // On its side: the art's top runs down the rect's left edge (art (px, py) lands at (x + py, y + w - px)).
+      g.save();
+      g.setTransform(0, -1, 1, 0, r[0], r[1] + r[3]);
+      this.items[i]!.paint(g, 0, 0, r[3], r[2]);
+      g.restore();
+    });
+    return canvas;
+  }
+
+  /** Maps a part's provisional uvs onto the laid-out atlas. */
   remap(uvs: Float32Array): void {
     for (let i = 0; i < uvs.length; i += 2) {
       const id = Math.min(this.rects.length - 1, Math.max(0, Math.floor(uvs[i]! / 2)));
       const r = this.rects[id]!;
       const lu = uvs[i]! - 2 * id;
       const lv = uvs[i + 1]!;
-      uvs[i] = r[0] + (r[2] - r[0]) * lu;
-      uvs[i + 1] = r[1] + (r[3] - r[1]) * lv;
+      if (this.turned[id]) {
+        uvs[i] = r[0] + (r[2] - r[0]) * (1 - lv);
+        uvs[i + 1] = r[1] + (r[3] - r[1]) * lu;
+      } else {
+        uvs[i] = r[0] + (r[2] - r[0]) * lu;
+        uvs[i + 1] = r[1] + (r[3] - r[1]) * lv;
+      }
     }
   }
 }
 
-/** Places rects (w, h) in an ATLAS square with a 4 px gutter, in the order given; null if they don't fit. */
-function packGuillotine(sizes: [number, number][]): [number, number, number, number][] | null {
-  let free: [number, number, number, number][] = [[0, 0, ATLAS, ATLAS]];
-  const out: [number, number, number, number][] = [];
+/**
+ * Lays items (w, h px) out in a `size` square: the first `fixed` at full size, the rest (signs; a tall one on its side,
+ * so the long strips stack as rows instead of fighting for the full height) shrunk together until
+ * they all fit, down to MIN_SIGN_SCALE; past that the signs that still don't fit are dropped (null), largest first.
+ */
+export function layoutAtlas(given: readonly (readonly [number, number])[], fixed: number, size = ATLAS): AtlasLayout {
+  const turned = given.map(([w, h], i) => i >= fixed && h > w);
+  const sizes = given.map(([w, h], i): [number, number] => (turned[i] ? [h, w] : [w, h]));
+  const big = (i: number) => Math.max(sizes[i]![0], sizes[i]![1]);
+  // Largest first, the fixed items among them (put first, the spot's square split the full-width rows the fins need).
+  const order = [...sizes.keys()].sort((a, b) => big(b) - big(a) || a - b);
+  const at = (scale: number) => order.map((i): [number, number] => (i < fixed ? [sizes[i]![0], sizes[i]![1]] : [Math.ceil(sizes[i]![0] * scale), Math.ceil(sizes[i]![1] * scale)]));
+  let scale = 1;
+  for (;;) {
+    const placed = packGuillotine(at(scale), size);
+    if (placed.every((r) => r !== null)) return { rects: unorder(order, placed), turned, scale, dropped: [] };
+    if (scale * 0.85 < MIN_SIGN_SCALE) break;
+    scale *= 0.85;
+  }
+  // Still too many at the smallest: drop the largest sign that didn't fit (or, if only a fixed item missed, the largest
+  // sign), one at a time, until the rest do.
+  const smallest = new Map(at(scale).map((wh, k) => [order[k]!, wh]));
+  const kept = [...order];
+  for (;;) {
+    const placed = packGuillotine(kept.map((i) => smallest.get(i)!), size);
+    const missed = kept.filter((_, k) => placed[k] === null);
+    if (!missed.length) {
+      const rects: ([number, number, number, number] | null)[] = sizes.map(() => null);
+      kept.forEach((i, k) => (rects[i] = placed[k]!));
+      return { rects, turned, scale, dropped: order.filter((i) => !kept.includes(i)) };
+    }
+    // kept is in size order: the first sign is the largest.
+    const victim = missed.find((i) => i >= fixed) ?? kept.find((i) => i >= fixed);
+    if (victim === undefined) throw new Error('deco signs: the atlas is too small for its fixed items');
+    kept.splice(kept.indexOf(victim), 1);
+  }
+}
+
+function unorder<T>(order: readonly number[], placed: readonly T[]): T[] {
+  const out: T[] = [];
+  order.forEach((i, k) => (out[i] = placed[k]!));
+  return out;
+}
+
+/** Places rects (w, h) in a `size` square with a 4 px gutter, in the order given; null for any that don't fit. */
+export function packGuillotine(sizes: readonly (readonly [number, number])[], size = ATLAS): ([number, number, number, number] | null)[] {
+  let free: [number, number, number, number][] = [[0, 0, size, size]];
+  const out: ([number, number, number, number] | null)[] = [];
   for (const [w, h] of sizes) {
     const [gw, gh] = [w + 4, h + 4];
     let best = -1;
@@ -186,7 +286,10 @@ function packGuillotine(sizes: [number, number][]): [number, number, number, num
         best = i;
       }
     });
-    if (best < 0) return null;
+    if (best < 0) {
+      out.push(null);
+      continue;
+    }
     const [fx, fy, fw, fh] = free[best]!;
     free.splice(best, 1);
     // Split so the larger leftover stays whole.
@@ -266,7 +369,10 @@ function paintSign(g: CanvasRenderingContext2D, art: DecoSignArt, x: number, y: 
   if (art.vertical) {
     const letters = [...text.replace(/\s+/g, '')];
     const pitch = h / Math.max(1, letters.length);
-    const px = Math.floor(Math.min(w * 0.8, pitch * 0.86));
+    // As big as the widest letter allows: stacked letters fill the blade (a fin's name reads from down the street).
+    g.font = FONT(100);
+    const widest = Math.max(1, ...letters.map((ch) => g.measureText(ch).width));
+    const px = Math.floor(Math.min((100 * w * 0.9) / widest, pitch * 0.86));
     letters.forEach((ch, i) => glyph(ch, x + w / 2, y + pitch * (i + 0.5), px, w * 0.9));
   } else {
     g.font = FONT(100);
@@ -302,6 +408,11 @@ const STUCCO_MEAN = 0.66;
 const BOUNCE = 0.7;
 /** How much of the sky's image light a hero's wall takes (the rest of its view is street, sand and the building opposite). */
 const SKY_SEEN = 0.5;
+/**
+ * The night's uplight wash on the stucco at the foot of a wall (a fraction of the wall's own colour, emissive): bright
+ * enough that the stucco reads as floodlit paint, not dead grey, and well under the shopfronts and neon.
+ */
+const WASH = 0.26;
 
 /**
  * The heroes' stucco: the city kit's stucco set (its maps, shared, not ours), tinted by the vertex colour that carries
@@ -314,10 +425,15 @@ const SKY_SEEN = 0.5;
  *   shade from noon), where the sky's blue image light alone turned cream walls blue-grey. It is emissive by day only,
  *   strongest on faces turned down and sideways, about a tenth of the wall's own colour: no light, no shadow.
  *
+ * - at night an uplight wash: Ocean Drive's fronts are floodlit from the pavement. Emissive (no light, no shadow), in
+ *   each hotel's wash colour (the vertex attribute `wash`: a warm white tinted by its neon, deco-kit.ts washOf),
+ *   strongest at the foot of the wall and fading up it, with a long faint tail so the upper storeys aren't dead grey;
+ *   undersides (eyebrows, canopies) catch more of it, tops less, as light from below does.
+ *
  * One material for every hero (the wall slot's single draw). Without the set's maps (tests, a build with no assets) it is
- * the flat tint.
+ * the flat tint. `ground` is the heroes' ground height (the wash fades up from it).
  */
-function stuccoMaterial(base: THREE.Material, night: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+function stuccoMaterial(base: THREE.Material, night: THREE.UniformNode<'float', number>, ground = 0): THREE.MeshStandardNodeMaterial {
   const src = base as THREE.MeshStandardNodeMaterial;
   const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   m.name = 'deco-stucco';
@@ -339,7 +455,13 @@ function stuccoMaterial(base: THREE.Material, night: THREE.UniformNode<'float', 
   // scales indirect light; the sun is untouched) and give the lower half back as the warm bounce off the pavement.
   m.aoNode = float(SKY_SEEN);
   const facing = float(0.75).sub(normalWorld.y.mul(0.25));
-  m.emissiveNode = vertexColor().mul(paint).mul(color(0xffdcb0)).mul(max(facing, 0.4)).mul(float(1).sub(night)).mul(BOUNCE);
+  const bounce = vertexColor().mul(paint).mul(color(0xffdcb0)).mul(max(facing, 0.4)).mul(float(1).sub(night)).mul(BOUNCE);
+  const wash = attribute<'vec4'>('wash', 'vec4');
+  const h = positionWorld.y.sub(ground).max(0);
+  const fade = exp(h.div(-4)).mul(0.65).add(exp(h.div(-14)).mul(0.35));
+  const below = float(1).sub(normalWorld.y.mul(0.6));
+  const uplight = vertexColor().mul(paint).mul(wash.rgb).mul(wash.a).mul(fade).mul(below).mul(night).mul(WASH);
+  m.emissiveNode = bounce.add(uplight);
   return m;
 }
 
@@ -357,10 +479,16 @@ function tileMaterial(base: THREE.Material, night: THREE.UniformNode<'float', nu
   return m;
 }
 
-/** Glass whose tint is the record's, lit at night the way the city kit's is (kit-view.ts): a lit room, a drawn curtain. */
+/**
+ * Glass whose tint is the record's, lit at night the way the city kit's is (kit-view.ts): a lit room, a drawn curtain.
+ * A lit ground-floor shopfront (red over 1.5: SHOP_LIT plus its glow, deco-kit.ts) is a café's interior instead: a warm
+ * bulb held to SHOP_GLOW (full strength it read as a flat sheet of paper), a lit ceiling and a darker floor, pools under
+ * pendant lamps along it and the dark shapes of tables and people low down, so it reads as a room seen through glass.
+ */
 function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
   const pane = vertexColor();
-  const lit = pane.r;
+  const shop = pane.r.greaterThan(SHOP_LIT - 0.5);
+  const lit = shop.select(pane.r.sub(SHOP_LIT), pane.r);
   const bulb = mix(color(0xffb566), color(0xcfe0ff), fract(lit.mul(13.7)).pow(3));
   const up = pane.g.clamp(0, 1);
   const across = pane.b.clamp(0, 1);
@@ -370,6 +498,21 @@ function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshSta
   const fromLeft = fract(lit.mul(7.1)).greaterThan(0.5);
   const curtained = fromLeft.select(across.lessThan(drawn), across.greaterThan(float(1).sub(drawn)));
   const room = ceiling.mul(middle).mul(curtained.select(float(0.3), float(1)));
+  // The café: along the glass (uv x is metres along the face) pendant lamps every 2.4 m pool on a back wall that is
+  // lit from above; tables, chairs and people make a broken dark band low down.
+  const along = uv().x;
+  const lamps = cos(along.mul((2 * Math.PI) / 2.4)).mul(0.5).add(0.5);
+  const back = mix(float(0.16), float(0.62), smoothstep(0.12, 0.8, up)).add(lamps.pow(3).mul(smoothstep(0.3, 0.8, up)).mul(0.4));
+  // The lamps' shades themselves: small bright patches just under the ceiling.
+  const shades = lamps.pow(24).mul(smoothstep(0.7, 0.75, up)).mul(float(1).sub(smoothstep(0.8, 0.84, up))).mul(1.6);
+  const ceilingBand = smoothstep(0.86, 0.96, up).mul(0.3);
+  // Tables, chairs and people: a dark band low down, broken along the glass (a figure's head rises above it).
+  const figure = fract(along.mul(0.83).add(lit.mul(3.1)));
+  const top = mix(float(0.3), float(0.46), smoothstep(0.6, 0.66, figure).mul(float(1).sub(smoothstep(0.78, 0.84, figure))));
+  const people = smoothstep(0.02, 0.08, up).mul(float(1).sub(smoothstep(top.sub(0.03), top, up))).mul(figure.greaterThan(0.4).select(float(0.6), float(0.35)));
+  const cafe = back.add(ceilingBand).add(shades).mul(float(1).sub(people)).mul(float(1).sub(across.sub(0.5).abs().mul(0.3)));
+  const shopBulb = mix(color(0xff9a48), color(0xffbe78), fract(along.mul(0.071)));
+  const glow = shop.select(shopBulb.mul(cafe).mul(lit.min(1).mul(SHOP_GLOW)), bulb.mul(lit.mul(lit)).mul(room).mul(1.1));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.08, metalness: 0.2 });
   const tint = attribute<'vec3'>('tint', 'vec3');
   // Darker low in the pane, where the room behind shows (blinds, furniture), lighter up it where it mirrors more sky, so
@@ -377,10 +520,12 @@ function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshSta
   m.colorNode = tint.mul(mix(float(0.5), float(1.05), smoothstep(0, 0.9, up)));
   // Pale glass (glass block, frosted) is rough: a mirror-smooth pale pane flares in the sun and the moon.
   m.roughnessNode = mix(float(0.06), float(0.5), smoothstep(0.35, 0.6, tint.g));
-  m.emissiveNode = bulb.mul(lit.mul(lit)).mul(room).mul(night).mul(1.1);
+  m.emissiveNode = glow.mul(night);
   m.name = 'deco-glass';
   return m;
 }
+/** The brightest a lit shopfront's interior glows (linear). */
+const SHOP_GLOW = 0.6;
 
 /**
  * Tubes and lettering. By day a tube is coloured glass and a sign its painted letters (the atlas's colours); what glows
@@ -433,7 +578,11 @@ export function partGeometry(slot: DecoSlot, p: DecoPart): THREE.BufferGeometry 
   g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
   g.setAttribute('color', new THREE.BufferAttribute(p.color, 3));
   const extra = DECO_EXTRA[slot];
-  if (extra && p.extra) g.setAttribute(extra.name, new THREE.BufferAttribute(p.extra, extra.size));
+  if (extra && p.extra) {
+    // The wall's wash is colour and strength in 0..1: a byte each (a quarter of the floats).
+    const data = extra.unorm8 ? Uint8Array.from(p.extra, (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)) : p.extra;
+    g.setAttribute(extra.name, new THREE.BufferAttribute(data, extra.size, !!extra.unorm8));
+  }
   g.setIndex(new THREE.BufferAttribute(p.index, 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -479,6 +628,8 @@ export class DecoHeroesView {
     const useCanvas = opts.canvas ?? typeof document !== 'undefined';
     const atlas = useCanvas ? new SignAtlas() : null;
     const builder = new DecoBuilder();
+    /** The lowest ground under the heroes (the night wash fades up from it). */
+    let ground = opts.groundY ? Infinity : 0;
     for (const r of records) {
       const fp = footprints.get(r.buildingId);
       if (!fp) {
@@ -496,17 +647,22 @@ export class DecoHeroesView {
         if (this.disposed) return;
         slice = performance.now();
       }
+      if (opts.groundY) for (const [x, z] of fp.outline) ground = Math.min(ground, opts.groundY(x, z));
       const c = fp.outline.reduce((s, [x, z]) => [s[0] + x / fp.outline.length, s[1] + z / fp.outline.length], [0, 0]);
       this.centres.push([c[0]!, c[1]!]);
       this.heroes++;
       await pause();
       if (this.disposed) return;
     }
-    if (this.problems.length) console.warn('Miami heroes:', this.problems.join('; '));
+    // The rest (merging, the sign atlas, buffers, the materials' first compile) is split by pauses too, and the meshes
+    // join the scene only once their shaders are built (ctx.compile), so Miami coming into range never holds a frame.
+    await pause();
+    if (this.disposed) return;
     const parts = builder.finish();
     let tex: THREE.Texture;
     if (atlas) {
       tex = new THREE.CanvasTexture(atlas.bake());
+      for (const text of atlas.dropped) this.problems.push(`sign "${text}" left out: no room in the sign atlas`);
       for (const slot of ['neon', 'halo'] as const) {
         const p = parts.get(slot);
         if (p) atlas.remap(p.uv);
@@ -516,13 +672,17 @@ export class DecoHeroesView {
     tex.anisotropy = 4;
     tex.needsUpdate = true;
     this.owned.push(tex);
+    if (this.problems.length) console.warn('Miami heroes:', this.problems.join('; '));
+    await pause();
+    if (this.disposed) return;
+    if (!Number.isFinite(ground)) ground = 0;
     const kit = this.ctx.kit;
     const own = <M extends THREE.Material>(m: M): M => {
       this.owned.push(m);
       return m;
     };
     const materials: Record<DecoSlot, () => THREE.Material> = {
-      wall: () => own(stuccoMaterial(kit.material('stucco'), kit.night)),
+      wall: () => own(stuccoMaterial(kit.material('stucco'), kit.night, ground)),
       glass: () => own(glassMaterial(kit.night)),
       metal: () => kit.material('metal'),
       tile: () => own(tileMaterial(kit.material('tile'), kit.night)),
@@ -531,6 +691,7 @@ export class DecoHeroesView {
       halo: () => own(haloMaterial(tex, kit.night)),
       water: () => own(waterMaterial(kit.night)),
     };
+    const holder = new THREE.Group();
     for (const slot of DECO_SLOTS) {
       const p = parts.get(slot);
       if (!p) continue;
@@ -545,8 +706,13 @@ export class DecoHeroesView {
       if (slot === 'water') mesh.renderOrder = 1;
       this.meshes.set(slot, { mesh, base: p.baseCount, all: p.index.length });
       this.triangles += p.index.length / 3;
-      this.group.add(mesh);
+      holder.add(mesh);
     }
+    if (this.ctx.compile) {
+      await this.ctx.compile(holder).catch((e: unknown) => console.warn('Miami heroes warm-up failed', e));
+      if (this.disposed) return;
+    }
+    for (const { mesh } of this.meshes.values()) this.group.add(mesh);
     this.setDetail(this.detail);
     if (builder.palms.length && this.ctx.models) await this.plantPalms(builder.palms, this.ctx.models);
   }

@@ -171,6 +171,9 @@ try {
       }
       const lightKeys = await page.evaluate(() => window.__game.lightKeyChanges);
       if (lightKeys) console.warn(`light set changed ${lightKeys} times (should stay 0: neon is emissive, never a light)`);
+      const miami = await page.evaluate(() => window.__game.miami);
+      if (miami.heroProblems.length) console.warn(`hero problems: ${miami.heroProblems.join('; ')}`);
+      console.log(`${miami.heroes} heroes built, light set changes: ${lightKeys}`);
       await page.close();
     }
   }

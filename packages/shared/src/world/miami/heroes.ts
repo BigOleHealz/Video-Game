@@ -1,8 +1,10 @@
 /**
  * Real Miami's hero buildings (docs/MIAMI-ISLAND.md MI5 onwards): footprints dressed by a hand-written facade record
- * (assets/miami/facades/<key>.json, read by the client's Deco kit) instead of the blockout's plain massing. MI3's
- * blockout skips drawing massing for these ids but keeps their footprint colliders (heroes are solid until MI14).
- * Each later landmark phase appends its own.
+ * (assets/miami/facades/<key>.json, read by the client's Deco kit) instead of the blockout's plain massing. The heroes
+ * have no colliders of their own: until MI3's blockout (branch miami-blockout) lands they have none at all; it keeps a
+ * solid collider for every footprint, heroes included, and only skips drawing massing for these ids. Each later
+ * landmark phase appends its own. A new hero's footprint goes into assets/miami/hero-footprints.json too
+ * (`pnpm --filter @game/miami hero-footprints`).
  */
 export interface MiamiHero {
   /** Landmark key (assets/miami/landmarks.json) and facade record name. */

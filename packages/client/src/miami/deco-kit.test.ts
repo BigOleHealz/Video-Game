@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { checkFacade, faceFrames, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared';
-import { buildDeco, DecoBuilder, DECO_SLOTS, defaultDayPaint, frontFace, type DecoPart } from './deco-kit';
-import { DecoHeroesView, loadFacadeRecords, partGeometry, type HeroFootprint } from './deco-heroes-view';
+import { buildDeco, DecoBuilder, DECO_SLOTS, defaultDayPaint, frontFace, SHOP_LIT, type DecoPart } from './deco-kit';
+import { DecoHeroesView, layoutAtlas, loadFacadeRecords, loadHeroFootprints, partGeometry, SignAtlas, type HeroFootprint } from './deco-heroes-view';
 import sample from './__fixtures__/deco-sample.json';
 
 /** The Cardozo's footprint (assets/miami/buildings.json sb-w380861903), which the fixture is written for. */
@@ -86,7 +86,7 @@ describe('the Deco kit (deco-kit.ts)', () => {
     const col = parts.get('glass')!.color;
     for (let i = 0; i < col.length; i += 3) lit.add(Math.round(col[i]! * 100));
     expect(lit.has(0)).toBe(true);
-    expect(lit.has(100)).toBe(true);
+    expect(lit.has(100 * (SHOP_LIT + 1))).toBe(true);
   });
 
   it('is deterministic for a building id', () => {
@@ -551,5 +551,89 @@ describe('the Deco kit, MI5 review 2 (day look, neon, dressing)', () => {
     // 14 m, its 0.12 m coping, two steps and their 0.08 m copings.
     expect(top).toBeCloseTo(14 + 0.12 + 0.8 + 0.08 + 0.6 + 0.08, 3);
     expect(back).toBeLessThan(-2);
+  });
+});
+
+describe('the shipped hero records (assets/miami/facades) through the kit', () => {
+  it('builds each on its footprint: finite, wound to its normals, inside the triangle budget, its signs packed', async () => {
+    const records = loadFacadeRecords();
+    expect(records.length).toBeGreaterThanOrEqual(4);
+    const footprints = await loadHeroFootprints(records.map((r) => r.buildingId));
+    const atlas = new SignAtlas();
+    const b = new DecoBuilder();
+    for (const r of records) {
+      const fp = footprints.get(r.buildingId);
+      expect(fp, `${r.key}: no footprint ${r.buildingId} in hero-footprints.json`).toBeDefined();
+      expect(checkFacade(r, fp!.outline, fp!.roofM)).toEqual([]);
+      b.add(r, fp!.outline, { atlas, halos: true });
+    }
+    const parts = b.finish();
+    let tris = 0;
+    for (const [slot, p] of parts) {
+      for (const a of [p.position, p.normal, p.uv, p.color, ...(p.extra ? [p.extra] : [])]) expect(finite(a), `${slot}: a value is not finite`).toBe(true);
+      tris += p.index.length / 3;
+      // Every triangle faces the way its vertex normals do (degenerate ones, a pane fan's doubled corner, aside).
+      let against = 0;
+      for (let t = 0; t < p.index.length; t += 3) {
+        const [ia, ib, ic] = [p.index[t]!, p.index[t + 1]!, p.index[t + 2]!];
+        const v = (i: number) => new THREE.Vector3(p.position[i * 3]!, p.position[i * 3 + 1]!, p.position[i * 3 + 2]!);
+        const n = (i: number) => new THREE.Vector3(p.normal[i * 3]!, p.normal[i * 3 + 1]!, p.normal[i * 3 + 2]!);
+        const face = v(ib).sub(v(ia)).cross(v(ic).sub(v(ia)));
+        if (face.length() < 1e-6) continue;
+        if (face.dot(n(ia).add(n(ib)).add(n(ic))) < 0) against++;
+      }
+      expect(against, `${slot}: ${against} triangles wound against their normals`).toBe(0);
+    }
+    // All four heroes, detail included (what Low draws within 150 m): under 80k triangles.
+    expect(tris).toBeLessThan(80_000);
+    // The palms stand on the site, a sane number at a palm's height.
+    expect(b.palms.length).toBeLessThanOrEqual(24);
+    for (const p of b.palms) {
+      expect(Number.isFinite(p.x + p.y + p.z + p.yaw)).toBe(true);
+      expect(p.h).toBeGreaterThan(3);
+      expect(p.h).toBeLessThan(20);
+    }
+    // Every sign fits the one atlas at full size: none shrunk, none left out.
+    expect(atlas.signs).toBeGreaterThan(4);
+    const layout = atlas.layout();
+    expect(layout.dropped).toEqual([]);
+
+    expect(layout.scale).toBe(1);
+  });
+
+  it('shrinks the signs to fit the atlas, and past that leaves out only the signs that still do not fit', () => {
+    const fixed: [number, number][] = [[32, 32], [256, 64], [128, 128], [8, 8]];
+    // Shrinks: eight 500 px signs don't fit 1024 px at full size.
+    const shrunk = layoutAtlas([...fixed, ...Array.from({ length: 8 }, (): [number, number] => [500, 300])], 4);
+    expect(shrunk.scale).toBeLessThan(1);
+    expect(shrunk.dropped).toEqual([]);
+    // Far too many: the fixed items and most signs stay, the rest are dropped (never a throw).
+    const many = layoutAtlas([...fixed, [900, 900], ...Array.from({ length: 300 }, (): [number, number] => [400, 200])], 4);
+    expect(many.dropped.length).toBeGreaterThan(0);
+    expect(many.dropped.every((i) => i >= 4)).toBe(true);
+    expect(many.rects.slice(0, 4).every((r) => r !== null)).toBe(true);
+    expect(many.rects.filter((r) => r !== null).length).toBeGreaterThan(20);
+    // Placed rects stay inside the atlas and never overlap.
+    const placed = many.rects.filter((r): r is [number, number, number, number] => r !== null);
+    for (const [x, y, w, h] of placed) expect(x >= 0 && y >= 0 && x + w <= 1024 && y + h <= 1024).toBe(true);
+    for (let i = 0; i < placed.length; i++)
+      for (let j = i + 1; j < placed.length; j++) {
+        const [a, c] = [placed[i]!, placed[j]!];
+        expect(a[0] < c[0] + c[2] && c[0] < a[0] + a[2] && a[1] < c[1] + c[3] && c[1] < a[1] + a[3]).toBe(false);
+      }
+    // A sign left out maps to the blank cell, so its quads draw nothing.
+    const atlas = new SignAtlas(512);
+    const art = (text: string) => ({ text, colour: '#ff0000', style: 'letters' as const, glow: 3, vertical: false, panel: '#ffffff', day: '#800000' });
+    const uvs = ['A', 'B', 'C', 'D', 'E'].map((t) => new Float32Array(atlas.sign(art(t), 10, 10).slice(0, 2)));
+    const laid = atlas.layout();
+    expect(atlas.dropped.length).toBeGreaterThan(0);
+    expect(atlas.dropped.length).toBeLessThan(5);
+    const blank = laid.rects[3]!;
+    for (const [k, uv] of uvs.entries()) {
+      atlas.remap(uv);
+      const [x, y] = [uv[0]! * 512, (1 - uv[1]!) * 512];
+      const inBlank = x >= blank[0] && x <= blank[0] + blank[2] && y >= blank[1] && y <= blank[1] + blank[3];
+      expect(inBlank, `sign ${k}`).toBe(atlas.dropped.includes('ABCDE'[k]!));
+    }
   });
 });

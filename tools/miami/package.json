@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "hero-footprints": "node src/hero-footprints.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
