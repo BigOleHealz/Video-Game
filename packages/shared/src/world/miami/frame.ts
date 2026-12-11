@@ -54,16 +54,12 @@ export const BRICKELL_AREA: Bounds = { west: -3024, east: -450, north: 2188, sou
 
 /**
  * The server's Miami zone (its colliders, later its streets, people and destruction) is built once a player comes this
- * close (m) to the Miami sea, and freed MIAMI_ZONE_LINGER seconds after the last one leaves.
+ * close (m) to Miami's land (lands.ts miamiDistance), and freed MIAMI_ZONE_LINGER seconds after the last one leaves.
+ * (Measured to the land, not the Miami sea, whose north wall is only 1.5 km past the airport island.)
  */
 export const MIAMI_ZONE_REACH = 1500;
 export const MIAMI_ZONE_LINGER = 60;
 
-/** The client downloads and builds Miami's geometry once the camera is this close (m) to the Miami sea. */
+/** The client builds Miami's geometry once the camera is this close (m) to its land, and drops it MIAMI_RANGE_SLACK further out. */
 export const MIAMI_RANGE = 2000;
-
-/** Metres from (x, z) to the Miami sea's box (0 inside it). */
-export function miamiDistance(x: number, z: number): number {
-  const b = MIAMI_SEA;
-  return Math.hypot(Math.max(b.west - x, 0, x - b.east), Math.max(b.north - z, 0, z - b.south));
-}
+export const MIAMI_RANGE_SLACK = 300;

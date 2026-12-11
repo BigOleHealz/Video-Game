@@ -9,7 +9,7 @@ export interface ZoneWatcher {
 /**
  * Real Miami's server zone (docs/MIAMI-ISLAND.md, "Lazy server zone"): the area is bigger than the rest of the world,
  * and every room holds the whole world on a 512 MB box, so nothing of Miami's that costs memory or tick time exists
- * until a player comes within MIAMI_ZONE_REACH of the Miami sea, and all of it goes MIAMI_ZONE_LINGER seconds after the
+ * until a player comes within MIAMI_ZONE_REACH of Miami's land, and all of it goes MIAMI_ZONE_LINGER seconds after the
  * last one leaves. Owned by the Room (online-ready rules 1 and 2): disposed with it.
  *
  * MI1 holds only the ground's colliders (Physics.buildZone: the slabs and their seawalls). Later phases hang their

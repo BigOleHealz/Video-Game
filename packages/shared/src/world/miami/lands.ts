@@ -27,3 +27,10 @@ export const MIAMI_LANDS: readonly Land[] = [MIAMI_BEACH, MIAMI_BEACH_SAND, SOUT
 
 /** True for a land of the Miami zone. */
 export const isMiamiLand = (l: Land): boolean => l.zone === 'miami';
+
+/** Metres from (x, z) to the nearest Miami land's box (0 on one): what the zone and the client's lazy view measure. */
+export function miamiDistance(x: number, z: number): number {
+  let best = Infinity;
+  for (const l of MIAMI_LANDS) best = Math.min(best, Math.hypot(Math.max(l.west - x, 0, x - l.east), Math.max(l.north - z, 0, z - l.south)));
+  return best;
+}
