@@ -1,4 +1,5 @@
 import { triangulateOnce } from '../triangulate';
+import { cellInTile, miamiCellKey, parseDistricts, tileKey, tileOfCell, type MiamiDistrict, type TileDistricts } from './grid';
 
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3), decoded: every built building as solid massing (prisms), the
@@ -12,6 +13,10 @@ import { triangulateOnce } from '../triangulate';
  * - streets: count; per line: kind (0 asphalt, 1 paving), width dm, points, then the steps.
  * - landuse: count; per polygon: kind (0 grass, 1 sand), rings; per ring: vertices, then the steps.
  * - ids: the buildings' ids, comma-separated, in order.
+ * - cells (F1, grid.ts): tiles; per tile (the buildings come a tile at a time, in this order): its column and row as
+ *   steps from the previous tile's, its district (into `districts`), its buildings' count, then each one's cell in it
+ *   (grid.ts cellPlace). The cell is the building's owner point's, worked out offline (tools/miami/py/grid.py).
+ * - districts: `id:slot:chunk`, comma-separated, in slot order.
  */
 
 export interface MiamiBlockoutData {
@@ -19,16 +24,23 @@ export interface MiamiBlockoutData {
   readonly streets: string;
   readonly landuse: string;
   readonly ids: string;
+  readonly cells: string;
+  readonly districts: string;
 }
 
 /** The decoded blockout: flat typed arrays (rings' vertices as x, z pairs in world metres). */
-export interface MiamiBlockout {
+export interface MiamiBlockout extends TileDistricts {
   /** Building ids, in order. */
   readonly ids: readonly string[];
   /** Per building, its first prism (CSR: building b's prisms are buildingPrism[b] .. buildingPrism[b + 1]). */
   readonly buildingPrism: Uint32Array;
-  /** Per building, its tile (blockoutTile: the base outline's mean vertex). */
+  /** Per building, its shipped cell (grid.ts miamiCellKey) and that cell's tile (tileKey): one owner for every system. */
+  readonly buildingCell: Uint32Array;
   readonly buildingTile: Uint32Array;
+  /** The districts (grid.ts), in slot order. */
+  readonly districts: readonly MiamiDistrict[];
+  /** Each tile's district (index into districts), by tileKey: every tile owning a building. */
+  readonly tileDistrict: ReadonlyMap<number, number>;
   /** Per prism: bottom and top (m above the ground; a bottom of 0 is the ground) and its first ring (CSR into ringStart). */
   readonly prismBottom: Float32Array;
   readonly prismTop: Float32Array;
@@ -48,13 +60,6 @@ export interface MiamiBlockout {
   readonly useRingStart: Uint32Array;
   readonly useXz: Float64Array;
 }
-
-/** The blockout's tile (m): one collider per tile (blockout-physics.ts), and the client's build unit. */
-export const MIAMI_TILE = 256;
-
-/** A tile's key from its column and row (both well inside ±2^15). */
-export const tileKey = (tx: number, tz: number): number => (tx + 32768) * 65536 + (tz + 32768);
-export const tileOf = (key: number): { tx: number; tz: number } => ({ tx: Math.floor(key / 65536) - 32768, tz: (key % 65536) - 32768 });
 
 /** Below a prism standing on the ground its walls go down this far (m), so no seam shows at the paving. */
 export const MASSING_FOOT = -1;
@@ -157,18 +162,32 @@ function decode(data: MiamiBlockoutData): MiamiBlockout {
   const ring = Uint32Array.from(ringStart);
   const prisms = Uint32Array.from(prismRing);
   const firsts = Uint32Array.from(buildingPrism);
+  // Each building's cell and tile, as shipped (the buildings come a tile at a time).
+  const buildingCell = new Uint32Array(nb);
   const buildingTile = new Uint32Array(nb);
-  for (let b = 0; b < nb; b++) {
-    const k = prisms[firsts[b]!]!;
-    const [v0, v1] = [ring[k]!, ring[k + 1]!];
-    let [sx, sz] = [0, 0];
-    for (let v = v0; v < v1; v++) {
-      sx += xzs[v * 2]!;
-      sz += xzs[v * 2 + 1]!;
+  const districts = parseDistricts(data.districts);
+  const tileDistrict = new Map<number, number>();
+  const c = new Reader(fromBase64(data.cells));
+  const nt = c.uint();
+  let [tx, tz, at] = [0, 0, 0];
+  for (let t = 0; t < nt; t++) {
+    tx += c.sint();
+    tz += c.sint();
+    const key = tileKey(tx, tz);
+    const district = c.uint();
+    if (district >= districts.length || tileDistrict.has(key)) throw new Error(`Miami blockout: tile ${tx},${tz} (district ${district})`);
+    tileDistrict.set(key, district);
+    const n = c.uint();
+    for (let k = 0; k < n; k++, at++) {
+      const v = c.uint();
+      const { cx, cz } = cellInTile(tx, tz, v);
+      const own = tileOfCell(cx, cz);
+      if (v > 15 || own.tx !== tx || own.tz !== tz || at >= nb) throw new Error(`Miami blockout: cell ${v} of tile ${tx},${tz}`);
+      buildingCell[at] = miamiCellKey(cx, cz);
+      buildingTile[at] = key;
     }
-    const n = Math.max(1, v1 - v0);
-    buildingTile[b] = tileKey(Math.floor(sx / n / MIAMI_TILE), Math.floor(sz / n / MIAMI_TILE));
   }
+  if (at !== nb) throw new Error(`Miami blockout: ${at} cells, ${nb} buildings`);
 
   const s = new Reader(fromBase64(data.streets));
   const ns = s.uint();
@@ -201,11 +220,14 @@ function decode(data: MiamiBlockoutData): MiamiBlockout {
   }
   useRing.push(useRingStart.length);
   useRingStart.push(uxz.length / 2);
-  if (!r.done || !s.done || !u.done) throw new Error('Miami blockout: trailing data');
+  if (!r.done || !s.done || !u.done || !c.done) throw new Error('Miami blockout: trailing data');
   return {
     ids,
     buildingPrism: firsts,
+    buildingCell,
     buildingTile,
+    districts,
+    tileDistrict,
     prismBottom: Float32Array.from(bottom),
     prismTop: Float32Array.from(top),
     prismRing: prisms,
