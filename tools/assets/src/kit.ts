@@ -532,6 +532,13 @@ const DEFS: Record<string, Def> = {
       head(3.0, 5.6);
       head(4.9, 5.6);
       head(0.34, 3.9);
+      // The heads were authored facing +z, but the arm hangs them over the lanes on its -z side... mirror the piece in z
+      // so they face -z: oncoming traffic on the lanes under the arm (right-hand traffic), not the opposite lanes.
+      for (const part of b.parts.values()) {
+        for (let i = 2; i < part.position.length; i += 3) part.position[i] = -part.position[i]!;
+        for (let i = 2; i < part.normal.length; i += 3) part.normal[i] = -part.normal[i]!;
+        for (let i = 0; i + 2 < part.index.length; i += 3) [part.index[i + 1], part.index[i + 2]] = [part.index[i + 2]!, part.index[i + 1]!];
+      }
     },
   },
   'interior-pendant': {

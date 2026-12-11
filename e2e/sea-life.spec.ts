@@ -26,22 +26,39 @@ test('two players see the same sea life in the same places', async ({ browser })
   // Both spawn on the mainland, within sending range of the same animals (the manatees by its seawalls at least).
   await expect.poll(async () => (await animals(a!)).length, { timeout: 20_000 }).toBeGreaterThan(0);
   await expect.poll(async () => (await animals(b!)).length, { timeout: 20_000 }).toBeGreaterThan(0);
-  // Compare both pages at one tick that both still hold snapshots either side of. On a busy runner one page can lag the
-  // other by seconds: the older page's last drawn tick can already be evicted from the newer page's buffer, which then
-  // clamps to its oldest frame and reports where the animal was later (CI: manatees 1.6 and 2.2 m apart).
+  // Compare both pages at a tick whose snapshot both hold exactly: on a busy runner one page can lag the other by
+  // seconds, and a snapshot the server held back from a busy page (backpressure) leaves that page blending across the
+  // gap, where the other has the real pose (CI: manatees 1.5 and 2.0 m apart at a tick between snapshots, #1154).
+  // Both pages hold their frames while we look, so each reads its socket at once and they catch up to each other.
+  const held = (page: Page, from: number, to: number) => page.evaluate(([f, t]) => {
+    const g = (window as unknown as { __game: { worldAt(t: number): unknown } }).__game;
+    const out: number[] = [];
+    for (let k = Math.ceil(f!); k <= t!; k++) if (g.worldAt(k)) out.push(k);
+    return out;
+  }, [from, to]);
+  const hold = (on: boolean) => Promise.all([a!, b!].map((p) => p.evaluate((h) => { (window as unknown as { __game: { holdFrames: boolean } }).__game.holdFrames = h; }, on)));
   const span = (page: Page) => page.evaluate(() => (window as unknown as { __game: { snapshotSpan(): [number, number] } }).__game.snapshotSpan());
   let tick = 0;
-  await expect
-    .poll(async () => {
-      const [[oldA, newA], [oldB, newB]] = await Promise.all([span(a!), span(b!)]);
-      const from = Math.max(oldA, oldB);
-      const to = Math.min(newA, newB);
-      // The middle of the overlap leaves a second or so either side for snapshots arriving while we ask.
-      tick = (from + to) / 2;
-      return to - from;
-    }, { timeout: 20_000 })
-    .toBeGreaterThan(10);
-  const [seenA, seenB] = await Promise.all([sampleAt(a!, tick), sampleAt(b!, tick)]);
+  let seen: Animal[][];
+  await hold(true);
+  try {
+    await expect
+      .poll(async () => {
+        const [[oldA, newA], [oldB, newB]] = await Promise.all([span(a!), span(b!)]);
+        const [from, to] = [Math.max(oldA, oldB), Math.min(newA, newB)];
+        if (to < from) return false;
+        const [inA, inB] = await Promise.all([held(a!, from, to), held(b!, from, to)]);
+        const both = inA.filter((k) => inB.includes(k));
+        // The middle one leaves a second or so either side for snapshots arriving or leaving while we ask.
+        tick = both[Math.floor(both.length / 2)] ?? 0;
+        return both.length > 0;
+      }, { timeout: 20_000 })
+      .toBe(true);
+    seen = await Promise.all([sampleAt(a!, tick), sampleAt(b!, tick)]);
+  } finally {
+    await hold(false);
+  }
+  const [seenA, seenB] = seen as [Animal[], Animal[]];
   const shared = seenA.filter((x) => seenB.some((y) => y.id === x.id));
   expect(shared.length).toBeGreaterThan(0);
   for (const x of shared) {

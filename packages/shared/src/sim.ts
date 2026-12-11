@@ -23,7 +23,7 @@ import { lightJetWing, wantsJetWing } from './jet-wing';
 import { sawgrassDrag } from './world/glades-bank';
 import { cayScrubDrag } from './world/cay-scrub';
 import { breathe, inWater, isSwimming, resetSwim, startSwimming, SWIM_REST_Y, stepClimb, stepSwim, stepVault, stick, tryVault, wadeIntoSwim, wadeSpeed, type Hull, type SwimWorld } from './swim';
-import { nearestShore, onLandOrWall, WATER_LEVEL } from './water';
+import { nearestShore, onLandOrWall, SEA_BOUNDS, WATER_LEVEL } from './water';
 import { tunnelDryAt } from './world/mudshark-tunnel';
 import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
@@ -950,7 +950,7 @@ export class Simulation {
       return;
     }
     if (v && v.driver === id && isAircraft(v)) {
-      stepAircraft(v, flyInput(input, FLY_BUTTONS), dt, true, this.physics, this.hooks, this.layout.bounds);
+      stepAircraft(v, flyInput(input, FLY_BUTTONS), dt, true, this.physics, this.hooks, SEA_BOUNDS);
       // Ditched and gone under: out, and swimming.
       if (aircraftSubmerged(v)) return this.toggleVehicle(id, p);
       p.x = v.x;
@@ -1113,7 +1113,7 @@ export class Simulation {
       if (isBoat(v)) this.physics.setBoxEnabled(v.id, !v.wrecked || isDestroyer(v));
       this.syncFlat(v);
       if (isAircraft(v)) {
-        if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, this.layout.bounds);
+        if (v.driver === 0 && aircraftActive(v)) stepAircraft(v, NO_PILOT, dt, false, this.physics, this.hooks, SEA_BOUNDS);
         continue;
       }
       if (v.driver !== 0 || v.ai || isCoastalGun(v)) continue;

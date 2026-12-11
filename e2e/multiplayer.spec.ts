@@ -44,9 +44,20 @@ type World = { vehicles: Placed[]; peds: (Placed & { health: number })[] };
  * renderer the two were up to 145 ticks apart (a page busy for seconds), in which a car drives 40 m and a person walks 7.
  * Every player is sent the snapshots of the same ticks, so the newest both have is normally the older page's newest; a
  * snapshot the server held back from a busy client (backpressure), or one a stalled page has since dropped, means
- * looking again.
+ * looking again. Both pages hold their frames meanwhile (`__game.holdFrames`): a page seconds into a software-rendered
+ * frame reads no snapshots, and once it lagged the other by more than the buffer's 3.2 s no tick was in both (#1154).
+ * Held, both read their sockets at once and catch up to the same newest tick.
  */
 async function sameTick(a: Page, b: Page): Promise<{ tick: number; worlds: [World, World] }> {
+  const hold = (on: boolean) => Promise.all([a, b].map((p) => p.evaluate((h) => { (window as unknown as { __game: { holdFrames: boolean } }).__game.holdFrames = h; }, on)));
+  await hold(true);
+  try {
+    return await newestShared(a, b);
+  } finally {
+    await hold(false);
+  }
+}
+async function newestShared(a: Page, b: Page): Promise<{ tick: number; worlds: [World, World] }> {
   type Debug = { bufferTicks: { latest: number }; worldAt(tick: number): World | null };
   const latest = (page: Page) => page.evaluate(() => (window as unknown as { __game: Debug }).__game.bufferTicks.latest);
   const worldAt = (page: Page, tick: number) => page.evaluate((t) => {
@@ -697,10 +708,18 @@ test('a player gets into the Cheetah and the other player sees it drive off', as
   await game(a, (g) => g.press('AltLeft', false));
   const parked = (await cheetah())!;
 
-  await game(a, (g) => g.press('KeyE', true));
-  await a.waitForTimeout(100);
-  await game(a, (g) => g.press('KeyE', false));
-  await expect.poll(() => game(a, (g) => (g as unknown as { driving: number }).driving)).toBe(1);
+  // Tap E again while A is still on foot, as drive-by.spec does: a busy runner can draw no frame inside a 100 ms tap,
+  // so the client never sends it, and Use is ignored mid-stumble (failed this way on CI with A 4 m from the car, #1154).
+  // Never while seated: E gets out.
+  const driving = () => game(a, (g) => (g as unknown as { driving: number }).driving);
+  await expect.poll(async () => {
+    if ((await driving()) !== 0) return true;
+    await game(a, (g) => g.press('KeyE', true));
+    await a.waitForTimeout(100);
+    await game(a, (g) => g.press('KeyE', false));
+    return false;
+  }, { timeout: 15_000, intervals: [2_000] }).toBe(true);
+  expect(await driving()).toBe(1);
 
   // Hold the throttle until A's own car has gone 12 m (a launch is traction-limited, about
   // 8 m/s², and a slow headless runner steps fewer ticks per wall-clock second).
