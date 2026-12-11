@@ -19,15 +19,20 @@ describe('the keys drawn', () => {
     for (const c of CAYS) {
       expect(mesh(`cay-${c.id}-far`).geometry.getAttribute('position')).toBeUndefined();
       expect(mesh(`cay-${c.id}-far`).visible).toBe(false);
-      expect(mesh(`cay-${c.id}-far-coarse`).visible).toBe(true);
+      expect(view.coarseShown(c.id)).toBe(true);
+      // All in one draw, not a draw each.
+      expect(mesh(`cay-${c.id}-far-coarse`).visible).toBe(false);
     }
+    expect(mesh('cays-far-coarse').visible).toBe(true);
     // 500 m off Palm Cay (inside Low's proxy range): its proxy builds over a few frames, then takes over from the coarse.
     const palm = CAY_ISLES[0]!;
     const [x, z] = [palm.west - 500, (palm.north + palm.south) / 2];
     for (let i = 0; i < 40 && !mesh('cay-palm-cay-far').visible; i++) view.update(x, z);
     expect(mesh('cay-palm-cay-far').geometry.getAttribute('position').count).toBeGreaterThan(100);
     expect(mesh('cay-palm-cay-far').visible).toBe(true);
-    expect(mesh('cay-palm-cay-far-coarse').visible).toBe(false);
+    expect(view.coarseShown('palm-cay')).toBe(false);
+    // The other keys' coarse proxies still draw, together in one draw.
+    expect(CAYS.filter((c) => c.id !== 'palm-cay').every((c) => view.coarseShown(c.id))).toBe(true);
     view.dispose();
   });
 

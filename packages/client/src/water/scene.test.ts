@@ -88,9 +88,16 @@ describe('causeway', () => {
     const shared = { concrete: material(), metal: material(), stucco: material() };
     const causeway = new Causeway(shared, -9.9);
     const meshes: THREE.Mesh[] = [];
-    causeway.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    const casters: THREE.Mesh[] = [];
+    causeway.group.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      if ((o as THREE.Mesh).castShadow) casters.push(o as THREE.Mesh);
+      if (o.layers.isEnabled(0)) meshes.push(o as THREE.Mesh);
+    });
     // Four for the fixed structure, and one instanced draw each for every bridge's leaves, gate arms and gate lights.
     expect(meshes.length).toBeLessThanOrEqual(7);
+    // In the sun's shadow: the fixed structure's merged caster, the leaves' (one draw, not one per material) and the arms.
+    expect(casters.map((m) => m.name).sort()).toEqual(['causeway-gates', 'causeway-leaves-shadow', 'causeway-shadow']);
     const triangles = meshes.reduce((n, m) => n + ((m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3) * ((m as THREE.InstancedMesh).count ?? 1), 0);
     // Low has little triangle budget to spare: both bridges together.
     expect(triangles).toBeLessThan(12000);
