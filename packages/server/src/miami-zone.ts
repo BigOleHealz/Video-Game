@@ -58,8 +58,13 @@ const START_REACH = 12;
  * 2026-12-11, after the warm-up's prime): the wake tick 3.4 to 4 ms, a place link's join 6 to 8 ms, then ~540 ticks
  * (18 s) of fill at a mean 1.1 to 1.3 ms a tick (the room alone: 0.5) and a p99 of 3.4 to 4.9 ms (the room alone: 1 to
  * 1.4). Before: the wake made all ~5,100 ground and seawall colliders in one tick (93 ms cold, 29 ms warm), decoded the
- * blockout in it, and a place link's join made every building within 160 m (161 ms); the fill's p99 was 7.3 ms. Later
- * phases hang their Miami-only systems (streets, people, destruction tables) on wake and sleep.
+ * blockout in it, and a place link's join made every building within 160 m (161 ms); the fill's p99 was 7.3 ms.
+ *
+ * Per tile (F4 #1572, world/miami/residency.ts): only the 256 m tiles within MIAMI_SERVER_REACH of a player (and a few
+ * round each vehicle left in Miami) are made, and a tile is freed once everyone is MIAMI_TILE_SLACK past that, a couple
+ * a tick; the zone still wakes and sleeps whole. A player's fill is ~95 ticks of ~26 ground and ~22 building tiles,
+ * not 539 of all of Miami (docs/miami/ARCHITECTURE.md section 6 has the production-limit numbers). Later phases hang
+ * their Miami-only systems (streets, people, destruction tables) on wake and sleep.
  */
 export class MiamiZone {
   /** Adds the buildings' colliders while awake (made once the blockout has loaded: loadMiamiBlockout). */

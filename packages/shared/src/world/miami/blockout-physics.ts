@@ -29,7 +29,7 @@ export interface MeshScratch {
 /**
  * The collider mesh of one tile's buildings (every prism, heroes too: they're drawn by their own views, but solid). With
  * `scratch`, the mesh's arrays are views into its buffers, good until the next call (Rapier copies them as the collider
- * is made): the server's zone makes ~700 of these as it fills, and fresh arrays for each were most of the garbage.
+ * is made): the server's zone makes ~1,260 of these over all of Miami, and fresh arrays for each were most of the garbage.
  */
 export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch): ZoneMesh {
   const prisms: number[] = [];

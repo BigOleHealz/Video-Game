@@ -7,9 +7,14 @@
  *   PERF_SECONDS=10 pnpm --filter @game/server perf:miami
  *   PERF_LAYOUT=without pnpm --filter @game/server perf:miami   # the same room before Miami, to compare
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
+ *   PERF_LAYOUT=rooms pnpm --filter @game/server perf:miami     # two rooms filling at once, then a drive (F4 #1572)
+ *
+ * On the production box's budget (F4's gate: two rooms filling, fill p99 under 8 ms, worst under 25 ms):
+ *   docker run --rm --cpus=0.5 --memory=512m -v "$PWD":"$PWD" -w "$PWD/packages/server" node:22-slim \
+ *     node --v8-pool-size=1 --expose-gc --import tsx perf/miami-zone.ts
  */
-import { performance } from 'node:perf_hooks';
-import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, type BlockLayout } from '@game/shared';
+import { performance, PerformanceObserver } from 'node:perf_hooks';
+import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -55,6 +60,105 @@ if (process.env.PERF_LAYOUT === 'without' || process.env.PERF_LAYOUT === 'idle')
   before.dispose();
   process.exit(0);
 }
+if (process.env.PERF_LAYOUT === 'rooms') {
+  // Two rooms, each with a player starting in Miami at once (Ocean Drive and Brickell), stepped in turn as the
+  // server's loop does: every tick of each while their zones fill in, then the Ocean Drive player drives to Brickell
+  // over the MacArthur Causeway and back at ~40 m/s (moved along the route: the tiles ahead load, those behind go).
+  const rooms = [make(CITY_WITH_BASE), make(CITY_WITH_BASE)];
+  if (process.env.PERF_PRIME !== '0') rooms[0]!.miami.prime();
+  for (const r of rooms) run(r, 300);
+  const places = ['ocean-drive', 'brickell-ave'];
+  for (const r of rooms) await r.prepareStart(places[rooms.indexOf(r)]!);
+  // (A rest after the unpaced warm-up, so a CPU quota's period starts fresh.)
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  if (process.env.PERF_IDLE === '1') {
+    // The same two rooms, paced the same, with nobody in Miami: what a tick costs on this box without the zone.
+    const idle: number[] = [];
+    let next = performance.now();
+    for (let i = 0; i < 300; i++) {
+      for (const r of rooms) {
+        const t = performance.now();
+        r.step();
+        idle.push(performance.now() - t);
+      }
+      next += 1000 / 30;
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, next - performance.now())));
+    }
+    idle.sort((a, b) => a - b);
+    console.log(`Two rooms, nobody in Miami, 300 ticks paced: mean ${(idle.reduce((s, t) => s + t, 0) / idle.length).toFixed(2)} ms, p99 ${idle[Math.floor(idle.length * 0.99)]!.toFixed(2)} ms, worst ${idle.at(-1)!.toFixed(2)} ms`);
+    process.exit(0);
+  }
+  const joins = rooms.map((r, i) => {
+    const t = performance.now();
+    const start = r.startAt(places[i]!)!;
+    const ms = performance.now() - t;
+    return { player: r.addPlayer(start), ms };
+  });
+  const fill: number[] = [];
+  let worst = 0;
+  let ticks = 0;
+  let worstAt = 0;
+  // Full GCs (mark-compact) during the fill: a room-wide pause, not the zone's own work, said apart in the report.
+  const gcs: { start: number; ms: number }[] = [];
+  const gcSeen = new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) if (e.duration > 10) gcs.push({ start: e.startTime, ms: e.duration });
+  });
+  gcSeen.observe({ entryTypes: ['gc'] });
+  let worstSpan = [0, 0];
+  // Paced at 30 Hz as the server's loop runs them (FixedLoop): under a CPU quota (docker --cpus=0.5) back-to-back ticks
+  // would spend the quota in a burst and be throttled for the rest of each 100 ms period, which no real tick sees.
+  const pace = () => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, next - performance.now())));
+  let next = performance.now();
+  while (rooms.some((r) => !r.miami.filled) && ticks < 3000) {
+    for (const r of rooms) {
+      const t = performance.now();
+      r.step();
+      const dt = performance.now() - t;
+      fill.push(dt);
+      if (dt > worst) [worst, worstAt, worstSpan] = [dt, ticks, [t, t + dt]];
+    }
+    ticks++;
+    next += 1000 / 30;
+    await pace();
+  }
+  gcSeen.disconnect();
+  const gcInWorst = gcs.filter((g) => g.start < worstSpan[1]! && g.start + g.ms > worstSpan[0]!).reduce((s, g) => s + g.ms, 0);
+  fill.sort((a, b) => a - b);
+  const p99 = fill[Math.floor(fill.length * 0.99)]!;
+  const mean = fill.reduce((s, t) => s + t, 0) / fill.length;
+  console.log(`Two rooms filling at once (${TRAFFIC_COUNT} cars and ${PED_COUNT} people each): joins ${joins.map((j) => j.ms.toFixed(1)).join(' and ')} ms; ${ticks} ticks a room to fill; a room's tick mean ${mean.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, worst ${worst.toFixed(2)} ms (tick ${worstAt}, ${gcInWorst.toFixed(0)} ms of it a full GC; ${gcs.length} GC pauses over 10 ms in the fill); tiles ${rooms.map((r) => `${r.miami.tiles.ground.loaded}/${r.miami.tiles.ground.total} ground, ${r.miami.tiles.buildings.loaded}/${r.miami.tiles.buildings.total} buildings`).join('; ')}`);
+  // The drive: Ocean Drive, 5th Street, the MacArthur Causeway, Biscayne Boulevard, Brickell Avenue, and back.
+  const route = [[80, -335], [185, 40], [-300, 40], [-1200, 80], [-2600, 120], [-4300, 60], [-5350, 0], [-5500, 400], [-5800, 800]].map(([x, z]) => miamiToWorld(x!, z!));
+  const legs = [...route, ...route.slice(0, -1).reverse()];
+  const driver = rooms[0]!.sim.players.get(joins[0]!.player.id)!;
+  const drive: number[] = [];
+  let driveWorst = 0;
+  let mostTiles = 0;
+  for (let i = 0; i + 1 < legs.length; i++) {
+    const [a, b] = [legs[i]!, legs[i + 1]!];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (40 * (1 / 30))));
+    for (let k = 0; k < n; k++) {
+      driver.x = a.x + ((b.x - a.x) * k) / n;
+      driver.z = a.z + ((b.z - a.z) * k) / n;
+      // (Only the zone follows the moved player: their own physics would pull them back to where they stood.)
+      const t = performance.now();
+      rooms[0]!.miami.update([driver]);
+      const dt = performance.now() - t;
+      drive.push(dt);
+      driveWorst = Math.max(driveWorst, dt);
+      mostTiles = Math.max(mostTiles, rooms[0]!.miami.tiles.ground.loaded);
+      // (Paced too, the zone's share alone: a few hundred microseconds a tick, so ten to a period keeps well under the quota.)
+      if (drive.length % 10 === 0) {
+        next = performance.now() + 1000 / 30;
+        await pace();
+      }
+    }
+  }
+  drive.sort((a, b) => a - b);
+  console.log(`A drive Ocean Drive to Brickell and back at 40 m/s (${drive.length} ticks): the zone's share of a tick mean ${(drive.reduce((s, t) => s + t, 0) / drive.length).toFixed(3)} ms, p99 ${drive[Math.floor(drive.length * 0.99)]!.toFixed(3)} ms, worst ${driveWorst.toFixed(2)} ms; at most ${mostTiles} ground tiles loaded`);
+  for (const r of rooms) r.dispose();
+  process.exit(0);
+}
 const base0 = mem();
 const room = make(CITY_WITH_BASE);
 // As the server's warm-up does before taking players (warmup.ts): Miami's ground and seawalls worked out and made once.
@@ -97,6 +201,7 @@ run(room, 60);
 const awake = run(room, TICKS);
 const memAwake = mem();
 const colliders = room.sim.physics.zoneBuilt('miami');
+const tiles = room.miami.tiles;
 const meshes = room.sim.physics.zoneMeshCount('miami');
 room.removePlayer(visitor.id);
 run(room, 6 * 30);
@@ -106,5 +211,5 @@ room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
-console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes; the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
+console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes (${tiles.ground.loaded} of ${tiles.ground.total} ground tiles, ${tiles.buildings.loaded} of ${tiles.buildings.total} building tiles); the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);
