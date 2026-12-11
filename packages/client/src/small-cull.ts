@@ -4,6 +4,10 @@ import * as THREE from 'three/webgpu';
 const HIDDEN_MASK = 0;
 /** A hidden mesh comes back once it's this much bigger on screen than the cut, so one at the edge doesn't flicker. */
 const HYSTERESIS = 1.15;
+/** Room past the far plane's corners (a fraction of the reach) before what's beyond is hidden. */
+const FAR_MARGIN = 1.1;
+/** A camera that jumps this far (m) between sweeps (a respawn, a place link) is swept again at once. */
+const JUMP = 50;
 
 /** The camera moves this far (m) before an instanced mesh's nearest instance is measured again. */
 const INSTANCE_STEP = 4;
@@ -45,6 +49,12 @@ interface Nearest {
  * the moment it's added, from where the camera last stood, not at the next sweep: until then it drew in full, and at
  * SwiftShader's 0.7 fps on CI the sweep is 4 frames, about 7 s, away. The Low views check counted Palazzo Mare's rooms
  * and chairs from the street (895k triangles against 720k, #1129; its 802k reds were the chairs alone).
+ *
+ * Past the far plane (`pastFar`): a mesh whose whole sphere lies further from the camera than the far plane's corners
+ * can't be in view, but three's frustum test keeps it when the sphere is big and off to one side, since it straddles the
+ * far plane's infinite extension while missing the frustum itself. Real Miami (MI3) drew ~20 of the core city's merged
+ * meshes that way from kilometres off: its streets, kerbs, signs, lamps and signals, every one wholly past the far plane
+ * (#1577). Only what three would frustum-cull anyway, measured by the same bounds three trusts.
  */
 export class SmallFeatureCull {
   private culled = new Map<THREE.Object3D, Culled>();
@@ -59,14 +69,20 @@ export class SmallFeatureCull {
   private placed = false;
   private instanceMatrix = new THREE.Matrix4();
   private point = new THREE.Vector3();
+  /** How far (m) from the camera any of the view can reach: its far plane's corners, plus a margin (update). */
+  private farReach = Infinity;
+  /** The reach and camera position of the last full sweep: a longer reach or a jump sweeps again at once (update). */
+  private sweptReach = Infinity;
+  private sweptAt = new THREE.Vector3();
   /** Meshes hidden after the last full sweep, for profiling. */
   hidden = 0;
 
   /**
    * `ratio`: smallest radius/distance drawn (0 turns the size test off). `every`: frames per full sweep of the scene.
-   * `rangeScale`: multiplies every detail range (the tier's; Infinity turns detail ranges off).
+   * `rangeScale`: multiplies every detail range (the tier's; Infinity turns detail ranges off). `pastFar`: also hides
+   * what lies wholly past a perspective camera's far plane.
    */
-  constructor(private readonly root: THREE.Object3D, private ratio: number, private readonly every = 4, private readonly rangeScale = 1) {}
+  constructor(private readonly root: THREE.Object3D, private ratio: number, private readonly every = 4, private readonly rangeScale = 1, private readonly pastFar = false) {}
 
   /**
    * Hides every mesh under `object` (including ones added later; only those `only` picks, when given) once the nearest
@@ -111,12 +127,18 @@ export class SmallFeatureCull {
   }
 
   update(camera: THREE.Camera): void {
-    if (this.ratio <= 0 && !this.ranges.size) return;
+    if (this.ratio <= 0 && !this.ranges.size && !this.pastFar) return;
     // Every frame, so what is added between sweeps is measured from where the camera is now.
     camera.getWorldPosition(this.camPos);
     this.placed = true;
-    if (this.frame++ % this.every !== 0) return;
-    if (this.ratio > 0) this.visit(this.root, null);
+    this.farReach = this.pastFar ? farReach(camera, this.camPos.y) : Infinity;
+    // Out of the water (its far plane 25 to 80 m) or a jump across the map: what the last sweep hid past the far plane
+    // could be in view now, so sweep at once rather than up to `every` frames later.
+    const now = this.pastFar && (this.farReach > this.sweptReach || this.camPos.distanceTo(this.sweptAt) > JUMP);
+    if (this.frame++ % this.every !== 0 && !now) return;
+    this.sweptReach = this.farReach;
+    this.sweptAt.copy(this.camPos);
+    if (this.ratio > 0 || this.pastFar) this.visit(this.root, null);
     // Without the size test only the detail ranges' subtrees need a visit.
     else for (const [o, rule] of this.ranges) if (this.inScene(o)) this.visit(o, rule);
     // Forget meshes that left the scene, restoring their mask in case they come back.
@@ -157,22 +179,24 @@ export class SmallFeatureCull {
     if (mesh.isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) {
       const range = rule && (!rule.only || rule.only(mesh)) ? rule.range : Infinity;
       // A registered range is trusted even where three's own culling is off (instanced plants are drawn unculled).
-      if (o.frustumCulled || Number.isFinite(range)) this.check(mesh, range, o.frustumCulled ? this.ratio : 0);
+      if (o.frustumCulled || Number.isFinite(range)) this.check(mesh, range, o.frustumCulled ? this.ratio : 0, o.frustumCulled ? this.farReach : Infinity);
     }
     for (const c of o.children) this.visit(c, rule);
   }
 
-  private check(mesh: THREE.Mesh, range: number, ratio: number): void {
+  private check(mesh: THREE.Mesh, range: number, ratio: number, reach = Infinity): void {
     const s = this.bounds(mesh);
     if (!s) return;
     const d = Math.max(1, s.center.distanceTo(this.camPos));
     const size = s.radius / d;
     const was = this.culled.get(mesh);
     const far = Number.isFinite(range) ? this.reach(mesh, s) : 0;
-    if (!was && (size < ratio || far > range)) {
+    // Wholly past the far plane: the nearest of its sphere (the whole of an instanced mesh's, cheap and safe) beyond reach.
+    const gone = d - s.radius;
+    if (!was && (size < ratio || far > range || gone > reach)) {
       this.culled.set(mesh, { mask: mesh.layers.mask });
       mesh.layers.mask = HIDDEN_MASK;
-    } else if (was && size >= ratio * HYSTERESIS && far <= range / HYSTERESIS) {
+    } else if (was && size >= ratio * HYSTERESIS && far <= range / HYSTERESIS && gone <= reach) {
       mesh.layers.mask = was.mask;
       this.culled.delete(mesh);
     }
@@ -223,4 +247,16 @@ export class SmallFeatureCull {
     for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x === root) return true;
     return false;
   }
+}
+
+/**
+ * How far from a perspective camera any of its view reaches (m): its far plane's corners, plus twice its height (a water
+ * reflection's camera is the mirror of this one) and a margin, so nothing it could draw is hidden. Infinity for any other
+ * camera.
+ */
+export function farReach(camera: THREE.Camera, y: number): number {
+  const c = camera as THREE.PerspectiveCamera;
+  if (!c.isPerspectiveCamera) return Infinity;
+  const t = Math.tan(THREE.MathUtils.degToRad(c.fov) / 2) / (c.zoom || 1);
+  return c.far * Math.sqrt(1 + t * t * (1 + c.aspect * c.aspect)) * FAR_MARGIN + 2 * Math.abs(y);
 }
