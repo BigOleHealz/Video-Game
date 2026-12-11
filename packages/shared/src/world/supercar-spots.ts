@@ -24,7 +24,21 @@ export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number }[] = [
   { place: 'casa-luma', id: 22 },
   { place: 'bank', id: 23 },
   { place: 'military', id: 24 },
-  // 25 to 29 and 42 to 49 are for the Miami area's places (blockout, crossings, Deco hotels), each branch its own ids.
+  // The Miami area (MI3 blockout, MI4 crossings, the Deco hotels): reserved here, skipped while a place isn't in the
+  // layout, so each appears when its branch merges. 29 and 49 are spare.
+  { place: 'ocean-drive', id: 25 },
+  { place: 'lummus-park', id: 26 },
+  { place: 'south-beach', id: 27 },
+  { place: 'miami-river', id: 28 },
+  { place: 'brickell-ave', id: 29 },
+  { place: 'macarthur', id: 42 },
+  { place: 'venetian', id: 43 },
+  { place: 'brickell-bridge', id: 44 },
+  { place: 'rickenbacker', id: 45 },
+  { place: 'brooklyner', id: 46 },
+  { place: 'coloni', id: 47 },
+  { place: 'breakwaiter', id: 48 },
+  { place: 'cardoza', id: 49 },
 ];
 
 export { isSupercarSpot };
