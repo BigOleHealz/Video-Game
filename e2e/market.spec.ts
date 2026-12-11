@@ -99,7 +99,10 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
           // point every poll, a page that reacts a few hundred ms late orbits it about a metre out and never arrives
           // (CI: "stuck at (7.68, -186.11)" and "(6.57, -187.88) on the way to (6.5, -186.7)", 1.1 m out after two
           // minutes; towers.spec's walkTo had the same and does the same).
-          const near = left < target + 2;
+          // An `onLine` leg walks all the way: at a run, a page that reacts a few hundred ms late orbits the point a
+          // metre ahead on the line instead of following it (CI: circling 1.2 m round (6.8, -185.7), "stuck at
+          // (6.60, -186.15) on the way to (11.5, -186.7)", PR #1657).
+          const near = onLine || left < target + 2;
           if (near !== walking) {
             walking = near;
             await game(page, near ? (g) => g.press('AltLeft', true) : (g) => g.press('AltLeft', false));
