@@ -201,4 +201,6 @@ export * from './warship-mounts';
 export * from './warship-missiles';
 export * from './warship-deck';
 export * from './world/places';
+export * from './world/pilar-camp';
+export * from './world/pilar-camp-people';
 export * from './near';
