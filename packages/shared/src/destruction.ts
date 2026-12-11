@@ -395,7 +395,10 @@ export function fixtures(plan: WalkInPlan, chunks: readonly Chunk[]): ChunkFixtu
   plan.furniture.forEach((f, i) => {
     if (!f.solid) return;
     const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
-    out.push({ owner: owners[i]!, building: plan.building.id, x: f.x, y: f.y + f.h / 2, z: f.z, hx: (turned ? f.d : f.w) / 2, hy: f.h / 2, hz: (turned ? f.w : f.d) / 2 });
+    // Item.hit: a deeper box, its centre moved along the item's own z (which turns to (sin, cos) with the yaw).
+    const d = f.hit?.d ?? f.d;
+    const oz = f.hit?.oz ?? 0;
+    out.push({ owner: owners[i]!, building: plan.building.id, x: f.x + oz * Math.sin(f.yaw), y: f.y + f.h / 2, z: f.z + oz * Math.cos(f.yaw), hx: (turned ? d : f.w) / 2, hy: f.h / 2, hz: (turned ? f.w : d) / 2 });
   });
   return out;
 }
