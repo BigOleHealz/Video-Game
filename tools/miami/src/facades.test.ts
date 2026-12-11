@@ -12,7 +12,7 @@ import { checkFacade, type FacadeRecord } from '../../../packages/shared/src/wor
 import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/heroes';
 import { PLACES } from '../../../packages/shared/src/world/places';
 import { loadBuildings, MIAMI_DATA_DIR } from './data';
-import { HERO_FOOTPRINTS_COMMAND, HERO_FOOTPRINTS_FILE, heroFootprintsText, type HeroFootprintDoc } from './hero-footprints';
+import { HERO_DATA_FILE, heroDataText, HERO_FOOTPRINTS_COMMAND, HERO_FOOTPRINTS_FILE, heroFootprintsText, type HeroFootprintDoc } from './hero-footprints';
 
 const DIR = join(MIAMI_DATA_DIR, 'facades');
 const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith('.json')) : [];
@@ -57,6 +57,12 @@ describe('Miami hero footprints (assets/miami/hero-footprints.json)', () => {
     // The client reads this small copy instead of buildings.json: a re-traced outline or roof must not drift from it.
     expect(shipped === heroFootprintsText(), `assets/miami/hero-footprints.json is stale: run \`${HERO_FOOTPRINTS_COMMAND}\``).toBe(true);
     expect(doc.items.map((f) => f.id)).toEqual(MIAMI_HEROES.map((h) => h.buildingId));
+  });
+
+  it("is in the heroes' collider data (shared hero-data.ts) with every record, unchanged", () => {
+    // The server and the prediction world make the heroes' colliders from this generated copy (issue #1573): a record
+    // edited without re-running the tool would draw one hotel and collide with another.
+    expect(readFileSync(HERO_DATA_FILE, 'utf8') === heroDataText(), `packages/shared/src/world/miami/hero-data.ts is stale: run \`${HERO_FOOTPRINTS_COMMAND}\``).toBe(true);
   });
 
   it("puts each hero's ?at= place across the street from it, outside its footprint and facing it", () => {

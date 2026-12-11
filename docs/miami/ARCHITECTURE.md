@@ -32,8 +32,9 @@ packages/shared/src/world/miami/
   coast-data.ts         generated: subpath export @game/shared/miami-coast   (MI3)
   blockout-physics.ts   collider parts per tile                              (MI3)
   crossings.ts          viaducts/boxes from crossings.json                   (MI4)
-  deco-facade.ts        facade record type + checks                          (MI5)
+  deco-facade.ts        facade record type + checks, facadeLayout, heroColliders   (MI5, #1573)
   heroes.ts             MIAMI_HERO_IDS                                       (MI5)
+  hero-data.ts          generated: records + footprints for the colliders; subpath export @game/shared/miami-heroes, dynamic import only  (#1573)
   grid.ts               TARGET #1569: the only cell/tile/district math
   ground.ts             TARGET #1571: the only ground height
   road-graph.ts         TARGET #1450: decoder + pure builder (the tool calls the builder)
@@ -175,7 +176,8 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 
 **Heroes**
 - `MIAMI_HERO_IDS` buildings skip massing.
-- **TARGET #1573:** they also skip the shared collider parts. Their colliders come from their facade volumes and site items, as their own keyed parts. Today a hero's collider is MI3's flat prism to `roofM`, which leaves invisible walls over lower wings and a pool deck you can't walk on.
+- They also skip the shared collider parts (`partsOf`). Each hero's collider is its own zone part keyed `heroPartKey(id)` (negative, one per `MIAMI_HEROES` entry), made by `heroColliders(record, footprint)` (`deco-facade.ts`) from the same `facadeLayout` the Deco kit draws from: volumes to their own decks with parapets, roof furniture, bays, pylons, fins, porches with steps and rails, site decks, pools, steps, bars and walls (#1573). The server's zone and the client's prediction world read the records from `@game/shared/miami-heroes` (generated `hero-data.ts`, dynamic import only). A client test raycasts a 0.5 m grid over each hero against what is drawn (0.3 m tolerance).
+- **TARGET #1573 (rest):** the hero view per tile, sign atlases per district, records imported per district.
 
 **Destruction** (MI2, unmerged)
 - Fracture works on axis-aligned rectangle `Footprint`s. Miami buildings are polygons.
