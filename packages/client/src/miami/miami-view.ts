@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
-import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, groundFieldOf, type MiamiGroundField, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
@@ -50,7 +50,7 @@ export interface MiamiBlockoutLoaded {
 export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
   const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-  return { data, colliders: new BlockoutColliders(data) };
+  return { data, colliders: new BlockoutColliders(data, groundFieldOf(MIAMI_LANDS)) };
 }
 
 /**
@@ -99,7 +99,16 @@ export class MiamiView {
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  /**
+   * `field`: the ground heights it's drawn on (world/miami/ground.ts): Miami's own, or a test field (`?groundtest`,
+   * drawn only: the physics stay on Miami's own).
+   */
+  constructor(
+    layout: BlockLayout,
+    materials: MiamiMaterials,
+    apron?: (sea: SkyMeshData) => { dispose(): void },
+    private readonly field: MiamiGroundField | null = groundFieldOf(MIAMI_LANDS),
+  ) {
     this.group.name = 'miami';
     this.kit = materials;
     // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
@@ -112,7 +121,7 @@ export class MiamiView {
   /** The ground, seawalls and bay bed, a step at a time: about BUILD_MS a frame (update), meshes joining as they're made. */
   private *build(layout: BlockLayout): Generator<void, void> {
     const materials = this.kit;
-    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands);
+    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands, this.field);
     const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
     for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');
     const beach = this.own(shoreMaterial(materials.sand));
@@ -156,9 +165,9 @@ export class MiamiView {
       grass: this.own(layered(materials.grass.clone(), -1, -2)),
       sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
       massing: this.own(massingMaterial()),
-    });
+    }, this.field);
     this.group.add(this.blockout.group);
-    this.far = new MiamiFar(data, MIAMI_LANDS);
+    this.far = new MiamiFar(data, MIAMI_LANDS, this.field);
     this.group.add(this.far.group);
     return this.blockout;
   }

@@ -53,9 +53,10 @@ import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbrea
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { airportStatics, hasAirport } from './world/airport';
-import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
+import { basinGround, edgeOf, insideLand, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
+import { groundFieldOf, groundMesh, miamiGroundY, type MiamiGroundField } from './world/miami/ground';
 import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
@@ -363,6 +364,8 @@ export class PhysicsWorld {
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
+  /** Miami's ground heights (world/miami/ground.ts), when its lands carry any: floorAt stands walkers on them. */
+  private readonly miamiGround: MiamiGroundField | null;
   /** Isles with hills (the tropical keys, cays.ts): walkers stand on their heightfield's own surface, as on a beach. */
   private readonly reliefs: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
@@ -560,6 +563,7 @@ export class PhysicsWorld {
     this.addSeawalls(layout.lands.filter((l) => !l.zone), layout.lands);
     for (const l of layout.lands) if (l.zone) (this.zoneLands.get(l.zone) ?? this.zoneLands.set(l.zone, []).get(l.zone)!).push(l);
     this.lands = layout.lands;
+    this.miamiGround = this.zoneLands.has('miami') ? groundFieldOf(layout.lands) : null;
     this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     for (const l of this.reliefs) {
@@ -981,6 +985,10 @@ export class PhysicsWorld {
     if (this.tunnel) {
       const road = tunnelRoadAt(x, z, ref ?? Infinity);
       if (road !== undefined) return road;
+    }
+    // On Miami's land with height data: its one ground (nothing to ask without data: the datum is street level).
+    if (this.miamiGround) {
+      for (const l of this.zoneLands.get('miami')!) if (l.kind !== 'bridge' && insideLand(l, x, z)) return miamiGroundY(x, z, this.miamiGround);
     }
     return 0;
   }
@@ -2879,16 +2887,12 @@ function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece
   if (rects.length) out.push({ ...boundsOf(rects), cost: rects.length * 9, slabs: rects });
   for (const l of lands) {
     if (l.kind === 'bridge' || !l.outline) continue;
-    // Its polygon, flat at street level, one triangle mesh (no isle heightfield: kilometres of it at 2 m would cost tens
-    // of megabytes).
+    // Its polygon, one triangle mesh on Miami's one ground (world/miami/ground.ts): flat at the datum where no height
+    // data lies under it (no isle heightfield: kilometres of it at 2 m would cost tens of megabytes), cut along the
+    // field's samples where some does.
     const ring = l.outline;
     const [cx, cz] = [(l.west + l.east) / 2, (l.north + l.south) / 2];
-    const vertices = new Float32Array(ring.length * 3);
-    ring.forEach(([x, z], i) => {
-      vertices[i * 3] = x - cx;
-      vertices[i * 3 + 2] = z - cz;
-    });
-    const indices = triangulate(ring);
+    const { vertices, indices } = groundMesh(groundFieldOf(lands), ring, triangulate(ring), cx, cz);
     out.push({ west: l.west, east: l.east, north: l.north, south: l.south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices } });
     out.push(...coastWallPieces(all, l));
   }

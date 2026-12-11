@@ -1,5 +1,6 @@
 import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, type MiamiBlockout } from './blockout';
 import { MIAMI_TILE, tileCentre } from './grid';
+import { miamiBaseY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
 
 /**
  * Real Miami's buildings as colliders (docs/MIAMI-ISLAND.md, MI3: every building solid): one static triangle mesh per
@@ -30,7 +31,7 @@ export interface MeshScratch {
  * `scratch`, the mesh's arrays are views into its buffers, good until the next call (Rapier copies them as the collider
  * is made): the server's zone makes ~700 of these as it fills, and fresh arrays for each were most of the garbage.
  */
-export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch): ZoneMesh {
+export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): ZoneMesh {
   const { x: ox, z: oz } = tileCentre(key);
   const buf = scratch ?? { pos: new Float32Array(3072), idx: new Uint32Array(3072) };
   let nv = 0;
@@ -54,9 +55,11 @@ export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: reado
     buf.pos[k + 2] = z - oz;
   };
   for (const b of buildings) {
+    // Heights from the building's base on Miami's ground (ground.ts miamiBaseY: the datum without height data).
+    const base = miamiBaseY(d, b, field);
     for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
-      const bottom = d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT;
-      const top = d.prismTop[p]!;
+      const bottom = base + (d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT);
+      const top = base + d.prismTop[p]!;
       // Walls: each ring's vertices at the bottom and the top, two triangles an edge (straight from the packed rings).
       for (let r = d.prismRing[p]!; r < d.prismRing[p + 1]!; r++) {
         const r0 = d.ringStart[r]!;
@@ -130,8 +133,8 @@ function capOf(d: MiamiBlockout, p: number): Cap {
 }
 
 /** Every tile's collider mesh (tests). */
-export function blockoutMeshes(d: MiamiBlockout): ZoneMesh[] {
-  return [...blockoutTiles(d)].map(([key, buildings]) => blockoutTileMesh(d, key, buildings));
+export function blockoutMeshes(d: MiamiBlockout, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): ZoneMesh[] {
+  return [...blockoutTiles(d)].map(([key, buildings]) => blockoutTileMesh(d, key, buildings, undefined, field));
 }
 
 /** What adds a zone's meshes: the physics world (Physics.addZoneMesh and its counts). */
@@ -210,7 +213,11 @@ export class BlockoutColliders {
   private buffers: MeshScratch | null = null;
   private scratch: Float64Array | null = null;
 
-  constructor(private readonly d: MiamiBlockout) {
+  /** `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the buildings stand on. */
+  constructor(
+    private readonly d: MiamiBlockout,
+    private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
+  ) {
     this.parts = partsOf(d);
   }
 
@@ -258,7 +265,7 @@ export class BlockoutColliders {
       if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
       d[k] = Infinity;
       const part = parts[k]!;
-      const mesh = blockoutTileMesh(this.d, part.tile, part.buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
+      const mesh = blockoutTileMesh(this.d, part.tile, part.buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
       mesh.key = part.key;
       if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }
