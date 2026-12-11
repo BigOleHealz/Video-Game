@@ -1,4 +1,5 @@
-import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y, supercarSpots } from '@game/shared';
+import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
 import { ShopClerks } from './shop-clerks';
 import {
