@@ -68,7 +68,15 @@ test('a shot window breaks for the shooter, for someone watching, and for someon
     await expect.poll(async () => {
       await aimAtPane(pane!);
       return brokenOn(a, pane!);
-    }, { timeout: 10_000, intervals: [250] }).toBe(true);
+    }, { timeout: 10_000, intervals: [250] }).toBe(true).catch(async (e: unknown) => {
+      // What the shooter saw, to tell a shot that never left from one that missed or one the server never confirmed.
+      const seen = await a.evaluate((q) => {
+        const g = (window as unknown as { __game: Record<string, unknown> & GameDebug }).__game;
+        return { self: g.self, weapon: g.weapon, ammo: g.ammo, shots: g.shots, lastOwnShot: g.lastOwnShot, snapshots: g.snapshots, glass: g.glass, aim: g.aim(q.x + (q.dx * q.width) / 2, 1.8, q.z + (q.dz * q.width) / 2), onB: g.panes(q.x, 2, q.z, 6).find((r) => r.id === q.id) };
+      }, pane!);
+      console.log('glass.spec shooter state', JSON.stringify({ pane, seen }));
+      throw e;
+    });
     await game(a, (g) => g.press('Mouse0', false));
     await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
 
