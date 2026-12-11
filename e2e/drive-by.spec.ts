@@ -43,7 +43,7 @@ async function walkTo(page: Page, at: () => Promise<{ x: number; z: number }>, w
 
 test('a driver aims the sidearm out of the window and shoots another player, and both see it', async ({ browser }) => {
   // Two joins, waiting out a wreck, two walks, then the shooting: past the default 60 s on a slow runner.
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   const errors: string[] = [];
@@ -104,12 +104,31 @@ test('a driver aims the sidearm out of the window and shoots another player, and
       if (g.health < 100 || g.self?.down || g.killCam.pending || g.killCam.shown) { w.__hurt = true; clearInterval(watch); }
     }, 30);
   });
+  // Keep firing until B is hurt: a pedestrian can walk through the line of fire. Counted in rounds A fired, not seconds:
+  // a starved CI page draws a frame every 2-4 s and sends at most a quarter second of input a frame, so a 20 s wait can
+  // let only a handful of rounds out (glass.spec, #1212). Two magazines at B must hit.
+  const ammo = () => a.evaluate(() => (window as unknown as { __game: { ammo: number } }).__game.ammo);
+  let last = await ammo();
+  let rounds = 0;
+  const hurt = () => b.evaluate(() => !!(window as unknown as { __hurt?: boolean }).__hurt);
   await game(a, (g) => g.press('Mouse0', true));
-  // Keep firing until B is hurt: a pedestrian can walk through the line of fire.
-  await expect.poll(async () => {
+  const giveUp = Date.now() + 60_000;
+  while (rounds < 24 && Date.now() < giveUp && !(await hurt())) {
     await aim();
-    return b.evaluate(() => (window as unknown as { __hurt?: boolean }).__hurt);
-  }, { timeout: 20_000, intervals: [250] }).toBe(true);
+    const now = await ammo();
+    if (now < last) rounds += last - now;
+    last = now;
+    await a.waitForTimeout(250);
+  }
+  // The last rounds' hit comes back with a later snapshot.
+  await expect.poll(hurt, { timeout: 5_000 }).toBe(true).catch(async (e: unknown) => {
+    const seen = await a.evaluate(() => {
+      const g = (window as unknown as { __game: Record<string, unknown> & GameDebug }).__game;
+      return { self: g.self, driving: g.driving, aiming: g.aiming, ammo: g.ammo, lastOwnShot: g.lastOwnShot, remotes: g.remotes };
+    });
+    console.log('drive-by.spec shooter state', JSON.stringify({ rounds, seen }));
+    throw e;
+  });
   await game(a, (g) => { g.press('Mouse0', false); g.aiming = false; });
   // A is still at the wheel: shooting doesn't get you out of the car.
   expect(await game(a, (g) => g.driving)).toBe(seat);
