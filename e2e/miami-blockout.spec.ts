@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Browser, type Page } from './fixtures';
+import { MIAMI_ORIGIN } from '../packages/shared/src/world/miami/frame';
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 
@@ -42,12 +43,14 @@ test('two players start on Ocean Drive, Miami wakes, and a hotel wall stops a wa
     await expect.poll(() => game(p, (g) => Math.min(g.miami.colliders, g.miami.buildingTiles)), { timeout: 90_000 }).toBeGreaterThan(0);
   }
   const start = (await game(a, (g) => g.self))!;
-  expect(Math.hypot(start.x - 4580, start.z - 3765)).toBeLessThan(12);
+  // (Miami spots are written in packet-local metres, from Ocean Drive and 5th Street, and placed by the frame.)
+  const { x: OX, z: OZ } = MIAMI_ORIGIN;
+  expect(Math.hypot(start.x - (OX + 80), start.z - (OZ - 335))).toBeLessThan(12);
 
-  // Square on into the east face of the hotel at 8th Street (OSM way 380861941, 15.6 m), from (4554.6, 3768.7) to
-  // (4556.9, 3757): its outward normal is (0.9815, 0.1929). (Head straight west instead and the walk slides off its
+  // Square on into the east face of the hotel at 8th Street (OSM way 380861941, 15.6 m), from local (54.6, -331.3) to
+  // (56.9, -343): its outward normal is (0.9815, 0.1929). (Head straight west instead and the walk slides off its
   // corner into the 2.5 m alley beside it, as it should.)
-  const face = (p: { x: number; z: number }) => (p.x - 4554.6) * 0.9815 + (p.z - 3768.7) * 0.1929;
+  const face = (p: { x: number; z: number }) => (p.x - (OX + 54.6)) * 0.9815 + (p.z - (OZ - 331.3)) * 0.1929;
   await game(a, (g) => g.setYaw(Math.atan2(0.9815, 0.1929)));
   await game(a, (g) => { g.press('KeyW', true); g.press('ShiftLeft', true); });
   let last = face(start);

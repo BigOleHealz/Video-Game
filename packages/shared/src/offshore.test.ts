@@ -36,7 +36,7 @@ import {
 import { CITY_WITH_BASE } from './world/military';
 import { STRIP_LANDS } from './world/the-strip';
 import { CAYO_PILAR_LANDS } from './world/cayo-pilar';
-import { MIAMI_CHANNEL, MIAMI_SEA } from './world/miami/frame';
+import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA } from './world/miami/frame';
 import { MIAMI_LANDS } from './world/miami/lands';
 
 beforeAll(() => initPhysics());
@@ -49,7 +49,7 @@ describe('the open sea past the islands', () => {
     // (The crossing's islands, the airport, Cayo Pilar and Isla Larga, stand out in the deep on their own shelves: below. The tropical
     // keys stand on their own bank, cay-bank.ts, Sawgrass Island's hammocks on its marsh, glades-bank.ts, and North Point
     // on its flats, north-point-bank.ts, with the Strip south of it on the same island's shelf.)
-    // Real Miami, far south, stands on its own bay's bank (world/miami/bank.ts).
+    // Real Miami, far north, stands on its own bay's bank (world/miami/bank.ts).
     for (const l of lands.filter((k) => !CROSSING_LANDS.includes(k) && !CAYO_PILAR_LANDS.includes(k) && !CAY_LANDS.includes(k) && !GLADES_LANDS.includes(k) && k !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(k) && !STRIP_LANDS.includes(k) && !MIAMI_LANDS.includes(k))) {
       expect(inside(SHELF_BOUNDS, l.west, l.north, LAND_REACH + 10), `${l.west},${l.north}`).toBe(true);
       expect(inside(SHELF_BOUNDS, l.east, l.south, LAND_REACH + 10), `${l.east},${l.south}`).toBe(true);
@@ -79,7 +79,7 @@ describe('the open sea past the islands', () => {
 
   it('runs out to about the airspace edge on every side', () => {
     // (Sawgrass Island and North Point have their own annex to the sea: below. North Point sets the east wall.)
-    // (Miami, past the channel south, has its own sea: below.)
+    // (Miami, past the channel north, has its own sea: below.)
     const city = lands.filter((l) => !MIAMI_LANDS.includes(l));
     const bay = city.filter((l) => !GLADES_LANDS.includes(l) && l !== GLADE_DOCK && !NORTH_POINT_LANDS.includes(l) && !STRIP_LANDS.includes(l));
     const [w, e, n, s] = [Math.min(...bay.map((l) => l.west)), Math.max(...bay.map((l) => l.east)), Math.min(...bay.map((l) => l.north)), Math.max(...city.map((l) => l.south))];
@@ -109,14 +109,17 @@ describe('the open sea past the islands', () => {
     expect(inBay(1500, -810, 100)).toBe(true);
     expect(inBay(400, -1000)).toBe(false);
     expect(inBay(BAY_BOUNDS.east + 10, -1500)).toBe(false);
-    expect(inBay(1500, -3310)).toBe(false);
+    // Its north wall is open: the channel to the Miami sea carries on from it (docs/MIAMI-ISLAND.md), as wide as the annex.
+    expect(inBay(1500, -3310)).toBe(true);
+    expect(inBay(GLADE_ANNEX.west - 10, -3310)).toBe(false);
     // The walls run round the union's outline: closed (every corner joins exactly two walls) and as long as its perimeter.
     const walls = seaWalls();
     const corners = new Map<string, number>();
     for (const w of walls) for (const k of [`${w.x0},${w.z0}`, `${w.x1},${w.z1}`]) corners.set(k, (corners.get(k) ?? 0) + 1);
     for (const [k, n] of corners) expect(n, k).toBe(2);
     const perimeter = walls.reduce((t, w) => t + Math.hypot(w.x1 - w.x0, w.z1 - w.z0), 0);
-    // The L of the bay and the annex, then the channel and the Miami sea hung off the bay's south wall (east walls in line).
+    // The L of the bay and the annex, then the channel and the Miami sea hung off the annex's north wall (east walls in line).
+    expect(MIAMI_CHANNEL.east - MIAMI_CHANNEL.west).toBe(GLADE_ANNEX.east - GLADE_ANNEX.west);
     const [bw, bh, ah] = [BAY_BOUNDS.east - BAY_BOUNDS.west, BAY_BOUNDS.south - BAY_BOUNDS.north, BAY_BOUNDS.north - GLADE_ANNEX.north];
     const miami = 2 * (MIAMI_SEA.east - MIAMI_SEA.west) + 2 * (MIAMI_SEA.south - MIAMI_SEA.north) + 2 * (MIAMI_CHANNEL.south - MIAMI_CHANNEL.north) - 2 * (MIAMI_CHANNEL.east - MIAMI_CHANNEL.west);
     expect(perimeter).toBeCloseTo(2 * bw + 2 * bh + 2 * ah + miami, 6);
@@ -128,7 +131,7 @@ describe('the open sea past the islands', () => {
     }
   });
 
-  it('opens south through a channel into the Miami sea, with no wall inside any of its rectangles (docs/MIAMI-ISLAND.md)', () => {
+  it('opens north through a channel into the Miami sea, with no wall inside any of its rectangles (docs/MIAMI-ISLAND.md)', () => {
     for (const w of seaWalls()) {
       for (const b of SEA_BOUNDS) {
         // A wall's middle is never strictly inside another rectangle.
@@ -136,27 +139,32 @@ describe('the open sea past the islands', () => {
         expect(mx > b.west && mx < b.east && mz > b.north && mz < b.south, `${mx},${mz}`).toBe(false);
       }
     }
-    // Swim from the bay down the channel to South Beach and on to Brickell.
-    expect(inBay(2000, 500)).toBe(true);
-    expect(inBay(2000, 1200)).toBe(true);
-    expect(inBay(3000, 3000)).toBe(true);
-    expect(inBay(-1000, 6000)).toBe(true);
-    // West of the channel, the backdrop keys south of the bay stay outside, and the airport island's water is the bay's.
-    expect(inBay(300, 900)).toBe(false);
-    expect(MIAMI_CHANNEL.west).toBeGreaterThanOrEqual(600);
+    // Swim from the bay up past Sawgrass Island, through the channel, to South Beach and on to Brickell.
+    const O = MIAMI_ORIGIN;
+    expect(inBay(2000, -500)).toBe(true);
+    expect(inBay(2000, -3000)).toBe(true);
+    expect(inBay(2000, -4000)).toBe(true);
+    expect(inBay(O.x - 1500, O.z - 1100)).toBe(true);
+    expect(inBay(O.x - 5500, O.z + 1900)).toBe(true);
+    // West of the channel, the Northgate backdrop (x <= 452) stays outside, and the bay's south wall is whole again: the
+    // airport island's water is the bay's and nothing is open south of it.
+    expect(inBay(300, -4000)).toBe(false);
+    expect(MIAMI_CHANNEL.west - 452).toBeGreaterThanOrEqual(90);
+    expect(inBay(2000, BAY_BOUNDS.south + 10)).toBe(false);
+    for (const b of SEA_BOUNDS) expect(b.south).toBeLessThanOrEqual(BAY_BOUNDS.south);
     // Every Miami land is inside the Miami sea (the mainland runs out to its west, north and south walls: MI3).
     for (const l of MIAMI_LANDS) expect(inside(MIAMI_SEA, l.west, l.north, 0) && inside(MIAMI_SEA, l.east, l.south, 0), l.name).toBe(true);
     // Biscayne Bay is a shallow flat (2 to 4 m), not the open sea's 59 m, and the Atlantic off the beach deepens slowly.
-    for (const [x, z] of [[1500, 4000], [-500, 3000], [3000, 6500]] as const) {
+    for (const [x, z] of [[O.x - 3000, O.z - 100], [O.x - 5000, O.z - 1100], [O.x - 1500, O.z + 2400]] as const) {
       const depth = WATER_LEVEL - seabedY(lands, x, z);
       expect(depth, `${x},${z}`).toBeGreaterThan(1.5);
       expect(depth, `${x},${z}`).toBeLessThan(4.5);
     }
-    const off = WATER_LEVEL - seabedY(lands, 5300, 3000);
+    const off = WATER_LEVEL - seabedY(lands, O.x + 800, O.z - 1100);
     expect(off).toBeGreaterThan(4);
     expect(off).toBeLessThan(13);
-    // North in the channel it falls to the open sea's deep.
-    expect(WATER_LEVEL - seabedY(lands, 3000, 900)).toBeGreaterThan(40);
+    // South in the channel it falls to the open sea's deep.
+    expect(WATER_LEVEL - seabedY(lands, 3000, MIAMI_CHANNEL.north + 800)).toBeGreaterThan(40);
   });
 
   it('fences off the pocket rooms south of the mainland, over the plateau\'s floor', () => {

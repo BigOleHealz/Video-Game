@@ -1,4 +1,5 @@
-import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, tileOf, type MiamiBlockout } from './blockout';
+import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, type MiamiBlockout } from './blockout';
+import { MIAMI_TILE, tileCentre } from './grid';
 
 /**
  * Real Miami's buildings as colliders (docs/MIAMI-ISLAND.md, MI3: every building solid): one static triangle mesh per
@@ -9,7 +10,7 @@ import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, tileOf, 
  */
 
 export interface ZoneMesh {
-  /** Its key: a tile's (blockout.ts tileKey), or one part of a tile's (BlockoutColliders). */
+  /** Its key: a tile's (grid.ts tileKey), or one part of a tile's (BlockoutColliders). */
   key: number;
   /** Where the vertices are measured from (the tile's centre, at y 0). */
   x: number;
@@ -30,8 +31,7 @@ export interface MeshScratch {
  * is made): the server's zone makes ~700 of these as it fills, and fresh arrays for each were most of the garbage.
  */
 export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch): ZoneMesh {
-  const { tx, tz } = tileOf(key);
-  const [ox, oz] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+  const { x: ox, z: oz } = tileCentre(key);
   const buf = scratch ?? { pos: new Float32Array(3072), idx: new Uint32Array(3072) };
   let nv = 0;
   let ni = 0;
@@ -162,7 +162,7 @@ interface Part {
 }
 
 /** A prism's triangles in blockoutTileMesh: two a wall edge, and its cap (and underside) about a triangle a vertex. */
-function prismTriangles(d: MiamiBlockout, p: number): number {
+export function prismTriangles(d: MiamiBlockout, p: number): number {
   let edges = 0;
   for (let k = d.prismRing[p]!; k < d.prismRing[p + 1]!; k++) edges += d.ringStart[k + 1]! - d.ringStart[k]!;
   return edges * 2 + edges * (d.prismBottom[p]! > 0 ? 2 : 1);
@@ -176,8 +176,7 @@ function partsOf(d: MiamiBlockout): readonly Part[] {
   if (parts) return parts;
   const out: Part[] = [];
   for (const [tile, buildings] of blockoutTiles(d)) {
-    const { tx, tz } = tileOf(tile);
-    const [x, z] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+    const { x, z } = tileCentre(tile);
     let part: Part | null = null;
     let n = 0;
     for (const b of buildings) {
@@ -194,6 +193,9 @@ function partsOf(d: MiamiBlockout): readonly Part[] {
   PARTS.set(d, (parts = out));
   return parts;
 }
+
+/** The collider parts (tests: each building's part is in its shipped tile, as its massing is). */
+export const blockoutColliderParts = (d: MiamiBlockout): readonly { readonly key: number; readonly tile: number; readonly buildings: readonly number[] }[] => partsOf(d);
 
 /**
  * Adds Miami's buildings to an open zone a few meshes at a time, nearest to the given points first: all of them at once

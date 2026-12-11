@@ -54,7 +54,8 @@ export const GLADE_ANNEX: Bounds = { west: 560, east: 5360, north: -3300, south:
 
 /**
  * The swimmable, sailable sea, a union of rectangles: the bay, the glade's annex, and (docs/MIAMI-ISLAND.md) the
- * channel south past Isla Larga and the Miami sea it opens into.
+ * channel north past Sawgrass Island and North Point and the Miami sea it opens into (north of the original map since
+ * 2026-12-11; the bay's south wall is whole again).
  */
 export const SEA_BOUNDS: readonly Bounds[] = [BAY_BOUNDS, GLADE_ANNEX, MIAMI_CHANNEL, MIAMI_SEA];
 

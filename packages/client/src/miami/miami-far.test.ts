@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { decodeBlockout, MIAMI_LANDS } from '@game/shared';
+import { decodeBlockout, MIAMI_LANDS, miamiToWorld } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MiamiFar, minAreaRect } from './miami-far';
 
@@ -40,8 +40,9 @@ describe("real Miami past the far plane (miami-far.ts)", () => {
     far.buildAll();
     // On Ocean Drive looking north up the beach, Low's far plane.
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 720);
-    camera.position.set(4580, 2, 3765);
-    camera.lookAt(4600, 2, 2000);
+    const at = miamiToWorld(80, -335);
+    camera.position.set(at.x, 2, at.z);
+    camera.lookAt(at.x + 20, 2, at.z - 1765);
     camera.updateMatrixWorld();
     far.update(camera);
     const shown = (far.group.children as THREE.Mesh[]).filter((m) => m.visible);
@@ -50,7 +51,7 @@ describe("real Miami past the far plane (miami-far.ts)", () => {
     for (const m of shown) {
       const s = m.geometry.boundingSphere!;
       // Ahead (north), never the squares behind the camera.
-      expect(s.center.z - s.radius).toBeLessThan(3765);
+      expect(s.center.z - s.radius).toBeLessThan(at.z);
     }
     // Nothing reaches past a far plane 20 km out.
     camera.far = 20_000;

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraFar, cameraPosition, cameraViewMatrix, float, mix, positionGeometry, select, smoothstep, uniform, vec4 } from 'three/tsl';
-import { MASSING_FOOT, prismRings, triangulate, type Land, type MiamiBlockout } from '@game/shared';
+import { MASSING_FOOT, prismRings, squareIndex, triangulate, type Land, type MiamiBlockout } from '@game/shared';
 import { squeezePastFar } from '../far-layers';
 import { AERIAL_FAR, AERIAL_MAX, AERIAL_NEAR, HAZE_DAY_COLOR, HAZE_NIGHT_COLOR } from '../skyline';
 import { clipToBox, drain, stepFor } from './miami-ground';
@@ -11,13 +11,13 @@ import { MASSING_AO, massingTone, ROOF_SHADE, wallShade } from './miami-blockout
  * in along their sight lines (squeezePastFar) and hazed like the other far layers. Without it the land stopped at the
  * far plane in a hard straight line with the far sea beyond (from the air over South Beach, about 700 m short of the
  * north end). Each fragment nearer than the far plane is dropped, so the proxy shows only where the real ground and
- * massing are clipped, and never fights them. One mesh per PROXY_TILE square, drawn only when the square is in the
+ * massing are clipped, and never fights them. One mesh per PROXY_TILES square, drawn only when the square is in the
  * view's sides and reaches past the far plane (it can't be frustum-culled: the far plane would always cull it).
  * Belongs to MiamiView: built with the blockout and freed with it.
  */
 
-/** The proxy's squares (m): few enough draws, small enough that the ones behind the camera drop out. */
-const PROXY_TILE = 2048;
+/** The proxy's squares (grid.ts: Miami tiles a side, 2 km): few enough draws, small enough that the ones behind the camera drop out. */
+const PROXY_TILES = 8;
 /**
  * The ground is cut into cells this big (m) so a triangle's interpolated true position (for the far-plane test) stays
  * within a metre or so of the truth: the squeeze moves each vertex by its own ratio, which bends a long triangle.
@@ -141,7 +141,7 @@ export class MiamiFar {
     const m = this.material;
     const parts = new Map<string, Part>();
     const at = (x: number, z: number) => {
-      const key = `${Math.floor(x / PROXY_TILE)},${Math.floor(z / PROXY_TILE)}`;
+      const key = `${squareIndex(x, PROXY_TILES)},${squareIndex(z, PROXY_TILES)}`;
       return parts.get(key) ?? parts.set(key, new Part()).get(key)!;
     };
     const up = [0, 1, 0] as const;
