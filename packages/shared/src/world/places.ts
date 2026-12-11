@@ -5,6 +5,7 @@ import type { BlockLayout } from './block';
 import { BASE_SPAWN } from './military';
 import { mapPois } from './map';
 import { MIAMI_SPOTS } from './miami/map-points';
+import { MIAMI_TEST_LOOK, MIAMI_TEST_SPOT } from './miami/test-block';
 import { AIRBOAT_BERTHS } from './city';
 import { GLADE_DOCK } from './glades';
 import { boardwalkLegs, BOARDWALK_SPANS, STATION } from './glades-station';
@@ -133,6 +134,10 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: { x: 4300, z: 3950 } },
   // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
   // water with Downtown's towers on the right bank and Brickell's on the left.
+  // MI2's lazy-destruction test block (world/miami/test-block.ts), on Flamingo Park's grass west of it, facing it. The
+  // block itself stands only on a local server and client run with MIAMI_TEST_BLOCK=1 and VITE_MIAMI_TEST_BLOCK=1;
+  // elsewhere this is open park ground.
+  { id: 'miami-test-block', name: 'Miami: lazy destruction test block, Flamingo Park (local test only)', ...MIAMI_TEST_SPOT, look: MIAMI_TEST_LOOK },
   { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', ...MIAMI_SPOTS.miamiRiver, look: { x: -1500, z: 4610 } },
   // Brickell Key's west side, facing Brickell's towers across the water.
   { id: 'brickell-key', name: 'Miami: Brickell Key, facing Brickell', x: -978, z: 4911, look: { x: -1350, z: 4930 } },
