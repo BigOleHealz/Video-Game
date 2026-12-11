@@ -1,0 +1,243 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    }
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "6c-bathymetry-west-river-cove",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9787.198,
+              -1464.838
+            ],
+            [
+              -9746.398,
+              -1444.438
+            ],
+            [
+              -9683.998,
+              -1421.638
+            ],
+            [
+              -9661.198,
+              -1400.038
+            ],
+            [
+              -9657.598,
+              -1355.638
+            ],
+            [
+              -9658.798,
+              -1341.238
+            ],
+            [
+              -9682.798,
+              -1338.838
+            ],
+            [
+              -9734.398,
+              -1346.038
+            ],
+            [
+              -9765.598,
+              -1354.438
+            ],
+            [
+              -9787.198,
+              -1365.238
+            ],
+            [
+              -9787.198,
+              -1464.838
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "marina_id": "river-cove",
+        "interpretation": "Water footprint for grid coverage at the docks. Graphic boundary only.",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_sw_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "working_horizontal_allowance_m": 8,
+        "control_local_xz_m": [
+          -9710,
+          -1395
+        ],
+        "control_longitude_latitude": [
+          -80.2286713,
+          25.7877993
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "6c-bathymetry-west-hurricane-cove",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9653.998,
+              -1354.438
+            ],
+            [
+              -9544.798,
+              -1359.238
+            ],
+            [
+              -9525.598,
+              -1350.838
+            ],
+            [
+              -9509.998,
+              -1334.038
+            ],
+            [
+              -9394.798,
+              -1262.038
+            ],
+            [
+              -9389.998,
+              -1286.038
+            ],
+            [
+              -9382.798,
+              -1284.838
+            ],
+            [
+              -9379.198,
+              -1236.838
+            ],
+            [
+              -9431.998,
+              -1230.838
+            ],
+            [
+              -9446.398,
+              -1252.438
+            ],
+            [
+              -9495.598,
+              -1264.438
+            ],
+            [
+              -9539.998,
+              -1278.838
+            ],
+            [
+              -9572.398,
+              -1295.638
+            ],
+            [
+              -9616.798,
+              -1311.238
+            ],
+            [
+              -9652.798,
+              -1325.638
+            ],
+            [
+              -9653.998,
+              -1354.438
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "marina_id": "hurricane-cove",
+        "interpretation": "Water footprint for grid coverage at the docks. Graphic boundary only.",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_sw_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "working_horizontal_allowance_m": 8,
+        "control_local_xz_m": [
+          -9540,
+          -1312
+        ],
+        "control_longitude_latitude": [
+          -80.2269806,
+          25.7870409
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "6c-bathymetry-west-river-landing",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -8998.798,
+              -1133.638
+            ],
+            [
+              -8959.198,
+              -1112.038
+            ],
+            [
+              -8890.798,
+              -1090.438
+            ],
+            [
+              -8799.598,
+              -1060.438
+            ],
+            [
+              -8749.198,
+              -1043.638
+            ],
+            [
+              -8752.798,
+              -1018.438
+            ],
+            [
+              -8807.998,
+              -1031.638
+            ],
+            [
+              -8900.398,
+              -1061.638
+            ],
+            [
+              -8974.798,
+              -1083.238
+            ],
+            [
+              -9005.998,
+              -1107.238
+            ],
+            [
+              -8998.798,
+              -1133.638
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "marina_id": "river-landing",
+        "interpretation": "Water footprint for grid coverage at the docks. Graphic boundary only.",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_sw_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "working_horizontal_allowance_m": 8,
+        "control_local_xz_m": [
+          -8861.998,
+          -1055.638
+        ],
+        "control_longitude_latitude": [
+          -80.2202338,
+          25.78469
+        ]
+      }
+    }
+  ]
+}

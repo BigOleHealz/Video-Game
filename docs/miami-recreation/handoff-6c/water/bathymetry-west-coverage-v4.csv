@@ -1,0 +1,5 @@
+area,review_cells,surveyed_cells,raw_2026_cells,raw_2023_cells,bluetopo_2026_cells,bluetopo_2023_cells,bluetopo_2020_cells,model_only_cells,remaining_nodata_cells,survey_min_m_navd88,survey_median_m_navd88,survey_max_m_navd88,model_median_m_navd88,model_median_uncertainty_m,reference_survey_bed_m_navd88,reference_generalized_bed_m_navd88,reference_generalized_uncertainty_m
+west-extension,1058,811,638,172,0,0,1,247,0,-5.852,-5.133,-3.066,-3.950,3.150,,,
+river-cove,116,17,11,5,0,0,1,99,0,-5.233,-4.788,-3.990,-4.130,4.040,,-4.140,4.920
+hurricane-cove,146,14,3,11,0,0,0,132,0,-4.962,-4.514,-3.478,-3.920,2.935,,-3.910,3.630
+river-landing,82,66,50,16,0,0,0,16,0,-5.364,-4.937,-4.453,-3.705,1.110,-5.054,,
