@@ -118,7 +118,7 @@ describe('appearance', () => {
       for (const h of [l.crownHex, l.neonHex]) if (h) expect(h, id).toMatch(HEX);
     }
     expect(appearance.nightLooks['four-seasons'].crownHex).toBe('#F1EFE3');
-    expect(appearance.coverage.nightLooksMissing.length).toBeLessThan(30);
+    expect(appearance.coverage.nightLooksMissing.length).toBeLessThan(40) // landmarks.json grew by the 20 civic rows;
   });
 
   it('has all ten lifeguard stands with ground-sampled paint and the aerial hex kept separate', () => {
