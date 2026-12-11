@@ -469,6 +469,8 @@ export class PhysicsWorld {
     const cuts = this.tunnel ? TUNNEL_CUTS : [];
     for (const l of slabOrder) {
       if (l.kind === 'bridge') continue;
+      // A zone's lands (Miami's) wait for buildZone.
+      if (l.zone) continue;
       // An isle's ground and beaches are one heightfield over its coast (isleGround).
       if (l.outline) {
         atIsle(l, () => {
@@ -523,34 +525,9 @@ export class PhysicsWorld {
     // The Mudshark Tunnel's walls, its roof and its cuts' retaining walls (world/mudshark-tunnel.ts).
     if (this.tunnel) for (const c of tunnelStatics()) this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
     for (let i = 0; i < this.bridges.length; i++) this.bridgeAngles.push(0);
-    const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
-    const t = SEAWALL_THICKNESS / 2;
-    const sands = layout.lands.filter((l) => l.kind === 'sand');
-    const bridgeLands = layout.lands.filter((l) => l.kind === 'bridge');
-    // Where the Mudshark Tunnel's tube passes through a seawall, the wall stands only over its roof.
-    const gaps = this.tunnel ? tunnelSeawallGaps() : [];
-    for (const edge of shoreEdges(layout.lands)) {
-      // Beaches have no seawall: people walk into the water there (water.ts beachGround). Bridges have their own parapets.
-      if (sands.some((l) => edgeOf(edge, l)) || bridgeLands.some((l) => edgeOf(edge, l))) continue;
-      for (const e of seawallPieces(edge, gaps, foot)) {
-        const half = (e.to - e.from) / 2 + (e.padFrom + e.padTo) / 2;
-        const mid = (e.from + e.to) / 2 + (e.padTo - e.padFrom) / 2;
-        const at = e.at + e.out * t;
-        const [wHalf, wMid] = [(SEAWALL_TOP - e.foot) / 2, (SEAWALL_TOP + e.foot) / 2];
-        if (e.axis === 'x') this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(mid, wMid, at));
-        else this.world.createCollider(RAPIER.ColliderDesc.cuboid(t, wHalf, half).setTranslation(at, wMid, mid));
-        // Over it, from the foot up past head height, an invisible wall a centimetre proud of both faces, so walkers and
-        // swimmers slide along one flat face. (The parapet's top edge at hip height made the controller ride up and
-        // stall. A rail standing on the parapet, flush with it, left a seam there and two coplanar faces, and which one a
-        // sweep met first depended on the broad phase's shape, so the server and a replaying client slid differently.)
-        // Bullets pass through it and meet the parapet.
-        const railHalf = (SEAWALL_TOP + RAIL_HEIGHT - e.foot) / 2;
-        const railMid = (SEAWALL_TOP + RAIL_HEIGHT + e.foot) / 2;
-        const rt = t + RAIL_PROUD;
-        const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, railHalf, rt).setTranslation(mid, railMid, at) : RAPIER.ColliderDesc.cuboid(rt, railHalf, half).setTranslation(at, railMid, mid);
-        this.rails.add(this.world.createCollider(rail).handle);
-      }
-    }
+    // Seawalls round every land but a zone's (those come with buildZone).
+    this.addSeawalls(layout.lands.filter((l) => !l.zone), layout.lands);
+    for (const l of layout.lands) if (l.zone) (this.zoneLands.get(l.zone) ?? this.zoneLands.set(l.zone, []).get(l.zone)!).push(l);
     this.lands = layout.lands;
     this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
@@ -1168,6 +1145,98 @@ export class PhysicsWorld {
     }
     if (built) this.dirty = true;
     return built;
+  }
+
+  /**
+   * The seawall along every shore edge of `lands` (beaches and bridges, judged among `all`, left open): the parapet, and
+   * the invisible rail over it. Returns the colliders made.
+   */
+  private addSeawalls(lands: readonly Land[], all: readonly Land[]): RAPIER.Collider[] {
+    const made: RAPIER.Collider[] = [];
+    const foot = WATER_LEVEL - FLOOR_DEPTH - 0.5;
+    const t = SEAWALL_THICKNESS / 2;
+    const sands = all.filter((l) => l.kind === 'sand');
+    const bridgeLands = all.filter((l) => l.kind === 'bridge');
+    // Where the Mudshark Tunnel's tube passes through a seawall, the wall stands only over its roof.
+    const gaps = this.tunnel ? tunnelSeawallGaps() : [];
+    for (const edge of shoreEdges(lands)) {
+      // Beaches have no seawall: people walk into the water there (water.ts beachGround). Bridges have their own parapets.
+      if (sands.some((l) => edgeOf(edge, l)) || bridgeLands.some((l) => edgeOf(edge, l))) continue;
+      for (const e of seawallPieces(edge, gaps, foot)) {
+        const half = (e.to - e.from) / 2 + (e.padFrom + e.padTo) / 2;
+        const mid = (e.from + e.to) / 2 + (e.padTo - e.padFrom) / 2;
+        const at = e.at + e.out * t;
+        const [wHalf, wMid] = [(SEAWALL_TOP - e.foot) / 2, (SEAWALL_TOP + e.foot) / 2];
+        made.push(this.world.createCollider(e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(mid, wMid, at) : RAPIER.ColliderDesc.cuboid(t, wHalf, half).setTranslation(at, wMid, mid)));
+        // Over it, from the foot up past head height, an invisible wall a centimetre proud of both faces, so walkers and
+        // swimmers slide along one flat face. (The parapet's top edge at hip height made the controller ride up and
+        // stall. A rail standing on the parapet, flush with it, left a seam there and two coplanar faces, and which one a
+        // sweep met first depended on the broad phase's shape, so the server and a replaying client slid differently.)
+        // Bullets pass through it and meet the parapet.
+        const railHalf = (SEAWALL_TOP + RAIL_HEIGHT - e.foot) / 2;
+        const railMid = (SEAWALL_TOP + RAIL_HEIGHT + e.foot) / 2;
+        const rt = t + RAIL_PROUD;
+        const rail = e.axis === 'x' ? RAPIER.ColliderDesc.cuboid(half, railHalf, rt).setTranslation(mid, railMid, at) : RAPIER.ColliderDesc.cuboid(rt, railHalf, half).setTranslation(at, railMid, mid);
+        const railCollider = this.world.createCollider(rail);
+        this.rails.add(railCollider.handle);
+        made.push(railCollider);
+      }
+    }
+    return made;
+  }
+
+  /** A zone's lands (Land.zone: Miami's), whose colliders wait for buildZone, and the colliders it has made, while built. */
+  private readonly zoneLands = new Map<string, Land[]>();
+  private readonly zoneColliders = new Map<string, RAPIER.Collider[]>();
+
+  /**
+   * Builds a zone's colliders (docs/MIAMI-ISLAND.md: the room's MiamiZone wakes it when a player comes near, the client's
+   * prediction world when its player does): each land's slab and the seawalls round them. True if it was built now.
+   */
+  buildZone(zone: NonNullable<Land['zone']>): boolean {
+    if (this.zoneColliders.has(zone)) return false;
+    const lands = this.zoneLands.get(zone) ?? [];
+    const made: RAPIER.Collider[] = [];
+    for (const l of lands) {
+      if (l.kind === 'bridge') continue;
+      const [cx, cz, hx, hz] = [(l.west + l.east) / 2, (l.north + l.south) / 2, (l.east - l.west) / 2, (l.south - l.north) / 2];
+      const slab = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(cx, -0.5, cz));
+      this.addGround(slab.handle);
+      made.push(slab);
+    }
+    made.push(...this.addSeawalls(lands, this.lands));
+    this.zoneColliders.set(zone, made);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Frees everything buildZone made for the zone. True if it was built. */
+  freeZone(zone: NonNullable<Land['zone']>): boolean {
+    const made = this.zoneColliders.get(zone);
+    if (!made) return false;
+    for (const c of made) {
+      this.ground.delete(c.handle);
+      this.rails.delete(c.handle);
+      this.world.removeCollider(c, false);
+    }
+    this.zoneColliders.delete(zone);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Whether the zone's colliders are built, and how many (tests and the debug readout). */
+  zoneBuilt(zone: NonNullable<Land['zone']>): number {
+    return this.zoneColliders.get(zone)?.length ?? 0;
+  }
+
+  /** Every collider in the world now (tests: a zone's sleep leaves the count where it was before it woke). */
+  get colliderCount(): number {
+    return this.world.colliders.len();
+  }
+
+  /** The zones this layout has (lands with Land.zone). */
+  get zones(): string[] {
+    return [...this.zoneLands.keys()];
   }
 
   /** Deferred isle builds still waiting (tests and the debug readout). */
