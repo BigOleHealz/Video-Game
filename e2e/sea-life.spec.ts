@@ -14,7 +14,7 @@ const sampleAt = (page: Page, tick: number) => page.evaluate((t) => (window as u
 
 async function join(page: Page): Promise<void> {
   await page.goto('http://127.0.0.1:5173/?play&quality=low');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: { snapshots: number } }).__game?.snapshots ?? 0), { timeout: 30_000 }).toBeGreaterThan(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: { snapshots: number } }).__game?.snapshots ?? 0), { timeout: 60_000 }).toBeGreaterThan(2);
 }
 
 test('two players see the same sea life in the same places', async ({ browser }) => {

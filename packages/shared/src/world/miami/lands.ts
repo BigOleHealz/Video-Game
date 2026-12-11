@@ -41,6 +41,12 @@ function hull(w: number, e: number, n: number, s: number, s0: number, s1: number
 /** Each Miami land's stand-in outline until its ring comes: its 8-sided hull, in MIAMI_LANDS's order. */
 export const MIAMI_HULLS: readonly (readonly (readonly [number, number])[])[] = COAST_LANDS.map(([, , w, e, n, s, s0, s1, d0, d1]) => hull(w!, e!, n!, s!, s0!, s1!, d0!, d1!));
 
+/**
+ * The real rings, set once by provideMiamiCoast (a load-once read-only table of constants, the same for every room;
+ * null until then). The lands themselves are never mutated: their `outline` reads this.
+ */
+let realRings: readonly (readonly (readonly [number, number])[])[] | null = null;
+
 /** Every Miami land, in a fixed order (appended after the city's and the base's, so no other land's index moves). */
 export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, n, s], i) => ({
   name,
@@ -49,7 +55,9 @@ export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, 
   east: e! / 10,
   north: n! / 10,
   south: s! / 10,
-  outline: MIAMI_HULLS[i]!,
+  get outline() {
+    return realRings ? realRings[i]! : MIAMI_HULLS[i]!;
+  },
   far: true,
   zone: 'miami' as const,
 }));
@@ -76,7 +84,7 @@ function decode(piece: CoastPiece): [number, number][] {
 }
 
 /** True once provideMiamiCoast has given the lands their real rings. */
-export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_HULLS[0];
+export const miamiCoastReady = (): boolean => realRings !== null;
 
 /**
  * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`).
@@ -86,11 +94,11 @@ export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_
 export function provideMiamiCoast(pieces: readonly CoastPiece[]): void {
   if (miamiCoastReady()) return;
   if (pieces.length !== MIAMI_LANDS.length) throw new Error('Miami coast data does not match its lands table');
-  pieces.forEach((p, i) => {
-    const l = MIAMI_LANDS[i]!;
-    if (p.name !== l.name) throw new Error(`Miami coast data out of order at ${p.name}`);
-    (l as { outline?: readonly (readonly [number, number])[] }).outline = decode(p);
+  const rings = pieces.map((p, i) => {
+    if (p.name !== MIAMI_LANDS[i]!.name) throw new Error(`Miami coast data out of order at ${p.name}`);
+    return Object.freeze(decode(p));
   });
+  realRings = Object.freeze(rings);
 }
 
 const named = (name: string): Land => {

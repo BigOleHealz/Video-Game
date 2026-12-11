@@ -142,7 +142,11 @@ test('two players see each other move, with no snapback for the mover', async ({
     return Math.hypot(r.x - finalSelf.x, r.z - finalSelf.z);
   }).toBeLessThan(0.5);
   expect((await game(b, (g) => g.remotes[0]!)).z).toBeLessThan(startOnB.z - 3);
-  expect(await game(a, (g) => g.pending)).toBeLessThan(15);
+  // Acks keep up: A's unacknowledged inputs drain below half a second's worth once it stands. Polled rather than read
+  // once: a page drawing a frame every 300 ms or more (a slow CI runner) adds inputs between snapshot passes, and a
+  // single read that landed just before one read exactly 15 (#1582's run, 2026-12-11). A backlog that never drains
+  // still fails.
+  await expect.poll(() => game(a, (g) => g.pending), { timeout: 5_000 }).toBeLessThan(15);
   expect(errors).toEqual([]);
   await a.context().close();
   await b.context().close();
@@ -222,6 +226,9 @@ test('a player shoots the Cheetah until it burns and explodes, and both players 
 });
 
 test('a player shoots another: the target loses health and both see the shots', async ({ browser }) => {
+  // Two joins and 20 s of fire took 35-40 s on two local cores, and ran out of the default 60 s on a slow CI runner (#1550's
+  // run, 2026-12-11, B still at full health when the clock ran out). A harness timeout: it only guards against a hang.
+  test.setTimeout(120_000);
   const a = await (await browser.newContext()).newPage();
   const b = await secondPlayer(browser);
   const errors: string[] = [];
