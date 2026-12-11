@@ -38,6 +38,11 @@ export interface Chunk {
    * smooth box as before it had a lobby, so a car scrapes along the facade and never catches a door jamb or breaks a panel.
    */
   carSkip?: true;
+  /**
+   * A Miami polygon building's piece: the box is turned by this much about +Y (three.js/Rapier convention); x, y, z are
+   * its world centre and hx, hy, hz its half extents in its own turn. Absent: axis-aligned.
+   */
+  yaw?: number;
 }
 
 /** WalkInPartition panels are cut about this wide. */
