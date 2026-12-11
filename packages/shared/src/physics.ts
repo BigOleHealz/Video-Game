@@ -127,6 +127,8 @@ const GROUND = 0x0004_ffff;
 const HULL = 0x0008_ffff;
 /** The walking sweep: everything but CAR_ONLY and HULL. */
 const WALKER_QUERY = 0xffff_fff5;
+/** The walking sweep less the ground (GROUND), over a floor it can't press into (walk). */
+const WALKER_OVER_FLOOR = 0xffff_fff1;
 /** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
 const SLOPE_QUERY = 0xffff_fff9;
 /**
@@ -172,8 +174,11 @@ interface StepTop {
   skip: boolean;
   upright: boolean;
   top: number;
+  /** Its lowest point (m), and whether it's in the ground's set. */
+  bottom: number;
+  ground: boolean;
 }
-const STEP_SKIP: StepTop = { skip: true, upright: false, top: -Infinity };
+const STEP_SKIP: StepTop = { skip: true, upright: false, top: -Infinity, bottom: -Infinity, ground: false };
 /** The broad phase's AABB query as Rapier's World wrapper calls it, with the visitor on handles (no Collider made). */
 interface RawBroadPhase {
   collidersWithAabbIntersectingAabb(narrowPhase: unknown, bodies: unknown, colliders: unknown, centre: unknown, half: unknown, visit: (handle: number) => boolean): void;
@@ -1248,8 +1253,10 @@ export class PhysicsWorld {
     this.flushNear(at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
     const step = this.mayStep(at, Math.abs(dx) + Math.abs(dz));
     const controller = step ? (unsnapped ? this.unsnapped : this.controller) : unsnapped ? this.bare : this.stepless;
+    // With no step and no snap over a floor nothing presses into, the floor's ground can only stand there: left out.
+    const groups = !step && unsnapped && this.stepFloorOnly ? WALKER_OVER_FLOOR : WALKER_QUERY;
     this.probe.setTranslation(at);
-    this.moveProbe(controller, dx, dz, WALKER_QUERY);
+    this.moveProbe(controller, dx, dz, groups);
     const move = controller.computedMovement();
     this.probe.setTranslation(PROBE_PARK);
     return { x: move.x, y: move.y, z: move.z };
@@ -1269,6 +1276,7 @@ export class PhysicsWorld {
     this.stepLow = feet + STEP_LOW;
     this.stepTall = feet + STEP_TALL;
     this.stepClimbs = false;
+    this.stepFloorOnly = true;
     const c = (this.stepCentre ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
     const h = (this.stepHalf ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
     c.x = at.x;
@@ -1285,6 +1293,7 @@ export class PhysicsWorld {
   private stepLow = 0;
   private stepTall = 0;
   private stepClimbs = false;
+  private stepFloorOnly = true;
   private stepCentre: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
   private stepHalf: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
   /**
@@ -1304,7 +1313,11 @@ export class PhysicsWorld {
         this.stepTops.set(handle, top);
       }
     }
-    if (top.skip || top.top <= this.stepLow || (top.upright && top.top >= this.stepTall)) return true;
+    if (top.skip) return true;
+    // Floor-level ground, and nothing else hanging over the floor (an upright box stands on it): the sweep can't press
+    // into the floor (floorOnly).
+    if (top.ground ? top.top > this.stepLow : top.top > this.stepLow && !(top.upright && top.bottom <= this.stepLow)) this.stepFloorOnly = false;
+    if (top.top <= this.stepLow || (top.upright && top.top >= this.stepTall)) return true;
     this.stepClimbs = true;
     return false;
   };
@@ -1319,25 +1332,35 @@ export class PhysicsWorld {
     const t = c.translation();
     const q = c.rotation();
     const shape = c.shape;
+    const ground = this.ground.has(handle);
     switch (shape.type) {
-      case RAPIER.ShapeType.Cuboid:
-        return { skip: false, upright: Math.abs(q.x) < UPRIGHT && Math.abs(q.z) < UPRIGHT, top: t.y + boxExtents((shape as RAPIER.Cuboid).halfExtents, q).y };
-      case RAPIER.ShapeType.Ball:
-        return { skip: false, upright: false, top: t.y + (shape as RAPIER.Ball).radius };
+      case RAPIER.ShapeType.Cuboid: {
+        const hy = boxExtents((shape as RAPIER.Cuboid).halfExtents, q).y;
+        return { skip: false, upright: Math.abs(q.x) < UPRIGHT && Math.abs(q.z) < UPRIGHT, top: t.y + hy, bottom: t.y - hy, ground };
+      }
+      case RAPIER.ShapeType.Ball: {
+        const r = (shape as RAPIER.Ball).radius;
+        return { skip: false, upright: false, top: t.y + r, bottom: t.y - r, ground };
+      }
       case RAPIER.ShapeType.Cylinder:
       case RAPIER.ShapeType.Capsule: {
         const s = shape as RAPIER.Cylinder;
-        return { skip: false, upright: false, top: t.y + s.halfHeight + s.radius };
+        return { skip: false, upright: false, top: t.y + s.halfHeight + s.radius, bottom: t.y - s.halfHeight - s.radius, ground };
       }
       case RAPIER.ShapeType.ConvexPolyhedron:
       case RAPIER.ShapeType.TriMesh: {
         const v = (shape as RAPIER.TriMesh).vertices;
         let top = -Infinity;
-        for (let i = 0; i < v.length; i += 3) top = Math.max(top, quatRotate(q, v[i]!, v[i + 1]!, v[i + 2]!).y);
-        return { skip: false, upright: false, top: t.y + top };
+        let bottom = Infinity;
+        for (let i = 0; i < v.length; i += 3) {
+          const y = quatRotate(q, v[i]!, v[i + 1]!, v[i + 2]!).y;
+          top = Math.max(top, y);
+          bottom = Math.min(bottom, y);
+        }
+        return { skip: false, upright: false, top: t.y + top, bottom: t.y + bottom, ground };
       }
       default:
-        return { skip: false, upright: false, top: Infinity };
+        return { skip: false, upright: false, top: Infinity, bottom: -Infinity, ground };
     }
   }
 
