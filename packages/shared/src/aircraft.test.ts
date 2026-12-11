@@ -377,8 +377,12 @@ describe('aircraft', () => {
   it('no playable land stands within the far lands\' soft edge, so flying over the game world is never held back by it', () => {
     for (const l of CITY_WITH_BASE.lands) {
       const pts = l.outline ?? [[l.west, l.north], [l.east, l.north], [l.east, l.south], [l.west, l.south]];
-      for (const p of pts) expect(farLandEdge(p[0]!, p[1]!)).toBeNull();
+      // Real Miami's mainland runs on past its area's north wall, where Westshore's coast stands 120 m off (MI1's frame):
+      // a vertex on that clip edge is the one exception, checked below.
+      for (const p of pts) if (!(l.zone === 'miami' && p[1] === MIAMI_SEA.north)) expect(farLandEdge(p[0]!, p[1]!)).toBeNull();
     }
+    // There the soft edge reaches no more than 30 m into the area.
+    for (let x = MIAMI_SEA.west; x <= MIAMI_SEA.east; x += 10) expect(farLandEdge(x, MIAMI_SEA.north + 31)).toBeNull();
   });
 
   it('the F-35B holds its flight path with the stick centred, and noses over in a stall', () => {

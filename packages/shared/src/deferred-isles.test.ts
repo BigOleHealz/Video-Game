@@ -11,8 +11,9 @@ describe('deferred isles (the client prediction world)', () => {
     const client = new PhysicsWorld(CITY_WITH_BASE, { deferIsles: true });
     expect(server.islesPending).toBe(0);
     const pending = client.islesPending;
-    // Every outlined isle (the keys, Sawgrass Island's hammocks, Isla Larga), and what stands on the keys.
-    expect(pending).toBeGreaterThanOrEqual(CITY_WITH_BASE.lands.filter((l) => l.outline).length);
+    // Every outlined isle (the keys, Sawgrass Island's hammocks, Isla Larga), and what stands on the keys. (Real Miami's
+    // outlined lands are its zone's, built with the zone.)
+    expect(pending).toBeGreaterThanOrEqual(CITY_WITH_BASE.lands.filter((l) => l.outline && !l.zone).length);
     // From the spawn none is in reach.
     expect(client.buildIslesNear(6.5, 36, 900)).toBe(0);
     const palm = CAY_ISLES[0]!;
