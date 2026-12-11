@@ -171,9 +171,14 @@ export class MiamiBlockoutView {
     this.residency = new TileResidency(boxes);
   }
 
-  /** Units wanted and not built yet (all of them before the first update). */
+  /** Units wanted and not built yet. */
   get pending(): number {
-    return this.residency.count === 0 && this.built.size === 0 ? this.units.size : this.queue.length;
+    return this.queue.length;
+  }
+
+  /** Units (building tiles and flat squares) it has in all. */
+  get size(): number {
+    return this.units.size;
   }
 
   /** Units built now. */
