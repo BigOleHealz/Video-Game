@@ -1,8 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOCK_PUMP_STATICS, FUEL_STATICS, PELICAN_PUMPS, PUMP_ISLANDS_X } from '@game/shared';
-
-const std = (color: number, roughness: number, metalness = 0): THREE.MeshStandardNodeMaterial => new THREE.MeshStandardNodeMaterial({ color, roughness, metalness });
+import { plainBatch } from './plain-batch';
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
@@ -12,7 +10,7 @@ const CANOPY = { w: 11, d: 8, y: 4.6, slab: 0.45 };
 /**
  * Pelican Fuel's forecourt: two pump islands (matching the server's collision in FUEL_STATICS), a pump
  * on each, and a canopy on two columns per island with a lit underside. Placeholder dressing like the
- * market stalls; four draws, built once.
+ * market stalls; two draws, built once.
  */
 export class FuelView {
   readonly group = new THREE.Group();
@@ -56,21 +54,19 @@ export class FuelView {
     // The lit panels under the canopy.
     const light = new THREE.PlaneGeometry(CANOPY.w - 2, CANOPY.d - 2).rotateX(Math.PI / 2).translate(cx, CANOPY.y - 0.01, cz);
     const glow = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, emissive: 0xfff3dc, emissiveIntensity: 1.6, roughness: 0.6 });
-    const parts: [THREE.BufferGeometry[], THREE.Material][] = [
-      [concrete, std(0x9c9a93, 0.9)],
-      [white, std(0xe9e7e1, 0.55)],
-      [red, std(0xc2342b, 0.5)],
-      [dark, std(0x1c1f22, 0.4, 0.3)],
-      [[light], glow],
-    ];
-    for (const [geos, mat] of parts) {
-      const merged = mergeGeometries(geos, false)!;
-      for (const g of geos) g.dispose();
-      const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = shadows && mat !== glow;
+    // Every flat-painted part in one draw (plain-batch.ts), the lit panels in another.
+    const painted = plainBatch([
+      { geometries: concrete, color: 0x9c9a93, roughness: 0.9 },
+      { geometries: white, color: 0xe9e7e1, roughness: 0.55 },
+      { geometries: red, color: 0xc2342b, roughness: 0.5 },
+      { geometries: dark, color: 0x1c1f22, roughness: 0.4, metalness: 0.3 },
+    ]);
+    const panels = new THREE.Mesh(light, glow);
+    for (const mesh of [painted, panels]) {
+      mesh.castShadow = shadows && mesh === painted;
       mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.materials.push(mat);
+      this.materials.push(mesh.material as THREE.Material);
     }
   }
 
