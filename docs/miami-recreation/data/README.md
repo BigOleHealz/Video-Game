@@ -2,6 +2,8 @@
 
 Checked December 10, 2026. Start with the [rebuild requirements](requirements.md), [visual specifications](visual-specifications.md) and [measurement methods](measurement-notes.md). The packet covers detailed pilots in South Beach and Brickell/Downtown, plus regional shoreline, major crossings and rail controls. Each record preserves its measurement or source type. The game appearance is a separate choice in the skyline register.
 
+The [Biscayne Bay island supplement](islands/README.md) adds terrain, buildings, streets, bridge profiles, and waterfront landmarks for the Venetian chain, PortMiami, Fisher Island and the surrounding islands through Key Biscayne. Read its [placement and visual requirements](islands/requirements.md) before changing an island layout.
+
 ## Shared coordinate frame
 
 - The origin is **Ocean Drive and 5th Street**, Miami Beach, WGS84 longitude **−80.1319218209989**, latitude **25.7746580174803**. The county Street Network features are `5TH ST OBJECTID=57113` and `OCEAN DR OBJECTID=27508/64696`. [Street Network](https://services.arcgis.com/8Pc9XBTAsYuxx9Ny/ArcGIS/rest/services/StreetNetwork_gdb/FeatureServer/0).
