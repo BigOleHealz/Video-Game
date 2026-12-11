@@ -1,4 +1,5 @@
 export * from './frame';
+export * from './data-hash';
 export * from './lands';
 export * from './bank';
 export * from './blockout';

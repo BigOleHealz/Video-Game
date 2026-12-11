@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
+import { MIAMI_DATA_HASH, ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { primePhysicsStep, warmUp } from './warmup';
@@ -416,7 +416,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id) }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id), miamiData: MIAMI_DATA_HASH }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
