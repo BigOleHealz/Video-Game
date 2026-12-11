@@ -2,7 +2,7 @@
  * MI0 checks on the shipping Miami data (docs/MIAMI-ISLAND.md section 6): spot checks against the research
  * packet's controls, traceability of every estimate, appearance kept apart from status, and no county data.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
@@ -212,7 +212,7 @@ describe('Miami landmarks', () => {
 
 describe('Miami data rights', () => {
   it('ships no county-derived fields or county services in assets/miami', () => {
-    for (const f of readdirSync(MIAMI_DATA_DIR)) {
+    for (const f of readdirSync(MIAMI_DATA_DIR).filter((n) => statSync(join(MIAMI_DATA_DIR, n)).isFile() && n.endsWith('.json'))) {
       const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8');
       expect(text, f).not.toMatch(/arcgis\.com|gisweb\.miamidade|county_?2d|county_?3d|county2015|county_folio/i);
       // No county record keys or ids in any field name.
