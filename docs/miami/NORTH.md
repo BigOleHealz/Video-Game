@@ -1,5 +1,7 @@
 # Real Miami: the north extension (MI15)
 
+Two halves, both after the south part: **part A**, Miami Beach to the Collins Canal (MI15a, #1583), and **part B**, the mainland to Wynwood (MI15b, #1606, added later the same day when the owner asked for Miami to reach at least Wynwood).
+
 A later phase of the real-Miami area (spec [docs/MIAMI-ISLAND.md](../MIAMI-ISLAND.md), epic #1207, phase issue #1583). It extends the 1:1 Miami Beach data and the playable area north from today's data edge to the Collins Canal. Written 2026-12-11. The binding technical rules are in [ARCHITECTURE.md](ARCHITECTURE.md); the build order is wave W6 in [ROADMAP.md](ROADMAP.md).
 
 ## 1. Why, and when
@@ -106,6 +108,84 @@ Every ticket follows the ticket standard (Goal, Scope, Inputs, Requirements cove
 
 Nothing, until MI15 starts. South tickets that stop at "the data edge (z 1900)" stay as written: #1443 and #1444 (Collins and Washington Avenues), #1427 (the Shelborne), #1513 (map tiles), #1534 (banner plane), #1312 (respawn), #1421 (horizon strip), #1344 (bathymetry). MI15's #1602 and #1603 extend their rules north afterwards. The spec's §3 line about the inlet "300 m north of 17th Street" is corrected in place.
 
-## 8. Question for the owner
+## 8. Questions for the owner (part A)
 
 **How far north?** Default (built unless you say otherwise): to the Collins Canal, with the canal as the shore, and on the beach strip to just north of the 1 Hotel (about 24th Street), ending in an invented inlet. Alternatives: (a) stop at Dade Boulevard on the west side but keep a thin strip of land on the canal's north bank, so the canal reads as a canal rather than a shoreline; or (b) go further north into Mid-Beach, which narrows the sea gap to Isla Larga further. The answer is recorded on #1584.
+
+---
+
+# Part B: the mainland to Wynwood (MI15b)
+
+## B1. What and why
+
+On 2026-12-11 the owner asked for Miami to extend "at least up to Wynwood". That is the mainland north of Downtown: Edgewater on the bay, the north end of the Arts & Entertainment District, Midtown and Wynwood. Like part A it waits for the south part and the owner's go (#1584). Phase issue #1606.
+
+## B2. Where it lands
+
+| Place | World (x, z), approximate |
+| --- | --- |
+| Today's data edge (MIAMI_SEA north wall) | z 1900 (about NE 17th Street) |
+| Margaret Pace Park (already in the data) | (-926, 2075) |
+| NW 20th St & N Miami Ave | (-1890, 1777) |
+| Wynwood Walls | (-2318, 1190) |
+| Margulies Collection | (-2837, 1102) |
+| Paramount Bay (about 168 m) | (-1111, 1688) |
+| Edgewater bay shore at NE 30th St | (-892, 996) |
+| The Shops at Midtown Miami | (-1768, 403) |
+| NE 36th St & Biscayne Blvd | (-1247, 278) |
+| NW 36th St & I-95 | (-3102, 289) |
+| Rubell Museum (out: west of x -3600) | (-3774, 1498) |
+| Mainland spawn | (0, 0) |
+
+**Scope:** from z 1900 north to NE/NW 36th Street (z about 200), from the bay shore west to the Miami sea's west wall (x -3600, about 450 m past I-95). About **2,350 footprints** in a 2026-12-11 Overture pull: Edgewater about 390, the Biscayne corridor and Midtown about 390, Wynwood about 990, west of I-95 about 580 (far shell only). **Out:** the Design District (NE 38th to 41st, an option for the owner), the Rubell Museum, and I-95, I-195 and the Julia Tuttle Causeway (solid scenery at the edge; owner question 3 keeps its default).
+
+## B3. What it collides with (the hard part)
+
+The real mainland north of Downtown falls on ground the game already uses:
+1. **The Westshore backdrop** (`regions.ts`, a far region from x -4086 to -636 and z -2000 to 1780 after `moveIn`) covers Wynwood and most of Edgewater. Far regions have no colliders and must never sit inside Miami. **Fix (#1607):** trim the Westshore so its south coast runs at about z 200, and exempt the seam with Miami's west wall from `farLandEdge`. Its north part, the skyline seen from `?at=skyline`, stays.
+2. **Four backdrop keys** (Coral Key, the backdrop Star Island, Pelican Key and Heron Key, x -621..446, z 590..1130) sit in what is really open Biscayne Bay east of Edgewater. **Default: remove them** (#1607), with before and after views. They are scenery only.
+3. **The bay's south wall** at z 520 (x -536..600) would cut the real bay. **Fix (#1607):** a new sea rectangle `MIAMI_BAY_NORTH` (x -950..600, z 200..1900) joins `SEA_BOUNDS`; the general `seaWalls()` drops that wall segment, so today's bay opens into Miami's north bay. The bed eases from the 2 to 3 m flats into today's bay bed with no step.
+4. **The spawn is close.** NE 36th Street at Biscayne Boulevard is about **1,280 m from the mainland spawn**, inside `MIAMI_ZONE_REACH` (1500 m) and `MIAMI_RANGE` (about 2000 m). Unchecked, every player at spawn would wake the server zone and load Miami's client chunk. **#1608 settles this before any content:** the mainland-north districts load per tile by distance (#1361, #1572), the spawn view draws only a far proxy that replaces what the Westshore drew there, and the spawn's Low budget and Medium first download stay unchanged.
+
+## B4. Frame, sea and grid
+
+- `MIAMI_MAINLAND_NORTH` (extent, x -3600..600, z 200..1900) joins `MIAMI_EXTENT` from part A. `MIAMI_BAY_NORTH` (sea) as above. `MIAMI_SEA` and `MIAMI_CHANNEL` themselves stay as they are.
+- Two new districts, `edgewater` and `wynwood`, each a set of whole 256 m tiles with its own slot and lazy chunk. The tile row straddling z 1900 stays with Downtown's district.
+- The data hash bumps; `MIAMI_RANGE` no longer decides when these districts load (#1608).
+
+## B5. Does Miami Beach need to match?
+
+**No, and it shouldn't.** Wynwood's north edge (36th Street) lines up with Mid-Beach on the real coast. Extending Miami Beach that far puts land at about z 280 next to Isla Larga's south tip (z 154), only about 130 m apart. That would join the two areas, which the owner ruled out (no road link, open sea between). So the Beach keeps its default (an inlet near 24th Street, part A) and the coasts don't line up. Across the bay from Wynwood you see the channel and Isla Larga instead of Mid-Beach. That's an honest limit of fitting 1:1 Miami beside the existing map.
+
+## B6. Data and the Codex brief
+
+The MI0 pipeline with the wider extent (#1609), lane tags from Geofabrik as in #1450, and **part B of the north brief** (`miami-island/codex-handoff-north/brief.md` in the project files, ingested by #1610): facade records and photos for the landmarks and the Edgewater towers, Wynwood's street character per block, Edgewater's bay edge and the edge interchanges.
+
+**Murals are artworks.** We never copy a real mural or tag. Wynwood's walls use an original or CC0 street-art set applied per wall from the research's colour and coverage notes (#1621), varied by tint, crop and rotation.
+
+## B7. Tickets (#1606 to #1634)
+
+| Ticket | What | Blocked by |
+| --- | --- | --- |
+| #1606 | Phase issue MI15b | #1584 |
+| #1607 | Frame, sea, the Westshore trim and the backdrop keys | #1584, #1585 |
+| #1608 | Spawn view, streaming and zone reach | #1607, #1572, #1578, #1361 |
+| #1609 | Data: footprints, streets, heights, lanes | #1607, #1608, #1551, #1450 |
+| #1610 | Data gap: Codex part B and ingest | #1584 |
+| #1611 | Land, Edgewater shore and the north bay | #1607, #1609, #1610, #1571, #1341, #1344 |
+| #1612 | Streets and sidewalks | #1609, #1611 |
+| #1613 | Blockout, districts and map | #1611, #1612, #1608, #1577 |
+| #1614 | Owner review M (checkpoint) | #1613 |
+| #1615 to #1620 | Landmarks: Wynwood Walls, Margulies, Museum of Graffiti, Mana Wynwood and the Bakehouse, the Shops at Midtown (parody), the Edgewater tower group | #1614, #1610, #1573, #1571, #1574 |
+| #1621 | Wynwood street art set (original and CC0) | #1614, #1610 |
+| #1622 to #1631 | Fabric: Edgewater 2, Biscayne corridor 2, Wynwood 5, and the far shell west of I-95 | #1614, #1348, #1360, #1364 |
+| #1632 | Streetscape and public realm (reuse) | #1614, #1610, #1443, #1447, #1220 |
+| #1633 | City systems | #1612, #1450, #1501, #1503, #1505, #1514, #1312 |
+| #1634 | Perf positions, budgets, realism pass, sign-off | everything above, #1479, #1480 |
+
+Order: #1607 → #1608 (**the gate: nothing else lands until spawn holds its budgets**) → #1609 and #1610 → #1611 → #1612 → #1613 → review #1614 → landmarks, art, fabric and streetscape in parallel (three or four agents at a time) → #1633 → #1634. Parts A and B can run side by side after #1584, except that #1607 waits for part A's #1585 (the extent union).
+
+## B8. Questions for the owner (asked on #1584; defaults built)
+
+1. **North limit:** NE/NW 36th Street (default), or on to the Design District at NE 41st (z about -150, closer still to spawn).
+2. **The four backdrop keys** in the north bay: remove (default) or move elsewhere.
