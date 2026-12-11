@@ -1,0 +1,12 @@
+landmark_id,open_ground_views_accepted_from_6b,open_ground_views_added,open_roadway_context_views_added,link_only_ground_references_added,additional_open_ground_views_needed,status
+santander-tower,0,0,0,0,2,"Unresolved. The Mapillary search from August 2026 found no captures near the site. The December engineer photo shows the current frame and has no documented open licence."
+una-residences,0,0,0,2,2,"Unresolved. The strongest exact ground photos are both all rights reserved. New Mapillary candidates on the highway do not offer a visible Una elevation."
+downtown-6th,0,0,0,1,2,"Unresolved. The late-construction ground photo has no documented open licence. Nearby open Commons construction photos are primarily of other projects."
+downtown-5th-west-tower,0,0,0,0,2,"Unresolved. The clearest north-facing references are link only. Open courthouse and Metromover candidates did not isolate the West shaft. West is 25 NE 5th Street."
+okan-tower,0,0,0,0,2,"Unresolved. The Floridian Development ground photographs clearly show the partly glazed shaft and open podium, with no documented open licence. A public Mapillary search from 2024 returned no frames in the scoped box."
+1428-brickell,0,0,0,0,2,"Unresolved. The early 2025 Mapillary candidates were unusable. The inherited Cipriani context crop shows a small portion of 1428 and supplies no useful full face."
+baccarat,0,0,0,0,2,"Unresolved. A dated CC0 river view shows the surrounding towers and Metromover. The screened Mapillary bridge frames do not establish the Baccarat shaft face."
+mercedes-benz-places,0,0,0,0,2,"Unresolved. The dated CC BY Flickr photo shows the branded enclosure and a crane. The structure cannot be seen above the fence."
+e11even-hotel,0,0,0,0,2,"Unresolved. The open Mapillary views in 6b remain elevated roadway context. Nearby open street photos identify the nightclub or bridge work."
+legacy-hotels-and-residences,0,0,1,0,2,"Unresolved at ground level. A new July 2026 Mapillary image gives a clear elevated view of the exposed frame and glazing bands."
+e11even-beyond,1,0,1,0,1,"Second open ground view unresolved. The July 2026 Mapillary view adds an oblique about 78 degrees from the existing partial ground view. The elevated camera position omits the street frontage."
