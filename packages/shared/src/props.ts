@@ -17,6 +17,7 @@ import { LUCERO_IN, LUCERO_LOOSE } from './world/club-interior';
 import { LUCERO } from './world/club-lucero';
 import { PALMA_QUAY } from './world/resort';
 import { BANK_BUILDING_ID } from './bank/geometry';
+import { bankSitesIn } from './bank/sites';
 import { BANK_LAYOUT } from './bank/building';
 import { promenadeBenchPoses } from './world/ground-zones';
 
@@ -432,6 +433,14 @@ export function looseSeats(layout: BlockLayout): LooseSeat[] {
   }
   if (layout.buildings.some((b) => b.id === BANK_BUILDING_ID && b.open)) {
     for (const f of BANK_LAYOUT.loose) out.push({ model: LOOSE_SEATS[f.kind]!.model, seat: LOOSE_SEATS[f.kind]!.seat, x: f.x, z: f.z, yaw: f.yaw, h: f.h, room: inRoom(BANK_LAYOUT.rooms, f.x, f.z) });
+  }
+  // The other branches' chairs (Ephue Bank): the same, moved with the building.
+  for (const site of bankSitesIn(layout.buildings)) {
+    if (site.index === 0) continue;
+    for (const f of BANK_LAYOUT.loose) {
+      const r = inRoom(BANK_LAYOUT.rooms, f.x, f.z);
+      out.push({ model: LOOSE_SEATS[f.kind]!.model, seat: LOOSE_SEATS[f.kind]!.seat, x: f.x + site.dx, z: f.z + site.dz, yaw: f.yaw, h: f.h, room: r && { west: r.west + site.dx, east: r.east + site.dx, north: r.north + site.dz, south: r.south + site.dz } });
+    }
   }
   if (layout.lands.some((l) => l.name === PALMA_QUAY.name)) {
     const wing = (w: { x: number; z: number; hx: number; hz: number }): SeatRoom => ({ west: w.x - w.hx, east: w.x + w.hx, north: w.z - w.hz, south: w.z + w.hz });

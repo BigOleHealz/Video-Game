@@ -21,8 +21,11 @@ describe('the far islands (Isla Larga, 4.5 km out)', () => {
     // Nobody is near Cayo Pilar, so its camp residents stay away (they come only while a player is close).
     expect(room.campCrowd.present()).toHaveLength(0);
     for (const p of room.peds.peds.values()) {
-      expect(onFarIsland(CITY, p.x, p.z), `person at ${p.x}, ${p.z}`).toBe(false);
+      // People posted at a venue (Ephue Bank's staff and the protest outside it on Cayo Pilar) belong there; the
+      // walkers are the city's.
       people++;
+      if (p.posted) continue;
+      expect(onFarIsland(CITY, p.x, p.z), `person at ${p.x}, ${p.z}`).toBe(false);
     }
     expect(people).toBeGreaterThan(10);
     room.dispose();

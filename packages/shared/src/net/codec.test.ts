@@ -787,13 +787,14 @@ describe('codec', () => {
   });
 
   it('round-trips bank actions', () => {
-    for (const msg of [{ type: MessageType.BankAction, action: BankActionCode.Rob, item: 0 }, { type: MessageType.BankAction, action: BankActionCode.Grab, item: 9 }] as const) {
+    for (const msg of [{ type: MessageType.BankAction, site: 0, action: BankActionCode.Rob, item: 0 }, { type: MessageType.BankAction, site: 1, action: BankActionCode.Grab, item: 9 }] as const) {
       expect(decode(encode(msg))).toEqual(msg);
     }
   });
 
   const bankState = {
     type: MessageType.BankState,
+    site: 1,
     revision: 77,
     teller: 'handoff',
     tellerDeadline: 123456,
@@ -825,13 +826,13 @@ describe('codec', () => {
   });
 
   it('rejects truncated and malformed bank messages', () => {
-    const action = new Uint8Array(encode({ type: MessageType.BankAction, action: 1, item: 0 }));
+    const action = new Uint8Array(encode({ type: MessageType.BankAction, site: 0, action: 1, item: 0 }));
     expect(() => decode(action.slice(0, 3))).toThrow(ProtocolError);
     const state = new Uint8Array(encode({ ...bankState, carriers: [...bankState.carriers] }));
     expect(() => decode(state.slice(0, state.length - 1))).toThrow(ProtocolError);
     expect(() => decode(state.slice(0, 20))).toThrow(ProtocolError);
     const bad = state.slice();
-    bad[2 + 4] = 9; // teller phase
+    bad[2 + 1 + 4] = 9; // teller phase (after the site and the revision)
     expect(() => decode(bad)).toThrow(ProtocolError);
   });
 
