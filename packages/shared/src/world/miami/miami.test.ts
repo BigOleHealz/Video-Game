@@ -13,6 +13,7 @@ import { placeStart } from '../places';
 import { insideLand } from '../block';
 import { beachGround, carGround, coastWalls, inBay, nearestShore, onLandOrWall, seabedY, SEAWALL_THICKNESS, WATER_LEVEL } from '../../water';
 import { coastGrid } from '../coast-grid';
+import { miamiAtlanticShoreX } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
 
@@ -145,6 +146,12 @@ describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
     expect(swim.nx).toBeCloseTo(stand.nx, 9);
     // The beach has no wall to climb: none from the sand's edge.
     expect(nearestShore(lands, 4890, 3450, 1.4)).toBeNull();
+    // The bank's Atlantic shelf starts at the sand's seaward edge (within a few metres between the bank's samples).
+    for (let z = 1950; z <= 5250; z += 50) {
+      let edge = MIAMI_BEACH_SAND.west;
+      for (let x = MIAMI_BEACH_SAND.west; x <= MIAMI_BEACH_SAND.east + 1; x += 0.5) if (insideLand(MIAMI_BEACH_SAND, x, z)) edge = x;
+      expect(Math.abs(miamiAtlanticShoreX(z) - edge), `z ${z}`).toBeLessThan(12);
+    }
   });
 
   it("builds the coast's colliders only on demand, stands people on it, walls it, and frees every one of them", () => {
