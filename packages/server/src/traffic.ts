@@ -11,7 +11,7 @@ import {
   settleBody,
   isDead,
   routableLanes,
-  signalLight,
+  signalAt,
   gateLines,
   localYaw,
   toLocal,
@@ -39,6 +39,11 @@ import {
   HIGHWAY_WEST,
   viaductPose,
   tunnelSigns,
+  buildCsr,
+  distToRun,
+  SearchHeap,
+  SegmentGrid,
+  type Csr,
 } from '@game/shared';
 import { PED_LOOKS } from './pedestrians';
 import { POLICE_LOOKS } from './police';
@@ -48,6 +53,23 @@ import { RoadRubble, RUBBLE_LEFT } from './road-rubble';
 export const TRAFFIC_ID_BASE = 100;
 /** Traffic ids wrap below here; police cruisers use the range above. */
 export const TRAFFIC_ID_END = 0xe000;
+
+/** Another road network for a Traffic instance, and the vehicle ids it gives out ([base, end)). */
+export interface TrafficNet {
+  lanes?: Lane[];
+  ids?: readonly [number, number];
+}
+
+/** A Dijkstra back from one goal lane, kept part-run: settled lanes are final, the heap holds the frontier. */
+interface GoalField {
+  cost: Float64Array;
+  done: Uint8Array;
+  heap: SearchHeap;
+  seq: number;
+}
+
+/** Bytes of goal fields a Traffic keeps before dropping the least recently used (the city's 600 lanes never get there). */
+const GOAL_FIELD_BYTES = 16 * 1024 * 1024;
 /**
  * Metres of drivable lane per traffic car, so the count follows the road network as it grows. At 85 m
  * the mainland's 2.9 km of lanes carry 34 cars, and a car passes the spawn every few seconds (at 10
@@ -387,13 +409,29 @@ export class Traffic {
    * A car taken from its bay (driven, pushed or wrecked) is let go, to be cleared up like any traffic car left behind.
    */
   private readonly parkedIn: number[];
-  private nextId = TRAFFIC_ID_BASE;
+  private nextId: number;
   private abandonedSince = new Map<number, number>();
   /** Cars another system owns (the cash truck): driven like traffic, never cleared away by it. */
   readonly owned = new Set<number>();
-  private goalCosts = new Map<number, Float64Array>();
-  private into: { from: number; length: number }[][] | undefined;
-  private intoBuilt = false;
+  /**
+   * Per goal lane, a Dijkstra back from it over the lane graph, run only as far as a question needs (goalCost) and
+   * kept, least recently used first out past goalCap (so a Miami-size network can't pile up a field per goal).
+   */
+  private goalCosts = new Map<number, GoalField>();
+  private readonly goalCap: number;
+  /** The lane graph backwards (each lane's edges are the lanes that turn into it), built on first use. */
+  private into: Csr | undefined;
+  /** Lanes by cell, for laneNear and streetLane. */
+  private readonly laneGrid: SegmentGrid;
+  /** isleLanes by cell, for isleTraffic's streets near a player. */
+  private readonly isleGrid: SegmentGrid;
+  private readonly isleReach: number;
+  private readonly isleSeen: Uint8Array;
+  private readonly isleIdx: number[] = [];
+  private readonly scratch: number[] = [];
+  /** Vehicle ids this instance gives out: [idBase, idEnd). */
+  private readonly idBase: number;
+  private readonly idEnd: number;
   /** The car each driver last stopped short of driving into (advance), for as long as it holds them up. */
   readonly blocked = new Map<number, number>();
   /** The car each driver is stopped against inside a junction, nose to it, for as long as it holds them up. */
@@ -415,8 +453,17 @@ export class Traffic {
     private peds?: { targets(): readonly Target[] },
     /** How many of the cars are police patrols. */
     readonly patrols = 0,
+    /** Another road network than the layout's, and the vehicle ids to give out (a Miami zone's own instance). */
+    net: TrafficNet = {},
   ) {
-    this.lanes = buildLanes(sim.layout);
+    this.lanes = net.lanes ?? buildLanes(sim.layout);
+    [this.idBase, this.idEnd] = net.ids ?? [TRAFFIC_ID_BASE, TRAFFIC_ID_END];
+    this.nextId = this.idBase;
+    this.goalCap = Math.max(32, Math.floor(GOAL_FIELD_BYTES / Math.max(1, this.lanes.length * 9)));
+    this.laneGrid = new SegmentGrid(this.lanes.length, (i, o) => {
+      const l = this.lanes[i]!;
+      o[0] = l.ax; o[1] = l.az; o[2] = l.bx; o[3] = l.bz;
+    });
     this.routable = routableLanes(this.lanes);
     // Only where traffic can drive to: a routable lane no routable lane turns into (the military island's base road
     // out of the gate, which traffic never drives in by) isn't a place for a car to appear.
@@ -428,6 +475,12 @@ export class Traffic {
     this.highwayRng = createRng(seed ^ 0x5bd1e995);
     this.isleLanes = this.lanes.filter((l) => this.routable[l.id] && reached.has(l.id) && !l.entry && !l.highway && l.length >= 20 && onFarIsland(sim.layout, (l.ax + l.bx) / 2, (l.az + l.bz) / 2));
     for (const l of this.isleLanes) this.growIsleBox(l.ax, l.az, l.bx, l.bz);
+    this.isleGrid = new SegmentGrid(this.isleLanes.length, (i, o) => {
+      const l = this.isleLanes[i]!;
+      o[0] = l.ax; o[1] = l.az; o[2] = l.bx; o[3] = l.bz;
+    });
+    this.isleReach = ISLE_CAR_NEAR + this.isleLanes.reduce((m, l) => Math.max(m, l.length / 2), 0);
+    this.isleSeen = new Uint8Array(this.isleLanes.length);
     // Only a layout with Isla Larga's streets parks cars along them.
     const parking = this.isleLanes.length ? ISLA_PARKING.filter((b) => onFarIsland(sim.layout, b.x, b.z)) : [];
     for (const b of parking) this.growIsleBox(b.x, b.z, b.x, b.z);
@@ -504,7 +557,22 @@ export class Traffic {
     // streets, by the city, against Isla Larga's town 4 km out).
     const near = this.isleNear;
     near.length = 0;
-    for (const l of this.isleLanes) if (this.nearestVisitor((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
+    // Only the island streets in cells round a visitor can be near one; kept in isleLanes order for the pick below.
+    const idx = this.isleIdx;
+    idx.length = 0;
+    for (let v = 0; v < this.visitorCount; v++) {
+      for (const i of this.isleGrid.around(this.visitors[v]!.x, this.visitors[v]!.z, this.isleReach, this.scratch)) {
+        if (this.isleSeen[i]) continue;
+        this.isleSeen[i] = 1;
+        idx.push(i);
+      }
+    }
+    for (const i of idx) this.isleSeen[i] = 0;
+    idx.sort((a, b) => a - b);
+    for (const i of idx) {
+      const l = this.isleLanes[i]!;
+      if (this.nearestVisitor((l.ax + l.bx) / 2, (l.az + l.bz) / 2) < ISLE_CAR_NEAR + l.length / 2) near.push(l);
+    }
     if (!near.length) return;
     const lane = near[this.isleRng.int(0, near.length)]!;
     const s = 4 + this.isleRng.next() * (lane.length - 8);
@@ -535,7 +603,7 @@ export class Traffic {
       for (const v of this.sim.vehicles.values()) if (Math.abs(v.x - bay.x) < PARKED_CLEAR + 2 && Math.abs(v.z - bay.z) < PARKED_CLEAR) clear = false;
       if (!clear) continue;
       const nid = this.nextId++;
-      if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
+      if (this.nextId >= this.idEnd) this.nextId = this.idBase;
       this.sim.setVehicle({ ...createVehicle(nid, bay.x, bay.z, bay.yaw), health: VEHICLE_HEALTH });
       this.parkedIn[i] = nid;
     }
@@ -635,7 +703,8 @@ export class Traffic {
 
   /** Traffic vehicles still in the world, AI or not. */
   isTraffic(id: number): boolean {
-    return id >= TRAFFIC_ID_BASE;
+    // The city's instance counts every id from its base up (police cruisers' too), as it always has.
+    return id >= this.idBase && (this.idEnd === TRAFFIC_ID_END || id < this.idEnd);
   }
 
   /** Puts a traffic car on `lane`, `s` metres along. Returns its id, or 0 when the spot isn't clear (`force` skips that check). */
@@ -647,7 +716,7 @@ export class Traffic {
     // Never into collapse rubble lying across the road.
     if (!force && this.rubble.any && this.rubble.gapAhead(x - lane.dx * CHEETAH.halfLength * 2, z - lane.dz * CHEETAH.halfLength * 2, lane.yaw, CHEETAH.halfWidth + 1, CHEETAH.halfLength * 4) < Infinity) return 0;
     const id = this.nextId++;
-    if (this.nextId >= TRAFFIC_ID_END) this.nextId = TRAFFIC_ID_BASE;
+    if (this.nextId >= this.idEnd) this.nextId = this.idBase;
     let patrols = 0;
     for (const d of this.drivers.values()) if (d.patrol) patrols++;
     const patrol = patrols < this.patrols && !lane.highway;
@@ -725,12 +794,11 @@ export class Traffic {
    * Costs to each goal are worked out once (Dijkstra back from it over the lane graph) and kept.
    */
   private turnToward(lane: Lane, goal: number): number {
-    const cost = this.costTo(goal);
     let best = -1;
     let bestCost = Infinity;
     lane.turns.forEach((t, i) => {
       if (!this.routable[t.to] || (this.rubble.any && this.rubble.turnBlocked[lane.id]![i])) return;
-      const c = t.length + cost[t.to]!;
+      const c = t.length + this.goalCost(goal, t.to);
       if (c < bestCost) {
         bestCost = c;
         best = i;
@@ -741,50 +809,88 @@ export class Traffic {
 
   /** Metres from the start of every lane to the end of `goal`, driving: Infinity where it can't be reached. */
   costTo(goal: number): Float64Array {
-    let cost = this.goalCosts.get(goal);
-    if (cost) return cost;
-    cost = new Float64Array(this.lanes.length).fill(Infinity);
-    const into = this.into ??= this.lanes.map(() => [] as { from: number; length: number }[]);
-    if (!this.intoBuilt) {
-      for (const l of this.lanes) for (const t of l.turns) into[t.to]!.push({ from: l.id, length: l.length + t.length });
-      this.intoBuilt = true;
+    const f = this.field(goal);
+    this.settleField(f, -1);
+    return f.cost;
+  }
+
+  /** Metres from the start of `lane` to the end of `goal`, driving (Infinity when it can't get there). */
+  goalCost(goal: number, lane: number): number {
+    const f = this.field(goal);
+    if (!f.done[lane]) this.settleField(f, lane);
+    return f.cost[lane]!;
+  }
+
+  private field(goal: number): GoalField {
+    let f = this.goalCosts.get(goal);
+    if (f) {
+      // Most recently used last, so the cap drops the stalest.
+      this.goalCosts.delete(goal);
+      this.goalCosts.set(goal, f);
+      return f;
     }
+    if (!this.into) {
+      const from: number[] = [];
+      const to: number[] = [];
+      const w: number[] = [];
+      for (const l of this.lanes) for (const t of l.turns) { from.push(t.to); to.push(l.id); w.push(l.length + t.length); }
+      this.into = buildCsr(this.lanes.length, from, to, w);
+    }
+    const cost = new Float64Array(this.lanes.length).fill(Infinity);
     cost[goal] = this.lanes[goal]!.length;
-    const open = new Set<number>([goal]);
-    while (open.size) {
-      let at = -1;
-      let low = Infinity;
-      for (const i of open) if (cost[i]! < low) { low = cost[i]!; at = i; }
-      open.delete(at);
-      for (const e of into[at]!) {
+    f = { cost, done: new Uint8Array(this.lanes.length), heap: new SearchHeap(), seq: 0 };
+    f.heap.push(goal, cost[goal]!, f.seq++);
+    if (this.goalCosts.size >= this.goalCap) this.goalCosts.delete(this.goalCosts.keys().next().value!);
+    this.goalCosts.set(goal, f);
+    return f;
+  }
+
+  /** Runs the goal's search on until `lane` is settled (-1: until every lane is). */
+  private settleField(f: GoalField, lane: number): void {
+    const into = this.into!;
+    const { cost, done, heap } = f;
+    while (heap.length && (lane < 0 || !done[lane])) {
+      const at = heap.pop();
+      if (done[at] || heap.key !== cost[at]) continue;
+      done[at] = 1;
+      const low = heap.key;
+      for (let k = into.start[at]!, e = into.start[at + 1]!; k < e; k++) {
+        const from = into.to[k]!;
         // A lane rubble closes is no way there (the costs are worked out again when the rubble changes).
-        if (this.rubble.any && this.rubble.closed(e.from)) continue;
-        const c = low + e.length;
-        if (c < cost[e.from]!) {
-          cost[e.from] = c;
-          open.add(e.from);
+        if (this.rubble.any && this.rubble.closed(from)) continue;
+        const c = low + into.weight[k]!;
+        if (c < cost[from]!) {
+          cost[from] = c;
+          heap.push(from, c, f.seq++);
         }
       }
     }
-    this.goalCosts.set(goal, cost);
-    return cost;
+  }
+
+  /** The lanes a car on `from` can drive to (as goalCost finds them, rubble included): a search forward from it. */
+  private reachFrom(from: number): Uint8Array {
+    const seen = new Uint8Array(this.lanes.length);
+    if (this.rubble.any && this.rubble.closed(from)) return seen;
+    const queue = [from];
+    for (let q = 0; q < queue.length; q++) {
+      for (const t of this.lanes[queue[q]!]!.turns) {
+        if (seen[t.to]) continue;
+        seen[t.to] = 1;
+        if (!(this.rubble.any && this.rubble.closed(t.to))) queue.push(t.to);
+      }
+    }
+    return seen;
   }
 
   /** The routable lane nearest (x, z), for a goal; with `from`, only lanes a car on lane `from` can drive to. */
   laneNear(x: number, z: number, from?: number): Lane | undefined {
-    let best: Lane | undefined;
-    let bd = Infinity;
-    for (const l of this.lanes) {
-      if (!this.routable[l.id]) continue;
-      if (from !== undefined && from !== l.id && !Number.isFinite(this.costTo(l.id)[from]!)) continue;
-      const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
-      const d = Math.hypot(l.ax + l.dx * t - x, l.az + l.dz * t - z);
-      if (d < bd) {
-        bd = d;
-        best = l;
-      }
-    }
-    return best;
+    const reach = from === undefined ? null : this.reachFrom(from);
+    const i = this.laneGrid.nearest(x, z, (i) => {
+      if (!this.routable[i] || (reach && i !== from && !reach[i])) return Infinity;
+      const l = this.lanes[i]!;
+      return distToRun(x, z, l.ax, l.az, l.dx, l.dz, l.length);
+    });
+    return i < 0 ? undefined : this.lanes[i];
   }
 
   /**
@@ -872,7 +978,8 @@ export class Traffic {
     let best: Lane | null = null;
     let bestOff = 4;
     let bestAlong = 0;
-    for (const lane of this.lanes) {
+    for (const i of this.laneGrid.around(x, z, 4, this.scratch)) {
+      const lane = this.lanes[i]!;
       if (lane.highway || !this.routable[lane.id]) continue;
       let turn = lane.yaw - yaw;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -912,6 +1019,22 @@ export class Traffic {
     this.abandonedSince.delete(id);
     this.wrecks.delete(id);
     this.sim.removeVehicle(id);
+  }
+
+  /**
+   * Takes every car this instance put in the world back out and lets go of its routes (a Miami zone's instance when the
+   * zone sleeps). Cars a player has taken stay, as theirs.
+   */
+  dispose(): void {
+    for (const id of [...this.drivers.keys(), ...this.parkedIn.filter((id) => id > 0)]) {
+      const v = this.sim.vehicles.get(id);
+      if (v && v.driver && this.sim.players.has(v.driver)) continue;
+      this.remove(id);
+    }
+    this.parkedIn.fill(0);
+    this.owned.clear();
+    this.goalCosts.clear();
+    this.into = undefined;
   }
 
   step(tick: number): void {
@@ -1094,7 +1217,7 @@ export class Traffic {
       const next = lane.turns[d.next];
       if (next && next.kind !== 'straight') target = Math.min(target, Math.sqrt(turnSpeed(next) ** 2 + 2 * COMFORT_BRAKE * toStop));
       // A free-flowing node (a ramp's diverge or merge, a joint along a ramp) has no signal: drive on through.
-      const light = lane.free ? 'green' : signalLight(lane.group, seconds);
+      const light = lane.free ? 'green' : signalAt(lane.junction, lane.group, seconds);
       const canStop = v.speed * v.speed <= 2 * MAX_BRAKE * 0.6 * Math.max(0, toStop);
       if (lane.free) {
         // Nothing to wait for at a merge but the car ahead (below).

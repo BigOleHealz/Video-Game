@@ -110,6 +110,7 @@ export * from './mortar';
 export * from './charges';
 export * from './pickups';
 export * from './world/lanes';
+export * from './world/graph-search';
 export * from './casino';
 export * from './world/sidewalks';
 export * from './world/ground-zones';

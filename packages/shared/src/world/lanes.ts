@@ -17,6 +17,26 @@ export function signalLight(group: 0 | 1, seconds: number): SignalLight {
   return t < SIGNAL_GREEN ? 'green' : t < SIGNAL_GREEN + SIGNAL_AMBER ? 'amber' : 'red';
 }
 
+/**
+ * Seconds a junction's signal cycle runs ahead of the city's, from its id: a hashed spread so a big network's lights
+ * (Miami's 5,540 junctions) don't all change together. 0 for no junction.
+ */
+export function junctionOffset(junction: number | undefined): number {
+  if (junction === undefined) return 0;
+  let h = Math.imul(junction ^ 0x9e3779b9, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return ((h >>> 0) / 0x1_0000_0000) * SIGNAL_CYCLE;
+}
+
+/**
+ * The light shown to `group` at a junction's stop line: the city's lanes and crosswalks have no junction and follow
+ * the world-wide cycle (signalLight), a network with junction ids gets a cycle per junction.
+ */
+export function signalAt(junction: number | undefined, group: 0 | 1, seconds: number): SignalLight {
+  return signalLight(group, seconds + junctionOffset(junction));
+}
+
 /** A quadratic curve through an intersection, sampled by arc length. */
 export interface TurnPath {
   to: number;
@@ -45,6 +65,8 @@ export interface Lane {
   length: number;
   /** Which signal group governs the stop line at the end. */
   group: 0 | 1;
+  /** The junction at the end, for its own signal cycle (signalAt); the city's lanes leave it unset and share one. */
+  junction?: number;
   /** Ends at an intersection's stop line (with turns), or runs off the map edge (no turns). */
   turns: TurnPath[];
   /** Starts at the map edge: where new traffic enters. */
