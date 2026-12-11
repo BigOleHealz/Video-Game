@@ -7,6 +7,7 @@ with their widths, and the grass and sand polygons, clipped to the lands they st
 varint-encoded as base64 strings. Deterministic: the same inputs give the same file, byte for byte.
 
     cd tools/miami/py && python3 blockout.py        # writes blockout-data.ts, prints counts and what it dropped
+    python3 blockout.py --check                      # fails if blockout-data.ts or tiles/index.json is stale
 
 What goes in (docs/miami/approximations.md, "Phase notes", lists what this approximates):
 - Buildings of the districts south-beach, south-pointe, brickell and downtown, and `outer` ones on the mainland or
@@ -33,6 +34,13 @@ coordinates in decimetres as steps from the previous coordinate written to the s
 - streets: count, then per line: kind (0 asphalt, 1 paving), width dm, points, steps.
 - landuse: count, then per polygon: kind (0 grass, 1 sand), rings, then per ring: vertices, steps.
 - ids: the buildings' ids, comma-separated, in order.
+- cells (F1, #1569, grid.py): the buildings come a 256 m tile at a time (their owner cell's tile, from buildings.json's
+  `cell`); count of tiles, then per tile: its column and row as steps from the previous tile's, its district (index
+  into `districts`), its buildings' count, then each building's cell in the tile as (cz & 3) * 4 + (cx & 3).
+- districts: `id:slot:chunk`, comma-separated, in slot order (grid.DISTRICTS).
+
+Also writes assets/miami/tiles/index.json (tile_index): the districts as tile sets, and per tile its box, building count
+and collider triangles. `--check` writes nothing and fails if either output would change (a byte-for-byte rerun).
 """
 from __future__ import annotations
 
@@ -40,11 +48,15 @@ import base64
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 import shapely
 from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import substring, unary_union
+
+import frame
+import grid
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILDINGS = ROOT / "assets" / "miami" / "buildings.json"
@@ -53,6 +65,7 @@ LANDUSE = ROOT / "assets" / "miami" / "landuse.json"
 LANDMARKS = ROOT / "assets" / "miami" / "landmarks.json"
 COAST = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "coast-data.ts"
 OUT = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "blockout-data.ts"
+TILE_INDEX = ROOT / "assets" / "miami" / "tiles" / "index.json"
 
 QUANT = 0.1
 DISTRICTS = {"south-beach", "south-pointe", "brickell", "downtown"}
@@ -151,7 +164,7 @@ def valid(points):
     return p if p.is_valid else shapely.make_valid(p)
 
 
-def main():
+def main(check: bool = False) -> int:
     land = lands()
     built = unary_union([land[n][1] for n in LANDS])
     lawn_ground = unary_union([land[n][1] for n in LANDS if n not in SAND_LANDS])
@@ -184,8 +197,9 @@ def main():
             dropped.append((b["id"], round(c.x, 1), round(c.y, 1), b.get("place") or b["district"]))
             continue
         picked.append((c, b))
-    TILE = 256
-    picked.sort(key=lambda cb: (math.floor(cb[0].y / TILE), math.floor(cb[0].x / TILE), cb[1]["id"]))
+    # In tile order (F1, #1569: the tile of the building's shipped owner cell), so each tile's buildings are a run.
+    tile_of = {b["id"]: grid.tile_of_cell(*b["cell"]) for _, b in picked}
+    picked.sort(key=lambda cb: (tile_of[cb[1]["id"]][1], tile_of[cb[1]["id"]][0], cb[1]["id"]))
 
     bs = Stream()
     bs.uint(len(picked))
@@ -193,8 +207,15 @@ def main():
     prisms = 0
     vertices = 0
     roofed = 0
+    # Per tile (F1): its buildings, the box round their prisms (x0, z0, x1, z1, top) and the collider triangles they make
+    # (blockout-physics.ts prismTriangles: two a wall edge, and a roof, plus an underside off the ground, of about a
+    # triangle a vertex).
+    tiles = {}
     for _, b in picked:
         ids.append(b["id"])
+        tile = tiles.setdefault(tile_of[b["id"]], {"buildings": [], "box": [math.inf, math.inf, -math.inf, -math.inf, 0.0], "tris": 0})
+        tile["buildings"].append(b)
+        box = tile["box"]
         rings = [b["outline"], *(b.get("holes") or [])]
         out = []
         roof = b["roofM"]
@@ -221,8 +242,15 @@ def main():
         bs.uint(len(out))
         for lo, hi, rs in out:
             qs = [q for q in (qring(r) for r in rs) if len(q) >= 3]
-            bs.uint(round(lo / QUANT))
-            bs.uint(max(round(hi / QUANT), round(lo / QUANT) + 1))
+            qlo, qhi = round(lo / QUANT), max(round(hi / QUANT), round(lo / QUANT) + 1)
+            edges = sum(len(q) for q in qs)
+            tile["tris"] += edges * 2 + edges * (2 if qlo > 0 else 1)
+            for q in qs:
+                for qx, qz in q:
+                    box[0], box[1], box[2], box[3] = min(box[0], qx), min(box[1], qz), max(box[2], qx), max(box[3], qz)
+            box[4] = max(box[4], qhi)
+            bs.uint(qlo)
+            bs.uint(qhi)
             bs.uint(len(qs))
             for q in qs:
                 bs.points(q)
@@ -306,7 +334,24 @@ def main():
         for r in rings:
             ls.points(r)
 
-    streams = {"buildings": bs.b64(), "streets": ss.b64(), "landuse": ls.b64(), "ids": ",".join(ids)}
+    # The grid (F1, #1569): per tile, in the buildings' order, its step from the previous tile, its district and its
+    # buildings' count, then each building's cell within it ((cz & 3) * 4 + (cx & 3)).
+    district = grid.district_of_tiles({t: v["buildings"] for t, v in tiles.items()})
+    cs = Stream()
+    cs.uint(len(tiles))
+    ptx = ptz = 0
+    for (tx, tz), v in tiles.items():
+        cs.sint(tx - ptx)
+        cs.sint(tz - ptz)
+        ptx, ptz = tx, tz
+        cs.uint(district[(tx, tz)])
+        cs.uint(len(v["buildings"]))
+        for b in v["buildings"]:
+            cx, cz = b["cell"]
+            cs.uint((cz & 3) * 4 + (cx & 3))
+    districts = ",".join(f"{d['id']}:{d['slot']}:{d['chunk']}" for d in grid.DISTRICTS)
+    streams = {"buildings": bs.b64(), "streets": ss.b64(), "landuse": ls.b64(), "ids": ",".join(ids), "cells": cs.b64(), "districts": districts}
+    index = tile_index(tiles, district)
     lines_out = [
         "/**",
         " * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3): every built building as solid massing, the streets and the",
@@ -322,7 +367,17 @@ def main():
         lines_out.append(f"  {k}: '{v}',")
     lines_out.append("} as const;")
     lines_out.append("")
-    OUT.write_text("\n".join(lines_out))
+    module = "\n".join(lines_out)
+    if check:
+        stale = [p.name for p, text in ((OUT, module), (TILE_INDEX, index)) if not p.exists() or p.read_text("utf-8") != text]
+        if stale:
+            print(f"stale: {', '.join(stale)} (run python3 blockout.py)", file=sys.stderr)
+            return 1
+        print(f"blockout-data.ts and tiles/index.json are current ({len(picked)} buildings in {len(tiles)} tiles)")
+        return 0
+    OUT.write_text(module)
+    TILE_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    TILE_INDEX.write_text(index, "utf-8")
     size = OUT.stat().st_size
     print(f"buildings: {len(picked)} ({prisms} prisms, {vertices} vertices, {roofed} built to a landmark roof window); skipped {skipped}; dropped off the lands: {len(dropped)}")
     for d in dropped:
@@ -330,7 +385,30 @@ def main():
     print(f"streets: {len(kept)} lines ({sum(1 for k in kept if k[0] == 0)} asphalt, {sum(1 for k in kept if k[0] == 1)} paving), {sum(len(k[2]) for k in kept)} points; items cut: {cut}")
     print(f"landuse: {len(shapes)} polygons ({sum(1 for s in shapes if s[0] == 0)} grass, {sum(1 for s in shapes if s[0] == 1)} sand)")
     print(f"stream bytes: " + ", ".join(f"{k} {len(v)}" for k, v in streams.items()) + f"; file {size} bytes")
+    print(f"tiles: {len(tiles)}; by district: " + ", ".join(f"{d['id']} {sum(1 for t in tiles if district[t] == i)}" for i, d in enumerate(grid.DISTRICTS)))
+    return 0
+
+
+def tile_index(tiles, district) -> str:
+    """assets/miami/tiles/index.json (docs/miami/ARCHITECTURE.md section 4): the districts as sets of tiles, and per tile
+    its district, the box round its buildings' prisms ([x0, z0, x1, z1, top], world metres), its building count and its
+    collider triangles. Generated with blockout-data.ts (a move re-runs this, so reframe.py doesn't list it); records
+    the origin it was written at. One tile a line, so a diff reads."""
+    def num(v):
+        return repr(round(v / 10, 1)) if v % 10 else str(v // 10)
+    rows = []
+    for (tx, tz), v in sorted(tiles.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        b = v["box"]
+        rows.append(f'{{"t":[{tx},{tz}],"district":{district[(tx, tz)]},"bounds":[{",".join(num(n) for n in b)}],"buildings":{len(v["buildings"])},"colliderTris":{v["tris"]}}}')
+    ds = []
+    for i, d in enumerate(grid.DISTRICTS):
+        ts = sorted((t for t in tiles if district[t] == i), key=lambda t: (t[1], t[0]))
+        ds.append(f'{{"id":"{d["id"]}","slot":{d["slot"]},"chunk":"{d["chunk"]}","tiles":[{",".join(f"[{x},{z}]" for x, z in ts)}]}}')
+    return (
+        f'{{"version":1,"cell":{grid.CELL},"tile":{grid.TILE},"miamiOrigin":[{frame.MIAMI_ORIGIN[0]!r},{frame.MIAMI_ORIGIN[1]!r}],\n'
+        '"districts":[\n' + ",\n".join(ds) + '\n],\n"tiles":[\n' + ",\n".join(rows) + "\n]}\n"
+    )
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main("--check" in sys.argv[1:]))
