@@ -220,6 +220,11 @@ export class VenueProps {
   private disposed = false;
   /** The buildings (layout ids) whose home models are in place: the room skins hide those pieces' boxes (ChunkSkin.setHomeModels). */
   readonly homesShown = new Set<string>();
+  /**
+   * While on, no home furniture is shown and any in place is dropped (the perf soak's readings: which flat's door the walk
+   * happens to stand at when it counts moved the GPU totals by a room's furniture, 9 geometries and 27 textures).
+   */
+  holdHomes = false;
 
   /**
    * `chunks` and `standing` (the room's Destruction) let home furniture go with the floor it stands on; without them it
@@ -267,7 +272,7 @@ export class VenueProps {
       const near = flat < this.range + (site.shown ? 4 : 0);
       if (near && !site.shown && !site.loading && this.has(site, false)) void this.load(site);
       else if (!near && site.shown) this.drop(site);
-      const home = site.homeFloor < Infinity && homeNear(site.b, site.homeFloor, x, y, z, !!site.homes);
+      const home = !this.holdHomes && site.homeFloor < Infinity && homeNear(site.b, site.homeFloor, x, y, z, !!site.homes);
       if (home && !site.homes && !site.homesLoading) void this.loadHomes(site);
       else if (!home && site.homes) this.dropHomes(site);
     }

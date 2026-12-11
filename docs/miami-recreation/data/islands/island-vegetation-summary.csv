@@ -1,0 +1,17 @@
+island_id,source_year,valid_grid_cells,coverage_pct,vegetation_like_signal_mean_pct
+virginia-key,2023,34302,86.3,69.3
+fisher-island,2023,8239,100.0,43.16
+brickell-key,2023,1807,100.0,15.04
+terminal-island,2023,466,100.0,6.74
+star-island,2023,2261,100.0,59.11
+portmiami,2023,20600,100.0,4.51
+palm-island,2023,2708,100.0,39.19
+hibiscus-island,2023,2282,100.0,33.2
+monument-island,2023,144,100.0,89.85
+watson-causeway,2023,5238,100.0,20.24
+biscayne-island,2023,1407,100.0,29.47
+san-marco,2023,1013,100.0,38.28
+belle-isle,2023,1329,100.0,22.93
+san-marino,2023,1216,100.0,41.83
+rivo-alto,2023,1488,100.0,39.4
+di-lido,2023,2156,100.0,38.28

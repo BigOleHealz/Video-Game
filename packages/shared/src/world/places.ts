@@ -1,4 +1,5 @@
 import { inBay } from '../water';
+import { MIAMI_BEACH_SAND } from './miami/lands';
 import { PLACE_TEXT } from '../net/session-codec';
 import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
@@ -88,6 +89,10 @@ export const PLACES: readonly PlaceSpec[] = [
   // A Strip crossroads: on the corner of Atlantic Avenue and a cross street, looking up the avenue where traffic runs.
   { id: 'strip-avenue', name: 'The Strip (Isla Larga): Atlantic Avenue crossroads', x: ATLANTIC_AVE_X - 8, z: STRIP_STREETS[3]! + 8, look: { x: ATLANTIC_AVE_X, z: STRIP_STREETS[3]! - 60 } },
   // The city.
+  // The mainland seawall, where the bay gulls perch and wheel (shared/birds.ts FLOCKS[0]); look out at the parapet.
+  { id: 'gulls', name: 'Seagulls on the mainland seawall', x: 27, z: -57.4, look: { x: 26, z: -60.25 } },
+  // The mainland's west shore, looking across the bay at the Westshore downtown skyline (client skyline.ts); add &time=22 for night.
+  { id: 'skyline', name: 'Westshore skyline across the bay', x: -150, z: 50, look: { x: -900, z: -120 } },
   // The airport island (the brother's buildings, airport-*.ts; private-aviation.ts).
   { id: 'airport-terminal', name: 'Airport: terminal entrance on the spur road', x: TERMINAL.east + 14, z: TERMINAL_ENTRANCE_Z + 6, look: { x: TERMINAL.east, z: TERMINAL_ENTRANCE_Z } },
   { id: 'airport-hangars', name: 'Airport: the airline hangars from the apron', x: AIRPORT_HANGARS[1]!.x + 50, z: AIRPORT_APRON_Z + 18, look: { x: AIRPORT_HANGARS[1]!.x, z: AIRLINE_HANGAR.south } },
@@ -110,6 +115,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'bank', name: 'Bank', poi: 'bank', from: [12, 0] },
   { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
   { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
+  // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
+  // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
+  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

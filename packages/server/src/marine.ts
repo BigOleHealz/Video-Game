@@ -1,4 +1,5 @@
 import {
+  hypotLess,
   CAY_LANDS,
   TUNNEL_PORTAL_LANDS,
   CAYO_PILAR_LANDS,
@@ -576,7 +577,7 @@ export class Marine {
   }
 
   private unseen(x: number, z: number): boolean {
-    for (const p of this.sim.players.values()) if (Math.hypot(p.x - x, p.z - z) < UNSEEN) return false;
+    for (const p of this.sim.players.values()) if (hypotLess(p.x - x, p.z - z, UNSEEN)) return false;
     return true;
   }
 
@@ -1100,7 +1101,7 @@ export class Marine {
     let shyD = HAMMERHEAD_SHY;
     let awake = false;
     for (const p of this.sim.players.values()) {
-      if (Math.hypot(p.x - site.x, p.z - site.z) < HAMMERHEAD_WAKE) awake = true;
+      if (hypotLess(p.x - site.x, p.z - site.z, HAMMERHEAD_WAKE)) awake = true;
       if (!isSwimming(p) || isDead(p)) continue;
       const d = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z);
       if (d < shyD) {

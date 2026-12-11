@@ -2,6 +2,7 @@ import { BAY_BOUNDS, FAR_REGIONS, insidePolygon, regionCoast } from '@game/share
 import { describe, expect, it } from 'vitest';
 import { planSkyline, SkyStyle, WATERFRONT_FROM } from './skyline-plan';
 import { buildGeometry, Skyline } from './skyline';
+import { NEIGHBOUR_GAP, TOWER_TYPES } from './skyline-towers';
 
 const insideBay = (x: number, z: number) => x > BAY_BOUNDS.west + 0.01 && x < BAY_BOUNDS.east - 0.01 && z > BAY_BOUNDS.north + 0.01 && z < BAY_BOUNDS.south - 0.01;
 
@@ -89,9 +90,12 @@ describe('the land across the bay', () => {
   // flat land is under a pixel tall kilometres away. A waterfront of mid-rises now stands under them.
   it('stands Low\'s towers on a waterfront of mid-rises, on its own land', () => {
     const low = planSkyline({ rows: 1, fill: false });
-    const towers = low.parts.filter((p) => p.y0 + p.h > 60);
+    // One per tower (a tower is drawn in several parts, all standing on its centre).
+    const towers = low.towers.filter((t) => t.h > 60);
     const onFront = towers.filter((t) => low.waterfront.some((b) => Math.hypot(b.x - t.x, b.z - t.z) < 450));
-    expect(onFront.length / towers.length).toBeGreaterThan(0.95);
+    // Counted by tower (it was by part, which counted a tower twice when it had a setback): the same three far-north
+    // Northgate towers as before stand more than 450 m from any waterfront block, deep inland.
+    expect(onFront.length / towers.length).toBeGreaterThan(0.94);
     const coarse = FAR_REGIONS.filter((r) => !r.playable).map((r) => regionCoast(r, 320));
     for (const b of low.waterfront) {
       expect(b.h).toBeGreaterThan(12);
@@ -136,5 +140,69 @@ describe('the land across the bay', () => {
     medium.update(1650, -220);
     expect(medium.waterfrontDrawn).toBe(false);
     medium.dispose();
+  });
+
+  // The owner's rule (2026-12-10): a tower design may come back, but never next to another of itself.
+  it('never stands two towers of one design side by side, on any tier', () => {
+    for (const [rows, fill] of [[1, false], [5, true], [6, true]] as const) {
+      const towers = planSkyline({ rows, fill }).towers;
+      for (let i = 0; i < towers.length; i++) {
+        for (let j = i + 1; j < towers.length; j++) {
+          const a = towers[i]!;
+          const b = towers[j]!;
+          if (a.id !== b.id) continue;
+          expect(Math.hypot(a.x - b.x, a.z - b.z), `${a.id} at ${a.x.toFixed(0)},${a.z.toFixed(0)} and ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBeGreaterThanOrEqual(NEIGHBOUR_GAP);
+        }
+      }
+    }
+  });
+
+  it('uses many designs, and lights a crown on one landmark only (#1186: nearly every top glowed)', () => {
+    const medium = planSkyline({ rows: 5 });
+    const used = new Set(medium.towers.map((t) => t.id));
+    expect(used.size).toBeGreaterThanOrEqual(TOWER_TYPES.length - 1);
+    expect(medium.towers.filter((t) => t.id === 'arc-crown').length).toBe(1);
+    // Its three stepped arcs are the only crown parts.
+    expect(medium.parts.filter((p) => p.style === SkyStyle.Crown).length).toBe(3);
+    // The landmark is the tallest tower downtown.
+    const crown = medium.towers.find((t) => t.id === 'arc-crown')!;
+    expect(crown.x).toBeLessThan(BAY_BOUNDS.west);
+    for (const t of medium.towers) if (t.x < BAY_BOUNDS.west) expect(t.h).toBeLessThanOrEqual(crown.h);
+  });
+
+  it('turns every wall of a tower outward and every roof up, whatever its outline', () => {
+    const plan = planSkyline({ rows: 5 });
+    let walls = 0;
+    for (const part of plan.parts.filter((p) => p.shape === 'prism')) {
+      const g = buildGeometry([part], { positions: [], styles: [], tints: [] });
+      const pos = g.attributes.position!;
+      const nor = g.attributes.normal!;
+      const index = g.index!;
+      // The piece's own middle (a piece may stand off its tower's centre, like a sawtooth's steps).
+      let cx = 0;
+      let cz = 0;
+      for (let v = 0; v < pos.count; v++) {
+        cx += pos.getX(v) / pos.count;
+        cz += pos.getZ(v) / pos.count;
+      }
+      for (let t = 0; t < index.count; t += 3) {
+        const [a, b, c] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+        const e1 = [pos.getX(b) - pos.getX(a), pos.getY(b) - pos.getY(a), pos.getZ(b) - pos.getZ(a)];
+        const e2 = [pos.getX(c) - pos.getX(a), pos.getY(c) - pos.getY(a), pos.getZ(c) - pos.getZ(a)];
+        const n = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+        // The winding agrees with the normal the shader lights by, so no face is culled from outside.
+        expect(n[0]! * nor.getX(a) + n[1]! * nor.getY(a) + n[2]! * nor.getZ(a)).toBeGreaterThan(0);
+        if (Math.abs(nor.getY(a)) > 0.5) {
+          expect(nor.getY(a)).toBeGreaterThan(0);
+          continue;
+        }
+        walls++;
+        const mx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+        const mz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+        expect((mx - cx) * nor.getX(a) + (mz - cz) * nor.getZ(a)).toBeGreaterThan(0);
+      }
+      g.dispose();
+    }
+    expect(walls).toBeGreaterThan(1000);
   });
 });
