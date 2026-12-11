@@ -13,7 +13,7 @@ import { placeStart } from '../places';
 import { insideLand } from '../block';
 import { beachGround, carGround, coastWalls, inBay, nearestShore, onLandOrWall, seabedY, SEAWALL_THICKNESS, WATER_LEVEL } from '../../water';
 import { coastGrid } from '../coast-grid';
-import { miamiAtlanticShoreX } from './bank';
+import { miamiAtlanticShoreX, miamiBankY } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_HULLS, MIAMI_LANDS, miamiCentroid, miamiCoastReady, miamiDistance, provideMiamiCoast } from './lands';
 import { COAST_PIECES } from './coast-data';
@@ -231,6 +231,32 @@ describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
     expect(before.colliderCount).toBe(idle);
     physics.dispose();
     before.dispose();
+  });
+});
+
+describe('real Miami: the dredged channels (bank.ts CHANNELS)', () => {
+  const depth = (x: number, z: number) => WATER_LEVEL - seabedY(layout.lands, x, z);
+
+  it('runs the Miami River at about 6 m, Government Cut at about 13 m, and leaves the bay flats at 3 to 4 m', () => {
+    // The river mid-stream: at its mouth, by the Brickell bank, and up past the bends.
+    for (const [x, z] of [[-1200, 4651], [-1500, 4618], [-1900, 4803], [-2449, 4200], [-3100, 3700]] as const) {
+      expect(depth(x, z), `${x}, ${z}`).toBeGreaterThan(5.5);
+      expect(depth(x, z), `${x}, ${z}`).toBeLessThan(7.5);
+    }
+    // Government Cut between South Pointe and Fisher Island, and the Main Channel along Dodge Island.
+    for (const [x, z] of [[4400, 5324], [4200, 5233], [2600, 5150], [1800, 5135]] as const) expect(depth(x, z), `${x}, ${z}`).toBeGreaterThan(12);
+    // The flats off it, and off the river's mouth: as before.
+    for (const [x, z] of [[1000, 5500], [-600, 4300], [2000, 6000]] as const) {
+      expect(depth(x, z), `${x}, ${z}`).toBeGreaterThan(2);
+      expect(depth(x, z), `${x}, ${z}`).toBeLessThan(5);
+    }
+    // Everywhere in the bank's box (a coarse sweep): no deeper than the cut over the fall into the deep channel.
+    for (let x = -3500; x < 5300; x += 97) {
+      for (let z = 1400; z < 7500; z += 101) {
+        const y = miamiBankY(x, z);
+        expect(y).toBeGreaterThanOrEqual(WATER_LEVEL - 13 - 70 - 1e-9);
+      }
+    }
   });
 });
 

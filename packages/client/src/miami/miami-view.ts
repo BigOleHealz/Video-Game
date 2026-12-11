@@ -230,7 +230,24 @@ export function* bedBuild(step = BED_STEP, tile = BED_TILE): Generator<THREE.Buf
     }
     yield;
   }
-  const y = (i: number, j: number) => ys[Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))]!;
+  // A sample on land takes the deepest of the water's within two steps: the bed runs on level under the seawall, not up
+  // to just under the surface there (on a narrow water, the Miami River's 60 to 110 m, every cell has a land corner, and
+  // the bed sloped up to 0.6 m under the water across it: the water drew as the shallows' bright turquoise).
+  const under = Float32Array.from(ys);
+  for (let i = 0; i < ni; i++) {
+    for (let j = 0; j < nj; j++) {
+      if (wet[i * nj + j]) continue;
+      let deepest = Infinity;
+      for (let r = 1; r <= 2 && deepest === Infinity; r++) {
+        for (let a = Math.max(0, i - r); a <= Math.min(ni - 1, i + r); a++) {
+          for (let b = Math.max(0, j - r); b <= Math.min(nj - 1, j + r); b++) if (wet[a * nj + b]) deepest = Math.min(deepest, ys[a * nj + b]!);
+        }
+      }
+      if (deepest < Infinity) under[i * nj + j] = deepest;
+    }
+  }
+  yield;
+  const y = (i: number, j: number) => under[Math.min(ni - 1, Math.max(0, i)) * nj + Math.min(nj - 1, Math.max(0, j))]!;
   const per = Math.max(1, Math.round(tile / step));
   for (let ti = 0; ti < ni - 1; ti += per) {
     for (let tj = 0; tj < nj - 1; tj += per) {
