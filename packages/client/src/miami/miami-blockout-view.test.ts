@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { BlockoutColliders, decodeBlockout, MIAMI_HERO_IDS, MIAMI_LANDS, CITY_WITH_BASE, miamiToWorld } from '@game/shared';
+import { BlockoutColliders, blockoutColliderParts, decodeBlockout, districtOfTile, tileOf, MIAMI_HERO_IDS, MIAMI_LANDS, CITY_WITH_BASE, miamiToWorld } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MiamiBlockoutView } from './miami-blockout-view';
 import { miamiGround } from './miami-ground';
@@ -33,6 +33,21 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(view.counts.triangles).toBeLessThan(400_000);
     view.dispose();
     expect(view.group.parent).toBeNull();
+  });
+
+  it('masses each building in its shipped tile, the one its collider and its district go by (F1 #1569)', () => {
+    const view = new MiamiBlockoutView(d, materials());
+    const massed = new Map<number, number>();
+    for (const [key, buildings] of view.massingTiles) for (const b of buildings) massed.set(b, key);
+    expect(massed.size).toBe(d.ids.length);
+    for (const part of blockoutColliderParts(d)) {
+      for (const b of part.buildings) {
+        expect(massed.get(b)).toBe(part.tile);
+        const { tx, tz } = tileOf(part.tile);
+        expect(districtOfTile(d, tx, tz)).not.toBeNull();
+      }
+    }
+    view.dispose();
   });
 
   it("draws no massing for a hero (its own view draws it), and keeps the hero's collider", () => {
