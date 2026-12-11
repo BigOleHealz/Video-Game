@@ -1,0 +1,57 @@
+{
+ "generated": "2026-12-11T01:09:36Z",
+ "frame": {
+  "origin": "Ocean Drive and 5th Street",
+  "originLonLat": [
+   -80.1319218209989,
+   25.7746580174803
+  ],
+  "originUtm17n": [
+   587042.3982486561,
+   2851015.7623790684
+  ],
+  "miamiOrigin": [
+   4500.0,
+   4100.0
+  ],
+  "rule": "world = (UTM_E - originE, originN - UTM_N) + miamiOrigin; x east, z south, metres"
+ },
+ "mslNavd88": null,
+ "sources": {
+  "footprints": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
+  "heights": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), class-6 roof P90 minus class-2 ground P50",
+  "lidarShift": "OSM outlines moved 0.25 m east and 0.75 m south (the measured offset of the NAD83(2011) LiDAR) while sampling only",
+  "landmarkLocator": "Overture Maps places (CDLA-Permissive-2.0), used only to pick a footprint",
+  "streets": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
+  "landuse": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
+  "shoreline": "NOAA NGS Continually Updated Shoreline Product, East Florida archive 2026-10-22",
+  "landmarks": "Research packet 7bc65fb landmark CSVs (public facts: CVU, developer and operator pages, NOAA LiDAR roof samples). County-derived fields excluded."
+ },
+ "counts": {
+  "buildings": 9412,
+  "parts": 446,
+  "landmarks": 101,
+  "heightSources": {
+   "lidar-2021": 9000,
+   "osm-height": 225,
+   "estimate": 173,
+   "published": 7,
+   "planned": 3,
+   "osm-levels": 4
+  },
+  "landmarksUnresolved": [
+   "abbey-brewing",
+   "bodega-south-beach",
+   "brickell-city-centre-north-squared",
+   "okan-tower",
+   "cipriani",
+   "mercedes-benz-places",
+   "e11even-hotel",
+   "e11even-beyond",
+   "legacy-hotels-and-residences",
+   "downtown-6th",
+   "lofty-brickell",
+   "mandarin-oriental-miami"
+  ]
+ }
+}

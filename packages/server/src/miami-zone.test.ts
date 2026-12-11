@@ -1,0 +1,64 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CITY_WITH_BASE, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
+import { Room } from './room';
+
+beforeAll(() => initPhysics());
+
+const quiet = { traffic: 0, peds: 0, police: false, marine: false, dogs: 0, truck: false, smuggling: false, warships: 0, miamiLingerSeconds: 3 } as const;
+const LINGER = quiet.miamiLingerSeconds;
+
+describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
+  it('builds nothing until a player comes near, then frees every collider it made once nobody has been near for a minute', () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    const physics = room.sim.physics;
+    expect(physics.zones).toEqual(['miami']);
+    const idle = physics.colliderCount;
+    // A player at the spawn: nothing of Miami.
+    const home = room.addPlayer();
+    for (let i = 0; i < 30; i++) room.step();
+    expect(room.miami.active).toBe(false);
+    expect(physics.zoneBuilt('miami')).toBe(0);
+    // A second player starts on Miami Beach (?at=miami): the zone wakes before they're placed, and they stand on its ground.
+    const start = room.startAt('miami');
+    expect(start).not.toBeNull();
+    expect(start!.sea).toBe(false);
+    expect(start!.y).toBeCloseTo(0, 1);
+    expect(room.miami.active).toBe(true);
+    const visitor = room.addPlayer(start!);
+    for (let i = 0; i < 30; i++) room.step();
+    expect(physics.zoneBuilt('miami')).toBeGreaterThan(MIAMI_LANDS.length);
+    // Standing on the slab, not sunk into the sea.
+    expect(room.sim.players.get(visitor.id)!.y).toBeGreaterThan(-0.2);
+    // They go home: the zone lingers a minute, then everything it made is gone.
+    room.removePlayer(visitor.id);
+    for (let i = 0; i < Math.round((LINGER - 1) / TICK_DT); i++) room.step();
+    expect(room.miami.active).toBe(true);
+    for (let i = 0; i < Math.round(2 / TICK_DT); i++) room.step();
+    expect(room.miami.active).toBe(false);
+    expect(physics.colliderCount).toBe(idle);
+    expect(room.sim.players.has(home.id)).toBe(true);
+    room.dispose();
+  }, 120_000);
+
+  it('wakes for anyone within its reach of the Miami sea and is freed with the room', () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    // Out in the channel, past the airport island: still too far.
+    const p = room.addPlayer({ x: 2000, z: 600, yaw: 0 });
+    expect(miamiDistance(2000, 600)).toBeGreaterThan(MIAMI_ZONE_REACH);
+    room.step();
+    expect(room.miami.active).toBe(false);
+    // Swum south to within reach of Miami Beach's north end.
+    const s = room.sim.players.get(p.id)!;
+    s.x = MIAMI_BEACH.west;
+    s.z = MIAMI_BEACH.north - MIAMI_ZONE_REACH + 10;
+    room.step();
+    expect(room.miami.active).toBe(true);
+    room.dispose();
+    expect(room.miami.active).toBe(false);
+  }, 120_000);
+
+  it('lingers a minute by default, and the spawn, the mainland shore and the airport island are all out of its reach', () => {
+    expect(MIAMI_ZONE_LINGER).toBe(60);
+    for (const [x, z] of [[0, 0], [0, 78], [160, 445], [750, 445]] as const) expect(miamiDistance(x, z)).toBeGreaterThan(MIAMI_ZONE_REACH);
+  });
+});

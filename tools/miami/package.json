@@ -1,0 +1,11 @@
+{
+  "name": "@game/miami",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0"
+  }
+}

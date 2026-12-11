@@ -2,6 +2,8 @@ import { edgeOf, insideLand, polygonDistance, polygonDistanceWithin, polygonInsi
 import { CAY_BANK_BOUNDS, cayBankY } from './world/cay-bank';
 import { GLADE_BOX, gladesBedY, gladeWadeY } from './world/glades-bank';
 import { NORTH_POINT_BANK_BOUNDS, northPointBankY } from './world/north-point-bank';
+import { MIAMI_BANK_BOUNDS, miamiBankY } from './world/miami/bank';
+import { MIAMI_CHANNEL, MIAMI_SEA } from './world/miami/frame';
 
 /**
  * The bay: one flat water level (the swell is a few centimetres and stays visual), a seawall along
@@ -49,8 +51,11 @@ export const BAY_BOUNDS: Bounds = { west: -536, east: 5360, north: -810, south: 
  */
 export const GLADE_ANNEX: Bounds = { west: 560, east: 5360, north: -3300, south: 520 };
 
-/** The swimmable, sailable sea: the bay and the glade's annex (an L-shaped union). */
-export const SEA_BOUNDS: readonly Bounds[] = [BAY_BOUNDS, GLADE_ANNEX];
+/**
+ * The swimmable, sailable sea, a union of rectangles: the bay, the glade's annex, and (docs/MIAMI-ISLAND.md) the
+ * channel south past Isla Larga and the Miami sea it opens into.
+ */
+export const SEA_BOUNDS: readonly Bounds[] = [BAY_BOUNDS, GLADE_ANNEX, MIAMI_CHANNEL, MIAMI_SEA];
 
 /** A stretch of the sea's invisible wall: from (x0, z0) to (x1, z1), facing out along (nx, nz). */
 export interface SeaWall {
@@ -62,31 +67,87 @@ export interface SeaWall {
   nz: number;
 }
 
-/** The walls round SEA_BOUNDS' outline (each rectangle's sides, less the stretches inside the other). */
+const inAnyRect = (rects: readonly Bounds[], x: number, z: number): boolean => rects.some((b) => x >= b.west && x <= b.east && z >= b.north && z <= b.south);
+
+/**
+ * The outline of a union of rectangles as walls facing out: each rectangle's sides, less every stretch with sea on its
+ * outer side (inside another rectangle) and less the stretches an earlier rectangle's side already lies along (one
+ * wall where two rectangles share a side), with collinear pieces that meet joined into one.
+ */
+export function rectUnionWalls(rects: readonly Bounds[]): SeaWall[] {
+  const walls: SeaWall[] = [];
+  rects.forEach((b, i) => {
+    const sides = [
+      { along: 'x', at: b.south, lo: b.west, hi: b.east, nx: 0, nz: 1 },
+      { along: 'x', at: b.north, lo: b.west, hi: b.east, nx: 0, nz: -1 },
+      { along: 'z', at: b.east, lo: b.north, hi: b.south, nx: 1, nz: 0 },
+      { along: 'z', at: b.west, lo: b.north, hi: b.south, nx: -1, nz: 0 },
+    ] as const;
+    for (const side of sides) {
+      // Every other rectangle's corners along this side split it; each piece is kept or dropped whole.
+      const cuts = new Set<number>([side.lo, side.hi]);
+      for (const o of rects) for (const v of side.along === 'x' ? [o.west, o.east] : [o.north, o.south]) if (v > side.lo && v < side.hi) cuts.add(v);
+      const ts = [...cuts].sort((p, q) => p - q);
+      for (let k = 0; k + 1 < ts.length; k++) {
+        const [a, c] = [ts[k]!, ts[k + 1]!];
+        if (c - a < 1e-6) continue;
+        const m = (a + c) / 2;
+        const [px, pz] = side.along === 'x' ? [m, side.at] : [side.at, m];
+        // Sea a step outside: no wall here.
+        if (inAnyRect(rects, px + side.nx * 0.5, pz + side.nz * 0.5)) continue;
+        // Already walled by an earlier rectangle's side on the same line, facing the same way.
+        const dup = rects.slice(0, i).some((o) => {
+          const at = side.nx > 0 ? o.east : side.nx < 0 ? o.west : side.nz > 0 ? o.south : o.north;
+          const [lo, hi] = side.along === 'x' ? [o.west, o.east] : [o.north, o.south];
+          return Math.abs(at - side.at) < 1e-6 && m > lo && m < hi;
+        });
+        if (dup) continue;
+        walls.push(side.along === 'x' ? { x0: a, z0: side.at, x1: c, z1: side.at, nx: side.nx, nz: side.nz } : { x0: side.at, z0: a, x1: side.at, z1: c, nx: side.nx, nz: side.nz });
+      }
+    }
+  });
+  // Join pieces end to end on the same line facing the same way.
+  walls.sort((p, q) => p.nx - q.nx || p.nz - q.nz || (p.nz !== 0 ? p.z0 - q.z0 || p.x0 - q.x0 : p.x0 - q.x0 || p.z0 - q.z0));
+  const out: SeaWall[] = [];
+  for (const w of walls) {
+    const last = out[out.length - 1];
+    if (last && last.nx === w.nx && last.nz === w.nz && Math.abs(last.x1 - w.x0) < 1e-6 && Math.abs(last.z1 - w.z0) < 1e-6) {
+      last.x1 = w.x1;
+      last.z1 = w.z1;
+    } else out.push({ ...w });
+  }
+  return out;
+}
+
+/** The walls round SEA_BOUNDS' outline (worked out once: a pure function of constants). */
+const SEA_WALLS = rectUnionWalls(SEA_BOUNDS);
 export function seaWalls(): SeaWall[] {
-  const b = BAY_BOUNDS;
-  const a = GLADE_ANNEX;
-  const walls: SeaWall[] = [
-    { x0: b.west, z0: b.south, x1: b.east, z1: b.south, nx: 0, nz: 1 },
-    { x0: b.east, z0: b.north, x1: b.east, z1: b.south, nx: 1, nz: 0 },
-    { x0: b.west, z0: b.north, x1: b.west, z1: b.south, nx: -1, nz: 0 },
-    { x0: b.west, z0: b.north, x1: a.west, z1: b.north, nx: 0, nz: -1 },
-    { x0: a.east, z0: b.north, x1: b.east, z1: b.north, nx: 0, nz: -1 },
-    { x0: a.west, z0: a.north, x1: a.west, z1: b.north, nx: -1, nz: 0 },
-    { x0: a.east, z0: a.north, x1: a.east, z1: b.north, nx: 1, nz: 0 },
-    { x0: a.west, z0: a.north, x1: a.east, z1: a.north, nx: 0, nz: -1 },
-  ];
-  // Where the annex runs out to the bay's own east wall, the stretch of north wall between them has no length.
-  return walls.filter((w) => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) > 1e-6);
+  return SEA_WALLS.map((w) => ({ ...w }));
 }
 
 /** The box round the whole sea. */
 export const SEA_EXTENT: Bounds = {
-  west: Math.min(BAY_BOUNDS.west, GLADE_ANNEX.west),
-  east: Math.max(BAY_BOUNDS.east, GLADE_ANNEX.east),
-  north: Math.min(BAY_BOUNDS.north, GLADE_ANNEX.north),
-  south: Math.max(BAY_BOUNDS.south, GLADE_ANNEX.south),
+  west: Math.min(...SEA_BOUNDS.map((b) => b.west)),
+  east: Math.max(...SEA_BOUNDS.map((b) => b.east)),
+  north: Math.min(...SEA_BOUNDS.map((b) => b.north)),
+  south: Math.max(...SEA_BOUNDS.map((b) => b.south)),
 };
+
+/**
+ * Metres (x, z) lies outside a union of rectangles (0 inside one), and the unit direction out from the nearest: the
+ * airspace's edge (aircraft.ts) follows the sea's walls (SEA_BOUNDS) this way.
+ */
+export function pastRects(rects: readonly Bounds[], x: number, z: number): { past: number; nx: number; nz: number } {
+  let best = { past: Infinity, nx: 0, nz: 0 };
+  for (const b of rects) {
+    const dx = Math.max(b.west - x, 0, x - b.east);
+    const dz = Math.max(b.north - z, 0, z - b.south);
+    const past = Math.hypot(dx, dz);
+    if (past === 0) return { past: 0, nx: 0, nz: 0 };
+    if (past < best.past) best = { past, nx: (x < b.west ? -dx : dx) / past, nz: (z < b.north ? -dz : dz) / past };
+  }
+  return best;
+}
 
 /**
  * The bay the far land (regions.ts) is drawn round: the sea's walls before it ran east to Isla Larga. The core of the
@@ -153,7 +214,7 @@ export function openSeabedY(x: number, z: number): number {
   const drop = archFloorDrop(x, z);
   // The tropical keys' shallow bank rises out of the deep north of the highway (world/cay-bank.ts).
   // And North Point's flats and Atlantic shelf (world/north-point-bank.ts).
-  return Math.max(drop > 0 ? y + (ARCH_FLOOR - y) * drop : y, cayBankY(x, z), northPointBankY(x, z));
+  return Math.max(drop > 0 ? y + (ARCH_FLOOR - y) * drop : y, cayBankY(x, z), northPointBankY(x, z), miamiBankY(x, z));
 }
 
 /** Where the Arches (sea-arches.ts) meet the plateau's edge: their frame's origin (u out to sea, west; v along, north). */
@@ -616,8 +677,12 @@ export function seabedY(lands: readonly Land[], x: number, z: number): number {
   const b = CAY_BANK_BOUNDS;
   const g = GLADE_BOX;
   const n = NORTH_POINT_BANK_BOUNDS;
+  const m = MIAMI_BANK_BOUNDS;
   const raised =
-    (x >= b.west && x <= b.east && z >= b.north && z <= b.south) || (x >= g.west && x <= g.east && z >= g.north && z <= g.south) || (x >= n.west && x <= n.east && z >= n.north && z <= n.south);
+    (x >= b.west && x <= b.east && z >= b.north && z <= b.south) ||
+    (x >= g.west && x <= g.east && z >= g.north && z <= g.south) ||
+    (x >= n.west && x <= n.east && z >= n.north && z <= n.south) ||
+    (x >= m.west && x <= m.east && z >= m.north && z <= m.south);
   return raised ? Math.max(y, deepSeabedY(x, z)) : y;
 }
 

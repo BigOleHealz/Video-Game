@@ -128,6 +128,11 @@ export interface Land extends Bounds {
   reliefIn?: (x: number, z: number, inland: number) => number;
   /** Seen through the water with a shelf of its own, not merged with a land it touches (the Mudshark portal island). */
   ownShelf?: boolean;
+  /**
+   * Built on demand (docs/MIAMI-ISLAND.md): its colliders wait for the room's zone to wake (Physics.buildZone) and go
+   * when it sleeps, and the client draws it from the zone's own lazy view, not the city's merged ground.
+   */
+  zone?: 'miami';
 }
 
 export interface Pose {

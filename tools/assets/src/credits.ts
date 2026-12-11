@@ -224,6 +224,11 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Trojan Magnum Opus', author: 'Big Ole Healz', license: 'Supplied by the artist', url: '' },
     { title: 'Final Stand (home screen theme)', author: 'Big Ole Healz, made with Suno', license: 'Supplied by the artist', url: '' },
   ],
+  mapData: [
+    { title: 'Map data for Miami: building footprints, streets, rail, parks and land use', author: '© OpenStreetMap contributors, via Overture Maps', license: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' },
+    { title: '2021 Miami-Dade ITD Lidar (building heights and ground levels)', author: 'NOAA Office for Coastal Management', license: 'CC0 1.0', url: 'https://www.fisheries.noaa.gov/inport/item/76028' },
+    { title: 'Continually Updated Shoreline Product (Miami shoreline)', author: 'NOAA National Geodetic Survey', license: 'Public domain', url: 'https://www.fisheries.noaa.gov/inport/item/60812' },
+  ],
   sounds: [
     { title: 'Chrysler LHS tire squeal 04', author: 'audible-edge', license: 'CC0 1.0', url: 'https://freesound.org/people/audible-edge/sounds/71739/' },
     { title: 'Dull thud', author: 'Gregory Weir (gregoryweir)', license: 'Public domain', url: 'https://commons.wikimedia.org/wiki/File:Dull_thud.ogg' },
@@ -231,7 +236,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
   ],
 };
 
-const SECTION_SKIP = /^(animations\/|models\/characters|Pedestrians|Reef scans$|props\/casa|kit\/|Casino interior|materials \(ambientCG|Gulls|Shark-kill|Lounge chair|dolphin$|statue$|props\/garden\/rose-cards|Round 2|Weapons|Bullet|Footsteps|Vehicles and|tire-squeal|vehicle-person-hit)/;
+const SECTION_SKIP = /^(Miami map data|animations\/|models\/characters|Pedestrians|Reef scans$|props\/casa|kit\/|Casino interior|materials \(ambientCG|Gulls|Shark-kill|Lounge chair|dolphin$|statue$|props\/garden\/rose-cards|Round 2|Weapons|Bullet|Footsteps|Vehicles and|tire-squeal|vehicle-person-hit)/;
 
 export function buildCredits(root: string): CreditsData {
   const main = readFileSync(join(root, 'CREDITS.md'), 'utf8');
@@ -279,6 +284,7 @@ export function buildCredits(root: string): CreditsData {
       { id: 'sounds', title: 'Sound effects', blurb: 'Recordings from Freesound and OpenGameArt, trimmed, looped and mixed for the game.', entries: [...sounds.values()].sort(sortBy) },
       { id: 'music', title: 'Music', blurb: 'Played on the home screen, the car radio, at Club Lucero and at the Harbor Key beach club.', entries: CREDITS_MANUAL.music! },
       { id: 'icons', title: 'Icons', blurb: 'The holster selector’s weapon and gear icons, from game-icons.net.', entries: CREDITS_MANUAL.icons! },
+      { id: 'map-data', title: 'Map data', blurb: 'The real Miami area is built from open map data.', entries: CREDITS_MANUAL.mapData! },
       { id: 'software', title: 'Software', entries: CREDITS_MANUAL.software! },
     ],
   };

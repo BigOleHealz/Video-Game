@@ -429,6 +429,27 @@ export class Skyline {
     return this.city.geometry.drawRange.count === this.farCount && this.farCount !== this.nearCount;
   }
 
+  /**
+   * More far sea (apronCells) drawn as the plan's is, with its material (no new shader): real Miami's lazy view adds
+   * Low's south of the plan's (docs/MIAMI-ISLAND.md). Its dispose takes it away again.
+   */
+  addApron(sea: SkyMeshData): { dispose(): void } {
+    const mesh = new THREE.Mesh(seaGeometry(sea), this.apronMaterial);
+    mesh.renderOrder = -1;
+    mesh.name = 'skyline-sea-extra';
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.matrixAutoUpdate = false;
+    this.mesh.add(mesh);
+    return {
+      dispose: () => {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+      },
+    };
+  }
+
   setNight(night: number): void {
     this.night.value = night;
     this.haze.value.copy(HAZE_DAY_COLOR).lerp(HAZE_NIGHT_COLOR, night);

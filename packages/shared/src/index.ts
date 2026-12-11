@@ -50,6 +50,7 @@ export * from './world/cay-bank';
 export * from './world/cay-scrub';
 export * from './world/north-point';
 export * from './world/north-point-bank';
+export * from './world/miami';
 export * from './world/north-point-works';
 export * from './world/the-strip';
 export * from './world/strip-works';
