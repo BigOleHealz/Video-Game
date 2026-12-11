@@ -1390,7 +1390,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     avatar.rotation.x = -pitch; // the body faces local -Z, so nose-down is a turn the other way about X
   };
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
-  const weapons = new Weapons({ light: profile.tier !== 'low' });
+  const weapons = new Weapons({ light: profile.tier !== 'low', shadows: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void Promise.all([assets.instantiate(CARBINE_MODEL), assets.has(CARBINE_SIGHT_MODEL) ? assets.instantiate(CARBINE_SIGHT_MODEL) : Promise.resolve(undefined)]).then(([m, sight]) => weapons.setCarbine(m, sight)).catch((e: unknown) => console.warn('carbine failed to load', e));
   // The shotgun, launcher, flamethrower and sniper rifle download the first time anyone in view holds one (the stand-in

@@ -852,7 +852,8 @@ export class CarFleet {
       // Each left wheel draws its axle's right one (a scanned pair is the same wheel); the front left takes the rear axle
       // too where the rear wheel is the front's size.
       const rearFolds = sameWheel(wheelBox.get('FL'), wheelBox.get('RL'));
-      for (const [lead, others] of [['FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['RL', ['RR']]] as const) {
+      const leads: [Corner, readonly Corner[]][] = [['FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['RL', ['RR']]];
+      for (const [lead, others] of leads) {
         for (const [key, e] of [...groups.entries()]) {
           if (e.mount.kind !== 'wheel' || e.mount.corner !== lead || !this.hubs.has(lead)) continue;
           const also: Corner[] = [];
