@@ -1,0 +1,388 @@
+{
+ "meta": {
+  "source": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), classes 2 and 6; OSM outlines (ODbL-1.0, © OpenStreetMap contributors, via Overture Maps) for the podiums and neighbours",
+  "lidarShift": [
+   0.25,
+   0.75
+  ],
+  "cellM": 0.5,
+  "maxVertices": 16,
+  "tool": "tools/miami/py/handfix.py derive"
+ },
+ "outlines": {
+  "sb-w688392280": {
+   "outline": [
+    [
+     4582.27,
+     3417.12
+    ],
+    [
+     4585.21,
+     3417.75
+    ],
+    [
+     4582.35,
+     3431.19
+    ],
+    [
+     4579.41,
+     3430.57
+    ],
+    [
+     4576.09,
+     3446.22
+    ],
+    [
+     4588.24,
+     3448.81
+    ],
+    [
+     4588.5,
+     3448.52
+    ],
+    [
+     4594.31,
+     3421.15
+    ],
+    [
+     4592.98,
+     3418.63
+    ],
+    [
+     4619.35,
+     3424.24
+    ],
+    [
+     4622.0,
+     3411.76
+    ],
+    [
+     4616.87,
+     3410.67
+    ],
+    [
+     4617.38,
+     3408.27
+    ],
+    [
+     4609.03,
+     3406.68
+    ],
+    [
+     4608.4,
+     3409.61
+    ],
+    [
+     4584.93,
+     3404.62
+    ]
+   ],
+   "outlineSource": "lidar-2021-hand",
+   "roofM": 20.7,
+   "groundNavd88": 1.53,
+   "why": "Clevelander (issue #1195): the OSM L misses roof the LiDAR shows",
+   "method": {
+    "thresholdAboveGroundM": 10.34,
+    "cellM": 0.5,
+    "fit": "right-angled",
+    "angleDeg": 12.0,
+    "toleranceM": 1.5,
+    "misfit": 0.091,
+    "neighboursClipped": 8
+   },
+   "osmOutline": [
+    [
+     4584.08,
+     3404.15
+    ],
+    [
+     4576.19,
+     3446.4
+    ],
+    [
+     4587.17,
+     3449.54
+    ],
+    [
+     4590.84,
+     3420.14
+    ],
+    [
+     4619.77,
+     3424.35
+    ],
+    [
+     4623.25,
+     3411.61
+    ]
+   ],
+   "areaM2": {
+    "osm": 852.6,
+    "lidar": 825.8
+   },
+   "roofMWas": 20.68,
+   "anchor": {
+    "distanceM": 5.07,
+    "osmDistanceM": 5.19
+   },
+   "overlapM2": {}
+  }
+ },
+ "towers": [
+  {
+   "buildingId": "bk-w300510113",
+   "name": null,
+   "podiumRoofM": 26.25,
+   "roofTopM": 133.19,
+   "thresholdAboveGroundM": 79.72,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300510112",
+     "name": "Espirito Santo Plaza",
+     "roofM": 141.0,
+     "spillM2": 60.4
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300465824",
+   "name": null,
+   "podiumRoofM": 17.66,
+   "roofTopM": 44.01,
+   "thresholdAboveGroundM": 30.84,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300465823",
+     "name": "Camden Brickell",
+     "roofM": 45.08,
+     "spillM2": 115.2
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300486581",
+   "name": null,
+   "podiumRoofM": 40.31,
+   "roofTopM": 154.28,
+   "thresholdAboveGroundM": 97.3,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300486578",
+     "name": "Brickell World Plaza",
+     "roofM": 153.95,
+     "spillM2": 194.9
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300211768",
+   "name": "Plaza on Brickell",
+   "podiumRoofM": 34.1,
+   "roofTopM": 135.25,
+   "thresholdAboveGroundM": 84.68,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300211767",
+     "name": "Plaza on Brickell Tower II",
+     "roofM": 138.48,
+     "spillM2": 153.5
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w435532183",
+   "name": null,
+   "podiumRoofM": 16.91,
+   "roofTopM": 38.22,
+   "thresholdAboveGroundM": 27.56,
+   "shafts": [
+    {
+     "outline": [
+      [
+       -1615.0,
+       5232.5
+      ],
+      [
+       -1615.0,
+       5226.0
+      ],
+      [
+       -1625.99,
+       5226.0
+      ],
+      [
+       -1625.5,
+       5233.0
+      ]
+     ],
+     "roofM": 38.23,
+     "nRoof": 1233,
+     "areaM2": 72.6,
+     "sizeM": [
+      11.0,
+      7.0
+     ],
+     "fit": {
+      "fit": "simplified",
+      "toleranceM": 0.5,
+      "misfit": 0.025
+     }
+    }
+   ],
+   "neighbourTowers": []
+  },
+  {
+   "buildingId": "bk-w300204849",
+   "name": "The Four Ambassadors",
+   "podiumRoofM": 8.92,
+   "roofTopM": 51.91,
+   "thresholdAboveGroundM": 30.41,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300204847",
+     "name": "Tower 2",
+     "roofM": 59.76,
+     "spillM2": 145.4
+    },
+    {
+     "id": "bk-w300204848",
+     "name": "Tower 1",
+     "roofM": 59.17,
+     "spillM2": 35.2
+    },
+    {
+     "id": "bk-w570388347",
+     "name": "Four Ambassadors Park",
+     "roofM": 55.07,
+     "spillM2": 5.9
+    },
+    {
+     "id": "bk-w300204846",
+     "name": "Tower 3",
+     "roofM": 60.38,
+     "spillM2": 32.8
+    },
+    {
+     "id": "bk-w300204845",
+     "name": "Tower 4",
+     "roofM": 58.98,
+     "spillM2": 118.3
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300220079",
+   "name": "Icon Brickell",
+   "podiumRoofM": 43.63,
+   "roofTopM": 170.11,
+   "thresholdAboveGroundM": 106.87,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w296968438",
+     "name": "Icon Brickell North Tower",
+     "roofM": 186.67,
+     "spillM2": 138.1
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300757099",
+   "name": null,
+   "podiumRoofM": 20.28,
+   "roofTopM": 120.33,
+   "thresholdAboveGroundM": 70.31,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w117631372",
+     "name": "Two Tequesta Point",
+     "roofM": 123.04,
+     "spillM2": 24.9
+    }
+   ]
+  },
+  {
+   "buildingId": "dt-w467885115",
+   "name": null,
+   "podiumRoofM": 6.76,
+   "roofTopM": 46.99,
+   "thresholdAboveGroundM": 26.88,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "dt-w467885096",
+     "name": "Building 5000",
+     "roofM": 43.57,
+     "spillM2": 41.1
+    }
+   ]
+  },
+  {
+   "buildingId": "dt-w463466533",
+   "name": null,
+   "podiumRoofM": 16.77,
+   "roofTopM": 63.59,
+   "thresholdAboveGroundM": 40.18,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "dt-w436121828",
+     "name": "Miami-Dade Children's Courthouse and Juvenile Justice Center",
+     "roofM": 68.17,
+     "spillM2": 172.1
+    }
+   ]
+  },
+  {
+   "buildingId": "bk-w300491449",
+   "name": "Brickell on the River",
+   "podiumRoofM": 36.1,
+   "roofTopM": 124.16,
+   "thresholdAboveGroundM": 80.13,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "bk-w300491446",
+     "name": "Brickell on the River South Tower",
+     "roofM": 141.54,
+     "spillM2": 84.0
+    },
+    {
+     "id": "bk-w231873520",
+     "name": "Brickell on the River North Tower",
+     "roofM": 135.18,
+     "spillM2": 137.7
+    }
+   ]
+  },
+  {
+   "buildingId": "sb-w263002543",
+   "name": "Flamingo Point",
+   "podiumRoofM": 45.57,
+   "roofTopM": 91.83,
+   "thresholdAboveGroundM": 68.7,
+   "shafts": [],
+   "neighbourTowers": [
+    {
+     "id": "sb-w263066057",
+     "name": "Flamingo Point",
+     "roofM": 99.25,
+     "spillM2": 59.1
+    }
+   ]
+  }
+ ],
+ "skipped": [
+  {
+   "buildingId": "dt-w290629021",
+   "name": "Freedom Tower at Miami Dade College",
+   "why": "OSM building parts already hold the tower (8 parts, best roof 0.02 m from roofTopM)"
+  }
+ ]
+}

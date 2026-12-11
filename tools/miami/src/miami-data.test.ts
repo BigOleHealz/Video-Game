@@ -45,6 +45,30 @@ const signedArea = (ring: Pt[]): number =>
     return s + (x0 * z1 - x1 * z0);
   }, 0) / 2;
 const dist = (a: Pt, b: Pt): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function distToSegment(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+}
+const edgeDist = (ring: Pt[], p: Pt): number =>
+  Math.min(...ring.map((a, i) => distToSegment(p, a, ring[(i + 1) % ring.length]!)));
+function inside(ring: Pt[], [x, z]: Pt): boolean {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i]!;
+    const [xj, zj] = ring[j]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+/** How far a point lies inside a ring (negative: outside). */
+const depthInside = (ring: Pt[], p: Pt): number => (inside(ring, p) ? 1 : -1) * edgeDist(ring, p);
+/** 0 inside or on the outline, else the distance to its edge. */
+const distToOutline = (ring: Pt[], p: Pt): number => (inside(ring, p) ? 0 : edgeDist(ring, p));
+/** Gap between two outlines, from their corners (enough for footprints that touch or nearly do). */
+const distOutlines = (a: Pt[], b: Pt[]): number =>
+  Math.min(...a.map((p) => distToOutline(b, p)), ...b.map((p) => distToOutline(a, p)));
 
 describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
   // Roof values the packet measured from the 2021 NOAA LiDAR (or the county model, as a bound), and the roofs we
@@ -73,6 +97,55 @@ describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
 
   it('Breakwater sits within 3 m of the packet anchor', () => {
     expect(dist(centroid(buildingOf('breakwater').outline), world([84.3, -589.34]))).toBeLessThanOrEqual(3);
+  });
+
+  it('Clevelander: the outline is redrawn from the LiDAR roof plan, as close to the packet anchor as the roof goes', () => {
+    // The anchor (a county roof-part centre) sits on the open pool deck: the nearest LiDAR roof point of any
+    // height is 4.87 m from it, so no honest outline reaches 3 m (a known spot-check miss). The hand fix moved
+    // the west wing about 3 m east onto the roof; OSM's L was 5.19 m away.
+    const b = buildingOf('clevelander');
+    expect(b.outlineSource).toBe('lidar-2021-hand');
+    expect(b.outline.length).toBeLessThanOrEqual(16);
+    expect(distToOutline(b.outline, world([98.37, -673.52]))).toBeLessThanOrEqual(5.19);
+    expect(Math.abs(b.roofM - 20.53)).toBeLessThanOrEqual(0.5);
+    // No more than a sliver over any neighbour's (OSM) footprint.
+    for (const n of buildings.items) {
+      if (n.id === b.id || dist(centroid(n.outline), centroid(b.outline)) > 80) continue;
+      for (const p of b.outline) expect(depthInside(n.outline, p), n.id).toBeLessThanOrEqual(0.5);
+      for (const p of n.outline) expect(depthInside(b.outline, p), n.id).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('gives every tower drawn inside its podium polygon its tower: a LiDAR shaft part or the neighbouring footprint', () => {
+    const towers = buildings.items.filter((b) => b.lidarFlags?.includes('tower-in-podium'));
+    expect(towers.length).toBe(13);
+    let withPart = 0;
+    for (const b of towers) {
+      const parts = buildings.parts.filter((p) => p.buildingId === b.id && p.roofM !== undefined);
+      if (parts.some((p) => Math.abs(p.roofM! - b.roofTopM!) <= 3)) {
+        withPart++;
+        continue;
+      }
+      // Otherwise the "tower" is a neighbouring OSM tower whose roof overhangs the shared edge: it touches the
+      // podium and its roof is near the podium polygon's top tier (docs/miami/approximations.md).
+      expect(b.towerIds?.length, b.id).toBeGreaterThan(0);
+      const gaps = b.towerIds!.map((id) => {
+        const t = byId.get(id);
+        expect(t, id).toBeTruthy();
+        expect(distOutlines(t!.outline, b.outline), id).toBeLessThanOrEqual(1.5);
+        return Math.abs(t!.roofM - b.roofTopM!);
+      });
+      expect(Math.min(...gaps), b.id).toBeLessThanOrEqual(Math.max(10, 0.1 * b.roofTopM!));
+    }
+    expect(withPart).toBe(2); // Freedom Tower (OSM parts) and bk-w435532183 (a LiDAR shaft)
+    for (const p of buildings.parts.filter((x) => x.id.startsWith('pt-lidar-'))) {
+      expect(p.outlineSource, p.id).toBe('lidar-2021');
+      expect(p.roofSource, p.id).toBe('lidar-2021');
+      expect(p.outline.length, p.id).toBeLessThanOrEqual(16);
+      expect(signedArea(p.outline), p.id).toBeLessThan(0);
+      const podium = byId.get(p.buildingId!)!;
+      for (const pt of p.outline) expect(depthInside(podium.outline, pt), p.id).toBeGreaterThanOrEqual(-0.05);
+    }
   });
 
   it('Brickell City Centre: three shafts, each an OSM part holding its LiDAR roof sample', () => {

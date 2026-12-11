@@ -19,7 +19,7 @@ Built from the shipping data (OSM outlines, our LiDAR heights). Tolerance: roof 
 
 | Check | Expected | Built | Error | Pass | Note |
 | --- | ---: | ---: | ---: | --- | --- |
-| Clevelander main roof | 20.53 | 20.68 | 0.15 | yes | packet LiDAR on the county roof part |
+| Clevelander main roof | 20.53 | 20.7 | 0.17 | yes | packet LiDAR on the county roof part |
 | Breakwater main roof | 15.78 | 15.73 | -0.05 | yes | packet LiDAR |
 | Carlyle roof | 16.07 | 15.65 | -0.42 | yes | packet LiDAR; OSM outline differs from the county part |
 | Miami Tower roof | 184.1 | 183.75 | -0.35 | yes | county model roof part (bound); architectural top 190.5 |
@@ -28,7 +28,7 @@ Built from the shipping data (OSM outlines, our LiDAR heights). Tolerance: roof 
 | Brickell City Centre Rise | 158.28 | 158.89 | 0.61 | **no** | OSM part P90 vs packet 6x6 m window |
 | Brickell City Centre EAST | 156.06 | 161.02 | 4.96 | **no** | OSM part P90 vs packet 6x6 m window |
 | Brickell City Centre Reach | 158.36 | 158.4 | 0.04 | yes | OSM part P90 vs packet 6x6 m window |
-| Clevelander position | centroid ≤ 3 m | centroid 5.78 m, edge 5.19 m | 5.78 | **no** | anchor is a county roof-part centroid; OSM draws the hotel as one L-shaped polygon |
+| Clevelander position | centroid ≤ 3 m | centroid 4.98 m, edge 5.08 m | 4.98 | **no** | anchor is a county roof-part centroid; OSM draws the hotel as one L-shaped polygon |
 | Breakwater position | centroid ≤ 3 m | centroid 0.93 m, edge 0.0 m | 0.93 | yes |  |
 | Miami Tower position | centroid ≤ 3 m | centroid 21.57 m, edge 1.94 m | 21.57 | **no** | county polygon spans three OSM footprints |
 
@@ -36,7 +36,7 @@ Built from the shipping data (OSM outlines, our LiDAR heights). Tolerance: roof 
 
 - **Brickell City Centre Rise:** the OSM part's P90 roof is 0.6 m above the packet's 6×6 m roof window. MI8 builds the shaft to the window value (158.28 m, NOAA LiDAR) kept in landmarks.json.
 - **Brickell City Centre EAST:** the OSM part holds a rooftop element up to about 166 m (P99) above the 156.06 m roof window, so its P90 is 5 m high. MI8 builds the shaft to the window value.
-- **Clevelander position:** the packet anchor is the centre of one county roof part; OSM draws the hotel as one L-shaped polygon whose edge is 5.2 m from the anchor, and the LiDAR shows roof there that the OSM outline misses. The roof height agrees (+0.15 m). MI3 fixes the outline by hand from the LiDAR roof plan (and it is worth fixing in OSM).
+- **Clevelander position:** the packet anchor is the centre of one county roof part, and it sits on the open pool deck (LiDAR ground at 0.7 m; the nearest roof point of any height is 4.9 m away). OSM's L-shaped outline was 5.2 m from it and about 3 m west of the LiDAR roof; the hand fix from the LiDAR roof plan (handfix.py, `outlineSource: lidar-2021-hand`) moves the west wing onto the roof, but the anchor stays about 5 m from the edge because there is no roof nearer. Roof height agrees (+0.17 m).
 - **Miami Tower position:** the county roof part spans three OSM footprints (the tower and its garage blocks); their union is 2.4 m from the anchor and the tower polygon's edge 1.9 m. Same building.
 
 ## Frame and datum
@@ -549,6 +549,27 @@ Measured, but worth a look: `multi-level` means the roof spread is large (steppe
 | sb-w277037899 | Urbanica The Kaskades South Beach | multi-level | 15.1 | 15.92 |
 | sb-w433295781 |  | multi-level | 9.43 | 9.37 |
 | sb-w255410036 | Nassau Suite Hotel | multi-level | 14.68 | 14.66 |
+
+## Hand-fixed outlines and LiDAR tower shafts
+
+Traced by `tools/miami/py/handfix.py` from the NOAA 2021 LiDAR roof plan (class-6 points rasterised at 0.5 m, gaps closed, the main region kept, fitted with right angles where the building has them or simplified, at most 16 corners) and recorded in `tools/miami/py/handfix.json`; build.py re-applies them. Points are moved back by the LiDAR shift before the outline is drawn, so outlines sit in the OSM frame. A `tower-in-podium` polygon gets a shaft part only where roof points between the podium/top midpoint and the top (+5 m) form a region at least 6 m wide more than 4 m from every neighbouring footprint; otherwise the tower is a neighbouring OSM building whose roof overhangs the shared edge, named in the podium's `towerIds`: MI3 builds the podium at `roofM` and leaves the tower to that footprint.
+
+| Building | Name | Fix | Area (m²) | Roof (m) | Method |
+| --- | --- | --- | ---: | ---: | --- |
+| sb-w688392280 | Clevelander (issue #1195) | outline from LiDAR (`lidar-2021-hand`), clipped to neighbours | 852.6 → 825.8 | 20.68 → 20.7 | roof points ≥ 10.34 m above ground; right-angled, 1.5 m; packet anchor 5.07 m from the edge (OSM: 5.19 m) |
+| bk-w300510113 |  | none: the tower is the neighbouring OSM footprint `bk-w300510112` Espirito Santo Plaza (141.0 m), listed in `towerIds` | 60.4 m² of its roof inside | top 133.19, podium 26.25 | every roof point above 79.72 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w300465824 |  | none: the tower is the neighbouring OSM footprint `bk-w300465823` Camden Brickell (45.08 m), listed in `towerIds` | 115.2 m² of its roof inside | top 44.01, podium 17.66 | every roof point above 30.84 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w300486581 |  | none: the tower is the neighbouring OSM footprint `bk-w300486578` Brickell World Plaza (153.95 m), listed in `towerIds` | 194.9 m² of its roof inside | top 154.28, podium 40.31 | every roof point above 97.3 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w300211768 | Plaza on Brickell | none: the tower is the neighbouring OSM footprint `bk-w300211767` Plaza on Brickell Tower II (138.48 m), listed in `towerIds` | 153.5 m² of its roof inside | top 135.25, podium 34.1 | every roof point above 84.68 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w435532183 |  | shaft part `pt-lidar-bk-w435532183-1` (11.0 × 7.0 m) | 72.6 | 38.23 (top 38.22, podium 16.91) | roof points ≥ 27.56 m above ground; simplified, 0.5 m |
+| bk-w300204849 | The Four Ambassadors | none: the towers are the neighbouring OSM footprints `bk-w300204847` Tower 2 (59.76 m), `bk-w300204848` Tower 1 (59.17 m), `bk-w570388347` Four Ambassadors Park (55.07 m), `bk-w300204846` Tower 3 (60.38 m), `bk-w300204845` Tower 4 (58.98 m), listed in `towerIds` | 337.6 m² of their roof inside | top 51.91, podium 8.92 | every roof point above 30.41 m is within 4 m of them (balconies, facade, misregistration); no shaft of its own |
+| bk-w300220079 | Icon Brickell | none: the tower is the neighbouring OSM footprint `bk-w296968438` Icon Brickell North Tower (186.67 m), listed in `towerIds` | 138.1 m² of its roof inside | top 170.11, podium 43.63 | every roof point above 106.87 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w300757099 |  | none: the tower is the neighbouring OSM footprint `bk-w117631372` Two Tequesta Point (123.04 m), listed in `towerIds` | 24.9 m² of its roof inside | top 120.33, podium 20.28 | every roof point above 70.31 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| dt-w467885115 |  | none: the tower is the neighbouring OSM footprint `dt-w467885096` Building 5000 (43.57 m), listed in `towerIds` | 41.1 m² of its roof inside | top 46.99, podium 6.76 | every roof point above 26.88 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| dt-w463466533 |  | none: the tower is the neighbouring OSM footprint `dt-w436121828` Miami-Dade Children's Courthouse and Juvenile Justice Center (68.17 m), listed in `towerIds` | 172.1 m² of its roof inside | top 63.59, podium 16.77 | every roof point above 40.18 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| bk-w300491449 | Brickell on the River | none: the towers are the neighbouring OSM footprints `bk-w300491446` Brickell on the River South Tower (141.54 m), `bk-w231873520` Brickell on the River North Tower (135.18 m), listed in `towerIds` | 221.7 m² of their roof inside | top 124.16, podium 36.1 | every roof point above 80.13 m is within 4 m of them (balconies, facade, misregistration); no shaft of its own |
+| sb-w263002543 | Flamingo Point | none: the tower is the neighbouring OSM footprint `sb-w263066057` Flamingo Point (99.25 m), listed in `towerIds` | 59.1 m² of its roof inside | top 91.83, podium 45.57 | every roof point above 68.7 m is within 4 m of it (balconies, facade, misregistration); no shaft of its own |
+| dt-w290629021 | Freedom Tower at Miami Dade College | none: OSM building parts already hold the tower (8 parts, best roof 0.02 m from roofTopM) | | | |
 
 ## Estimated heights
 
