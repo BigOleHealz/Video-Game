@@ -162,7 +162,7 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 - One record per hero: volumes, bays, signs and site items.
 - Adding a hero means adding a JSON file and its id. There is no code change.
 
-**Destruction ids** (MI2): chunk `slot << 16 | local`, building `slot << 10 | local`; core-city ids are unchanged. **TARGET #1574:** the slot comes from the building's tile's district (`districtOfTile`, `tiles/index.json`), not MI2's `Footprint.district` order (MI2 wasn't merged when #1569 landed, so its re-key moves to #1574).
+**Destruction ids** (§9): a kit district's chunk is `slot << 16 | local` and its building `slot << 10 | local`, the slot being the canonical district's from the grid (`MIAMI_DISTRICT_SLOTS`, checked against `tiles/index.json`); a polygon building's chunk is `(POLY_SLOT + b) * 65536 + local` and its building index `POLY_INDEX + b`, where `b` is its blockout index. Core-city ids are unchanged.
 
 ## 6. Runtime contracts
 
@@ -196,9 +196,7 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 - `MIAMI_HERO_IDS` buildings skip massing.
 - **TARGET #1573:** they also skip the shared collider parts. Their colliders come from their facade volumes and site items, as their own keyed parts. Today a hero's collider is MI3's flat prism to `roofM`, which leaves invisible walls over lower wings and a pool deck you can't walk on.
 
-**Destruction** (MI2, unmerged)
-- Fracture works on axis-aligned rectangle `Footprint`s. Miami buildings are polygons.
-- **TARGET #1574** chooses between polygon fracture and oriented-box footprints. Destructible ids get their own collider parts, and MI2's district lifecycle is driven by `MiamiZone`.
+**Destruction** (MI2 merged; polygon model chosen by #1574): see §9.
 
 **AI** (MI12)
 - Traffic, pedestrians, police and pursuit are per room, but they are built once from the city layout.
@@ -253,3 +251,28 @@ The order these run in, and what each content ticket waits for, is in [ROADMAP.m
 - MI4's carriageways as viaducts;
 - MI2's per-district id slots;
 - data-driven hero records.
+
+## 9. Destruction of polygon buildings (F6, #1574)
+
+**The choice: polygon fracture in each building's own turned frame, done lazily per building.** Not oriented-box footprints. Measured on the blockout (7,837 buildings): 91% are right-angled (95% of their wall length within 4 degrees of one direction), but 22% stand turned about 37 degrees (South Beach) and 9% have diagonal or curved walls; 98.7% are one prism; the median is 6.6 m tall, 828 are over 15 m and 121 over 100 m. Boxes on the world's axes would cut every South Beach wall on the diagonal, and boxes fitted to a building leave invisible walls wherever the outline isn't a rectangle. So a building is cut along a grid turned to its own dominant wall direction and snapped to its corners, and what is drawn and what collides are the same pieces.
+
+**Lazy, per building.** Nothing of a Miami building exists in `Destruction` until something hits it. Standing whole it is what MI3 made it: triangles in its tile's shared collider part and in its tile's merged massing mesh. Its first hit (a blast's `Destruction.near` reaching its footprint, a vehicle's hard impact on its wall, or a chunk id from the server) fractures that one building, takes it out of its shared part (the part is made again without it: parts are about 200 triangles) and gives it chunk colliders; the client cuts it out of the massing and draws its own mesh. Its rebuild (10 minutes after its last damage, the room's `Rebuilds`), or a sweep that finds it fractured but whole, frees its table and puts it back in the shared part and the massing. Districts are not fractured as a whole: a district of 4,000 buildings would be about a million chunks.
+
+**Which buildings:** the blockout ships a `destructible` bit per building (`flags` stream; `buildings.json` carries `destructible`, stamped by `tools/miami/py/grid.py`): every building except the heroes (`MIAMI_HERO_IDS`, drawn by their own views; #1573 gives them their own collider parts and MI14 their own chunks). A room option switches the whole model (`MIAMI_DESTRUCTION=0` on the server turns it off; the Hello tells the client).
+
+**Fracture** (`shared/world/miami/poly-fracture.ts`, pure and deterministic):
+- Frame: origin at the building's owner cell's corner-independent anchor (its outline's first vertex), yaw = the length-weighted dominant edge direction mod 90 degrees. Grid lines along both frame axes at every distinct vertex coordinate (merged when closer than 1 m), then subdivided to at most the cell size.
+- Storey bands: equal bands of about 3.4 m from the base to the roof (`Storeys`: `ground = floorHeight`), so `storeyFloor` holds.
+- Pieces, in id order: per prism, per band, **wall** pieces (each outline and hole edge cut at the grid lines, one straight piece a chunk, an oriented box 0.3 m thick inside the outline); **slab** tiles (each band's floor above the first, per grid cell inside the outline: a box, or for a cell a diagonal wall crosses its exact clipped polygon); **roof** tiles at the prism's top; **partition** panels on every other inner grid line with gaps for doorways (the rooms a blown facade shows).
+- A size ladder keeps a building under about 1,000 chunks: cell 3.5 m and one storey a band for ordinary buildings, wider cells and two to four storeys a band for the biggest.
+- A chunk (`Chunk`) holds its world centre, its half extents in its own turn and that turn (`yaw`), so anything reading a chunk as a box is right about where it is. The rules (touching, support, storeys, lopsided) run on each chunk's box in the building's frame (`Table.rule`), so they are the core city's rules unchanged.
+
+**Rules** (the core's, `shared/destruction.ts`): buildings of four bands or more stand by the tower storey rule (a band fails under half its wall length, three failed bands crush to the street, a lopsided failure topples); lower ones by connection plus `hangingWalls`. A topple is worked out in the building's frame (`toppleBlock` on its frame footprint) and falls along one of the building's own four axes; its obstacles are the Miami buildings round it (their roof heights from the blockout, or what still stands of a fractured one) as boxes in that frame. Landing spots, crush (250), neighbours' breaks (`near`, which fractures them at their first hit), the debris field and the mound are placed back through the frame (`Mound.yaw`).
+
+**Ids and wire:** see Destruction ids in §5. Chunk ids were already 32-bit; Rebuild and Topple building indices become 32-bit (protocol bump, round-trip tests). A client without the blockout (far from Miami) keeps a polygon building's chunk ids aside and applies them when its blockout loads.
+
+**Lifecycle:** `MiamiZone` owns it. Awake with the blockout loaded, it gives the simulation the polygon source; asleep, every fractured building is stood up (clients are told through the rebuild) and freed, and the source is taken away. MI2's kit districts in Miami (today only the development test block) take their name and slot from the grid's canonical districts and are woken and freed by the zone too.
+
+**What it costs:** measured numbers are in the PR and in `docs/DESTRUCTION.md` ("Miami's polygon buildings").
+
+**Not yet:** fire cells, window holes, venue props (MI14); heroes; the far proxy still shows a collapsed building whole from beyond the massing's range; ground heights other than the datum (#1571 passes `baseY`).
