@@ -114,18 +114,22 @@ export const PLACES: readonly PlaceSpec[] = [
   // MI3's true-scale blockout (every building as plain massing at its real height; docs/MIAMI-ISLAND.md phase MI3).
   // Ocean Drive at 8th Street, on the Lummus Park side, looking north up the drive past the hotels.
   { id: 'ocean-drive', name: 'Miami: Ocean Drive at 8th Street', x: 4580, z: 3765, look: { x: 4603, z: 3600 } },
-  // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive.
-  { id: 'lummus-park', name: 'Miami: Lummus Park lawn', x: 4615, z: 3560, look: { x: 4540, z: 3545 } },
+  // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive (the lawn in front).
+  { id: 'lummus-park', name: 'Miami: Lummus Park lawn', x: 4645, z: 3560, look: { x: 4540, z: 3545 } },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', x: 4265, z: 4096, look: { x: 4300, z: 3950 } },
-  // The Riverwalk on the Miami River's north bank by its mouth, looking upriver with Brickell across the water.
-  { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', x: -1199, z: 4615, look: { x: -1600, z: 4660 } },
+  // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
+  // water with Downtown's towers on the right bank and Brickell's on the left.
+  { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', x: -1200, z: 4684, look: { x: -1500, z: 4610 } },
   // Brickell Key's west side, facing Brickell's towers across the water.
   { id: 'brickell-key', name: 'Miami: Brickell Key, facing Brickell', x: -978, z: 4911, look: { x: -1350, z: 4930 } },
   // Brickell Avenue at SE 8th Street, looking north up the avenue towards the river.
   { id: 'brickell-ave', name: 'Miami: Brickell Avenue at SE 8th Street', x: -1405, z: 5090, look: { x: -1392, z: 4900 } },
-  // Brickell Key's southern tip, looking across the water at the Brickell and Downtown towers.
-  { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the bay from Brickell Key', x: -786, z: 5310, look: { x: -1300, z: 4900 } },
+  // Brickell Key's south-west seawall (its open south end), looking west across the water at Brickell's bayfront
+  // towers (Panorama ahead, the Four Seasons to the left).
+  { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the water from Brickell Key', x: -846, z: 5243, look: { x: -1330, z: 5330 } },
+  // Out on Biscayne Bay south-east of Brickell Key, looking north-west at Brickell Key, Brickell and Downtown.
+  { id: 'bay', name: 'Miami: Biscayne Bay, the skyline from the water', x: -450, z: 5650, look: { x: -1250, z: 5000 }, sea: true },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
