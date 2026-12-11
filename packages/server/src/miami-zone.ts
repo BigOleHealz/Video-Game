@@ -44,7 +44,8 @@ const START_REACH = 12;
  *
  * It holds the ground's colliders (Physics.openZone and fillZone: the coast's ground and its seawalls) and, from MI3,
  * every building's (a few triangle meshes a tile, world/miami/blockout-physics.ts, from the blockout data this module
- * imports; the meshes aren't kept: Rapier holds its own copy). Waking makes nothing: the ground, seawalls and buildings
+ * imports; the meshes aren't kept: Rapier holds its own copy), the hero hotels each as a part of its own, made from
+ * their facade records (loadMiamiHeroes, deco-facade.ts heroColliders, issue #1573). Waking makes nothing: the ground, seawalls and buildings
  * come a fixed share a tick, nearest the players first, and at once within BUILD_NOW of one; the buildings' data loads
  * at the first wake, between ticks (loadMiamiBlockout). Measured (perf/miami-zone.ts, a 4-core cloud dev box,
  * 2026-12-11, after the warm-up's prime): the wake tick 3.4 to 4 ms, a place link's join 6 to 8 ms, then ~540 ticks
