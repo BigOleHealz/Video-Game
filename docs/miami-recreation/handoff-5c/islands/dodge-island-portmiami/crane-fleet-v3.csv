@@ -1,0 +1,14 @@
+operating_id,oem_serial,manufacturer,published_service_year,published_wharf_checked_2026_12_11,operator_status,max_outreach_m,max_hoisting_height_under_spreader_m,operator_source_url,family_spec_source_url,movement_note,movement_source_url
+C4,,Kocks,1988,6,scheduled for decommission,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,2026-09–2027-06 disposal program,https://cranemgt.com/projects
+C5,,Kocks,1988,6,in service,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C6,,Kocks,1988,6,in service,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C7,,ZPMC,1995,5,in service,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C8,,ZPMC,1995,5,in service,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C9,,ZPMC,1995,5,in service,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,"Wharf II to V, 2025-09–10",https://cranemgt.com/projects
+C10,,ZPMC,1995,1,scheduled for decommission,45.4,30.5,https://cranemgt.com/,https://cranemgt.com/cranes,2026-09–2027-06 disposal program,https://cranemgt.com/projects
+C11,,ZPMC,2005,4,in service,65,40,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C12,,ZPMC,2005,4,out of service for repair,65,40,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C13,,ZPMC,2013,3,in service,68,43,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C14,,ZPMC,2013,3,in service,68,43,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C15,,ZPMC,2013,2,out of service for repair,68,43,https://cranemgt.com/,https://cranemgt.com/cranes,,
+C16,,ZPMC,2013,2,in service,68,43,https://cranemgt.com/,https://cranemgt.com/cranes,,

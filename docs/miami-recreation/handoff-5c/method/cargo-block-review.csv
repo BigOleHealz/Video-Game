@@ -1,0 +1,30 @@
+group_id,visual_sector,x_m,z_m,status,note
+cargo-20251117-w01,west,-4192,258,counted,Blue container stacks on the southwest pad
+cargo-20251117-w02,west,-3878,329,counted,Loaded storage run along the warehouse apron
+cargo-20251117-w03,west,-3855,401,uncertain,Scattered short stacks near the quay loading apron
+cargo-20251117-w04,west,-3525,374,counted,Northern long storage group behind a through aisle
+cargo-20251117-w05,west,-3500,417,counted,Parallel middle storage group between working aisles
+cargo-20251117-w06,west,-3468,458,counted,Parallel southern storage group above the apron
+cargo-20251117-w07,west,-3430,558,uncertain,Partly occupied open apron with mixed staging
+cargo-20251117-m01,middle,-2932,367,counted,North inland stacking group west of the open staging area
+cargo-20251117-m02,middle,-2842,431,uncertain,Short discontinuous inland runs near processing pad
+cargo-20251117-m03,middle,-3270,630,counted,Blue stacks west of the central warehouse and roadway
+cargo-20251117-m04,middle,-3180,724,counted,Separate blue storage pad behind the wharf
+cargo-20251117-m05,middle,-3077,610,counted,Large blue storage group west of curved access aisle
+cargo-20251117-m06,middle,-3070,736,counted,Blue stacks nearer the quay south of the main blue pad
+cargo-20251117-m07,middle,-2924,667,counted,Yellow and red stack rows west of the yard transfer aisle
+cargo-20251117-m08,middle,-2495,565,counted,North cargo group alongside the inland road
+cargo-20251117-m09,middle,-2480,642,counted,Separate north cargo group south of its access lane
+cargo-20251117-m10,middle,-2765,764,counted,West portion of the main yard across truck aisle
+cargo-20251117-m11,middle,-2760,830,counted,West portion of the quayside stack field
+cargo-20251117-m12,middle,-2495,745,counted,East portion of the main yard across truck aisle
+cargo-20251117-m13,middle,-2498,810,counted,East portion of the quayside stack field
+cargo-20251117-e01,east,-2160,661,counted,Northern high density storage block in the central crane field
+cargo-20251117-e02,east,-2160,715,counted,Second high density storage block in the central crane field
+cargo-20251117-e03,east,-2160,780,counted,Third high density storage block in the central crane field
+cargo-20251117-e04,east,-2156,836,counted,Fourth high density storage block in the central crane field
+cargo-20251117-e05,east,-1910,713,uncertain,White units mixed with handling equipment and wheeled storage
+cargo-20251117-e06,east,-1665,708,counted,Stacked group on the northeast pad near the seawall
+cargo-20251117-e07,east,-1740,799,counted,North run in the east storage yard
+cargo-20251117-e08,east,-1730,848,counted,Middle run in the east storage yard
+cargo-20251117-e09,east,-1695,885,counted,South run in the east storage yard

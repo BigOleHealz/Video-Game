@@ -1,0 +1,671 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "parent_4c_id": "port-container-yard",
+    "observation_date": "2025-11-17",
+    "distinct_visible_storage_groups": 25,
+    "uncertain_groups_excluded": 4,
+    "groups_by_sector": {
+      "west": {
+        "counted": 5,
+        "uncertain": 2
+      },
+      "middle": {
+        "counted": 12,
+        "uncertain": 1
+      },
+      "east": {
+        "counted": 8,
+        "uncertain": 1
+      }
+    },
+    "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+    "notes": "Manual count of distinct visible container storage runs with through-aisle separation. Points are review anchors. Yard configuration has an observation date and the operator block inventory remains open."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w01",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -4192.0,
+          258.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Blue container stacks on the southwest pad"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w02",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3878.0,
+          329.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Loaded storage run along the warehouse apron"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w03",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3855.0,
+          401.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "uncertain",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Scattered short stacks near the quay loading apron"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w04",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3525.0,
+          374.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Northern long storage group behind a through aisle"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w05",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3500.0,
+          417.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Parallel middle storage group between working aisles"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w06",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3468.0,
+          458.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Parallel southern storage group above the apron"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-w07",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3430.0,
+          558.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "uncertain",
+        "visual_sector": "west",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Partly occupied open apron with mixed staging"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m01",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2932.0,
+          367.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 81.0,
+        "notes": "North inland stacking group west of the open staging area"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m02",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2842.0,
+          431.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "uncertain",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 40.5,
+        "notes": "Short discontinuous inland runs near processing pad"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m03",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3270.0,
+          630.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Blue stacks west of the central warehouse and roadway"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m04",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3180.0,
+          724.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Separate blue storage pad behind the wharf"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m05",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3077.0,
+          610.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Large blue storage group west of curved access aisle"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m06",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -3070.0,
+          736.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Blue stacks nearer the quay south of the main blue pad"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m07",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2924.0,
+          667.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Yellow and red stack rows west of the yard transfer aisle"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m08",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2495.0,
+          565.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "North cargo group alongside the inland road"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m09",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2480.0,
+          642.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Separate north cargo group south of its access lane"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m10",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2765.0,
+          764.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "West portion of the main yard across truck aisle"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m11",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2760.0,
+          830.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "West portion of the quayside stack field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m12",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2495.0,
+          745.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "East portion of the main yard across truck aisle"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-m13",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2498.0,
+          810.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "middle",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "East portion of the quayside stack field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e01",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2160.0,
+          661.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Northern high density storage block in the central crane field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e02",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2160.0,
+          715.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Second high density storage block in the central crane field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e03",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2160.0,
+          780.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Third high density storage block in the central crane field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e04",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -2156.0,
+          836.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Fourth high density storage block in the central crane field"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e05",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -1910.0,
+          713.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "uncertain",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "White units mixed with handling equipment and wheeled storage"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e06",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -1665.0,
+          708.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 25.0,
+        "notes": "Stacked group on the northeast pad near the seawall"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e07",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -1740.0,
+          799.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "North run in the east storage yard"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e08",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -1730.0,
+          848.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 0.0,
+        "notes": "Middle run in the east storage yard"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20251117-e09",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -1695.0,
+          885.0
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_observation",
+        "parent_4c_id": "port-container-yard",
+        "observed_date": "2025-11-17",
+        "basis": "estimated_from_orthophoto",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "status": "counted",
+        "visual_sector": "east",
+        "distance_outside_4c_envelope_m": 2.7,
+        "notes": "South run in the east storage yard"
+      }
+    }
+  ]
+}

@@ -1,0 +1,612 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "vertical_datum": "NAVD88 for absolute elevations; structural heights above adjacent grade or rail.",
+    "island_group": "dodge-island-portmiami",
+    "checked_date": "2026-12-11",
+    "notes": "Nine feature revisions keyed by replaces. Source shape and vintage are preserved. See port-waterfront-v3.md for vertical evidence, temporal limits and field interpretation. Port crane crosswalk and yard use their own files."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "5c-port-terminal-g",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -4793.0,
+              -569.0
+            ],
+            [
+              -4774.0,
+              -533.0
+            ],
+            [
+              -4699.0,
+              -495.0
+            ],
+            [
+              -4661.0,
+              -497.0
+            ],
+            [
+              -4573.0,
+              -463.0
+            ],
+            [
+              -4537.0,
+              -548.0
+            ],
+            [
+              -4572.0,
+              -579.0
+            ],
+            [
+              -4754.0,
+              -660.0
+            ],
+            [
+              -4793.0,
+              -569.0
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "Cruise Terminal G construction envelope",
+        "kind": "cruise_terminal",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "under_construction",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": null,
+        "replaces": "port-terminal-g",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 20,
+        "checked_date": "2026-12-11",
+        "notes": "The inherited November 2025 polygon is the construction envelope. On-site status records do not give a December floor count, crane count, enclosure state, roof status or surveyed structural height. The garage is tracked as a separate design component.",
+        "terminal": "G",
+        "status_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=47",
+        "status_observed_date": null,
+        "construction_context_url": "https://www.linkedin.com/posts/maria-fernanda-izarra-torcat_from-reviewing-shop-drawings-on-a-screen-activity-7484600859981615104-Dc6W",
+        "construction_context_date": "2026-07-19",
+        "forecast_source_url": "https://www.linkedin.com/posts/nv2a_portmiami-constructionprogress-cruiseterminalg-activity-7454985691849113600-jE32",
+        "forecast_completion": "late 2027",
+        "forecast_contract_end": "2027-11-01",
+        "contract_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2025/251321min.pdf#page=5",
+        "latest_published_context_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=61",
+        "latest_published_context_date": null,
+        "construction_stage": "Structural steel erection was underway by late April 2026; an on-site July account confirms steel in place. December extent is unverified.",
+        "floors_up": null,
+        "cranes_in_2026": null,
+        "enclosed_in_2026": null,
+        "research_reference": "#1347",
+        "status_checked_date": "2026-12-11",
+        "contractor_erection_update_date": "2026-04-28",
+        "contractor_erection_update_url": "https://www.linkedin.com/posts/nv2a_portmiami-constructionprogress-cruiseterminalg-activity-7454985691849113600-jE32",
+        "official_design_at_least_levels": 2,
+        "official_design_levels_source_url": "https://documents.miamidade.gov/app/calls-to-artists/12-20-25-terminal-g-call-to-artists.pdf#page=7",
+        "garage_design_levels": 9,
+        "garage_parking_spaces": 2200,
+        "garage_design_levels_source_url": "https://documents.miamidade.gov/app/calls-to-artists/12-20-25-terminal-g-call-to-artists.pdf#page=5",
+        "scheduled_boarding_bridge_delivery": "2027-10",
+        "scheduled_boarding_bridge_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=61",
+        "contractor_target_operational": "2027-12-01"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-4",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -3834.94,
+            -238.09
+          ],
+          [
+            -3748.0,
+            -198.0
+          ],
+          [
+            -3505.06,
+            -86.16
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "North cruise berth 4",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "existing",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": 1.84,
+        "replaces": "port-cruise-berth-4",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "Legacy apron proxy. The mapped waterfront has end-point uncertainty and a vertical offset between the cap and the sampled pavement may remain.",
+        "berth_id": "cruise-berth-4",
+        "berth_group": "cruise",
+        "length_m": 363.19,
+        "length_basis": "measured",
+        "length_published_m": 365.76,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2026/260760min.pdf#page=79",
+        "crest_basis": "estimated",
+        "crest_method": "2021 NOAA class-2 median, 10–15 m landward of the mapped line; apron proxy",
+        "crest_uncertainty_m": 0.35,
+        "crest_points": 28260,
+        "crest_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "survey_year": 2021,
+        "future_project_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/262112.pdf#page=10"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-5",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -3505.06,
+            -86.16
+          ],
+          [
+            -3420.0,
+            -47.0
+          ],
+          [
+            -3194.62,
+            55.89
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "North cruise berth 5",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "existing",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": 1.81,
+        "replaces": "port-cruise-berth-5",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "Legacy apron proxy. The mapped waterfront has end-point uncertainty and a vertical offset between the cap and the sampled pavement may remain.",
+        "berth_id": "cruise-berth-5",
+        "berth_group": "cruise",
+        "length_m": 341.4,
+        "length_basis": "measured",
+        "length_published_m": 343.81,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2026/260760min.pdf#page=79",
+        "crest_basis": "estimated",
+        "crest_method": "2021 NOAA class-2 median, 10–15 m landward of the mapped line; apron proxy",
+        "crest_uncertainty_m": 0.4,
+        "crest_points": 22751,
+        "crest_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "survey_year": 2021,
+        "future_project_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/262112.pdf#page=10"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-6",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -3194.62,
+            55.89
+          ],
+          [
+            -3190.0,
+            58.0
+          ],
+          [
+            -2920.0,
+            179.0
+          ],
+          [
+            -2863.0,
+            204.0
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "North cruise berth 6",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "existing",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": 1.82,
+        "replaces": "port-cruise-berth-6",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "Legacy apron proxy. The mapped waterfront has end-point uncertainty and a vertical offset between the cap and the sampled pavement may remain.",
+        "berth_id": "cruise-berth-6",
+        "berth_group": "cruise",
+        "length_m": 363.19,
+        "length_basis": "measured",
+        "length_published_m": 365.76,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2026/260760min.pdf#page=79",
+        "crest_basis": "estimated",
+        "crest_method": "2021 NOAA class-2 median, 10–15 m landward of the mapped line; apron proxy",
+        "crest_uncertainty_m": 0.45,
+        "crest_points": 9364,
+        "crest_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "survey_year": 2021,
+        "future_project_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/262112.pdf#page=10"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-8",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -2508.0,
+            317.0
+          ],
+          [
+            -2212.0,
+            453.0
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "Terminal AA / Berth 8",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "existing",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": null,
+        "replaces": "port-cruise-berth-8",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "The NOAA survey predates the new MSC bulkhead. Historical ground is a construction-vintage comparison; the modern cap elevation remains open.",
+        "berth_id": "cruise-berth-8",
+        "berth_group": "cruise",
+        "length_m": 325.75,
+        "length_basis": "measured",
+        "length_published_m": null,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/Matters/Y2026/261787.pdf#page=1",
+        "crest_basis": null,
+        "crest_method": null,
+        "crest_uncertainty_m": null,
+        "crest_points": null,
+        "crest_source_url": null,
+        "survey_year": null,
+        "original_ground_m_navd88": 2.21,
+        "original_ground_basis": "historical 2021 median class-2 terrain, 0.5–3.5 m landward of the 4c line",
+        "original_ground_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "original_ground_points": 8285,
+        "portwide_north_bulkhead_design_goal_ft": 10,
+        "portwide_north_bulkhead_design_goal_datum": null,
+        "portwide_north_bulkhead_design_goal_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=60",
+        "project_status_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2021/210205min.pdf#page=140"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-9",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -2212.0,
+            453.0
+          ],
+          [
+            -1897.0,
+            597.0
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "Terminal AA / Berth 9",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "existing",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": null,
+        "replaces": "port-cruise-berth-9",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "The NOAA survey predates the new MSC bulkhead. Historical ground is a construction-vintage comparison; the modern cap elevation remains open.",
+        "berth_id": "cruise-berth-9",
+        "berth_group": "cruise",
+        "length_m": 346.35,
+        "length_basis": "measured",
+        "length_published_m": null,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/Matters/Y2026/261787.pdf#page=1",
+        "crest_basis": null,
+        "crest_method": null,
+        "crest_uncertainty_m": null,
+        "crest_points": null,
+        "crest_source_url": null,
+        "survey_year": null,
+        "original_ground_m_navd88": 2.53,
+        "original_ground_basis": "historical 2021 median class-2 terrain, 0.5–3.5 m landward of the 4c line",
+        "original_ground_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "original_ground_points": 10051,
+        "portwide_north_bulkhead_design_goal_ft": 10,
+        "portwide_north_bulkhead_design_goal_datum": null,
+        "portwide_north_bulkhead_design_goal_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=60",
+        "project_status_source_url": "https://www.miamidade.gov/govaction/legistarfiles/MinMatters/Y2021/210205min.pdf#page=140"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-cruise-berth-10",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -1897.0,
+            597.0
+          ],
+          [
+            -1605.0,
+            725.0
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "Terminal AA / planned Berth 10",
+        "kind": "berth_edge",
+        "geometry_basis": "estimated",
+        "geometry_license": "US public domain",
+        "geometry_source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "observed_date": "2025-11-17",
+        "evidence_kind": "imagery",
+        "asset_status": "planned",
+        "height_m": null,
+        "height_basis": null,
+        "crest_m_navd88": null,
+        "replaces": "port-cruise-berth-10",
+        "basis": "estimated",
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2508015_se_17_030_20251117",
+        "confidence": "med",
+        "uncertainty_m": 26,
+        "checked_date": "2026-12-11",
+        "notes": "The new apron is in design, permitting and limited early works procurement. Historical ground is a pre-project terrain reference and the future cap elevation remains open.",
+        "berth_id": "cruise-berth-10",
+        "berth_group": "cruise",
+        "length_m": 318.82,
+        "length_basis": "measured",
+        "length_published_m": null,
+        "length_source_url": "https://www.miamidade.gov/govaction/legistarfiles/Matters/Y2026/261787.pdf#page=1",
+        "crest_basis": null,
+        "crest_method": null,
+        "crest_uncertainty_m": null,
+        "crest_points": null,
+        "crest_source_url": null,
+        "survey_year": null,
+        "original_ground_m_navd88": 2.87,
+        "original_ground_basis": "historical 2021 median class-2 terrain, 0.5–3.5 m landward of the 4c line",
+        "original_ground_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "original_ground_points": 9098,
+        "portwide_north_bulkhead_design_goal_ft": 10,
+        "portwide_north_bulkhead_design_goal_datum": null,
+        "portwide_north_bulkhead_design_goal_source_url": "https://www.miamidade.gov/apps/BOCC/GovAction/download/2026/261887.pdf#page=60",
+        "project_phase": "interim design, permitting and limited early works authorization",
+        "project_status_source_url": "https://documents.miamidade.gov/opba/2026/2026-10-20-bcc-agenda-notes.pdf#page=29"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-portal-watson",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -4440.46,
+              -1199.92
+            ],
+            [
+              -4429.73,
+              -1189.44
+            ],
+            [
+              -4410.54,
+              -1203.87
+            ],
+            [
+              -4421.27,
+              -1214.35
+            ],
+            [
+              -4440.46,
+              -1199.92
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "watson-causeway",
+        "name": "PortMiami Tunnel Watson paired portal",
+        "kind": "tunnel_portal",
+        "geometry_basis": "estimated",
+        "geometry_license": "ODbL-1.0",
+        "geometry_source_url": "https://www.openstreetmap.org/way/161932691",
+        "observed_date": "2026-03-25",
+        "evidence_kind": "osm",
+        "asset_status": "existing",
+        "height_m": 28.68,
+        "height_basis": "estimated",
+        "crest_m_navd88": 25.94,
+        "replaces": "port-portal-watson",
+        "basis": "estimated",
+        "source_url": "https://www.openstreetmap.org/way/161932691",
+        "confidence": "med",
+        "uncertainty_m": 9,
+        "checked_date": "2026-12-11",
+        "notes": "Absolute high architectural cap uses class-6 p75 in a 3 m wide strip, aligned to the visible headwall; relative height subtracts the median class-2 exterior approach. The operator separately publishes a vehicle-height limit.",
+        "geometry_context_url": "https://www.openstreetmap.org/way/161932692",
+        "source_publication_url": "https://www.portofmiamitunnel.com/system/js/back/ckfinder/userfiles/files/2014%20PROJECT%20OVERALL%20FACT%20SHEET-FINAL-5-14-14.pdf#page=1",
+        "headwall_height_m": 28.68,
+        "interior_bore_diameter_m": 11.89,
+        "ramp_start_coords": [
+          [
+            -4493.43,
+            -1251.36
+          ],
+          [
+            -4476.57,
+            -1268.64
+          ]
+        ],
+        "ramp_start_basis": "estimated",
+        "crest_basis": "estimated",
+        "headwall_crest_m_navd88": 25.94,
+        "approach_reference_m_navd88": -2.74,
+        "height_reference": "architectural cap above local exterior sloping road sample",
+        "height_uncertainty_m": 0.9,
+        "height_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "height_survey_year": 2021,
+        "cap_source_points": 3112,
+        "approach_source_points": 4282,
+        "posted_vehicle_height_limit_m": 4.572,
+        "posted_vehicle_height_limit_source_url": "https://www.miamidade.gov/portmiami/port-tunnel.page"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-port-portal-dodge",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -4122.35,
+              -47.77
+            ],
+            [
+              -4109.38,
+              -40.23
+            ],
+            [
+              -4104.8,
+              -48.91
+            ],
+            [
+              -4117.77,
+              -56.45
+            ],
+            [
+              -4122.35,
+              -47.77
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "island_id": "portmiami",
+        "name": "PortMiami Tunnel Dodge paired portal",
+        "kind": "tunnel_portal",
+        "geometry_basis": "estimated",
+        "geometry_license": "ODbL-1.0",
+        "geometry_source_url": "https://www.openstreetmap.org/way/161932691",
+        "observed_date": "2026-03-25",
+        "evidence_kind": "osm",
+        "asset_status": "existing",
+        "height_m": 29.1,
+        "height_basis": "estimated",
+        "crest_m_navd88": 26.25,
+        "replaces": "port-portal-dodge",
+        "basis": "estimated",
+        "source_url": "https://www.openstreetmap.org/way/161932691",
+        "confidence": "med",
+        "uncertainty_m": 9,
+        "checked_date": "2026-12-11",
+        "notes": "Absolute high architectural cap uses class-6 p75 in a 3 m wide strip, aligned to the visible headwall; relative height subtracts the median class-2 exterior approach. The operator separately publishes a vehicle-height limit.",
+        "geometry_context_url": "https://www.openstreetmap.org/way/161932692",
+        "source_publication_url": "https://www.portofmiamitunnel.com/system/js/back/ckfinder/userfiles/files/2014%20PROJECT%20OVERALL%20FACT%20SHEET-FINAL-5-14-14.pdf#page=1",
+        "headwall_height_m": 29.1,
+        "interior_bore_diameter_m": 11.89,
+        "ramp_start_coords": [
+          [
+            -4063.51,
+            -34.16
+          ],
+          [
+            -4076.49,
+            -11.84
+          ]
+        ],
+        "ramp_start_basis": "estimated",
+        "crest_basis": "estimated",
+        "headwall_crest_m_navd88": 26.25,
+        "approach_reference_m_navd88": -2.84,
+        "height_reference": "architectural cap above local exterior sloping road sample",
+        "height_uncertainty_m": 0.6,
+        "height_source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html",
+        "height_survey_year": 2021,
+        "cap_source_points": 5653,
+        "approach_source_points": 800,
+        "posted_vehicle_height_limit_m": 4.572,
+        "posted_vehicle_height_limit_source_url": "https://www.miamidade.gov/portmiami/port-tunnel.page"
+      }
+    }
+  ]
+}
