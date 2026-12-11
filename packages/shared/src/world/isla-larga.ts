@@ -1,5 +1,6 @@
 import type { Footprint, Land, Pose, Road } from './block';
 import { regionCoast, type FarRegion } from './regions';
+import { PILAR_ST_SOUTH } from './cayo-pilar';
 
 /**
  * The geography east of the city that the Isla Larga crossing joins (docs/PLAN.md, "Isla Larga fixed highway"): the
@@ -21,9 +22,10 @@ export const AIRPORT_ORIGIN = { x: 160, z: 240 } as const;
 const AO = AIRPORT_ORIGIN;
 /** The airport island: made land, rectangular as an airport platform is, with its runway east-west. 590 x 205 m. */
 export const AIRPORT_ISLAND: Land = { name: 'Airport island', kind: 'land', west: AO.x, east: AO.x + 590, north: AO.z, south: AO.z + 205 };
-/** The landing at the drawbridge's north end, where the spur from the highway comes down (phase 4). */
-export const AIRPORT_LANDING: Land = { name: 'Airport landing', kind: 'land', west: AO.x + 495, east: AO.x + 545, north: AO.z - 118, south: AO.z - 90 };
-/** The airport drawbridge: a bascule like the causeway's, 90 m long, from the landing to the island. */
+/**
+ * The airport drawbridge: a bascule like the causeway's, 90 m long, from Cayo Pilar's south shore (its north end a few
+ * metres up the beach, onto the island's ground: cayo-pilar.ts) to the airport island.
+ */
 export const AIRPORT_BRIDGE: Land = { name: 'Airport bridge', kind: 'bridge', west: AO.x + 510, east: AO.x + 530, north: AO.z - 90, south: AO.z };
 
 /** The runway, 09/27: its centre line (z), its ends (x) and its width (m). */
@@ -39,11 +41,11 @@ export const AIRPORT_UNDERPASS_EAST = AIRPORT_SPUR_X - 37;
 /** Where the underpass turns back on itself in a loop under the west end of the apron (x, its straight run's end). */
 export const AIRPORT_UNDERPASS_LOOP_X = AO.x + 80;
 
-export const AIRPORT_LANDS: readonly Land[] = [AIRPORT_LANDING, AIRPORT_BRIDGE, AIRPORT_ISLAND];
+export const AIRPORT_LANDS: readonly Land[] = [AIRPORT_BRIDGE, AIRPORT_ISLAND];
 
 export const AIRPORT_ROADS: readonly Road[] = [
-  // From the landing over the drawbridge onto the island, to a T at the apron road.
-  { axis: 'ns', at: AIRPORT_SPUR_X, width: 10, from: AIRPORT_LANDING.north + 2, to: AIRPORT_APRON_Z + 5, highway: true },
+  // On south from Cayo Pilar's south street, over the drawbridge onto the island, to a T at the apron road.
+  { axis: 'ns', at: AIRPORT_SPUR_X, width: 10, from: PILAR_ST_SOUTH - 5, to: AIRPORT_APRON_Z + 5, highway: true },
   // The apron road along the runway's north side, from where it comes up out of its underpass (west of here it runs
   // under the apron, mudshark-tunnel.ts APRON_UNDERPASS).
   { axis: 'ew', at: AIRPORT_APRON_Z, width: 10, from: AIRPORT_UNDERPASS_EAST, to: AIRPORT_ISLAND.east - 10, highway: true },

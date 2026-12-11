@@ -1,27 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { hasBarrier, ViaductIndex, viaductPose, type Viaduct } from '../viaduct';
 import { WATER_LEVEL } from '../water';
-import { AIRPORT_RAMPS, AIRPORT_RAMP_VIADUCTS, AUX_OFFSET, BARRIER_NOSES, HIGHWAY_EB, HIGHWAY_VIADUCTS, HIGHWAY_WB, LOOP, RAMP_JOINS, RAMP_JUNCTIONS, SLIP_WIDTH, SPUR_LEVEL, SPUR_NB_X, SPUR_SB_X } from './airport-interchange';
+import { INTERCHANGE_RAMPS, INTERCHANGE_RAMP_VIADUCTS, AUX_OFFSET, BARRIER_NOSES, HIGHWAY_EB, HIGHWAY_VIADUCTS, HIGHWAY_WB, PILAR_RAMP_ROADS, RAMP_JOINS, RAMP_JUNCTIONS, RAMP_NORTH_Z, RAMP_SOUTH_Z, SLIP_SPEED, SLIP_WIDTH } from './airport-interchange';
 import { insideLand } from './block';
 import { CITY } from './city';
 import { tunnelUnder } from './mudshark-tunnel';
 import { HIGHWAY_PROFILE, EB_Z } from './isla-highway';
-import { AIRPORT_LANDING, AIRPORT_BRIDGE, AIRPORT_ISLAND } from './isla-larga';
+import { AIRPORT_ISLAND } from './isla-larga';
+import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_END_EAST, PILAR_END_WEST, PILAR_MIDDLE } from './cayo-pilar';
 import { buildLanes, routableLanes, type Lane } from './lanes';
 
-const ALL: readonly Viaduct[] = [...HIGHWAY_VIADUCTS, ...AIRPORT_RAMP_VIADUCTS];
+const ALL: readonly Viaduct[] = [...HIGHWAY_VIADUCTS, ...INTERCHANGE_RAMP_VIADUCTS];
 /** Clear height under a road over another (m): 16 ft, the usual minimum over a highway. */
 const CLEARANCE = 4.9;
 
-describe('the airport interchange', () => {
+describe('the Cayo Pilar diamond', () => {
   it('is in the world: its ramps are viaducts for the cars and ramps for the traffic', () => {
-    for (const v of AIRPORT_RAMP_VIADUCTS) expect(CITY.viaducts).toContain(v);
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) expect(CITY.viaducts).toContain(v);
     // (The Mudshark Tunnel's two bores are ramps for the traffic too: mudshark-tunnel.ts.)
     expect(CITY.ramps?.filter((r) => !r.viaduct.tunnel).length).toBe(4);
   });
 
   it('climbs no ramp steeper than 6 %, with no step anywhere along it', () => {
-    for (const v of AIRPORT_RAMP_VIADUCTS) {
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) {
       for (let i = 1; i < v.points.length; i++) {
         const grade = Math.abs(v.points[i]!.h - v.points[i - 1]!.h) / (v.s[i]! - v.s[i - 1]!);
         expect(grade, `${v.id} at ${v.s[i]!.toFixed(0)} m`).toBeLessThanOrEqual(0.06);
@@ -29,16 +30,19 @@ describe('the airport interchange', () => {
     }
   });
 
-  it('meets the highway at its own height where it runs beside it, and the landing at street level', () => {
-    for (const v of AIRPORT_RAMP_VIADUCTS) {
+  it('meets the highway at its own height where it runs beside it, and its ramp street at street level', () => {
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) {
       for (const p of [v.points[0]!, v.points.at(-1)!]) {
-        if (insideLand(AIRPORT_LANDING, p.x, p.z)) expect(p.h).toBeCloseTo(0.02, 2);
-        else expect(Math.abs(p.h - HIGHWAY_PROFILE(p.x)), `${v.id} at x ${p.x.toFixed(0)}`).toBeLessThan(0.05);
+        if (insideLand(CAYO_PILAR, p.x, p.z)) {
+          expect(p.h).toBeCloseTo(0.02, 2);
+          // On the end of a ramp street, in line with the lane it runs on in.
+          expect(PILAR_RAMP_ROADS.some((r) => (r.from === p.x || r.to === p.x) && Math.abs(r.at + (p.z > r.at ? 2.5 : -2.5) - p.z) < 0.01), `${v.id} foot`).toBe(true);
+        } else expect(Math.abs(p.h - HIGHWAY_PROFILE(p.x)), `${v.id} at x ${p.x.toFixed(0)}`).toBeLessThan(0.05);
       }
     }
     // Along each join, the ramp's road is the carriageway's: one surface across the open edge, tip to nose.
     for (const j of RAMP_JUNCTIONS) {
-      const v = AIRPORT_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
+      const v = INTERCHANGE_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
       const [a, b] = [Math.min(j.tipS, j.noseS), Math.max(j.tipS, j.noseS)];
       for (let d = a; d <= b; d += 2) {
         for (const off of [-3.7, 0, 3.7]) {
@@ -66,24 +70,32 @@ describe('the airport interchange', () => {
         }
       }
     });
-    // The spur's two carriageways under the highway and under the loop's way in.
-    expect(crossings).toBeGreaterThan(0);
+    // A diamond's ramps run beside the deck: none crosses another road on structure.
+    expect(crossings).toBe(0);
   });
 
-  it('takes the spur under the highway at +6 m', () => {
+  it('gives every Cayo Pilar street that passes under the deck or a ramp a full 16 ft under its girder', () => {
     const idx = new ViaductIndex(ALL);
-    for (const x of [SPUR_SB_X, SPUR_NB_X]) {
-      const s = idx.surfaceAt(x, -9, SPUR_LEVEL + 0.2)!;
-      expect(s.h).toBeCloseTo(SPUR_LEVEL, 1);
-      expect(AIRPORT_RAMP_VIADUCTS[s.viaduct - HIGHWAY_VIADUCTS.length]).toBeDefined();
-      // And from up on the highway the highway stays under the wheels.
-      expect(idx.surfaceAt(x, EB_Z, HIGHWAY_PROFILE(x))!.h).toBeCloseTo(HIGHWAY_PROFILE(x), 1);
+    let checked = 0;
+    for (const r of CAYO_PILAR_ROADS.filter((q) => q.underpass)) {
+      for (let z = r.from; z <= r.to; z += 1) {
+        for (const x of [r.at - r.width / 2, r.at, r.at + r.width / 2]) {
+          for (const o of idx.surfacesAt(x, z)) {
+            expect(o.h - ALL[o.viaduct]!.depth, `${ALL[o.viaduct]!.id} over x ${x}, z ${z}`).toBeGreaterThanOrEqual(CLEARANCE);
+            checked++;
+          }
+        }
+      }
     }
+    expect(checked).toBeGreaterThan(100);
+    expect([PILAR_END_WEST, PILAR_MIDDLE, PILAR_END_EAST].every((x) => CAYO_PILAR_ROADS.some((r) => r.underpass && r.at === x))).toBe(true);
+    void HIGHWAY_VIADUCTS;
+    void EB_Z;
   });
 
   it('keeps a car on its own ramp the whole way: no jump to another level and nothing under a wheel missing', () => {
     const idx = new ViaductIndex(ALL);
-    for (const v of AIRPORT_RAMP_VIADUCTS) {
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) {
       let h = v.points[0]!.h;
       for (let s = 0; s <= v.s.at(-1)!; s += 1) {
         const p = viaductPose(v, s);
@@ -99,9 +111,9 @@ describe('the airport interchange', () => {
     }
   });
 
-  it('stands clear of every land but the landing, and of the water at every pier', () => {
-    const lands = CITY.lands.filter((l) => l !== AIRPORT_LANDING && l !== AIRPORT_BRIDGE && l !== AIRPORT_ISLAND);
-    for (const v of AIRPORT_RAMP_VIADUCTS) {
+  it('stands clear of every land but Cayo Pilar, and of the water at every pier', () => {
+    const lands = CITY.lands.filter((l) => l !== CAYO_PILAR);
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) {
       for (const p of v.points) {
         for (const l of lands) expect(insideLand(l, p.x, p.z), `${v.id} over ${l.name}`).toBe(false);
         expect(p.h).toBeGreaterThan(WATER_LEVEL);
@@ -109,10 +121,14 @@ describe('the airport interchange', () => {
     }
   });
 
-  it('turns the loop at 60 m round its centre', () => {
-    const v = AIRPORT_RAMP_VIADUCTS.find((r) => r.id === 'ramp-wb-airport')!;
-    const onLoop = v.points.filter((p) => Math.abs(Math.hypot(p.x - LOOP.x, p.z - LOOP.z) - LOOP.radius) < 0.01);
-    expect(onLoop.length * 4).toBeGreaterThan(260);
+  it('runs each ramp straight beside the deck, a metre off its edge, down to the ground either side of the middle avenue', () => {
+    for (const v of INTERCHANGE_RAMP_VIADUCTS) {
+      const foot = v.points[0]!.h < 1 ? v.points[0]! : v.points.at(-1)!;
+      expect([PILAR_MIDDLE - 30, PILAR_MIDDLE + 30]).toContain(foot.x);
+      const line = foot.z > -9 ? RAMP_SOUTH_Z : RAMP_NORTH_Z;
+      // The last 150 m to the foot lie on that line.
+      for (const p of v.points.filter((q) => Math.abs(q.x - foot.x) < 150)) expect(p.z, v.id).toBeCloseTo(line, 3);
+    }
   });
 });
 
@@ -135,7 +151,7 @@ describe('where the ramps meet the highway', () => {
 
   it('runs the auxiliary lane right beside the through lane, and leaves no hole anywhere from the median to the ramp\'s barrier', () => {
     for (const j of RAMP_JUNCTIONS) {
-      const v = AIRPORT_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
+      const v = INTERCHANGE_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
       const aux = viaductPose(v, (j.taperS + j.goreS) / 2);
       expect((aux.z - j.throughZ) * j.out, j.ramp).toBeCloseTo(AUX_OFFSET, 1);
       const c = carriageway(j);
@@ -164,19 +180,20 @@ describe('where the ramps meet the highway', () => {
       expect(hasBarrier(c, side, from - x0 + 1)).toBe(false);
       expect(hasBarrier(c, side, to - x0 - 1)).toBe(false);
       expect(hasBarrier(c, side, j.kind === 'exit' === (c === HIGHWAY_EB) ? to - x0 + 1 : from - x0 - 1), `${j.ramp}: carriageway barrier past the nose`).toBe(true);
-      const v = AIRPORT_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
+      const v = INTERCHANGE_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
       const past = j.kind === 'exit' ? j.noseS + 1 : j.noseS - 1;
       expect(hasBarrier(v, -1, past), `${j.ramp}: ramp barrier past the nose`).toBe(true);
       expect(hasBarrier(v, -1, (j.tipS + j.noseS) / 2)).toBe(false);
       // The outer barrier is unbroken from the tip on.
       for (let d = Math.min(j.tipS, j.noseS); d < Math.max(j.tipS, j.noseS); d += 5) expect(hasBarrier(v, 1, d), `${j.ramp} outer at ${d}`).toBe(true);
     }
-    expect(RAMP_JOINS.ebExit.from).toBeGreaterThanOrEqual(300);
+    // The west tips stand out over the water, past the mainland's level mouth (x 43..83).
+    expect(Math.min(RAMP_JOINS.ebExit.from, RAMP_JOINS.wbEntry.from)).toBeGreaterThan(150);
   });
 
   it('leaves the highway at its grade: no kink in the road where the ramp parts at the nose', () => {
     for (const j of RAMP_JUNCTIONS) {
-      const v = AIRPORT_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
+      const v = INTERCHANGE_RAMP_VIADUCTS.find((r) => r.id === j.ramp)!;
       // The grades of the 4 m segments either side (on a 640 m vertical curve they differ by 0.006; a kink, by 0.05+).
       const g = (d: number) => (viaductPose(v, d + 0.5).h - viaductPose(v, d - 0.5).h);
       expect(Math.abs(g(j.noseS + 3) - g(j.noseS - 3)), j.ramp).toBeLessThan(0.012);
@@ -210,7 +227,8 @@ describe('traffic through the interchange', () => {
     return seen;
   };
   const highwayLane = (eastbound: boolean, x: number) => lanes.find((l) => l.highway && l.ya === undefined && Math.sign(l.dx) === (eastbound ? 1 : -1) && Math.abs(l.az - (-9 + (eastbound ? 7.275 : -7.275))) < 0.01 && Math.min(l.ax, l.bx) < x && Math.max(l.ax, l.bx) > x)!;
-  const islandLane = (north: boolean) => lanes.find((l) => l.ya === undefined && Math.abs(l.ax - (680 + (north ? 2.5 : -2.5))) < 0.01 && l.dz === (north ? -1 : 1) && Math.min(l.az, l.bz) < 130)!;
+  /** The airport spur's lanes, south over the drawbridge or north off it. */
+  const islandLane = (north: boolean) => lanes.find((l) => l.ya === undefined && Math.abs(l.ax - (680 + (north ? 2.5 : -2.5))) < 0.01 && l.dz === (north ? -1 : 1) && Math.min(l.az, l.bz) > 130 && Math.min(l.az, l.bz) < 200)!;
 
   it('drives all four movements, and every ramp lane is one traffic keeps driving from', () => {
     for (const l of lanes.filter((q) => q.ya !== undefined)) {
@@ -224,20 +242,15 @@ describe('traffic through the interchange', () => {
     expect(reach(highwayLane(true, 200)).has(south.id), 'eastbound to the airport').toBe(true);
     expect(reach(highwayLane(false, 1500)).has(south.id), 'westbound to the airport').toBe(true);
     expect(reach(north).has(highwayLane(true, 2000).id), 'the airport to eastbound').toBe(true);
-    expect(reach(north).has(highwayLane(false, 200).id), 'the airport to westbound').toBe(true);
+    expect(reach(north).has(highwayLane(false, 120).id), 'the airport to westbound').toBe(true);
   });
 
   it('keeps the airport island off the city streets: its roads carry only the highway\'s traffic', () => {
     for (const l of lanes.filter((q) => insideLand(AIRPORT_ISLAND, (q.ax + q.bx) / 2, (q.az + q.bz) / 2))) expect(l.highway).toBe(true);
   });
 
-  it('takes the loop at about 30 mph, braked for in time', () => {
-    const onCircle = (x: number, z: number) => Math.abs(Math.hypot(x - LOOP.x, z - LOOP.z) - LOOP.radius) < 0.5;
-    const loop = lanes.filter((l) => l.ya !== undefined && onCircle(l.ax, l.az) && onCircle(l.bx, l.bz) && Math.hypot((l.ax + l.bx) / 2 - LOOP.x, (l.az + l.bz) / 2 - LOOP.z) < LOOP.radius - 0.15);
-    expect(loop.length).toBeGreaterThan(10);
-    // The pieces at either end take in some of the straight beside them.
-    for (const l of loop) expect(l.speed!).toBeLessThan(16);
-    expect(loop.filter((l) => l.speed! < 14).length / loop.length).toBeGreaterThan(0.8);
+  it('drives the ramps no faster than a ramp is signed, braked for in time', () => {
+    for (const l of lanes.filter((q) => q.ya !== undefined && tunnelUnder(q.ax, q.az) === undefined)) expect(l.speed!).toBeLessThanOrEqual(SLIP_SPEED + 1e-6);
     for (const l of lanes.filter((q) => q.ya !== undefined)) {
       for (const t of l.turns) {
         const next = lanes[t.to]!;
@@ -251,7 +264,7 @@ describe('traffic through the interchange', () => {
     const joins = lanes.flatMap((l) => l.turns.map((t) => ({ l, t, to: lanes[t.to]! }))).filter(({ l, to }) => (l.ya === undefined) !== (to.ya === undefined));
     // (Not the Mudshark Tunnel's: its bores are ramps for the traffic too, joined to street 61 and the kerb road.)
     const ours = joins.filter(({ l, to }) => tunnelUnder(l.ax, l.az) === undefined && tunnelUnder(to.ax, to.az) === undefined);
-    expect(ours.length).toBe(2 * AIRPORT_RAMPS.length);
+    expect(ours.length).toBe(2 * INTERCHANGE_RAMPS.length);
     for (const { t } of ours) {
       expect(t.kind).toBe('straight');
       expect(t.length).toBeLessThan(45);
