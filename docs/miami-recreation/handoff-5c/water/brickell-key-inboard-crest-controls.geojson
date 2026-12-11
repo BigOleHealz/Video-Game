@@ -1,0 +1,304 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "vertical_datum": "NAVD88",
+    "checked_date": "2026-12-11",
+    "schema": "Brickell Key landward coping point controls"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "5c-brickell-key-010-004-inboard",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -5264.07,
+          1224.62
+        ]
+      },
+      "properties": {
+        "control_id": "5c-brickell-key-010-004-inboard",
+        "related_4c_edge_id": "4c-brickell-key-010-004",
+        "crest_m_navd88": 1.006,
+        "p05_m": 0.991,
+        "p95_m": 1.026,
+        "crest_points": 32,
+        "samples": [
+          {
+            "x": -5269.87,
+            "z": 1227.48,
+            "height": 0.996,
+            "p05": 0.966,
+            "p95": 1.018,
+            "n": 16,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -2.65
+          },
+          {
+            "x": -5266.91,
+            "z": 1226.24,
+            "height": 1.026,
+            "p05": 1.016,
+            "p95": 1.056,
+            "n": 24,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -2.8
+          },
+          {
+            "x": -5264.07,
+            "z": 1224.62,
+            "height": 1.006,
+            "p05": 0.991,
+            "p95": 1.026,
+            "n": 32,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -2.8
+          },
+          {
+            "x": -5261.05,
+            "z": 1222.9,
+            "height": 1.006,
+            "p05": 0.986,
+            "p95": 1.101,
+            "n": 31,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -2.8
+          }
+        ],
+        "basis": "measured",
+        "confidence": "med",
+        "vertical_uncertainty_m_estimated": 0.15,
+        "survey_year": 2021,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "imagery_date": "2023-10-21",
+        "checked_date": "2026-12-11",
+        "notes": "Landward cap above shoreline toe. Use as a separate crest control at the measured point."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-brickell-key-010-007-inboard",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -5238.69,
+          1182.94
+        ]
+      },
+      "properties": {
+        "control_id": "5c-brickell-key-010-007-inboard",
+        "related_4c_edge_id": "4c-brickell-key-010-007",
+        "crest_m_navd88": 1.056,
+        "p05_m": 1.026,
+        "p95_m": 1.118,
+        "crest_points": 56,
+        "samples": [
+          {
+            "x": -5238.69,
+            "z": 1182.94,
+            "height": 1.056,
+            "p05": 1.026,
+            "p95": 1.118,
+            "n": 56,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -1.9
+          },
+          {
+            "x": -5237.61,
+            "z": 1179.63,
+            "height": 1.076,
+            "p05": 1.056,
+            "p95": 1.106,
+            "n": 37,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -1.75
+          },
+          {
+            "x": -5236.81,
+            "z": 1176.24,
+            "height": 1.036,
+            "p05": 1.016,
+            "p95": 1.086,
+            "n": 46,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -1.9
+          },
+          {
+            "x": -5235.87,
+            "z": 1172.89,
+            "height": 1.036,
+            "p05": 1.006,
+            "p95": 1.066,
+            "n": 61,
+            "tiles": [
+              "20210409_318751P.copc.laz"
+            ],
+            "offset_m": -1.9
+          }
+        ],
+        "basis": "measured",
+        "confidence": "med",
+        "vertical_uncertainty_m_estimated": 0.15,
+        "survey_year": 2021,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "imagery_date": "2023-10-21",
+        "checked_date": "2026-12-11",
+        "notes": "Landward cap above shoreline toe. Use as a separate crest control at the measured point."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-brickell-key-010-014-inboard",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -5202.25,
+          1048.71
+        ]
+      },
+      "properties": {
+        "control_id": "5c-brickell-key-010-014-inboard",
+        "related_4c_edge_id": "4c-brickell-key-010-014",
+        "crest_m_navd88": 1.139,
+        "p05_m": 1.109,
+        "p95_m": 1.167,
+        "crest_points": 45,
+        "samples": [
+          {
+            "x": -5202.25,
+            "z": 1048.71,
+            "height": 1.139,
+            "p05": 1.109,
+            "p95": 1.167,
+            "n": 45,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.55
+          },
+          {
+            "x": -5201.33,
+            "z": 1045.35,
+            "height": 1.099,
+            "p05": 1.092,
+            "p95": 1.145,
+            "n": 48,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.55
+          },
+          {
+            "x": -5200.55,
+            "z": 1041.96,
+            "height": 1.099,
+            "p05": 1.079,
+            "p95": 1.159,
+            "n": 67,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.7
+          },
+          {
+            "x": -5199.49,
+            "z": 1038.65,
+            "height": 1.159,
+            "p05": 1.129,
+            "p95": 1.2,
+            "n": 38,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.55
+          }
+        ],
+        "basis": "measured",
+        "confidence": "med",
+        "vertical_uncertainty_m_estimated": 0.15,
+        "survey_year": 2021,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "imagery_date": "2023-10-21",
+        "checked_date": "2026-12-11",
+        "notes": "Landward cap above shoreline toe. Use as a separate crest control at the measured point."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "5c-brickell-key-010-015-inboard",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -5194.39,
+          1019.44
+        ]
+      },
+      "properties": {
+        "control_id": "5c-brickell-key-010-015-inboard",
+        "related_4c_edge_id": "4c-brickell-key-010-015",
+        "crest_m_navd88": 1.229,
+        "p05_m": 1.209,
+        "p95_m": 1.259,
+        "crest_points": 38,
+        "samples": [
+          {
+            "x": -5194.39,
+            "z": 1019.44,
+            "height": 1.229,
+            "p05": 1.209,
+            "p95": 1.259,
+            "n": 38,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.7
+          },
+          {
+            "x": -5193.48,
+            "z": 1016.09,
+            "height": 1.229,
+            "p05": 1.162,
+            "p95": 1.259,
+            "n": 47,
+            "tiles": [
+              "20210409_318751L.copc.laz"
+            ],
+            "offset_m": -3.7
+          }
+        ],
+        "basis": "measured",
+        "confidence": "med",
+        "vertical_uncertainty_m_estimated": 0.15,
+        "survey_year": 2021,
+        "source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "imagery_source_url": "https://www.fisheries.noaa.gov/inport/item/71599",
+        "imagery_date": "2023-10-21",
+        "checked_date": "2026-12-11",
+        "notes": "Landward cap above shoreline toe. Use as a separate crest control at the measured point."
+      }
+    }
+  ]
+}
