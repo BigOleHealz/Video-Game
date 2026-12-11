@@ -304,7 +304,7 @@ function neonMaterial(atlas: THREE.Texture, night: THREE.UniformNode<'float', nu
   const art = texture(atlas, uv());
   const tint = art.rgb.mul(vertexColor());
   const glow = attribute<'float'>('glow', 'float');
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0, alphaTest: 0.5 });
   m.colorNode = tint;
   m.opacityNode = art.a;
   m.emissiveNode = tint.mul(glow).mul(night.mul(3.2).add(0.6));
@@ -343,7 +343,7 @@ export function partGeometry(slot: DecoSlot, p: DecoPart): THREE.BufferGeometry 
 }
 
 /** Slots that cast shadows (the masonry and the solid furniture; not glass, neon, halos or water). */
-const CASTS = new Set<DecoSlot>(['wall', 'roof', 'metal', 'paint', 'tile']);
+const CASTS = new Set<DecoSlot>(['wall', 'metal', 'paint', 'tile']);
 
 export class DecoHeroesView {
   readonly group = new THREE.Group();
@@ -423,7 +423,6 @@ export class DecoHeroesView {
     };
     const materials: Record<DecoSlot, () => THREE.Material> = {
       wall: () => kit.material('stucco'),
-      roof: () => kit.material('roof'),
       glass: () => own(glassMaterial(kit.night)),
       metal: () => kit.material('metal'),
       tile: () => kit.roomMaterial('tile'),

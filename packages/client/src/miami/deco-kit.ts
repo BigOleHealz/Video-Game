@@ -29,7 +29,7 @@ import { hexToLinear } from '../kit/assemble';
  * shopfronts, arches), rounded Streamline corners, every Feature type, site items, a parapet with its coping and the
  * roof's AC units and stair bulkhead (placed from the building id: no Math.random).
  *
- * Slots and their vertex colour: `wall` (stucco, tinted), `roof` (untinted), `glass` (r: night glow 0..1, g/b: the
+ * Slots and their vertex colour: `wall` (stucco, tinted: walls, trim and the roof deck), `glass` (r: night glow 0..1, g/b: the
  * vertex's place up and across its pane, as the city kit's glass; `tint` attribute: the glass colour by day), `metal`
  * (tinted), `tile` (terrazzo, tinted), `paint` (awning canvas, furniture), `neon` (tubes and sign letters: uv into the
  * sign atlas; `glow` attribute), `halo` (additive night glow cards: sidewalk light pools, and on Low the neon halos),
@@ -37,13 +37,12 @@ import { hexToLinear } from '../kit/assemble';
  * only the base (frames, mullions, rails, furniture and rooftop units are detail).
  */
 
-export const DECO_SLOTS = ['wall', 'roof', 'glass', 'metal', 'tile', 'paint', 'neon', 'halo', 'water'] as const;
+export const DECO_SLOTS = ['wall', 'glass', 'metal', 'tile', 'paint', 'neon', 'halo', 'water'] as const;
 export type DecoSlot = (typeof DECO_SLOTS)[number];
 
 /** Floats per vertex in a slot's `extra` attribute (glass: tint rgb; neon: glow). */
 export const DECO_EXTRA: Record<DecoSlot, { name: string; size: number } | null> = {
   wall: null,
-  roof: null,
   glass: { name: 'tint', size: 3 },
   metal: null,
   tile: null,
@@ -324,7 +323,7 @@ export class DecoBuilder {
       s.uv[k] = w[0];
       s.uv[k + 1] = w[1];
     }
-    if (this.halos) this.haloBar(a, b, n, 0.55, shade(colour, 0.55 * glow));
+    if (this.halos) this.haloBar(a, b, n, 0.8, shade(colour, 0.9 * glow));
   }
 
   /** A soft additive bar along a-b in the plane facing `n`, `width` across. */
@@ -359,7 +358,7 @@ export class DecoBuilder {
     const p = (sr: number, su: number): V3 => [c[0] + r[0] * sr, c[1] + up * su, c[2] + r[2] * sr];
     this.quad('neon', [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [1, 1, 1], [art.glow / 3]);
     if (this.halos && art.glow > 0) {
-      const glowC = shade(lin(art.colour), 0.35 * Math.min(1.5, art.glow / 3));
+      const glowC = shade(lin(art.colour), 0.6 * Math.min(1.5, art.glow / 3));
       const k = (w / 2 + 0.5) / (w / 2);
       this.spot([c[0] + n[0] * 0.04, c[1], c[2] + n[2] * 0.04], [r[0] * k, 0, r[2] * k], [0, up + 0.5, 0], n, glowC);
     }
@@ -979,6 +978,17 @@ class HeroBuild {
   // --- Rounded corners ----------------------------------------------------------------------------------------------
 
   /** The corner-wrap window bands on an arc: storeys where the bay on either side wraps round it. */
+  /** The wall colour round a rounded corner: the incoming face's end bay's (or the other's), else the record's. */
+  private arcColour(arc: Arc): Rgb {
+    const n = this.n;
+    for (const e of [(arc.vertex - 1 + n) % n, arc.vertex]) {
+      const bays = this.laid[e] ?? [];
+      const bay = this.uAtVertex(e, arc.vertex) === 0 ? bays[0] : bays[bays.length - 1];
+      if (bay) return bay.colour;
+    }
+    return this.c.wall;
+  }
+
   private arcBands(arc: Arc): [number, number][] {
     const n = this.n;
     const ein = (arc.vertex - 1 + n) % n;
@@ -1016,6 +1026,7 @@ class HeroBuild {
     const at = (t: number, rad: number, yy: number): V3 => [arc.cx + Math.cos(t) * rad, this.y0 + yy, arc.cz + Math.sin(t) * rad];
     const nrm = (t: number): V3 => [Math.cos(t), 0, Math.sin(t)];
     const g = arc.r - WIN_DEPTH;
+    const wallC = this.arcColour(arc);
     const lits = bands.map(() => this.litValue(1, 'corner'));
     for (let k = 0; k < segs; k++) {
       const t0 = arc.a0 + ((arc.a1 - arc.a0) * k) / segs;
@@ -1024,13 +1035,13 @@ class HeroBuild {
       const [s0, s1] = [(k / segs) * Math.abs(arc.a1 - arc.a0) * arc.r, ((k + 1) / segs) * Math.abs(arc.a1 - arc.a0) * arc.r];
       for (const [ya, yc] of solid) {
         if (yc - ya < 1e-4) continue;
-        b._quad('wall', [at(t0, arc.r, ya), at(t1, arc.r, ya), at(t1, arc.r, yc), at(t0, arc.r, yc)], nrm(tm), [[s0, ya], [s1, ya], [s1, yc], [s0, yc]], this.c.wall);
+        b._quad('wall', [at(t0, arc.r, ya), at(t1, arc.r, ya), at(t1, arc.r, yc), at(t0, arc.r, yc)], nrm(tm), [[s0, ya], [s1, ya], [s1, yc], [s0, yc]], wallC);
       }
       for (const [bi, [sa, sc]] of bands.entries()) {
         const lit = lits[bi]!;
         // Head and sill reveals, the curved glass, and a sill.
-        b._quad('wall', [at(t0, arc.r, sc), at(t1, arc.r, sc), at(t1, g, sc), at(t0, g, sc)], [0, -1, 0], [[s0, 0], [s1, 0], [s1, WIN_DEPTH], [s0, WIN_DEPTH]], this.c.wall);
-        b._quad('wall', [at(t0, arc.r, sa), at(t1, arc.r, sa), at(t1, g, sa), at(t0, g, sa)], [0, 1, 0], [[s0, 0], [s1, 0], [s1, WIN_DEPTH], [s0, WIN_DEPTH]], this.c.wall);
+        b._quad('wall', [at(t0, arc.r, sc), at(t1, arc.r, sc), at(t1, g, sc), at(t0, g, sc)], [0, -1, 0], [[s0, 0], [s1, 0], [s1, WIN_DEPTH], [s0, WIN_DEPTH]], wallC);
+        b._quad('wall', [at(t0, arc.r, sa), at(t1, arc.r, sa), at(t1, g, sa), at(t0, g, sa)], [0, 1, 0], [[s0, 0], [s1, 0], [s1, WIN_DEPTH], [s0, WIN_DEPTH]], wallC);
         const across0 = k / segs;
         const across1 = (k + 1) / segs;
         b._quad('glass', [at(t0, g, sa), at(t1, g, sa), at(t1, g, sc), at(t0, g, sc)], nrm(tm), [[s0, sa], [s1, sa], [s1, sc], [s0, sc]], [lit, 0, 0], this.c.glass, [
@@ -1113,11 +1124,12 @@ class HeroBuild {
     const y = this.y0;
     // The deck, triangulated inside the parapet.
     const tris = THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, z)), []);
-    const roofC: Rgb = [1, 1, 1];
+    // A pale coated flat roof (Miami's are mostly white or light grey), in the stucco: one draw fewer than its own material.
+    const roofC = lin('#bdbab2');
     for (const t of tris) {
       const [i, j, k] = t as [number, number, number];
       const p = [inner[i]!, inner[j]!, inner[k]!].map(([x, z]): V3 => [x, y + this.deck, z]) as [V3, V3, V3];
-      b._tri3('roof', p, [0, 1, 0], [[p[0][0], p[0][2]], [p[1][0], p[1][2]], [p[2][0], p[2][2]]], roofC);
+      b._tri3('wall', p, [0, 1, 0], [[p[0][0], p[0][2]], [p[1][0], p[1][2]], [p[2][0], p[2][2]]], roofC);
     }
     // The parapet's inner face and its coping (a cap standing a little proud outside, in the trim colour).
     const m = outer.length;
@@ -1401,12 +1413,15 @@ class HeroBuild {
     }
     if (ft.sign) {
       const art = this.art(ft.sign, true);
-      const wM = ft.out * 0.78;
-      const hM = H * 0.9;
+      // The flat flank the letters fit on: a stepped fin's full-depth lower tier, a round fin short of its nose.
+      const flat = shape === 'round' ? ft.out - ft.w / 2 : ft.out;
+      const span = shape === 'stepped' ? H * 0.62 : H;
+      const wM = flat * 0.84;
+      const hM = span * 0.92;
       // Letters up both flanks, each reading from its own side.
       for (const s of [-1, 1] as const) {
         const u = s < 0 ? u0 - 0.012 : u1 + 0.012;
-        this.b._signQuad(P(f, u, ft.y0 + H / 2, ft.out * 0.5), D(f, s, 0, 0), wM, art.vertical ? hM : Math.min(hM, wM * 0.3), art);
+        this.b._signQuad(P(f, u, ft.y0 + span / 2, flat * 0.5), D(f, s, 0, 0), wM, art.vertical ? hM : Math.min(hM, wM * 0.3), art);
       }
     }
   }

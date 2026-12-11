@@ -143,7 +143,7 @@ describe('the hero view (deco-heroes-view.ts)', () => {
     expect(view.problems).toEqual([]);
     expect(view.heroes).toBe(1);
     // One draw per material on Low, halos included; nothing over the budget the plan set (about 8 for all four heroes).
-    expect(view.drawCalls).toBeLessThanOrEqual(DECO_SLOTS.length);
+    expect(view.drawCalls).toBeLessThanOrEqual(8);
     expect(view.triangles).toBeGreaterThan(1000);
     const meshes: THREE.Mesh[] = [];
     view.group.traverse((o) => {

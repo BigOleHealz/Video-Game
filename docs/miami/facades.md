@@ -117,7 +117,7 @@ node tools/miami/deco-shots.mjs --record /tmp/breakwater-draft.json   # a draft 
 node tools/miami/deco-shots.mjs --key colony --camera 4560,8,3810,4530,6,3790 --name porch
 ```
 
-Views: `front`, `corner-left`, `corner-right`, `aerial`, `street`, framed on the hero's front face (the one looking nearest east). Shots go to `/mnt/project-files/miami-island/mi5/<key>/` as `<key>-<view>-<quality>-<time>.png`, with draw calls and triangles printed for each. One page load per quality and time takes about 25 to 30 s on the cloud box, each view a few seconds more. A record edited in `assets/miami/facades` hot-reloads in a running dev page; `--record` injects one through `window.__decoRecords` (dev builds only).
+Views: `front`, `corner-left`, `corner-right`, `aerial`, `street`, framed on the hero's front face (the one looking nearest east). Shots go to `/mnt/project-files/miami-island/mi5/<key>/` as `<key>-<view>-<quality>-<time>.png`, with draw calls and triangles printed for each. One page load per quality and time takes about 25 s on Low and 45 s on Medium on the cloud box (4 CPUs, software GL), each view about 4 s more; the full set (5 views, Low and Medium, day and night) about 6 minutes. A record edited in `assets/miami/facades` hot-reloads in a running dev page; `--record` injects one through `window.__decoRecords` (dev builds only).
 
 In the browser: `http://localhost:5173/?at=<x>,<z>,<yaw>&quality=low&time=22`.
 
