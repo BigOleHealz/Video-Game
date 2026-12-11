@@ -134,11 +134,12 @@ export function planSkyline(options: { rows: number; fill?: boolean; seed?: numb
   if (fill) for (const b of FAR_BRIDGES) planBridge(b, parts);
   const sea: SkyMeshData = { positions: [], styles: [], tints: [] };
   const reach = fill ? SEA_REACH : SEA_REACH_LOW;
-  // Round the bay's middle, and south over the Miami sea and past it (docs/MIAMI-ISLAND.md) by the haze's reach.
+  // Round the bay's middle, and (Medium and High) on south over the Miami sea and past it (docs/MIAMI-ISLAND.md). Low's
+  // haze has swallowed it all by its reach, and the water's own surface (water.ts) runs out round the camera there.
   const sx0 = BAY_MID.x - reach;
   const sz0 = BAY_MID.z - reach;
-  const sx1 = Math.max(BAY_MID.x + reach, SEA_EXTENT.east + MIAMI_SEA_MARGIN);
-  const sz1 = Math.max(BAY_MID.z + reach, SEA_EXTENT.south + MIAMI_SEA_MARGIN);
+  const sx1 = fill ? Math.max(BAY_MID.x + reach, SEA_EXTENT.east + MIAMI_SEA_MARGIN) : BAY_MID.x + reach;
+  const sz1 = fill ? Math.max(BAY_MID.z + reach, SEA_EXTENT.south + MIAMI_SEA_MARGIN) : BAY_MID.z + reach;
   for (const cell of cellsOf(levels, sx0, sz0, sx1 - sx0, sz1 - sz0)) pushRect(sea, cell, SEA_Y, SkyStyle.Ground, 0);
   return { parts, land, sea, waterfront, towers: towers.map((t, i) => ({ x: t.x, z: t.z, h: t.h, id: built.types[i]! })) };
 }
