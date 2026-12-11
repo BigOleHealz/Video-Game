@@ -35,6 +35,7 @@ import {
   bankOwner,
   bankPieces,
   isUpperVolume,
+  type BankSite,
   type BankStateMessage,
   type Box,
   type Chunk,
@@ -159,13 +160,16 @@ export class BankBuildingView {
 
   constructor(
     private readonly assets: AssetLibrary | null,
-    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; destruction?: Destruction },
+    private readonly opts: { drawDistance: number; lights: number; shadows: boolean; textureSize: 512 | 1024; destruction?: Destruction; site?: BankSite },
   ) {
     const d = opts.destruction;
     const building = d?.buildings.find((x) => x.bespoke === 'bank');
     this.chunks = building ? d!.chunks.slice(building.first, building.first + building.count) : [];
     this.alive = (id) => !d || d.isAlive(id);
     this.group.name = 'bank';
+    // Another branch (Ephue Bank) is the same building moved: everything below is in the Harbor Key branch's frame.
+    const site = opts.site;
+    if (site) this.group.position.set(site.dx, 0, site.dz);
     this.shell.name = 'bank:shell';
     this.group.add(this.shell);
     const m = (this.shellMats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8));
@@ -212,8 +216,8 @@ export class BankBuildingView {
       if (mesh.material === glass) mesh.name = 'bank:glass';
     }
     // Lettering: BISCAYNE MUTUAL in bronze-gold on the band over the cornice, avenue and street faces, and over the doors.
-    const letters = m.own(bronzeLettering('BISCAYNE MUTUAL', 2048, 192, 138));
-    const plaque = m.own(bronzeLettering('BISCAYNE MUTUAL BANK', 2048, 192, 120));
+    const letters = m.own(bronzeLettering(site?.lettering ?? 'BISCAYNE MUTUAL', 2048, 192, 138));
+    const plaque = m.own(bronzeLettering(site?.plaque ?? 'BISCAYNE MUTUAL BANK', 2048, 192, 120));
     const letterMat = m.own(new THREE.MeshStandardNodeMaterial({ map: letters, transparent: true, alphaTest: 0.3, roughness: 0.35, metalness: 0.85, emissive: 0xffc890, emissiveIntensity: 0 }));
     const plaqueMat = m.own(new THREE.MeshStandardNodeMaterial({ map: plaque, transparent: true, alphaTest: 0.3, roughness: 0.35, metalness: 0.85 }));
     this.letterMat = letterMat;
@@ -297,8 +301,12 @@ export class BankBuildingView {
   }
 
   /** Each frame: culls the shell, builds or frees the interior, opens doors for the people near them, animates the heist. */
-  update(dt: number, camera: THREE.Vector3, people: readonly { x: number; z: number }[]): void {
+  update(dt: number, eye: THREE.Vector3, everyone: readonly { x: number; z: number }[]): void {
     this.time += dt;
+    // Into the building's own frame (another branch is moved by its site's offset).
+    const site = this.opts.site;
+    const camera = site ? { x: eye.x - site.dx, z: eye.z - site.dz } : eye;
+    const people = site && (site.dx || site.dz) ? everyone.map((p) => ({ x: p.x - site.dx, z: p.z - site.dz })) : everyone;
     const away = Math.hypot(Math.max(W - camera.x, 0, camera.x - E), Math.max(N - camera.z, 0, camera.z - S));
     this.shell.visible = away < this.opts.drawDistance;
     if (away < FINISH_WAKE) this.finishMats.wake();
@@ -589,7 +597,7 @@ function bronzeLettering(text: string, width: number, height: number, size: numb
 }
 
 /** The interior finish, built near and freed with it. */
-function buildInterior(assets: AssetLibrary | null, opts: { lights: number; textureSize: 512 | 1024 }, chunks: readonly Chunk[]): Interior {
+function buildInterior(assets: AssetLibrary | null, opts: { lights: number; textureSize: 512 | 1024; site?: BankSite }, chunks: readonly Chunk[]): Interior {
   const group = new THREE.Group();
   group.name = 'bank:interior';
   const mats = new InteriorMaterials(assets, opts.textureSize, opts.textureSize === 512 ? 2 : 8);
@@ -920,7 +928,7 @@ function buildInterior(assets: AssetLibrary | null, opts: { lights: number; text
   const geometries = b.build(group);
   const keyed = keyedOf(b);
   for (const mesh of group.children as THREE.Mesh[]) mesh.receiveShadow = true;
-  const name = mats.own(goldLettering('BISCAYNE MUTUAL', 2048, 192, 132));
+  const name = mats.own(goldLettering(opts.site?.lettering ?? 'BISCAYNE MUTUAL', 2048, 192, 132));
   const nameGeo = new THREE.PlaneGeometry(6.4, 0.6);
   geometries.push(nameGeo);
   const nameMesh = new THREE.Mesh(nameGeo, mats.own(new THREE.MeshStandardNodeMaterial({ map: name, transparent: true, roughness: 0.3, metalness: 0.8 })));

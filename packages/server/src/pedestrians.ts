@@ -2,6 +2,7 @@ import {
   PUNCH_WINDUP,
   buildSidewalks,
   onFarIsland,
+  onTownLand,
   parkWalks,
   VENDOR,
   CHEETAH,
@@ -217,6 +218,8 @@ interface Ped {
   party?: boolean | undefined;
   act?: number | undefined;
   fixedY?: number | undefined;
+  /** A posted person's ground height at their post, found once (the ground is costly to ask on some islands, and they don't move). */
+  restY?: number | undefined;
   stance?: number | undefined;
   /** On fire and running about blindly (panic.ts), off the sidewalk graph and deaf to everything else. */
   panic?: boolean | undefined;
@@ -247,7 +250,7 @@ export interface DogOwner {
   fleeZ: number;
 }
 
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined, isle: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, restY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined, isle: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -282,6 +285,8 @@ export class Pedestrians {
   private readonly beatRng: Rng;
   /** The far islands' sidewalk nodes (ISLE_PEDS start there), and the box round them, for a cheap "anyone near?". */
   private readonly isles: number[];
+  /** isleStep's pick list, kept between checks. */
+  private readonly isleNear: number[] = [];
   private readonly isleBox = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
   /** The far islands' walkers at most (ISLE_PEDS, or fewer in a room with few walkers), and how many are out now. */
   readonly isleMax: number;
@@ -662,6 +667,7 @@ export class Pedestrians {
   steer(id: number, x: number, z: number, yaw: number, y?: number): void {
     const p = this.peds.get(id);
     if (!p?.posted || p.party || p.health <= 0 || p.downUntil || p.knockAt || p.fight) return;
+    if (p.x !== x || p.z !== z) p.restY = undefined;
     p.x = x;
     p.z = z;
     p.yaw = yaw;
@@ -1001,7 +1007,8 @@ export class Pedestrians {
     this.alive.length = 0;
     for (const p of this.peds.values()) {
       // On a bridge's deck, up its ramps (bridge.ts); the street everywhere else.
-      p.y = p.fixedY ?? this.sim.physics.roadAt(p.x, p.z);
+      // Someone posted and standing at their post is on the same ground every tick: ask once.
+      p.y = p.fixedY ?? (p.posted && !p.party && !p.downUntil && !p.knockAt ? (p.restY ??= this.sim.physics.roadAt(p.x, p.z)) : this.sim.physics.roadAt(p.x, p.z));
       if (p.health > 0) this.alive.push(p);
     }
     if (tick % 20 === 0) {
@@ -1024,20 +1031,50 @@ export class Pedestrians {
       else live++;
     }
     this.isleLive = live;
+    this.findVisitors();
     if (live >= this.isleMax || !this.nearIsles()) return;
+    // Picked among the sidewalks near a player, so one island's don't thin out another's (Cayo Pilar's, by the city,
+    // against Isla Larga's town 4 km out).
+    const near = this.isleNear;
+    near.length = 0;
+    for (const i of this.isles) {
+      const n = this.nodes[i]!;
+      if (this.nearestVisitor(n.x, n.z) <= ISLE_NEAR) near.push(i);
+    }
+    if (!near.length) return;
     for (let tries = 0, made = 0; tries < ISLE_SPAWNS_PER_CHECK * 3 && made < ISLE_SPAWNS_PER_CHECK && this.isleLive < this.isleMax; tries++) {
-      const at = this.isles[this.isleRng.int(0, this.isles.length)]!;
-      const n = this.nodes[at]!;
-      if (this.nearestPlayer(n.x, n.z) > ISLE_NEAR || !this.spawn(at, false, true)) continue;
+      const at = near[this.isleRng.int(0, near.length)]!;
+      if (!this.spawn(at, false, true)) continue;
       this.isleLive++;
       made++;
     }
   }
 
-  /** Whether any player is within ISLE_NEAR of the far islands' sidewalks (their box). */
+  /** Players out of town (onTownLand): only they bring the far islands' own walkers (isleStep finds them each pass). */
+  private readonly visitors: { x: number; z: number }[] = [];
+  private visitorCount = 0;
+  private findVisitors(): void {
+    let n = 0;
+    for (const p of this.sim.players.values()) {
+      if (onTownLand(this.sim.layout, p.x, p.z)) continue;
+      const v = (this.visitors[n++] ??= { x: 0, z: 0 });
+      v.x = p.x;
+      v.z = p.z;
+    }
+    this.visitorCount = n;
+  }
+
+  private nearestVisitor(x: number, z: number): number {
+    let best = Infinity;
+    for (let i = 0; i < this.visitorCount; i++) best = Math.min(best, Math.hypot(this.visitors[i]!.x - x, this.visitors[i]!.z - z));
+    return best;
+  }
+
+  /** Whether any player out of town is within ISLE_NEAR of the far islands' sidewalks (their box). */
   private nearIsles(): boolean {
     const b = this.isleBox;
-    for (const p of this.sim.players.values()) {
+    for (let i = 0; i < this.visitorCount; i++) {
+      const p = this.visitors[i]!;
       if (p.x > b.west - ISLE_NEAR && p.x < b.east + ISLE_NEAR && p.z > b.north - ISLE_NEAR && p.z < b.south + ISLE_NEAR) return true;
     }
     return false;
@@ -1064,6 +1101,12 @@ export class Pedestrians {
       if (d < best) best = d;
     }
     return best;
+  }
+
+  /** Takes a posted person (or their body) off for good: a crowd whose players have all gone (pilar-camp-people.ts). */
+  dismiss(id: number): void {
+    const p = this.peds.get(id);
+    if (p) this.clear(p);
   }
 
   /** Takes someone off the street for good, alive or a body (a far island's walker nobody is near). */

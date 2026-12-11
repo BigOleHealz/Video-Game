@@ -9,7 +9,10 @@ import {
   stepBridge,
   tallBoatAt,
   type Bridge,
-  BANK_DOOR,
+  BANK_SITES,
+  EPHUE_BANK,
+  bankDoorOf,
+  bankSitesIn,
   isDown,
   isDead,
   CHEETAH,
@@ -90,12 +93,15 @@ import {
   fireRadius,
   routesIn,
 } from '@game/shared';
-import { Bank } from './bank';
+import { Bank, type BankHooks } from './bank';
+import { Protest } from './protest';
 import { ArmoredTruck } from './armored-truck';
 import { BaggageLoads } from './baggage';
 import { Market } from './market';
 import { LanternCafe } from './lantern-cafe';
 import { LuceroCrowd } from './club-lucero';
+import { CampCrowd } from './pilar-camp-people';
+import { PilarMarch } from './pilar-march';
 import { Basketball } from './basketball';
 import { Volleyball } from './volleyball';
 import { SkatePark } from './skate-park';
@@ -290,7 +296,12 @@ export class Room {
   /** Cash wallets and bags on the ground. */
   readonly economy: Economy;
   /** Biscayne Mutual: the teller job and the vault heist. */
+  /** Biscayne Mutual's Harbor Key branch (banks[0]). */
   readonly bank: Bank;
+  /** Every branch in this room, by site index. */
+  readonly banks: Bank[];
+  /** The protesters outside Ephue Bank (null where the layout has no Ephue Bank). */
+  readonly protest: Protest | null;
   /** The cash truck's runs (free roam with traffic, or a test that asks for it); null in rooms without one. */
   readonly truck: ArmoredTruck | null;
   /** The airport baggage trucks' suitcases: shaken loose by rough driving, loaded again at their stand. */
@@ -300,6 +311,10 @@ export class Room {
   /** Caffè Lanterna's barista, scooper and customer. */
   readonly cafe: LanternCafe;
   readonly luceroCrowd: LuceroCrowd;
+  /** The people who live in the camp under the highway on Cayo Pilar, and their dogs. */
+  readonly campCrowd: CampCrowd;
+  /** The march round a block on Cayo Pilar, out while a player is near. */
+  readonly march: PilarMarch;
   readonly clerks: ShopClerks;
   /** Gear players own and wear (the scuba set). */
   readonly gear: Gear;
@@ -503,7 +518,7 @@ export class Room {
       if (player) {
         if (this.players.has(id)) this.tallyOf(id).deaths++;
         this.gunStore.died(id);
-        this.bank.playerDied(id);
+        for (const bank of this.banks) bank.playerDied(id);
         this.truck?.playerDied(id);
         this.smuggling.playerDied(id, player.x, player.y, player.z, tick, inWater(player));
         return this.economy.playerDied(id, player.x, player.y, player.z, tick, this.market.takeAll(id));
@@ -613,7 +628,7 @@ export class Room {
         this.combat.addShot(shot);
       };
     }
-    this.bank = new Bank(this.sim, {
+    const bankHooks: BankHooks = {
       record: (id, crime, tick) => this.police.record(id, crime, tick),
       hold: (id, tick) => this.police.hold(id, tick),
       hurt: (id, amount, tick, attacker) => this.combat.hurt(id, amount, tick, attacker),
@@ -625,8 +640,22 @@ export class Room {
         exists: (id) => this.peds.peds.has(id),
         take: (id) => void this.peds.take(id),
       },
-    });
+    };
     this.baggage = new BaggageLoads(this.sim);
+    // Biscayne Mutual on Harbor Key is always there (a test block without it just never sees anyone inside); every
+    // other branch only where the layout has its building (Ephue Bank on Cayo Pilar).
+    this.banks = BANK_SITES.filter((site) => site.index === 0 || bankSitesIn(layout.buildings).includes(site)).map((site) => new Bank(this.sim, bankHooks, site));
+    this.bank = this.banks[0]!;
+    // The protest outside Ephue Bank, where the layout has the branch.
+    this.protest = this.banks.some((b) => b.site.index === EPHUE_BANK.index)
+      ? new Protest({
+        post: (x, z, yaw, look) => this.peds.post(x, z, yaw, look),
+        alive: (id) => this.peds.isAlive(id),
+        take: (id) => void this.peds.take(id),
+        dismiss: (id) => this.peds.dismiss(id),
+        players: () => this.sim.players.values(),
+      })
+      : null;
     // The cash truck: rooms that ask for it (the game server does in rooms with traffic); never in zombie rooms.
     this.truck = this.mode !== 'zombies' && (options.truck ?? options.truckFirstSeconds !== undefined)
       ? new ArmoredTruck(this.sim, this.traffic, createRng((options.seed ?? 1) + 47), {
@@ -682,6 +711,33 @@ export class Room {
       where: (id) => this.peds.partierAt(id),
       isAlive: (id) => this.peds.isAlive(id),
       players: () => this.sim.players.values(),
+    });
+    this.campCrowd = new CampCrowd(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y, stance) => this.peds.stage(id, x, z, yaw, speed, act, y, stance),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      players: () => this.sim.players.values(),
+      dismiss: (id) => this.peds.dismiss(id),
+      tieDog: (x, z, yaw, tick, coat) => this.dogs.tie(x, z, yaw, tick, coat),
+      dogAlive: (id) => this.dogs.isAlive(id),
+      dismissDog: (id) => this.dogs.dismiss(id),
+    });
+    this.march = new PilarMarch(this.sim, {
+      postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
+      stage: (id, x, z, yaw, speed, act, y) => this.peds.stage(id, x, z, yaw, speed, act, y),
+      hunker: (id, tick, ticks) => this.peds.hunker(id, tick, ticks),
+      fright: (id, tick) => this.peds.fright(id, tick),
+      where: (id) => this.peds.partierAt(id),
+      isAlive: (id) => this.peds.isAlive(id),
+      take: (id) => { this.peds.take(id); },
+      players: () => this.sim.players.values(),
+      groundAt: (x, z) => this.sim.physics.roadAt(x, z),
+      spawnCar: (x, z, yaw, follow) => this.traffic.spawnLocal(x, z, yaw, follow),
+      followCar: (id, x, z, yaw) => this.traffic.followLocal(id, x, z, yaw),
+      isCar: (id) => this.traffic.isLocalCar(id),
     });
     this.clerks = new ShopClerks(this.sim, {
       postPartier: (x, z, yaw, look, y) => this.peds.postPartier(x, z, yaw, look, y),
@@ -779,7 +835,7 @@ export class Room {
       v.ai = false;
     };
     // Officers can't follow anyone into a pocket room; they go by the street door.
-    this.police.locate = (id) => (this.bank.isInside(id) ? BANK_DOOR : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id));
+    this.police.locate = (id) => { const bank = this.banks.find((b) => b.isInside(id)); return bank ? bankDoorOf(bank.site) : this.casino.isInside(id) ? CASINO_DOOR : this.towers.doorOf(id); };
   }
 
   /** Whether new players start with the police against them (a player's own switch: P or the settings menu). Off in tests unless asked for, like traffic; main.ts leaves it off. */
@@ -831,7 +887,7 @@ export class Room {
     this.combat.add(id);
     this.police.join(id, this.policeDefault);
     this.economy.join(id);
-    this.bank.join(id);
+    for (const bank of this.banks) bank.join(id);
     this.truck?.join(id);
     this.market.join(id);
     this.estates.join(id);
@@ -904,7 +960,7 @@ export class Room {
     this.basketball?.remove(id);
     this.volleyball?.remove(id);
     this.skatePark?.remove(id);
-    this.bank.remove(id, this.tick);
+    for (const bank of this.banks) bank.remove(id, this.tick);
     this.truck?.remove(id);
     this.market.remove(id);
     this.estates.remove(id);
@@ -1099,7 +1155,7 @@ export class Room {
         this.combat.input(player.id, unarmed ? { ...input, buttons: input.buttons & ~(Buttons.Fire | (hooping || volleying ? Buttons.Reload : 0)) } : input, this.tick);
         // A gun drawn (aimed or fired) inside the bank holds it up.
         if (!unarmed && input.buttons & (Buttons.Aim | Buttons.Fire) && WEAPONS[this.combat.arms.get(player.id)?.weapon ?? -1]?.kind === 'gun') {
-          this.bank.holdUp(player.id, this.tick);
+          for (const bank of this.banks) bank.holdUp(player.id, this.tick);
           // ...and a shop's till, in Free Roam. Drawn in the gun store, it also shuts the counter to them for a while.
           if (this.mode !== 'zombies') {
             this.clerks.holdUp(player.id, this.tick);
@@ -1153,9 +1209,12 @@ export class Room {
     this.volleyball?.step(this.tick);
     this.beachClub?.step(this.tick);
     this.luceroCrowd.step(this.tick);
+    this.campCrowd.step(this.tick);
+    this.march.step(this.tick);
     this.clerks.step(this.tick);
     this.skatePark?.step(this.tick);
-    this.bank.step(this.tick);
+    for (const bank of this.banks) bank.step(this.tick);
+    this.protest?.step(this.tick);
     this.truck?.step(this.tick);
     this.baggage.step();
     this.market.step(this.tick);

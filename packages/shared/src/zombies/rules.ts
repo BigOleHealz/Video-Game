@@ -1,6 +1,7 @@
 import { TICK_HZ } from '../constants';
+import { isMarchLook, MARCH_LOOK, MARCHER_LOOKS } from '../world/pilar-march';
 import { KNOCKDOWN_TICKS } from '../combat';
-import { LUCERO_LOOK, officerBody, POLICE_LOOK } from '../net/codec';
+import { CAMP_LOOK, isCampLook, LUCERO_LOOK, officerBody, POLICE_LOOK } from '../net/codec';
 
 /**
  * Zombie Survival: co-op waves in a living city. Pure and deterministic (the clock is the server tick), so the server
@@ -21,7 +22,8 @@ export const ZOMBIE_ID_BASE = 0xea00;
 export const ZOMBIE_ID_END = 0xef00;
 /** Officers on outbreak duty in a zombie game: the ids between the infected's and the police's. */
 export const ZOMBIE_ALLY_ID_BASE = ZOMBIE_ID_END;
-export const ZOMBIE_ALLY_ID_END = 0xf000;
+// Stops short of the smuggling buyer (0xef80), Ephue Bank (0xefe0) and Biscayne Mutual (0xeff0) staff ids.
+export const ZOMBIE_ALLY_ID_END = 0xef80;
 /** A snapshot `look` at or above this is an infected body (officers start at POLICE_LOOK = 128). */
 export const ZOMBIE_LOOK = 192;
 
@@ -36,7 +38,8 @@ export const zombieLook = (body: number): number => ZOMBIE_LOOK + Math.max(0, Ma
 /** The body of an infected look (see zombieLook). */
 export const zombieBody = (look: number): number => look - ZOMBIE_LOOK;
 /** The infected body for someone who wore `look` (a pedestrian's street body, or POLICE_LOOK and up for an officer). */
-export const bodyFromLook = (look: number): number => (look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + officerBody(look) : look >= LUCERO_LOOK ? look - LUCERO_LOOK : look);
+export const bodyFromLook = (look: number): number =>
+  look >= POLICE_LOOK ? ZOMBIE_POLICE_BODY + officerBody(look) : look >= LUCERO_LOOK ? look - LUCERO_LOOK : isCampLook(look) ? look - CAMP_LOOK : isMarchLook(look) ? MARCHER_LOOKS[look - MARCH_LOOK]!.body : look;
 
 /** The start marker, on the plaza crossing of Harbor Key's east avenue and middle street. */
 export const ZOMBIE_ZONE = { x: 30, z: -216, radius: 4 } as const;

@@ -48,14 +48,31 @@ async function join(page: Page): Promise<void> {
  * Walks to within `reach` metres of each point in turn, steering at it as it goes. `arrived` ends the last leg early: it is
  * the game's own answer to "is the shopper at the counter", which a distance to a point can't give on a slow page that
  * reacts a few hundred milliseconds late and so rides back and forth along a counter 2.2 m wide.
+ * `onLine` holds each leg to the straight line from where it starts: it steers at a point a metre ahead on the line, and
+ * when the shopper has drifted more than half a metre off it, at the line half a metre back, so drift is taken out as it
+ * builds instead of being steered round (a lagging page aimed at the end point drifted 1.3 m north into the gap behind
+ * Nora's counter and pushed on its back: "stuck at (11.50, -185.43)", three CI runs on 2026-12-11).
  */
-async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean): Promise<void> {
+async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean, onLine = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
   await game(page, (g) => g.press('KeyW', true));
   const face = (sx: number, sz: number, x: number, z: number) =>
     page.evaluate(([dx, dz]) => (window as unknown as { __game: GameDebug }).__game.setYaw(Math.atan2(-dx!, -dz!)), [x - sx, z - sz]);
+  let start = (await game(page, (g) => g.self))!;
   for (const [i, [x, z]] of points.entries()) {
     const last = i === points.length - 1;
+    const from = { x: start.x, z: start.z };
+    const len = Math.max(1e-6, Math.hypot(x - from.x, z - from.z));
+    const ux = (x - from.x) / len;
+    const uz = (z - from.z) / len;
+    /** Where to steer from (sx, sz): the end point, or on `onLine` legs a point on the line (see above). */
+    const aimAt = (sx: number, sz: number): [number, number] => {
+      if (!onLine) return [x, z];
+      const along = (sx - from.x) * ux + (sz - from.z) * uz;
+      const off = Math.abs((sx - from.x) * uz - (sz - from.z) * ux);
+      const t = Math.min(len, Math.max(0, along + (off > 0.5 ? -0.5 : 1)));
+      return t >= len ? [x, z] : [from.x + ux * t, from.z + uz * t];
+    };
     const target = last ? reach : Math.max(reach, 1.5);
     // The last positions polled, for the failure message: circling a point and pressing on something in the way look
     // the same in one final position.
@@ -91,14 +108,14 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
           stalled = left > best - 0.05 ? stalled + 1 : 0;
           if (near && stalled >= 8) {
             await game(page, (g) => g.press('KeyW', false));
-            await face(s.x, s.z, x, z);
+            await face(s.x, s.z, ...aimAt(s.x, s.z));
             await page.waitForTimeout(400);
             await game(page, (g) => g.press('KeyW', true));
             stalled = 0;
             best = Infinity;
             return left;
           }
-          await face(s.x, s.z, x, z);
+          await face(s.x, s.z, ...aimAt(s.x, s.z));
           return left;
         },
         { timeout: 120_000, intervals: [100] },
@@ -109,6 +126,7 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
         throw new Error(`stuck at (${s.x.toFixed(2)}, ${s.z.toFixed(2)}) on the way to (${x}, ${z}); last polls ${trail.join(' ')}\n${e.message}`);
       });
     if (walking) await game(page, (g) => g.press('AltLeft', false));
+    start = { ...start, x, z };
   }
   await game(page, (g) => g.press('KeyW', false));
   if (sprint) await game(page, (g) => g.press('ShiftLeft', false));
@@ -146,7 +164,7 @@ test('a shopper walks over the causeway to Harbor Key Market and buys a snack, a
   //   hundred ms of lag rides on past any point by a metre, but stays in front of a 2.2 m counter.
   await walk(a, [[6.5, -150], [6.5, -183]], 2.5, true);
   await walk(a, [[6.5, -186.7]], 0.6);
-  await walk(a, [[11.5, -186.7]], 0.6, false, (g) => g.marketPanel?.stall === 2);
+  await walk(a, [[11.5, -186.7]], 0.6, false, (g) => g.marketPanel?.stall === 2, true);
   await expect.poll(() => game(a, (g) => g.marketPanel?.stall)).toBe(2);
   const title = await game(a, (g) => g.marketPanel!.title);
   expect(title).toContain('Nora');

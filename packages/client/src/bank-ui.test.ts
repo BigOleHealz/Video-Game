@@ -3,7 +3,7 @@ import { MessageType, type BankStateMessage } from '@game/shared';
 import { bankStatus, dialFeel } from './bank-ui';
 
 const quiet: BankStateMessage = {
-  type: MessageType.BankState, revision: 1, teller: 'ready', tellerDeadline: 0, claimant: 0, outcome: 'none', vault: 'sealed', vaultDeadline: 0, method: 'none',
+  type: MessageType.BankState, site: 0, revision: 1, teller: 'ready', tellerDeadline: 0, claimant: 0, outcome: 'none', vault: 'sealed', vaultDeadline: 0, method: 'none',
   drilled: 0, drillSince: 0, loot: 0, alarm: false, silent: false, hostages: 'calm', holdup: false, keycard: 0, dial: 0, carriers: [], you: { bag: 0, bagging: -1, dialTarget: -1 },
 };
 

@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { deepWater, EXTRAS, EYEWEAR, HATS, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, type PedSnapshot } from '@game/shared';
+import { CAMP_LOOK, isCampLook, deepWater, EXTRAS, EYEWEAR, HATS, isGuardLook, LUCERO_BODIES, LUCERO_ATHLETE_BODY, LUCERO_INDOOR_BODY, LUCERO_LOOK, officerBody, PartyAct, POLICE_LOOK, ZOMBIE_LOOK, ZOMBIE_LUNGE_TICKS, ZOMBIE_POLICE_BODY, TICK_HZ, zombieBody, protesterOf, isMarchLook, MARCH_LOOK, MARCHER_LOOKS, type PedSnapshot } from '@game/shared';
+import { Placards, protesterCast, protesterLook, protesterScale } from './protest-placards';
+import { dyeBody } from './outfit-dye';
 import { dropInfectedPose, infect, unposeInfected, poseInfected } from './infected';
 import { dropBurnPose, poseBurning, unposeBurning } from './burn-pose';
 import { GAITS, groundIdleClip, Locomotion, type HoopPose, type VolleyPose } from './locomotion';
@@ -9,6 +11,7 @@ import { castCharacterShadows, setCasting, ViewShadowTest } from './shadow-caste
 import { releaseClone } from './release';
 import type { Hurry } from './deferred-builds';
 import { lightCopies } from './venue-light';
+import { wear } from './worn';
 import { PELVIS_ON_SEAT, partyClip, partySpotAt, personal, SWIMMER_ROOT_Y } from './party-pose';
 import { drawRank } from './people-rank';
 import { dyeModel } from './outfit-dye';
@@ -99,6 +102,12 @@ const clubCast = (look: number): { model: string; clips: 'rocketbox/female' | 'r
   return { model: b.model, clips: b.female ? 'rocketbox/female' : 'rocketbox/male' };
 };
 
+/**
+ * The tenants' march on Cayo Pilar (the server's `look` from MARCH_LOOK): a mixed crowd of local people drawn from the
+ * street's own cast (the bodies this tier holds, so never a capsule), styled like anyone on the street.
+ */
+const marchCast = (look: number, size: number): (typeof PED_CAST)[number] => streetCast(MARCHER_LOOKS[look - MARCH_LOOK]!.body, size);
+
 /** Officers wear a POLICE_LOOK body and carry a gun; the infected (ZOMBIE_LOOK and up) are neither. */
 const isOfficer = (look: number): boolean => look >= POLICE_LOOK && look < ZOMBIE_LOOK;
 const isInfected = (look: number): boolean => look >= ZOMBIE_LOOK;
@@ -134,6 +143,8 @@ interface View {
   model?: THREE.Object3D;
   /** Material copies carrying a venue's light (freed with the body). */
   lit?: THREE.Material[];
+  /** A protester's placard, held up while they stand (hidden when they cower, run or fall). */
+  placard?: THREE.Object3D;
 }
 
 /**
@@ -154,6 +165,8 @@ export type PedAct = 'handsUp' | 'cower' | 'kneel' | 'handOver';
 
 export class PedestrianView {
   readonly group = new THREE.Group();
+  /** Ephue Bank's protesters' placards (shared by everyone holding the same slogan). */
+  private readonly placards = new Placards();
   /**
    * The hall light for people standing inside Club Lucero: a copy of each of their materials carries the room's image-based
    * light (the scene's own light is the night street's, and they stood in it as black silhouettes). Set by the world.
@@ -168,6 +181,8 @@ export class PedestrianView {
   private shadowTest = new ViewShadowTest();
   drawn = 0;
   private disposed = false;
+  /** The march's placards and banner (pilar-march-view.ts): told of every marcher drawn on their feet each frame, after the clips. */
+  marchers?: { begin(): void; pose(id: number, look: number, avatar: THREE.Object3D): void; end(): void };
   /** Puts a sidearm in officers' hands (the players' gun poser); removed with the officer. */
   armed?: { pose(id: number, avatar: THREE.Object3D, dt: number): void; remove(id: number): void };
   /** What a court regular does with the basketball (Hoops.poseFor); their basketball clips load the first time it's asked. */
@@ -188,6 +203,8 @@ export class PedestrianView {
   /** The world clock (s), which picks each partier's dance so every client sees the same. */
   seconds = 0;
   private partySets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
+  /** Worn-clothes copies of the body materials the camp's people wear (worn.ts), by source; freed with the view. */
+  private readonly worn = new Map<THREE.Material, THREE.Material>();
   private hostageSets = new Map<string, Promise<Map<string, THREE.AnimationClip> | null>>();
   /** Everyone seen at the Beach Club's party: they're drawn from the crowd's own allowance, even while running off. */
   private partiers = new Set<number>();
@@ -362,8 +379,14 @@ export class PedestrianView {
     const body = isInfected(look) ? zombieBody(look) : -1;
     const cast = isInfected(look)
       ? body >= ZOMBIE_POLICE_BODY ? POLICE_CAST[(body - ZOMBIE_POLICE_BODY) % POLICE_CAST.length]! : streetCast(body, this.castSize)
-      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
+      : isOfficer(look) ? officerCast(look) : isClubLook(look) ? clubCast(look) : isCampLook(look) ? streetCast(look - CAMP_LOOK, this.castSize) : protesterOf(look) >= 0 ? protesterCast(protesterOf(look)) : isMarchLook(look) ? marchCast(look, this.castSize) : (this.uniform?.(id) ?? streetCast(look, this.castSize));
     const view: View = { root, loco: null, look, loading: true, clips: cast.clips, casters: [] };
+    const protester = protesterOf(look);
+    if (protester >= 0) {
+      view.placard = this.placards.make(protester);
+      view.placard.visible = false;
+      root.add(view.placard);
+    }
     this.views.set(id, view);
     this.group.add(root);
     if (this.assets?.has(cast.model)) {
@@ -382,6 +405,12 @@ export class PedestrianView {
           castCharacterShadows(model, this.cardShadows);
           view.model = model;
           if (isInfected(look)) this.infectView(id, view, model);
+          // The people of the camp under the highway, in clothes worn by living outdoors (worn.ts).
+          else if (isCampLook(look)) wear(model, this.worn);
+          else if (protester >= 0) {
+            dyeBody(model, protesterLook(protester));
+            model.scale.multiplyScalar(protesterScale(protester));
+          }
           else if (isClubLook(look) && look - LUCERO_LOOK >= LUCERO_INDOOR_BODY && look - LUCERO_LOOK < LUCERO_ATHLETE_BODY && this.venueLight) {
             void this.venueLight().then(({ env, intensity }) => {
               if (this.views.get(id) !== view || this.disposed) return;
@@ -585,14 +614,14 @@ export class PedestrianView {
    * gives a bank hold-up's people their pose, which takes over from the crouch once its clips are in: hands up, cowering
    * with the hands over the head, or the manager's keycard hand-over (played once as it is asked for).
    */
-  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean, act?: (id: number) => PedAct | null): void {
+  update(peds: readonly PedSnapshot[], camera: THREE.Camera, dt: number, tick = 0, crouched?: (id: number) => boolean, act?: (id: number, look?: number) => PedAct | null): void {
     camera.getWorldPosition(this.camPos);
     if (!this.offscreenShadows) this.shadowTest.setCamera(camera);
     // Partiers are remembered while they're in the snapshot, so running off (no act) doesn't take them out of the crowd's allowance.
     this.seen.clear();
     for (const p of peds) {
       this.seen.add(p.id);
-      if (p.act) this.partiers.add(p.id);
+      if (p.act || isMarchLook(p.look)) this.partiers.add(p.id);
     }
     for (const id of this.partiers) if (!this.seen.has(id)) this.partiers.delete(id);
     let crowd = 0;
@@ -604,9 +633,11 @@ export class PedestrianView {
       .map((p) => ({ p, d: Math.hypot(p.x - this.camPos.x, p.z - this.camPos.z) }))
       .filter((e) => e.d < this.range)
       .sort((a, b) => rank(a.p, a.d) - rank(b.p, b.d))
-      .filter((e) => (this.partiers.has(e.p.id) ? crowd++ < this.crowdLimit : others++ < this.limit));
+      // Ephue Bank's protesters are a crowd too: they take the crowd's allowance (unused out there), not the street's.
+      .filter((e) => (this.partiers.has(e.p.id) || protesterOf(e.p.look) >= 0 ? crowd++ < this.crowdLimit : others++ < this.limit));
     const keep = new Set(near.map((e) => e.p.id));
     for (const id of [...this.views.keys()]) if (!keep.has(id)) this.remove(id);
+    this.marchers?.begin();
     for (const { p } of near) {
       let view = this.views.get(p.id) ?? this.create(p.id, p.look, p.x, p.z);
       if (isInfected(p.look) && !isInfected(view.look)) view = this.turn(p.id, view, p.look);
@@ -625,6 +656,8 @@ export class PedestrianView {
         this.ragdolls?.sever(key, 'Lcalf', true);
         this.ragdolls?.sever(key, 'Rcalf', true);
       }
+      // A protester's placard is up while they stand their ground (and their hands are up to hold it).
+      if (view.placard) view.placard.visible = mode !== 'limp' && p.health > 0 && !p.down && !p.cower && !p.running && !isInfected(p.look) && !!view.loco;
       if (mode === 'limp') {
         if (!this.ragdolls) {
           // No ragdolls: lie on the back, pivoting about the feet.
@@ -638,7 +671,7 @@ export class PedestrianView {
         continue;
       }
       if (view.loco) {
-        const held = act?.(p.id) ?? null;
+        const held = act?.(p.id, p.look) ?? null;
         if (held && !view.loco.hasHostage) this.addHostage(view);
         const posed = !!held && view.loco.hasHostage;
         view.loco.surrender = held === 'handsUp' || held === 'cower' || held === 'kneel' ? held : held === 'handOver' ? 'handsUp' : null;
@@ -689,12 +722,14 @@ export class PedestrianView {
       }
       // On fire and on their feet: flailing as they run (the infected keep coming, fire or no fire).
       if (!inf && mode === 'anim' && view.loco && this.burning?.(p.id)) poseBurning(view.root, p.yaw, this.seconds + p.id, p.id % 11);
+      if (this.marchers && view.model && mode === 'anim' && isMarchLook(p.look) && !p.cower && !this.burning?.(p.id)) this.marchers.pose(p.id, p.look, view.root);
       if (isOfficer(view.look)) {
         if (view.loco && mode === 'anim' && !this.burning?.(p.id)) this.armed?.pose(p.id, view.root, dt);
         else if (this.burning?.(p.id)) this.armed?.remove(p.id);
         else this.armed?.remove(p.id);
       }
     }
+    this.marchers?.end();
     this.drawn = near.length;
   }
 
@@ -702,6 +737,9 @@ export class PedestrianView {
     this.disposed = true;
     for (const id of [...this.views.keys()]) this.remove(id);
     this.capsule.dispose();
+    for (const m of this.worn.values()) m.dispose();
+    this.worn.clear();
+    this.placards.dispose();
   }
 }
 
