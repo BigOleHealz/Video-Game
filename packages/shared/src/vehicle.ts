@@ -396,6 +396,11 @@ export const POLICE_CAR: CarSpec = car('police', 1700, 17000, 330000, 65);
  * (CITY.vehicles). Every other car's class comes from a hash of its id.
  */
 export const SUPERCAR_IDS = 3;
+/**
+ * The supercars parked at the `?at=` spawn places (world/supercar-spots.ts), all Cheetahs: ids 12 to 29 and 42 to 49
+ * (the layout's and the base's cars are 1 to 11, the airport's 30 to 39, the showroom's 40 and 41, boats from 50).
+ */
+export const isSupercarSpot = (id: number): boolean => (id >= 12 && id < 30) || (id >= 42 && id < 50);
 
 /**
  * The cash truck's vehicle ids (armored-truck.ts): a block of its own, clear of traffic (which wraps below 0xe000), the
@@ -433,7 +438,7 @@ export function carClassIndex(id: number): number {
   // The cash truck (armored-truck.ts) is a pickup underneath: its chassis, cab and seat.
   if (isArmoredTruckId(id)) return ARMORED_TRUCK_CLASS;
   // The layout's own cars (the spawn's and Club Lucero's) and the casino's turntable cars are Cheetahs.
-  if ((id >= 1 && id <= SUPERCAR_IDS) || isShowroomCar(id)) return 0;
+  if ((id >= 1 && id <= SUPERCAR_IDS) || isSupercarSpot(id) || isShowroomCar(id)) return 0;
   let total = 0;
   for (const share of TRAFFIC_SHARES) total += share;
   let h = Math.imul(id ^ 0x7f4a7c15, 0x2c1b3c6d);
