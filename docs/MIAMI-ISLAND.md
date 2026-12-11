@@ -1,5 +1,7 @@
 # Real Miami: a separate 1:1 area south of the map (spec)
 
+> **Architecture contract:** [docs/miami/ARCHITECTURE.md](miami/ARCHITECTURE.md) locks the module boundaries, data schemas and runtime contracts every phase builds on, and lists the fix-first tasks (#1569-#1578) from the 2026-12-11 audit.
+
 Status: **spec only** (2026-12-10). Nothing is built until the owner says go. Epic: #1207; phase issues are listed at the end. This document is the single source of context for every build agent and session that works on it: read it top to bottom before touching the area, and update it (not a side note) when a decision changes.
 
 Plan image (to scale, north up): [`miami-island.svg`](miami-island.svg). A version with every research footprint drawn is in the project files (`miami-island/plan-with-footprints.png`); it is not in the repo because those footprints are county-derived (see Rights).
