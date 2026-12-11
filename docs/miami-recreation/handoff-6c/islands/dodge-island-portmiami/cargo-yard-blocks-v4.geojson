@@ -1,0 +1,698 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "parent_4c_id": "port-container-yard",
+    "observation_date": "2026-12-05",
+    "corroboration_date": "2026-11-15",
+    "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+    "corroboration_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261115T160511_R054_T17RNJ_20261115T184106",
+    "source_ground_pixel_m": 10,
+    "license_notice": "Contains modified Copernicus Sentinel data 2026",
+    "license_url": "https://cds.climate.copernicus.eu/licences/ec-sentinel",
+    "geometry_basis": "Manual outer polygons around recurring storage textures from 10 m true-color scenes. Intervening aisles may lie within a polygon. Inventory of individual stacked rows and operator polygon IDs remains open.",
+    "crop_source_crs": "EPSG:32617",
+    "crop_northwest_m": [
+      581990,
+      2851790
+    ]
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-west",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -3642.4,
+              315.8
+            ],
+            [
+              -3462.4,
+              385.8
+            ],
+            [
+              -3362.4,
+              435.8
+            ],
+            [
+              -3372.4,
+              535.8
+            ],
+            [
+              -3482.4,
+              505.8
+            ],
+            [
+              -3662.4,
+              425.8
+            ],
+            [
+              -3642.4,
+              315.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 3.4,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-w04",
+          "cargo-20251117-w05",
+          "cargo-20251117-w06",
+          "cargo-20251117-w07"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            141,
+            109
+          ],
+          [
+            159,
+            116
+          ],
+          [
+            169,
+            121
+          ],
+          [
+            168,
+            131
+          ],
+          [
+            157,
+            128
+          ],
+          [
+            139,
+            120
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-middle-north",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -3032.4,
+              295.8
+            ],
+            [
+              -2822.4,
+              375.8
+            ],
+            [
+              -2792.4,
+              475.8
+            ],
+            [
+              -2892.4,
+              485.8
+            ],
+            [
+              -3022.4,
+              415.8
+            ],
+            [
+              -3032.4,
+              295.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 2.7,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-m01",
+          "cargo-20251117-m02"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            202,
+            107
+          ],
+          [
+            223,
+            115
+          ],
+          [
+            226,
+            125
+          ],
+          [
+            216,
+            126
+          ],
+          [
+            203,
+            119
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-middle-blue",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -3292.4,
+              555.8
+            ],
+            [
+              -3182.4,
+              595.8
+            ],
+            [
+              -3152.4,
+              545.8
+            ],
+            [
+              -3072.4,
+              565.8
+            ],
+            [
+              -3022.4,
+              635.8
+            ],
+            [
+              -3022.4,
+              735.8
+            ],
+            [
+              -3092.4,
+              775.8
+            ],
+            [
+              -3212.4,
+              705.8
+            ],
+            [
+              -3292.4,
+              555.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "low",
+        "edge_reading_allowance_m": 30,
+        "area_ha_approx": 3.7,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-m03",
+          "cargo-20251117-m04",
+          "cargo-20251117-m05",
+          "cargo-20251117-m06"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            176,
+            133
+          ],
+          [
+            187,
+            137
+          ],
+          [
+            190,
+            132
+          ],
+          [
+            198,
+            134
+          ],
+          [
+            203,
+            141
+          ],
+          [
+            203,
+            151
+          ],
+          [
+            196,
+            155
+          ],
+          [
+            184,
+            148
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-middle-south-west",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2842.4,
+              705.8
+            ],
+            [
+              -2662.4,
+              705.8
+            ],
+            [
+              -2642.4,
+              875.8
+            ],
+            [
+              -2852.4,
+              875.8
+            ],
+            [
+              -2842.4,
+              705.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 3.3,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-m10",
+          "cargo-20251117-m11"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            221,
+            148
+          ],
+          [
+            239,
+            148
+          ],
+          [
+            241,
+            165
+          ],
+          [
+            220,
+            165
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-middle-east-north",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2562.4,
+              495.8
+            ],
+            [
+              -2372.4,
+              535.8
+            ],
+            [
+              -2332.4,
+              625.8
+            ],
+            [
+              -2382.4,
+              665.8
+            ],
+            [
+              -2552.4,
+              645.8
+            ],
+            [
+              -2592.4,
+              575.8
+            ],
+            [
+              -2562.4,
+              495.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 3.1,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-m08",
+          "cargo-20251117-m09"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            249,
+            127
+          ],
+          [
+            268,
+            131
+          ],
+          [
+            272,
+            140
+          ],
+          [
+            267,
+            144
+          ],
+          [
+            250,
+            142
+          ],
+          [
+            246,
+            135
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-middle-east-south",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2612.4,
+              685.8
+            ],
+            [
+              -2342.4,
+              685.8
+            ],
+            [
+              -2342.4,
+              875.8
+            ],
+            [
+              -2592.4,
+              875.8
+            ],
+            [
+              -2612.4,
+              685.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 4.9,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-m12",
+          "cargo-20251117-m13"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            244,
+            146
+          ],
+          [
+            271,
+            146
+          ],
+          [
+            271,
+            165
+          ],
+          [
+            246,
+            165
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-east-west",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2312.4,
+              605.8
+            ],
+            [
+              -2112.4,
+              615.8
+            ],
+            [
+              -2042.4,
+              665.8
+            ],
+            [
+              -2042.4,
+              875.8
+            ],
+            [
+              -2292.4,
+              875.8
+            ],
+            [
+              -2312.4,
+              605.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "medium",
+        "edge_reading_allowance_m": 20,
+        "area_ha_approx": 6.7,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-e01",
+          "cargo-20251117-e02",
+          "cargo-20251117-e03",
+          "cargo-20251117-e04"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            274,
+            138
+          ],
+          [
+            294,
+            139
+          ],
+          [
+            301,
+            144
+          ],
+          [
+            301,
+            165
+          ],
+          [
+            276,
+            165
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-east-center",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -2022.4,
+              705.8
+            ],
+            [
+              -1812.4,
+              715.8
+            ],
+            [
+              -1792.4,
+              815.8
+            ],
+            [
+              -2002.4,
+              825.8
+            ],
+            [
+              -2022.4,
+              705.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "low",
+        "edge_reading_allowance_m": 30,
+        "area_ha_approx": 2.3,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-e05"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            303,
+            148
+          ],
+          [
+            324,
+            149
+          ],
+          [
+            326,
+            159
+          ],
+          [
+            305,
+            160
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cargo-20261205-east-tip",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -1762.4,
+              685.8
+            ],
+            [
+              -1612.4,
+              715.8
+            ],
+            [
+              -1552.4,
+              775.8
+            ],
+            [
+              -1542.4,
+              885.8
+            ],
+            [
+              -1752.4,
+              865.8
+            ],
+            [
+              -1762.4,
+              685.8
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "container_storage_group_aggregate",
+        "parent_4c_id": "port-container-yard",
+        "observation_date": "2026-12-05",
+        "corroboration_date": "2026-11-15",
+        "basis": "observed_textures_digitized_at_10m",
+        "confidence": "low",
+        "edge_reading_allowance_m": 30,
+        "area_ha_approx": 3.4,
+        "source_url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/S2C_MSIL2A_20261205T160511_R054_T17RNJ_20261205T185145",
+        "prior_reference_points": [
+          "cargo-20251117-e06",
+          "cargo-20251117-e07",
+          "cargo-20251117-e08",
+          "cargo-20251117-e09"
+        ],
+        "raster_crop_vertex_px": [
+          [
+            329,
+            146
+          ],
+          [
+            344,
+            149
+          ],
+          [
+            350,
+            155
+          ],
+          [
+            351,
+            166
+          ],
+          [
+            330,
+            164
+          ]
+        ]
+      }
+    }
+  ]
+}
