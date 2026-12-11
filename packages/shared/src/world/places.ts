@@ -1,10 +1,10 @@
 import { inBay } from '../water';
-import { MIAMI_BEACH_SAND } from './miami/lands';
 import { PLACE_TEXT } from '../net/session-codec';
 import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
 import { BASE_SPAWN } from './military';
 import { mapPois } from './map';
+import { MIAMI_SPOTS } from './miami/map-points';
 import { AIRBOAT_BERTHS } from './city';
 import { GLADE_DOCK } from './glades';
 import { boardwalkLegs, BOARDWALK_SPANS, STATION } from './glades-station';
@@ -20,6 +20,7 @@ import { AIRPORT_APRON_Z, AIRPORT_UNDERPASS_EAST } from './isla-larga';
 import { PILAR_MIDDLE, PILAR_ST_SOUTH } from './cayo-pilar';
 import { PROTEST_CENTRE } from './ephue-protest';
 import { FORT_CENTRE, FORT_ROAD_END_Z } from './fort-boomer';
+import { FORT_GUNS, fortGunStand } from './fort-guns';
 import { TUNNEL_SHORE_END, TUNNEL_SHORE_Z } from './mudshark-tunnel';
 import { AIRPORT_BUSES } from './airport-car-park';
 import { AIRPORT_BAGGAGE_TRUCKS } from './airport-ground-vehicles';
@@ -105,6 +106,7 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'ephue-bank', name: 'Cayo Pilar: Ephue Bank and the protest outside it', x: PROTEST_CENTRE.x + 16, z: PROTEST_CENTRE.z + 6, look: { x: PROTEST_CENTRE.x - 4, z: PROTEST_CENTRE.z } },
   { id: 'pilar-march', name: "Cayo Pilar: the tenants' march round the 715-790 block", x: 796, z: 21, look: { x: 762, z: 30 } },
   { id: 'fort-boomer', name: 'Fort Boomer: the gate, across the moat from the end of avenue 500', x: FORT_CENTRE.x + 7, z: FORT_ROAD_END_Z + 12, look: { x: FORT_CENTRE.x, z: FORT_CENTRE.z } },
+  { id: 'fort-cannon', name: 'Fort Boomer: behind a cannon on the gun deck (Use to man it)', x: fortGunStand(FORT_GUNS[0]!).x, z: fortGunStand(FORT_GUNS[0]!).z, look: { x: FORT_GUNS[0]!.x, z: FORT_GUNS[0]!.z } },
   { id: 'pilar-diamond', name: 'Cayo Pilar: the diamond\'s south ramp street', x: PILAR_MIDDLE - 60, z: 40, look: { x: PILAR_MIDDLE - 200, z: 8 } },
   { id: 'airport-tower', name: 'Airport: control tower door', x: AIRPORT_TOWER.x + AIRPORT_TOWER.baseDoorX, z: AIRPORT_TOWER.z + AIRPORT_TOWER.baseZ + 5, look: AIRPORT_TOWER },
   { id: 'hangar-ladder', name: 'Airport: ladder up a hangar onto its roof (walk into it)', x: AIRPORT_HANGARS[0]!.x + AIRLINE_HANGAR.width / 2 + 1.2, z: AIRLINE_HANGAR.south - 3, yaw: -Math.PI / 2 },
@@ -120,8 +122,27 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
   { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
   // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
-  // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
-  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
+  // north up the beach (on the sand east of the hotels: the MI3 blockout's buildings stand where MI1's slab was bare).
+  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: 4685, z: 4140, look: { x: 4700, z: 3700 } },
+  // MI3's true-scale blockout (every building as plain massing at its real height; docs/MIAMI-ISLAND.md phase MI3).
+  // Ocean Drive at 8th Street, on the Lummus Park side, looking north up the drive past the hotels.
+  { id: 'ocean-drive', name: 'Miami: Ocean Drive at 8th Street', ...MIAMI_SPOTS.oceanDrive, look: { x: 4603, z: 3600 } },
+  // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive (the lawn in front).
+  { id: 'lummus-park', name: 'Miami: Lummus Park lawn', ...MIAMI_SPOTS.lummusPark, look: { x: 4540, z: 3545 } },
+  // Washington Avenue and 5th Street, looking north up the avenue.
+  { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: { x: 4300, z: 3950 } },
+  // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
+  // water with Downtown's towers on the right bank and Brickell's on the left.
+  { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', ...MIAMI_SPOTS.miamiRiver, look: { x: -1500, z: 4610 } },
+  // Brickell Key's west side, facing Brickell's towers across the water.
+  { id: 'brickell-key', name: 'Miami: Brickell Key, facing Brickell', x: -978, z: 4911, look: { x: -1350, z: 4930 } },
+  // Brickell Avenue at SE 8th Street, looking north up the avenue towards the river.
+  { id: 'brickell-ave', name: 'Miami: Brickell Avenue at SE 8th Street', ...MIAMI_SPOTS.brickell, look: { x: -1392, z: 4900 } },
+  // Brickell Key's south-west seawall (its open south end), looking west across the water at Brickell's bayfront
+  // towers (Panorama ahead, the Four Seasons to the left).
+  { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the water from Brickell Key', x: -846, z: 5243, look: { x: -1330, z: 5330 } },
+  // Out on Biscayne Bay south-east of Brickell Key, looking north-west at Brickell Key, Brickell and Downtown.
+  { id: 'bay', name: 'Miami: Biscayne Bay, the skyline from the water', x: -450, z: 5650, look: { x: -1250, z: 5000 }, sea: true },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

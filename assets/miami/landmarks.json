@@ -14,7 +14,8 @@
    ],
    "heights": "NOAA 2021 LiDAR (CC0) roof samples; CVU / operator published heights (facts); published heights are facts; county model values are not shipped",
    "positions": "the matched OSM footprint (build.py); CVU points, Overture places and NOAA LiDAR roof samples only locate it. An unmatched landmark keeps its CVU point, listed in the register.",
-   "names": "South Beach parodies from docs/PLAN.md Slice 3 (Deco District); public buildings real"
+   "names": "South Beach parodies from docs/PLAN.md Slice 3 (Deco District); public buildings real",
+   "civic": "Codex lane A civic research (assets/miami/civic.json); OSM outlines, NOAA 2021 LiDAR, venue and architect pages. No county data."
   },
   "generated": "2026-12-11T01:09:13+00:00",
   "generator": "tools/miami/py/landmarks.py",
@@ -4453,6 +4454,1144 @@
    "statusQuote": "Mandarin Oriental hotel on Brickell Key was demolished April 12, 2026",
    "buildingId": null,
    "locatedBy": null
+  },
+  {
+   "key": "miami-beach-post-office",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Main Post Office",
+   "realAddress": "1300 Washington Avenue",
+   "gameName": "Miami Beach Main Post Office",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-footprint-only",
+   "measuredRoofM": 11.14,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Historic post office (Carl Fisher's branch is a different building on West Avenue). Footprint only.",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/316984493",
+    "https://tools.usps.com/locations/details/1372882"
+   ],
+   "site": [
+    4433.26,
+    3006.23
+   ],
+   "siteSource": "osm-footprint",
+   "ticket": null,
+   "origin": "codex-civic",
+   "buildingId": "sb-w316984493",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "news-cafe",
+   "kind": "venue",
+   "district": "south-beach",
+   "realName": "News Cafe",
+   "realAddress": "800 Ocean Drive",
+   "gameName": "Views Cafe",
+   "gameNamePending": null,
+   "status2026": "operating; reopened 2023",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://newscafesouthbeach.com/about-us/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 9.73,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Low Ocean Drive historic commercial / hotel frontage",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 3,
+   "features": "Corner NEWS CAFE sign and awning, wraparound outdoor dining, two visible exterior levels",
+   "colors": "The corner NEWS CAFE frontage, deep shaded open-air terrace under the awning, pale upper hotel frontage and low corner scale.",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Low three-level street frontage with shallow canopy and wraparound café terrace. | Windows: Wide corner cafe openings and doors below two levels of repeated rectangular hotel windows. | Glass: clear at storefront | Ground floor: Cafe, restaurant and news-themed hospitality below hotel rooms.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:News_Cafe,_Ocean_Drive,_South_Beach,_Miami,_October_2024.jpg"
+   ],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/File:News_Cafe,_Ocean_Drive,_South_Beach,_Miami,_October_2024.jpg",
+    "https://newscafesouthbeach.com/about-us/",
+    "https://newscafesouthbeach.com/newsroom/miamis-iconic-news-cafe-reopens-on-ocean-drive/",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.floridabuilding.org/fbc/commission/FBC_0209/Commission/FBC_Facilitatiors_Report_1208v2.pdf#page=42",
+    "https://www.thetonyhotel.com/faqs.htm",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4545.27,
+    3714.96
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "The corner NEWS CAFE frontage, deep shaded open-air terrace under the awning, pale upper hotel frontage and low corner scale.",
+   "siteFeatures": [],
+   "ticket": 1244,
+   "origin": "codex-civic",
+   "openedYear": 1988,
+   "buildingId": "sb-w380861924",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "miami-beach-police-hq",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Police Department Headquarters",
+   "realAddress": "1100 Washington Avenue",
+   "gameName": "Miami Beach Police Department Headquarters",
+   "gameNamePending": null,
+   "status2026": "operating facility; exact phasing of renovations unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://miamibeach.novusagenda.com/AgendaPublic/CoverSheet.aspx?ItemID=13193&MeetingID=662"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 20.14,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 5,
+   "features": "Street-facing police lettering, striped pale concrete volumes and identifiable recessed Washington Avenue entry.",
+   "colors": "#CCCAC1 #536D7C #8C938F",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Low institutional mass with a recessed entry, projecting horizontal bands and a curved/creased corner treatment. | Windows: Broad curved entrance volume projects from the horizontally layered office blocks. Steps and white piers define the street forecourt. | Glass: dark smoke gray-blue | Ground floor: Public police lobby and working headquarters.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Police_headquarters.jpg"
+   ],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Police_headquarters.jpg",
+    "https://miamibeach.novusagenda.com/AgendaPublic/CoverSheet.aspx?ItemID=13193&MeetingID=662",
+    "https://miamibeach.novusagenda.com/agendapublic/AttachmentViewer.ashx?AttachmentID=9400&ItemID=3889#page=4",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4342.98,
+    3239.36
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Street-facing police lettering, striped pale concrete volumes and identifiable recessed Washington Avenue entry.",
+   "siteFeatures": [
+    "hq-forecourt",
+    "hq-old-city-hall-gap"
+   ],
+   "ticket": 1273,
+   "origin": "codex-civic",
+   "buildingId": "sb-w435512779",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "miami-beach-convention-center",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Convention Center",
+   "realAddress": "1901 Convention Center Drive",
+   "gameName": "Miami Beach Convention Center",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.miamibeachconvention.com/floor-plans-map"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 25.74,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 3,
+   "features": "White screen of individually profiled aluminum fins that lean and flare into broad ocean-wave canopies above the east and west arrival lobbies.",
+   "colors": "#E6E6E2 #6B8894 #B9C7C8",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Large low exhibit halls behind front-of-house levels, taller raised ballroom and deep swing-out entry canopies. | Windows: Tall unitized blue-gray curtain wall set behind diagonal fins; rear hall walls more opaque. | Glass: cool reflective gray-blue | Ground floor: Glass public prefunction halls, perimeter corridors and flat-floor exhibitions.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:MBCC_WP2.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Convention_Center_back_corner.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Convention_Center_main_entrance.jpg"
+   ],
+   "sources": [
+    "https://fentress-studios.com/case-study-renovation-of-the-miami-beach-convention-center/",
+    "https://media.governmentnavigator.com/media/bid/1716219394_ITB_2024-305-WG_MBCC_LED_Video_Walls..pdf#page=42",
+    "https://s3.us-east-2.amazonaws.com/facadetectonics-craft-assets/files/Facade-Tectonics-2016-World-Congress-Proceedings-Vol-2-Compressed.pdf#page=44",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.mamf.com/projects/miami-beach",
+    "https://www.miamibeachconvention.com/floor-plans-map",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4327.95,
+    1839.07
+   ],
+   "siteSource": "osm-outline",
+   "signatureFeatures": "White screen of individually profiled aluminum fins that lean and flare into broad ocean-wave canopies above the east and west arrival lobbies.",
+   "siteFeatures": [
+    "fins-projection",
+    "fins-typical"
+   ],
+   "ticket": 1432,
+   "origin": "codex-civic",
+   "buildingId": null,
+   "locatedBy": null
+  },
+  {
+   "key": "new-world-center",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "New World Center",
+   "realAddress": "500 17th Street",
+   "gameName": "New World Center",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.nws.edu/new-world-center/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 31.4,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 6,
+   "features": "Tall east-facing transparent atrium with visible interior forms beside the blank white WALLCAST panel facing the SoundScape lawn.",
+   "colors": "#ECEBE6 #A5B8BF #62696D",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Rectilinear white envelope with recessed glass entry and sculptural forms visible behind it. Opaque projection panel beside the atrium. | Windows: Large tall rectangular panes held by regular dark vertical mullions and thinner horizontal divisions across the park-side atrium. | Glass: clear to gray-blue | Ground floor: Public arrival atrium and performance facilities.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_New_World_Center.jpg",
+    "https://commons.wikimedia.org/wiki/File:New_World_Center_main_entrance_and_lobby.jpg",
+    "https://commons.wikimedia.org/wiki/File:New_World_Center_wallcast_with_Johannes_Moser_playing.jpg"
+   ],
+   "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony",
+    "https://commons.wikimedia.org/wiki/File:Miami_New_World_Center.jpg",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=1",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=2",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=5",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4334.86,
+    2216.79
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Tall east-facing transparent atrium with visible interior forms beside the blank white WALLCAST panel facing the SoundScape lawn.",
+   "siteFeatures": [
+    "glass-atrium",
+    "wallcast-wall"
+   ],
+   "ticket": 1433,
+   "origin": "codex-civic",
+   "buildingId": "sb-w277037894",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "soundscape-park",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "SoundScape Park",
+   "realAddress": "17th Street and Washington Avenue",
+   "gameName": "SoundScape Park",
+   "gameNamePending": null,
+   "status2026": "open public park",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.nws.edu/news/2025-26/nws-s-2025-26-wallcast-series/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Open viewing lawn, wavy pale concrete ribbons, buxom bougainvillea canopies on sculptural aluminum pergolas and backdrop of the screen.",
+   "colors": "#668151 #CBD0CC #9D6680",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Central lawn and low landscaped ridges meet perimeter pergolas and hard paths. | Ground floor: Public park and outdoor concert viewing.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:New_World_Center_and_park.jpg",
+    "https://commons.wikimedia.org/wiki/File:New_World_Center_people_watching_wallcast.jpg"
+   ],
+   "sources": [
+    "https://www.nws.edu/news/2025-26/nws-s-2025-26-wallcast-series/",
+    "https://www.west8.com/projects/miami-beach-soundscape/",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4420.4,
+    2216.24
+   ],
+   "siteSource": "osm-outline",
+   "signatureFeatures": "Open viewing lawn, wavy pale concrete ribbons, buxom bougainvillea canopies on sculptural aluminum pergolas and backdrop of the screen.",
+   "siteFeatures": [
+    "bougainvillea-pergolas",
+    "wallcast-lawn"
+   ],
+   "ticket": 1433,
+   "origin": "codex-civic",
+   "buildingId": null,
+   "locatedBy": null
+  },
+  {
+   "key": "holocaust-memorial",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Holocaust Memorial Miami Beach",
+   "realAddress": "1933 Meridian Avenue",
+   "gameName": "Holocaust Memorial Miami Beach",
+   "gameNamePending": null,
+   "status2026": "active memorial; education center opened by May 2026",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.miamibeachfl.gov/jewish-mayors-and-municipal-leaders-association-kickoff-meeting/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Circular reflecting pool and memorial walk, pale stone colonnade, black granite inscriptions and sheltered tunnel leading to the central bronze sculpture.",
+   "colors": "#5D6C59 #CDC1A8 #292A28",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Low perimeter and sunken central plaza contrast with the upright central bronze sculpture. | Ground floor: Public remembrance and education site.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_FL_Holocaust_Memorial03.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_FL_Holocaust_Memorial04.jpg"
+   ],
+   "sources": [
+    "https://siris-artinventories.si.edu/ipac20/ipac.jsp?uri=link%3D3100006~%21305713~%213100001~%213100002",
+    "https://www.miamibeachfl.gov/2022election-info/holocaust-memorial-miami-beach/",
+    "https://www.miamibeachfl.gov/jewish-mayors-and-municipal-leaders-association-kickoff-meeting/",
+    "https://www.usmodernist.org/FA/FA-1991-01-02.pdf#page=14",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4051.43,
+    1801.07
+   ],
+   "siteSource": "osm-outline",
+   "signatureFeatures": "Circular reflecting pool and memorial walk, pale stone colonnade, black granite inscriptions and sheltered tunnel leading to the central bronze sculpture.",
+   "siteFeatures": [
+    "memorial-colonnade",
+    "memorial-hand",
+    "memorial-tunnel",
+    "reflecting-pool"
+   ],
+   "ticket": 1434,
+   "origin": "codex-civic",
+   "buildingId": null,
+   "locatedBy": null
+  },
+  {
+   "key": "miami-beach-botanical-garden",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Botanical Garden",
+   "realAddress": "2000 Convention Center Drive",
+   "gameName": "Miami Beach Botanical Garden",
+   "gameNamePending": null,
+   "status2026": "open public garden",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.mbgarden.org/visit"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Curved paths under palms, Great Lawn, water garden and red bridge at Japanese Garden.",
+   "colors": "#527044 #BEB49C #9A4132",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Low garden pavilions and open lawns interspersed with tropical plantings and ponds. | Ground floor: Public botanical garden and event space.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Botanical_Garden_-_IMG_8009.JPG",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_Botanical_Garden_-_IMG_8010.JPG",
+    "https://commons.wikimedia.org/wiki/File:Pond_at_MBBG.JPG"
+   ],
+   "sources": [
+    "https://docmgmt.miamibeachfl.gov/WebLink/edoc/228750/BODR-Fac-MBBOTANICAL.pdf?dbid=0&repo=CityClerk#page=7",
+    "https://www.mbgarden.org/visit",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4126.33,
+    1783.84
+   ],
+   "siteSource": "osm-outline",
+   "signatureFeatures": "Curved paths under palms, Great Lawn, water garden and red bridge at Japanese Garden.",
+   "siteFeatures": [
+    "garden-east-walk",
+    "garden-west-walk",
+    "japanese-bridge",
+    "water-garden-pond"
+   ],
+   "ticket": 1434,
+   "origin": "codex-civic",
+   "buildingId": null,
+   "locatedBy": null
+  },
+  {
+   "key": "miami-beach-city-hall",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach City Hall",
+   "realAddress": "1700 Convention Center Drive",
+   "gameName": "Miami Beach City Hall",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.miamibeachfl.gov/city-hall/city-clerk/city-commission-meeting-dates/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 17.13,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 4,
+   "features": "Stacked pale horizontal bands, dark ribbon windows, rounded end forms and projecting eaves.",
+   "colors": "#E0DFD5 #4D606B #B7BAAC",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Tiered horizontal projections and low sheltered entry; rounded end volume and broad thin roof edge. | Windows: Recessed continuous dark ribbon glazing framed by white projecting bands. | Glass: dark smoke blue-gray | Ground floor: Municipal public service and administration.",
+   "photos": [],
+   "sources": [
+    "https://assets.ctfassets.net/7obzj0odnsj4/2jhcdTJruVJKKB3dpk1y2g/5ecbe997381a456ccb7efd27bcf42986/Miami_Beach_City_Hall.pdf#page=1",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.miamibeachfl.gov/city-hall/city-clerk/city-commission-meeting-dates/",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4138.59,
+    2090.77
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Stacked pale horizontal bands, dark ribbon windows, rounded end forms and projecting eaves.",
+   "siteFeatures": [],
+   "ticket": 1434,
+   "origin": "codex-civic",
+   "buildingId": "sb-w296949744",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "old-city-hall",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Old City Hall",
+   "realAddress": "1130 Washington Avenue",
+   "gameName": "Old City Hall",
+   "gameNamePending": null,
+   "status2026": "historic building in use",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.o-cinema.org/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 39.67,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Mediterranean Revival tower, compact vertical proportions, pale masonry and a more ornate lantern-like crown with arched openings.",
+   "colors": "#DEC9A4 #AC805C #545C5A",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Narrow tower with a decorative upper stage and stepped crown normal to Washington Avenue; low wings and adjacent institutional mass. | Windows: Deep punched openings, clustered arches and decorative top-stage openings. | Glass: dark neutral | Ground floor: Historic civic rooms and street-level cultural use including cinema.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Aerial_view,_City_Hall_in_foreground.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_South_Beach_buildings_-_Old_City_Hall.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_FL_Arch_Dist_city_hall02.jpg"
+   ],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_South_Beach_buildings_-_Old_City_Hall.jpg",
+    "https://npgallery.nps.gov/NRHP/GetAsset/NRHP/85000553_text#page=17",
+    "https://usa.sika.com/dam/dms/us01/1/cs-cpd-MiamiCityHall-us.pdf#page=1",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.o-cinema.org/",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    4421.83,
+    3218.23
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Mediterranean Revival tower, compact vertical proportions, pale masonry and a more ornate lantern-like crown with arched openings.",
+   "siteFeatures": [],
+   "ticket": 1434,
+   "origin": "codex-civic",
+   "buildingId": "sb-w436108380",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "1111-lincoln-road",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "1111 Lincoln Road",
+   "realAddress": "1111 Lincoln Road",
+   "gameName": "1111 Lincoln Road",
+   "gameNamePending": null,
+   "status2026": "built and operating; contemporary retail roster unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 38.37,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": 37.8,
+   "publishedHeightType": "city zoning FAQ (comparison only; LiDAR roof stands)",
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 8,
+   "features": "Alternating deck heights, angular V-shaped piers, exposed sloped plates and central sculptural stair, transparent Lincoln Road retail base, planted upper pavilion.",
+   "colors": "#C0B9AA #888782 #515657",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Exposed, irregularly projecting concrete plates; wide multi-height gaps and open guardrails; rooftop residence sits back under the roof. | Windows: Open decks with slender metal guardrails; clear glazing recessed at base and upper pavilion. | Glass: clear neutral | Ground floor: Glazed retail at street level; parking and mixed upper-level uses.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:1111_Lincoln_Road_at_night.jpg",
+    "https://commons.wikimedia.org/wiki/File:111_Lincoln_Road_Parking_(51067696598).jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_beach_(47889019021).jpg"
+   ],
+   "sources": [
+    "https://architecturalreferences.online/wp-content/uploads/2023/01/Planset_1111_Lincoln_Road_RE.pdf#page=5",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/",
+    "https://www.openstreetmap.org/way/297682282",
+    "https://www.usmodernist.org/AR/AR-2010-06.pdf#page=138",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    3596.02,
+    2316.96
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Alternating deck heights, angular V-shaped piers, exposed sloped plates and central sculptural stair, transparent Lincoln Road retail base, planted upper pavilion.",
+   "siteFeatures": [
+    "garage-ramps",
+    "lincoln-retail",
+    "upper-pavilion"
+   ],
+   "buildingIds": [
+    "sb-r12268481-1"
+   ],
+   "ticket": 1435,
+   "origin": "codex-civic",
+   "buildingId": "sb-w297682282",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "kaseya-center",
+   "kind": "venue",
+   "district": "downtown",
+   "realName": "Kaseya Center",
+   "realAddress": "601 Biscayne Boulevard",
+   "gameName": "Kasaya Center",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.kaseyacenter.com/about"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 38.36,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 4,
+   "features": "Wide pale curving bowl, overhanging west entry, raised entry promenade and broad Gate 7 stair, east canopy pierced by 14 circular PV skylights.",
+   "colors": "#D9DCDD #687F91 #B44942",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Low raised oval concourse around a taller broad arena roof. East support wings and canopy step down toward the bay. | Windows: Long horizontal strips of glazing and broad mostly blank curved cladding. Tall glazed bays under the west entry sweep. | Glass: cool blue-gray | Ground floor: Arena entry and concourses above partial below-grade parking; waterfront café and event functions.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:AAArena_Night.jpg",
+    "https://commons.wikimedia.org/wiki/File:AmericanAirlines_Arena,_Miami,_Southeast_view_20160709_1.jpg",
+    "https://commons.wikimedia.org/wiki/File:AmericanAirlines_Arena_(Miami,_Florida)_001.jpg",
+    "https://commons.wikimedia.org/wiki/File:Kaseya_Center_Downtown_Miami_FL,_5_April_2024.jpg"
+   ],
+   "sources": [
+    "https://arquitectonica.com/architecture/project/kaseya-center-miami-heat-arena/",
+    "https://cdn.nba.com/teams/uploads/sites/1610612748/2026/11/Miami-HEAT-Media-Guide-2026-27.pdf#page=3",
+    "https://commons.wikimedia.org/wiki/File:Kaseya_Center_Downtown_Miami_FL,_5_April_2024.jpg",
+    "https://onyxsolar.com/miami-heat-stadium",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.kaseyacenter.com/about",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1122.49,
+    3393.61
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Wide pale curving bowl, overhanging west entry, raised entry promenade and broad Gate 7 stair, east canopy pierced by 14 circular PV skylights.",
+   "siteFeatures": [
+    "east-plaza",
+    "east-solar-canopy",
+    "gate-7-steps",
+    "south-plaza"
+   ],
+   "buildingIds": [
+    "dt-w128452681",
+    "dt-w128452685",
+    "dt-w741593660"
+   ],
+   "ticket": 1474,
+   "origin": "codex-civic",
+   "buildingId": "dt-w25312625",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "frost-science",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Phillip and Patricia Frost Museum of Science",
+   "realAddress": "1101 Biscayne Boulevard",
+   "gameName": "Phillip and Patricia Frost Museum of Science",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.frostscience.org/about-the-building/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 31.07,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 5,
+   "features": "White spherical planetarium, ship-bow aquarium and outdoor stacked viewing levels, with south opening to park.",
+   "colors": "#E7E7E1 #68A9BC #26496B",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Separate campus wings around the open, south-facing entrance slot; aquarium flares above lower galleries; planetarium sits forward of wings. | Windows: Rounded opaque planetarium; layered glazed viewing and circulation bands on the wings and tank surround. | Glass: pale blue / blue-gray | Ground floor: Outdoor arrival plaza and circulation, exhibit spaces above and below.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:20170829_Miami_1881_Frost_Science_Museum_sRGB.jpg",
+    "https://commons.wikimedia.org/wiki/File:Frost_Science_museum_viewed_from_the_MacArthur_Causeway.jpg"
+   ],
+   "sources": [
+    "https://grimshaw.global/assets/uploads/Frost_Museum_Case_Study.pdf",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.flickr.com/photos/southbeachcars/51733246476/",
+    "https://www.frostscience.org/about-the-building/",
+    "https://www.frostscience.org/about-the-building/architecture/",
+    "https://www.frostscience.org/about-the-building/engineering/",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1038.93,
+    2918.46
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "White spherical planetarium, ship-bow aquarium and outdoor stacked viewing levels, with south opening to park.",
+   "siteFeatures": [
+    "gulf-stream-cone",
+    "planetarium"
+   ],
+   "buildingIds": [
+    "dt-w1381279641",
+    "pt-w1381279640",
+    "pt-w1381279642",
+    "pt-w484587351"
+   ],
+   "ticket": 1475,
+   "origin": "codex-civic",
+   "buildingId": "dt-w1381279639",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)",
+   "partId": "pt-w484587349"
+  },
+  {
+   "key": "maurice-a-ferre-park",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Maurice A. Ferré Park",
+   "realAddress": "1075 Biscayne Boulevard",
+   "gameName": "Maurice A. Ferré Park",
+   "gameNamePending": null,
+   "status2026": "open public park",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.bayfrontparkmiami.com/maurice-a-ferre-park/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Bay-facing open lawns, palm rows and walk, broad cross-park connections from Biscayne and museum terraces.",
+   "colors": "#5D7848 #C4BDAE",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Open waterfront park with paths between pockets of shade and broad open ground. | Ground floor: Public landscaped park.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Museum_Park_20120502_(cropped).JPG"
+   ],
+   "sources": [
+    "https://www.bayfrontparkmiami.com/maurice-a-ferre-park/",
+    "https://www.fisheries.noaa.gov/inport/item/71599",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1032.06,
+    3094.42
+   ],
+   "siteSource": "osm-outline",
+   "signatureFeatures": "Bay-facing open lawns, palm rows and walk, broad cross-park connections from Biscayne and museum terraces.",
+   "siteFeatures": [
+    "ferre-main-lawn"
+   ],
+   "ticket": 1475,
+   "origin": "codex-civic",
+   "buildingId": null,
+   "locatedBy": null
+  },
+  {
+   "key": "perez-art-museum",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Pérez Art Museum Miami",
+   "realAddress": "1103 Biscayne Boulevard",
+   "gameName": "Pérez Art Museum Miami",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://www.pamm.org/en/about-the-building/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 21.0,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 3,
+   "features": "Broad thin timber-slat canopy, hanging tropical cylinders, slender columns, lifted gallery volumes and stepped waterfront terrace.",
+   "colors": "#CBC4B5 #70614D #4B6544",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Galleries recede from continuous canopy; stepped/terraced raised plinth; deeply shaded bay and park verandas. | Windows: Large openings and glazed links alternate with closed concrete gallery boxes; fine vertical slats at the canopy. | Glass: clear with cool reflections | Ground floor: Elevated public galleries and veranda over parking.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:PAMM_MRD_20.jpg",
+    "https://commons.wikimedia.org/wiki/File:Perez_Art_Museum_Miami.jpg",
+    "https://commons.wikimedia.org/wiki/File:Perez_Museum,_Miami,_Florida,_USA_(51015423222).jpg",
+    "https://commons.wikimedia.org/wiki/File:Perez_museum,_Miami,_Florida,_Usa_(51015332721).jpg"
+   ],
+   "sources": [
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.herzogdemeuron.com/projects/306-perez-artmuseum-miami/",
+    "https://www.pamm.org/en/about-the-building/",
+    "https://www.rva.gov/sites/default/files/2021-10/2021%200903%20-%20LSJS%20FEASIBILITY%20STUDY_FINAL%20REPORT_reduced.pdf#page=36",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1038.93,
+    2918.46
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Broad thin timber-slat canopy, hanging tropical cylinders, slender columns, lifted gallery volumes and stepped waterfront terrace.",
+   "siteFeatures": [
+    "pamm-canopy",
+    "pamm-hanging-gardens",
+    "pamm-hanging-gardens-east",
+    "pamm-hanging-gardens-south",
+    "pamm-park-stair"
+   ],
+   "buildingIds": [
+    "pt-w316749780"
+   ],
+   "ticket": 1475,
+   "origin": "codex-civic",
+   "buildingId": "dt-w1381279639",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)",
+   "partId": "pt-w484587327"
+  },
+  {
+   "key": "bayside-marketplace",
+   "kind": "venue",
+   "district": "downtown",
+   "realName": "Bayside Marketplace",
+   "realAddress": "401 Biscayne Boulevard",
+   "gameName": "Baysight Marketplace",
+   "gameNamePending": null,
+   "status2026": "market operating; point Hard Rock closed 2026-08-19; successor unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://reactwarn.floridajobs.org/WarnList/Records?sort=Industry&sortdir=ASC&year=2026"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 15.08,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 2,
+   "features": "Open two-tier market frontage, waterside terraces, warm-toned pitched roof accents and railings on Miamarina; distinct former Hard Rock point building.",
+   "colors": "#EDDDC7 #B25D49 #527B80",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Two low wings and stepped roof strips frame open courts; separately placed former restaurant at the point. | Windows: Two low parallel building wings at the south edge of the marina frame open courts; separate octagonal former restaurant pavilion at the point. | Glass: mostly clear | Ground floor: Retail and food halls around open waterfront walkways.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Bayside305.jpg",
+    "https://commons.wikimedia.org/wiki/File:Bayside_Marketplace_Waterside.jpg",
+    "https://commons.wikimedia.org/wiki/File:Bayside_Marketplace_front.jpg",
+    "https://commons.wikimedia.org/wiki/File:Hard_Rock_Cafe_Miami_-_Bayside_Marketplace,_Miami,_Florida.jpg"
+   ],
+   "sources": [
+    "https://baysidemarketplace.com/contact/",
+    "https://commons.wikimedia.org/wiki/File:Bayside_Marketplace_Waterside.jpg",
+    "https://reactwarn.floridajobs.org/WarnList/Records?sort=Industry&sortdir=ASC&year=2026",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.miami.gov/Parks-Public-Places/Marinas/Miamarina-at-Bayside",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -871.78,
+    3832.43
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Open two-tier market frontage, waterside terraces, warm-toned pitched roof accents and railings on Miamarina; distinct former Hard Rock point building.",
+   "siteFeatures": [
+    "former-hard-rock-parapet",
+    "miamarina-basin",
+    "miamarina-main-pier"
+   ],
+   "buildingIds": [
+    "dt-r7417722-1",
+    "dt-w263238667",
+    "dt-w484563422"
+   ],
+   "ticket": 1476,
+   "origin": "codex-civic",
+   "buildingId": "dt-r7417722",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "alfred-i-dupont-building",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Alfred I. duPont Building",
+   "realAddress": "169 E Flagler Street",
+   "gameName": "Alfred I. duPont Building",
+   "gameNamePending": null,
+   "status2026": "completed historic building; current tenant mix unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://npgallery.nps.gov/NRHP/GetAsset/NRHP/88002984_text#page=5"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 75.52,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 17,
+   "features": "Tall pale Modern/Art Deco corner shaft, stone pilasters, dark base and decorated bronze/metal bank-entry panels.",
+   "colors": "#D9CCB4 #666862 #3A3939",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Tower edges mostly vertical above the corner base, with taller banking hall and a stepped profile near the top. | Windows: Tall ordered vertical window groups, stone mullions and decorated metal panels; prominent double-height banking windows. | Glass: gray-blue | Ground floor: Historic banking hall, lobby and retail frontage.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Alfred_I._DuPont_Building_Downtown_Miami_1937-1939_(29760714997).jpg",
+    "https://commons.wikimedia.org/wiki/File:Entrance_Alfred_I._DuPont_Building.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_FL_Downtown_HD_Dupont_Bldg_tall_pano01.jpg"
+   ],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/File:Miami_FL_Downtown_HD_Dupont_Bldg_tall_pano01.jpg",
+    "https://npgallery.nps.gov/NRHP/GetAsset/NRHP/88002984_text#page=5",
+    "https://npgallery.nps.gov/NRHP/GetAsset/NRHP/88002984_text#page=6",
+    "https://thedupontbuilding.com/venue-information/",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1388.04,
+    4150.55
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Tall pale Modern/Art Deco corner shaft, stone pilasters, dark base and decorated bronze/metal bank-entry panels.",
+   "siteFeatures": [],
+   "ticket": 1477,
+   "origin": "codex-civic",
+   "buildingId": "dt-w467891295",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "miami-dade-county-courthouse",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Historic Miami-Dade County Courthouse",
+   "realAddress": "73 W Flagler Street",
+   "gameName": "Historic Miami-Dade County Courthouse",
+   "gameNamePending": null,
+   "status2026": "unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 87.5,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Historic broad masonry base, tall ribbed central shaft, narrow setbacks and stepped pyramid crown.",
+   "colors": "#D3CBBB #A49C8E #63666A",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Broad lower base; narrower central tower and progressive crown steps leading to pyramidal top. | Windows: Deep regular sash openings aligned around tall stone ribs on shaft; wider bases and ceremonial entry bays. | Glass: dark gray",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Dade_County_Courthouse.jpg",
+    "https://commons.wikimedia.org/wiki/File:Southwest_side_of_the_Dade_County_Courthouse_in_March_2011.jpg"
+   ],
+   "sources": [
+    "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=5",
+    "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=7",
+    "https://www.fisheries.noaa.gov/inport/item/71599",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1838.76,
+    4148.13
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Historic broad masonry base, tall ribbed central shaft, narrow setbacks and stepped pyramid crown.",
+   "siteFeatures": [
+    "stepped-crown"
+   ],
+   "ticket": 1477,
+   "origin": "codex-civic",
+   "crownApexM": 102.4,
+   "crownApexBasis": "LiDAR return cluster (+-0.5 m) and the National Register's 336 ft",
+   "heightNote": "LiDAR roof P90 89.45 m is a stepped-roof tread; roofTop 96.67 m; cupola apex 102.4 m. A larger overall figure from a county document is not shipped.",
+   "buildingId": "dt-w294683600",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "olympia-theater",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Olympia Theater and Office Building",
+   "realAddress": "174 E Flagler Street",
+   "gameName": "Olympia Theater and Office Building",
+   "gameNamePending": null,
+   "status2026": "restoration initiative published; current work stage and performance schedule unverified",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://preservingolympia.org/"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 41.77,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 10,
+   "features": "Green and gold vertical OLYMPIA blade over a projecting illuminated marquee and freestanding ticket booth; narrow ornamental tower above.",
+   "colors": "#CDC0A6 #356950 #CFA556",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Ten-story street-front office block over a much lower and broader rear auditorium; irregular ornamental parapet. | Windows: Repeated paired office openings, terra-cotta accents near crown, largely opaque taller auditorium wall behind. | Glass: muted gray-green | Ground floor: Historic cinema entry, ticket booth and theater lobby.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_FL_Downtown_HD_Olympia_Theater_tall_pano01.jpg",
+    "https://commons.wikimedia.org/wiki/File:Olympia_Theater_Ticket_Booth_Downtown_Miami_-_Flickr_-_Phillip_Pessar.jpg",
+    "https://commons.wikimedia.org/wiki/File:Olympia_Theatre_(Miami,_Florida)_1.jpg",
+    "https://commons.wikimedia.org/wiki/File:Olympia_Theatre_Miami_exterior_2016.jpg"
+   ],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/File:Miami_FL_Downtown_HD_Olympia_Theater_tall_pano01.jpg",
+    "https://npgallery.nps.gov/AssetDetail/1be43fb8-7d21-43b3-9236-d4eaf3086d3c",
+    "https://preservingolympia.org/",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.olympiaarts.miami/olympia-theater.html",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1370.99,
+    4201.33
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Green and gold vertical OLYMPIA blade over a projecting illuminated marquee and freestanding ticket booth; narrow ornamental tower above.",
+   "siteFeatures": [
+    "olympia-blade",
+    "olympia-marquee"
+   ],
+   "buildingIds": [
+    "dt-w467892175"
+   ],
+   "ticket": 1477,
+   "origin": "codex-civic",
+   "buildingId": "dt-w467892172",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
+  },
+  {
+   "key": "adrienne-arsht-center",
+   "kind": "public",
+   "district": "downtown",
+   "realName": "Adrienne Arsht Center for the Performing Arts",
+   "realAddress": "1300 Biscayne Boulevard",
+   "gameName": "Adrienne Arsht Center for the Performing Arts",
+   "gameNamePending": null,
+   "status2026": "operating",
+   "statusEvidenceDate": "2026-12-11",
+   "statusSources": [
+    "https://pcparch.com/work/adrienne-arsht"
+   ],
+   "appearance": "existing",
+   "appearanceSource": "codex-5a-proposal",
+   "measuredRoofM": 44.73,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": null,
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": 5,
+   "features": "Paired pale limestone theater volumes with tall glass lobbies; open pedestrian bridge; stepped 1929 Art Deco tower on Ziff side.",
+   "colors": "#DED2AC #748E97 #B69259",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": "Setbacks: Two stepped masses across the boulevard. Stage fly loft and roof shells rise behind lower public lobby terraces. | Windows: Tall transparent lobby curtainwalls between limestone fins and terraces; mostly blank high auditorium volumes. | Glass: cool gray-green | Ground floor: Concert hall and opera house entries, performance venues and common plaza.",
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Knight_Concert_Hall.jpg",
+    "https://commons.wikimedia.org/wiki/File:Knightconcerthall.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_FL_Arsht_Center01.jpg",
+    "https://commons.wikimedia.org/wiki/File:The_Arsht_Center_From_Highway.JPG"
+   ],
+   "sources": [
+    "https://atom.library.miami.edu/downloads/arc5000.pdf#page=47",
+    "https://commons.wikimedia.org/wiki/File:Knight_Concert_Hall.jpg",
+    "https://pcparch.com/work/adrienne-arsht",
+    "https://www.arshtcenter.org/contentassets/fbe7f4a8e6ec4ee1b1741c37acad8a79/arsht-center-volunteer-training-manual-1.23.2019.pdf#page=25",
+    "https://www.arshtcenter.org/tech/",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
+   ],
+   "site": [
+    -1326.61,
+    2699.2
+   ],
+   "siteSource": "osm-footprint",
+   "signatureFeatures": "Paired pale limestone theater volumes with tall glass lobbies; open pedestrian bridge; stepped 1929 Art Deco tower on Ziff side.",
+   "siteFeatures": [
+    "carnival-arts-bridge",
+    "former-sears-tower",
+    "thomson-plaza"
+   ],
+   "buildingIds": [
+    "dt-w316752905",
+    "pt-w468023522"
+   ],
+   "ticket": 1478,
+   "origin": "codex-civic",
+   "buildingId": "dt-w314061996",
+   "locatedBy": "Codex civic research (OSM footprint named by the 5a footprint packet)"
   }
  ]
 }

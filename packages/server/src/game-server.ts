@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage } from '@game/shared';
+import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { primePhysicsStep, warmUp } from './warmup';
@@ -157,7 +157,7 @@ interface RoomNet {
   meanTickMs: number;
 }
 
-type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SkydiveStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | FishMarketStateMessage | TruckStateMessage | SmuggleStateMessage | FishingStateMessage | FishingLinesMessage;
+type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage | MarketStateMessage | EstateStateMessage | SpearStateMessage | SkateRunMessage | SkydiveStateMessage | GearStateMessage | DrinkStateMessage | LooksMessage | ZombieStateMessage | BirdStateMessage | PropStateMessage | WallStateMessage | RebuildMessage | ToppleMessage | BuildingFireMessage | BountyStateMessage | DeathMessage | StuntEventMessage | RaceStateMessage | FishMarketStateMessage | TruckStateMessage | SmuggleStateMessage | FishingStateMessage | FishingLinesMessage | FortGunsMessage;
 
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
@@ -330,6 +330,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
       room.casino.flush(sendEvent);
       for (const bank of room.banks) bank.flush(room.players.keys(), sendEvent);
       room.truck?.flush(sendEvent);
+      room.fortGuns?.flush(room.players.keys(), room.tick, sendEvent);
       room.market.flush(room.players.keys(), sendEvent);
       room.skatePark?.flush(sendEvent);
       room.estates.flush(room.players.keys(), sendEvent);
@@ -529,6 +530,24 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // server was given a spawn of its own (SPAWN, for tests).
     // A place link (`?at=`, world/places.ts) starts a fresh character there, if the room finds it safe (Room.startAt);
     // only here, at the join, never mid-game. An unknown place or a bad spot falls back to the room's spawn.
+    // A start in Miami waits once for its buildings' data (Room.prepareStart), then goes on as any other.
+    const waiting = message.at ? target.room.prepareStart(message.at) : null;
+    if (waiting) {
+      waiting.then(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (draining) return ws.close(CloseCode.Restarting, 'restarting');
+        if (!rooms.slots.has(target.id)) return ws.close(CloseCode.Restarting, 'room closed');
+        placeIn(ws, target, message, signedIn);
+      }, (error: unknown) => {
+        console.error('could not load Miami', error);
+        placeIn(ws, target, { ...message, at: '' }, signedIn);
+      });
+      return;
+    }
+    placeIn(ws, target, message, signedIn);
+  };
+
+  const placeIn = (ws: WebSocket, target: RoomSlot, message: Pick<JoinMessage, 'room' | 'mode' | 'at'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const linked = message.at ? target.room.startAt(message.at) : null;
     const start = linked ?? (!message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined);
     const id = target.room.addPlayer(start).id;

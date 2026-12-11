@@ -50,6 +50,8 @@ export function warmUp(makeRoom: (extra: { policeOn: boolean; startingHeat: numb
   const first = play(makeRoom(extra), ticks);
   for (let t = 1; t <= ticks; t++) first.step(t);
   const report = first.report();
+  // Real Miami's ground and seawalls, worked out and made once (miami-zone.ts prime): its first wake is then a tick like any.
+  first.room.miami.prime();
   first.room.dispose();
   if (recheckTicks > 0) {
     const second = play(makeRoom(extra), recheckTicks);

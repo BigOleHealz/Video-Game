@@ -92,7 +92,7 @@ async function settle(page: Page, bytes: () => number): Promise<number> {
   return before;
 }
 
-type Groups = Record<string, { main: number; shadow: number; triangles: number }>;
+type Groups = Record<string, { main: number; shadow: number; triangles: number; shadowTriangles?: number }>;
 
 /** The worst frame's counts over a short window, since shadow and post passes vary by frame. */
 async function worstFrame(page: Page, ms = 1500): Promise<RenderInfo> {
@@ -113,7 +113,7 @@ async function sampleFrames(page: Page, ms: number, withGroups: boolean): Promis
   return page.evaluate(async ({ ms, withGroups }) => {
     type Geo = { index: { count: number } | null; attributes: { position?: { count: number } }; drawRange: { start: number; count: number } };
     type Obj = { name: string; type: string; parent: Obj | null; isMesh?: boolean; geometry?: Geo; count?: number; onBeforeRender: (...a: unknown[]) => void };
-    type Counts = Record<string, { main: number; shadow: number; triangles: number }>;
+    type Counts = Record<string, { main: number; shadow: number; triangles: number; shadowTriangles?: number }>;
     type Hook = (this: Obj, r: unknown, s: unknown, camera: { isOrthographicCamera?: boolean }) => void;
     const g = (window as unknown as { __game: { renderInfo(): RenderInfo; scene: Obj & { traverse(f: (o: Obj) => void): void } } }).__game;
     // Each render item counts as the draw that issues it, hooked on the meshes' shared onBeforeRender.
@@ -141,13 +141,17 @@ async function sampleFrames(page: Page, ms: number, withGroups: boolean): Promis
           const top = topOf(this);
           const key = top.name || top.type;
           const c = (counts[key] ??= { main: 0, shadow: 0, triangles: 0 });
-          // The sun's shadow camera is the only orthographic one in the world.
-          if (camera.isOrthographicCamera) c.shadow++;
-          else {
+          // What this draw submits: the index (or vertices) inside its draw range, times the instances.
+          const geo = this.geometry;
+          const tris = geo ? Math.round((Math.min(geo.drawRange.count, (geo.index?.count ?? geo.attributes.position?.count ?? 0) - geo.drawRange.start) / 3) * (this.count ?? 1)) : 0;
+          // The sun's shadow camera is the only orthographic one in the world. Its triangles count in renderInfo's total
+          // too (about a third of Low's), so they're kept apart: `triangles` stays the view pass's.
+          if (camera.isOrthographicCamera) {
+            c.shadow++;
+            c.shadowTriangles = (c.shadowTriangles ?? 0) + tris;
+          } else {
             c.main++;
-            // What this draw submits: the index (or vertices) inside its draw range, times the instances.
-            const geo = this.geometry;
-            if (geo) c.triangles += Math.round((Math.min(geo.drawRange.count, (geo.index?.count ?? geo.attributes.position?.count ?? 0) - geo.drawRange.start) / 3) * (this.count ?? 1));
+            c.triangles += tris;
           }
         };
       }
@@ -336,6 +340,9 @@ for (const tier of ['low', 'medium'] as const) {
     let trafficWorst = 0;
     // Draws without cars and people: the same every run, so a PR's report compares like with like (traffic moves ±10).
     let worldDraws = 0;
+    // What the heaviest frame without traffic drew, by scene group: the world count moves ±10k run to run (what flies,
+    // swims or loads past the spawn), so a failure says what it was (CI read 633k on main where a local run reads 613k).
+    let worldGroups: Groups | undefined;
     if (tier === 'low') {
       trafficWorst = await game<number>(page, 'return g.trafficWorst()');
       await game(page, 'g.hideTraffic = true');
@@ -343,7 +350,8 @@ for (const tier of ['low', 'medium'] as const) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
         await buildView();
-        const frame = await worstFrame(page);
+        const { worst: frame, groups: seen } = await worstFrameAndGroups(page);
+        if (frame.triangles > worldTriangles) worldGroups = seen;
         worldTriangles = Math.max(worldTriangles, frame.triangles);
         worldDraws = Math.max(worldDraws, frame.drawCalls);
       }
@@ -366,7 +374,7 @@ for (const tier of ['low', 'medium'] as const) {
       noon: frames[12],
       night: frames[21],
       groups: { noon: groups[12], night: groups[21] },
-      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst, worldGroups } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: textures.slice(0, 12).map((t) => `${(t.bytes / MB).toFixed(1)} MB ${t.width}x${t.height} ${t.kind} ${t.label}`),
@@ -380,6 +388,9 @@ for (const tier of ['low', 'medium'] as const) {
     if (tier === 'low') {
       expect(trafficWorst, 'Low caps traffic').toBeLessThan(Infinity);
       expect(worldTriangles + trafficWorst, 'triangles: the world without traffic, plus the most capped traffic can add').toBeLessThan(budget.triangles);
+      // The motor pool's vehicles sit ~250 m from the spawn, just outside BASE_MODEL_RANGE: they load only once a player
+      // goes near. They used to load at random while the camera still sat at the origin before the spawn (+16k triangles).
+      expect(worldGroups?.armor?.triangles ?? 0, 'military vehicles built at the spawn').toBeLessThan(1000);
     }
     expect(result.textureMb, 'texture memory (MB)').toBeLessThan(budget.textureMb);
   });

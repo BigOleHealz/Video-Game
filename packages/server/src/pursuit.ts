@@ -1,4 +1,11 @@
 import {
+  buildCsr,
+  distToRun,
+  Landmarks,
+  rimNodes,
+  SearchHeap,
+  SegmentGrid,
+  type Csr,
   POLICE_CAR,
   flatCount,
   CHEETAH,
@@ -28,6 +35,8 @@ import type { RoadRubble } from './road-rubble';
 
 /** Police cruiser vehicle ids: above traffic's range, below the officers' 0xF000. */
 export const CRUISER_ID_BASE = 0xe000;
+/** Lanes from which plan() steers by landmarks (Miami's network): a few kilometres of chase then stays well under a millisecond. */
+const LANDMARK_LANES = 4096;
 export const CRUISER_ID_END = 0xe800;
 /** Cruisers after one suspect, by stars. */
 export const cruisersFor = (stars: number): number => (stars >= 3 ? 3 : stars >= 2 ? 2 : stars >= 1 ? 1 : 0);
@@ -154,7 +163,22 @@ export class Pursuit {
   rubble?: RoadRubble;
   private lanes: Lane[];
   private routable: boolean[];
-  private next = new Map<number, { lane: number; turn: number; cost: number }[]>();
+  /** Each routable lane's turns onto routable lanes (tag: the turn's index), with the cost of taking it and driving the next lane. */
+  private next: Csr;
+  /** Lanes by cell, for nearestLane. */
+  private grid: SegmentGrid;
+  /** On a network as big as Miami's, landmark bounds that steer plan()'s A* (the city's 600 lanes don't need them). */
+  private landmarks: Landmarks | null = null;
+  // plan()'s search state, kept between plans: a lane's numbers count only while its stamp is this plan's.
+  private readonly heap = new SearchHeap();
+  private dist: Float64Array;
+  private score: Float64Array;
+  private prevLane: Int32Array;
+  private prevTurn: Int32Array;
+  private seqOf: Float64Array;
+  private mark: Uint32Array;
+  private open: Uint8Array;
+  private stamp = 0;
   private nextId = CRUISER_ID_BASE;
   private rng: Rng;
   private wreckedAt = new Map<number, number>();
@@ -167,10 +191,37 @@ export class Pursuit {
   ) {
     this.lanes = lanes;
     this.routable = routableLanes(lanes);
+    const from: number[] = [];
+    const to: number[] = [];
+    const cost: number[] = [];
+    const turn: number[] = [];
     for (const l of lanes) {
       if (!this.routable[l.id]) continue;
-      this.next.set(l.id, l.turns.map((t, i) => ({ lane: t.to, turn: i, cost: t.length + this.lanes[t.to]!.length })).filter((e) => this.routable[e.lane]));
+      l.turns.forEach((t, i) => {
+        if (!this.routable[t.to]) return;
+        from.push(l.id);
+        to.push(t.to);
+        cost.push(t.length + this.lanes[t.to]!.length);
+        turn.push(i);
+      });
     }
+    this.next = buildCsr(lanes.length, from, to, cost, turn);
+    if (lanes.length >= LANDMARK_LANES) {
+      const picks = rimNodes(lanes.length, (i) => lanes[i]!.bx, (i) => lanes[i]!.bz, 8, (i) => this.routable[i]!);
+      this.landmarks = new Landmarks(this.next, picks);
+    }
+    this.grid = new SegmentGrid(lanes.length, (i, o) => {
+      const l = lanes[i]!;
+      o[0] = l.ax; o[1] = l.az; o[2] = l.bx; o[3] = l.bz;
+    });
+    const n = lanes.length;
+    this.dist = new Float64Array(n);
+    this.score = new Float64Array(n);
+    this.prevLane = new Int32Array(n);
+    this.prevTurn = new Int32Array(n);
+    this.seqOf = new Float64Array(n);
+    this.mark = new Uint32Array(n);
+    this.open = new Uint8Array(n);
     this.rng = createRng(seed);
   }
 
@@ -518,35 +569,61 @@ export class Pursuit {
     }
     // Already on a lane rubble closes ahead: turning round beats driving into it.
     const blocked = this.rubble?.any && this.rubble.closed(ahead) ? 1e6 : 0;
-    const dist = new Map<number, number>([[ahead, blocked]]);
-    if (back >= 0 && back !== ahead) dist.set(back, U_TURN_COST + Math.abs(v.speed) * 2);
-    const prev = new Map<number, { lane: number; turn: number }>();
-    const open = new Set(dist.keys());
-    while (open.size) {
-      let best = -1;
-      let bd = Infinity;
-      for (const i of open) if (dist.get(i)! < bd) { bd = dist.get(i)!; best = i; }
-      open.delete(best);
+    // A* over the lane graph: a lane's cost is to its end, and nothing gets from there to the end of `to` in less than
+    // the straight line between them (every turn and lane is a path between its ends), so the first route found is a
+    // shortest one. Ties pop in the order lanes joined the open set.
+    if (++this.stamp === 0xffffffff) {
+      this.mark.fill(0);
+      this.stamp = 1;
+    }
+    const { heap, dist, score, prevLane, prevTurn, seqOf, mark, open, next } = this;
+    const goal = this.lanes[to]!;
+    const stamp = this.stamp;
+    heap.clear();
+    let seq = 0;
+    const reach = (lane: number, d: number, pl: number, pt: number): void => {
+      if (mark[lane] !== stamp) {
+        mark[lane] = stamp;
+        prevLane[lane] = -1;
+        open[lane] = 0;
+      } else if (d >= dist[lane]!) return;
+      dist[lane] = d;
+      const l = this.lanes[lane]!;
+      const line = Math.hypot(l.bx - goal.bx, l.bz - goal.bz);
+      score[lane] = d + (this.landmarks ? Math.max(line, this.landmarks.bound(lane, to)) : line);
+      if (pl >= 0) {
+        prevLane[lane] = pl;
+        prevTurn[lane] = pt;
+      }
+      if (!open[lane]) {
+        open[lane] = 1;
+        seqOf[lane] = seq++;
+      }
+      heap.push(lane, score[lane]!, seqOf[lane]!);
+    };
+    reach(ahead, blocked, -1, 0);
+    if (back >= 0 && back !== ahead) reach(back, U_TURN_COST + Math.abs(v.speed) * 2, -1, 0);
+    while (heap.length) {
+      const best = heap.pop();
+      if (!open[best] || heap.key !== score[best]) continue;
+      open[best] = 0;
       if (best === to) break;
-      for (const e of this.next.get(best) ?? []) {
+      const bd = dist[best]!;
+      for (let k = next.start[best]!, e = next.start[best + 1]!; k < e; k++) {
+        const lane = next.to[k]!;
         // Rubble closing the lane, or lying across the turn into it: no way through.
-        if (this.rubble?.any && (this.rubble.closed(e.lane) || this.rubble.turnBlocked[best]![e.turn])) continue;
-        const d = bd + e.cost;
-        if (d < (dist.get(e.lane) ?? Infinity)) {
-          dist.set(e.lane, d);
-          prev.set(e.lane, { lane: best, turn: e.turn });
-          open.add(e.lane);
-        }
+        if (this.rubble?.any && (this.rubble.closed(lane) || this.rubble.turnBlocked[best]![next.tag[k]!])) continue;
+        reach(lane, bd + next.weight[k]!, best, next.tag[k]!);
       }
     }
     const chain: { lane: number; turn: number }[] = [];
     let from = to;
-    for (let guard = 0; guard < 200; guard++) {
-      const p = prev.get(from);
-      if (!p) break;
-      chain.unshift({ lane: p.lane, turn: p.turn });
-      from = p.lane;
+    // The whole way back, however long the chase (a lane can't come twice on a shortest route).
+    for (let guard = 0; guard < this.lanes.length && mark[from] === stamp && prevLane[from]! >= 0; guard++) {
+      chain.push({ lane: prevLane[from]!, turn: prevTurn[from]! });
+      from = prevLane[from]!;
     }
+    chain.reverse();
     const path: { x: number; z: number }[] = [];
     // With the siren on, run down the middle of the road: traffic pulls over to the kerb to make room.
     const shift = v.siren ? SIREN_LANE_SHIFT : 0;
@@ -792,22 +869,14 @@ export class Pursuit {
   }
 
   private nearestLane(x: number, z: number, yaw: number | null, open = false, ground = false): number {
-    let best = -1;
-    let bd = Infinity;
-    for (const l of this.lanes) {
-      if (!this.routable[l.id] || (open && this.rubble?.any && this.rubble.closed(l.id)) || (ground && l.ya !== undefined)) continue;
-      const t = Math.max(0, Math.min(l.length, (x - l.ax) * l.dx + (z - l.az) * l.dz));
-      let d = Math.hypot(l.ax + l.dx * t - x, l.az + l.dz * t - z);
-      if (yaw !== null) {
-        const [fx, fz] = forward(yaw);
-        if (fx * l.dx + fz * l.dz < 0) d += 8;
-      }
-      if (d < bd) {
-        bd = d;
-        best = l.id;
-      }
-    }
-    return best;
+    const [fx, fz] = yaw === null ? [0, 0] : forward(yaw);
+    return this.grid.nearest(x, z, (i) => {
+      const l = this.lanes[i]!;
+      if (!this.routable[l.id] || (open && this.rubble?.any && this.rubble.closed(l.id)) || (ground && l.ya !== undefined)) return Infinity;
+      let d = distToRun(x, z, l.ax, l.az, l.dx, l.dz, l.length);
+      if (yaw !== null && fx * l.dx + fz * l.dz < 0) d += 8;
+      return d;
+    });
   }
 
   /** Nothing in the way between two points, leaving out the cruiser itself and the suspect's car (`target`). */
