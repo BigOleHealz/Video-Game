@@ -82,6 +82,9 @@ export class MiamiZone {
 
   private sleep(): void {
     this.physics.freeZone('miami');
+    // Their data too (a few MB of points and boxes): read again on the next wake.
+    this.physics.forgetZoneCrossings('miami');
+    this.crossingsSet = false;
     this.awake = false;
     this.idle = 0;
   }

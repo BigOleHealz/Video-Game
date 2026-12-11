@@ -1,9 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uniform, vec3 } from 'three/tsl';
+import { litPoolMaterial } from '../lit-pool';
 import {
   bedY, crossingBoxes, GIRDER_DEPTH, hasBarrier, miamiCrossings, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL,
   type CrossingBox, type CrossingsData, type Land, type MiamiCrossing,
 } from '@game/shared';
+import { boxPart, capAt, runs, stationAt, stationsOf, sweep, sweepBy, sweepSection, tint, type Part, type Station } from './crossings-geometry';
+import { drawParts, drawsOf, kindAt, lamps, leafSpan, markings, outerSide, pierParts, raised, TONE, twoWay, type Buckets } from './crossings-dress';
 import CROSSINGS from '../../../../assets/miami/crossings.json';
 
 /**
@@ -13,8 +17,6 @@ import CROSSINGS from '../../../../assets/miami/crossings.json';
  * per CELL-metre square, so a view down one causeway draws a few meshes, and each square can be culled.
  */
 
-type Part = THREE.BufferGeometry;
-
 /** Merge squares (m). */
 const CELL = 1200;
 /** A grassed verge each side of the road on causeway fill (m), before the bank falls to the water. */
@@ -23,6 +25,8 @@ export const FILL_VERGE = 4;
 const BANK_RUN = 2.2;
 /** Riprap stands this far above the water line (m); grass above it. */
 const RIPRAP_TOP = 0.6;
+/** An embankment's retaining walls on land go this far into the ground (m), so no seam shows at their foot. */
+const WALL_FOOT = -0.25;
 
 let cached: { lands: readonly Land[]; crossings: MiamiCrossing[] } | null = null;
 
@@ -37,148 +41,43 @@ export function crossingBoxesFor(lands: readonly Land[]): CrossingBox[] {
   return crossingsFor(lands).flatMap((c) => crossingBoxes(c, lands));
 }
 
-interface Station {
-  x: number;
-  z: number;
-  h: number;
-  s: number;
-  /** Unit right of travel, averaged with the neighbours so sections meet without a crack. */
-  rx: number;
-  rz: number;
-}
-
-/** The viaduct's points thinned to those a chord can't stand in for within `tol` m (plan and height). */
-function stationsOf(m: MiamiCrossing, tol: number): Station[] {
-  const p = m.viaduct.points;
-  const s = m.viaduct.s;
-  const keep = [0];
-  // Section boundaries are stations of their own (the structure changes there).
-  const must = new Set<number>();
-  for (const r of m.sections) for (const at of [r.s0, r.s1]) must.add(s.findIndex((q) => q >= at - 1e-6));
-  let a = 0;
-  for (let b = 2; b < p.length; b++) {
-    let fits = !must.has(b - 1);
-    for (let k = a + 1; k < b && fits; k++) {
-      const t = (s[k]! - s[a]!) / (s[b]! - s[a]! || 1);
-      const [x, z, h] = [p[a]!.x + (p[b]!.x - p[a]!.x) * t, p[a]!.z + (p[b]!.z - p[a]!.z) * t, p[a]!.h + (p[b]!.h - p[a]!.h) * t];
-      if (Math.hypot(x - p[k]!.x, z - p[k]!.z) > tol || Math.abs(h - p[k]!.h) > tol) fits = false;
-    }
-    if (!fits) {
-      keep.push(b - 1);
-      a = b - 1;
-    }
-  }
-  keep.push(p.length - 1);
-  return keep.map((i, k) => {
-    const prev = p[keep[Math.max(0, k - 1)]!]!;
-    const next = p[keep[Math.min(keep.length - 1, k + 1)]!]!;
-    const [dx, dz] = [next.x - prev.x, next.z - prev.z];
-    const l = Math.hypot(dx, dz) || 1;
-    // Right of travel (x east, z south): (-dz, dx).
-    return { x: p[i]!.x, z: p[i]!.z, h: p[i]!.h, s: s[i]!, rx: -dz / l, rz: dx / l };
+/** Tints each strip of a swept section: faces looking down (the soffit) darker. */
+function toned(parts: Part[], section: readonly (readonly [number, number])[], top: number, under: number): Part[] {
+  return parts.map((p, k) => {
+    const [a, b] = [section[k]!, section[k + 1]!];
+    // Counter-clockwise sections face out, so a flat edge running toward +u faces down.
+    return tint(p, b[0] > a[0] + 0.05 && Math.abs(b[1] - a[1]) < Math.abs(b[0] - a[0]) ? under : top);
   });
 }
 
-/** A quad strip along the stations between two section points (u right of the centreline, y over the road). */
-function sweep(st: readonly Station[], a: readonly [number, number], b: readonly [number, number], yOf?: (q: Station, u: number, y: number) => number): Part {
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const width = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  for (const q of st) {
-    for (const [u, y, v] of [[a[0], a[1], 0], [b[0], b[1], width]] as const) {
-      pos.push(q.x + q.rx * u, yOf ? yOf(q, u, y) : q.h + y, q.z + q.rz * u);
-      uv.push(q.s, v);
-    }
-  }
-  const index: number[] = [];
-  for (let i = 0; i + 1 < st.length; i++) {
-    const k = i * 2;
-    index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(index);
-  return g.toNonIndexed();
-}
-
-/** A quad strip along the stations between two points given per station as (u right of the centreline, absolute y). */
-function sweepBy(st: readonly Station[], a: (q: Station) => [number, number], b: (q: Station) => [number, number]): Part {
-  const pos: number[] = [];
-  const uv: number[] = [];
-  for (const q of st) {
-    const [[ua, ya], [ub, yb]] = [a(q), b(q)];
-    pos.push(q.x + q.rx * ua, ya, q.z + q.rz * ua, q.x + q.rx * ub, yb, q.z + q.rz * ub);
-    uv.push(q.s, 0, q.s, Math.hypot(ub - ua, yb - ya));
-  }
-  const index: number[] = [];
-  for (let i = 0; i + 1 < st.length; i++) {
-    const k = i * 2;
-    index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(index);
-  return g.toNonIndexed();
-}
-
-/** Sweeps a section's every edge (its points in order: counter-clockwise in (u right, y up) faces outward). */
-function sweepSection(st: readonly Station[], section: readonly (readonly [number, number])[], yOf?: (q: Station, u: number, y: number) => number): Part[] {
-  const out: Part[] = [];
-  for (let k = 0; k + 1 < section.length; k++) out.push(sweep(st, section[k]!, section[k + 1]!, yOf));
-  return out;
-}
-
-/** A box turned to its yaw (heading of +x), UVs in metres. */
-function boxPart(b: { x: number; y: number; z: number; sx: number; sy: number; sz: number; yaw: number }): Part {
-  const g = new THREE.BoxGeometry(b.sx, b.sy, b.sz);
-  const uv = g.getAttribute('uv');
-  const n = g.getAttribute('normal');
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const [ax, ay] = [Math.abs(n.getX(i)), Math.abs(n.getY(i))];
-    uv.setXY(i, ay > 0.5 ? p.getX(i) : ax > 0.5 ? p.getZ(i) : p.getX(i), ay > 0.5 ? p.getZ(i) : p.getY(i));
-  }
-  return g.rotateY(-b.yaw).translate(b.x, b.y, b.z).toNonIndexed();
-}
-
-/** Consecutive stations of a run where `keep(a, b)` holds for each gap (split where it doesn't). */
-function runs(st: readonly Station[], keep: (a: Station, b: Station) => boolean): Station[][] {
-  const out: Station[][] = [];
-  let cur: Station[] = [];
-  for (let i = 0; i + 1 < st.length; i++) {
-    if (keep(st[i]!, st[i + 1]!)) {
-      if (!cur.length) cur.push(st[i]!);
-      cur.push(st[i + 1]!);
-    } else if (cur.length) {
-      out.push(cur);
-      cur = [];
-    }
-  }
-  if (cur.length) out.push(cur);
-  return out;
-}
-
-interface Buckets {
-  road: Part[];
-  concrete: Part[];
-  /** Concrete in the water (marine growth at its foot). */
-  wet: Part[];
-  grass: Part[];
+interface Context {
+  lands: readonly Land[];
+  fine: boolean;
+  bucket: (x: number, z: number) => Buckets;
+  /** Every carriageway's stations (lamps and tender houses keep to the side away from a twin). */
+  stations: Map<MiamiCrossing, Station[]>;
+  /** Night: lenses under the lamp heads and the pools they throw. */
+  night: { lens: Part[]; pools: Part[] };
+  /** Crossings whose tender house is placed (a twin pair of river bridges has one). */
+  housed: Set<string>;
 }
 
 /** One crossing's parts, into the buckets of the square each station falls in. */
-function crossingParts(m: MiamiCrossing, lands: readonly Land[], fine: boolean, bucket: (x: number, z: number) => Buckets): void {
-  const st = stationsOf(m, 0.05);
+function crossingParts(m: MiamiCrossing, c: Context): void {
+  const { lands, fine, bucket } = c;
+  const st = c.stations.get(m)!;
   const v = m.viaduct;
   const w = v.width / 2;
   const bw = VIADUCT_BARRIER_WIDTH;
   const d = v.depth;
-  const kindAt = (a: Station, b: Station): string => m.sections.find((r) => (a.s + b.s) / 2 >= r.s0 && (a.s + b.s) / 2 <= r.s1)?.kind ?? 'fill';
+  const end = v.s[v.s.length - 1]!;
+  const kindOf = (a: Station, b: Station): string => kindAt(m, (a.s + b.s) / 2);
   const into = (run: Station[], f: (b: Buckets) => Part[], parts: Part[]): void => {
     const mid = run[Math.floor(run.length / 2)]!;
     f(bucket(mid.x, mid.z)).push(...parts);
+  };
+  const at = (x: number, z: number, k: keyof Buckets, parts: Part[]): void => {
+    bucket(x, z)[k].push(...parts);
   };
   // Split each structure run further into pieces no longer than a CELL so they land in the right square.
   const pieces = (rs: Station[][]): Station[][] =>
@@ -195,40 +94,68 @@ function crossingParts(m: MiamiCrossing, lands: readonly Land[], fine: boolean, 
       out.push(cur);
       return out;
     });
+  /** Caps a run's two ends with `section` (relative to the road unless `absolute` gives it per station). */
+  const capEnds = (run: Station[], k: keyof Buckets, hex: number, section: (q: Station) => [number, number][], absolute = false, when: (q: Station, facing: 1 | -1) => boolean = () => true): void => {
+    const [a, b] = [run[0]!, run[run.length - 1]!];
+    if (a.s > 0.01 && when(a, -1)) at(a.x, a.z, k, [tint(capAt(a, section(a), -1, absolute), hex)]);
+    if (b.s < end - 0.01 && when(b, 1)) at(b.x, b.z, k, [tint(capAt(b, section(b), 1, absolute), hex)]);
+  };
+  /** Whether the road beyond a run's end (facing along travel or back) is a bridge. */
+  const bridgeBeyond = (q: Station, facing: 1 | -1): boolean => kindAt(m, q.s + facing * 0.5) === 'bridge';
 
   // The road: one strip between the barriers' feet (all the way across where there are none).
   for (const run of pieces([st])) into(run, (b) => b.road, [sweep(run, [w, 0], [-w, 0])]);
 
-  // Bridge decks: a box girder (trapezoid) or a slab on beams under the road.
+  // Bridge decks: a box girder (trapezoid) or a slab on beams under the road, closed where they stop.
   const girder: [number, number][] =
     m.span.girder === 'box'
       ? [[-w, 0], [-w, -0.3], [-w + 1.4, -0.4], [-w + 2.6, -d], [w - 2.6, -d], [w - 1.4, -0.4], [w, -0.3], [w, 0]]
       : [[-w, 0], [-w, -0.35], [-w + 0.6, -0.35], [-w + 0.6, -d], [w - 0.6, -d], [w - 0.6, -0.35], [w, -0.35], [w, 0]];
-  const bridgeRuns = pieces(runs(st, (a, b) => kindAt(a, b) === 'bridge'));
-  for (const run of bridgeRuns) into(run, (b) => b.concrete, sweepSection(run, girder));
+  const bridges = runs(st, (a, b) => kindOf(a, b) === 'bridge');
+  for (const run of pieces(bridges)) into(run, (b) => b.concrete, toned(sweepSection(run, girder), girder, TONE.deck, TONE.soffit));
+  for (const run of bridges) capEnds(run, 'concrete', TONE.soffit, () => girder);
 
-  // On land: a kerb-deep edge either side so the road's side doesn't show a raw edge where it stands above the street.
-  for (const run of pieces(runs(st, (a, b) => kindAt(a, b) === 'land'))) into(run, (b) => b.concrete, sweepSection(run, [[-w, 0], [-w, -0.4], [w, -0.4], [w, 0]]));
+  // On land: a kerb-deep edge either side so the road's side doesn't show a raw edge where it stands above the street;
+  // where it stands on its embankment, retaining walls down to the ground (and across its end at a bridge).
+  const kerb: [number, number][] = [[-w, 0], [-w, -0.4], [w, -0.4], [w, 0]];
+  for (const run of pieces(runs(st, (a, b) => kindOf(a, b) === 'land'))) into(run, (b) => b.concrete, sweepSection(run, kerb).map((p) => tint(p, TONE.wall)));
+  const banks = runs(st, (a, b) => kindOf(a, b) === 'land' && raised(m, a, b));
+  for (const run of pieces(banks)) {
+    into(run, (b) => b.concrete, [
+      tint(sweepBy(run, () => [w, WALL_FOOT], (q) => [w, q.h - 0.4]), TONE.wall),
+      tint(sweepBy(run, (q) => [-w, q.h - 0.4], () => [-w, WALL_FOOT]), TONE.wall),
+    ]);
+  }
+  for (const run of banks) capEnds(run, 'concrete', TONE.wall, (q) => [[-w, WALL_FOOT], [w, WALL_FOOT], [w, q.h - 0.4], [-w, q.h - 0.4]], true, bridgeBeyond);
 
   // Causeway fill: a verge each side, then the bank down to the bed: grass down to just over the water, riprap below.
-  for (const run of pieces(runs(st, (a, b) => kindAt(a, b) === 'fill'))) {
+  // Where it meets a bridge, the abutment: a concrete face across the whole fill.
+  for (const whole of runs(st, (a, b) => kindOf(a, b) === 'fill')) {
     const top = -0.15;
     const ripY = WATER_LEVEL + RIPRAP_TOP;
-    const mean = run.reduce((t, q) => t + q.h, 0) / run.length;
+    const mean = whole.reduce((t, q) => t + q.h, 0) / whole.length;
     const e = w + FILL_VERGE;
     const toRip = Math.max(0.5, mean + top - ripY) * BANK_RUN;
     const foot = e + toRip + 3.5 * BANK_RUN;
-    for (const side of [-1, 1] as const) {
-      // Points ordered so each strip faces out and up (outward from the road on each side).
-      const inner = (u: number, y: (q: Station) => number) => (q: Station): [number, number] => [side * u, y(q)];
-      const road = inner(w, (q) => q.h + top);
-      const edge = inner(e, (q) => q.h + top);
-      const rip = inner(e + toRip, (q) => Math.min(q.h + top, ripY));
-      const toe = (q: Station): [number, number] => [side * foot, Math.min(bedY(lands, q.x + q.rx * side * foot, q.z + q.rz * side * foot), WATER_LEVEL - 0.5)];
-      const strips = side < 0 ? [sweepBy(run, road, edge), sweepBy(run, edge, rip), sweepBy(run, rip, toe)] : [sweepBy(run, edge, road), sweepBy(run, rip, edge), sweepBy(run, toe, rip)];
-      into(run, (b) => b.grass, [strips[0]!, strips[1]!]);
-      into(run, (b) => b.wet, [strips[2]!]);
+    const toeY = (q: Station, side: number): number => Math.min(bedY(lands, q.x + q.rx * side * foot, q.z + q.rz * side * foot), WATER_LEVEL - 0.5);
+    for (const run of pieces([whole])) {
+      for (const side of [-1, 1] as const) {
+        // Points ordered so each strip faces out and up (outward from the road on each side).
+        const inner = (u: number, y: (q: Station) => number) => (q: Station): [number, number] => [side * u, y(q)];
+        const road = inner(w, (q) => q.h + top);
+        const edge = inner(e, (q) => q.h + top);
+        const rip = inner(e + toRip, (q) => Math.min(q.h + top, ripY));
+        const toe = (q: Station): [number, number] => [side * foot, toeY(q, side)];
+        const strips = side < 0 ? [sweepBy(run, road, edge), sweepBy(run, edge, rip), sweepBy(run, rip, toe)] : [sweepBy(run, edge, road), sweepBy(run, rip, edge), sweepBy(run, toe, rip)];
+        into(run, (b) => b.grass, [strips[0]!, strips[1]!]);
+        into(run, (b) => b.wet, [tint(strips[2]!, TONE.riprap)]);
+      }
     }
+    capEnds(whole, 'wet', TONE.pier, (q) => {
+      const y = q.h + top;
+      const r = Math.min(y, ripY);
+      return [[-foot, toeY(q, -1)], [foot, toeY(q, 1)], [e + toRip, r], [e, y], [-e, y], [-(e + toRip), r]];
+    }, true, bridgeBeyond);
   }
 
   // Barriers: a concrete parapet where the side has one (plain wall on Low, the F-shape's lean on Medium and High).
@@ -238,29 +165,31 @@ function crossingParts(m: MiamiCrossing, lands: readonly Land[], fine: boolean, 
       : side < 0
         ? [[-w, -0.3], [-w, VIADUCT_BARRIER], [-w + 0.2, VIADUCT_BARRIER], [-w + bw - 0.17, 0.33], [-w + bw - 0.08, 0.08], [-w + bw, 0]]
         : [[w - bw, 0], [w - bw + 0.08, 0.08], [w - bw + 0.17, 0.33], [w - 0.2, VIADUCT_BARRIER], [w, VIADUCT_BARRIER], [w, -0.3]];
-    for (const run of pieces(runs(st, (a, b) => hasBarrier(v, side, (a.s + b.s) / 2)))) into(run, (b) => b.concrete, sweepSection(run, [...section].reverse()));
+    const walls = runs(st, (a, b) => hasBarrier(v, side, (a.s + b.s) / 2));
+    for (const run of pieces(walls)) into(run, (b) => b.concrete, sweepSection(run, [...section].reverse()).map((p) => tint(p, TONE.barrier)));
+    // Its ends rounded off square, not left open (a step down where the barrier stops at a street).
+    for (const run of walls) capEnds(run, 'concrete', TONE.barrier, () => section);
   }
 
-  // Piers (from the shared boxes, as the colliders stand) with a crosshead under the soffit; end walls.
-  for (const b of crossingBoxes(m, lands)) {
-    if (b.kind === 'fill') continue;
-    if (b.kind === 'end') {
-      bucket(b.x, b.z).concrete.push(boxPart(b));
-      continue;
-    }
-    bucket(b.x, b.z).wet.push(boxPart(b));
+  // Lane paint where the road is a structure, kept off the drawbridges' steel leaves.
+  const draws = drawsOf(m);
+  const leaves = draws.map(leafSpan);
+  markings(m, st, pieces(runs(st, (a, b) => raised(m, a, b))), leaves, (run, parts) => into(run, (b) => b.paint, parts));
+
+  // The drawbridges' leaves, and the tender's house (one per river crossing; one per draw on the two-way Venetian).
+  const siblings = m.crossing.carriageways.length > 1 ? [...c.stations].filter(([o]) => o !== m && o.crossing === m.crossing).map(([, s]) => s) : [];
+  for (const dr of draws) {
+    const house = !c.housed.has(m.crossing.id) || twoWay(m) ? outerSide(stationAt(st, dr.centre), siblings) : 0;
+    c.housed.add(m.crossing.id);
+    drawParts(m, st, lands, dr, fine, house, at);
   }
-  for (const s of m.piers) {
-    let i = 0;
-    while (i < st.length - 2 && st[i + 1]!.s < s) i++;
-    const [a, c] = [st[i]!, st[i + 1]!];
-    const t = (s - a.s) / (c.s - a.s || 1);
-    const [x, z, h] = [a.x + (c.x - a.x) * t, a.z + (c.z - a.z) * t, a.h + (c.h - a.h) * t];
-    const soffit = h - d;
-    if (soffit - WATER_LEVEL < 1.2) continue;
-    const yaw = Math.atan2(-a.rx, a.rz);
-    bucket(x, z).concrete.push(boxPart({ x, y: soffit - 0.6, z, sx: 2.2, sy: 1.2, sz: Math.max(3, v.width - (m.span.girder === 'box' ? 4.8 : 1.6)), yaw }));
-  }
+
+  // Street lamps on the outer barrier (the side away from the twin carriageway).
+  lamps(m, st, siblings, fine, (x, z, parts) => at(x, z, 'concrete', parts), c.night);
+
+  // Piers: columns or pile bents on the colliders' boxes, and their caps; walls across closed ends.
+  pierParts(m, st, lands, fine, at);
+  for (const b of crossingBoxes(m, lands)) if (b.kind === 'end') at(b.x, b.z, 'concrete', [tint(boxPart(b), TONE.barrier)]);
 }
 
 export interface CrossingMaterials {
@@ -273,6 +202,12 @@ export interface CrossingMaterials {
 export class CrossingsView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** Ours to free: the concrete and the wet concrete with vertex tints, the paint, the lamps' lenses. */
+  private readonly materials: THREE.Material[] = [];
+  /** Night: the lamp lenses' glow (0 by day), and the lenses and pools (hidden by day: no draws). */
+  private readonly glow = uniform(0);
+  private readonly night: THREE.Mesh[] = [];
+  private readonly poolMaterial: THREE.MeshBasicNodeMaterial;
 
   constructor(lands: readonly Land[], materials: CrossingMaterials, fine: boolean) {
     this.group.name = 'miami-crossings';
@@ -280,31 +215,83 @@ export class CrossingsView {
     const bucket = (x: number, z: number): Buckets => {
       const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
       let b = squares.get(key);
-      if (!b) squares.set(key, (b = { road: [], concrete: [], wet: [], grass: [] }));
+      if (!b) squares.set(key, (b = { road: [], concrete: [], wet: [], grass: [], paint: [] }));
       return b;
     };
-    for (const m of crossingsFor(lands)) crossingParts(m, lands, fine, bucket);
+    const crossings = crossingsFor(lands);
+    const context = { lands, fine, bucket, stations: new Map(crossings.map((m) => [m, stationsOf(m, 0.05)])), night: { lens: [] as Part[], pools: [] as Part[] }, housed: new Set<string>() };
+    for (const m of crossings) crossingParts(m, context);
+
+    // The kit's concrete with vertex tints (weathered tones, steel, stucco: one draw), the same for the wet concrete.
+    const concrete = this.own((materials.concrete as THREE.MeshStandardNodeMaterial).clone(), 'miami-crossings-concrete');
+    const wet = this.own(((materials.seawall ?? materials.concrete) as THREE.MeshStandardNodeMaterial).clone(), 'miami-crossings-wet');
+    concrete.vertexColors = wet.vertexColors = true;
+    // Paint (and the grid decks): matt, pulled toward the camera so it never fights the road under it.
+    const paint = this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 'miami-crossings-paint');
+
     for (const [key, b] of squares) {
       for (const [name, parts, material, shadow] of [
         ['road', b.road, materials.asphalt, false],
-        ['concrete', b.concrete, materials.concrete, true],
-        ['wet', b.wet, materials.seawall ?? materials.concrete, true],
+        ['concrete', b.concrete, concrete, true],
+        ['wet', b.wet, wet, true],
         ['grass', b.grass, materials.grass, false],
+        ['paint', b.paint, paint, false],
       ] as const) {
-        if (!parts.length) continue;
-        const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
-        for (const p of parts) p.dispose();
-        if (!merged) continue;
-        merged.computeVertexNormals();
-        merged.computeBoundingSphere();
-        this.geometries.push(merged);
-        const mesh = new THREE.Mesh(merged, material);
-        mesh.name = `miami-crossings-${name}-${key}`;
+        const mesh = this.merged(parts, material, `miami-crossings-${name}-${key}`);
+        if (!mesh) continue;
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
         this.group.add(mesh);
       }
     }
+
+    // The lamps at night (as the highway's): warm lenses, and the pools of light they throw on the road; one mesh each.
+    const lensMat = this.own(new THREE.MeshBasicNodeMaterial(), 'miami-crossings-lamp-lens');
+    lensMat.colorNode = vec3(1, 0.88, 0.68).mul(this.glow);
+    this.poolMaterial = this.own(litPoolMaterial({ name: 'miami-crossings-light-pools' }), 'miami-crossings-light-pools');
+    for (const [parts, material, name] of [
+      [context.night.lens, lensMat, 'miami-crossings-lamp-lenses'],
+      [context.night.pools, this.poolMaterial, 'miami-crossings-light-pools'],
+    ] as const) {
+      const mesh = this.merged(parts, material, name);
+      if (!mesh) continue;
+      mesh.visible = false;
+      this.night.push(mesh);
+      this.group.add(mesh);
+    }
+  }
+
+  private own<M extends THREE.Material>(m: M, name: string): M {
+    m.name = name;
+    this.materials.push(m);
+    return m;
+  }
+
+  /** The parts merged into one mesh (normals worked out after the merge: boxes and sweeps alike). */
+  private merged(parts: Part[], material: THREE.Material, name: string): THREE.Mesh | null {
+    if (!parts.length) return null;
+    const merged = mergeGeometries(
+      parts.map((p) => {
+        const g = p.index ? p.toNonIndexed() : p;
+        g.deleteAttribute('normal');
+        return g;
+      }),
+    );
+    for (const p of parts) p.dispose();
+    if (!merged) return null;
+    merged.computeVertexNormals();
+    merged.computeBoundingSphere();
+    this.geometries.push(merged);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = name;
+    return mesh;
+  }
+
+  /** After dusk the lamps' lenses glow and their pools light the road (0 day to 1 night, as the skyline's). Nothing to draw by day. */
+  setNight(night: number): void {
+    this.glow.value = night * 6;
+    this.poolMaterial.opacity = night * 0.42;
+    for (const o of this.night) o.visible = night > 0.05;
   }
 
   /** Triangles drawn (tests and the budget readout). */
@@ -316,6 +303,8 @@ export class CrossingsView {
     this.group.removeFromParent();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
+    for (const m of this.materials) m.dispose();
+    this.materials.length = 0;
   }
 }
 

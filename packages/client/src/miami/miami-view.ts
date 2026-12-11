@@ -61,6 +61,11 @@ export class MiamiView {
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
 
+  /** Night (0 day .. 1 night): the crossings' lamp heads glow. */
+  setNight(night: number): void {
+    this.crossings.setNight(night);
+  }
+
   dispose(): void {
     this.group.removeFromParent();
     this.streets.dispose();

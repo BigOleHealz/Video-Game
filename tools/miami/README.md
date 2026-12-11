@@ -8,6 +8,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 2 | `py/lidar.py heights` | NOAA 2021 Miami-Dade LiDAR, COPC tiles on S3 (`py/lidar-tiles.json` indexes the 282 tiles) | `.cache/heights.json`, `.cache/part-heights.json` |
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
+| 5 | `py/crossings.py` | `py/crossings-manifest.json`, `assets/miami/streets.json`, NOAA 2021 LiDAR (classes 2 and 17, corridor cells cached in `.cache/crossings/`), the packet's bridge-deck CSVs at `7bc65fb`, `a8a17c91` and `03aca5e0` (only `s` and height kept) | `assets/miami/crossings.json` (MI4) |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -18,6 +19,7 @@ python3 lidar.py heights --footprints ../.cache/footprints.json --out ../.cache/
 python3 lidar.py heights --footprints ../.cache/building-parts.json --out ../.cache/part-heights.json --shift 0.25,0.75
 python3 landmarks.py
 python3 build.py
+python3 crossings.py                    # MI4 bridges and causeways (--only macarthur to redo one)
 python3 county_check.py                 # optional, local report
 python3 lidar.py spot                   # optional: the method against the packet's LiDAR controls
 cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appearance vs status, rights

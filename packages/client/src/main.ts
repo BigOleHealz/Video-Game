@@ -7188,6 +7188,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     gladesWorks?.setNight(world.night);
     northPointWorks?.setNight(world.night);
     stripWorks?.setNight(world.night);
+    miamiView?.setNight(world.night);
     stripPools?.setNight(world.night);
     glades?.setNight(world.night);
     cays?.setNight(world.night);

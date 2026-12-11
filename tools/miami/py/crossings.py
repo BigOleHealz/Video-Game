@@ -432,32 +432,26 @@ def height_at(profile, s):
 # The research packets' deck samples: (commit, path). NOAA class-17 elevations; their x/z are county axes, used only to
 # find the station along our own OSM line.
 DECK_SAMPLES = [
-    (frame.PACKET_COMMIT, f"{frame.PACKET_DIR}/bridge-deck-controls.csv"),
-    ("a8a17c91", f"{frame.PACKET_DIR}/islands/island-bridge-decks.csv"),
+    # (commit, path, x column, z column, NAVD88 column); packet local x/z
+    (frame.PACKET_COMMIT, f"{frame.PACKET_DIR}/bridge-deck-controls.csv", "x_m", "z_m", "deck_top_m_navd88"),
+    ("a8a17c91", f"{frame.PACKET_DIR}/islands/island-bridge-decks.csv", "x_m", "z_m", "deck_top_m_navd88"),
+    # handoff 2 (branch codex/miami-specs-2): class-17 medians placed on OSM, and each approach's nearest deck sample
+    ("03aca5e0", "docs/miami-recreation/handoff-2/crossings/bridge-deck-samples.csv", "x_m", "z_m", "deck_m_navd88"),
+    ("03aca5e0", "docs/miami-recreation/handoff-2/crossings/bridge-approaches.csv", "nearest_deck_x_m", "nearest_deck_z_m", "nearest_deck_m_navd88"),
 ]
 
 
 def packet_rows():
     rows = []
-    for ref, path in DECK_SAMPLES:
+    for ref, path, xc, zc, hc in DECK_SAMPLES:
         r = subprocess.run(["git", "-C", str(frame.ROOT), "show", f"{ref}:{path}"], capture_output=True, text=True)
         if r.returncode:
             print(f"  (deck samples {ref}:{path} not available: fetch it to use them)", file=sys.stderr)
             continue
-        rows += [dict(row, _src=path.rsplit("/", 1)[-1]) for row in csv.DictReader(io.StringIO(r.stdout))]
+        for row in csv.DictReader(io.StringIO(r.stdout)):
+            if row.get(xc) and row.get(zc) and row.get(hc):
+                rows.append({"x": float(row[xc]), "z": float(row[zc]), "h": float(row[hc]), "src": path.rsplit("/", 1)[-1]})
     return rows
-
-
-def restation(line, rows, xcol, zcol, hcol, local=True, max_lat=8.0):
-    out = []
-    for r in rows:
-        x, z = float(r[xcol]), float(r[zcol])
-        if local:
-            x, z = frame.local_to_world(x, z)
-        s, lat, d2 = project(line, x, z)
-        if abs(lat) <= max_lat:
-            out.append([round(s, 2), round(float(r[hcol]), 3)])
-    return sorted(out)
 
 
 def assign_controls(crossings, rows, max_lat=6.0):
@@ -466,7 +460,7 @@ def assign_controls(crossings, rows, max_lat=6.0):
     for cw in cws:
         cw["controls"] = []
     for r in rows:
-        x, z = frame.local_to_world(float(r["x_m"]), float(r["z_m"]))
+        x, z = frame.local_to_world(r["x"], r["z"])
         best = None
         for cw in cws:
             line = [tuple(p) for p in cw["points"]]
@@ -474,7 +468,7 @@ def assign_controls(crossings, rows, max_lat=6.0):
             if abs(lat) <= max_lat and 0.5 < s < seg_len(line) - 0.5 and (best is None or abs(lat) < best[0]):
                 best = (abs(lat), cw, s)
         if best:
-            best[1]["controls"].append([round(best[2], 2), round(float(r["deck_top_m_navd88"]), 3)])
+            best[1]["controls"].append([round(best[2], 2), round(r["h"], 3)])
     for cw in cws:
         cw["controls"].sort()
 
@@ -582,7 +576,7 @@ def main():
             "plan": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0 (assets/miami/streets.json)",
             "profile": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0): class 17 bridge deck, class 2 ground, 5 m stations, 5-sample median",
             "width": "LiDAR class-17 barrier lines either side of the centreline (inner faces + 2 x 0.45 m) where measured, else lanes x 3.6 m + shoulders",
-            "controls": "research packets 7bc65fb bridge-deck-controls.csv and a8a17c91 islands/island-bridge-decks.csv NOAA LiDAR deck samples, re-stationed onto the OSM line (county x/z not kept)",
+            "controls": "research packets 7bc65fb bridge-deck-controls.csv, a8a17c91 islands/island-bridge-decks.csv and 03aca5e0 handoff-2 crossings (bridge-deck-samples.csv, bridge-approaches.csv nearest deck) NOAA LiDAR deck samples, re-stationed onto the OSM line (county x/z not kept)",
             "approaches": a.approaches or None,
         },
         "profileCodes": {"D": "LiDAR bridge deck (class 17)", "G": "LiDAR ground (class 2)", "I": "interpolated across a gap", "E": "estimate: a deck the 2021 LiDAR lacks, set a clearance over the ground", "A": "approaches CSV"},

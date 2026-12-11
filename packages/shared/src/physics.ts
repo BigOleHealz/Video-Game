@@ -1234,6 +1234,12 @@ export class PhysicsWorld {
     }
   }
 
+  /** Drops a zone's crossings (setZoneCrossings) after freeZone: the server's zone lets go of their data while asleep. */
+  forgetZoneCrossings(zone: NonNullable<Land['zone']>): void {
+    if (this.zoneColliders.has(zone)) this.freeZone(zone);
+    this.zoneCrossings.delete(zone);
+  }
+
   /** The zone's crossings' colliders (into its list) and the viaduct index with their roads. */
   private buildZoneCrossings(zone: string): void {
     const crossings = this.zoneCrossings.get(zone);
