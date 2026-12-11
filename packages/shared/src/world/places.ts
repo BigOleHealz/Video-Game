@@ -112,11 +112,11 @@ export const PLACES: readonly PlaceSpec[] = [
   // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
   // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
   { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
-  // Miami's crossings (MI4, world/miami/crossings.ts; spots from assets/miami/crossings.json, the decks' LiDAR heights).
-  { id: 'macarthur', name: "Miami: MacArthur Causeway's west bridge, at its crest", x: -446, z: 2744, look: { x: 400, z: 3100 } },
+  // Miami's crossings (MI4, world/miami/crossings.ts; spots from assets/miami/crossings.json). Each starts on a low deck or the fill, looking up to the span: place-links.test keeps starts under 8 m.
+  { id: 'macarthur', name: "Miami: MacArthur Causeway, at the foot of its west bridge looking up to the crest", x: -69, z: 2781, look: { x: -446, z: 2744 } },
   { id: 'venetian', name: 'Miami: Venetian Causeway, its west bridge', x: -577, z: 2457, look: { x: 400, z: 2400 } },
-  { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river', x: -1312, z: 4664, look: { x: -1310, z: 4400 } },
-  { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, William Powell Bridge', x: -779, z: 7270, look: { x: 200, z: 7480 } },
+  { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river, from its south end', x: -1320, z: 4801, look: { x: -1317, z: 4664 } },
+  { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, at the foot of the William Powell Bridge', x: -1369, z: 7278, look: { x: -779, z: 7264 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
