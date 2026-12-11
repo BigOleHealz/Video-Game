@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, carClassIndex, initPhysics, supercarSpots, SUPERCAR_SPOT_PLACES, isSupercarSpot } from '@game/shared';
+import { CITY_WITH_BASE, carClassIndex, initPhysics, placeStart, supercarSpots, SUPERCAR_SPOT_PLACES, isSupercarSpot } from '@game/shared';
 import { Room } from './room';
 import { SHOWROOM_RETURN_SECONDS } from './showroom';
 
@@ -22,6 +22,15 @@ describe('supercars at the place links', () => {
     for (const s of spots) expect(taken.has(s.id), s.place).toBe(false);
     const room = new Room(CITY_WITH_BASE);
     for (const s of spots) expect(room.sim.vehicles.get(s.id)!.model ?? 0, s.place).toBe(0);
+  });
+
+  // Regression (#1570): the Miami poses were left in the first Miami frame when the area moved north of the map, so
+  // their cars stood kilometres away in the sea while the place links started players in Miami.
+  it('parks each car beside the place it belongs to', () => {
+    for (const s of spots) {
+      const start = placeStart(CITY_WITH_BASE, s.place)!;
+      expect(Math.hypot(s.x - start.x, s.z - start.z), s.place).toBeLessThan(40);
+    }
   });
 
   it('gives every entry its own id', () => {
