@@ -9,6 +9,7 @@ import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
 import { CrossingsView } from './crossings-view';
+import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -100,16 +101,23 @@ export class MiamiView {
   private readonly crossings: CrossingsView;
 
   /**
+   * Miami's data tables (#1551), fetched by manifest id and dropped with the view. The ground's tiles round the camera
+   * are held decoded; nothing draws them yet (the DEM ground goes live with #1338's runtime half).
+   */
+  readonly tables: MiamiTablesClient | null;
+
+  /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
   /** The ground heights it's drawn on (world/miami/ground.ts): Miami's own, or the test hill. */
   private readonly field: MiamiGroundField | null;
 
-  /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number) {
+  /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). `tables`: Miami's data tables by manifest id. */
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup) {
     this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
+    this.tables = tables ? new MiamiTablesClient(tables) : null;
     this.kit = materials;
     // The coast's rings and the crossings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     const crossings = provideCoast();
@@ -196,6 +204,7 @@ export class MiamiView {
     if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left());
     if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
+    this.tables?.update(camera.position.x, camera.position.z);
   }
 
   setNight(night: number): void {
@@ -205,6 +214,7 @@ export class MiamiView {
 
   dispose(): void {
     this.group.removeFromParent();
+    this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;
     this.far?.dispose();
