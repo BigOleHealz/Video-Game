@@ -60,7 +60,10 @@ async function open(page: Page, tier: 'low' | 'medium'): Promise<{ cdp: CDPSessi
   // Pinned to full night: the room's clock would otherwise put each run at a different hour, and night is the costly
   // end of the day (lamp lights, light pools, headlights).
   await page.goto(`${ORIGIN}/?play&quality=${tier}&time=21.5`);
-  await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 60_000 }).toBeGreaterThan(2);
+  // A wait for the join, not a budget (none is set on load time; loadMs is reported). Main's green Medium runs on CI took
+  // 45 to 66 s to their third snapshot (SwiftShader building the first frame's ~120 programs, first-load-profile), so a
+  // 60 s wait failed on the slower runners with nothing wrong. A hang still fails here.
+  await expect.poll(() => game<number>(page, 'return g?.snapshots ?? 0'), { timeout: 120_000 }).toBeGreaterThan(2);
   // One call for both: each call waits for the frame in progress, and a Medium frame takes seconds under SwiftShader.
   const { assets, kit } = await game<{ assets: boolean; kit: boolean }>(page, 'return { assets: g.assets, kit: g.kit }');
   expect(assets).toBe(true);
@@ -300,7 +303,7 @@ for (const tier of ['low', 'medium'] as const) {
     // test has taken 2.2 to over 3 minutes for the same commit, and ran into the 3-minute config timeout
     // inside the (reported, never gated) frame-time sample. The timeout only guards against a hang.
     // Low waits for its background loads first (settle), about a minute and a half under SwiftShader.
-    test.setTimeout(tier === 'medium' ? 360_000 : 600_000);
+    test.setTimeout(tier === 'medium' ? 420_000 : 600_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     // Seconds into the test at each step, printed: where the time went when a run runs long (the soak prints the same).
@@ -522,6 +525,12 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // dolphin that first came close in lap 2 or 3 read as growth (one skinned body and its two textures, 536 -> 537
   // geometries on CI). Warm every species before counting, as the streaming check below does. The hook also draws each one
   // once under the world: compiling alone uploads no buffers, so a species first drawn mid-lap still grew the count.
+  // Every warm-up below waits on whole frames (a load's callbacks, a compile, two frames drawn with the bodies far under the
+  // world), and a Medium frame of the street is seconds under SwiftShader: on a slow runner these warm-ups took 390 s of
+  // the 900. The camera looks straight up from where it stands while they run, so those frames draw the sky rather than
+  // the street (96 s -> 51 s locally). It stays put, so the same cells stay loaded, and the views come back before
+  // anything is counted: lap 1 draws them all before the reading the later laps are compared with.
+  await game(page, 'const c = g.camera; g.view = [c.x, c.y, c.z, c.x + 0.01, c.y + 100, c.z]');
   const queued = await game<number>(page, 'return g.compileInFlight');
   await game<void>(page, 'return g.warmSea()');
   mark('sea life warm');
@@ -530,13 +539,16 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   // The pedestrian and officer cast loads and compiles in the background, which takes a while under
   // SwiftShader. Counting before it lands made a late warm-up look like growth between laps.
   await expect.poll(() => game<boolean>(page, 'return g.pedsWarm'), { timeout: 180_000 }).toBe(true);
+  mark('cast warm');
   // The cash truck's guards (and its driver) wear their own two bodies, loaded when the first truck sets out (three
   // minutes into the room, so during the laps): +2 geometries on CI when they weren't warmed before counting.
   await game<void>(page, 'return g.warmGuards()');
+  mark('guards warm');
   // What people wear is shared too, cached per kind and per body (accessories.ts), and goes on the GPU when someone first
   // wears it in view: a watch first seen on a body in lap 3 read as +3 geometries (855 -> 858 on #1151's run), and main's
   // green runs only came out even by luck. Draw every accessory of every body in the cast once, before counting.
   await game<void>(page, 'return g.warmAccessories()');
+  await game(page, 'g.view = null');
   mark('people warm');
   // Every car style (loading since the page joined, above) is on the GPU before counting.
   await expect.poll(() => game<boolean>(page, 'return g.carRoofs.every((f) => f.onGpu)'), { timeout: 120_000 }).toBe(true);
@@ -584,7 +596,9 @@ test('medium: no growth in heap or GPU resources over repeated laps after a cras
   await lap();
   mark('lap 1');
   expect(await crashed, 'the crash bot hit the café').toBe(0);
+  mark('crash bot done');
   const before = await gpuWithoutPeople(page);
+  mark('gpu before');
   // Home furniture loads only round a camera at a building's door (held while counting, above): where the walk stood.
   const homesBefore = await game<string[] | null>(page, 'return g.homeModels');
   const heapBefore = await heapWithoutPeople(page, cdp);
