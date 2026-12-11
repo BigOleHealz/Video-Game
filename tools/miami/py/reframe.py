@@ -15,7 +15,8 @@ Rules for a move (a test in shared world/miami/miami.test.ts holds them):
 - Both components are whole multiples of 256 m (the Miami tile, four 64 m cells), so every building keeps its cell,
   its tile and its place in each tile-ordered stream.
 
-Coordinate fields are named here, per file; a new file or field with world coordinates must be added to FILES by the phase that adds it, and the check fails if a file's numbers moved by anything but the
+Coordinate fields are named here, per file; a new file or field with world coordinates (MI4's crossings.json, for one)
+must be added to FILES by the phase that adds it, and the check fails if a file's numbers moved by anything but the
 shift or if anything else in it changed. New data is better written in packet-local metres (as transit.json and water/
 are) and placed by the generator that turns it into game data: then a move doesn't touch it at all.
 """
