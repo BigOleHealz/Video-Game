@@ -4,9 +4,17 @@ import type { SmuggleStateMessage } from './smuggle-codec';
 import type { BountyStateMessage } from './bounty-codec';
 import { toCell } from './bounty-codec';
 import { BOUNTY_CELL } from '../bounty';
+import { MIAMI_SEA } from '../world/miami/frame';
 
-// The world spans x -3600..5360, z -3300..7500 (plus ~250 m of sea wall and aircraft margin).
-const CORNERS: [number, number][] = [[-3600, 7500], [5360, -3300], [-3900, 7800], [5700, -3600]];
+// The world spans the original map and the bay (south to z 520) and, north of it, real Miami's sea, plus ~300 m of
+// sea wall and aircraft margin. The last corner is the far north the cut segments toward Fort Lauderdale may reach
+// (docs/miami/ARCHITECTURE.md section 3: nothing ever passes 32768).
+const M = 300;
+const CORNERS: [number, number][] = [
+  [MIAMI_SEA.west, MIAMI_SEA.north], [MIAMI_SEA.east, MIAMI_SEA.south],
+  [MIAMI_SEA.west - M, MIAMI_SEA.north - M], [MIAMI_SEA.east + M, 520 + M],
+  [7000, -32000],
+];
 
 describe('world coordinates past the old map', () => {
   it('smuggling state keeps zone, plane pass and package x/z', () => {

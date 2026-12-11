@@ -1,6 +1,6 @@
 import type { BlockLayout, Pose } from './block';
-import { miamiToWorld as mi } from './miami/frame';
 import { placeStart, PLACES } from './places';
+import { miamiToWorld as mi } from './miami/frame';
 import { isSupercarSpot } from '../vehicle';
 
 /**
@@ -27,8 +27,8 @@ export const SUPERCAR_SPOT_PLACES: readonly { place: string; id: number; at?: Po
   // (ids 22 and 23 were Casa Luma and the bank: a parked car in their busy x=0 avenue changes city traffic and broke road-rubble.test; left unused, don't park cars on a traffic avenue)
   // The Miami area (MI3 blockout, MI4 crossings, the Deco hotels): their poses (a lane on the nearest street from the
   // blockout's street data, or 8 m ahead of the place's start on a causeway), skipped while the place isn't in the layout,
-  // so each appears when its branch merges. A rebuilt street moves its car: redo the pose. Written in packet-local
-  // metres (mi), so a move of MIAMI_ORIGIN carries them (they were left in the first frame, out in the sea, until #1570).
+  // so each appears when its branch merges. A rebuilt street moves its car: redo the pose. Poses are packet-local
+  // metres placed by the Miami frame, so they follow a move of the origin.
   { place: 'ocean-drive', id: 25, at: { ...mi(69.4, -343.2), yaw: -0.19 } },
   { place: 'lummus-park', id: 26, at: { ...mi(107.2, -541.1), yaw: 2.95 } },
   { place: 'south-beach', id: 27, at: { ...mi(-227.7, -8.8), yaw: -0.19 } },

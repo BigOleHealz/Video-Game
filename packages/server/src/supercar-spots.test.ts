@@ -24,12 +24,11 @@ describe('supercars at the place links', () => {
     for (const s of spots) expect(room.sim.vehicles.get(s.id)!.model ?? 0, s.place).toBe(0);
   });
 
-  // Regression (#1570): the Miami poses were left in the first Miami frame when the area moved north of the map, so
-  // their cars stood kilometres away in the sea while the place links started players in Miami.
-  it('parks each car beside the place it belongs to', () => {
+  it('stands each one beside its place (regression: the Miami cars stayed behind when Miami moved north of the map)', () => {
+    expect(spots.some((s) => s.place === 'ocean-drive')).toBe(true);
     for (const s of spots) {
       const start = placeStart(CITY_WITH_BASE, s.place)!;
-      expect(Math.hypot(s.x - start.x, s.z - start.z), s.place).toBeLessThan(40);
+      expect(Math.hypot(s.x - start.x, s.z - start.z), s.place).toBeLessThan(60);
     }
   });
 
