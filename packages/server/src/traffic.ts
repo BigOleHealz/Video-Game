@@ -41,6 +41,8 @@ import {
   tunnelSigns,
   buildCsr,
   distToRun,
+  Landmarks,
+  rimNodes,
   SearchHeap,
   SegmentGrid,
   type Csr,
@@ -60,13 +62,23 @@ export interface TrafficNet {
   ids?: readonly [number, number];
 }
 
-/** A Dijkstra back from one goal lane, kept part-run: settled lanes are final, the heap holds the frontier. */
+/**
+ * A search back from one goal lane, kept part-run: settled lanes are final, the heap holds the frontier. In the city
+ * it is Dijkstra; on a Miami-size network it is A* aimed at the lane last asked about (`target`), the frontier re-keyed
+ * when another lane asks (A* with a consistent bound settles every lane at its true cost, whatever lane it aims at).
+ */
 interface GoalField {
   cost: Float64Array;
   done: Uint8Array;
   heap: SearchHeap;
   seq: number;
+  target: number;
 }
+
+/** Lanes from which goal searches aim by landmarks (Miami's network); the city's 600 lanes take whole Dijkstra fields. */
+const LANDMARK_LANES = 4096;
+/** Dropped goal fields kept to reuse. */
+const SPARE_FIELDS = 4;
 
 /** Bytes of goal fields a Traffic keeps before dropping the least recently used (the city's 600 lanes never get there). */
 const GOAL_FIELD_BYTES = 16 * 1024 * 1024;
@@ -419,8 +431,11 @@ export class Traffic {
    */
   private goalCosts = new Map<number, GoalField>();
   private readonly goalCap: number;
+  private readonly spareFields: GoalField[] = [];
   /** The lane graph backwards (each lane's edges are the lanes that turn into it), built on first use. */
   private into: Csr | undefined;
+  /** On a Miami-size network, landmark bounds over the lane graph that aim the goal searches. */
+  private readonly landmarks: Landmarks | null = null;
   /** Lanes by cell, for laneNear and streetLane. */
   private readonly laneGrid: SegmentGrid;
   /** isleLanes by cell, for isleTraffic's streets near a player. */
@@ -460,6 +475,15 @@ export class Traffic {
     [this.idBase, this.idEnd] = net.ids ?? [TRAFFIC_ID_BASE, TRAFFIC_ID_END];
     this.nextId = this.idBase;
     this.goalCap = Math.max(32, Math.floor(GOAL_FIELD_BYTES / Math.max(1, this.lanes.length * 9)));
+    if (this.lanes.length >= LANDMARK_LANES) {
+      // Forward lane graph, weighted as goal costs are: from the start of a lane to the start of the next.
+      const from: number[] = [];
+      const to: number[] = [];
+      const w: number[] = [];
+      for (const l of this.lanes) for (const t of l.turns) { from.push(l.id); to.push(t.to); w.push(l.length + t.length); }
+      const lanes = this.lanes;
+      this.landmarks = new Landmarks(buildCsr(lanes.length, from, to, w), rimNodes(lanes.length, (i) => lanes[i]!.ax, (i) => lanes[i]!.az, 8));
+    }
     this.laneGrid = new SegmentGrid(this.lanes.length, (i, o) => {
       const l = this.lanes[i]!;
       o[0] = l.ax; o[1] = l.az; o[2] = l.bx; o[3] = l.bz;
@@ -818,7 +842,7 @@ export class Traffic {
   goalCost(goal: number, lane: number): number {
     const f = this.field(goal);
     if (!f.done[lane]) this.settleField(f, lane);
-    return f.cost[lane]!;
+    return f.done[lane] ? f.cost[lane]! : Infinity;
   }
 
   private field(goal: number): GoalField {
@@ -836,24 +860,58 @@ export class Traffic {
       for (const l of this.lanes) for (const t of l.turns) { from.push(t.to); to.push(l.id); w.push(l.length + t.length); }
       this.into = buildCsr(this.lanes.length, from, to, w);
     }
-    const cost = new Float64Array(this.lanes.length).fill(Infinity);
+    if (this.goalCosts.size >= this.goalCap) {
+      const stalest = this.goalCosts.keys().next().value!;
+      this.spareField(this.goalCosts.get(stalest)!);
+      this.goalCosts.delete(stalest);
+    }
+    // A dropped field's arrays, cleared, before new ones (a Miami-size field is a third of a megabyte).
+    f = this.spareFields.pop() ?? { cost: new Float64Array(this.lanes.length), done: new Uint8Array(this.lanes.length), heap: new SearchHeap(), seq: 0, target: -1 };
+    f.cost.fill(Infinity);
+    f.done.fill(0);
+    f.heap.clear();
+    f.seq = 0;
+    f.target = -1;
+    const cost = f.cost;
     cost[goal] = this.lanes[goal]!.length;
-    f = { cost, done: new Uint8Array(this.lanes.length), heap: new SearchHeap(), seq: 0 };
     f.heap.push(goal, cost[goal]!, f.seq++);
-    if (this.goalCosts.size >= this.goalCap) this.goalCosts.delete(this.goalCosts.keys().next().value!);
     this.goalCosts.set(goal, f);
     return f;
+  }
+
+  /** Keeps a few dropped fields' arrays for the next goals. */
+  private spareField(f: GoalField): void {
+    if (this.spareFields.length < SPARE_FIELDS) this.spareFields.push(f);
+  }
+
+  /** Drops every goal field (keeping a few to reuse). */
+  private dropFields(): void {
+    for (const f of this.goalCosts.values()) this.spareField(f);
+    this.goalCosts.clear();
   }
 
   /** Runs the goal's search on until `lane` is settled (-1: until every lane is). */
   private settleField(f: GoalField, lane: number): void {
     const into = this.into!;
     const { cost, done, heap } = f;
+    const lm = this.landmarks;
+    if (lm && f.target !== lane) {
+      // Aim at the lane asking now: the frontier's keys become its costs plus the bound from that lane.
+      f.target = lane;
+      heap.rekey((id) => (done[id] ? NaN : cost[id]! + (lane < 0 ? 0 : lm.bound(lane, id))));
+    }
+    const target = f.target;
+    const h = (id: number): number => (lm && target >= 0 ? lm.bound(target, id) : 0);
     while (heap.length && (lane < 0 || !done[lane])) {
       const at = heap.pop();
-      if (done[at] || heap.key !== cost[at]) continue;
+      if (done[at] || heap.key !== cost[at]! + h(at)) continue;
+      // Nothing left that the asking lane can reach: keep the frontier for other lanes and stop.
+      if (heap.key === Infinity) {
+        heap.push(at, heap.key, heap.tie);
+        break;
+      }
       done[at] = 1;
-      const low = heap.key;
+      const low = cost[at]!;
       for (let k = into.start[at]!, e = into.start[at + 1]!; k < e; k++) {
         const from = into.to[k]!;
         // A lane rubble closes is no way there (the costs are worked out again when the rubble changes).
@@ -861,7 +919,7 @@ export class Traffic {
         const c = low + into.weight[k]!;
         if (c < cost[from]!) {
           cost[from] = c;
-          heap.push(from, c, f.seq++);
+          heap.push(from, c + h(from), f.seq++);
         }
       }
     }
@@ -1034,6 +1092,7 @@ export class Traffic {
     this.parkedIn.fill(0);
     this.owned.clear();
     this.goalCosts.clear();
+    this.spareFields.length = 0;
     this.into = undefined;
   }
 
@@ -1088,7 +1147,7 @@ export class Traffic {
    * planned turn now runs into it picks another.
    */
   private rubbleChanged(): void {
-    this.goalCosts.clear();
+    this.dropFields();
     for (const d of this.drivers.values()) {
       if (d.turn >= 0 || d.uturn) continue;
       if (d.next >= 0 && this.rubble.avoid(d.lane, d.next)) d.next = this.pickTurn(this.lanes[d.lane]!, d.goal);

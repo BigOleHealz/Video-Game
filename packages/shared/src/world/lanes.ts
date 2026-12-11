@@ -111,7 +111,7 @@ export function turnPose(turn: TurnPath, s: number): { x: number; z: number; yaw
   return { x, z, yaw: yawOf(tx, tz) };
 }
 
-function makeTurn(from: Lane, to: Lane): TurnPath {
+export function makeTurn(from: Lane, to: Lane): TurnPath {
   const p0: [number, number] = [from.bx, from.bz];
   const p2: [number, number] = [to.ax, to.az];
   const cross = from.dx * to.dz - from.dz * to.dx;
@@ -309,12 +309,19 @@ function rampLanes(ramp: Ramp, lanes: Lane[], roadLanes: number): void {
  */
 export function routableLanes(lanes: readonly Lane[]): boolean[] {
   const ok = lanes.map((l) => l.turns.length > 0);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const l of lanes) {
-      if (ok[l.id] && !l.turns.some((t) => ok[t.to])) {
-        ok[l.id] = false;
-        changed = true;
+  // How many ways on each lane still has, and who turns into it: a lane losing its last way on is a dead end, and so
+  // may be every lane into it (a worklist, so a Miami-size network with long dead-end chains stays linear).
+  const left = lanes.map((l) => l.turns.reduce((n, t) => n + (ok[t.to] ? 1 : 0), 0));
+  const into: number[][] = lanes.map(() => []);
+  for (const l of lanes) for (const t of l.turns) into[t.to]!.push(l.id);
+  const dead: number[] = [];
+  for (const l of lanes) if (ok[l.id] && left[l.id] === 0) { ok[l.id] = false; dead.push(l.id); }
+  for (let q = 0; q < dead.length; q++) {
+    for (const from of into[dead[q]!]!) {
+      if (!ok[from]) continue;
+      if (--left[from]! === 0) {
+        ok[from] = false;
+        dead.push(from);
       }
     }
   }

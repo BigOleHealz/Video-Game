@@ -1,6 +1,8 @@
 import {
   buildCsr,
   distToRun,
+  Landmarks,
+  rimNodes,
   SearchHeap,
   SegmentGrid,
   type Csr,
@@ -33,6 +35,8 @@ import type { RoadRubble } from './road-rubble';
 
 /** Police cruiser vehicle ids: above traffic's range, below the officers' 0xF000. */
 export const CRUISER_ID_BASE = 0xe000;
+/** Lanes from which plan() steers by landmarks (Miami's network): a few kilometres of chase then stays well under a millisecond. */
+const LANDMARK_LANES = 4096;
 export const CRUISER_ID_END = 0xe800;
 /** Cruisers after one suspect, by stars. */
 export const cruisersFor = (stars: number): number => (stars >= 3 ? 3 : stars >= 2 ? 2 : stars >= 1 ? 1 : 0);
@@ -163,9 +167,12 @@ export class Pursuit {
   private next: Csr;
   /** Lanes by cell, for nearestLane. */
   private grid: SegmentGrid;
+  /** On a network as big as Miami's, landmark bounds that steer plan()'s A* (the city's 600 lanes don't need them). */
+  private landmarks: Landmarks | null = null;
   // plan()'s search state, kept between plans: a lane's numbers count only while its stamp is this plan's.
   private readonly heap = new SearchHeap();
   private dist: Float64Array;
+  private score: Float64Array;
   private prevLane: Int32Array;
   private prevTurn: Int32Array;
   private seqOf: Float64Array;
@@ -199,12 +206,17 @@ export class Pursuit {
       });
     }
     this.next = buildCsr(lanes.length, from, to, cost, turn);
+    if (lanes.length >= LANDMARK_LANES) {
+      const picks = rimNodes(lanes.length, (i) => lanes[i]!.bx, (i) => lanes[i]!.bz, 8, (i) => this.routable[i]!);
+      this.landmarks = new Landmarks(this.next, picks);
+    }
     this.grid = new SegmentGrid(lanes.length, (i, o) => {
       const l = lanes[i]!;
       o[0] = l.ax; o[1] = l.az; o[2] = l.bx; o[3] = l.bz;
     });
     const n = lanes.length;
     this.dist = new Float64Array(n);
+    this.score = new Float64Array(n);
     this.prevLane = new Int32Array(n);
     this.prevTurn = new Int32Array(n);
     this.seqOf = new Float64Array(n);
@@ -557,13 +569,15 @@ export class Pursuit {
     }
     // Already on a lane rubble closes ahead: turning round beats driving into it.
     const blocked = this.rubble?.any && this.rubble.closed(ahead) ? 1e6 : 0;
-    // Dijkstra over the lane graph. The heap pops ties in the order lanes joined the open set, as the scan of a Set
-    // it replaced did, so the routes are the same ones.
+    // A* over the lane graph: a lane's cost is to its end, and nothing gets from there to the end of `to` in less than
+    // the straight line between them (every turn and lane is a path between its ends), so the first route found is a
+    // shortest one. Ties pop in the order lanes joined the open set.
     if (++this.stamp === 0xffffffff) {
       this.mark.fill(0);
       this.stamp = 1;
     }
-    const { heap, dist, prevLane, prevTurn, seqOf, mark, open, next } = this;
+    const { heap, dist, score, prevLane, prevTurn, seqOf, mark, open, next } = this;
+    const goal = this.lanes[to]!;
     const stamp = this.stamp;
     heap.clear();
     let seq = 0;
@@ -574,6 +588,9 @@ export class Pursuit {
         open[lane] = 0;
       } else if (d >= dist[lane]!) return;
       dist[lane] = d;
+      const l = this.lanes[lane]!;
+      const line = Math.hypot(l.bx - goal.bx, l.bz - goal.bz);
+      score[lane] = d + (this.landmarks ? Math.max(line, this.landmarks.bound(lane, to)) : line);
       if (pl >= 0) {
         prevLane[lane] = pl;
         prevTurn[lane] = pt;
@@ -582,16 +599,16 @@ export class Pursuit {
         open[lane] = 1;
         seqOf[lane] = seq++;
       }
-      heap.push(lane, d, seqOf[lane]!);
+      heap.push(lane, score[lane]!, seqOf[lane]!);
     };
     reach(ahead, blocked, -1, 0);
     if (back >= 0 && back !== ahead) reach(back, U_TURN_COST + Math.abs(v.speed) * 2, -1, 0);
     while (heap.length) {
       const best = heap.pop();
-      if (!open[best] || heap.key !== dist[best]) continue;
+      if (!open[best] || heap.key !== score[best]) continue;
       open[best] = 0;
       if (best === to) break;
-      const bd = heap.key;
+      const bd = dist[best]!;
       for (let k = next.start[best]!, e = next.start[best + 1]!; k < e; k++) {
         const lane = next.to[k]!;
         // Rubble closing the lane, or lying across the turn into it: no way through.

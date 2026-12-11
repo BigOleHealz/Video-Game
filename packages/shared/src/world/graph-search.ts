@@ -16,8 +16,9 @@ export class SearchHeap {
   private keys: Float64Array;
   private ties: Float64Array;
   length = 0;
-  /** The key of the entry the last pop returned. */
+  /** The key and tie of the entry the last pop returned. */
   key = 0;
+  tie = 0;
 
   constructor(capacity = 64) {
     this.ids = new Int32Array(capacity);
@@ -52,6 +53,7 @@ export class SearchHeap {
     const { ids, keys, ties } = this;
     const top = ids[0]!;
     this.key = keys[0]!;
+    this.tie = ties[0]!;
     const n = --this.length;
     if (n > 0) {
       const id = ids[n]!;
@@ -74,6 +76,45 @@ export class SearchHeap {
       ties[i] = tie;
     }
     return top;
+  }
+
+  /**
+   * Gives every entry a new key, `key(id, tie)`, or drops it where that is NaN (a stale entry), and restores the heap:
+   * for a search that keeps its frontier while its goal moves (Traffic's goal fields).
+   */
+  rekey(key: (id: number, tie: number) => number): void {
+    const { ids, keys, ties } = this;
+    let n = 0;
+    for (let i = 0; i < this.length; i++) {
+      const k = key(ids[i]!, ties[i]!);
+      if (Number.isNaN(k)) continue;
+      ids[n] = ids[i]!;
+      keys[n] = k;
+      ties[n] = ties[i]!;
+      n++;
+    }
+    this.length = n;
+    // Heapify: rebuild the order from the last parent up.
+    for (let i = (n >> 1) - 1; i >= 0; i--) {
+      const id = ids[i]!;
+      const key0 = keys[i]!;
+      const tie = ties[i]!;
+      let j = i;
+      for (;;) {
+        let c = 2 * j + 1;
+        if (c >= n) break;
+        const r = c + 1;
+        if (r < n && (keys[r]! < keys[c]! || (keys[r] === keys[c] && ties[r]! < ties[c]!))) c = r;
+        if (key0 < keys[c]! || (key0 === keys[c] && tie <= ties[c]!)) break;
+        ids[j] = ids[c]!;
+        keys[j] = keys[c]!;
+        ties[j] = ties[c]!;
+        j = c;
+      }
+      ids[j] = id;
+      keys[j] = key0;
+      ties[j] = tie;
+    }
   }
 
   /** Bytes held. */
@@ -292,4 +333,128 @@ export class SegmentGrid {
 export function distToRun(x: number, z: number, ax: number, az: number, dx: number, dz: number, length: number): number {
   const t = Math.max(0, Math.min(length, (x - ax) * dx + (z - az) * dz));
   return Math.hypot(ax + dx * t - x, az + dz * t - z);
+}
+
+/** Reverses a Csr's edges (tags kept). */
+export function reverseCsr(c: Csr): Csr {
+  const n = c.start.length - 1;
+  const from: number[] = [];
+  const to: number[] = [];
+  const w: number[] = [];
+  const tag: number[] = [];
+  for (let u = 0; u < n; u++) {
+    for (let k = c.start[u]!; k < c.start[u + 1]!; k++) {
+      from.push(c.to[k]!);
+      to.push(u);
+      w.push(c.weight[k]!);
+      tag.push(c.tag[k]!);
+    }
+  }
+  return buildCsr(n, from, to, w, tag);
+}
+
+/** Full Dijkstra from `source` over `g`, into `out` (Infinity where it can't reach). */
+function dijkstraInto(g: Csr, source: number, out: Float64Array, heap: SearchHeap): void {
+  out.fill(Infinity);
+  out[source] = 0;
+  heap.clear();
+  heap.push(source, 0, 0);
+  while (heap.length) {
+    const u = heap.pop();
+    if (heap.key !== out[u]) continue;
+    for (let k = g.start[u]!, e = g.start[u + 1]!; k < e; k++) {
+      const v = g.to[k]!;
+      const c = heap.key + g.weight[k]!;
+      if (c < out[v]!) {
+        out[v] = c;
+        heap.push(v, c, v);
+      }
+    }
+  }
+}
+
+/**
+ * ALT landmarks (Goldberg and Harrelson, "Computing the shortest path: A* search meets graph theory", 2005): exact
+ * distances from and to a few landmark nodes on the network's rim give, by the triangle inequality, a lower bound on
+ * the distance between any two nodes far tighter than the straight line, so A* over a city-size network settles a
+ * small fraction of the nodes. Closing edges (rubble) only lengthens real routes, so the bounds stay safe.
+ * Distances are kept as float32, and each bound is shaved by a hair so rounding never lifts it past the truth.
+ */
+export class Landmarks {
+  readonly count: number;
+  private readonly n: number;
+  /** fromL[k * n + v]: distance from landmark k to v. toL[k * n + v]: from v to landmark k. */
+  private readonly fromL: Float32Array;
+  private readonly toL: Float32Array;
+
+  /** `picks` are the landmark nodes (see rimNodes). */
+  constructor(g: Csr, picks: readonly number[]) {
+    const n = g.start.length - 1;
+    this.n = n;
+    this.count = picks.length;
+    this.fromL = new Float32Array(n * picks.length);
+    this.toL = new Float32Array(n * picks.length);
+    const back = reverseCsr(g);
+    const d = new Float64Array(n);
+    const heap = new SearchHeap(1024);
+    picks.forEach((p, k) => {
+      dijkstraInto(g, p, d, heap);
+      this.fromL.set(d, k * n);
+      dijkstraInto(back, p, d, heap);
+      this.toL.set(d, k * n);
+    });
+  }
+
+  /** A lower bound on the distance from u to t (0 when nothing is known; Infinity when t can't be reached from u). */
+  bound(u: number, t: number): number {
+    const n = this.n;
+    let best = 0;
+    for (let k = 0, o = 0; k < this.count; k++, o += n) {
+      // d(u, t) >= d(L, t) - d(L, u)   and   d(u, t) >= d(u, L) - d(t, L)
+      const a = this.fromL[o + t]! - this.fromL[o + u]!;
+      const b = this.toL[o + u]! - this.toL[o + t]!;
+      const m = a > b ? a : b;
+      if (m > best) best = m;
+    }
+    if (best === Infinity) return Infinity;
+    return best > 0 ? best - (0.05 + best * 1e-6) : 0;
+  }
+
+  get bytes(): number {
+    return this.fromL.byteLength + this.toL.byteLength;
+  }
+}
+
+/**
+ * `count` landmark nodes spread over a network, far from each other (farthest-point picking: the node furthest from
+ * the middle, then each time the node furthest from every pick so far), among nodes `use` accepts. Deterministic.
+ * Spread-out landmarks bound well in every direction (Goldberg and Werneck's "farthest" selection, by straight line).
+ */
+export function rimNodes(n: number, x: (i: number) => number, z: (i: number) => number, count = 8, use: (i: number) => boolean = () => true): number[] {
+  let cx = 0;
+  let cz = 0;
+  let m = 0;
+  for (let i = 0; i < n; i++) {
+    if (!use(i)) continue;
+    cx += x(i);
+    cz += z(i);
+    m++;
+  }
+  if (!m) return [];
+  cx /= m;
+  cz /= m;
+  // Distance from each node to the nearest pick (the middle, to begin with).
+  const near = new Float64Array(n);
+  for (let i = 0; i < n; i++) near[i] = use(i) ? Math.hypot(x(i) - cx, z(i) - cz) : -1;
+  const picks: number[] = [];
+  for (let k = 0; k < count; k++) {
+    let best = -1;
+    for (let i = 0; i < n; i++) if (near[i]! > 0 && (best < 0 || near[i]! > near[best]!)) best = i;
+    if (best < 0) break;
+    picks.push(best);
+    const px = x(best);
+    const pz = z(best);
+    for (let i = 0; i < n; i++) if (near[i]! > 0) near[i] = Math.min(near[i]!, Math.hypot(x(i) - px, z(i) - pz));
+  }
+  return picks;
 }
