@@ -22,9 +22,10 @@ self.onmessage = (e: MessageEvent<SkinRequest>) => {
     return;
   }
   if (!kit || !layout || !destruction) return;
-  const b = destruction.buildings[msg.index];
+  // A lazy district's building: the worker's own table for it is built on its first request.
+  const b = destruction.ensureBuilding(msg.index);
   if (!b) return;
-  const r = buildingShell(kit, layout, b, destruction.chunks);
+  const r = buildingShell(kit, layout, b, destruction.chunksOf(b));
   const reply: ShellReply = { kind: 'shell', index: msg.index, shell: [...r.shell], caps: { part: r.caps.part, across: [...r.caps.across] } };
   const buffers = [...r.shell.values(), r.caps.part].map((p) => p.vertices.buffer as ArrayBuffer);
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, buffers);

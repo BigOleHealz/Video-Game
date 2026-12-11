@@ -3,6 +3,7 @@ export * from './data-hash';
 export * from './grid';
 export * from './lands';
 export * from './bank';
+export * from './test-block';
 export * from './blockout';
 export * from './blockout-physics';
 export * from './heroes';
