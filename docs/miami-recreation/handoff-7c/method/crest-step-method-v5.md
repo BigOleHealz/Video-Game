@@ -1,0 +1,36 @@
+# 2021 LiDAR shoreline steps
+
+`seawall-crest-steps-delta-v5.csv` adds a second-pass disposition for each of the 600 rows whose 6c outcome was `no_coherent_imagery_aligned_cap_strip`. It lists Brickell Key, South Beach Bay and the Venetian islands first. Within each priority group, open hard-wall parents come first and longer reaches lead. The identity is the 5c parent ID shared with the 6c audit. The 26 inherited Brickell Key riprap lines remain in the audit, with no wall crest attached to the rock toe. `seawall-low-reaches-delta-v5.csv` adds separate assessment records for all 23 lows unresolved at the end of 6c. Twelve of those parent IDs also appear in the second-pass table. Apply each row's `ingest_effect`. `audit_only` supplies evidence without changing the crest geometry. `add_supported_interval` applies the height between the stated parent stations only. `withdraw_parent_as_non_wall` retires the low proxy for the named parent alignment. Only the low-reach table applies that withdrawal. `seawall-crest-coverage-delta-v5.csv` summarizes both delta tables against the 6c length metric.
+
+## Numerical method and shoreline review
+
+The NOAA 2021 query used tile files with April 9–10 date prefixes. `lidar_tiles` lists the local COPC query inputs by row. The script reads class 2 and class 6, excludes withheld returns and deduplicates cached rows. It transforms NAD83(2011) / UTM 17N horizontally to the inherited NAD83 / UTM 17N project frame. Heights use metres NAVD88. Project coordinates are metres east and south of easting 587042.3982486561 and northing 2851015.7623790684. `trace_local_xz` contains the local coordinates of the accepted station cap centres. [NOAA point-cloud metadata](https://www.fisheries.noaa.gov/inport/item/76028), [NOAA COPC catalog](https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/index.html).
+
+The second pass profiles both sides of each inherited line, using straight-enough baselines between ±0.85 m of each station. At roughly 2 m station spacing, it tests normal offsets from −2.75 to +2.75 m at 0.25 m intervals. Each station uses returns within ±0.9 m along the line and three across-line bands relative to the possible jump. The lower class-2 band lies 0.25–1.45 m seaward, the potential crest band lies 0.03–0.61 m landward and an independent class-2 check lies 0.85–1.8 m farther landward. The crest band can draw class-2 or class-6 returns. The respective minimum counts are 2, 4 and 3. A station requires a lower P95 to crest P05 gap of at least 0.43 m, crest P05–P95 spread at most 0.18 m, lower P05–P95 spread at most 0.24 m, and crest median within 0.16 m below to 0.76 m above the inland median. High points immediately seaward or within a wider seaward band disqualify the step. The 0.25–3.2 m NAVD88 crest screen restricts this search to low coastal retaining surfaces and limits returns from other elevated or submerged features. Values outside it remain unresolved by this method.
+
+The selected run needs at least four consecutive stations and a span of at least 8 m or 45% of parent length for shorter reaches. Nearby stations must reproduce the step's direction and align within 0.80 m laterally over the run. The pooled crest requires at least 20 returns and spread no greater than 0.21 m at P05–P95. The crest is the pooled median. The **±0.35 m working vertical allowance** includes edge interpretation, class assignment, horizontal registration and observed vertical spread. This pass produced 39 numerical candidates. All 14 retained candidates use exclusively class-2 cap returns, and all are 2021 historical observations.
+
+The orthophoto review confirms which side is land and whether the step is on a fixed water-facing hard perimeter. It screens out upper walkways, internal curbs, pool terraces, vessels and floating structures. It does not require the continuous visible narrow band used by the 6c strip method. The review uses October 21, 2023 NOAA and November 17, 2025 USDA NAIP imagery. A later image establishes what it shows on that acquisition date, including work that may have changed a frontage since 2021. The archived review decisions and sources are in `crest-step-review-v5.csv`. A separate 2023 mosaic across `585000e2853000n.tif` and `585000e2850000n.tif` and the 2025 NAIP scene both show rock and vegetation on the inherited South Pointe `097-016` line, seaward of the paved edge. The non-wall decision is limited to that mapped line. [NOAA imagery metadata](https://www.fisheries.noaa.gov/inport/item/71599), [NOAA imagery catalog](https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/index.html), [USDA NAIP tile](https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif).
+
+The coverage calculation adds only measured lengths on previously open parents and subtracts the retired rock-toe parent from both the hard-wall denominator and the prior any-crest numerator. There is no new length meeting ±0.20 m. The percentage in that column rises only because the denominator is smaller. Two prior-proxy parents gained bounded measurements inside already covered length. None of the 23 flagged low parents supports a replacement numerical height. A sensitivity run on those 23 with no crest-height screen also found no numerical candidate. The low audit rows retain the previous estimates as historical context and mark unresolved crest fields blank. The inherited Fisher `072-009` and South Pointe `096-013` lines show the same bend and neither changes coverage. Coverage follows the existing parent-reach metric. The new measured intervals were checked for overlap without expanding to the full parent.
+
+## Replay
+
+Use the NOAA index and Python environment described in [the 6c replay README](README.md). Download the COPC files in the two delta tables before running the full replay. Use fresh scratch directories. The optional draft run without `--review` emits numerical candidates with `ingest_effect=audit_only` for manual review. Add `--scope steps` or `--scope lows` to replay one review cohort. The default covers both.
+
+```sh
+method=docs/miami-recreation/handoff-7c/method
+inputs=/path/to/downloaded/inputs
+lidar=/path/to/downloaded/copc-tiles
+index="$inputs/tileindex_fl2021_miami_dade_m10338.shp"
+export PYTHONDONTWRITEBYTECODE=1
+replay=$(mktemp -d)
+python3 "$method/measure-crest-steps-v5.py" --tile-index "$index" --lidar "$lidar" \
+  --review "$method/crest-step-review-v5.csv" --out "$replay"
+python3 "$method/summarize-crest-coverage-v5.py" \
+  --steps "$replay/seawall-crest-steps-delta-v5.csv" \
+  --lows "$replay/seawall-low-reaches-delta-v5.csv" \
+  --out "$replay/seawall-crest-coverage-delta-v5.csv"
+```
+
+For a scratch visual review, pass a draft `--input` to `render-crest-review-v5.py`, supplying preferred NOAA `--noaa` paths in order and optional `--naip` fallback. Add `--include-unmeasured` to display low reaches without a numerical candidate. The yellow line is the inherited alignment, red is the sampled top and cyan points toward the proposed landward side. Single-tile crop windows that cross a seam require a map-coordinate mosaic. Imagery stays outside the handoff.
