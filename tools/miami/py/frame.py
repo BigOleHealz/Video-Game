@@ -17,8 +17,10 @@ from pyproj import Transformer
 ORIGIN_LON_LAT = (-80.1319218209989, 25.7746580174803)
 ORIGIN_E = 587042.3982486561
 ORIGIN_N = 2851015.7623790684
-# Ocean Drive and 5th Street in game world metres (MIAMI_ORIGIN in the spec).
-MIAMI_ORIGIN = (4500.0, 4100.0)
+# Ocean Drive and 5th Street in game world metres (MIAMI_ORIGIN in the spec; shared world/miami/frame.ts and
+# tools/miami/src/data.ts repeat it and a test ties the three). North of the original map since 2026-12-11
+# (docs/miami/ARCHITECTURE.md section 3): to move it again, change the three and run reframe.py.
+MIAMI_ORIGIN = (4500.0, -8188.0)
 
 # The pinned research packet (county-derived parts are cross-check only, never shipped).
 PACKET_COMMIT = "7bc65fbefd09a31fcc61c169542a20e946df730a"
@@ -30,7 +32,7 @@ CACHE = TOOL / ".cache"                              # downloads and intermediat
 OUT = ROOT / "assets" / "miami"                      # shipping data (clean sources only)
 DOCS = ROOT / "docs" / "miami"
 
-# Everything Miami may hold: the proposed Miami sea (world x -3600..5360, z 1900..7500) in local metres.
+# Everything Miami may hold: the Miami sea (world x -3600..5360, z -10388..-4788) in local metres.
 SEA_LOCAL = (-8100.0, -2200.0, 860.0, 3400.0)        # (xmin, zmin, xmax, zmax)
 
 # Detail areas in local metres (xmin, zmin, xmax, zmax). Brickell/Downtown follow the packet's AOI box with a

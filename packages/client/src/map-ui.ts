@@ -111,7 +111,7 @@ export class MapUi {
   private readonly clearBtn = document.createElement('button');
   private readonly baked: BakedMap & { tiles: BakedMap[] };
   /**
-   * Real Miami's own image (bakeMiami, 2048 px wide: ~10 MB of canvas), south of the map: baked the first time either map
+   * Real Miami's own image (bakeMiami, 2048 px wide: ~10 MB of canvas), north of the map: baked the first time either map
    * shows any of Miami (its box, `miamiBox`) once its coast rings are in (fetched then: miami/coast.ts), and freed with
    * the session. Its streets come with the lazy blockout (addMiamiBlockout), drawn on whenever both are in.
    */

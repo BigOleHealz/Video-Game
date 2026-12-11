@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { isMiamiHero, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, type MiamiBlockout } from '@game/shared';
+import { blockoutTiles, isMiamiHero, MASSING_FOOT, prismCap, prismRings, squareIndex, squareSize, tileCentre, type MiamiBlockout } from '@game/shared';
 
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3, "every building as plain solid massing at its height"): the streets
@@ -7,12 +7,13 @@ import { isMiamiHero, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, type Miami
  * land use, and every building as a plain prism with a flat roof: a stucco, cream or concrete tone by id (cooler greys for
  * towers), its roof darker and its walls darker at the foot, its sky light cut (MASSING_AO) so it doesn't fade into the haze.
  * Built in tiles over several frames, nearest the camera first (update), so crossing into range doesn't freeze a
- * frame: flat things merged per FLAT_TILE square and material, buildings per MIAMI_TILE square, one draw each.
+ * frame: flat things merged per FLAT_TILES square and material, buildings per Miami tile (grid.ts: each building in
+ * its shipped owner's tile, as its collider is), one draw each.
  * A hero building (heroes.ts) gets no massing here: its own view draws it (its collider stays).
  */
 
-/** The flat layers' tile (m): streets, grass and sand are few triangles, so bigger tiles keep their draws down. */
-const FLAT_TILE = 512;
+/** The flat layers' square (grid.ts squareIndex: tiles a side): streets, grass and sand are few triangles, so bigger squares keep their draws down. */
+const FLAT_TILES = 2;
 /** Heights over the ground (m), lowest first; the materials' polygon offsets do the rest at range. */
 const GRASS_Y = 0.02;
 const SAND_Y = 0.025;
@@ -102,6 +103,8 @@ export class MiamiBlockoutView {
   readonly group = new THREE.Group();
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly jobs: Job[] = [];
+  /** The buildings massed together, by tile (grid.ts tileKey; tests check it against the colliders'). */
+  readonly massingTiles: ReadonlyMap<number, readonly number[]>;
   /** What's drawn (tests and the debug readout). */
   readonly counts = { buildings: 0, heroesSkipped: 0, streets: 0, grass: 0, sand: 0, tiles: 0, triangles: 0 };
 
@@ -110,18 +113,13 @@ export class MiamiBlockoutView {
     private readonly materials: BlockoutMaterials,
   ) {
     this.group.name = 'miami-blockout';
-    // Buildings, by their tile.
-    const byTile = new Map<number, number[]>();
-    d.buildingTile.forEach((k, b) => (byTile.get(k) ?? byTile.set(k, []).get(k)!).push(b));
-    for (const [key, buildings] of byTile) {
-      const tx = Math.floor(key / 65536) - 32768;
-      const tz = (key % 65536) - 32768;
-      this.jobs.push({ x: (tx + 0.5) * MIAMI_TILE, z: (tz + 0.5) * MIAMI_TILE, build: () => this.massing(buildings) });
-    }
+    // Buildings, by their tile (the same grouping as their colliders: blockout-physics.ts).
+    this.massingTiles = blockoutTiles(d);
+    for (const [key, buildings] of this.massingTiles) this.jobs.push({ ...tileCentre(key), build: () => this.massing(buildings) });
     // Streets (each segment to the tile of its middle) and land use (each polygon to its first vertex's), by flat tile.
     const flat = new Map<string, { segments: [number, number][]; uses: number[] }>();
     const at = (x: number, z: number) => {
-      const key = `${Math.floor(x / FLAT_TILE)},${Math.floor(z / FLAT_TILE)}`;
+      const key = `${squareIndex(x, FLAT_TILES)},${squareIndex(z, FLAT_TILES)}`;
       return flat.get(key) ?? flat.set(key, { segments: [], uses: [] }).get(key)!;
     };
     for (let s = 0; s < d.streetKind.length; s++) {
@@ -134,7 +132,8 @@ export class MiamiBlockoutView {
     this.counts.streets = d.streetKind.length;
     for (const [key, tile] of flat) {
       const [tx, tz] = key.split(',').map(Number) as [number, number];
-      this.jobs.push({ x: (tx + 0.5) * FLAT_TILE, z: (tz + 0.5) * FLAT_TILE, build: () => this.flat(tile.segments, tile.uses) });
+      const size = squareSize(FLAT_TILES);
+      this.jobs.push({ x: (tx + 0.5) * size, z: (tz + 0.5) * size, build: () => this.flat(tile.segments, tile.uses) });
     }
   }
 

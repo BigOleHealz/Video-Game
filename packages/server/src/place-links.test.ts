@@ -57,7 +57,8 @@ describe('place links (?at=)', () => {
     expect(room.startAt('list')).toBeNull();
     expect(room.startAt('')).toBeNull();
     expect(room.startAt('99999,0')).toBeNull();
-    expect(room.startAt('0,-5000')).toBeNull();
+    // (On the Northgate backdrop, north of the bay and west of the channel to Miami.)
+    expect(room.startAt('0,-3000')).toBeNull();
     expect(room.startAt(`${(POCKET_ZONE.west + POCKET_ZONE.east) / 2},${(POCKET_ZONE.north + POCKET_ZONE.south) / 2}`)).toBeNull();
     expect(room.startAt('1,2,3,4')).toBeNull();
     expect(room.startAt('1e3,2')).toBeNull();
