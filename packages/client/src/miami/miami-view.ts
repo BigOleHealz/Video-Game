@@ -65,8 +65,8 @@ function layered<T extends THREE.Material>(m: T, factor: number, units: number):
 
 /**
  * The ground between the streets (lots, yards, plazas: the blockout has no parking or yard data) as the paving's pavers
- * mottled over tens of metres, a little darker and warmer, so it doesn't read as one plaza kilometres wide, and the
- * footways drawn over it in the clean paving stand out as sidewalks.
+ * mottled over tens of metres, a little darker and warmer, so it doesn't read as one plaza kilometres wide. The footways
+ * use it too, so their wandering OSM outlines leave no seam.
  */
 function mottled<T extends THREE.MeshStandardNodeMaterial>(m: T): T {
   const n = mx_noise_float(positionWorld.xz.mul(0.011));
@@ -149,7 +149,10 @@ export class MiamiView {
     const materials = this.kit;
     this.blockout = new MiamiBlockoutView(data, {
       asphalt: this.own(layered(materials.asphalt.clone(), -2, -4)),
-      paving: this.own(layered(materials.sidewalk.clone(), -1.5, -3)),
+      // Footways and paths in the ground's own mottled paving (both take world-metre uvs): OSM traces where people walk, not
+      // kerb lines, so a cleaner tile drew zig-zag seams across plazas (Brickell Key). Kerb-straight sidewalks come with the
+      // road graph (#1450).
+      paving: this.own(layered(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial), -1.5, -3)),
       grass: this.own(layered(materials.grass.clone(), -1, -2)),
       sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
       massing: this.own(massingMaterial()),
