@@ -340,7 +340,7 @@ function segmentSurface(v: Viaduct, geo: Float64Array, vi: number, seg: number, 
   if (Math.abs(lateral) > reach) return undefined;
   const t = Math.max(0, Math.min(1, (ax * dx + az * dz) / len));
   const grade = (b.h - a.h) / len;
-  return { viaduct: vi, seg, t, along: v.s[seg]! + t * len, h: a.h + (b.h - a.h) * t, grade, dx, dz, lateral };
+  return { viaduct: vi, seg, t, along: v.s[seg]! + t * (v.s[seg + 1]! - v.s[seg]!), h: a.h + (b.h - a.h) * t, grade, dx, dz, lateral };
 }
 
 /** A position on a viaduct's centreline (or `offset` right of it) at plan distance `along`, with its heading. */
@@ -357,7 +357,8 @@ export function viaductPose(v: Viaduct, along: number, offset = 0): { x: number;
   const a = v.points[i]!;
   const b = v.points[Math.min(i + 1, n - 1)]!;
   const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-  const t = Math.max(0, Math.min(1, (along - v.s[i]!) / len));
+  // By distance along (`s`, which a path built with `along` keeps apart from the plan's own length).
+  const t = Math.max(0, Math.min(1, (along - v.s[i]!) / (v.s[Math.min(i + 1, n - 1)]! - v.s[i]! || 1)));
   const [dx, dz] = [(b.x - a.x) / len, (b.z - a.z) / len];
   return { x: a.x + (b.x - a.x) * t - dz * offset, z: a.z + (b.z - a.z) * t + dx * offset, h: a.h + (b.h - a.h) * t, dx, dz };
 }

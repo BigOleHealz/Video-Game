@@ -172,7 +172,7 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 - Everything Miami allocates on the server is created by the zone and freed on sleep and on `dispose()`: colliders, graphs, NPCs, destruction tables and timers. Tests check that sleep frees everything.
 - Physics:
   - `openZone(zone, crossings?)` registers the zone and builds nothing; with crossings it swaps in a viaduct index (core + the zone's decks, cached per process) and queues crossing pieces.
-  - `fillZone(zone, points, budget)` builds ground, seawall, building and crossing pieces (48 m bins of deck viaducts, piers and fill boxes, at most about 60 colliders each), nearest first, within a per-tick budget.
+  - `fillZone(zone, points, budget)` builds ground, seawall, building and crossing pieces (48 m bins of deck and barrier pieces, piers, and pitched fill and embankment boxes, at most about 40 colliders each; fill and embankments are walls, not ground, and barrier pieces and fill chords meeting at a bend glance a car on, `joinedWallNormal`), nearest first, within a per-tick budget.
   - `freeZone(zone)` frees all of them.
   - `buildZone` builds everything at once, for tests only.
   - **TARGET #1572:** `removeZoneMesh(key)` plus a shared `TileResidency`. Inside an awake zone, colliders exist only for tiles within about 600 m of a player (server) and about 150 m of the local player (client prediction).

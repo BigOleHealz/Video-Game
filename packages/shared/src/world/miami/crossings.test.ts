@@ -11,7 +11,7 @@ import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { BlockoutColliders, decodeBlockout } from './index';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
-import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, roadY, sectionAt, type CarriagewayData, type CrossingsData, type MiamiCrossing } from './crossings';
+import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
 import { MIAMI_HULLS, MIAMI_LANDS, miamiCoastReady, provideMiamiCoast } from './lands';
@@ -272,6 +272,43 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     expect(crossingBoxes(byId('rickenbacker-eb')).filter((b) => b.kind === 'fill').length).toBeGreaterThan(5);
     for (const c of crossings()) for (const b of crossingBoxes(c)) expect(Number.isFinite(b.y) && b.sy > 0).toBe(true);
   });
+
+  it('stands a solid box behind every retaining wall and fill face, from the street up to the deck', () => {
+    // Inside a (pitched) box: the point in its own frame (+x along at its grade, +y square to that, +z across).
+    const inside = (b: CrossingBox, x: number, y: number, z: number): boolean => {
+      const [dx, dz, g] = [Math.cos(b.yaw), Math.sin(b.yaw), b.grade ?? 0];
+      const k = Math.hypot(1, g);
+      const [px, py, pz] = [x - b.x, y - b.y, z - b.z];
+      const lx = (px * dx + py * g + pz * dz) / k;
+      const ly = (-px * dx * g + py - pz * dz * g) / k;
+      const lz = -px * dz + pz * dx;
+      return Math.abs(lx) <= b.sx / 2 && Math.abs(ly) <= b.sy / 2 && Math.abs(lz) <= b.sz / 2 + 1e-6;
+    };
+    let walls = 0;
+    for (const m of crossings()) {
+      const v = m.viaduct;
+      const boxes = crossingBoxes(m).filter((b) => b.kind === 'fill');
+      for (let i = 0; i + 1 < v.points.length; i++) {
+        const [p, q] = [v.points[i]!, v.points[i + 1]!];
+        const mid = (v.s[i]! + v.s[i + 1]!) / 2;
+        const kind = sectionAt(m.data, mid);
+        // The view walls a road on land ON_STREET or more up (crossings-dress raised) and banks causeway fill.
+        if (!((kind === 'land' && Math.min(p.h, q.h) > ON_STREET + 1.2) || (kind === 'fill' && Math.min(p.h, q.h) > 2))) continue;
+        const pose = crossingPose(v, mid);
+        // Just inside each side's wall, a car's height over the street (or the water), and just under the slab.
+        for (const side of [-1, 1]) {
+          const [x, z] = [pose.x - pose.dz * side * (v.width / 2 - 0.3), pose.z + pose.dx * side * (v.width / 2 - 0.3)];
+          for (const y of [0.6, pose.h - v.depth - 0.1]) {
+            // (the deck's own slab, v.depth deep, is the wall above its underside)
+        if (y < (kind === 'fill' ? 1 : 0.3) || y > pose.h - v.depth - 0.05) continue;
+            expect(boxes.some((b) => inside(b, x, y, z)), `${m.data.id} at ${mid.toFixed(0)} side ${side} y ${y.toFixed(1)}`).toBe(true);
+            walls++;
+          }
+        }
+      }
+    }
+    expect(walls).toBeGreaterThan(500);
+  });
 });
 
 /** Even-odd point in ring. */
@@ -452,12 +489,16 @@ describe('driving the crossings end to end (AC5)', () => {
     new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).build(sim.physics, [], Infinity, Infinity);
   }, 120_000);
 
-  /** Drives a Cheetah along the carriageway from `s0` to `s1`, steering for a point ahead on its centreline. */
-  function drive(m: MiamiCrossing, s0: number, s1: number) {
+  /**
+   * Drives a Cheetah along the carriageway from `s0` to `s1`, steering for a point ahead on its centreline (or `aim`
+   * metres right of it: past a barrier, it keeps pressing into it).
+   */
+  function drive(m: MiamiCrossing, s0: number, s1: number, aim = 0) {
     const v0 = m.viaduct;
     const p = crossingPose(v0, s0);
     const yaw = Math.atan2(-p.dx, -p.dz);
-    const car = { ...createVehicle(900, p.x, p.z, yaw), y: p.h };
+    // Pressing into a barrier, it starts at cruising speed (a scrape at speed is the test).
+    const car = { ...createVehicle(900, p.x, p.z, yaw), y: p.h, ...(aim ? { speed: CRUISE } : {}) };
     sim.setVehicle(car);
     const v = sim.vehicles.get(900)!;
     const trace: { s: number; y: number; road: number; lateral: number; speed: number }[] = [];
@@ -475,7 +516,7 @@ describe('driving the crossings end to end (AC5)', () => {
       const lateral = (v.x - here.x) * -here.dz + (v.z - here.z) * here.dx;
       trace.push({ s, y: v.y, road: here.h, lateral, speed: v.speed });
       const ahead = crossingPose(v0, Math.min(s1 + 20, s + 10 + Math.abs(v.speed) * 0.6));
-      const want = Math.atan2(-(ahead.x - v.x), -(ahead.z - v.z));
+      const want = Math.atan2(-(ahead.x - ahead.dz * aim - v.x), -(ahead.z + ahead.dx * aim - v.z));
       let err = want - v.yaw;
       while (err > Math.PI) err -= 2 * Math.PI;
       while (err < -Math.PI) err += 2 * Math.PI;
@@ -505,5 +546,58 @@ describe('driving the crossings end to end (AC5)', () => {
       }
     }
     expect(report.length).toBe(12);
+  }, 300_000);
+
+  it('slides a car pressed into the barrier round the bends without catching on a joint', () => {
+    // The bends: Port Boulevard westbound's S at the port bridge, the MacArthur's curve down to the Venetian, I-395's
+    // bend; each side.
+    for (const [id, s0, s1] of [['port-blvd-wb', 620, 860], ['macarthur-wb', 4200, 4480], ['macarthur-eb', 500, 700]] as const) {
+      const m = byId(id);
+      for (const side of [-1, 1]) {
+        const { trace, reached } = drive(m, s0, s1, side * (m.viaduct.width / 2 + 0.5));
+        expect(reached, `${id} side ${side} reached`).toBeGreaterThanOrEqual(s1 - 1);
+        // Against the barrier from early on, it keeps most of its speed: a scrape slows it, a joint would stop it.
+        for (const r of trace.filter((q) => q.s > s0 + 30)) {
+          expect(r.speed, `${id} side ${side} at ${r.s.toFixed(0)}`).toBeGreaterThan(CRUISE * 0.5);
+          expect(Math.abs(r.lateral), `${id} side ${side} at ${r.s.toFixed(0)}`).toBeLessThan(m.viaduct.width / 2);
+        }
+        expect(Math.max(...trace.map((q) => Math.abs(q.lateral))), `${id} side ${side} touched`).toBeGreaterThan(m.viaduct.width / 2 - 1.6);
+      }
+    }
+  }, 300_000);
+
+  it('stops a car driven at an embankment\'s retaining wall from the street beside it', () => {
+    let walls = 0;
+    for (const m of crossings()) {
+      const v0 = m.viaduct;
+      for (let s = 20; s < v0.s[v0.s.length - 1]! - 20; s += 150) {
+        const p = crossingPose(v0, s);
+        if (sectionAt(m.data, s) !== 'land' || p.h < 3.5) continue;
+        for (const side of [-1, 1]) {
+          // 12 m out on the street, square to the wall, driving at it.
+          const [rx, rz] = [-p.dz * side, p.dx * side];
+          const [x, z] = [p.x + rx * (v0.width / 2 + 12), p.z + rz * (v0.width / 2 + 12)];
+          const car = { ...createVehicle(901, x, z, Math.atan2(rx, rz)), y: 0 };
+          sim.setVehicle(car);
+          const v = sim.vehicles.get(901)!;
+          if (Math.abs(v.y) > 0.3) {
+            sim.removeVehicle(901);
+            continue;
+          }
+          let closest = Infinity;
+          for (let t = 0; t < 90; t++) {
+            sim.driveAI(v, { throttle: 1, steer: 0 }, TICK_DT);
+            closest = Math.min(closest, (v.x - p.x) * rx + (v.z - p.z) * rz);
+          }
+          sim.removeVehicle(901);
+          // Something else in the way first (a building, another road's embankment): not this wall's test.
+          if (closest > v0.width / 2 + 5) continue;
+          // Its nose (2.3 m ahead of its centre) never gets past the wall's face.
+          expect(closest, `${m.data.id} at ${s} side ${side}`).toBeGreaterThan(v0.width / 2 + 1.5);
+          walls++;
+        }
+      }
+    }
+    expect(walls).toBeGreaterThan(10);
   }, 300_000);
 });

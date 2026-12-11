@@ -38,12 +38,25 @@ export class Showroom {
       if (Math.hypot(c.x - x, c.z - z) > ALONE) continue;
       const v = this.sim.vehicles.get(c.id);
       if (!v || v.wrecked || v.driver || !this.sim.spawns.has(c.id)) continue;
-      if (Math.hypot(v.x - c.x, v.z - c.z) < HOME || this.near(v.x, v.z) || this.sim.physics.boxBlocked(c.id, c.x, c.z, c.yaw)) continue;
+      if (Math.hypot(v.x - c.x, v.z - c.z) < HOME || this.near(v.x, v.z) || this.blockedAtSpot(c, v.y)) continue;
       const fresh = this.sim.respawnVehicle(c.id);
       if (!fresh) continue;
       this.sim.replaceVehicle(fresh);
       this.attended.delete(c.id);
     }
+  }
+
+  /**
+   * Whether something stands in the spot, asked at the spot's own top surface (a spot on a bridge deck), not at the
+   * height the away car's box rides wherever it was left (that would ask about the street under the deck, inside the
+   * embankment's walls).
+   */
+  private blockedAtSpot(c: Pose & { id: number }, level: number): boolean {
+    const physics = this.sim.physics;
+    physics.setBoxLevel(c.id, Infinity);
+    const blocked = physics.boxBlocked(c.id, c.x, c.z, c.yaw);
+    physics.setBoxLevel(c.id, level);
+    return blocked;
   }
 
   step(tick: number): void {

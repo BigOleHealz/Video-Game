@@ -150,20 +150,60 @@ class Coast:
 
 # ---------------------------------------------------------------- a carriageway over it
 
+ARC_STEP = 0.02             # crossings.ts: a rounded corner's stations turn at most this (rad)...
+ARC_MIN_CHORD = 0.25        # ...and stand at least this far apart (m)
+
+
 def resample(points):
-    """crossings.ts resample: every VIADUCT_STEP m or less, keeping each vertex, with its distance along."""
-    out = [(points[0][0], points[0][1], 0.0)]
+    """
+    crossings.ts resample: the OSM line as a smooth road, each vertex's corner rounded off with a circular arc tangent
+    to both legs reaching half the shorter leg each way, sampled every ARC_STEP of turn, the straights every VIADUCT_STEP
+    m or less; each station keeps its distance along the OSM line (an arc's stations share its tangent lengths evenly).
+    """
+    pts = [tuple(points[0])]
+    for p in points:
+        if math.hypot(p[0] - pts[-1][0], p[1] - pts[-1][1]) >= 1e-6:
+            pts.append(tuple(p))
+    n = len(pts)
+    out = [(pts[0][0], pts[0][1], 0.0)]
+    if n < 2:
+        return out
+    seg = []
+    for i in range(n - 1):
+        L = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+        seg.append((L, (pts[i + 1][0] - pts[i][0]) / L, (pts[i + 1][1] - pts[i][1]) / L))
+    turn = [0.0] * n
+    tan = [0.0] * n
+    for i in range(1, n - 1):
+        (_, ax, az), (_, bx, bz) = seg[i - 1], seg[i]
+        turn[i] = math.atan2(ax * bz - az * bx, ax * bx + az * bz)
+        if abs(turn[i]) > 1e-4:
+            tan[i] = min(seg[i - 1][0], seg[i][0]) / 2
     run = 0.0
-    for i in range(1, len(points)):
-        ax, az = points[i - 1]
-        bx, bz = points[i]
-        L = math.hypot(bx - ax, bz - az)
-        if L < 1e-6:
-            continue
-        n = max(1, math.ceil(L / VIADUCT_STEP))
-        for k in range(1, n + 1):
-            out.append((ax + (bx - ax) * k / n, az + (bz - az) * k / n, run + L * k / n))
+    for i in range(n - 1):
+        L, ux, uz = seg[i]
+        ax, az = pts[i]
+        t0, t1 = tan[i], L - tan[i + 1]
+        straight = t1 - t0
+        if straight > 1e-6:
+            m = max(1, math.ceil(straight / VIADUCT_STEP))
+            for k in range(1, m + 1):
+                t = t0 + straight * k / m
+                out.append((ax + ux * t, az + uz * t, run + t))
         run += L
+        T = tan[i + 1]
+        if T <= 0:
+            continue
+        th = abs(turn[i + 1])
+        side = 1.0 if turn[i + 1] > 0 else -1.0
+        R = T / math.tan(th / 2)
+        bx, bz = pts[i + 1][0] - ux * T, pts[i + 1][1] - uz * T
+        nx, nz = -uz * side, ux * side
+        m = max(1, min(math.ceil(th / ARC_STEP), math.ceil(R * th / ARC_MIN_CHORD)), math.ceil(R * th / VIADUCT_STEP))
+        for k in range(1, m + 1):
+            f = th * k / m
+            a, b = R * math.sin(f), R * (1 - math.cos(f))
+            out.append((bx + ux * a + nx * b, bz + uz * a + nz * b, run - T + 2 * T * k / m))
     return out
 
 

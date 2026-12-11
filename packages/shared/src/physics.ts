@@ -56,7 +56,7 @@ import { airportStatics, hasAirport } from './world/airport';
 import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
-import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
+import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, runQuat, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type Viaduct, type ViaductSurface } from './viaduct';
 import { crossingBoxes, type MiamiCrossing } from './world/miami/crossings';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
@@ -355,6 +355,8 @@ export class PhysicsWorld {
   private standBody = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
+  /** Viaduct barrier pieces and crossing fill whose ends meet the next piece's face at a bend (ViaductCollider.joined, CrossingBox.joined), by handle. */
+  private readonly joinedWalls = new Map<number, number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
   /** Of those, towers' footprints: they stop road vehicles too (only people and shots pass). */
@@ -541,6 +543,7 @@ export class PhysicsWorld {
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
       // The deck is ground (people stand on it, cars ride its profile: carGround); its barriers stop everything.
       if (c.kind === 'deck') this.addGround(collider.handle);
+      if (c.joined) this.joinedWalls.set(collider.handle, c.joined);
     }
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
@@ -1371,7 +1374,7 @@ export class PhysicsWorld {
     }
     if (piece.boxes) {
       // A crossing's stretch: deck slabs (ground: people stand on them, cars ride their profile), barriers, piers, fill
-      // (ground) and end walls.
+      // and end walls.
       const b = piece.boxes;
       for (let k = 0; k < b.length; k += CROSSING_BOX) {
         const collider = this.world.createCollider(
@@ -1379,7 +1382,10 @@ export class PhysicsWorld {
             .setTranslation(b[k]!, b[k + 1]!, b[k + 2]!)
             .setRotation({ x: b[k + 6]!, y: b[k + 7]!, z: b[k + 8]!, w: b[k + 9]! }),
         );
-        if (b[k + 10]) this.addGround(collider.handle);
+        // Flags: 1 ground, then ViaductCollider.joined shifted one bit up.
+        const flags = b[k + 10]!;
+        if (flags & 1) this.addGround(collider.handle);
+        if (flags >> 1) this.joinedWalls.set(collider.handle, flags >> 1);
         made.push(collider);
       }
     }
@@ -1409,6 +1415,7 @@ export class PhysicsWorld {
     for (const c of made) {
       this.ground.delete(c.handle);
       this.rails.delete(c.handle);
+      this.joinedWalls.delete(c.handle);
       this.world.removeCollider(c, false);
     }
     this.zoneColliders.delete(zone);
@@ -2328,6 +2335,8 @@ export class PhysicsWorld {
       const n = Math.hypot(nx, nz) || 1;
       nx /= n;
       nz /= n;
+      const joined = this.joinedWalls.get(hit.collider.handle);
+      if (joined !== undefined) [nx, nz] = joinedWallNormal(hit.collider, joined, hit.witness1.x, hit.witness1.z, nx, nz);
       if (nx * dx + nz * dz < -1e-4 * length) break;
       if (attempt === 0) skip = hit.collider.handle;
       else skip2 = hit.collider.handle;
@@ -2930,7 +2939,7 @@ export interface ZonePiece {
   ground?: { x: number; z: number; vertices: Float32Array; indices: Uint32Array };
   /** Seawalls, five numbers each: centre x and z, half length, yaw, and 1 if the invisible rail stands over the parapet (Physics.makePiece). */
   walls?: Float32Array;
-  /** Boxes (a crossing's stretch, crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, 1 if ground. */
+  /** Boxes (a crossing's stretch, crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, flags (1 ground, ViaductCollider.joined << 1). */
   boxes?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
@@ -3037,7 +3046,40 @@ function coastWallPieces(all: readonly Land[], l: Land): ZonePiece[] {
 }
 
 /** Numbers a crossing box takes in ZonePiece.boxes: centre x y z, half sizes, quaternion x y z w, ground flag. */
+/** How near a barrier piece's joined end (m, along it) a hit takes the face's normal (joinedWallNormal). */
+const JOINT_REACH = 0.6;
+
+/**
+ * A sweep's hit normal (nx, nz) on a viaduct barrier piece (ViaductCollider.joined): within JOINT_REACH of an end that
+ * meets the next piece's face, the normal of the face the hit is on (square to the piece, its side from the hit's
+ * own normal), so a car sliding along the barrier past the joint's corner glances on as it would along one wall.
+ */
+export function joinedWallNormal(c: RAPIER.Collider, joined: number, px: number, pz: number, nx: number, nz: number): [number, number] {
+  const r = c.rotation();
+  // The box's +x in plan: yaw about +y (viaduct-physics runQuat's yaw then pitch; pitch keeps it in its vertical plane).
+  const ax = 1 - 2 * (r.y * r.y + r.z * r.z);
+  const az = 2 * (r.x * r.z - r.w * r.y);
+  const al = Math.hypot(ax, az) || 1;
+  const [dx, dz] = [ax / al, az / al];
+  const t = c.translation();
+  const along = (px - t.x) * dx + (pz - t.z) * dz;
+  // Its half length in plan (al is the cosine of its pitch).
+  const half = (c.halfExtents()?.x ?? 0) * al;
+  const nearStart = (joined & 1) !== 0 && along < -half + JOINT_REACH;
+  const nearEnd = (joined & 2) !== 0 && along > half - JOINT_REACH;
+  if (!nearStart && !nearEnd) return [nx, nz];
+  const side = nx * -dz + nz * dx >= 0 ? 1 : -1;
+  return [-dz * side, dx * side];
+}
+
 const CROSSING_BOX = 11;
+/**
+ * A crossing's deck and barrier pieces (viaductRuns): a piece turns up to this much (rad) and keeps the road within this
+ * (m) of it. Looser than the city's flyovers: Miami's curves are long and gentle, and its barrier joints glance
+ * (joinedWallNormal), so a few centimetres more between the drawn and the solid face buy a third fewer colliders.
+ */
+const CROSSING_RUN_TURN = 0.04;
+const CROSSING_RUN_FIT = 0.08;
 /** The squares (m) a crossing's colliders are grouped in by their centre: a few dozen each, under a fill tick's budget. */
 const CROSSING_BIN = 48;
 
@@ -3053,11 +3095,11 @@ export function crossingPieces(crossings: readonly MiamiCrossing[]): readonly Zo
   const known = CROSSING_PIECES.get(crossings);
   if (known) return known;
   const bins = new Map<number, { nums: number[]; west: number; east: number; north: number; south: number }>();
-  const add = (x: number, y: number, z: number, hx: number, hy: number, hz: number, q: { x: number; y: number; z: number; w: number }, ground: boolean): void => {
+  const add = (x: number, y: number, z: number, hx: number, hy: number, hz: number, q: { x: number; y: number; z: number; w: number }, ground: boolean, joined = 0): void => {
     const key = Math.floor(x / CROSSING_BIN) * 65536 + Math.floor(z / CROSSING_BIN);
     let bin = bins.get(key);
     if (!bin) bins.set(key, (bin = { nums: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
-    bin.nums.push(x, y, z, hx, hy, hz, q.x, q.y, q.z, q.w, ground ? 1 : 0);
+    bin.nums.push(x, y, z, hx, hy, hz, q.x, q.y, q.z, q.w, (ground ? 1 : 0) | (joined << 1));
     // The box's plan reach: its half diagonal (enough for nearest-first and the `now` reach).
     const r = Math.hypot(hx, hz);
     bin.west = Math.min(bin.west, x - r);
@@ -3065,12 +3107,13 @@ export function crossingPieces(crossings: readonly MiamiCrossing[]): readonly Zo
     bin.north = Math.min(bin.north, z - r);
     bin.south = Math.max(bin.south, z + r);
   };
-  for (const c of viaductColliders(crossings.map((m) => m.viaduct))) add(c.x, c.y, c.z, c.hx, c.hy, c.hz, c.q, c.kind === 'deck');
+  for (const c of viaductColliders(crossings.map((m) => m.viaduct), CROSSING_RUN_TURN, CROSSING_RUN_FIT)) add(c.x, c.y, c.z, c.hx, c.hy, c.hz, c.q, c.kind === 'deck', c.joined ?? 0);
   for (const m of crossings)
     for (const b of crossingBoxes(m)) {
-      const q = { x: 0, y: Math.sin(-b.yaw / 2), z: 0, w: Math.cos(-b.yaw / 2) };
-      // Fill is ground (someone off the road's edge stands on it); piers and end walls just stop things.
-      add(b.x, b.y, b.z, b.sx / 2, b.sy / 2, b.sz / 2, q, b.kind === 'fill');
+      const q = b.grade ? runQuat(Math.cos(b.yaw), Math.sin(b.yaw), b.grade) : { x: 0, y: Math.sin(-b.yaw / 2), z: 0, w: Math.cos(-b.yaw / 2) };
+      // Piers, fill and end walls stop things (the deck's slab over the fill is the ground: a sweep skips ground, so
+      // fill as ground let a car on the street drive into an embankment).
+      add(b.x, b.y, b.z, b.sx / 2, b.sy / 2, b.sz / 2, q, false, b.joined ?? 0);
     }
   const out = [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / CROSSING_BOX, boxes: Float32Array.from(b.nums) }));
   CROSSING_PIECES.set(crossings, out);

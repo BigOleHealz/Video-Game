@@ -161,10 +161,9 @@ export function sectionAt(c: CarriagewayData, s: number): SectionKind {
   return s <= 0 ? c.sections[0]![2] : c.sections[c.sections.length - 1]![2];
 }
 
-/** The OSM line resampled every VIADUCT_STEP metres or less, keeping each vertex, with its distance along (as crossings_bake.py does). */
 /**
- * The road's centreline: `points` resampled, each station moved `shift` right of it (the normal from its neighbours,
- * as crossings_bake.py moves it), keeping its distance along `points`.
+ * The road's centreline: `points` smoothed (resample), each station moved `shift` right of it (the normal from its
+ * neighbours, as crossings_bake.py moves it), keeping its distance along `points`.
  */
 export function carriagewayPath(c: CarriagewayData): { x: number; z: number; s: number }[] {
   const path = resample(c.points);
@@ -180,17 +179,72 @@ export function carriagewayPath(c: CarriagewayData): { x: number; z: number; s: 
   });
 }
 
-function resample(points: CarriagewayData['points']): { x: number; z: number; s: number }[] {
-  const out = [{ x: points[0]![0], z: points[0]![1], s: 0 }];
+/** A rounded corner's stations turn at most this much each (rad), so no facet shows. */
+export const ARC_STEP = 0.02;
+/** ...and stand at least this far apart (m) on a tight street corner. */
+const ARC_MIN_CHORD = 0.25;
+
+/**
+ * The OSM line as a smooth road (crossings_bake.py resample does the same): every vertex's corner rounded off with a
+ * circular arc tangent to both legs, reaching half the shorter leg each way (so neighbouring arcs meet tangent at a
+ * leg's midpoint, and a curve OSM draws as short legs becomes one smooth bend), sampled every ARC_STEP of turn; the
+ * straights between every VIADUCT_STEP metres or less. Each station keeps the distance along the OSM line (`s`: an
+ * arc's stations share out its two tangent lengths evenly), which every baked table is keyed on.
+ */
+export function resample(points: CarriagewayData['points']): { x: number; z: number; s: number }[] {
+  const pts: (readonly [number, number])[] = [points[0]!];
+  for (const p of points) {
+    const q = pts[pts.length - 1]!;
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1e-6) pts.push(p);
+  }
+  const n = pts.length;
+  const out = [{ x: pts[0]![0], z: pts[0]![1], s: 0 }];
+  if (n < 2) return out;
+  const len: number[] = [];
+  const ux: number[] = [];
+  const uz: number[] = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const l = Math.hypot(pts[i + 1]![0] - pts[i]![0], pts[i + 1]![1] - pts[i]![1]);
+    len.push(l);
+    ux.push((pts[i + 1]![0] - pts[i]![0]) / l);
+    uz.push((pts[i + 1]![1] - pts[i]![1]) / l);
+  }
+  // Each vertex's turn (signed, + toward +x cross +z) and tangent length.
+  const turn = new Array<number>(n).fill(0);
+  const tan = new Array<number>(n).fill(0);
+  for (let i = 1; i + 1 < n; i++) {
+    turn[i] = Math.atan2(ux[i - 1]! * uz[i]! - uz[i - 1]! * ux[i]!, ux[i - 1]! * ux[i]! + uz[i - 1]! * uz[i]!);
+    if (Math.abs(turn[i]!) > 1e-4) tan[i] = Math.min(len[i - 1]!, len[i]!) / 2;
+  }
   let run = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [ax, az] = points[i - 1]!;
-    const [bx, bz] = points[i]!;
-    const len = Math.hypot(bx - ax, bz - az);
-    if (len < 1e-6) continue;
-    const n = Math.max(1, Math.ceil(len / VIADUCT_STEP));
-    for (let k = 1; k <= n; k++) out.push({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n, s: run + (len * k) / n });
-    run += len;
+  for (let i = 0; i + 1 < n; i++) {
+    const [ax, az] = pts[i]!;
+    // The straight: from the end of vertex i's arc to the start of vertex i+1's.
+    const [t0, t1] = [tan[i]!, len[i]! - tan[i + 1]!];
+    const straight = t1 - t0;
+    if (straight > 1e-6) {
+      const m = Math.max(1, Math.ceil(straight / VIADUCT_STEP));
+      for (let k = 1; k <= m; k++) {
+        const t = t0 + (straight * k) / m;
+        out.push({ x: ax + ux[i]! * t, z: az + uz[i]! * t, s: run + t });
+      }
+    }
+    run += len[i]!;
+    // The arc round vertex i+1.
+    const T = tan[i + 1]!;
+    if (T <= 0) continue;
+    const th = Math.abs(turn[i + 1]!);
+    const side = Math.sign(turn[i + 1]!);
+    const R = T / Math.tan(th / 2);
+    const [bx, bz] = [pts[i + 1]![0] - ux[i]! * T, pts[i + 1]![1] - uz[i]! * T];
+    // Toward the inside of the turn: the leg's direction turned a right angle the way the road turns.
+    const [nx, nz] = [-uz[i]! * side, ux[i]! * side];
+    const m = Math.max(1, Math.min(Math.ceil(th / ARC_STEP), Math.ceil((R * th) / ARC_MIN_CHORD)), Math.ceil((R * th) / VIADUCT_STEP));
+    for (let k = 1; k <= m; k++) {
+      const f = (th * k) / m;
+      const [a, b] = [R * Math.sin(f), R * (1 - Math.cos(f))];
+      out.push({ x: bx + ux[i]! * a + nx * b, z: bz + uz[i]! * a + nz * b, s: run - T + (2 * T * k) / m });
+    }
   }
   return out;
 }
@@ -276,6 +330,47 @@ export interface CrossingBox {
   sz: number;
   /** Heading of +x: atan2(dz, dx) in plan. */
   yaw: number;
+  /** Rise per metre along +x (the box pitched to it, viaduct-physics runQuat); level when missing. */
+  grade?: number;
+  /** Fill: ends that meet the next chord's box at a bend (1 start, 2 end), as ViaductCollider.joined. */
+  joined?: number;
+}
+
+/** A road on land this high over the street (m) stands on an embankment (retaining walls, colliders); lower, it is the street. */
+export const ON_STREET = 0.5;
+/** An embankment's colliders reach this far down (m): into the street, under its retaining walls' foot. */
+const EMBANKMENT_FOOT = -0.5;
+/** ...and up to this far under the road (m): the kerb's depth, clear of a car on the road. */
+const EMBANKMENT_LID = 0.4;
+/** A fill or embankment collider is one box along a chord of the road while the road stays this close to it (m) and it is at most CHORD_MAX long. */
+const CHORD_FIT = 0.1;
+const CHORD_MAX = 40;
+
+/** Points i..j of a viaduct as chords [i0, i1]: each as long as the road stays within CHORD_FIT of it, in plan and height. */
+function chords(v: Viaduct, i: number, j: number): [number, number][] {
+  const out: [number, number][] = [];
+  let i0 = i;
+  const fits = (a: number, b: number): boolean => {
+    const [p, q] = [v.points[a]!, v.points[b]!];
+    const len = Math.hypot(q.x - p.x, q.z - p.z);
+    if (len > CHORD_MAX) return false;
+    if (len < 1e-9) return true;
+    const [dx, dz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+    for (let k = a + 1; k < b; k++) {
+      const r = v.points[k]!;
+      const along = (r.x - p.x) * dx + (r.z - p.z) * dz;
+      if (Math.abs((r.x - p.x) * -dz + (r.z - p.z) * dx) > CHORD_FIT || Math.abs(p.h + ((q.h - p.h) * along) / len - r.h) > CHORD_FIT) return false;
+    }
+    return true;
+  };
+  for (let k = i + 1; k <= j; k++) {
+    if (k - i0 > 1 && !fits(i0, k)) {
+      out.push([i0, k - 1]);
+      i0 = k - 1;
+    }
+  }
+  out.push([i0, j]);
+  return out;
 }
 
 /** Pier column sizes (m) along and across the road, per column; columns per pier from the deck's width. */
@@ -295,7 +390,8 @@ export function crossingPose(v: Viaduct, s: number): { x: number; z: number; h: 
   }
   const [a, b] = [v.points[lo]!, v.points[lo + 1]!];
   const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-  const t = Math.max(0, Math.min(1, (s - v.s[lo]!) / len));
+  // By distance along (a rounded corner's stations are a little closer in plan than in `s`).
+  const t = Math.max(0, Math.min(1, (s - v.s[lo]!) / (v.s[lo + 1]! - v.s[lo]! || 1)));
   return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, h: a.h + (b.h - a.h) * t, dx: (b.x - a.x) / len, dz: (b.z - a.z) / len };
 }
 
@@ -303,8 +399,8 @@ const BOXES = new WeakMap<MiamiCrossing, readonly CrossingBox[]>();
 
 /**
  * The boxes that stand under and at the ends of a crossing (colliders, and what the view draws as solid): each pier's
- * columns from CROSSING_FOOT to the soffit, the fill under fill sections from CROSSING_FOOT to the road's underside (a
- * box per ~40 m, the road's width), and a wall across each closed end. From the data alone (no bed or land test: the
+ * columns from CROSSING_FOOT to the soffit, the fill under fill sections and embankments on land from below the
+ * ground to the road's underside (a pitched box per chord, the road's width), and a wall across each closed end. From the data alone (no bed or land test: the
  * colliders reach below any bed instead, where nobody meets them), so server and client make the same ones; the view
  * stops what it draws at the bed. Cached per crossing.
  */
@@ -324,17 +420,57 @@ export function crossingBoxes(m: MiamiCrossing): readonly CrossingBox[] {
       out.push({ kind: 'pier', x, y: (soffit + CROSSING_FOOT) / 2, z, sx: PIER.along, sy: soffit - CROSSING_FOOT, sz: PIER.across, yaw: Math.atan2(p.dz, p.dx) });
     }
   }
-  // Fill: one box per ~40 m of a fill section, under the road from the foot up to the slab's underside.
-  for (const r of m.sections) {
-    if (r.kind !== 'fill') continue;
-    const n = Math.max(1, Math.ceil((r.s1 - r.s0) / 40));
-    for (let k = 0; k < n; k++) {
-      const [s0, s1] = [r.s0 + ((r.s1 - r.s0) * k) / n, r.s0 + ((r.s1 - r.s0) * (k + 1)) / n];
-      const [a, b] = [crossingPose(v, s0), crossingPose(v, s1)];
-      const top = Math.min(a.h, b.h) - v.depth;
-      if (top - CROSSING_FOOT < 0.3) continue;
-      out.push({ kind: 'fill', x: (a.x + b.x) / 2, y: (top + CROSSING_FOOT) / 2, z: (a.z + b.z) / 2, sx: Math.hypot(b.x - a.x, b.z - a.z) + 0.4, sy: top - CROSSING_FOOT, sz: v.width, yaw: Math.atan2(b.z - a.z, b.x - a.x) });
+  // Under the road wherever it stands on something solid: causeway fill, and an embankment on land (ON_STREET or more
+  // over the street, where the view draws its retaining walls). A pitched box per chord of the road (CHORD_FIT), from
+  // under the road down past the foot (the fill's below the bed, an embankment's into the street), so the walls stop
+  // a car or a boat (they're walls, not ground: the deck's slab is the ground) and the top follows the grade.
+  const solid = (i: number): boolean => {
+    const [p, q] = [v.points[i]!, v.points[i + 1]!];
+    const kind = sectionAt(m.data, (v.s[i]! + v.s[i + 1]!) / 2);
+    return kind === 'fill' || (kind === 'land' && Math.min(p.h, q.h) > ON_STREET);
+  };
+  for (let i = 0; i + 1 < v.points.length; ) {
+    if (!solid(i)) {
+      i++;
+      continue;
     }
+    let j = i + 1;
+    while (j + 1 < v.points.length && solid(j)) j++;
+    // Points i..j stand on solid ground: lay chords along them.
+    const fill = sectionAt(m.data, (v.s[i]! + v.s[j]!) / 2) === 'fill';
+    const foot = fill ? CROSSING_FOOT : EMBANKMENT_FOOT;
+    const runs = chords(v, i, j).filter(([i0, i1]) => Math.hypot(v.points[i1]!.x - v.points[i0]!.x, v.points[i1]!.z - v.points[i0]!.z) > 1e-6);
+    const yaws = runs.map(([i0, i1]) => Math.atan2(v.points[i1]!.z - v.points[i0]!.z, v.points[i1]!.x - v.points[i0]!.x));
+    // Where two chords meet at an angle, each reaches past the joint far enough to close the wedge on the bend's
+    // outside (half the width x the half angle); the inside's corner that leaves is in the box the hit glances off
+    // (`joined`, Physics.sweepBox).
+    const reach = (k: number, other: number): number => {
+      if (other < 0 || other >= runs.length) return 0.05;
+      const turn = Math.abs(Math.atan2(Math.sin(yaws[other]! - yaws[k]!), Math.cos(yaws[other]! - yaws[k]!)));
+      return (v.width / 2) * Math.tan(Math.min(turn, 1) / 2) + 0.05;
+    };
+    runs.forEach(([i0, i1], k) => {
+      const [a, b] = [v.points[i0]!, v.points[i1]!];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      // Up to the slab's underside over the water; on land up to just under the road, where the kerb's edge is drawn
+      // (the slab is ground, which a car on the street drives through: this is its wall).
+      const lid = fill ? v.depth - 0.05 : EMBANKMENT_LID;
+      const [ta, tb] = [a.h - lid, b.h - lid];
+      if (Math.max(ta, tb) - foot < 0.3) return;
+      const grade = (tb - ta) / len;
+      const slope = Math.hypot(1, grade);
+      // Square to the pitched top: deep enough that its lower edge is under the foot at both ends.
+      const deep = (Math.max(ta, tb) - foot) / slope;
+      const [dx, dz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+      const [ux, uy, uz] = [(-dx * grade) / slope, 1 / slope, (-dz * grade) / slope];
+      const [r0, r1] = [reach(k, k - 1), reach(k, k + 1)];
+      // Centred on the chord stretched r0 back and r1 on.
+      const shift = (r1 - r0) / 2;
+      const [mx, my, mz] = [(a.x + b.x) / 2 + dx * shift, (ta + tb) / 2 + grade * shift, (a.z + b.z) / 2 + dz * shift];
+      const joined = (k > 0 ? 1 : 0) | (k + 1 < runs.length ? 2 : 0);
+      out.push({ kind: 'fill', x: mx - (ux * deep) / 2, y: my - (uy * deep) / 2, z: mz - (uz * deep) / 2, sx: (len + r0 + r1) * slope, sy: deep, sz: v.width, yaw: Math.atan2(dz, dx), grade, ...(joined ? { joined } : {}) });
+    });
+    i = j;
   }
   // A closed end: a wall the barrier's height across the road, standing on the deck.
   m.data.ends.forEach((e, i) => {

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from './constants';
 import { initPhysics, PhysicsWorld } from './physics';
 import { createVehicle, stepVehicle } from './vehicle';
-import { buildViaduct, LEVEL_STEP, planPath, verticalProfile, ViaductIndex, viaductRuns, VIADUCT_BARRIER, type Viaduct } from './viaduct';
+import { buildViaduct, LEVEL_STEP, planPath, verticalProfile, ViaductIndex, viaductPose, viaductRuns, VIADUCT_BARRIER, type Viaduct } from './viaduct';
 import { runQuat, viaductColliders } from './viaduct-physics';
 import type { BlockLayout } from './world/block';
 
@@ -165,5 +165,80 @@ describe('roads over roads', () => {
     // A person dropped onto the deck stands on it.
     physics.addCharacter(9, 0, 14, -2);
     expect(physics.groundBelow(9, 5)).toBeCloseTo(14 - 12, 1);
+  });
+
+  /** A bend drawn the way OSM draws one: straight legs, each `kink` rad left of the last, sampled every 4 m. */
+  const kinked = (kink: number): Viaduct => {
+    const path: { x: number; z: number }[] = [{ x: 0, z: 0 }];
+    let [x, z, heading] = [0, 0, 0];
+    for (let leg = 0; leg < 24; leg++) {
+      for (let k = 1; k <= 8; k++) path.push({ x: x + Math.cos(heading) * 4 * k, z: z - Math.sin(heading) * 4 * k });
+      [x, z] = [x + Math.cos(heading) * 32, z - Math.sin(heading) * 32];
+      heading += kink;
+    }
+    return buildViaduct({ id: 'kinked', path, height: () => 5, width: 12, depth: 1.2 });
+  };
+
+  it('meets each barrier piece to the next at the road face where the road bends, none standing proud of the next', () => {
+    for (const kink of [0.12, -0.12]) {
+      const v = kinked(kink);
+      const pieces = viaductColliders([v]).filter((c) => c.kind === 'barrier');
+      for (const side of [-1, 1]) {
+        // Each piece's road face, as its two corners in plan, in order along the road.
+        const faces = pieces
+          .map((c) => {
+            const t = 2 * Math.atan2(c.q.y, c.q.w);
+            const [dx, dz] = [Math.cos(t), -Math.sin(t)];
+            // Right of travel is (-dz, dx); the road face is the box's side toward the centreline (the road is level).
+            const u = -side * c.hz;
+            return { c, a: [c.x - dx * c.hx - dz * u, c.z - dz * c.hx + dx * u], b: [c.x + dx * c.hx - dz * u, c.z + dz * c.hx + dx * u] };
+          });
+        // Pair each piece with the next whose start is within 0.5 m of its end, on this side.
+        const mine = faces.filter((f) => {
+          // The piece's side: its centre right (+1) or left (-1) of the road nearest it.
+          let best = Infinity;
+          let lat = 0;
+          for (let s = 0; s <= v.s[v.s.length - 1]!; s += 1) {
+            const p = viaductPose(v, s);
+            const d = Math.hypot(f.c.x - p.x, f.c.z - p.z);
+            if (d < best) [best, lat] = [d, (f.c.x - p.x) * -p.dz + (f.c.z - p.z) * p.dx];
+          }
+          return Math.sign(lat) === side;
+        });
+        let joints = 0;
+        for (const f of mine) {
+          const next = mine.find((g) => g !== f && Math.hypot(g.a[0]! - f.b[0]!, g.a[1]! - f.b[1]!) < 0.5);
+          if (!next) continue;
+          joints++;
+          expect(Math.hypot(next.a[0]! - f.b[0]!, next.a[1]! - f.b[1]!), `kink ${kink} side ${side}`).toBeLessThan(0.002);
+          expect((f.c.joined ?? 0) & 2).toBe(2);
+          expect((next.c.joined ?? 0) & 1).toBe(1);
+        }
+        expect(joints).toBeGreaterThan(15);
+      }
+    }
+  });
+
+  it('lets a car scrape along a bending barrier at speed without catching on it', () => {
+    // Left of travel is the inside of a left-hand bend (kink > 0) and the outside of a right-hand one.
+    for (const kink of [0.06, 0.12, -0.06, -0.12]) {
+      const physics = new PhysicsWorld(world([kinked(kink)]));
+      // Heading east (yaw -pi/2) along the first leg, against the left barrier (left of travel is -z), steering into it.
+      const car = createVehicle(1, 20, -4.1, -Math.PI / 2);
+      car.y = physics.carGround(car.x, car.z, 10).y;
+      car.speed = 30;
+      physics.addBox(1, { halfWidth: 1, halfLength: 2.3, halfHeight: 0.6 }, car.x, car.z, car.yaw);
+      physics.setBoxLevel(1, car.y);
+      let hardest = 0;
+      const hooks = { crash: (_v: unknown, incoming: number) => void (hardest = Math.max(hardest, incoming)) };
+      let slowest = Infinity;
+      for (let i = 0; i < 30 * 8; i++) {
+        stepVehicle(car, { throttle: 1, steer: -0.35 }, TICK_DT, physics, hooks);
+        slowest = Math.min(slowest, car.speed);
+      }
+      expect(slowest, `kink ${kink}`).toBeGreaterThan(15);
+      // Only the glance off each bend (speed x the bend's angle), never a stop on a piece's end.
+      expect(hardest, `kink ${kink}`).toBeLessThan(10);
+    }
   });
 });

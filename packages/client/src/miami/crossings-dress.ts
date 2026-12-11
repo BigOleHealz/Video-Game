@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { crossingBoxes, hasBarrier, measuredY, onLandOrWall, seabedY, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land, type MiamiCrossing } from '@game/shared';
+import { crossingBoxes, hasBarrier, measuredY, ON_STREET, onLandOrWall, seabedY, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land, type MiamiCrossing } from '@game/shared';
 import { boxPart, chamferPlan, column, place, prism, rectPlan, roundPlan, slice, stationAt, strut, tint, yawOf, type Part, type Station } from './crossings-geometry';
 
 /**
@@ -50,8 +50,8 @@ const DASH = 3;
 const DASH_CYCLE = 12;
 /** Edge lines stand this far in from the barrier's foot (m). */
 const EDGE_IN = 0.35;
-/** A road on land this high over the street (m) is on its embankment: painted, walled. Lower, it is the street. */
-export const ON_STREET = 0.5;
+/** A road on land ON_STREET (shared, with its colliders) or more over the street is on its embankment: painted, walled. */
+export { ON_STREET };
 
 /** The section kind at distance s along. */
 export function kindAt(m: MiamiCrossing, s: number): 'bridge' | 'fill' | 'land' {
@@ -97,8 +97,13 @@ function band(st: readonly Station[], s0: number, s1: number, u: number, width: 
   return tint(g, hex);
 }
 
-/** Over this length (m) a lane is added or dropped: the edge line moves out or in (MUTCD lane-shift taper, about). */
-const LANE_TAPER = 60;
+/**
+ * Over this length (m) a lane is added or dropped: the lane line next to the edge tapers in from it (or out into it)
+ * while the others ease to their new spacing. MUTCD's lane-drop taper L = W x S (ft, mph): 12 ft x 55 mph = 660 ft.
+ */
+export const LANE_TAPER = 200;
+/** A lane line closer than this to an edge line isn't painted (it is merging into it). */
+const MERGE_GAP = 0.6;
 
 /** A crossing is two-way when it is one carriageway (the Venetian, the Brickell Avenue Bridge). */
 export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.length === 1;
@@ -108,59 +113,62 @@ export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.len
  * Florida), dashed white lane lines between lanes, and a double yellow centre line on a two-way crossing. Only where
  * the road is a structure (not where it lies on a street), and not over a drawbridge's steel leaves.
  */
-export function markings(m: MiamiCrossing, st: readonly Station[], stretches: readonly Station[][], leaves: readonly (readonly [number, number])[], out: (run: Station[], parts: Part[]) => void): void {
+/**
+ * Where the paint goes across the road at distance s: the edge lines (u, right of travel positive) and the dashed lane
+ * lines. The edge lines stay on the pavement's edge all the way. A one-way carriageway restriped for more lanes on part
+ * of it (the MacArthur's widened west bridge) splits the same width into more lanes there: through LANE_TAPER either
+ * side, the lane count runs fractionally between the two, so the outermost lane line comes in from the right edge line
+ * (a lane added) or goes out into it (a lane dropped) and the others ease to their new spacing; a line within MERGE_GAP
+ * of an edge line isn't painted, so no dashed line ever runs beside a solid one.
+ */
+export function laneLines(m: MiamiCrossing, s: number): { edges: readonly number[]; dashed: readonly number[]; centre: readonly number[] } {
   const inner = m.viaduct.width / 2 - VIADUCT_BARRIER_WIDTH;
-  const both = twoWay(m);
-  // A carriageway restriped for more lanes on part of it (the MacArthur's widened west bridge) keeps one lane width:
-  // where it carries fewer, the lanes run from the median and the right edge line stands in, tapering out over
-  // LANE_TAPER where the extra lane begins or ends.
-  const most = Math.max(1, m.data.lanes, ...(m.data.laneRuns ?? []).map((r) => r[2]));
-  const laneW = (2 * inner) / most;
-  const runs = both ? [] : (m.data.laneRuns ?? []);
-  /** Lanes at s, fractional through a taper. */
-  const lanes = (s: number): number => {
-    let n = Math.max(1, m.data.lanes);
-    for (const [a, b, k] of runs) {
-      const t = Math.min(1, Math.max(0, Math.min(s - (a - LANE_TAPER), b + LANE_TAPER - s) / LANE_TAPER));
-      n = Math.max(n, n + (k - n) * t);
-    }
-    return n;
-  };
-  const edge = (s: number) => Math.min(inner, -inner + lanes(s) * laneW) - EDGE_IN;
-  const solid: { u: number | ((s: number) => number); hex: number }[] = [
-    { u: runs.length ? edge : inner - EDGE_IN, hex: PAINT.white },
-    { u: -(inner - EDGE_IN), hex: both ? PAINT.white : PAINT.yellow },
-  ];
-  const dashed: { u: number; from: number }[] = [];
-  if (both) {
-    solid.push({ u: 0.15, hex: PAINT.yellow }, { u: -0.15, hex: PAINT.yellow });
-    const per = Math.floor(most / 2);
-    for (let k = 1; k < per; k++) dashed.push({ u: k * laneW, from: 0 }, { u: -k * laneW, from: 0 });
-  } else {
-    // Each lane line from the median out, shown where there is a lane past it.
-    for (let k = 1; k < most; k++) dashed.push({ u: -inner + k * laneW, from: k + 1 });
+  const e = inner - EDGE_IN;
+  if (twoWay(m)) {
+    const lanes = Math.max(1, m.data.lanes);
+    const laneW = (2 * inner) / lanes;
+    const dashed: number[] = [];
+    for (let k = 1; k < Math.floor(lanes / 2); k++) dashed.push(k * laneW, -k * laneW);
+    return { edges: [e, -e], dashed, centre: [0.15, -0.15] };
   }
+  let n = Math.max(1, m.data.lanes);
+  for (const [a, b, k] of m.data.laneRuns ?? []) {
+    const t = Math.min(1, Math.max(0, Math.min(s - (a - LANE_TAPER), b + LANE_TAPER - s) / LANE_TAPER));
+    // Eased, so the lines leave and join their straight runs without a kink.
+    n = Math.max(n, n + (k - n) * t * t * (3 - 2 * t));
+  }
+  const laneW = (2 * inner) / n;
+  const dashed: number[] = [];
+  for (let k = 1; k < Math.ceil(n); k++) {
+    const u = -inner + k * laneW;
+    if (u < e - MERGE_GAP && u > -e + MERGE_GAP) dashed.push(u);
+  }
+  return { edges: [e, -e], dashed, centre: [] };
+}
+
+/**
+ * Lane paint: a solid edge line inside each barrier (white on the right, yellow on a one-way carriageway's left, as in
+ * Florida), dashed white lane lines between lanes (laneLines), and a double yellow centre line on a two-way crossing.
+ * Only where the road is a structure (not where it lies on a street), and not over a drawbridge's steel leaves.
+ */
+export function markings(m: MiamiCrossing, st: readonly Station[], stretches: readonly Station[][], leaves: readonly (readonly [number, number])[], out: (run: Station[], parts: Part[]) => void): void {
+  const both = twoWay(m);
+  const at0 = laneLines(m, 0);
+  const solid = [
+    { u: at0.edges[0]!, hex: PAINT.white },
+    { u: at0.edges[1]!, hex: both ? PAINT.white : PAINT.yellow },
+    ...at0.centre.map((u) => ({ u, hex: PAINT.yellow })),
+  ];
   for (const run of stretches) {
     const parts: Part[] = [];
     for (const [s0, s1] of minus(run[0]!.s, run[run.length - 1]!.s, leaves)) {
-      for (const l of solid) {
-        const u = l.u;
-        if (typeof u === 'number') parts.push(band(st, s0, s1, u, LINE, PAINT_LIFT, l.hex));
-        else {
-          // A line that moves (a taper): short straight pieces, each at its middle's offset.
-          for (let a = s0; a < s1; ) {
-            const b = Math.min(s1, a + (Math.abs(u(a) - u(Math.min(s1, a + 6))) > 0.01 ? 4 : 1000));
-            parts.push(band(st, a, b, u((a + b) / 2), LINE, PAINT_LIFT, l.hex));
-            a = b;
-          }
-        }
-      }
-      for (const { u, from } of dashed) {
-        // Dashes keep their phase along the whole line, so they run on across a change of section.
-        for (let d = Math.floor(s0 / DASH_CYCLE) * DASH_CYCLE; d < s1; d += DASH_CYCLE) {
-          const [a, b] = [Math.max(d, s0), Math.min(d + DASH, s1)];
-          if (b - a > 0.3 && (!from || lanes((a + b) / 2) >= from - 0.01)) parts.push(band(st, a, b, u, LINE * 0.8, PAINT_LIFT, PAINT.white));
-        }
+      for (const l of solid) parts.push(band(st, s0, s1, l.u, LINE, PAINT_LIFT, l.hex));
+      // Dashes keep their phase along the whole line, so they run on across a change of section; each sits at its
+      // line's offset at its middle (dashes are 3 m: a taper moves a line 2 cm along one).
+      for (let d = Math.floor(s0 / DASH_CYCLE) * DASH_CYCLE; d < s1; d += DASH_CYCLE) {
+        const [a, b] = [Math.max(d, s0), Math.min(d + DASH, s1)];
+        if (b - a <= 0.3) continue;
+        for (const u of laneLines(m, (a + b) / 2).dashed) parts.push(band(st, a, b, u, LINE * 0.8, PAINT_LIFT, PAINT.white));
       }
     }
     if (parts.length) out(run, parts);

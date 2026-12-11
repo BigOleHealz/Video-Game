@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CITY_WITH_BASE, crossingBoxes, measuredY } from '@game/shared';
 import { stationsOf, type Part } from './crossings-geometry';
-import { drawsOf, pierParts } from './crossings-dress';
+import { drawsOf, laneLines, LANE_TAPER, pierParts } from './crossings-dress';
 import { CrossingsView } from './crossings-view';
 import { provideCoast } from './coast';
 
@@ -30,6 +30,35 @@ describe("Miami's crossings drawn (docs/MIAMI-ISLAND.md, MI4)", () => {
     const [venetian] = byId('venetian');
     expect(drawsOf(venetian!)).toHaveLength(2);
     expect(drawsOf(byId('macarthur-eb')[0]!)).toHaveLength(0);
+  });
+
+  it('keeps the edge lines on the pavement edge and tapers every lane added or dropped (regression: the edge line jumped a lane)', () => {
+    for (const m of crossings) {
+      const len = m.viaduct.s[m.viaduct.s.length - 1]!;
+      const first = laneLines(m, 0);
+      let prev = first;
+      for (let s = 0; s <= len; s += 2) {
+        const at = laneLines(m, s);
+        // The edge lines never move.
+        expect(at.edges, `${m.data.id} at ${s}`).toEqual(first.edges);
+        // No lane line beside an edge line.
+        for (const u of at.dashed) expect(Math.min(...at.edges.map((e) => Math.abs(e - u))), `${m.data.id} at ${s}`).toBeGreaterThan(0.5);
+        // Each line drifts at most 1 m in 40 along (a lane change's taper), never jumps.
+        if (at.dashed.length === prev.dashed.length)
+          at.dashed.forEach((u, i) => expect(Math.abs(u - prev.dashed[i]!), `${m.data.id} at ${s}`).toBeLessThan(2 / 40));
+        else {
+          // A line appears or goes only at the right edge line (merging), never mid-road.
+          const [more, fewer] = at.dashed.length > prev.dashed.length ? [at, prev] : [prev, at];
+          const extra = more.dashed.filter((u) => !fewer.dashed.some((v) => Math.abs(u - v) < 0.1));
+          for (const u of extra) expect(Math.abs(u - more.edges[0]!), `${m.data.id} at ${s}`).toBeLessThan(0.8);
+        }
+        prev = at;
+      }
+    }
+    // The MacArthur's widened west bridge has 4 lanes (3 lane lines), 3 beyond its tapers.
+    const [eb] = byId('macarthur-eb');
+    expect(laneLines(eb!, 1000).dashed).toHaveLength(3);
+    expect(laneLines(eb!, 1428.7 + LANE_TAPER + 10).dashed).toHaveLength(2);
   });
 
   it('draws each pier on its collider, within a metre', () => {
