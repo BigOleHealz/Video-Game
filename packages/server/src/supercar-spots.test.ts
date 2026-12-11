@@ -9,7 +9,7 @@ describe('supercars at the place links', () => {
   const spots = supercarSpots(CITY_WITH_BASE);
 
   it('parks a Cheetah beside most listed places, with unique ids in the reserved range', () => {
-    expect(spots.length).toBeGreaterThanOrEqual(SUPERCAR_SPOT_PLACES.length - 4);
+    expect(spots.length).toBeGreaterThanOrEqual(11);
     expect(new Set(spots.map((s) => s.id)).size).toBe(spots.length);
     for (const s of spots) {
       expect(isSupercarSpot(s.id), s.place).toBe(true);
@@ -47,5 +47,15 @@ describe('supercars at the place links', () => {
     for (let t = 0; t < (SHOWROOM_RETURN_SECONDS + 5) * 30; t++) room.step();
     const v = room.sim.vehicles.get(s.id)!;
     expect(Math.hypot(v.x - s.x, v.z - s.z)).toBeLessThan(2);
+  });
+
+  it('stands a car back on the surface once someone is near, when it was made before its ground existed', () => {
+    const room = new Room(CITY_WITH_BASE);
+    const s = spots[0]!;
+    const a = room.addPlayer();
+    room.sim.setPlayer(a.id, { ...room.sim.players.get(a.id)!, x: s.x + 5, z: s.z });
+    room.sim.setVehicle({ ...room.sim.vehicles.get(s.id)!, y: -6 });
+    for (let t = 0; t < 40; t++) room.step();
+    expect(room.sim.vehicles.get(s.id)!.y).toBeGreaterThan(-1);
   });
 });

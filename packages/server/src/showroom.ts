@@ -29,6 +29,13 @@ export class Showroom {
     for (const c of this.cars) {
       const v = this.sim.vehicles.get(c.id);
       if (!v || v.wrecked || !this.sim.spawns.has(c.id)) continue;
+      // A car made before its ground existed (a bridge deck in Miami's zone, built when someone arrives) sits at the
+      // old ground's height: once someone is near, stand it on the real surface.
+      if (!v.driver && this.near(c.x, c.z) && Math.hypot(v.x - c.x, v.z - c.z) < HOME) {
+        const ground = this.sim.physics.carGround(c.x, c.z).y;
+        const fresh = Math.abs(v.y - ground) > 1 ? this.sim.respawnVehicle(c.id) : undefined;
+        if (fresh) this.sim.replaceVehicle({ ...fresh, y: Math.fround(ground) });
+      }
       if (Math.hypot(v.x - c.x, v.z - c.z) < HOME) {
         this.attended.delete(c.id);
         continue;
