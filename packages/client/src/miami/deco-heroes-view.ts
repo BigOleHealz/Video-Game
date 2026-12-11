@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, color, cos, dot, exp, float, fract, max, mix, normalWorld, positionWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
-import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '@game/shared';
+import { checkFacade, placeFacade, placeFootprint, type FacadeRecord } from '@game/shared/miami-heroes';
 import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, SHOP_LIT, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
 import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 

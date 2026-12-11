@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
-import { checkFacade, faceFrames, miamiToWorld, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared';
+import { miamiToWorld } from '@game/shared';
+import { checkFacade, faceFrames, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared/miami-heroes';
 import { buildDeco, DecoBuilder, DECO_SLOTS, defaultDayPaint, frontFace, SHOP_LIT, type DecoPart } from './deco-kit';
 import { DecoHeroesView, layoutAtlas, loadFacadeRecords, loadHeroFootprints, partGeometry, SignAtlas, type HeroFootprint } from './deco-heroes-view';
 import sample from './__fixtures__/deco-sample.json';

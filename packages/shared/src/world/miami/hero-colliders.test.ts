@@ -8,7 +8,8 @@ import { CITY_WITH_BASE } from '../military';
 import { PLACES } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
-import { BlockoutColliders, heroPartKey, heroPartsOf, partsOf } from './blockout-physics';
+import { BlockoutColliders, heroPartKey, partsOf } from './blockout-physics';
+import { heroPartsOf } from './hero-solids';
 import { facadeLayout, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, ringDistance as ringGap } from './deco-facade';
 import { miamiToWorld as mi } from './frame';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
@@ -72,13 +73,15 @@ describe("Miami's hero colliders as zone parts (issue #1573)", () => {
     }
     // Worked out once a process, whatever room asks.
     expect(heroPartsOf(heroes)).toBe(parts);
-    expect(() => new BlockoutColliders(d, { records: MIAMI_HERO_RECORDS.slice(1), footprints: MIAMI_HERO_FOOTPRINTS })).toThrow(/no facade record/);
+    expect(() => heroPartsOf({ records: MIAMI_HERO_RECORDS.slice(1), footprints: MIAMI_HERO_FOOTPRINTS })).toThrow(/no facade record/);
+    // And the colliders refuse to go without a hero's part (its prism being left out of the blockout's).
+    expect(() => new BlockoutColliders(d, parts.slice(1))).toThrow(/has no collider part/);
   });
 
   it('builds the heroes with the zone, nearest first like any part, and frees them with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
-    const colliders = new BlockoutColliders(d, heroes);
+    const colliders = new BlockoutColliders(d, heroPartsOf(heroes));
     expect(colliders.meshCount).toBe(partsOf(d).length + MIAMI_HEROES.length);
     physics.openZone('miami');
     // Round Ocean Drive's hotels: every hero part comes with the first fill within `now`.
@@ -104,7 +107,7 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
   let seq = 0;
   beforeAll(() => {
     sim.physics.buildZone('miami');
-    new BlockoutColliders(d, heroes).build(sim.physics, [mi(120, -680)], 0, 800);
+    new BlockoutColliders(d, heroPartsOf(heroes)).build(sim.physics, [mi(120, -680)], 0, 800);
   });
   const put = (x: number, z: number, y = 0) => sim.setPlayer(1, { x, y, z, vx: 0, vz: 0, yaw: 0, vehicle: 0 });
   const me = () => sim.players.get(1)!;

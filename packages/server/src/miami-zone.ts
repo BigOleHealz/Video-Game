@@ -1,4 +1,4 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type MiamiHeroData, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type BlockoutPart, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -11,11 +11,11 @@ export function loadMiamiBlockout(): Promise<MiamiBlockout> {
 }
 
 /**
- * The hero hotels' facade records and footprints (`@game/shared/miami-heroes`, ~20 KB), for their own colliders
- * (deco-facade.ts heroColliders: the blockout leaves their prisms out). Loaded with the blockout, cached the same way.
+ * The hero hotels' own collider parts (`@game/shared/miami-heroes`: their facade records and footprints, ~20 KB, and the
+ * facade code that makes the parts; the blockout leaves their prisms out). Loaded with the blockout, worked out once.
  */
-export function loadMiamiHeroes(): Promise<MiamiHeroData> {
-  return import('@game/shared/miami-heroes').then((m) => ({ records: m.MIAMI_HERO_RECORDS, footprints: m.MIAMI_HERO_FOOTPRINTS }));
+export function loadMiamiHeroes(): Promise<readonly BlockoutPart[]> {
+  return import('@game/shared/miami-heroes').then((m) => m.shippedHeroParts());
 }
 
 /** Where the zone looks for players: anything with a position. */

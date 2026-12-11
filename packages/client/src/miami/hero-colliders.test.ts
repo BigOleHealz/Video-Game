@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facadeLayout, HERO_POOL_STEP, heroColliderMesh, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type HeroSolidKind } from '@game/shared';
+import { facadeLayout, heroColliderMesh, HERO_POOL_STEP, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, recordRoofM, type FacadeRecord, type HeroSolidKind } from '@game/shared/miami-heroes';
 import { buildDeco, type DecoSlot } from './deco-kit';
 import { loadFacadeRecords, loadHeroFootprints, type HeroFootprint } from './deco-heroes-view';
 

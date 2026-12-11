@@ -1,7 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  colourOf,
   createRng,
+  type Rng,
+} from '@game/shared';
+import {
+  colourOf,
   deckStepFlight,
   facadeHash,
   facadeLayout,
@@ -26,13 +29,12 @@ import {
   type FaceSpec,
   type FacadeRecord,
   type Feature,
-  type Rng,
   type SignSpec,
   type RooftopSpec,
   type SiteItem,
   type Volume,
   type WindowKind,
-} from '@game/shared';
+} from '@game/shared/miami-heroes';
 import { hexToLinear } from '../kit/assemble';
 
 /**

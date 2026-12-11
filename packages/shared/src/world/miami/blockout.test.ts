@@ -8,6 +8,7 @@ import { blockoutBuildingAt, bridgeHoles, decodeBlockout, prismCap, prismRings, 
 import { BlockoutColliders, blockoutMeshes } from './blockout-physics';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { isMiamiHero, MIAMI_HERO_IDS } from './heroes';
+import { heroPartsOf } from './hero-solids';
 import { miamiToWorld } from './frame';
 import { MIAMI_LANDS } from './lands';
 
@@ -55,7 +56,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('makes every building solid while the zone is built, a few meshes a tile, and frees them all with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
-    const colliders = new BlockoutColliders(d, heroes);
+    const colliders = new BlockoutColliders(d, heroPartsOf(heroes));
     // Not before the zone is built.
     expect(colliders.build(physics, [OCEAN_DRIVE], 1000)).toBe(0);
     physics.buildZone('miami');

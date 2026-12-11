@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "hero-footprints": "node src/hero-footprints.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "hash": "node --experimental-strip-types --no-warnings src/data-hash.ts"
   },
   "devDependencies": {
     "@types/node": "^22.19.0"
