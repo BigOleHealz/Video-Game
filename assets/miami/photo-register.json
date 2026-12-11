@@ -27,10 +27,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-da3840edea",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -61,10 +61,10 @@
     {
      "author": "B137",
      "id": "p-e70ac929b7",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -138,12 +138,11 @@
      "scope": "priority-tower"
     },
     "fallbackCovers": [
-     "construction",
      "ground",
      "night"
     ],
     "fallbackRefs": {
-     "construction": 2,
+     "construction": 1,
      "night": 1,
      "street": 2
     },
@@ -151,15 +150,14 @@
     "hasNightLook": true,
     "needs": [
      "ground",
-     "night",
-     "construction"
+     "night"
     ],
     "needsFallback": false,
-    "strong": 0,
+    "strong": 1,
     "unusable": 1,
     "views": {
      "aerial": 0,
-     "construction": 0,
+     "construction": 1,
      "day": 0,
      "historical": 0,
      "night": 0,
@@ -202,26 +200,35 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/09/august-03.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://floridayimby.com/2026/09/1428-brickell-continues-ascent-into-miamis-brickell-skyline.html",
-     "type": "link-only-construction-photograph",
-     "view": "construction"
-    },
-    {
-     "codexHttp": "200",
-     "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/09/august-07.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
-     "linkOnly": true,
-     "quality": "unverified",
-     "sourceUrl": "https://floridayimby.com/2026/09/1428-brickell-continues-ascent-into-miamis-brickell-skyline.html",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     }
    ],
    "known": true,
    "photos": [
+    {
+     "author": "TheWxResearcher",
+     "captureDate": "2026-09-26",
+     "id": "p-1e83be6355",
+     "kind": "photo",
+     "license": "CC0-1.0",
+     "quality": {
+      "audit": "visual-consistent",
+      "codexHttp": "200",
+      "flags": [],
+      "status": "unverified"
+     },
+     "side": "cropped context",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Cipriani_Residences_under_construction_in_the_foreground.jpg",
+     "usable": true,
+     "view": "construction",
+     "year": 2026
+    },
     {
      "author": "NOAA National Geodetic Survey",
      "id": "p-b2bee3fba2",
@@ -312,10 +319,10 @@
     {
      "author": "Averette",
      "id": "p-e49cb1239b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -330,10 +337,10 @@
     {
      "author": "Averette",
      "id": "p-123c9364c1",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -351,11 +358,13 @@
    "coverage": {
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 3,
+    "groundPhotos": 1,
     "hasNightLook": true,
-    "needs": [],
-    "needsFallback": false,
-    "strong": 4,
+    "needs": [
+     "ground"
+    ],
+    "needsFallback": true,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -364,9 +373,9 @@
      "historical": 0,
      "night": 1,
      "street": 0,
-     "unclassified": 3
+     "unclassified": 1
     },
-    "weak": 0
+    "weak": 2
    },
    "fallbacks": [],
    "known": true,
@@ -374,10 +383,10 @@
     {
      "author": "Averette",
      "id": "p-20d1c64d77",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -391,15 +400,17 @@
     {
      "author": "Marc Averette.",
      "id": "p-3aa9cbc4e3",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:50_Biscayne_Tower_from_bay.jpg",
      "usable": true,
      "view": "unclassified",
@@ -408,15 +419,17 @@
     {
      "author": "Averette at English Wikipedia",
      "id": "p-010e4237f6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:50biscaynefountain.jpg",
      "usable": true,
      "view": "unclassified",
@@ -445,26 +458,22 @@
   },
   "830-brickell": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 3,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 3
     },
@@ -487,10 +496,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-3717143e7a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -504,10 +513,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-bcdb6c2b2c",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -521,10 +530,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-5815663b7f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -533,6 +542,27 @@
      "url": "https://commons.wikimedia.org/wiki/File:830_Brickell_Construction,_Miami_April_2024_C.jpg",
      "usable": true,
      "view": "unclassified",
+     "year": 2024
+    },
+    {
+     "author": "Rhododendrites",
+     "captureDate": "2024-12-06 00:02:17",
+     "id": "p-2d146243a4",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "southwest upper facade",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg",
+     "usable": true,
+     "view": "night",
      "year": 2024
     }
    ]
@@ -564,10 +594,10 @@
     {
      "author": "Pgarcia400",
      "id": "p-09170211e9",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -581,10 +611,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-0b7b2e6644",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -598,10 +628,10 @@
     {
      "author": "BrilliantMiami",
      "id": "p-51996883c6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -763,10 +793,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-7c93ba2082",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -780,10 +810,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-aea5ddd632",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -797,10 +827,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-4d3cfcc787",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -823,11 +853,11 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -835,7 +865,7 @@
      "day": 0,
      "historical": 0,
      "night": 1,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 0
@@ -846,10 +876,10 @@
     {
      "author": "Visitor7",
      "id": "p-5f6a03ee54",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -895,31 +925,48 @@
      "usable": true,
      "view": "night",
      "year": 2026
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-1de420fb61",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "7th Street south wall",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=832180480730080&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
   "avant-at-met-square": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 4
     },
@@ -1006,6 +1053,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2019
+    },
+    {
+     "author": "Nichols Architects project gallery",
+     "id": "p-b02dd06c5e",
+     "kind": null,
+     "license": "No open licence shown. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Muze signed entry canopy",
+     "strong": true,
+     "url": "https://www.nicholsarch.com/posts/see-stunning-new-photos-of-met-square/",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -1025,15 +1093,15 @@
      "night": 1,
      "street": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 0,
     "hasNightLook": true,
     "needs": [
      "ground",
      "night"
     ],
     "needsFallback": false,
-    "strong": 1,
-    "unusable": 0,
+    "strong": 0,
+    "unusable": 1,
     "views": {
      "aerial": 0,
      "construction": 0,
@@ -1041,7 +1109,7 @@
      "historical": 0,
      "night": 0,
      "street": 0,
-     "unclassified": 1
+     "unclassified": 0
     },
     "weak": 0
    },
@@ -1072,17 +1140,19 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-6d4ef48a6f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "misidentified",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "subject-mismatch"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Avenue_(Miami)_west_tower.jpg",
-     "usable": true,
+     "usable": false,
      "view": "unclassified",
      "year": 2008
     }
@@ -1103,8 +1173,7 @@
     },
     "fallbackCovers": [
      "construction",
-     "ground",
-     "night"
+     "ground"
     ],
     "fallbackRefs": {
      "construction": 2,
@@ -1115,18 +1184,17 @@
     "hasNightLook": true,
     "needs": [
      "ground",
-     "night",
      "construction"
     ],
     "needsFallback": false,
-    "strong": 0,
+    "strong": 1,
     "unusable": 1,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 0
     },
@@ -1146,11 +1214,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/03/Baccarat-Residences-Miami-5-scaled.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://floridayimby.com/2026/03/baccarat-residences-miami-continues-vertical-ascent-towards-75-story-apex-in-brickell.html",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     },
     {
@@ -1225,6 +1293,27 @@
      "year": 2025
     },
     {
+     "author": "Related Group design gallery",
+     "id": "p-9b434c0ce5",
+     "kind": null,
+     "license": "No open licence shown. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "river-facing proposed shaft",
+     "strong": true,
+     "url": "https://relatedgroup.com/portfolio/baccarat-residences-miami/",
+     "usable": true,
+     "view": "night",
+     "year": null
+    },
+    {
      "author": "Phillip Pessar",
      "id": "p-a2b2bb5d2c",
      "kind": "site-photo",
@@ -1283,13 +1372,13 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": true,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -1297,7 +1386,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 1
@@ -1308,10 +1397,10 @@
     {
      "author": "Visitor7",
      "id": "p-856661335b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1344,22 +1433,42 @@
     {
      "author": "Curt Teich & Co., Chicago (publisher)",
      "id": "p-aaeaf39fd6",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Beacon_Hotel_(1949)_01.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1949
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-d9f6cec165",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Ocean Drive frontage, oblique from southeast",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=2286930388107849&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -1372,8 +1481,7 @@
      "scope": "low-photo-count"
     },
     "fallbackCovers": [
-     "ground",
-     "night"
+     "ground"
     ],
     "fallbackRefs": {
      "night": 1,
@@ -1382,18 +1490,17 @@
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": false,
-    "strong": 1,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 1,
      "unclassified": 0
     },
@@ -1426,10 +1533,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-ecef3fd8a0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1440,6 +1547,27 @@
      "usable": true,
      "view": "street",
      "year": 2022
+    },
+    {
+     "author": "Urban Florida Photographer",
+     "captureDate": "2026-02-20",
+     "id": "p-96ed221828",
+     "kind": null,
+     "license": "All rights reserved. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "street corner with inset crown",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/miamiboy/55117297392",
+     "usable": true,
+     "view": "night",
+     "year": 2026
     }
    ]
   },
@@ -1517,10 +1645,10 @@
     {
      "author": "P. Hughes",
      "id": "p-d01ff5e3fd",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1579,10 +1707,10 @@
     {
      "author": "Mgrigorescu",
      "id": "p-c7499db8f4",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -1615,10 +1743,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-5691a2da43",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -1681,10 +1809,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-e5e1adcf06",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1814,10 +1942,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-c37113852b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1886,10 +2014,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-87dbf3cf0f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1905,27 +2033,24 @@
   },
   "brickell-flatiron": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": true,
-    "strong": 1,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 1
     },
@@ -1948,10 +2073,10 @@
     {
      "author": "Msanchez0904",
      "id": "p-ea74b471ca",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -1965,10 +2090,10 @@
     {
      "author": "BrickellFlatiron",
      "id": "p-7a964f5a84",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -1984,10 +2109,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-20f8f182c8",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -1999,6 +2124,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2016
+    },
+    {
+     "author": "Rhododendrites",
+     "captureDate": "2024-12-06 00:02:17",
+     "id": "p-2d146243a4",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "southwest curving shaft",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg",
+     "usable": true,
+     "view": "night",
+     "year": 2024
     }
    ]
   },
@@ -2033,7 +2179,7 @@
      "street": 1,
      "unclassified": 0
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -2071,17 +2217,40 @@
     {
      "author": "B137",
      "id": "p-ba8d18cfc0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "Shared street podium frontage",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Brickell_Heights_2016_1.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2016
+    },
+    {
+     "author": "Jedi94",
+     "captureDate": "2016-06-22",
+     "id": "p-b01cfaad58",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "south / southeast",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Brickell_Heights_construction.jpg",
      "usable": true,
      "view": "street",
      "year": 2016
@@ -2119,7 +2288,7 @@
      "street": 1,
      "unclassified": 0
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -2157,17 +2326,40 @@
     {
      "author": "B137",
      "id": "p-ba8d18cfc0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "Shared street podium frontage",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Brickell_Heights_2016_1.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2016
+    },
+    {
+     "author": "Jedi94",
+     "captureDate": "2016-06-22",
+     "id": "p-b01cfaad58",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "south / southeast",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Brickell_Heights_construction.jpg",
      "usable": true,
      "view": "street",
      "year": 2016
@@ -2224,10 +2416,10 @@
     {
      "author": "B137",
      "id": "p-c3b5782dcf",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2269,28 +2461,24 @@
      "referenceLinks": 1,
      "scope": "south-beach-hotel"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1,
      "street": 1
     },
-    "groundPhotos": 4,
+    "groundPhotos": 5,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 6,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 2,
+     "night": 1,
+     "street": 3,
      "unclassified": 2
     },
     "weak": 0
@@ -2322,10 +2510,10 @@
     {
      "author": "Elisa.rolle",
      "id": "p-b2d72db49c",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2339,10 +2527,10 @@
     {
      "author": "Visitor7",
      "id": "p-7f7b576714",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2392,6 +2580,48 @@
      "usable": true,
      "view": "street",
      "year": 2006
+    },
+    {
+     "author": "Stabbur’s Master",
+     "captureDate": "2013-01-13",
+     "id": "p-c563d14134",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Ocean Drive front elevation",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/124651729@N04/30884931786/",
+     "usable": true,
+     "view": "night",
+     "year": 2013
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-69e853f05a",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Southeast corner at Ocean Drive and 13th Street",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=253680176458291&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -2422,10 +2652,10 @@
     {
      "author": "Leonard J. DeFrancisci",
      "id": "p-d58409d7d2",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2456,10 +2686,10 @@
     {
      "author": "P. Hughes",
      "id": "p-bf54f1d454",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2535,10 +2765,10 @@
     {
      "author": "Vadelmavene",
      "id": "p-cc096ce83b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2552,10 +2782,10 @@
     {
      "author": "A. Tucoulat, Hillsdale, NJ",
      "id": "p-e9e0797aaf",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -2668,10 +2898,10 @@
     {
      "author": "MrBuildingMan",
      "id": "p-960448a19f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2686,10 +2916,10 @@
      "author": "JMC69888",
      "captureDate": "2026-09-26",
      "id": "p-1e83be6355",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2713,11 +2943,11 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -2725,7 +2955,7 @@
      "day": 0,
      "historical": 0,
      "night": 1,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 1
@@ -2756,10 +2986,10 @@
     {
      "author": "P. Hughes",
      "id": "p-3a0b763790",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2774,10 +3004,10 @@
     {
      "author": "Indies1",
      "id": "p-57ea272ca5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -2808,6 +3038,27 @@
      "usable": true,
      "view": "night",
      "year": 2026
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-dfd9fc8d5b",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "East courtyard and hotel flank from Ocean Drive",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=3041828619383330&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -2894,10 +3145,10 @@
     {
      "author": "Visitor7",
      "id": "p-93e52f7113",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2928,10 +3179,10 @@
     {
      "author": "P. Hughes",
      "id": "p-4539510ac3",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -2991,10 +3242,10 @@
     {
      "author": "Visitor7",
      "id": "p-4626bed668",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3008,10 +3259,10 @@
     {
      "author": "William “Patrick” Ma…",
      "id": "p-152172d15a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -3027,10 +3278,10 @@
     {
      "author": "Curt Teich & Co., Chicago (publisher)",
      "id": "p-6464891a11",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -3075,13 +3326,13 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": true,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -3089,7 +3340,7 @@
      "day": 1,
      "historical": 0,
      "night": 0,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 2
@@ -3097,6 +3348,27 @@
    "fallbacks": [],
    "known": false,
    "photos": [
+    {
+     "author": "Phillip Pessar",
+     "captureDate": "2025-08-02",
+     "id": "p-3e9522b004",
+     "kind": null,
+     "license": "CC-BY-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "East Ocean Drive frontage",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Art_Deco_Crescent_Hotel_South_Beach_-_54695247863.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2025
+    },
     {
      "author": "Phillip Pessar",
      "id": "p-acd31a8045",
@@ -3196,26 +3468,22 @@
   },
   "deco-welcome-center": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 2
     },
@@ -3238,30 +3506,29 @@
     {
      "author": "Unknown author",
      "id": "p-033b011c6b",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Miami_Beach_Servicemen%27s_Recreation_Center.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1950
     },
     {
      "author": "Spudgun67",
      "id": "p-61b40ea4ec",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3275,10 +3542,10 @@
     {
      "author": "Don Ramey Logan",
      "id": "p-8bebaf2406",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3288,22 +3555,39 @@
      "usable": true,
      "view": "unclassified",
      "year": 2015
+    },
+    {
+     "author": "Lotsafunmaps",
+     "id": "p-3f660d35b2",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Ocean Drive entry facade",
+     "strong": true,
+     "url": "https://www.lotsafunmaps.com/Miami/Ocean_Drive_neon_lights_South_Beach.html",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
   "delano": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 4,
+    "groundPhotos": 3,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
     "strong": 4,
     "unusable": 0,
@@ -3312,11 +3596,11 @@
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
-     "unclassified": 4
+     "unclassified": 3
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -3335,15 +3619,17 @@
     {
      "author": "Stefenetti Emiliano",
      "id": "p-40082783f3",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Delano_Hotel_-_Miami.JPG",
      "usable": true,
      "view": "unclassified",
@@ -3352,10 +3638,10 @@
     {
      "author": "Gzzz",
      "id": "p-c056b26b46",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3369,10 +3655,10 @@
     {
      "author": "P. Hughes",
      "id": "p-6318a80a49",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3386,10 +3672,10 @@
     {
      "author": "P. Hughes",
      "id": "p-825ed669d9",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3399,6 +3685,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2011
+    },
+    {
+     "author": "Daniel di Palma",
+     "captureDate": "2006-08-15",
+     "id": "p-04f58ad1dc",
+     "kind": null,
+     "license": "CC-BY-SA-2.5",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "West facade from Collins Avenue near 17th",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Southbeachdelanohotel01.JPG",
+     "usable": true,
+     "view": "night",
+     "year": 2006
     }
    ]
   },
@@ -3472,10 +3779,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-e50233e47e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -3741,11 +4048,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://static.wixstatic.com/media/f4133d_b6921fb1baa64d7ea8e62d9e9dad8849~mv2.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://www.lrstructural.com/projects/downtown-6th",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     },
     {
@@ -3791,7 +4098,7 @@
      "scope": "priority-tower"
     },
     "fallbackCovers": [
-     "construction",
+     "ground",
      "night"
     ],
     "fallbackRefs": {
@@ -3799,22 +4106,22 @@
      "night": 1,
      "street": 1
     },
-    "groundPhotos": 3,
+    "groundPhotos": 0,
     "hasNightLook": true,
     "needs": [
-     "night",
-     "construction"
+     "ground",
+     "night"
     ],
     "needsFallback": false,
     "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
-     "construction": 0,
+     "construction": 3,
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 3,
+     "street": 0,
      "unclassified": 0
     },
     "weak": 2
@@ -3853,11 +4160,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://www.jm-a.com/wp-content/uploads/2026/05/488763-e1779212440237.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://www.jm-a.com/about/news/e11even-beyond-topping-out/",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     }
    ],
@@ -3877,11 +4184,11 @@
       ],
       "status": "unverified"
      },
-     "side": "northwest corner, mostly north face",
+     "side": "ground-partial",
      "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Club_Space_Miami_Exterior_near_E11even.jpg",
      "usable": true,
-     "view": "street",
+     "view": "construction",
      "year": 2025
     },
     {
@@ -3936,11 +4243,11 @@
       ],
       "status": "unverified"
      },
-     "side": "west and north shaft faces",
+     "side": "elevated-roadway-context",
      "strong": true,
      "url": "https://www.mapillary.com/app/?pKey=888597530341340",
      "usable": true,
-     "view": "street",
+     "view": "construction",
      "year": 2026
     },
     {
@@ -3957,11 +4264,11 @@
       ],
       "status": "unverified"
      },
-     "side": "north shaft face",
+     "side": "elevated-roadway-context",
      "strong": true,
      "url": "https://www.mapillary.com/app/?pKey=999240786274531",
      "usable": true,
-     "view": "street",
+     "view": "construction",
      "year": 2026
     }
    ]
@@ -4170,10 +4477,10 @@
     {
      "author": "Bart Mariner",
      "id": "p-9ea3b30835",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4187,10 +4494,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-17dda0610c",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4233,10 +4540,10 @@
     {
      "author": "P. Hughes",
      "id": "p-0272e99cff",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4250,10 +4557,10 @@
     {
      "author": "Colourpicture Publishers; Inc., Boston (publisher)",
      "id": "p-af7c639eea",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -4270,10 +4577,10 @@
     {
      "author": "Curt Teich & Co.",
      "id": "p-24ae0a877a",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -4358,10 +4665,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-5d2543e662",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4495,10 +4802,10 @@
     {
      "author": "Averette",
      "id": "p-b6911f7358",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4513,31 +4820,26 @@
   },
   "espanola-way": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 0,
+    "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "ground",
-     "night"
-    ],
-    "needsFallback": true,
-    "strong": 0,
+    "needs": [],
+    "needsFallback": false,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
-     "unclassified": 0
+     "unclassified": 2
     },
-    "weak": 4
+    "weak": 2
    },
    "fallbacks": [
     {
@@ -4556,10 +4858,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-c81ef033ad",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -4575,17 +4877,15 @@
     {
      "author": "Phillip Pessar",
      "id": "p-5c3cbec40d",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Espanola_Way_South_Beach,_Miami_Beach_Florida_January_2026_-_15.jpg",
      "usable": true,
      "view": "unclassified",
@@ -4594,17 +4894,15 @@
     {
      "author": "Phillip Pessar",
      "id": "p-c8a47e6981",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Espanola_Way_South_Beach,_Miami_Beach_Florida_January_2026_-_19.jpg",
      "usable": true,
      "view": "unclassified",
@@ -4613,10 +4911,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-5218d187e3",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -4628,6 +4926,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2026
+    },
+    {
+     "author": "Greater Miami Convention and Visitors Bureau",
+     "id": "p-083b0a9680",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "400 block pedestrian corridor",
+     "strong": true,
+     "url": "https://www.miamiandbeaches.com/things-to-do/history-and-heritage/inside-miamis-historic-spanish-village",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -4639,27 +4958,23 @@
      "referenceLinks": 1,
      "scope": "south-beach-hotel"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 2,
+     "night": 1,
+     "street": 3,
      "unclassified": 1
     },
     "weak": 1
@@ -4699,12 +5014,33 @@
      "year": 2007
     },
     {
-     "author": "Acroterion",
-     "id": "p-51c601ffac",
-     "kind": "photo",
+     "author": "Summ",
+     "captureDate": "2007-12-30",
+     "id": "p-e3c331423f",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue and 10th Street corner",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Essex_House.JPG",
+     "usable": true,
+     "view": "night",
+     "year": 2007
+    },
+    {
+     "author": "Acroterion",
+     "id": "p-51c601ffac",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4718,10 +5054,10 @@
     {
      "author": "Colourpicture Publishers, Inc. (publisher)",
      "id": "p-16972c7394",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -4754,22 +5090,39 @@
      "usable": true,
      "view": "street",
      "year": 2010
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-e8b68eecd4",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Southwest corner at Collins Avenue and 10th Street",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=1338782443166446&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
   "fillmore": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 3,
+    "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
     "strong": 3,
     "unusable": 0,
@@ -4778,11 +5131,11 @@
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
-     "unclassified": 3
+     "unclassified": 2
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -4801,10 +5154,10 @@
     {
      "author": "Visitor7",
      "id": "p-6266e2932f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4818,10 +5171,10 @@
     {
      "author": "Visitor7",
      "id": "p-e769d0f8c0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -4835,19 +5188,42 @@
     {
      "author": "Visitor7",
      "id": "p-82d665b977",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Jackie_Gleason_Theater_Box_Office-2.jpg",
      "usable": true,
      "view": "unclassified",
      "year": 2014
+    },
+    {
+     "author": "Live Nation Special Events",
+     "id": "p-6654058025",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Washington Avenue entry and central fin",
+     "strong": true,
+     "url": "https://lnse.origin-prod.hobentertainment.com/venues/the-fillmore-miami-beach",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -4855,11 +5231,11 @@
    "coverage": {
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 5,
+    "strong": 6,
     "unusable": 0,
     "views": {
      "aerial": 1,
@@ -4868,9 +5244,9 @@
      "historical": 0,
      "night": 1,
      "street": 0,
-     "unclassified": 2
+     "unclassified": 3
     },
-    "weak": 4
+    "weak": 3
    },
    "fallbacks": [],
    "known": true,
@@ -4897,10 +5273,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-a3ddc8e0c5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -4916,17 +5292,15 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-e6e8399c9e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Four_Seasons_Hotel_Miami_east_poolside_view.jpg",
      "usable": true,
      "view": "unclassified",
@@ -4935,13 +5309,13 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-9c835e2347",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "unverified",
       "codexHttp": "200",
       "flags": [
-       "context-only"
+       "subject-unresolved"
       ],
       "status": "unverified"
      },
@@ -4971,10 +5345,10 @@
     {
      "author": "Miami92",
      "id": "p-0a6369ab4d",
-     "kind": "photo",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5005,10 +5379,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-f8dfb7408e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5022,13 +5396,13 @@
     {
      "author": "Miami92",
      "id": "p-cfcaba1a65",
-     "kind": "photo",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "visual-context",
+      "audit": "unverified",
       "codexHttp": "200",
       "flags": [
-       "context-only"
+       "subject-unresolved"
       ],
       "status": "unverified"
      },
@@ -5054,14 +5428,14 @@
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 5,
+    "strong": 9,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 1,
      "historical": 0,
-     "night": 1,
+     "night": 5,
      "street": 2,
      "unclassified": 1
     },
@@ -5110,10 +5484,10 @@
     {
      "author": "Elisa Rolle",
      "id": "p-80400af4e5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5158,6 +5532,90 @@
      "usable": true,
      "view": "day",
      "year": 2010
+    },
+    {
+     "author": "Felix Mizioznikov",
+     "captureDate": "2026-06-08",
+     "id": "p-5d9f15d55d",
+     "kind": null,
+     "license": "Commercial artist portfolio preview. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Elevated bay-facing oblique toward the principal facade",
+     "strong": true,
+     "url": "https://felix-mizioznikov.pixels.com/featured/2-aerial-photo-miami-freedom-tower-lit-red-at-twilight-felix-mizioznikov.html",
+     "usable": true,
+     "view": "night",
+     "year": 2026
+    },
+    {
+     "author": "Felix Mizioznikov",
+     "captureDate": "2026-03-26",
+     "id": "p-39789a0792",
+     "kind": null,
+     "license": "Commercial artist portfolio preview. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Biscayne Boulevard principal facade from street level",
+     "strong": true,
+     "url": "https://felix-mizioznikov.pixels.com/featured/historic-miami-freedom-tower-at-night-felix-mizioznikov.html",
+     "usable": true,
+     "view": "night",
+     "year": 2026
+    },
+    {
+     "author": "Andrijana de Boer / Amazing Aerial",
+     "captureDate": "2026-09-25",
+     "id": "p-d0b9e915a1",
+     "kind": null,
+     "license": "Alamy commercial stock preview. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Elevated landward oblique of shaft and upper tiers with Bayside Ferris wheel be…",
+     "strong": true,
+     "url": "https://www.amazingaerial.com/photographers/andrijana-de-boer?country=United+Kingdom",
+     "usable": true,
+     "view": "night",
+     "year": 2026
+    },
+    {
+     "author": "Shutterstock contributor credit unavailable on the accessible listing",
+     "captureDate": "2025-09-30",
+     "id": "p-c0abd4f4dc",
+     "kind": null,
+     "license": "Shutterstock editorial stock preview. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Street-level oblique of lower facade and rectangular shaft",
+     "strong": true,
+     "url": "https://www.shutterstock.com/image-photo/miami-florida-united-statesseptember-30th-2025-2691092877",
+     "usable": true,
+     "view": "night",
+     "year": 2025
     }
    ]
   },
@@ -5362,10 +5820,10 @@
     {
      "author": "Periodismodepaz",
      "id": "p-b356b79237",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -5381,10 +5839,10 @@
     {
      "author": "Chris6d",
      "id": "p-8820803f6e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -5419,10 +5877,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-5e54628d91",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5464,13 +5922,13 @@
     {
      "author": "Periodismodepaz",
      "id": "p-b356b79237",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "unverified",
       "codexHttp": "200",
       "flags": [
-       "context-only"
+       "subject-unresolved"
       ],
       "status": "unverified"
      },
@@ -5483,10 +5941,10 @@
     {
      "author": "Chris6d",
      "id": "p-8820803f6e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -5521,10 +5979,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-1245d40ccb",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5541,13 +5999,14 @@
    "coverage": {
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
+     "ground",
      "night"
     ],
     "needsFallback": true,
-    "strong": 2,
+    "strong": 1,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -5556,9 +6015,9 @@
      "historical": 0,
      "night": 0,
      "street": 0,
-     "unclassified": 1
+     "unclassified": 0
     },
-    "weak": 2
+    "weak": 3
    },
    "fallbacks": [],
    "known": true,
@@ -5566,10 +6025,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-0a9ed84586",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -5585,13 +6044,13 @@
     {
      "author": "Periodismodepaz",
      "id": "p-b356b79237",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "unverified",
       "codexHttp": "200",
       "flags": [
-       "context-only"
+       "subject-unresolved"
       ],
       "status": "unverified"
      },
@@ -5604,15 +6063,17 @@
     {
      "author": "Periodismodepaz",
      "id": "p-e1ce65bfa0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Icon_Brickell_4.jpg",
      "usable": true,
      "view": "unclassified",
@@ -5707,10 +6168,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-f17b5a5871",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5812,10 +6273,10 @@
     {
      "author": "The original uploader was Averette at English Wikipedia .",
      "id": "p-1663e17954",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5837,31 +6298,27 @@
      "referenceLinks": 1,
      "scope": "low-photo-count"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1,
      "street": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 1,
+     "night": 1,
+     "street": 3,
      "unclassified": 1
     },
-    "weak": 1
+    "weak": 0
    },
    "fallbacks": [
     {
@@ -5890,18 +6347,16 @@
     {
      "author": "Lizgaryn",
      "id": "p-e924205d2c",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
      "side": "Main entrance",
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Jade-at-Brickell-Bay.jpg",
      "usable": true,
      "view": "street",
@@ -5933,11 +6388,32 @@
     },
     {
      "author": "Jimmy Baikovicius",
-     "id": "p-c9a2eee477",
-     "kind": "photo",
+     "captureDate": "Taken on 14 March 2012, 11:00:24",
+     "id": "p-879fbd8983",
+     "kind": null,
      "license": "CC-BY-SA-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "bay-facing facade",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Jade_Brickell_just_before_Sunrise_120314-8585-jikatu.jpg",
+     "usable": true,
+     "view": "night",
+     "year": 2012
+    },
+    {
+     "author": "Jimmy Baikovicius",
+     "id": "p-c9a2eee477",
+     "kind": null,
+     "license": "CC-BY-SA-2.0",
+     "quality": {
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -5947,6 +6423,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2012
+    },
+    {
+     "author": "Marc Averette at en.wikipedia",
+     "captureDate": "2007-03-05",
+     "id": "p-09f778ff2a",
+     "kind": null,
+     "license": "CC-BY-3.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "landside elevation",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Jadeatbrickellbay.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2007
     }
    ]
   },
@@ -5980,26 +6477,22 @@
   },
   "kent": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 1,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 2
     },
@@ -6022,10 +6515,10 @@
     {
      "author": "Indies1",
      "id": "p-5e199aabc8",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -6039,10 +6532,10 @@
     {
      "author": "P. Hughes",
      "id": "p-79fbb4c090",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -6056,10 +6549,10 @@
     {
      "author": "Curt Teich & Co.",
      "id": "p-d07679d402",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -6076,14 +6569,13 @@
     {
      "author": "Curt Teich & Co.",
      "id": "p-d4841b971c",
-     "kind": "postcard-back",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "no-building-visible",
+      "audit": "text-only",
       "codexHttp": "200",
       "flags": [
-       "not-a-photo",
-       "subject-mismatch"
+       "not-a-photo"
       ],
       "status": "unverified"
      },
@@ -6092,6 +6584,27 @@
      "usable": false,
      "view": "unclassified",
      "year": 1939
+    },
+    {
+     "author": "Kent Hotel",
+     "id": "p-daa751890c",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue frontage",
+     "strong": true,
+     "url": "https://www.thekenthotel.com/",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -6191,11 +6704,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://www.jm-a.com/wp-content/uploads/2026/05/488763-e1779212440237.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://www.jm-a.com/about/news/e11even-beyond-topping-out/",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     },
     {
@@ -6271,11 +6784,11 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -6283,7 +6796,7 @@
      "day": 0,
      "historical": 0,
      "night": 1,
-     "street": 2,
+     "street": 3,
      "unclassified": 1
     },
     "weak": 0
@@ -6314,10 +6827,10 @@
     {
      "author": "Visitor7",
      "id": "p-47476e1643",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -6331,10 +6844,10 @@
     {
      "author": "P. Hughes",
      "id": "p-c26b895eaf",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -6364,6 +6877,27 @@
      "usable": true,
      "view": "night",
      "year": 2018
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-ba4e672afc",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "North of the Ocean Drive entrance",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=155134823225388&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -6381,14 +6915,14 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 0,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
      "ground",
      "night"
     ],
     "needsFallback": true,
-    "strong": 0,
+    "strong": 1,
     "unusable": 2,
     "views": {
      "aerial": 0,
@@ -6396,10 +6930,10 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 1,
      "unclassified": 0
     },
-    "weak": 1
+    "weak": 0
    },
    "fallbacks": [
     {
@@ -6437,18 +6971,16 @@
     {
      "author": "Cristo Vlahos",
      "id": "p-4595726bf9",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "street-id-unresolved",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "subject-unresolved"
-      ],
+      "flags": [],
       "status": "unverified"
      },
      "side": "Sand-level oblique from the stair side",
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Mia_beach.jpeg",
      "usable": true,
      "view": "street",
@@ -6489,14 +7021,14 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 0,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
      "ground",
      "night"
     ],
     "needsFallback": true,
-    "strong": 0,
+    "strong": 1,
     "unusable": 2,
     "views": {
      "aerial": 0,
@@ -6504,7 +7036,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 1,
      "unclassified": 0
     },
     "weak": 0
@@ -6523,6 +7055,27 @@
    ],
    "known": false,
    "photos": [
+    {
+     "author": "MatthiasMatthias",
+     "captureDate": "2025-04-24",
+     "id": "p-fa28b7b3ad",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Landward rainbow face and north side deck",
+     "strong": true,
+     "url": "https://api.panoramax.xyz/api/collections/8bbba68f-d446-4694-bf5c-c56c0fc32617/items/992be51c-7acf-4537-a529-4b63a3697a91",
+     "usable": true,
+     "view": "street",
+     "year": 2025
+    },
     {
      "author": "NOAA National Geodetic Survey",
      "id": "p-89de41288e",
@@ -6633,10 +7186,10 @@
     {
      "author": "Gzzz",
      "id": "p-1177e7cfa5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "street-id-unresolved",
+      "audit": "unverified",
       "codexHttp": "200",
       "flags": [
        "subject-unresolved"
@@ -6812,14 +7365,14 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 0,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
      "ground",
      "night"
     ],
     "needsFallback": true,
-    "strong": 0,
+    "strong": 1,
     "unusable": 2,
     "views": {
      "aerial": 0,
@@ -6827,7 +7380,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 1,
      "unclassified": 0
     },
     "weak": 0
@@ -6883,6 +7436,27 @@
      "usable": false,
      "view": "aerial",
      "year": 2026
+    },
+    {
+     "author": "Joe Shlabotnik",
+     "captureDate": "2025-12-27",
+     "id": "p-3684a59f5d",
+     "kind": null,
+     "license": "CC BY-NC-SA 4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Landward face",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/joeshlabotnik/55034549800/",
+     "usable": true,
+     "view": "street",
+     "year": 2025
     }
    ]
   },
@@ -6988,14 +7562,14 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 0,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
      "ground",
      "night"
     ],
     "needsFallback": true,
-    "strong": 0,
+    "strong": 1,
     "unusable": 2,
     "views": {
      "aerial": 0,
@@ -7003,7 +7577,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 1,
      "unclassified": 0
     },
     "weak": 0
@@ -7059,6 +7633,27 @@
      "usable": false,
      "view": "aerial",
      "year": 2026
+    },
+    {
+     "author": "Mariano Mantel",
+     "captureDate": "2025-05-14",
+     "id": "p-ff6ff06ad1",
+     "kind": null,
+     "license": "CC BY-NC 2.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Landward corner and side deck",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/mariano-mantel/54537513665/",
+     "usable": true,
+     "view": "street",
+     "year": 2025
     }
    ]
   },
@@ -7184,14 +7779,13 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 2,
     "hasNightLook": true,
     "needs": [
-     "ground",
      "night"
     ],
-    "needsFallback": true,
-    "strong": 1,
+    "needsFallback": false,
+    "strong": 2,
     "unusable": 2,
     "views": {
      "aerial": 0,
@@ -7199,10 +7793,10 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 1,
+     "street": 2,
      "unclassified": 0
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -7240,16 +7834,18 @@
     {
      "author": "Dan Lundberg",
      "id": "p-d1365455fe",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "Sand-level historical structure",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:20130820_Miami_Beach_3373_lifeguard_stand_(8th_Street).jpg",
      "usable": true,
      "view": "street",
@@ -7272,6 +7868,48 @@
      "url": "https://noaa-eri-pds.s3.amazonaws.com/2026_Pre_Event/EC2601a_OB_N_RGB/EC2601a_OB_N_C0800815w254715n.tif",
      "usable": false,
      "view": "aerial",
+     "year": 2026
+    },
+    {
+     "author": "Joe Shlabotnik",
+     "captureDate": "2025-12-27",
+     "id": "p-cf260fd419",
+     "kind": null,
+     "license": "CC BY-NC-SA 4.0. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "pre-America 250 original palette",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/joeshlabotnik/55094989598/",
+     "usable": true,
+     "view": "street",
+     "year": 2025
+    },
+    {
+     "author": "City of Miami Beach",
+     "captureDate": "2026-06-10 unveiling",
+     "id": "p-a8187c2cda",
+     "kind": null,
+     "license": "No open licence stated. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "America 250 paint variant",
+     "strong": true,
+     "url": "https://www.miamibeachfl.gov/miami-beach-to-take-wraps-off-america-250-lifeguard-tower/",
+     "usable": true,
+     "view": "street",
      "year": 2026
     }
    ]
@@ -7372,27 +8010,23 @@
      "referenceLinks": 0,
      "scope": "low-photo-count"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 2,
+     "night": 1,
+     "street": 3,
      "unclassified": 1
     },
     "weak": 0
@@ -7414,10 +8048,10 @@
     {
      "author": "Visitor7",
      "id": "p-f39a11628a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7467,6 +8101,48 @@
      "usable": true,
      "view": "street",
      "year": 2021
+    },
+    {
+     "author": "DPA Lighting Consultants",
+     "id": "p-532299c85c",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Partial Lincoln Road front and vertical fin",
+     "strong": true,
+     "url": "https://www.dpalighting.com/portfolio/hm-store-lincoln-road-south-beach-miami/",
+     "usable": true,
+     "view": "night",
+     "year": null
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-12",
+     "id": "p-7f0e5e45a5",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Northeast oblique and glazed side wall",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=366735491384060&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -7493,18 +8169,18 @@
      "night"
     ],
     "needsFallback": false,
-    "strong": 1,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
-     "construction": 1,
+     "construction": 2,
      "day": 0,
      "historical": 0,
      "night": 0,
      "street": 0,
      "unclassified": 0
     },
-    "weak": 1
+    "weak": 0
    },
    "fallbacks": [
     {
@@ -7534,10 +8210,10 @@
      "author": "Phillip Pessar",
      "captureDate": "2025-08-02",
      "id": "p-95ab37eee7",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7553,18 +8229,16 @@
      "author": "Phillip Pessar",
      "captureDate": "2026-02-21",
      "id": "p-1bed58eec6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
      "side": "south, looking north at 355°",
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:One_Brickell_Riverfront_Construction_Downtown_Miami.jpg",
      "usable": true,
      "view": "construction",
@@ -7657,10 +8331,10 @@
     {
      "author": "Tamanoeconomico",
      "id": "p-61c205ee23",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7674,10 +8348,10 @@
     {
      "author": "Stefenetti Emiliano",
      "id": "p-8779285581",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7691,10 +8365,10 @@
     {
      "author": "P. Hughes",
      "id": "p-c258e3b30a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7796,10 +8470,10 @@
     {
      "author": "Jedi94",
      "id": "p-52f7ec5c79",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7853,10 +8527,10 @@
     {
      "author": "BrilliantMiami",
      "id": "p-51996883c6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -7892,26 +8566,22 @@
   },
   "marlin": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 4
     },
@@ -7934,10 +8604,10 @@
     {
      "author": "Alexf",
      "id": "p-96094a12f2",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7951,10 +8621,10 @@
     {
      "author": "P. Hughes",
      "id": "p-3755c35cea",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7968,10 +8638,10 @@
     {
      "author": "P. Hughes",
      "id": "p-eb7b7f0f02",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7985,10 +8655,10 @@
     {
      "author": "P. Hughes",
      "id": "p-17dbeb5b96",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -7998,6 +8668,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2024
+    },
+    {
+     "author": "The Marlin Hotel",
+     "id": "p-c7bf4f9c22",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue and 12th Street corner",
+     "strong": true,
+     "url": "https://www.themarlinhotel.com/gallery",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -8028,10 +8719,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-fb611dc86c",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8045,10 +8736,10 @@
     {
      "author": "Averette at English Wikipedia",
      "id": "p-b01ca9134f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8062,10 +8753,10 @@
     {
      "author": "BrilliantMiami",
      "id": "p-51996883c6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -8205,11 +8896,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://floridiandevelopment.com/wp-content/uploads/2026/10/IMG_0946-scaled.jpg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://floridiandevelopment.com/distressed-mercedes-benz-places-nears-construction-restart-as-1-1b-financing-advances/",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     }
    ],
@@ -8218,13 +8909,13 @@
     {
      "author": "Phillip Pessar",
      "id": "p-868411ff38",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "site-only",
       "codexHttp": "200",
       "flags": [
-       "context-only"
+       "site-only"
       ],
       "status": "unverified"
      },
@@ -8316,10 +9007,10 @@
     {
      "author": "Elisa.rolle",
      "id": "p-ca7bb92eb6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8498,13 +9189,13 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -8512,7 +9203,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 0
@@ -8554,10 +9245,10 @@
     {
      "author": "Daniel di Palma",
      "id": "p-980ee00bb0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-2.5",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8568,6 +9259,27 @@
      "usable": true,
      "view": "street",
      "year": 2006
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-4f13bf259b",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "13th Street side from southwest",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=211874877166672&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -8607,13 +9319,13 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -8622,9 +9334,9 @@
      "historical": 0,
      "night": 0,
      "street": 0,
-     "unclassified": 2
+     "unclassified": 3
     },
-    "weak": 2
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -8643,10 +9355,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-3165033b31",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8660,10 +9372,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-e175e8e88f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8677,10 +9389,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-b48dc7af4f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -8696,17 +9408,15 @@
     {
      "author": "Phillip Pessar",
      "id": "p-d251b1cfa5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_River_Tower_Construction_Brickell,_15_Nov_2024_-_6.jpg",
      "usable": true,
      "view": "unclassified",
@@ -8724,14 +9434,14 @@
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 7,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 2,
+     "night": 5,
      "street": 0,
      "unclassified": 2
     },
@@ -8754,10 +9464,10 @@
     {
      "author": "Averette",
      "id": "p-c093e88719",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8790,13 +9500,13 @@
     {
      "author": "Averette",
      "id": "p-d397880f3a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "event-lighting",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "event-lighting"
+       "context-only"
       ],
       "status": "unverified"
      },
@@ -8809,10 +9519,10 @@
     {
      "author": "Averette at English Wikipedia",
      "id": "p-67274d6ea6",
-     "kind": "photo",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -8856,6 +9566,69 @@
      "usable": true,
      "view": "night",
      "year": 2010
+    },
+    {
+     "author": "Urban Florida Photographer",
+     "id": "p-ca758cbc71",
+     "kind": null,
+     "license": "All rights reserved. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Southwest rounded elevations and full crown",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/miamiboy/54285999197",
+     "usable": true,
+     "view": "night",
+     "year": null
+    },
+    {
+     "author": "Urban Florida Photographer",
+     "captureDate": "2025-07-13",
+     "id": "p-8001b79d29",
+     "kind": null,
+     "license": "All rights reserved. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Three rounded tiers, dark glass and transport podium",
+     "strong": true,
+     "url": "https://www.flickr.com/photos/miamiboy/54651816595",
+     "usable": true,
+     "view": "night",
+     "year": 2025
+    },
+    {
+     "author": "Miami Tower owner gallery",
+     "id": "p-b0cad741cf",
+     "kind": null,
+     "license": "No open licence shown. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Three curved stepped elevations",
+     "strong": true,
+     "url": "https://www.miamitower.net/",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -9055,10 +9828,10 @@
     {
      "author": "Pgarcia400",
      "id": "p-1865ec32c0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9079,14 +9852,13 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 5,
     "hasNightLook": true,
     "needs": [
-     "ground",
      "night"
     ],
-    "needsFallback": true,
-    "strong": 3,
+    "needsFallback": false,
+    "strong": 7,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -9094,7 +9866,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 4,
      "unclassified": 1
     },
     "weak": 0
@@ -9115,6 +9887,48 @@
    "photos": [
     {
      "author": "Phillip Pessar",
+     "captureDate": "2023-12-19",
+     "id": "p-9f678edd79",
+     "kind": null,
+     "license": "CC-BY-2.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "west street corner",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:601_Miami_Construction_-_Miami_Florida,_December_2023.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2023
+    },
+    {
+     "author": "Phillip Pessar",
+     "captureDate": "2023-10-18",
+     "id": "p-a2000b2516",
+     "kind": null,
+     "license": "CC-BY-2.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "other side of red-brick podium; bearing unmeasured",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:601_Miami_Construction_Miami_Worldcenter,_October_2023_-_4.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2023
+    },
+    {
+     "author": "Phillip Pessar",
      "id": "p-2cc663cd39",
      "kind": "photo",
      "license": "CC-BY-2.0",
@@ -9128,6 +9942,48 @@
      "url": "https://commons.wikimedia.org/wiki/File:Natiivo_Construction_-_Miami_FL_6_Dec_2022.jpg",
      "usable": true,
      "view": "construction",
+     "year": 2022
+    },
+    {
+     "author": "Phillip Pessar",
+     "captureDate": "2022-12-06",
+     "id": "p-d3292e04d1",
+     "kind": null,
+     "license": "CC-BY-2.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "west / northwest construction podium",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Natiivo_Construction_-_Miami_FL_Dec_2022.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2022
+    },
+    {
+     "author": "Phillip Pessar",
+     "captureDate": "2022-10-07",
+     "id": "p-a08954d2bf",
+     "kind": null,
+     "license": "CC-BY-2.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "southwest approach",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Natiivo_Construction_Downtown_Miami.jpg",
+     "usable": true,
+     "view": "street",
      "year": 2022
     },
     {
@@ -9150,10 +10006,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-c77f2d8226",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9168,27 +10024,24 @@
   },
   "national": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": true,
-    "strong": 1,
+    "strong": 2,
     "unusable": 1,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 1
     },
@@ -9211,10 +10064,10 @@
     {
      "author": "P. Hughes",
      "id": "p-35abad30e6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9228,10 +10081,10 @@
     {
      "author": "Colourpicture Publishers, Inc., Boston (publisher)",
      "id": "p-ba5dc2c1dd",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "historical-depiction",
       "codexHttp": "200",
       "flags": [
        "context-only",
@@ -9248,14 +10101,13 @@
     {
      "author": "Colourpicture Publishers, Inc., Boston (publisher)",
      "id": "p-725e9b771f",
-     "kind": "postcard-back",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "no-building-visible",
+      "audit": "text-only",
       "codexHttp": "200",
       "flags": [
-       "not-a-photo",
-       "subject-mismatch"
+       "not-a-photo"
       ],
       "status": "unverified"
      },
@@ -9268,10 +10120,10 @@
     {
      "author": "Thekohser",
      "id": "p-f24505339e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -9283,6 +10135,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2008
+    },
+    {
+     "author": "Daniel di Palma",
+     "captureDate": "2006-08-15",
+     "id": "p-6155cf0b21",
+     "kind": null,
+     "license": "CC-BY-SA-2.5",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "West facade from Collins Avenue",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Southbeachnationalhotel01.JPG",
+     "usable": true,
+     "view": "night",
+     "year": 2006
     }
    ]
   },
@@ -9296,13 +10169,13 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": true,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -9310,41 +10183,61 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
-    "weak": 2
+    "weak": 3
    },
    "fallbacks": [],
    "known": false,
    "photos": [
     {
-     "author": "Curt Teich & Co., Chicago (publisher)",
-     "id": "p-ceee062d59",
-     "kind": "historical-print",
-     "license": "PD",
+     "author": "Phillip Pessar",
+     "captureDate": "2025-08-02",
+     "id": "p-1cdbe8957f",
+     "kind": null,
+     "license": "CC-BY-4.0",
      "quality": {
-      "audit": "historical-context",
+      "audit": "unaudited",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "East frontage, central upper bays",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Art_Deco_Architectural_Detail_Netherland_Hotel_Ocean_Drive_South_Beach_-_54695291368.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2025
+    },
+    {
+     "author": "Curt Teich & Co., Chicago (publisher)",
+     "id": "p-ceee062d59",
+     "kind": null,
+     "license": "PD",
+     "quality": {
+      "audit": "confirmed-context",
+      "codexHttp": "200",
+      "flags": [
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Hotel_Netherland_(1950).jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1950
     },
     {
      "author": "P. Hughes",
      "id": "p-32ceaed400",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9357,18 +10250,41 @@
      "year": 2021
     },
     {
+     "author": "Elisa.rolle",
+     "captureDate": "2012-04-21",
+     "id": "p-f678a6b3f3",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "East frontage on Ocean Drive",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_Architectural_District_2012_135.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2012
+    },
+    {
      "author": "Visitor7",
      "id": "p-b09adfb0af",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "Ocean Drive entry detail",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Netherland_Condominium_(Miami_Beach).jpg",
      "usable": true,
      "view": "street",
@@ -9460,21 +10376,19 @@
      "scope": "low-photo-count"
     },
     "fallbackCovers": [
-     "ground",
      "night"
     ],
     "fallbackRefs": {
      "night": 1,
      "street": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 2,
     "hasNightLook": true,
     "needs": [
-     "ground",
      "night"
     ],
     "needsFallback": false,
-    "strong": 1,
+    "strong": 2,
     "unusable": 1,
     "views": {
      "aerial": 0,
@@ -9482,7 +10396,7 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 1,
+     "street": 2,
      "unclassified": 0
     },
     "weak": 0
@@ -9512,12 +10426,33 @@
    "known": false,
    "photos": [
     {
+     "author": "Jensbest",
+     "captureDate": "2019-12-28",
+     "id": "p-1dc3fa8108",
+     "kind": null,
+     "license": "CC-BY-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Park-facing tower panel",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_Patrol_Headquarters_2019.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2019
+    },
+    {
      "author": "Totenkopf",
      "id": "p-b0f69bdf42",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-mismatch",
+      "audit": "misidentified",
       "codexHttp": "200",
       "flags": [
        "subject-mismatch"
@@ -9620,11 +10555,11 @@
     {
      "codexHttp": "200",
      "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/04/DJI_20260401105512_0524_D-scaled.jpeg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://floridayimby.com/2026/04/construction-reaches-50th-floor-on-okan-tower-at-555-north-miami-avenue-in-downtown-miami.html",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     },
     {
@@ -9803,10 +10738,10 @@
     {
      "author": "Gzzz",
      "id": "p-5e5c38486a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9820,10 +10755,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-ebcc258da5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -9839,10 +10774,10 @@
     {
      "author": "Godsfriendchuck",
      "id": "p-97a7195b9d",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9856,10 +10791,10 @@
     {
      "author": "BrilliantMiami",
      "id": "p-51996883c6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -9963,10 +10898,10 @@
     {
      "author": "Rhododendrites",
      "id": "p-db0ce2a88b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9980,10 +10915,10 @@
     {
      "author": "Chris6d",
      "id": "p-e7af09fdda",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -9997,10 +10932,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-876629b09a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10014,13 +10949,13 @@
     {
      "author": "Rhododendrites",
      "id": "p-a98bd86616",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "motion-blurred",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "motion-blurred"
+       "context-only"
       ],
       "status": "unverified"
      },
@@ -10040,13 +10975,13 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
     "needs": [
      "night"
     ],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -10054,7 +10989,7 @@
      "day": 1,
      "historical": 0,
      "night": 0,
-     "street": 0,
+     "street": 1,
      "unclassified": 2
     },
     "weak": 1
@@ -10075,11 +11010,32 @@
    "photos": [
     {
      "author": "Phillip Pessar",
-     "id": "p-bac06f6a12",
-     "kind": "photo",
+     "captureDate": "2018-12-17",
+     "id": "p-9e4414281d",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "south approach",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Paramount_At_Miami_Worldcenter_December_2018.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2018
+    },
+    {
+     "author": "Phillip Pessar",
+     "id": "p-bac06f6a12",
+     "kind": null,
+     "license": "CC-BY-2.0",
+     "quality": {
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10093,10 +11049,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-48a63f2c03",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -10112,10 +11068,10 @@
     {
      "author": "Godsfriendchuck",
      "id": "p-9bedcbe5e0",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10155,11 +11111,11 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 3,
+    "groundPhotos": 4,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 4,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -10167,7 +11123,7 @@
      "day": 0,
      "historical": 0,
      "night": 1,
-     "street": 2,
+     "street": 3,
      "unclassified": 1
     },
     "weak": 0
@@ -10178,10 +11134,10 @@
     {
      "author": "Elisa.rolle",
      "id": "p-487c2cfbde",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10195,10 +11151,10 @@
     {
      "author": "P. Hughes",
      "id": "p-ea6af3b531",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10248,6 +11204,27 @@
      "usable": true,
      "view": "street",
      "year": 2014
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-bd4c1b6473",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Ocean Drive east frontage",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=4257270914297516&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -10259,27 +11236,24 @@
      "referenceLinks": 0,
      "scope": "low-photo-count"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": true,
-    "strong": 1,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 1,
      "unclassified": 0
     },
@@ -10302,10 +11276,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-57bda9e27d",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10316,6 +11290,27 @@
      "usable": true,
      "view": "street",
      "year": 2026
+    },
+    {
+     "author": "Miami In Focus",
+     "id": "p-adab1f3977",
+     "kind": null,
+     "license": "No open licence shown. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "east rail-side elevation; South at left",
+     "strong": true,
+     "url": "https://miamiinfocus.com/projects/miami-central-parkline-res.html",
+     "usable": true,
+     "view": "night",
+     "year": null
     },
     {
      "author": "Phillip Pessar",
@@ -10368,10 +11363,10 @@
     {
      "author": "Visitor7",
      "id": "p-43b43aed98",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10385,10 +11380,10 @@
     {
      "author": "Tamanoeconomico",
      "id": "p-2254e3f2f5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10402,10 +11397,10 @@
     {
      "author": "MrBill3",
      "id": "p-145fbcf118",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10516,10 +11511,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-375e883f33",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10547,13 +11542,14 @@
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
+     "ground",
      "night"
     ],
-    "needsFallback": false,
-    "strong": 2,
+    "needsFallback": true,
+    "strong": 1,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -10561,10 +11557,10 @@
      "day": 0,
      "historical": 0,
      "night": 0,
-     "street": 2,
+     "street": 1,
      "unclassified": 0
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [
     {
@@ -10603,16 +11599,18 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-30cf79f184",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "Brickell Avenue view",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Plaza_on_Brickell.jpg",
      "usable": true,
      "view": "street",
@@ -10622,27 +11620,24 @@
   },
   "raleigh": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": true,
-    "strong": 1,
+    "strong": 2,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 1
     },
@@ -10665,50 +11660,48 @@
     {
      "author": "Colourpicture Publishers, Inc.",
      "id": "p-63d8cd6206",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Swimming_Pool,_The_Raleigh_01.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1948
     },
     {
      "author": "Colourpicture Publishers, Inc.",
      "id": "p-834a2c1e76",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_The_Raleigh_01.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1942
     },
     {
      "author": "P. Hughes",
      "id": "p-1e07eee153",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10722,10 +11715,10 @@
     {
      "author": "Gottscho-Schleisner Collection",
      "id": "p-febc5abd6b",
-     "kind": "photo",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -10737,34 +11730,50 @@
      "usable": true,
      "view": "unclassified",
      "year": 1941
+    },
+    {
+     "author": "SHVO",
+     "id": "p-2a6e8e09db",
+     "kind": null,
+     "license": "Developer design concept; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Proposed hotel frontage",
+     "strong": true,
+     "url": "https://www.shvo.com/portfolio/the-raleigh-a-rosewood-hotel-and-residences/",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
   "sagamore": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "ground",
-     "night"
-    ],
-    "needsFallback": true,
-    "strong": 1,
+    "needs": [],
+    "needsFallback": false,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 0,
-     "unclassified": 1
+     "night": 1,
+     "street": 4,
+     "unclassified": 0
     },
     "weak": 2
    },
@@ -10783,61 +11792,145 @@
    "known": false,
    "photos": [
     {
-     "author": "Colourpicture Publishers, Inc.",
-     "id": "p-3247eb7e5c",
-     "kind": "historical-print",
-     "license": "PD",
+     "author": "Tamanoeconomico",
+     "captureDate": "2018-11-16",
+     "id": "p-dab2c03110",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "historical-context",
+      "audit": "unaudited",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue west frontage, oblique from south",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Collins_Avenue_%288%29.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2018
+    },
+    {
+     "author": "Colourpicture Publishers, Inc.",
+     "id": "p-3247eb7e5c",
+     "kind": null,
+     "license": "PD",
+     "quality": {
+      "audit": "confirmed-context",
+      "codexHttp": "200",
+      "flags": [
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Sagamore_Hotel_and_Cabana_Club_01.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1955
     },
     {
      "author": "Indies1",
+     "captureDate": "2011-12-23",
      "id": "p-04bd87e17b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
      },
+     "side": "Collins Avenue west frontage",
      "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Sagamore_Hotel_entrance.jpg",
      "usable": true,
-     "view": "unclassified",
+     "view": "street",
      "year": 2011
     },
     {
      "author": "Curt Teich & Co., Chicago (publisher)",
      "id": "p-a44cb54cc4",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_The_Sagamore.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1950
+    },
+    {
+     "author": "Bridge and Tunnel Club",
+     "captureDate": "2010-02-27",
+     "id": "p-61fb8dd156",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue front and lower entry",
+     "strong": true,
+     "url": "https://www.bridgeandtunnelclub.com/bigmap/outoftown/florida/miami/miamibeach/collinsavenue/02-27-10/index.htm",
+     "usable": true,
+     "view": "night",
+     "year": 2010
+    },
+    {
+     "author": "mapfool (Mapillary)",
+     "captureDate": "2023-10-17",
+     "id": "p-08ce692b9a",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Southwest oblique of Collins entrance and lower west wall",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=2932306170243624&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2023
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-047205143a",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Northwest oblique of Collins frontage",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=522860628875998&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -10927,10 +12020,10 @@
     {
      "author": "Averette at English Wikipedia",
      "id": "p-21079bed48",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -10963,7 +12056,7 @@
      "night"
     ],
     "fallbackRefs": {
-     "construction": 2,
+     "construction": 1,
      "night": 1,
      "street": 2
     },
@@ -10991,22 +12084,12 @@
    "fallbacks": [
     {
      "codexHttp": "200",
-     "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/12/1796850278115.jpeg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
-     "linkOnly": true,
-     "quality": "unverified",
-     "sourceUrl": "https://floridayimby.com/2026/12/vertical-construction-advances-at-santanders-50-story-brickell-tower.html",
-     "type": "link-only-construction-photograph",
-     "view": "construction"
-    },
-    {
-     "codexHttp": "200",
      "imageUrl": "https://floridayimby.com/wp-content/uploads/2026/12/1796850286016.jpeg",
-     "licenseNote": "No open licence documented: reference only, never shipped.",
+     "licenseNote": "Published image. No open licence shown; link only.",
      "linkOnly": true,
      "quality": "unverified",
      "sourceUrl": "https://floridayimby.com/2026/12/vertical-construction-advances-at-santanders-50-story-brickell-tower.html",
-     "type": "link-only-construction-photograph",
+     "type": null,
      "view": "construction"
     },
     {
@@ -11071,27 +12154,23 @@
      "referenceLinks": 1,
      "scope": "south-beach-hotel"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 4,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 5,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 2,
+     "night": 1,
+     "street": 4,
      "unclassified": 0
     },
     "weak": 2
@@ -11113,10 +12192,10 @@
     {
      "author": "Willem van de Poll",
      "id": "p-b90bc16db7",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11149,44 +12228,105 @@
      "year": 2025
     },
     {
-     "author": "Curt Teich & Co., Chicago (publisher)",
-     "id": "p-61400f98d3",
-     "kind": "historical-print",
-     "license": "PD",
+     "author": "P. Hughes",
+     "captureDate": "2025-10-31",
+     "id": "p-57272fe437",
+     "kind": null,
+     "license": "CC-BY-4.0",
      "quality": {
-      "audit": "historical-context",
+      "audit": "unaudited",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Oblique exterior with Shelborne roof sign",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Partial_view_of_Shelborne_Hotel.jpg",
+     "usable": true,
+     "view": "street",
+     "year": 2025
+    },
+    {
+     "author": "Curt Teich & Co., Chicago (publisher)",
+     "id": "p-61400f98d3",
+     "kind": null,
+     "license": "PD",
+     "quality": {
+      "audit": "confirmed-context",
+      "codexHttp": "200",
+      "flags": [
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_The_Shelborne,_Nautilus_and_Shore_Club_Hotels.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1951
     },
     {
      "author": "York Litho Corp.",
      "id": "p-57218803d7",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_The_Shelborne_Hotel.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1960
+    },
+    {
+     "author": "Codera23",
+     "captureDate": "2019-03-04",
+     "id": "p-a024da1cf1",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue entry and upper brows",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Shelborne.jpg",
+     "usable": true,
+     "view": "night",
+     "year": 2019
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-06",
+     "id": "p-574fe899fd",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "South side and east tower wing",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=248772937031316&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
@@ -11234,10 +12374,10 @@
     {
      "author": "B137",
      "id": "p-e43673c4e8",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11251,10 +12391,10 @@
     {
      "author": "B137",
      "id": "p-ed4a93c7f1",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11268,10 +12408,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-96d7f3ec56",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11292,26 +12432,22 @@
      "referenceLinks": 0,
      "scope": "low-photo-count"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 2,
      "unclassified": 0
     },
@@ -11333,11 +12469,32 @@
    "photos": [
     {
      "author": "Rhododendrites",
-     "id": "p-449ee9a078",
-     "kind": "photo",
+     "captureDate": "2024-12-06 00:02:17",
+     "id": "p-2d146243a4",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "southwest facade and striped podium",
+     "strong": true,
+     "url": "https://commons.wikimedia.org/wiki/File:Brickell_at_night_(60052p).jpg",
+     "usable": true,
+     "view": "night",
+     "year": 2024
+    },
+    {
+     "author": "Rhododendrites",
+     "id": "p-449ee9a078",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -11353,10 +12510,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-fe3ce28488",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11399,8 +12556,7 @@
      "scope": "low-photo-count"
     },
     "fallbackCovers": [
-     "ground",
-     "night"
+     "ground"
     ],
     "fallbackRefs": {
      "night": 1,
@@ -11409,18 +12565,17 @@
     "groundPhotos": 1,
     "hasNightLook": true,
     "needs": [
-     "ground",
-     "night"
+     "ground"
     ],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 1,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 1,
      "unclassified": 0
     },
@@ -11453,10 +12608,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-da3c47242e",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11485,6 +12640,27 @@
      "usable": true,
      "view": "construction",
      "year": 2017
+    },
+    {
+     "author": "Building operator gallery",
+     "captureDate": "2018-04-09",
+     "id": "p-ff842e6a17",
+     "kind": null,
+     "license": "No open licence shown. Link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "entrance and lower zigzag facade",
+     "strong": true,
+     "url": "https://www.livesolitair.com/",
+     "usable": true,
+     "view": "night",
+     "year": 2018
     }
    ]
   },
@@ -11520,11 +12696,11 @@
    "coverage": {
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 6,
+    "groundPhotos": 5,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 7,
+    "strong": 6,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -11533,9 +12709,9 @@
      "historical": 0,
      "night": 1,
      "street": 0,
-     "unclassified": 5
+     "unclassified": 4
     },
-    "weak": 0
+    "weak": 1
    },
    "fallbacks": [],
    "known": true,
@@ -11562,15 +12738,17 @@
     {
      "author": "Jedi94",
      "id": "p-0c9f0c82c3",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Southeast_Financial_Center,_June_2016.jpg",
      "usable": true,
      "view": "unclassified",
@@ -11596,10 +12774,10 @@
     {
      "author": "Gzzz",
      "id": "p-08768dfb79",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11613,10 +12791,10 @@
     {
      "author": "Gzzz",
      "id": "p-6f7096a38f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11630,10 +12808,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-876bd2b035",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11647,10 +12825,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-03fbf9e74b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11715,10 +12893,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-9316772d43",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11818,10 +12996,10 @@
     {
      "author": "BrilliantMiami",
      "id": "p-51996883c6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -11837,10 +13015,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-0567d94076",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11917,10 +13095,10 @@
     {
      "author": "P. Hughes",
      "id": "p-4bb04c283b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -11934,21 +13112,20 @@
     {
      "author": "Curt Teich & Co., Chicago (publisher)",
      "id": "p-129887d0c4",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_The_Tides_Hotel.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1950
     },
     {
@@ -11997,27 +13174,23 @@
      "referenceLinks": 1,
      "scope": "south-beach-hotel"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 2,
+     "night": 1,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 2
@@ -12039,10 +13212,10 @@
     {
      "author": "P. Hughes",
      "id": "p-a5a90da06a",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12057,10 +13230,10 @@
     {
      "author": "P. Hughes",
      "id": "p-26d1acddbe",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12075,10 +13248,10 @@
     {
      "author": "P. Hughes",
      "id": "p-b0e6987106",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -12094,10 +13267,10 @@
     {
      "author": "https://www.loc.gov/pictures/item/fl0291.photos.052158p",
      "id": "p-420f300d40",
-     "kind": "photo",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -12109,6 +13282,48 @@
      "usable": true,
      "view": "unclassified",
      "year": 1980
+    },
+    {
+     "author": "mapfool (Mapillary)",
+     "captureDate": "2023-10-17",
+     "id": "p-f0b96371ce",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue west lower wall",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=297273779901163&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2023
+    },
+    {
+     "author": "The Tony Hotel South Beach",
+     "id": "p-9dad9dfde8",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Elevated Collins Avenue and 8th Street corner",
+     "strong": true,
+     "url": "https://www.thetonyhotel.com/our-hotel.htm",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -12273,10 +13488,10 @@
     {
      "author": "Dan Lundberg",
      "id": "p-2b2f72ebb9",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-2.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12290,10 +13505,10 @@
     {
      "author": "Visitor7",
      "id": "p-6e63d49ec7",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12307,10 +13522,10 @@
     {
      "author": "P. Hughes",
      "id": "p-c9a632df11",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12434,10 +13649,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-f1721f7204",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -12544,10 +13759,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-f1721f7204",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -12623,10 +13838,10 @@
     {
      "author": "Phillip Pessar",
      "id": "p-cb8a1f4577",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12641,16 +13856,18 @@
      "author": "Phillip Pessar",
      "captureDate": "2026-10-19",
      "id": "p-820d1e22b9",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed-context",
       "codexHttp": "200",
-      "flags": [],
+      "flags": [
+       "context-only"
+      ],
       "status": "unverified"
      },
      "side": "southeast, looking northwest from Bayfront Park",
-     "strong": true,
+     "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Waldorf_Astoria_Hotel_and_Residences_Construction_Downtown_Miami_-_55599190402.jpg",
      "usable": true,
      "view": "construction",
@@ -12660,18 +13877,16 @@
      "author": "Phillip Pessar",
      "captureDate": "2026-10-19",
      "id": "p-422e947f32",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
      "side": "Close upward street oblique",
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Waldorf_Astoria_Hotel_and_Residences_Construction_Downtown_Miami_-_55600612240.jpg",
      "usable": true,
      "view": "construction",
@@ -12680,10 +13895,10 @@
     {
      "author": "Hector Ossa J.",
      "id": "p-9d34c990c4",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12716,10 +13931,10 @@
     {
      "author": "Flying pencil",
      "id": "p-4d53e7c800",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12759,10 +13974,10 @@
     {
      "author": "P. Hughes",
      "id": "p-3492797c2f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12795,10 +14010,10 @@
     {
      "author": "Visitor7",
      "id": "p-d6783b838b",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12812,10 +14027,10 @@
     {
      "author": "Visitor7",
      "id": "p-28da8fc4e8",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12836,28 +14051,23 @@
      "referenceLinks": 1,
      "scope": "low-photo-count"
     },
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
-    "groundPhotos": 1,
+    "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "ground",
-     "night"
-    ],
-    "needsFallback": true,
-    "strong": 1,
+    "needs": [],
+    "needsFallback": false,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
-     "street": 1,
+     "night": 1,
+     "street": 2,
      "unclassified": 0
     },
     "weak": 1
@@ -12879,30 +14089,29 @@
     {
      "author": "Colourpicture Publishers, Inc., Boston (publisher)",
      "id": "p-bf74f48392",
-     "kind": "historical-print",
+     "kind": null,
      "license": "PD",
      "quality": {
-      "audit": "historical-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
-       "context-only",
-       "historical"
+       "context-only"
       ],
       "status": "unverified"
      },
      "strong": false,
      "url": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Hotel_Webster.jpg",
      "usable": true,
-     "view": "historical",
+     "view": "unclassified",
      "year": 1950
     },
     {
      "author": "P. Hughes",
      "id": "p-bd6678cecc",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12913,6 +14122,48 @@
      "usable": true,
      "view": "street",
      "year": 2024
+    },
+    {
+     "author": "teddy73 (Mapillary)",
+     "captureDate": "2023-12-30",
+     "id": "p-d5932c49f0",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue east frontage oblique from north",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=358377706811784&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2023
+    },
+    {
+     "author": "W Magazine editorial gallery",
+     "id": "p-4e80a7132d",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Collins Avenue west facade",
+     "strong": true,
+     "url": "https://www.wmagazine.com/story/the-webster-miami-goes-ecommer",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   },
@@ -12920,11 +14171,11 @@
    "coverage": {
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -12933,9 +14184,9 @@
      "historical": 0,
      "night": 1,
      "street": 0,
-     "unclassified": 2
+     "unclassified": 3
     },
-    "weak": 3
+    "weak": 2
    },
    "fallbacks": [],
    "known": true,
@@ -12962,10 +14213,10 @@
     {
      "author": "Daniel Christensen",
      "id": "p-598d39fb13",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -12979,10 +14230,10 @@
     {
      "author": "B137",
      "id": "p-3c84e7a3ce",
-     "kind": "photo",
+     "kind": null,
      "license": "CC0-1.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -13017,17 +14268,15 @@
     {
      "author": "Daniel Christensen",
      "id": "p-80122b4a2f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed",
       "codexHttp": "200",
-      "flags": [
-       "context-only"
-      ],
+      "flags": [],
       "status": "unverified"
      },
-     "strong": false,
+     "strong": true,
      "url": "https://commons.wikimedia.org/wiki/File:Wells_Fargo_Center,_Miami_(main_entrance).jpg",
      "usable": true,
      "view": "unclassified",
@@ -13036,10 +14285,10 @@
     {
      "author": "Jedi94",
      "id": "p-3d18e538a5",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13124,10 +14373,10 @@
     {
      "author": "No machine-readable author provided. Averette assumed (based on copyright claims).",
      "id": "p-96c3f6c457",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-3.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13151,11 +14400,11 @@
     },
     "fallbackCovers": [],
     "fallbackRefs": {},
-    "groundPhotos": 2,
+    "groundPhotos": 3,
     "hasNightLook": true,
     "needs": [],
     "needsFallback": false,
-    "strong": 3,
+    "strong": 4,
     "unusable": 0,
     "views": {
      "aerial": 0,
@@ -13163,7 +14412,7 @@
      "day": 0,
      "historical": 0,
      "night": 1,
-     "street": 2,
+     "street": 3,
      "unclassified": 0
     },
     "weak": 1
@@ -13174,10 +14423,10 @@
     {
      "author": "P. Hughes",
      "id": "p-e41e139be1",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13192,10 +14441,10 @@
     {
      "author": "P. Hughes",
      "id": "p-93d2d8b621",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13229,10 +14478,10 @@
     {
      "author": "Gzzz",
      "id": "p-4970ed8ab6",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -13244,31 +14493,48 @@
      "usable": true,
      "view": "unclassified",
      "year": 2016
+    },
+    {
+     "author": "microsoft (Mapillary)",
+     "captureDate": "2015-02-03",
+     "id": "p-a78ca45221",
+     "kind": null,
+     "license": "CC-BY-SA-4.0",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "East frontage from Ocean Drive",
+     "strong": true,
+     "url": "https://www.mapillary.com/app/?pKey=311694840516212&focus=photo",
+     "usable": true,
+     "view": "street",
+     "year": 2015
     }
    ]
   },
   "wolfsonian": {
    "coverage": {
-    "fallbackCovers": [
-     "night"
-    ],
+    "fallbackCovers": [],
     "fallbackRefs": {
      "night": 1
     },
     "groundPhotos": 2,
     "hasNightLook": true,
-    "needs": [
-     "night"
-    ],
+    "needs": [],
     "needsFallback": false,
-    "strong": 2,
+    "strong": 3,
     "unusable": 0,
     "views": {
      "aerial": 0,
      "construction": 0,
      "day": 0,
      "historical": 0,
-     "night": 0,
+     "night": 1,
      "street": 0,
      "unclassified": 2
     },
@@ -13291,10 +14557,10 @@
     {
      "author": "Dcurator",
      "id": "p-d985974885",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13308,10 +14574,10 @@
     {
      "author": "Peter Clericuzio",
      "id": "p-70e9c0d306",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-3.0",
      "quality": {
-      "audit": "visual-context",
+      "audit": "confirmed-context",
       "codexHttp": "200",
       "flags": [
        "context-only"
@@ -13331,10 +14597,10 @@
     {
      "author": "Acroterion",
      "id": "p-9f4232771f",
-     "kind": "photo",
+     "kind": null,
      "license": "CC-BY-SA-4.0",
      "quality": {
-      "audit": "visual-consistent",
+      "audit": "confirmed",
       "codexHttp": "200",
       "flags": [],
       "status": "unverified"
@@ -13344,6 +14610,27 @@
      "usable": true,
      "view": "unclassified",
      "year": 2012
+    },
+    {
+     "author": "Miami’s Community Newspapers",
+     "id": "p-1320538b11",
+     "kind": null,
+     "license": "No open licence confirmed; link only.",
+     "quality": {
+      "audit": "unaudited",
+      "codexHttp": "200",
+      "flags": [
+       "capture-year-unknown",
+       "identity-unaudited"
+      ],
+      "status": "unverified"
+     },
+     "side": "Washington Avenue and 10th Street corner",
+     "strong": true,
+     "url": "https://communitynewspapers.com/miami-beach-news/the-wolfsonian-fiu/",
+     "usable": true,
+     "view": "night",
+     "year": null
     }
    ]
   }
@@ -13351,31 +14638,42 @@
  "meta": {
   "generated": "2026-12-11",
   "inputs": {
-   "appearance/hero-night-looks.csv": "handoff-5b v1",
-   "appearance/lifeguard-colour-additions.csv": "handoff-5b v3",
-   "appearance/night-look-additions.csv": "handoff-5b v3",
+   "appearance/hero-night-looks.csv": "handoff-6b v4",
+   "appearance/lifeguard-colour-additions.csv": "handoff-6b v4",
+   "appearance/night-look-additions.csv": "handoff-6b v4",
+   "massing/construction-floor-evidence.csv": "handoff-6b v4",
    "massing/construction-stage-additions.csv": "handoff-5b v3",
    "massing/downtown-6th-height-verification.csv": "handoff-5b v1",
    "massing/shaft-shape-additions.csv": "handoff-5b v3",
+   "photos/additional-downtown-ground-views.csv": "handoff-6b v4",
    "photos/capture-year-verification.csv": "handoff-5b v1",
-   "photos/construction-photo-views.csv": "handoff-5b v1",
-   "photos/construction-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/construction-photo-views.csv": "handoff-6b v4",
+   "photos/construction-visual-fallbacks.csv": "handoff-6b v4",
    "photos/downtown-priority-ground-views.csv": "handoff-6b v4",
    "photos/downtown-priority-visual-fallbacks.csv": "handoff-6b v4",
+   "photos/freedom-tower-current-evening.csv": "handoff-6b v4",
    "photos/hero-night-photo-additions.csv": "handoff-5b v1",
    "photos/hero-visual-fallbacks.csv": "handoff-5b v1",
    "photos/inherited-commons-subject-audit.csv": "handoff-5b v1",
    "photos/inherited-non-commons-subject-audit.csv": "handoff-5b v1",
+   "photos/inherited-photo-subject-audit-001-106.csv": "handoff-6b v4",
+   "photos/inherited-photo-subject-audit-107-212.csv": "handoff-6b v4",
    "photos/landmark-photos-additions.csv": "handoff-5b v3",
    "photos/landmark-street-coverage.csv": "handoff-5b v1",
    "photos/landmark-street-photo-views.csv": "handoff-5b v1",
    "photos/landmark-street-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/lifeguard-8th-reference-views.csv": "handoff-6b v4",
+   "photos/lifeguard-stand-photo-additions.csv": "handoff-6b v4",
+   "photos/miami-tower-current-evening.csv": "handoff-6b v4",
    "photos/night-visual-fallbacks.csv": "handoff-5b v1",
+   "photos/ordinary-mainland-night-sources.csv": "handoff-6b v4",
    "photos/ordinary-night-photo-additions.csv": "handoff-5b v1",
    "photos/photo-attribution.csv": "handoff-5b v3",
    "photos/priority-open-ground-coverage.csv": "handoff-6b v4",
    "photos/priority-open-ground-rendering-fallbacks.csv": "handoff-6b v4",
    "photos/priority-open-ground-tower-views.csv": "handoff-6b v4",
+   "photos/south-beach-ground-view-additions.csv": "handoff-6b v4",
+   "photos/south-beach-night-looks.csv": "handoff-6b v4",
    "transit/brickell-station-order-verification.csv": "handoff-5b v1",
    "transit/transit-stations-additions.csv": "handoff-5b v3"
   },

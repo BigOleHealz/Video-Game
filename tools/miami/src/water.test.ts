@@ -210,8 +210,8 @@ describe('Miami ground, bridges, marinas and port', () => {
     const p = read<{ terminalG: { assetStatus: string; stage?: string }; cargoYard: { groups: unknown[]; distinctGroups: number } }>('port.json');
     expect(p.terminalG.assetStatus).toBe('under_construction');
     expect(p.terminalG.stage).toMatch(/steel/i);
-    expect(p.cargoYard.distinctGroups).toBe(25);
-    expect(p.cargoYard.groups).toHaveLength(29);
+    expect(p.cargoYard.distinctGroups).toBe(9);
+    expect(p.cargoYard.groups).toHaveLength(9);
   });
 });
 

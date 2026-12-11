@@ -832,8 +832,16 @@ def build_port(S, local, screen, gen):
     for f in yard["features"]:
         p = screen.row("islands/dodge-island-portmiami/cargo-yard-blocks-v3.geojson", f["properties"], ["source_url"])
         if p:
-            c = f["geometry"]["coordinates"]
-            groups.append([round(c[0], 1), round(c[1], 1), p["status"], p["visual_sector"]])
+            g = f["geometry"]
+            if g["type"] == "Polygon":   # 6c: Dec 2026 storage polygons (~10 m source pixels); keep the ring and a centroid
+                ring = g["coordinates"][0]
+                cx = sum(q[0] for q in ring) / len(ring)
+                cz = sum(q[1] for q in ring) / len(ring)
+                groups.append([round(cx, 1), round(cz, 1), p.get("status") or "polygon", p.get("visual_sector") or p.get("kind", ""),
+                               [[round(q[0], 1), round(q[1], 1)] for q in ring], p.get("area_ha_approx")])
+            else:
+                c = g["coordinates"]
+                groups.append([round(c[0], 1), round(c[1], 1), p["status"], p["visual_sector"]])
     groups.sort()
     ym = yard["metadata"]
     fleet = []
@@ -864,8 +872,8 @@ def build_port(S, local, screen, gen):
     out = {"generated": gen,
            "format": "features: Point pt / LineString pts / Polygon rings in local metres; heights m (structural above grade unless *Navd88)",
            "features": features, "kinds": dict(sorted(Counter(f["kind"] for f in features).items())),
-           "cargoYard": {"format": "[x, z, counted|uncertain, sector]", "groups": groups, "observed": ym.get("observation_date"),
-                         "distinctGroups": ym.get("distinct_visible_storage_groups"), "uncertainExcluded": ym.get("uncertain_groups_excluded"),
+           "cargoYard": {"format": "[x, z, counted|uncertain|polygon, sector, ring?, areaHa?] (ring and area only on the Dec 2026 polygons)", "groups": groups, "observed": ym.get("observation_date"),
+                         "distinctGroups": ym.get("distinct_visible_storage_groups") or len(groups), "uncertainExcluded": ym.get("uncertain_groups_excluded"),
                          "note": "Visible container storage groups in the Nov 2025 ortho, before the June 2026 yard phase II; the operator block count is unverified."},
            "cranes": {"fleet": fleet, "observed": observed, "note": "13 operating ids; matches between ids and the 2025 rail positions are unresolved."},
            "typicalShips": ships,

@@ -48,7 +48,8 @@ FILES = {
 
 NUM = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
 PAIR = re.compile(rf"\[(\s*)({NUM})(\s*,\s*)({NUM})(\s*)\]")
-ORIGIN = re.compile(rf'("miamiOrigin"\s*:\s*\[\s*)({NUM})(\s*,\s*)({NUM})(\s*\])')
+# How a file records the origin it was written with: a `miamiOrigin` pair, or (civic.json) a frame note in words.
+ORIGIN = re.compile(rf'("miamiOrigin"\s*:\s*\[\s*|local metres \+ \[\s*)({NUM})(\s*,\s*)({NUM})(\s*\])')
 
 
 def fmt(value: Decimal) -> str:
@@ -129,6 +130,8 @@ def blank(doc, fields):
             for k, v in d.items():
                 if k == "miamiOrigin":
                     d[k] = [0, 0]
+                elif isinstance(v, str) and ORIGIN.search(v):
+                    d[k] = ORIGIN.sub("", v)
                 else:
                     origins(v)
         elif isinstance(d, list):
@@ -145,7 +148,7 @@ def recorded_origin(text: str):
 
 def main() -> int:
     target = (Decimal(repr(frame.MIAMI_ORIGIN[0])), Decimal(repr(frame.MIAMI_ORIGIN[1])))
-    # The origin the data stands at: every file that records one must agree (handfix.json, landmarks.json and civic.json
+    # The origin the data stands at: every file that records one must agree (handfix.json and landmarks.json
     # don't record one and move with the rest, so never run this on a tree where only some files were moved: after a
     # merge that brought data in, take that data whole from the other side first).
     texts = {p: p.read_text("utf-8") for p in FILES if p.exists()}
