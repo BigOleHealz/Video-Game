@@ -124,6 +124,18 @@ export interface Furniture {
   tint: number;
   /** Where it is held up, if not under itself: the stairs hang off the landing they start from (destruction furnitureOwners). */
   anchor?: { x: number; z: number };
+  /** Its collision box where that differs from what you see (Item.hit). */
+  hit?: FurnitureHit;
+}
+
+/**
+ * A solid item's collision box when it isn't the item itself: its depth and the offset of its centre along the
+ * item's own z. A coffee table's box runs on to the sofa beside it, so the 0.4 m gap between them (narrower than a
+ * walker) has no corner to jam in: a walker pushed into one ground through 20 slide iterations a tick (issue #1655).
+ */
+export interface FurnitureHit {
+  d: number;
+  oz: number;
 }
 
 /**
@@ -616,6 +628,7 @@ interface Item {
   oz?: number;
   /** Extra quarter turns relative to the group. */
   turn?: number;
+  hit?: FurnitureHit;
 }
 
 const FABRIC = [0x5b6b7a, 0x8a5a44, 0x46604f, 0x9b8b74, 0x3f4a5c, 0xa86f4c, 0x6d4f6b];
@@ -708,7 +721,7 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavou
       for (let i = 0; i < Math.max(2, Math.round(area / 110)); i++) {
         out.push({ w: 2.4, d: 3.2, free: true, spread: true, items: [
           { kind: 'sofa', w: 2.1, d: 0.9, h: 0.8, solid: true, tint: fabric, ox: 0, oz: -1.15 },
-          { kind: 'coffee-table', w: 1.2, d: 0.6, h: 0.4, solid: true, tint: wood, ox: 0, oz: 0 },
+          { kind: 'coffee-table', w: 1.2, d: 0.6, h: 0.4, solid: true, tint: wood, ox: 0, oz: 0, hit: { d: 1.4, oz: 0 } },
           { kind: 'sofa', w: 2.1, d: 0.9, h: 0.8, solid: true, tint: fabric, ox: 0, oz: 1.15, turn: 2 },
         ] });
       }
@@ -721,7 +734,7 @@ function groupsFor(use: RoomUse, room: PlanRect, rng: { next(): number }, flavou
         // A sofa with a coffee table in front of it.
         { w: 2.2, d: 2.0, items: [
           { kind: 'sofa', w: 2.1, d: 0.9, h: 0.85, solid: true, tint: fabric, ox: 0, oz: -0.55 },
-          { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65 },
+          { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65, hit: { d: 1.05, oz: -0.225 } },
         ] },
         one({ kind: 'tv', w: 1.7, d: 0.45, h: 0.55, solid: true, tint: wood }, false),
       ];
@@ -837,7 +850,7 @@ function householdGroups(home: Household, use: RoomUse, room: PlanRect, rng: { n
   const roomD = room.z1 - room.z0;
   const sofa = (tint: number): Group => ({ w: 2.2, d: 2.0, items: [
     { kind: 'sofa', w: 2.1, d: 0.9, h: 0.85, solid: true, tint, ox: 0, oz: -0.55 },
-    { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65 },
+    { kind: 'coffee-table', w: 1.1, d: 0.6, h: 0.42, solid: true, tint: wood, ox: 0, oz: 0.65, hit: { d: 1.05, oz: -0.225 } },
   ] });
   const tv = one({ kind: 'tv', w: 1.7, d: 0.45, h: 0.55, solid: true, tint: wood }, false);
   const board = (tint: number): Group => one({ kind: 'surfboard', w: 2.0, d: 0.08, h: 0.52, solid: false, tint }, false);
@@ -990,7 +1003,7 @@ function furnish(room: WalkInRoom, floor: number, partitions: WalkInPartition[],
       // Local x turns to (cos, -sin), local z to (sin, cos): the usual yaw about +y.
       const x = cx + ox * c + oz * s;
       const z = cz - ox * s + oz * c;
-      out.push({ kind: it.kind, x, y: floor, z, yaw: yaw + ((it.turn ?? 0) * Math.PI) / 2, w: it.w, d: it.d, h: it.h, storey: room.storey, solid: it.solid, tint: it.tint });
+      out.push({ kind: it.kind, x, y: floor, z, yaw: yaw + ((it.turn ?? 0) * Math.PI) / 2, w: it.w, d: it.d, h: it.h, storey: room.storey, solid: it.solid, tint: it.tint, ...(it.hit && { hit: it.hit }) });
     }
   };
   const footprint = (cx: number, cz: number, w: number, d: number, yaw: number): PlanRect => {
