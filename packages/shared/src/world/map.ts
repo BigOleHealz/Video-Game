@@ -8,6 +8,7 @@ import { VOLLEY_COURT } from '../leisure/volleyball';
 import { SKYDIVE_COURSES } from '../skydive/rules';
 import { RAMP_LENGTH, rampsIn } from './stunts';
 import { BANK_DOOR } from '../bank/geometry';
+import { bankDoorOf, EPHUE_BANK } from '../bank/sites';
 import { CASINO_DOOR } from '../casino/geometry';
 import { FUEL_SITES } from '../fuel';
 import { DIVE_TOWER } from '../dive';
@@ -106,6 +107,7 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   const centre = (l: Land): { x: number; z: number } => ({ x: (l.west + l.east) / 2, z: (l.north + l.south) / 2 });
 
   building('bank', PoiKind.Bank, 'Bank', BANK_DOOR);
+  building(EPHUE_BANK.buildingId, PoiKind.Bank, EPHUE_BANK.name, bankDoorOf(EPHUE_BANK));
   building('casino', PoiKind.Casino, 'Casino', CASINO_DOOR);
   // The gun store (gun-store.ts), at its shop's front door on the street side.
   const guns = buildings.find((q) => q.id === GUN_STORE_BUILDING);

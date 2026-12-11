@@ -218,6 +218,8 @@ interface Ped {
   party?: boolean | undefined;
   act?: number | undefined;
   fixedY?: number | undefined;
+  /** A posted person's ground height at their post, found once (the ground is costly to ask on some islands, and they don't move). */
+  restY?: number | undefined;
   stance?: number | undefined;
   /** On fire and running about blindly (panic.ts), off the sidewalk graph and deaf to everything else. */
   panic?: boolean | undefined;
@@ -248,7 +250,7 @@ export interface DogOwner {
   fleeZ: number;
 }
 
-const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined, isle: undefined } as const;
+const PED_LATER = { posted: undefined, begs: undefined, cowerUntil: undefined, pauseUntil: undefined, calling: undefined, errand: undefined, route: undefined, dwellUntil: undefined, party: undefined, act: undefined, fixedY: undefined, restY: undefined, stance: undefined, panic: undefined, bodyTicks: undefined, fly: undefined, landHurt: undefined, isle: undefined } as const;
 
 /**
  * Server-side pedestrians: people walking the sidewalk graph, waiting at crosswalks for the traffic
@@ -665,6 +667,7 @@ export class Pedestrians {
   steer(id: number, x: number, z: number, yaw: number, y?: number): void {
     const p = this.peds.get(id);
     if (!p?.posted || p.party || p.health <= 0 || p.downUntil || p.knockAt || p.fight) return;
+    if (p.x !== x || p.z !== z) p.restY = undefined;
     p.x = x;
     p.z = z;
     p.yaw = yaw;
@@ -1004,7 +1007,8 @@ export class Pedestrians {
     this.alive.length = 0;
     for (const p of this.peds.values()) {
       // On a bridge's deck, up its ramps (bridge.ts); the street everywhere else.
-      p.y = p.fixedY ?? this.sim.physics.roadAt(p.x, p.z);
+      // Someone posted and standing at their post is on the same ground every tick: ask once.
+      p.y = p.fixedY ?? (p.posted && !p.party && !p.downUntil && !p.knockAt ? (p.restY ??= this.sim.physics.roadAt(p.x, p.z)) : this.sim.physics.roadAt(p.x, p.z));
       if (p.health > 0) this.alive.push(p);
     }
     if (tick % 20 === 0) {

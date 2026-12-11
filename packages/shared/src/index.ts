@@ -203,4 +203,5 @@ export * from './warship-deck';
 export * from './world/places';
 export * from './world/pilar-camp';
 export * from './world/pilar-camp-people';
+export * from './world/ephue-protest';
 export * from './near';

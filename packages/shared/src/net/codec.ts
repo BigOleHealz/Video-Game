@@ -309,6 +309,8 @@ export interface VehicleSnapshot {
 }
 
 /** A pedestrian (server NPC). `y` is always 0 on the wire. */
+/** The protesters outside Ephue Bank (shared/world/ephue-protest.ts) have `look` from here (PROTEST_LOOK + their index), below the camp's 96. */
+export const PROTEST_LOOK = 80;
 /**
  * The people who live in the camp under the highway on Cayo Pilar (world/pilar-camp-people.ts) have `look` from here
  * up to LUCERO_LOOK: CAMP_LOOK + the street body they wear (an index into the street cast, below PED_LOOKS), drawn in
