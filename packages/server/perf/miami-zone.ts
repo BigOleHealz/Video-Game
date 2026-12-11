@@ -59,12 +59,24 @@ const room = make(CITY_WITH_BASE);
 run(room, 300);
 const idle = run(room, TICKS);
 const memIdle = mem();
+const wakeStart = performance.now();
 const start = room.startAt('miami')!;
+const wakeMs = performance.now() - wakeStart;
 const visitor = room.addPlayer(start);
+// The buildings fill in a couple of tiles a tick (miami-zone.ts): the worst tick while they do, and how long it takes.
+let fillTicks = 0;
+let fillWorst = 0;
+while (!room.miami.filled && fillTicks < 3000) {
+  const t = performance.now();
+  room.step();
+  fillWorst = Math.max(fillWorst, performance.now() - t);
+  fillTicks++;
+}
 run(room, 60);
 const awake = run(room, TICKS);
 const memAwake = mem();
 const colliders = room.sim.physics.zoneBuilt('miami');
+const meshes = room.sim.physics.zoneMeshCount('miami');
 room.removePlayer(visitor.id);
 run(room, 6 * 30);
 const memAfter = mem();
@@ -73,5 +85,5 @@ room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
-console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders`);
+console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes; waking took ${wakeMs.toFixed(0)} ms (the start's buildings with it); the rest filled in over ${fillTicks} ticks, worst ${fillWorst.toFixed(2)} ms`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CITY_WITH_BASE, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
+import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -27,6 +28,12 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     const visitor = room.addPlayer(start!);
     for (let i = 0; i < 30; i++) room.step();
     expect(physics.zoneBuilt('miami')).toBeGreaterThan(MIAMI_LANDS.length);
+    // The buildings round the start came with the wake; the rest fill in a tile a tick (MI3: every building solid).
+    const nearStart = physics.zoneMeshCount('miami');
+    expect(nearStart).toBeGreaterThan(0);
+    for (let i = 0; i < 600 && !room.miami.filled; i++) room.step();
+    expect(room.miami.filled).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).tileCount);
     // Standing on the slab, not sunk into the sea.
     expect(room.sim.players.get(visitor.id)!.y).toBeGreaterThan(-0.2);
     // They go home: the zone lingers a minute, then everything it made is gone.
@@ -36,6 +43,7 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     for (let i = 0; i < Math.round(2 / TICK_DT); i++) room.step();
     expect(room.miami.active).toBe(false);
     expect(physics.colliderCount).toBe(idle);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
     expect(room.sim.players.has(home.id)).toBe(true);
     room.dispose();
   }, 120_000);

@@ -1276,8 +1276,9 @@ export class PhysicsWorld {
     return true;
   }
 
-  /** Frees everything buildZone made for the zone. True if it was built. */
+  /** Frees everything buildZone made for the zone, and its meshes (addZoneMesh). True if it was built. */
   freeZone(zone: NonNullable<Land['zone']>): boolean {
+    this.freeZoneMeshes(zone);
     const made = this.zoneColliders.get(zone);
     if (!made) return false;
     for (const c of made) {
@@ -1288,6 +1289,40 @@ export class PhysicsWorld {
     this.zoneColliders.delete(zone);
     this.dirty = true;
     return true;
+  }
+
+  /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by tile key, while it's built. */
+  private readonly zoneMeshes = new Map<string, Map<number, RAPIER.Collider>>();
+
+  /**
+   * Adds one static triangle mesh to a built zone (a tile of Miami's buildings: solid to walkers, cars, boats, aircraft
+   * and shots, and stood on at its roofs). freeZone frees it with the zone. False if the zone isn't built or the tile is in.
+   */
+  addZoneMesh(zone: NonNullable<Land['zone']>, mesh: { key: number; x: number; z: number; vertices: Float32Array; indices: Uint32Array }): boolean {
+    if (!this.zoneColliders.has(zone) || !mesh.indices.length) return false;
+    const tiles = this.zoneMeshes.get(zone) ?? this.zoneMeshes.set(zone, new Map()).get(zone)!;
+    if (tiles.has(mesh.key)) return false;
+    tiles.set(mesh.key, this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z)));
+    this.dirty = true;
+    return true;
+  }
+
+  /** Whether a zone holds a mesh for this tile key. */
+  hasZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
+    return this.zoneMeshes.get(zone)?.has(key) ?? false;
+  }
+
+  /** How many meshes a zone holds (tests and the debug readout). */
+  zoneMeshCount(zone: NonNullable<Land['zone']>): number {
+    return this.zoneMeshes.get(zone)?.size ?? 0;
+  }
+
+  private freeZoneMeshes(zone: NonNullable<Land['zone']>): void {
+    const tiles = this.zoneMeshes.get(zone);
+    if (!tiles) return;
+    for (const c of tiles.values()) this.world.removeCollider(c, false);
+    this.zoneMeshes.delete(zone);
+    this.dirty = true;
   }
 
   /** Whether the zone's colliders are built, and how many (tests and the debug readout). */
