@@ -2570,6 +2570,8 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   footprint links in landmarks.json) are databases under the ODbL.
 - Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
   Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
+- Ground heights (assets/miami/ground): NOAA 2021 Miami-Dade 2 ft bare-earth DEM (NOAA Office for Coastal
+  Management, InPort 76039), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76039.
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
   https://www.fisheries.noaa.gov/inport/item/60812, no access or use constraints.
 - Landmark locator only (not shipped as geometry): Overture Maps places, CDLA Permissive 2.0.
