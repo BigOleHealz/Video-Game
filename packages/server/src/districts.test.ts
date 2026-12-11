@@ -15,6 +15,18 @@ function place(room: Room, id: number, x: number, z: number): void {
   room.sim.setPlayer(id, { x, y: 0, z, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
 }
 
+/** Steps until the room's collider count has held for a second (the Miami zone's fill done), at most a minute. */
+function settle(room: Room): void {
+  let last = -1;
+  let held = 0;
+  for (let i = 0; i < 1800 && held < 30; i++) {
+    room.step();
+    const n = room.sim.physics.colliderCount;
+    held = n === last ? held + 1 : 0;
+    last = n;
+  }
+}
+
 describe('lazy destruction districts in a room (MI2)', () => {
   it('builds a district when a player comes near, and frees it, collision and all, once they leave', () => {
     const room = new Room(LAYOUT, quiet);
@@ -26,7 +38,8 @@ describe('lazy destruction districts in a room (MI2)', () => {
     expect(d.built(SOUTH)).toBe(false);
     // Into Miami (its ground wakes first), then up to the block.
     place(room, player.id, north.west - DISTRICT_REACH - 200, north.north);
-    for (let i = 0; i < 5; i++) room.step();
+    // The Miami zone's ground fills in a share a tick (miami-zone.ts): let it finish, so the count below is only ours.
+    settle(room);
     expect(d.built(NORTH)).toBe(false);
     const before = room.sim.physics.colliderCount;
     place(room, player.id, north.west - DISTRICT_REACH + 50, north.north);

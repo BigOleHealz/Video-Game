@@ -22,6 +22,8 @@ export interface MiamiBuilding {
   place?: string;
   outline: Pt[];
   holes?: Pt[][];
+  /** Absent: OSM's own outline. `lidar-2021-hand`: redrawn from the LiDAR roof plan (tools/miami/py/handfix.py). */
+  outlineSource?: 'lidar-2021-hand';
   roofM: number;
   roofSource: RoofSource;
   roofConfidence: RoofConfidence;
@@ -29,6 +31,8 @@ export interface MiamiBuilding {
   roofTopM?: number;
   groundNavd88?: number;
   lidarFlags?: string[];
+  /** `tower-in-podium` polygons whose tower is a neighbouring OSM footprint (its roof overhangs the shared edge). */
+  towerIds?: string[];
   name?: string;
   levels?: number;
   landmark?: string;
@@ -36,7 +40,9 @@ export interface MiamiBuilding {
 
 export interface MiamiBuildingPart {
   id: string;
-  osm: string;
+  /** The OSM building part; absent on shafts traced from the LiDAR (`pt-lidar-*`, outlineSource `lidar-2021`). */
+  osm?: string;
+  outlineSource?: 'lidar-2021';
   buildingId: string | null;
   outline: Pt[];
   roofM?: number;
@@ -69,6 +75,73 @@ export interface MiamiLandmark {
   locatedBy: string | null;
   sources: string[];
   shafts?: { key: string; site: Pt; measuredRoofM: number }[];
+  /** Civic landmarks (civic.json, #1346): extra fields. */
+  origin?: string;
+  ticket?: number | null;
+  signatureFeatures?: string | null;
+  siteFeatures?: string[];
+  buildingIds?: string[];
+  photos?: string[];
+  crownApexM?: number;
+  heightNote?: string;
+}
+
+export interface CivicFootprint {
+  landmark: string;
+  osm: string;
+  buildingId?: string;
+  inBuildings: boolean;
+  contextOnly?: boolean;
+  role?: string;
+  roofM?: number;
+  roofTopM?: number;
+  buildingsRoofM?: number;
+  groundNavd88?: number;
+  deviationM?: number;
+  publishedHeightM?: number;
+  /** OSM outline (world metres) for a polygon that is not in buildings.json. */
+  outline?: Pt[];
+}
+
+export interface CivicPhotoRef {
+  landmark: string;
+  kind: string;
+  url: string;
+  view: string;
+  year: number | null;
+  licence: string;
+  author: string;
+  quality: 'good' | 'doubtful' | 'not-a-photo';
+  flags: string[];
+}
+
+export interface CivicSiteFeature {
+  landmark: string;
+  id: string;
+  feature: string;
+  kind: string;
+  xz?: Pt;
+  lengthM?: number;
+  widthM?: number;
+  heightM?: number;
+  basis: string;
+  confidence: string;
+}
+
+/** assets/miami/civic.json (tools/miami/py/codex_civic.py): the Codex lane A civic research, world metres. */
+export interface MiamiCivic {
+  meta: { generated: string; counts: Record<string, unknown>; rejected: Record<string, unknown> };
+  tickets: { ticket: number; title: string; landmarks: string[]; status: 'ready' | 'partial'; fields: string[]; gaps: string[] }[];
+  landmarks: Record<string, unknown>[];
+  facades: Record<string, unknown>[];
+  footprints: CivicFootprint[];
+  siteFeatures: CivicSiteFeature[];
+  finControls: Record<string, unknown>[];
+  canopyControls: Record<string, unknown>[];
+  deckElevations: Record<string, unknown>[];
+  venueLayouts: Record<string, unknown>[];
+  photos: CivicPhotoRef[];
+  heightNotes: Record<string, unknown>[];
 }
 
 interface Doc<T> {
@@ -81,3 +154,4 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR
 export const loadBuildings = (): Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] } =>
   read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings.json');
 export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');
+export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
