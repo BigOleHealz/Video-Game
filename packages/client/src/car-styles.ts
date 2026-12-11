@@ -36,9 +36,11 @@ export interface CarStyle {
   /**
    * The model's own lamp lenses, which glow when its lights are on (CarFleet): materials holding the headlamps (only their
    * part in the front tenth of the car lights up, and on glass only the panes that aren't windows) and the tail lamps (the
-   * rear tenth). Without it the car has no lamps of its own.
+   * rear tenth). Without it the car has no lamps of its own. Only the red parts of a tail lens burn red; the white or
+   * clear parts of the `reverse` materials (by default the tail lamps' own) are the reversing lamps. A clear cover over a
+   * red lamp (the SUV's) is left out of `reverse`, or the whole cluster would shine white backing up.
    */
-  lamps?: { head: readonly string[]; tail: readonly string[] };
+  lamps?: { head: readonly string[]; tail: readonly string[]; reverse?: readonly string[] };
   /**
    * The driver's (left front) door, in the fitted car frame: its front seam (the hinge line) and rear edge along the car,
    * and its sill and top (the window frame) heights. Measured off side views of each fitted model; the door swings open
@@ -85,7 +87,7 @@ export const STYLES: readonly CarStyle[] = [
   CHEETAH_STYLE,
   { id: 'sedan', model: 'traffic-sedan', body: ['Sedan_Body'], glass: ['Sedan_Glass'], repaint: true, seat: new THREE.Vector3(-0.35, 0.43, -0.14), cabin: { wheel: new THREE.Vector3(-0.35, 0.875, -0.535), spread: 0.14, floor: 0.22, pedals: -0.95, recline: 0.3, roof: 1.31 }, share: 4, lamps: { head: ['Sedan_Glass'], tail: ['Sedan_Taillight'] }, door: { front: -1.08, rear: 0.15, sill: 0.26, top: 1.27 } },
   { id: 'wagon', model: 'traffic-wagon', body: ['Suv_Body'], glass: ['Suv_Glass'], repaint: true, seat: new THREE.Vector3(-0.405, 0.69, 0), cabin: { wheel: new THREE.Vector3(-0.405, 1.06, -0.43), spread: 0.15, floor: 0.4, pedals: -0.9, recline: 0.25, roof: 1.58 }, share: 3, lamps: { head: ['Suv_Lens'], tail: ['Suv_Taillight'] }, door: { front: -0.88, rear: 0.23, sill: 0.42, top: 1.58 } },
-  { id: 'compact', model: 'traffic-compact', body: ['Coupe_Body'], glass: ['Coupe_Glass'], repaint: true, seat: new THREE.Vector3(-0.43, 0.48, 0.39), cabin: { wheel: new THREE.Vector3(-0.43, 0.73, 0.02), spread: 0.15, floor: 0.32, pedals: -0.55, recline: 0.36, roof: 1.27 }, share: 3, lamps: { head: ['Coupe_Lens'], tail: ['Coupe_Taillight'] }, door: { front: -0.7, rear: 0.9, sill: 0.3, top: 1.22 } },
+  { id: 'compact', model: 'traffic-compact', body: ['Coupe_Body'], glass: ['Coupe_Glass'], repaint: true, seat: new THREE.Vector3(-0.43, 0.48, 0.39), cabin: { wheel: new THREE.Vector3(-0.43, 0.73, 0.02), spread: 0.15, floor: 0.32, pedals: -0.55, recline: 0.36, roof: 1.27 }, share: 3, lamps: { head: ['Coupe_Lens'], tail: ['Coupe_Taillight'], reverse: ['Coupe_Lens'] }, door: { front: -0.7, rear: 0.9, sill: 0.3, top: 1.22 } },
   // The crew-cab pickup is fitted to its own 5.2 m box (PICKUP_SHAPE), not the Cheetah's 4.57: any shorter and nobody fits under its roof.
   { id: 'pickup', model: 'traffic-pickup', body: ['Pickup_Body'], glass: ['Pickup_Glass'], repaint: true, length: PICKUP_LENGTH, seat: new THREE.Vector3(-0.387, 0.86, -0.569), cabin: { wheel: new THREE.Vector3(-0.387, 1.116, -0.831), spread: 0.16, floor: 0.535, pedals: -1.139, recline: 0.3, roof: 1.572 }, share: 2, lamps: { head: ['Pickup_Lens'], tail: ['Pickup_Taillight'] }, door: { front: -1.196, rear: -0.285, sill: 0.535, top: 1.572 } },
   { id: 'taxi', model: 'traffic-taxi', body: ['Taxi_Body'], glass: ['Taxi_Glass'], repaint: false, seat: new THREE.Vector3(-0.366, 0.53, -0.144), cabin: { wheel: new THREE.Vector3(-0.366, 0.803, -0.454), spread: 0.12, floor: 0.254, pedals: -0.932, recline: 0.3, roof: 1.24 }, share: 1, lamps: { head: ['Taxi_Lens'], tail: ['Taxi_Lens'] }, door: { front: -0.83, rear: 0.166, sill: 0.285, top: 1.19 } },
