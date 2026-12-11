@@ -393,6 +393,7 @@ Phase issues (#1193 to #1206) and the epic are left out. "Codex" shows the drop 
 | #1297 | MI10 | MI10: Downtown core block group fabric | #1286 |  |  |
 | #1298 | MI10 | MI10: Riverwalk, river quays and Brickell Key | #1286 |  |  |
 | #1299 | MI10 | MI10: Bayfront Park and the Freedom Tower | #1286 |  |  |
+| #1637 | MI10 | MI10: Crypto Bear statue (parody of the Miami Bull) at the Wolfson Campus | #1226, #1333, #1571, #1297 |  | base |
 | #1300 | MI10 | MI10: Metromover and Metrorail guideways and stations (static) | #1286 |  |  |
 | #1301 | MI10 | MI10: Low-tier perf positions at Brickell streets | #1295, #1296, #1297, #1298 |  |  |
 | #1302 | MI10 | MI10: Venetian Islands and causeway (blocked on research data) | #1216 |  |  |
