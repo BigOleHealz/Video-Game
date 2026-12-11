@@ -49,7 +49,7 @@ export class Topples {
   start(index: number, by: number, tick: number): void {
     const d = this.sim.destruction;
     const t = d.topples.get(index);
-    const b = d.buildings[index];
+    const b = d.building(index);
     if (!t || !b) return;
     const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
     const { obstacles, owners } = toppleObstacles(d, this.sim.layout.buildings, index, block.y0 + TOPPLE_SOFT * block.height);
@@ -86,7 +86,7 @@ export class Topples {
 
   private land(f: Falling, tick: number): void {
     const d = this.sim.destruction;
-    const b = d.buildings[f.t.building]!;
+    const b = d.building(f.t.building)!;
     this.sim.landTopple(f.t.building);
     const spots = toppleLanding(toppleBlock(b.footprint, b.plan.storeys, f.t.storey, f.t.dir), f.t.stop);
     this.crush(spots, f.by, tick);
@@ -97,7 +97,7 @@ export class Topples {
   /** The block reaches into a lower building it falls through: that building's pieces in its way break. */
   private smash(f: Falling, h: { deg: number; building: number }): void {
     if (!f.breaks || h.building < 0) return;
-    const b = this.sim.destruction.buildings[f.t.building]!;
+    const b = this.sim.destruction.building(f.t.building)!;
     // A little further on than first contact: the tip's whole depth into it.
     const spots = toppleLanding(toppleBlock(b.footprint, b.plan.storeys, f.t.storey, f.t.dir), Math.min(f.t.stop, h.deg + 8));
     this.breakAt(spots, (index) => index === h.building, f.by);
