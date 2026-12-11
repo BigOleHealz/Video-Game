@@ -2558,3 +2558,20 @@ Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Fiddler crabs on the mud along Mangrove Key's creeks (packages/client/src/mangrove-creek-life.ts): baked to its rest pose, decimated to 1,400 triangles with 256 px textures, its claw and legs marked in a vertex colour for the game's shader (tools/assets/src/make-creek-life.ts).
+
+## Miami map data (assets/miami)
+
+The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared by `tools/miami/`:
+
+- Building footprints, streets, rail, parks and land use: © OpenStreetMap contributors, available under the
+  Open Database License (ODbL 1.0), https://www.openstreetmap.org/copyright. Read through Overture Maps
+  (release 2026-11-18.0, OpenStreetMap-sourced features only), https://overturemaps.org. The derived files in
+  `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json) are databases under the ODbL.
+- Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
+  Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
+- Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
+  https://www.fisheries.noaa.gov/inport/item/60812, no access or use constraints.
+- Landmark locator only (not shipped as geometry): Overture Maps places, CDLA Permissive 2.0.
+- Landmark facts (heights, years, styles, status): public sources listed per landmark in `assets/miami/landmarks.json`.
+
+No Miami-Dade County GIS geometry or county-derived values are used in these files.
