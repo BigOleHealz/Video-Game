@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_LANDS } from '../../../packages/shared/src/world/miami/lands';
-import { MIAMI_DATA_DIR, type Pt } from './data';
+import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
 
 const TOLERANCE = 2;
 const shore = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'shoreline.json'), 'utf8')) as { items: { id: string; points: Pt[] }[] };
@@ -23,8 +23,8 @@ const segment = ([x, z]: Pt, [ax, az]: Pt, [bx, bz]: Pt): number => {
 };
 const toRing = (p: Pt, ring: readonly Pt[]): number => ring.reduce((best, a, i) => Math.min(best, segment(p, a, ring[(i + 1) % ring.length]!)), Infinity);
 const area = (ring: readonly Pt[]): number => Math.abs(ring.reduce((s, [x, z], i) => s + (ring[(i + ring.length - 1) % ring.length]![0] * z - x * ring[(i + ring.length - 1) % ring.length]![1]) / 2, 0));
-/** On one of the Miami sea's walls (x -3600, z 1900, z 7500): where coast.py fills the mainland out to them. */
-const onWall = ([x, z]: Pt): boolean => x === -3600 || z === 1900 || z === 7500;
+/** On one of the Miami sea's west, north or south walls (tools/miami/py/frame.py SEA_LOCAL, placed): where coast.py fills the mainland out to them. */
+const onWall = ([x, z]: Pt): boolean => x === -8100 + MIAMI_ORIGIN[0] || z === -2200 + MIAMI_ORIGIN[1] || z === 3400 + MIAMI_ORIGIN[1];
 
 describe("Miami's coast as game land (MI3) against NOAA CUSP", () => {
   const rings = MIAMI_LANDS.map((l) => l.outline as readonly Pt[]);

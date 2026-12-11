@@ -121,7 +121,7 @@ export function bakeMap(layout: BlockLayout, scale = 2): BakedMap & { tiles: Bak
   const isles = layout.lands.filter((l) => l.outline && !l.zone && !GLADES_LANDS.includes(l));
   // A key's landing jetty (cays.ts) is drawn on its key's tile, not stretching the city's image out to it.
   // The Strip (the-strip.ts) stands on North Point's isle: drawn on its tile.
-  // (Not real Miami's lands, 2 to 7 km south: MI3 gives it a tile of its own.)
+  // (Not real Miami's lands, 3 to 10 km north: MI3 gives it a tile of its own.)
   const core = layout.lands.filter((l) => !l.outline && !l.zone && !CAY_LANDINGS.includes(l) && l !== NORTH_POINT_LANDING && !STRIP_LANDS.includes(l));
   const area = core.length ? landBounds(core) : layout.bounds;
   const tiles = isles.map((l) => {
