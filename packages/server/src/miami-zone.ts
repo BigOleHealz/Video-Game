@@ -1,4 +1,6 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import type { MiamiGroundStore } from '@game/shared/miami-tables';
+import type { MiamiTables } from './miami-tables';
+import { MIAMI_TILE, tileAt, tileKey, BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -27,6 +29,11 @@ const BUILDING_TRIANGLES_A_TICK = 300;
 const BUILD_NOW = 40;
 /** Round a place link's start, what's made before the spot is checked (Room.startAt looks up to 6 m out). */
 const START_REACH = 12;
+/**
+ * Real ground tiles (#1551/#1338) kept decoded round each player: those whose 256 m tile lies within this of them (the
+ * server's collider reach, F4 #1572), so a tile's heights are in before its colliders are made.
+ */
+const GROUND_TILE_REACH = 600;
 
 /**
  * Real Miami's server zone (docs/MIAMI-ISLAND.md, "Lazy server zone"): the area is bigger than the rest of the world,
@@ -57,12 +64,73 @@ export class MiamiZone {
   /** Times it has woken (tests and the debug readout). */
   wakes = 0;
   private readonly lingerTicks: number;
+  /** The process's data tables (game-server.ts makes one and passes it to every room), or none (tests, warm-up). */
+  private readonly tables: MiamiTables | null;
+  /** The real ground's tiles, once its table has loaded (from the first wake): this zone holds those round its players. */
+  private ground: MiamiGroundStore | null = null;
+  private groundLoad: Promise<void> | null = null;
+  /** The tiles the players stood in when the held set was last worked out (it changes only when one crosses a tile). */
+  private groundAt = '';
 
   constructor(
     private readonly physics: PhysicsWorld,
-    options: { lingerSeconds?: number } = {},
+    options: { lingerSeconds?: number; tables?: MiamiTables | null } = {},
   ) {
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
+    this.tables = options.tables ?? null;
+  }
+
+  /**
+   * The real ground's field (heights of the tiles round this room's players, per process: tables.ts, ground-store.ts),
+   * or null before its table has loaded or without one. Nothing reads it yet: the physics and the view take it when
+   * the DEM ground goes live (#1338 runtime, after #1341's seawall crests).
+   */
+  get groundField(): MiamiGroundStore['field'] | null {
+    return this.ground?.field ?? null;
+  }
+
+  /** Holds the ground tiles within GROUND_TILE_REACH of the points (worked out again only when one changes tile). */
+  private holdGround(points: readonly ZoneWatcher[]): void {
+    const store = this.ground;
+    if (!store) return;
+    let at = '';
+    for (const p of points) {
+      const t = tileAt(p.x, p.z);
+      at += `${t.tx},${t.tz};`;
+    }
+    if (at === this.groundAt) return;
+    this.groundAt = at;
+    const keys = new Set<number>();
+    const r = Math.ceil(GROUND_TILE_REACH / MIAMI_TILE);
+    for (const p of points) {
+      const t = tileAt(p.x, p.z);
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          // Distance from the point to the tile's square.
+          const x0 = (t.tx + dx) * MIAMI_TILE;
+          const z0 = (t.tz + dz) * MIAMI_TILE;
+          const ex = Math.max(x0 - p.x, 0, p.x - x0 - MIAMI_TILE);
+          const ez = Math.max(z0 - p.z, 0, p.z - z0 - MIAMI_TILE);
+          if (ex * ex + ez * ez <= GROUND_TILE_REACH * GROUND_TILE_REACH) keys.add(tileKey(t.tx + dx, t.tz + dz));
+        }
+      }
+    }
+    void store.want(this, keys).catch((error: unknown) => console.error('Miami ground tiles', error));
+  }
+
+  /** Loads the real ground's table (once a process, between ticks) the first time this zone wakes. */
+  private loadGround(): void {
+    if (!this.tables || this.groundLoad) return;
+    this.groundLoad = this.tables
+      .groundStore()
+      .then((store) => {
+        if (!this.disposed) this.ground = store;
+      })
+      .catch((error: unknown) => {
+        // A build without the table (or a read error): the datum ground, as before. A later wake tries again.
+        console.error('Miami ground table', error);
+        this.groundLoad = null;
+      });
   }
 
   /** The layout has Miami at all (a test layout may not). */
@@ -101,6 +169,7 @@ export class MiamiZone {
     if (!this.awake) return;
     this.physics.fillZone('miami', points, ground, now);
     this.colliders?.build(this.physics, points, triangles, now);
+    this.holdGround(points);
   }
 
   /** Whether everything is in: ground, seawalls and every building (tests). */
@@ -112,6 +181,7 @@ export class MiamiZone {
     if (!this.present) return;
     this.physics.openZone('miami');
     void this.ready();
+    this.loadGround();
     this.awake = true;
     this.wakes++;
   }
@@ -125,7 +195,9 @@ export class MiamiZone {
     this.loading ??= loadMiamiBlockout().then((d) => {
       if (!this.disposed) this.colliders = new BlockoutColliders(d);
     });
-    return this.loading;
+    // And the real ground's table, where the process has one (it never fails a join: without it, the datum).
+    this.loadGround();
+    return this.groundLoad ? Promise.all([this.loading, this.groundLoad]).then(() => undefined) : this.loading;
   }
 
   /** Whether a place link's start at (x, z) needs ready() first: it's in reach and the buildings aren't loaded. */
@@ -134,6 +206,8 @@ export class MiamiZone {
   }
 
   private sleep(): void {
+    this.ground?.release(this);
+    this.groundAt = '';
     this.physics.freeZone('miami');
     this.awake = false;
     this.idle = 0;
@@ -155,5 +229,7 @@ export class MiamiZone {
   dispose(): void {
     this.disposed = true;
     if (this.awake) this.sleep();
+    this.ground?.release(this);
+    this.ground = null;
   }
 }
