@@ -103,7 +103,7 @@ export class MiamiView {
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
-   * bay, about 4.4 km south of the spawn; in Miami, past the water's own 1.5 km round the camera, it would end in haze.
+   * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
   constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
@@ -114,7 +114,7 @@ export class MiamiView {
     const m = MIAMI_APRON_MARGIN;
     this.heroes = materials.deco ? new DecoHeroesView(materials.deco) : null;
     if (this.heroes) this.group.add(this.heroes.group);
-    this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
+    this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_SEA.north - m, south: MIAMI_CHANNEL.south }, LOW_SEA_BOX)) : null;
   }
 
   /** The ground, seawalls and bay bed, a step at a time: about BUILD_MS a frame (update), meshes joining as they're made. */

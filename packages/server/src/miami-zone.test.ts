@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from '@game/shared/miami-heroes';
-import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
+import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
 import { Room } from './room';
 
 beforeAll(() => initPhysics());
@@ -54,15 +54,15 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
 
   it('wakes for anyone within its reach of the Miami sea and is freed with the room', () => {
     const room = new Room(CITY_WITH_BASE, quiet);
-    // Out on the water east of the airport island: still too far (the Venetian Islands reach the channel at z 1900).
-    const p = room.addPlayer({ x: 1000, z: 450, yaw: 0 });
-    expect(miamiDistance(1000, 450)).toBeGreaterThan(MIAMI_ZONE_REACH);
+    // Out on the water north of North Point, at the channel's south end: still too far.
+    const p = room.addPlayer({ x: 4300, z: MIAMI_CHANNEL.south - 100, yaw: 0 });
+    expect(miamiDistance(4300, MIAMI_CHANNEL.south - 100)).toBeGreaterThan(MIAMI_ZONE_REACH);
     room.step();
     expect(room.miami.active).toBe(false);
-    // Swum south to within reach of Miami Beach's north end.
+    // Swum north up the channel to within reach of Fisher Island and South Pointe.
     const s = room.sim.players.get(p.id)!;
-    s.x = MIAMI_BEACH.west;
-    s.z = MIAMI_BEACH.north - MIAMI_ZONE_REACH + 10;
+    while (miamiDistance(s.x, s.z) > MIAMI_ZONE_REACH - 10) s.z -= 10;
+    expect(s.z).toBeLessThan(MIAMI_CHANNEL.south - 1000);
     room.step();
     expect(room.miami.active).toBe(true);
     room.dispose();

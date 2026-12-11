@@ -318,9 +318,11 @@ function paintBar(g: CanvasRenderingContext2D, x0: number, y0: number): void {
 /** A soft round spot with no rim (light pools, sign halos). */
 function paintSpot(g: CanvasRenderingContext2D, x0: number, y0: number): void {
   const s = g.createImageData(128, 128);
+  // Its radius squared (px): 64, the spot fills the square.
+  const R2 = 64 * 64;
   for (let y = 0; y < 128; y++)
     for (let x = 0; x < 128; x++) {
-      const r2 = ((x - 63.5) ** 2 + (y - 63.5) ** 2) / 64 ** 2;
+      const r2 = ((x - 63.5) ** 2 + (y - 63.5) ** 2) / R2;
       const v = Math.round((255 * Math.max(0, Math.exp(-r2 * 4) - Math.exp(-4))) / (1 - Math.exp(-4)));
       s.data.set([v, v, v, 255], (y * 128 + x) * 4);
     }

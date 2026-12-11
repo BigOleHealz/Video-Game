@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
+import { MIAMI_ORIGIN as GAME_ORIGIN } from '../../../packages/shared/src/world/miami/frame';
 
 const buildings = loadBuildings();
 const landmarks = loadLandmarks().items;
@@ -24,6 +25,8 @@ const buildingOf = (key: string): MiamiBuilding => {
 };
 /** Packet-local metres (Ocean Drive and 5th Street origin) to world metres. */
 const world = ([x, z]: Pt): Pt => [x + MIAMI_ORIGIN[0], z + MIAMI_ORIGIN[1]];
+/** The Miami sea in world metres (west, north, east, south): tools/miami/py/frame.py SEA_LOCAL, placed. */
+const SEA = [...world([-8100, -2200]), ...world([860, 3400])] as const;
 
 function centroid(ring: Pt[]): Pt {
   let a = 0;
@@ -181,6 +184,32 @@ describe('Miami spot-check register', () => {
   });
 });
 
+describe('the Miami frame (docs/miami/ARCHITECTURE.md section 3)', () => {
+  it('has one origin: the game, this tool, the Python pipeline and every data file agree, so a move misses nothing', () => {
+    expect([...MIAMI_ORIGIN]).toEqual([GAME_ORIGIN.x, GAME_ORIGIN.z]);
+    const py = readFileSync(join(MIAMI_DATA_DIR, '../../tools/miami/py/frame.py'), 'utf8').match(/^MIAMI_ORIGIN = \((-?[\d.]+), (-?[\d.]+)\)/m);
+    expect(py && [Number(py[1]), Number(py[2])]).toEqual([...MIAMI_ORIGIN]);
+    // Each data file records the origin its coordinates were written with (tools/miami/py/reframe.py moves them).
+    let recorded = 0;
+    for (const f of readdirSync(MIAMI_DATA_DIR).filter((n) => n.endsWith('.json'))) {
+      const m = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000).match(/"miamiOrigin":\s*\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/);
+      if (!m) continue;
+      recorded++;
+      expect([Number(m[1]), Number(m[2])], f).toEqual([...MIAMI_ORIGIN]);
+    }
+    expect(recorded).toBeGreaterThanOrEqual(6);
+    // civic.json records it in words (codex_civic.py), and its site controls stand where the frame puts them
+    // (regression: a merge of main's newer civic drop left them in the first frame, 12 km away).
+    const civic = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'civic.json'), 'utf8')) as { meta: { frame: string }; siteControls: { xz?: [number, number] }[] };
+    expect(civic.meta.frame).toContain(`local metres + [${MIAMI_ORIGIN[0]}, ${MIAMI_ORIGIN[1]}]`);
+    for (const c of civic.siteControls) {
+      if (!c.xz) continue;
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeGreaterThan(-3000);
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeLessThan(3400);
+    }
+  });
+});
+
 describe('Miami buildings', () => {
   it('has the two detail areas and the islands', () => {
     const count = (d: string) => buildings.items.filter((b) => b.district === d).length;
@@ -194,8 +223,8 @@ describe('Miami buildings', () => {
       expect(b.outline.length, b.id).toBeGreaterThanOrEqual(3);
       expect(signedArea(b.outline), b.id).toBeLessThan(0);
       const [cx, cz] = centroid(b.outline);
-      expect(cx > -3600 && cx < 5360 && cz > 1900 && cz < 7500, b.id).toBe(true);
-      for (const [x, z] of b.outline) expect(x > -3800 && x < 5560 && z > 1700 && z < 7700, b.id).toBe(true);
+      expect(cx > SEA[0] && cx < SEA[2] && cz > SEA[1] && cz < SEA[3], b.id).toBe(true);
+      for (const [x, z] of b.outline) expect(x > SEA[0] - 200 && x < SEA[2] + 200 && z > SEA[1] - 200 && z < SEA[3] + 200, b.id).toBe(true);
     }
   });
 
@@ -289,8 +318,12 @@ describe('Miami data rights', () => {
     for (const f of readdirSync(MIAMI_DATA_DIR, { recursive: true, encoding: 'utf8' })) {
       if (!statSync(join(MIAMI_DATA_DIR, f)).isFile() || !f.endsWith('.json')) continue;
       // The Courthouse's landmark id is a public building's name, not a county field; water/sources.json's
-      // `countyRejections` counts the county values the ingest dropped (a log, not county data).
-      const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').replaceAll('miami-dade-county-courthouse', 'courthouse').replaceAll('"countyRejections":', '"rejections":');
+      // `countyRejections` and water/delta-7c.json's `countyDropped` count the county values the ingests dropped (logs,
+      // not county data).
+      const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8')
+        .replaceAll('miami-dade-county-courthouse', 'courthouse')
+        .replaceAll('"countyRejections":', '"rejections":')
+        .replaceAll('"countyDropped":', '"dropped":');
       expect(text, f).not.toMatch(/arcgis\.com|gisweb\.miamidade|county_?2d|county_?3d|county2015|county_folio/i);
       // No county record keys or ids in any field name.
       expect(text, f).not.toMatch(/"[^"]*(county|footprint_?id|objectid|ubid|folio|globalid)[^"]*":/i);

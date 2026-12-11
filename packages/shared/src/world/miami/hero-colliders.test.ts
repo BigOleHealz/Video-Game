@@ -199,10 +199,16 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
   it("climbs the Brooklyner's deck steps from Ocean Drive's sidewalk and stands on the pool deck", () => {
     const deck = record('clevelander').site!.find((s) => s.type === 'deck')!;
     const h = deck.type === 'deck' ? deck.h! : 0;
-    // On the sidewalk east of the deck's Ocean Drive steps, walking west through the gap in its wall.
-    const sidewalk = mi(124, -661);
-    put(sidewalk.x, sidewalk.z);
-    walk(Math.PI / 2 + 0.2, 3);
+    // On the sidewalk east of the deck's Ocean Drive steps, walking straight up them (square to the gap in its wall:
+    // the gap is 3.6 m wide, and a heading across it walks into the wall's end instead).
+    const flight = record('clevelander').site!.find((s) => s.type === 'steps')!;
+    const [[ax, az], [bx, bz]] = flight.type === 'steps' ? flight.points : [[0, 0], [0, 0]];
+    const [cx, cz] = [(ax + bx) / 2, (az + bz) / 2];
+    const len = Math.hypot(bx - ax, bz - az);
+    // The gap's normal toward the street (east, +x).
+    const [nx, nz] = ((bz - az) / len > 0 ? [(bz - az) / len, -(bx - ax) / len] : [-(bz - az) / len, (bx - ax) / len]) as [number, number];
+    put(cx + nx * 6, cz + nz * 6);
+    walk(toward(cx - nx * 3, cz - nz * 3), 3);
     expect(me().x).toBeLessThan(mi(117, 0).x);
     expect(deck.type === 'deck' && insideRing(deck.outline, me().x, me().z)).toBe(true);
     expect(me().y).toBeCloseTo(h, 1);

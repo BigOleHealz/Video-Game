@@ -14638,9 +14638,9 @@
  "meta": {
   "generated": "2026-12-11",
   "inputs": {
-   "appearance/hero-night-looks.csv": "handoff-6b v4",
+   "appearance/hero-night-looks.csv": "handoff-7b v5",
    "appearance/lifeguard-colour-additions.csv": "handoff-6b v4",
-   "appearance/night-look-additions.csv": "handoff-6b v4",
+   "appearance/night-look-additions.csv": "handoff-7b v5",
    "massing/construction-floor-evidence.csv": "handoff-6b v4",
    "massing/construction-stage-additions.csv": "handoff-5b v3",
    "massing/downtown-6th-height-verification.csv": "handoff-5b v1",

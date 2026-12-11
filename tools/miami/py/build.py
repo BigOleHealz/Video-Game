@@ -36,6 +36,7 @@ from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
 
 import frame
+import grid
 import handfix
 
 CACHE = frame.CACHE
@@ -369,6 +370,8 @@ def main():
 
     # Hand fixes from the LiDAR roof plan (py/handfix.json): the Clevelander's outline, tower shafts as parts.
     handfix.apply_overrides(out, part_out)
+    # F1 (#1569): each building's owner point and 64 m cell, after the hand fixes (they redraw outlines).
+    grid.stamp(out)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     frame_meta = {

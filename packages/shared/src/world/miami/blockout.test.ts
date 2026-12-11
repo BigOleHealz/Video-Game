@@ -8,7 +8,11 @@ import { blockoutBuildingAt, bridgeHoles, decodeBlockout, prismCap, prismRings, 
 import { BlockoutColliders, blockoutMeshes } from './blockout-physics';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { isMiamiHero, MIAMI_HERO_IDS } from './heroes';
+import { miamiToWorld } from './frame';
 import { MIAMI_LANDS } from './lands';
+
+/** Ocean Drive at 8th Street (packet-local 80, -335). */
+const OCEAN_DRIVE = miamiToWorld(80, -335);
 
 beforeAll(() => initPhysics());
 
@@ -53,13 +57,13 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     const before = physics.colliderCount;
     const colliders = new BlockoutColliders(d, heroes);
     // Not before the zone is built.
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1000)).toBe(0);
+    expect(colliders.build(physics, [OCEAN_DRIVE], 1000)).toBe(0);
     physics.buildZone('miami');
     const ground = physics.colliderCount;
     // Up to a budget of triangles a call (one part past it at most), nearest first; everything within `now` at once.
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBeGreaterThan(0);
+    expect(colliders.build(physics, [OCEAN_DRIVE], 1)).toBeGreaterThan(0);
     expect(physics.zoneMeshCount('miami')).toBe(1);
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 0, 300)).toBeGreaterThan(4 * 400);
+    expect(colliders.build(physics, [OCEAN_DRIVE], 0, 300)).toBeGreaterThan(4 * 400);
     while (!colliders.done(physics)) colliders.build(physics, [{ x: 0, z: 0 }], 20_000);
     expect(physics.zoneMeshCount('miami')).toBe(colliders.meshCount);
     expect(physics.colliderCount).toBe(ground + colliders.meshCount);
@@ -81,7 +85,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(physics.colliderCount).toBe(before);
     // And built again on the next wake.
     physics.buildZone('miami');
-    expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1)).toBeGreaterThan(0);
+    expect(colliders.build(physics, [OCEAN_DRIVE], 1)).toBeGreaterThan(0);
     physics.freeZone('miami');
     expect(physics.colliderCount).toBe(before);
   }, 60_000);

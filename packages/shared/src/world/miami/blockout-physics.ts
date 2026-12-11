@@ -1,5 +1,6 @@
-import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, ringArea2, tileKey, tileOf, type MiamiBlockout } from './blockout';
+import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, ringArea2, type MiamiBlockout } from './blockout';
 import { HERO_FOOT, heroColliders, placeFacade, placeFootprint, ringCentroid, type FacadeShape, type HeroFootprint, type HeroSolid } from './deco-facade';
+import { MIAMI_TILE, tileAt, tileCentre, tileKey } from './grid';
 import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
 
 /**
@@ -11,7 +12,7 @@ import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
  */
 
 export interface ZoneMesh {
-  /** Its key: a tile's (blockout.ts tileKey), or one part of a tile's (BlockoutColliders). */
+  /** Its key: a tile's (grid.ts tileKey), or one part of a tile's (BlockoutColliders). */
   key: number;
   /** Where the vertices are measured from (the tile's centre, at y 0). */
   x: number;
@@ -32,8 +33,7 @@ export interface MeshScratch {
  * is made): the server's zone makes ~700 of these as it fills, and fresh arrays for each were most of the garbage.
  */
 export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch): ZoneMesh {
-  const { tx, tz } = tileOf(key);
-  const [ox, oz] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+  const { x: ox, z: oz } = tileCentre(key);
   const buf = scratch ?? { pos: new Float32Array(3072), idx: new Uint32Array(3072) };
   let nv = 0;
   let ni = 0;
@@ -166,7 +166,7 @@ export interface BlockoutPart {
 }
 
 /** A prism's triangles in blockoutTileMesh: two a wall edge, and its cap (and underside) about a triangle a vertex. */
-function prismTriangles(d: MiamiBlockout, p: number): number {
+export function prismTriangles(d: MiamiBlockout, p: number): number {
   let edges = 0;
   for (let k = d.prismRing[p]!; k < d.prismRing[p + 1]!; k++) edges += d.ringStart[k + 1]! - d.ringStart[k]!;
   return edges * 2 + edges * (d.prismBottom[p]! > 0 ? 2 : 1);
@@ -183,8 +183,7 @@ export function partsOf(d: MiamiBlockout): readonly BlockoutPart[] {
   if (parts) return parts;
   const out: BlockoutPart[] = [];
   for (const [tile, buildings] of blockoutTiles(d)) {
-    const { tx, tz } = tileOf(tile);
-    const [x, z] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+    const { x, z } = tileCentre(tile);
     let part: BlockoutPart | null = null;
     let n = 0;
     for (const b of buildings) {
@@ -203,7 +202,9 @@ export function partsOf(d: MiamiBlockout): readonly BlockoutPart[] {
   return parts;
 }
 
-/** The heroes' records and footprints (`@game/shared/miami-heroes`, hero-data.ts), for their colliders. */
+/** The collider parts (tests: each building's part is in its shipped tile, as its massing is). */
+export const blockoutColliderParts = (d: MiamiBlockout): readonly { readonly key: number; readonly tile: number; readonly buildings: readonly number[] }[] => partsOf(d);
+
 /** The hero records and footprints as shipped (hero-data.ts: packet-local metres; heroPartsOf places them). */
 export interface MiamiHeroData {
   records: readonly FacadeShape[];
@@ -278,9 +279,9 @@ export function heroPartsOf(heroes: MiamiHeroData): readonly BlockoutPart[] {
     if (!shipped || !local) throw new Error(`Miami hero ${h.key}: no facade record or footprint in the hero data (run pnpm --filter @game/miami hero-footprints)`);
     const [record, fp] = [placeFacade(shipped), placeFootprint(local)];
     const [cx, cz] = ringCentroid(fp.outline);
-    const tile = tileKey(Math.floor(cx / MIAMI_TILE), Math.floor(cz / MIAMI_TILE));
-    const { tx, tz } = tileOf(tile);
-    const [x, z] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+    const { tx, tz } = tileAt(cx, cz);
+    const tile = tileKey(tx, tz);
+    const { x, z } = tileCentre(tile);
     const key = heroPartKey(h.buildingId);
     const mesh = heroColliderMesh(heroColliders(record, fp), key, x, z);
     return { key, tile, buildings: [], hero: mesh, x, z, triangles: mesh.indices.length / 3 };
