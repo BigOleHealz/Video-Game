@@ -17,8 +17,8 @@ export function chunkedPlacements(b: DestructibleBuilding, layout: BlockLayout) 
   return planBuilding(b.footprint, layout, b.plan.stairwell ? [b.plan.stairwell.shaft] : []);
 }
 
-export function buildingShell(pieces: KitPieces, layout: BlockLayout, b: DestructibleBuilding, chunks: readonly Chunk[]): BuildingShell {
-  const own = chunks.slice(b.first, b.first + b.count);
+/** `own`: the building's own chunks (Destruction.chunksOf). */
+export function buildingShell(pieces: KitPieces, layout: BlockLayout, b: DestructibleBuilding, own: readonly Chunk[]): BuildingShell {
   // The kit's triangles belong to the exterior walls, the parapet and the roof; floors and partitions are drawn by
   // the interior builder.
   const outer = own.filter((c) => c.kind === 'wall' || c.kind === 'roof');

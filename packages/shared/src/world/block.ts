@@ -21,6 +21,12 @@ export interface Footprint {
   name?: string;
   /** Pre-fractured into chunks that vehicles (and later weapons) can break. */
   destructible?: boolean;
+  /**
+   * A destructible building in a lazy district (destruction.ts): its chunk table is built only once a player comes near
+   * the district or something hits it, and freed when the district empties. Its chunk ids and building index are the
+   * district's own (DISTRICT_ID_SHIFT), so the core city's never move.
+   */
+  district?: string;
   /** The face that is the building's front, where it has no road to say so: its door, canopy and signs go there. */
   front?: 'n' | 'e' | 's' | 'w';
   /** Walk-in: drawn and collided by its own module (Lantern Point's mansions, estates/houses.ts), not as a solid kit block. */

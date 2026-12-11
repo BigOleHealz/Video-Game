@@ -2901,7 +2901,6 @@ export class Combat {
    */
   collapse(fallen: readonly number[], broken: readonly number[], by: number, tick: number): void {
     const d = this.sim.destruction;
-    const chunks = d.chunks;
     const hit = new Set(broken);
     const overhead: Chunk[] = [];
     let floors = false;
@@ -2910,7 +2909,7 @@ export class Combat {
     for (const index of d.takeTopples()) this.topples.start(index, attacker, tick);
     const straight: number[] = [];
     for (const id of fallen) {
-      const c = chunks[id]!;
+      const c = d.chunk(id)!;
       if (c.kind === 'slab' || c.kind === 'roof') floors = true;
       if (d.toppled(id)) continue;
       straight.push(id);
@@ -2922,7 +2921,7 @@ export class Combat {
     // is crushed as it arrives, not when the building starts to go (rubble.ts).
     const pushers = [];
     for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
-    if (straight.length) this.rubble.add(straight.map((id) => chunks[id]!), pushers, attacker, tick);
+    if (straight.length) this.rubble.add(straight.map((id) => d.chunk(id)!), pushers, attacker, tick);
     if (!overhead.length) return;
     const under = (x: number, y: number, z: number, reach: number): boolean =>
       overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);

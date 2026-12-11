@@ -69,7 +69,7 @@ export class SkinStore implements SkinSource {
   shell(b: DestructibleBuilding): BuildingShell {
     let s = this.shells.get(b.index);
     if (!s) {
-      s = buildingShell(this.pieces, this.layout, b, this.destruction.chunks);
+      s = buildingShell(this.pieces, this.layout, b, this.destruction.chunksOf(b));
       this.shells.set(b.index, s);
       this.counts.main++;
     }
@@ -79,7 +79,7 @@ export class SkinStore implements SkinSource {
   interiors(b: DestructibleBuilding): Map<string, ChunkedPart> {
     let r = this.rooms.get(b.index);
     if (!r) {
-      r = buildInteriors([b], this.destruction.chunks.slice(b.first, b.first + b.count), this.modelled);
+      r = buildInteriors([b], this.destruction.chunksOf(b), this.modelled);
       this.rooms.set(b.index, r);
       this.counts.rooms++;
     }

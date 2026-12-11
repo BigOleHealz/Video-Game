@@ -25,7 +25,7 @@ describe('a walk-in cell drawn from per-building skins', () => {
     // The old way: every building's walls in one merge, cut against all their chunks.
     const outer = cell.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count)).filter((c) => c.kind === 'wall' || c.kind === 'roof');
     const whole = assemble(kit, cell.flatMap((b) => chunkedPlacements(b, CITY_WITH_BASE)).filter((p) => !p.interior));
-    const merged = mergeByMaterial(cell.map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunks).shell));
+    const merged = mergeByMaterial(cell.map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunksOf(b)).shell));
     expect([...merged.keys()].sort()).toEqual([...whole.keys()].sort());
     // (With the stairwells' openings through the roof decks cut out, as ChunkSkin did.)
     const holes = cell.flatMap((b) => (b.plan.stairwell?.roof ? [{ hole: b.plan.stairwell.hole, roof: b.plan.storeys.roof }] : []));
@@ -36,14 +36,14 @@ describe('a walk-in cell drawn from per-building skins', () => {
       expect(after.vertices.length, name).toBe(before.vertices.length);
       expect(triangles(after.keys, after.count), name).toEqual(triangles(before.keys, before.count));
     }
-    const caps = mergeCaps(cell.map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunks).caps));
+    const caps = mergeCaps(cell.map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunksOf(b)).caps));
     const all = buildCaps(cell.flatMap((b) => destruction.chunks.slice(b.first, b.first + b.count)).filter((c) => c.kind !== 'partition'));
     expect(caps.part.vertices.length).toBe(all.part.vertices.length);
     expect(new Map([...caps.across].sort())).toEqual(new Map([...all.across].sort()));
   });
 
   it('re-points the inputs at views into the merged buffer, so a cache of them costs no memory of its own', () => {
-    const maps = [find('tower-c2'), find('shops-c1')].map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunks).shell);
+    const maps = [find('tower-c2'), find('shops-c1')].map((b) => buildingShell(kit, CITY_WITH_BASE, b, destruction.chunksOf(b)).shell);
     const merged = mergeByMaterial(maps);
     for (const [name, part] of merged) for (const m of maps) if (m.has(name) && part !== m.get(name)) expect(m.get(name)!.vertices.buffer).toBe(part.vertices.buffer);
   });
@@ -73,7 +73,7 @@ describe('SkinStore', () => {
       postMessage(msg: SkinRequest) {
         sent.push(msg);
         if (msg.kind !== 'shell') return;
-        const r = buildingShell(kit, CITY_WITH_BASE, destruction.buildings[msg.index]!, destruction.chunks);
+        const r = buildingShell(kit, CITY_WITH_BASE, destruction.buildings[msg.index]!, destruction.chunksOf(destruction.buildings[msg.index]!));
         setTimeout(() => this.onmessage?.({ data: { kind: 'shell', index: msg.index, shell: [...r.shell], caps: { part: r.caps.part, across: [...r.caps.across] } } } as MessageEvent<ShellReply>));
       },
       terminate() {},

@@ -125,9 +125,9 @@ describe('codec', () => {
     const peds = [{ id: 1003, x: 6.5, y: 0, z: -2.25, yaw: 1.25, health: 39.5, running: true, down: true, look: 7 }, { id: 1004, x: -6.5, y: 0, z: 20, yaw: 0, health: 0, running: false, down: false, look: 0 }, { id: 1005, x: 1, y: 0, z: 1, yaw: 0, health: 40, running: false, down: false, look: 2, cower: true }, { id: 1006, x: 2, y: 0, z: 2, yaw: 0, health: 30, running: false, down: false, look: 230, crawl: true, bite: true }, { id: 1007, x: 3, y: 0, z: 3, yaw: 0, health: 40, running: false, down: false, look: 4, act: 6 }];
     const swings = [{ attacker: 3, kind: 'swing' as const, target: 0 }, { attacker: 3, kind: 'person' as const, target: 1003 }, { attacker: 4, kind: 'vehicle' as const, target: 2 }, { attacker: 5, kind: 'person' as const, target: 1004, sever: 1 as const }, { attacker: 5, kind: 'person' as const, target: 1005, sever: 9 as const }, { attacker: 6, kind: 'stomp' as const, target: 0xe881 }, { attacker: 6, kind: 'person' as const, target: 0xe881, sever: 1 as const }];
     const pickups = [{ id: 1, weapon: 3, x: 6.5, y: 0, z: 44 }, { id: 1001, weapon: 2, x: -12.25, y: 0.5, z: 7.75 }];
-    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095, glassEntry(32 * 65536 + 4095, 3), glassEntry(65537, 1)] }));
+    const decoded = decode(encode({ type: MessageType.Snapshot, tick: 99, ack: 41, players, vehicles, chunks: [0, 7, 65535, (3 << 16) | 1234], shots, blasts, peds, drops: [{ id: 65535, x: -3.25, y: 0, z: 12.5 }], swings, pickups, helis: [{ id: 0xe901, x: -40.5, y: 36.25, z: 12.75, yaw: 2.5, pitch: 0.12, roll: -0.2, health: 377, light: 3, down: false }, { id: 0xe902, x: 1, y: 0, z: 2, yaw: -0.5, pitch: 0, roll: 0.3, health: 0, light: 0, down: true }], treasures: [{ id: 513, kind: 2, x: 140.5, y: -7.25, z: -310 }], glass: [0, 65537, 32 * 65536 + 4095, glassEntry(32 * 65536 + 4095, 3), glassEntry(65537, 1)] }));
     if (decoded.type !== MessageType.Snapshot) throw new Error('wrong type');
-    expect(decoded.chunks).toEqual([0, 7, 65535]);
+    expect(decoded.chunks).toEqual([0, 7, 65535, (3 << 16) | 1234]);
     expect(decoded.tick).toBe(99);
     expect(decoded.ack).toBe(41);
     const [p] = decoded.players;
@@ -980,7 +980,7 @@ describe('wall state', () => {
 
 describe('rebuild', () => {
   it('round-trips the buildings that stand again, and refuses a truncated list', () => {
-    const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15] };
+    const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15, (2 << 10) | 5] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, buildings: [] }))).toEqual({ ...m, buildings: [] });
     const bytes = new Uint8Array(encode(m));
@@ -990,13 +990,13 @@ describe('rebuild', () => {
 
 describe('topple', () => {
   it('round-trips the towers toppling, and refuses a truncated list or a bad direction', () => {
-    const m: ToppleMessage = { type: MessageType.Topple, topples: [{ building: 3, storey: 0, dir: 2, seed: 51234, start: 987654, stop: 90 }, { building: 40, storey: 7, dir: 1, seed: 0, start: 12, stop: 131 }] };
+    const m: ToppleMessage = { type: MessageType.Topple, topples: [{ building: 3, storey: 0, dir: 2, seed: 51234, start: 987654, stop: 90 }, { building: (1 << 10) | 40, storey: 7, dir: 1, seed: 0, start: 12, stop: 131 }] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, topples: [] }))).toEqual({ ...m, topples: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
-    // The second topple's direction byte (header 2, count 1, first topple 10, then building and storey).
-    bytes[2 + 1 + 10 + 2] = 4;
+    // The second topple's direction byte (header 2, count 1, first topple 11, then building u16 and storey).
+    bytes[2 + 1 + 11 + 3] = 4;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
   });
 });

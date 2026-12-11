@@ -1,5 +1,6 @@
 import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { MiamiZone } from './miami-zone';
+import { Districts } from './districts';
 import { ShopClerks } from './shop-clerks';
 import {
   severs,
@@ -328,6 +329,8 @@ export class Room {
   tick = 0;
   /** Real Miami's lazy zone (docs/MIAMI-ISLAND.md): built near a player, freed when none is. */
   readonly miami: MiamiZone;
+  /** Lazy destruction districts (districts.ts): built near a player or on a hit, freed when nobody is near. */
+  readonly districts: Districts;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
   private nextId = 1;
@@ -344,7 +347,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
     this.miami = new MiamiZone(this.sim.physics, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
@@ -361,6 +364,7 @@ export class Room {
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter);
+    this.districts = new Districts(this.sim, (name) => this.rebuilds.restoreDistrict(name), options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds });
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
     if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
@@ -804,6 +808,7 @@ export class Room {
     if (!at) return null;
     // Miami's ground is only there while its zone is awake.
     this.miami.wakeFor(at.x, at.z);
+    this.districts.wakeFor(at.x, at.z);
     for (const [dx, dz] of PLACE_SEARCH) {
       const [x, z] = [at.x + dx, at.z + dz];
       if (!inBay(x, z, 2)) continue;
@@ -967,6 +972,7 @@ export class Room {
     this.fishing.dispose();
     this.ejections.dispose();
     this.miami.dispose();
+    this.districts.dispose();
     this.sim.dispose();
   }
 
@@ -1018,6 +1024,7 @@ export class Room {
     this.tick++;
     // Real Miami's colliders (and later its streets and people) exist only while a player is near it (miami-zone.ts).
     this.miami.update(this.zoneWatchers());
+    this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
@@ -1189,16 +1196,17 @@ export class Room {
 
   /** A chunk coming down takes the glass round it with it. */
   private breakFallenGlass(): void {
-    const { order, chunks } = this.sim.destruction;
+    const d = this.sim.destruction;
+    const { order } = d;
     if (order.length - this.fallenSeen > FALL_GLASS_BATCH) {
       // A big collapse: one pass over the panes near all its pieces.
       const boxes = [];
-      for (; this.fallenSeen < order.length; this.fallenSeen++) boxes.push(chunks[order[this.fallenSeen]!]!);
+      for (; this.fallenSeen < order.length; this.fallenSeen++) boxes.push(d.chunk(order[this.fallenSeen]!)!);
       this.glass.breakNearBoxes(boxes, FALL_GLASS_MARGIN);
       return;
     }
     for (; this.fallenSeen < order.length; this.fallenSeen++) {
-      const c = chunks[order[this.fallenSeen]!]!;
+      const c = d.chunk(order[this.fallenSeen]!)!;
       this.glass.breakNear(c.x, c.y, c.z, Math.max(c.hx, c.hy, c.hz) + FALL_GLASS_MARGIN);
     }
   }
@@ -1327,14 +1335,14 @@ export class Room {
    */
   knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3): number {
     const d = this.sim.destruction;
-    const b = d.buildings.find((x) => x.id === building);
+    const b = [...d.loadedBuildings()].find((x) => x.id === building);
     if (!b) return 0;
     const f = b.footprint;
     const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
     const reach = (ax ? f.w : f.d) / 2;
     const ids: number[] = [];
     for (let i = b.first; i < b.first + b.count; i++) {
-      const c = d.chunks[i]!;
+      const c = d.chunk(i)!;
       if (c.kind === 'wall' && c.storey === 0 && (c.x - f.x) * ax! + (c.z - f.z) * az! > -0.15 * reach) ids.push(c.id);
     }
     return this.sim.breakChunks(ids).length;

@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiDistance } from '@game/shared';
+import { DISTRICT_REACH, DISTRICT_SLACK, districtDistance, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH, miamiDistance, type DestructibleBuilding } from '@game/shared';
 import type { MiamiMaterials, MiamiView } from './miami/miami-view';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_BUILDING_ID, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankPersonIndex, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
 import { GLADE_BOX } from '@game/shared';
@@ -594,7 +594,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Towers toppling (or, joining, toppled): their blocks' pieces, coming in the snapshots, tip over; their fields stand from the tick they land. */
   const onTopple = (message: ToppleMessage): void => {
     for (const t of message.topples) {
-      const b = sim.destruction.buildings[t.building];
+      // (A lazy district's tower: its table is built first, if it isn't.)
+      const b = sim.destruction.ensureBuilding(t.building);
       if (!b) continue;
       sim.destruction.setTopple(t);
       // Starting now (not a joiner catching up on one long down): the tower groans and cracks as it begins to lean.
@@ -613,7 +614,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** A destructible building stood up again (the server's rebuild, or the debug hook). */
   const rebuild = (index: number): void => {
     toppleLands.delete(index);
-    const b = sim.destruction.buildings[index];
+    // A lazy district's building whose table isn't built here stands whole already.
+    const b = sim.destruction.building(index);
     if (!b) return;
     const { ids, remap } = sim.restoreBuilding(index);
     if (ids.length) destructionView.restore(b.id, ids, remap);
@@ -741,6 +743,30 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     const byCell = buildingsByCell(layout);
     // Walk-in, destructible buildings stream by cell too, as a ChunkSkin each cell (their kit cut into chunks, and their rooms).
     const destructibleById = new Map(sim.destruction.buildings.map((b) => [b.id, b]));
+    // A lazy district's buildings (destruction.ts) are drawn whole in the kit city until its table is built here, then
+    // cut into chunks with their rooms like any walk-in; and whole again once it's freed. Their cells are rebuilt each time.
+    const districtCells = (buildings: readonly DestructibleBuilding[]): void => {
+      const cells = new Set(buildings.map((b) => {
+        const { cx, cz } = cellOf(b.footprint.x, b.footprint.z);
+        return `${cx},${cz}`;
+      }));
+      for (const key of cells) {
+        const [cx, cz] = key.split(',').map(Number) as [number, number];
+        if (streamer?.has(cx, cz)) streamer.reload(cx, cz);
+      }
+    };
+    sim.onDistrictWake = (buildings) => {
+      for (const b of buildings) destructibleById.set(b.id, b);
+      districtCells(buildings);
+    };
+    sim.onDistrictFree = (buildings) => {
+      for (const b of buildings) destructibleById.delete(b.id);
+      districtCells(buildings);
+    };
+    disposers.push(() => {
+      sim.onDistrictWake = null;
+      sim.onDistrictFree = null;
+    });
     destructionView.useKit(kit.debrisMaterial(0xffffff), kit.material('concrete'));
     // Towers lose only their upper floors. An intact tower is drawn whole in its cell's merged kit city, like any other
     // building, so it costs no extra draws; once damaged its cell is built again with the tower's lower storeys in the
@@ -797,7 +823,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           chunkedTowers.add(t.index);
         } else chunkedTowers.delete(t.index);
       }
-      const buildings = inCell.filter((b) => !b.destructible || towerWalkIn(b));
+      // A lazy district's building whose table isn't built is a plain kit building for now.
+      const buildings = inCell.flatMap((b) => (!b.destructible || towerWalkIn(b) ? [b] : b.district && !destructibleById.has(b.id) ? [{ ...b, destructible: false }] : []));
       // Every walk-in building has rooms in the cell's skin; an intact tower's walls are the kit city's (only its rooms are here).
       const walkIns = inCell.flatMap((b) => destructibleById.get(b.id) ?? []).filter((b) => !ownDrawn(b));
       if (!buildings.length && !walkIns.length) return null;
@@ -3040,7 +3067,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Seen as it happens (not caught up on joining): dust along the field and the roar of it.
       const live = now - at < 30;
       collapseView?.landed(index, live);
-      const m = sim.destruction.field(sim.destruction.buildings[index]!);
+      const m = sim.destruction.field(sim.destruction.building(index)!);
       if (live && m) audio.masonryBreak({ x: m.x, y: 1, z: m.z }, 40, 1);
     }
   };
@@ -4318,7 +4345,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // A storey that failed lopsided topples, here as the server would start it (topples.ts).
       for (const index of sim.destruction.takeTopples()) {
         const t = sim.destruction.topples.get(index)!;
-        const b = sim.destruction.buildings[index]!;
+        const b = sim.destruction.building(index)!;
         const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
         const { stop } = toppleStop(block, toppleObstacles(sim.destruction, layout.buildings, index, block.y0 + TOPPLE_SOFT * block.height).obstacles);
         onTopple({ type: MessageType.Topple, topples: [{ building: index, storey: t.storey, dir: t.dir, seed: index * 7919, start: Math.round(serverTick()), stop }] });
@@ -4777,6 +4804,13 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const miami = miamiDistance(predictor.state.x, predictor.state.z);
       if (miami <= MIAMI_ZONE_REACH) sim.physics.buildZone('miami');
       else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
+      // Lazy destruction districts, as the server's: built near the player or the camera, freed once well clear and whole
+      // (one with damage stays until the server's rebuild stands it up).
+      for (const d of sim.destruction.districts) {
+        const away = Math.min(districtDistance(d, predictor.state.x, predictor.state.z), districtDistance(d, camera.position.x, camera.position.z));
+        if (away <= DISTRICT_REACH) sim.wakeDistrict(d.name);
+        else if (away > DISTRICT_REACH + DISTRICT_SLACK && sim.destruction.built(d.name)) sim.freeDistrict(d.name);
+      }
     }
     frameStats.push(now, now - last);
     if (debug.throwInFrame) throw new Error(debug.throwInFrame);

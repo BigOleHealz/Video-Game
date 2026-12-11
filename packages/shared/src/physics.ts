@@ -1308,9 +1308,17 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** A box that never moves or falls; `only` makes it solid to road vehicles only ('cars') or to everything else ('people'). */
-  addStatic(b: { x: number; y: number; z: number; hx: number; hy: number; hz: number; only?: 'cars' | 'people' }): void {
+  /**
+   * A box that never moves or falls; `only` makes it solid to road vehicles only ('cars') or to everything else ('people').
+   * `building`: a lazy district's building it belongs to, so removeBuilding can take it out again.
+   */
+  addStatic(b: { x: number; y: number; z: number; hx: number; hy: number; hz: number; only?: 'cars' | 'people' }, building?: string): void {
     const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z));
+    if (building !== undefined) {
+      let list = this.staticsByBuilding.get(building);
+      if (!list) this.staticsByBuilding.set(building, (list = []));
+      list.push(c);
+    }
     // A tower's footprint, solid to road vehicles only; its walls, solid to everything else (destruction FixedBox).
     if (b.only === 'cars') {
       this.vehicleWalls.add(c.handle);
@@ -1372,6 +1380,45 @@ export class PhysicsWorld {
   /** Every collapse mound and debris field standing now. */
   moundList(): IterableIterator<{ mound: Mound }> {
     return this.mounds.values();
+  }
+
+  /** A lazy district's buildings' static boxes (addStatic with a building), so removeBuilding can take them out. */
+  private readonly staticsByBuilding = new Map<string, RAPIER.Collider[]>();
+
+  /**
+   * Takes a destructible building out of the world altogether (a lazy district freed, destruction.ts): its chunks'
+   * colliders, furniture, statics, rubble, mound and debris field. `chunks`: its chunk ids. Its window holes are forgotten.
+   */
+  removeBuilding(building: string, chunks: Iterable<number>, field?: string): void {
+    // Its mound first: clearing one stands up the furniture it buried, which goes next.
+    this.clearRubble(building);
+    this.setMound(building, null);
+    if (field !== undefined) this.setMound(field, null);
+    for (const id of chunks) {
+      for (const f of this.fixturesByOwner.get(id) ?? []) this.dropFixture(f);
+      this.fixturesByOwner.delete(id);
+      this.dropChunkColliders(id);
+      this.chunkData.delete(id);
+      this.chunkHoles.delete(id);
+    }
+    // Its street floor's furniture stands on the ground (owner -1), among every other building's.
+    const ground = this.fixturesByOwner.get(-1);
+    if (ground) {
+      const keep = ground.filter((e) => {
+        if (e.fixture.building !== building) return true;
+        this.dropFixture(e);
+        return false;
+      });
+      this.fixturesByOwner.set(-1, keep);
+    }
+    for (const c of this.staticsByBuilding.get(building) ?? []) {
+      this.vehicleWalls.delete(c.handle);
+      this.carBlocks.delete(c.handle);
+      this.carSkips.delete(c.handle);
+      this.world.removeCollider(c, false);
+    }
+    this.staticsByBuilding.delete(building);
+    this.dirty = true;
   }
 
   /** Clears a building's rubble heaps (its rebuild); its chunks come back through addChunk. */

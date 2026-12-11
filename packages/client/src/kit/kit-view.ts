@@ -400,8 +400,8 @@ export const INTERIOR_RANGE = { low: 28, medium: 48, high: 72 } as const;
 /** A source that works every building out afresh (no SkinStore: tests, and the plain fallback). */
 function freshSource(pieces: KitPieces, layout: BlockLayout, destruction: Destruction, modelled: Modelled): SkinSource {
   return {
-    shell: (b) => buildingShell(pieces, layout, b, destruction.chunks),
-    interiors: (b) => buildInteriors([b], destruction.chunks.slice(b.first, b.first + b.count), modelled),
+    shell: (b) => buildingShell(pieces, layout, b, destruction.chunksOf(b)),
+    interiors: (b) => buildInteriors([b], destruction.chunksOf(b), modelled),
   };
 }
 
@@ -702,14 +702,14 @@ export class ChunkSkin {
     const buried = new Map<number, boolean>();
     const isBuried = (index: number): boolean => {
       let b = buried.get(index);
-      if (b === undefined) buried.set(index, (b = d.mound(d.buildings[index]!) !== null));
+      if (b === undefined) buried.set(index, (b = d.mound(d.building(index)!) !== null));
       return b;
     };
     const visible = (key: number) => {
       if (key < 0) {
         // A storey that never falls (fixedKey): the street floor and what stands on it.
         const { building: index, storey } = fixedOf(key);
-        const b = d.buildings[index]!;
+        const b = d.building(index)!;
         if (isBuried(index)) return false;
         if (this.inside.has(index)) return true;
         return b.plan.tower && this.storeyShows(index, storey);
@@ -718,10 +718,10 @@ export class ChunkSkin {
       if (!d.isAlive(key)) return false;
       const index = d.buildingOf(key).index;
       if (this.inside.has(index)) return true;
-      const b = d.buildings[index]!;
+      const b = d.building(index)!;
       if (!b.plan.tower) return false;
       // An intact tower's roof bulkhead stands out on its roof, over the kit city's: it shows whenever the cell is near.
-      const c = d.chunks[key]!;
+      const c = d.chunk(key)!;
       if (this.level === 0 && c.kind === 'partition' && c.y - c.hy >= b.plan.storeys.roof - 0.01) return true;
       // Its rooms (behind the kit city's walls): only round the camera inside it, or its lobby from near outside. A slab
       // is the floor of its storey and the ceiling of the one below.
@@ -777,10 +777,10 @@ export class ChunkSkin {
       this.group.add(pivot);
       this.block = { pivot, t: 0, depth: 0, tilt: new THREE.Vector3(), topple: null };
     }
-    const b = this.destruction.buildings[index]!;
+    const b = this.destruction.building(index)!;
     let top = 0;
     for (const id of ids) {
-      const c = this.destruction.chunks[id]!;
+      const c = this.destruction.chunk(id)!;
       top = Math.max(top, c.y + c.hy);
     }
     const rooms = this.inside.has(index);

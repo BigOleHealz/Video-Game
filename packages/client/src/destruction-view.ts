@@ -222,7 +222,7 @@ export class DestructionView {
     const pieces = this.pieces.length;
     this.pieces = this.pieces.filter((p) => p.building !== building);
     for (const sink of this.sinking) sink.chunks = sink.chunks.filter((c) => c.building !== building);
-    this.toppling = this.toppling.filter((t) => this.destruction.buildings[t.index]!.id !== building);
+    this.toppling = this.toppling.filter((t) => this.destruction.building(t.index)!.id !== building);
     if (this.pieces.length !== pieces) {
       this.debris.count = this.pieces.length;
       this.placeDebris();
@@ -235,7 +235,7 @@ export class DestructionView {
     });
     if (this.heaps.length !== before) this.heapsDirty = true;
     for (const id of ids) {
-      const c = this.destruction.chunks[id]!;
+      const c = this.destruction.chunk(id)!;
       this.placeIntact(c);
     }
     // Whole again: back to one box.
@@ -285,14 +285,14 @@ export class DestructionView {
           for (const skin of this.skins) if (!taken && skin.fall?.(index, ids, ids.size * 31 + index)) taken = true;
           if (!taken) continue;
           blocks.add(index);
-          const fallers = [...ids].map((id) => this.destruction.chunks[id]!).filter((c) => c.y - c.hy >= BLOCK_SPILL);
+          const fallers = [...ids].map((id) => this.destruction.chunk(id)!).filter((c) => c.y - c.hy >= BLOCK_SPILL);
           // Not every piece spills a burst of its own: enough to keep the pool busy at the foot for the whole fall.
           const every = Math.max(1, Math.ceil(fallers.length / Math.max(8, this.capacity / 3)));
           this.sinking.push({ start: this.clock, chunks: fallers.filter((_, i) => i % every === 0).sort((p, q) => p.y - q.y) });
         }
       }
       for (; this.cursor < order.length; this.cursor++) {
-        const c = this.destruction.chunks[order[this.cursor]!]!;
+        const c = this.destruction.chunk(order[this.cursor]!)!;
         this.open(c.building);
         if (this.destruction.toppled(c.id)) {
           // Tipping over with its block (or, where no skin draws it, burst where it stood): its rubble is the field.
@@ -319,7 +319,7 @@ export class DestructionView {
           const at = toppleMove(t.block, theta, c.x, c.y, c.z);
           this.shatter({ ...c, x: at.x, y: Math.max(at.y, Math.min(c.hx, c.hy, c.hz) + 0.2), z: at.z }, movers, false);
         }
-        this.tipping.delete(this.destruction.buildings[t.index]!.id);
+        this.tipping.delete(this.destruction.building(t.index)!.id);
         this.onToppleLand?.(t.index);
         return false;
       });
@@ -363,7 +363,7 @@ export class DestructionView {
   /** Building `index`'s block started to topple: a skin draws it tipping over, and its pieces burst where it lands. */
   private topple(index: number, ids: ReadonlySet<number>): void {
     const t = this.destruction.topples.get(index)!;
-    const b = this.destruction.buildings[index]!;
+    const b = this.destruction.building(index)!;
     const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
     // Its start in the view's ticks: the room's when known, else now.
     const start = this.tickNow ? t.start : this.now();
@@ -380,12 +380,23 @@ export class DestructionView {
     let taken = false;
     for (const skin of this.skins) if (!taken && skin.fall?.(index, ids, t.seed, motion)) taken = true;
     if (taken) this.tipping.add(b.id);
-    const pieces = [...ids].map((id) => this.destruction.chunks[id]!).filter((c) => this.destruction.toppled(c.id));
+    const pieces = [...ids].map((id) => this.destruction.chunk(id)!).filter((c) => this.destruction.toppled(c.id));
     const every = Math.max(1, Math.ceil(pieces.length / Math.max(8, this.capacity / 2)));
     this.toppling.push({ index, block, stop: t.stop, lands, chunks: pieces.filter((_, i) => i % every === 0) });
   }
 
-  /** A fallen chunk's plain box goes, and its rubble heap is laid. */
+  /** A chunk's building's paint (a lazy district's building's worked out on its first debris). */
+  private tintOf(c: Chunk): THREE.Color {
+    let t = this.tints.get(c.building);
+    if (!t) {
+      const b = this.destruction.chunk(c.id) === c ? this.destruction.buildingOf(c.id) : undefined;
+      t = b ? linear(buildingTint(b.footprint)) : this.core;
+      this.tints.set(c.building, t);
+    }
+    return t;
+  }
+
+    /** A fallen chunk's plain box goes, and its rubble heap is laid. */
   private heap(c: Chunk): void {
     this.setIntact(c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), new THREE.Vector3(0, 0, 0));
     const heap = rubbleBox(c);
@@ -402,7 +413,7 @@ export class DestructionView {
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
-    const tint = (this.tints.get(c.building) ?? this.core).clone().lerp(this.core, PAINT_DULL).multiplyScalar(0.85);
+    const tint = this.tintOf(c).clone().lerp(this.core, PAINT_DULL).multiplyScalar(0.85);
     // Slabs and roofs are concrete through; a wall's or partition's lumps show its paint, some their broken core.
     const painted = c.kind === 'wall' || c.kind === 'partition';
     let n = 0;
@@ -548,7 +559,7 @@ export class DestructionView {
   drawsBox(id: number): boolean {
     const slot = this.slots[id] ?? -1;
     if (slot < 0) return false;
-    if (this.wholes.get(this.destruction.chunks[id]!.building)?.whole) return true;
+    if (this.wholes.get(this.destruction.chunk(id)!.building)?.whole) return true;
     this.intact.getMatrixAt(slot, this.m);
     return this.m.getMaxScaleOnAxis() > 0;
   }

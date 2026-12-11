@@ -478,14 +478,14 @@ const OVERLAP = 0.1;
 const MOUND_SLOPE = 1.5;
 
 /** The mound `down` chunks of building `b` leave, or null while too little has fallen to make one. */
-export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down: (id: number) => boolean): Mound | null {
+export function moundOf(b: DestructibleBuilding, chunk: (id: number) => Chunk, down: (id: number) => boolean): Mound | null {
   // The heap lies on the street floor only where every floor over it has come down: over a fallen slab with no standing
   // slab under it. Where a lower floor still stands, whatever fell from above lies on that, not in the room under it: a
   // heap there was an invisible hill through an intact room, and everyone inside stood on it in mid-air (a mansion whose
   // upper walls were blown out with its ground floor's ceiling still up).
   const slabs: Chunk[] = [];
   for (let id = b.first; id < b.first + b.count; id++) {
-    const c = chunks[id]!;
+    const c = chunk(id);
     if ((c.kind === 'slab' || c.kind === 'roof') && c.y - c.hy >= 0.5) slabs.push(c);
   }
   const overlaps = (a: Chunk, c: Chunk): boolean => Math.abs(a.x - c.x) < a.hx + c.hx - OVERLAP && Math.abs(a.z - c.z) < a.hz + c.hz - OVERLAP;
@@ -497,7 +497,7 @@ export function moundOf(b: DestructibleBuilding, chunks: readonly Chunk[], down:
   let z0 = Infinity;
   let z1 = -Infinity;
   for (let id = b.first; id < b.first + b.count; id++) {
-    const c = chunks[id]!;
+    const c = chunk(id);
     if (c.y - c.hy < 0.5) continue;
     const v = c.hx * c.hy * c.hz;
     total += v;
@@ -562,6 +562,8 @@ export interface DestructibleBuilding {
   first: number;
   count: number;
   fixtures: ChunkFixture[];
+  /** The lazy district it belongs to (Footprint.district); none for the core city's. */
+  district?: string;
   /** Boxes that never fall: a tower's car block (carBlock). */
   statics?: FixedBox[];
   /** The kit's balconies on its walk-in floors, solid to stand on (balconies.ts). */
@@ -632,19 +634,125 @@ function inBlock(c: Chunk, storey: number): boolean {
 const GRID = 8;
 
 /**
+ * Lazy districts (docs/MIAMI-ISLAND.md MI2): a district's chunk ids are `slot << DISTRICT_ID_SHIFT | local` and its
+ * buildings' indices `slot << DISTRICT_INDEX_SHIFT | local`, slot 1 and up in the order the districts first appear in
+ * the layout. The core city is slot 0, so its ids and indices are exactly what they were before districts existed.
+ */
+export const DISTRICT_ID_SHIFT = 16;
+export const DISTRICT_INDEX_SHIFT = 10;
+/** Most chunks one table (the core, or one district) may hold, and most buildings. */
+export const MAX_TABLE_CHUNKS = 1 << DISTRICT_ID_SHIFT;
+export const MAX_TABLE_BUILDINGS = 1 << DISTRICT_INDEX_SHIFT;
+/** Most districts a layout may have (slots 1..MAX_DISTRICTS; the wire's chunk ids are 32-bit, building indices 16-bit). */
+export const MAX_DISTRICTS = 63;
+/** A district is built once a player comes this close (m) to its buildings, and freed DISTRICT_LINGER seconds after the last leaves. */
+export const DISTRICT_REACH = 400;
+export const DISTRICT_LINGER = 60;
+/** The client drops a whole district's table only this much further out (m) than it builds it, so it doesn't flap at the edge. */
+export const DISTRICT_SLACK = 150;
+
+/** A district's chunk-id slot, from a chunk id. */
+export const chunkSlot = (id: number): number => id >>> DISTRICT_ID_SHIFT;
+/** A district's slot, from a building index. */
+export const buildingSlot = (index: number): number => index >>> DISTRICT_INDEX_SHIFT;
+
+/** A lazy district as the layout gives it: its destructible buildings and the box round them. */
+export interface LazyDistrict {
+  name: string;
+  slot: number;
+  footprints: Footprint[];
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+}
+
+/** The layout's lazy districts, in slot order (deterministic: the server and every client agree). */
+export function districtsOf(layout: BlockLayout): LazyDistrict[] {
+  const by = new Map<string, LazyDistrict>();
+  for (const b of layout.buildings) {
+    if (!b.destructible || !b.district) continue;
+    let d = by.get(b.district);
+    if (!d) by.set(b.district, (d = { name: b.district, slot: by.size + 1, footprints: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
+    d.footprints.push(b);
+    d.west = Math.min(d.west, b.x - b.w / 2);
+    d.east = Math.max(d.east, b.x + b.w / 2);
+    d.north = Math.min(d.north, b.z - b.d / 2);
+    d.south = Math.max(d.south, b.z + b.d / 2);
+  }
+  const out = [...by.values()];
+  if (out.length > MAX_DISTRICTS) throw new Error(`${out.length} lazy districts, at most ${MAX_DISTRICTS}`);
+  return out;
+}
+
+/** Distance (m) in plan from a point to a district's box (0 inside). */
+export function districtDistance(d: LazyDistrict, x: number, z: number): number {
+  return Math.hypot(Math.max(0, d.west - x, x - d.east), Math.max(0, d.north - z, z - d.south));
+}
+
+/** One chunk table: the core city's (slot 0), or a district's while it is built. Everything in it is by local index. */
+interface Table {
+  slot: number;
+  /** The first chunk id (slot << DISTRICT_ID_SHIFT) and building index (slot << DISTRICT_INDEX_SHIFT). */
+  base: number;
+  indexBase: number;
+  chunks: Chunk[];
+  buildings: DestructibleBuilding[];
+  alive: Uint8Array;
+  /** Each chunk's building, by local index into `buildings`. */
+  owner: Uint16Array;
+  /** Neighbours (chunk ids) per chunk, worked out per building on its first damage. */
+  neighbours: (number[] | undefined)[];
+  grid: Map<number, number[]>;
+}
+
+function gridTable(t: Table): void {
+  for (const c of t.chunks) {
+    for (let gx = Math.floor((c.x - c.hx) / GRID); gx <= Math.floor((c.x + c.hx) / GRID); gx++) {
+      for (let gz = Math.floor((c.z - c.hz) / GRID); gz <= Math.floor((c.z + c.hz) / GRID); gz++) {
+        const key = gx * 65536 + gz;
+        const list = t.grid.get(key);
+        if (list) list.push(c.id);
+        else t.grid.set(key, [c.id]);
+      }
+    }
+  }
+}
+
+function newTable(slot: number, chunks: Chunk[], buildings: DestructibleBuilding[]): Table {
+  if (chunks.length > MAX_TABLE_CHUNKS) throw new Error(`${chunks.length} chunks in table ${slot}, at most ${MAX_TABLE_CHUNKS}`);
+  if (buildings.length > MAX_TABLE_BUILDINGS) throw new Error(`${buildings.length} buildings in table ${slot}, at most ${MAX_TABLE_BUILDINGS}`);
+  const t: Table = { slot, base: slot << DISTRICT_ID_SHIFT, indexBase: slot << DISTRICT_INDEX_SHIFT, chunks, buildings, alive: new Uint8Array(chunks.length).fill(1), owner: new Uint16Array(chunks.length), neighbours: [], grid: new Map() };
+  buildings.forEach((b, i) => t.owner.fill(i, b.first - t.base, b.first - t.base + b.count));
+  gridTable(t);
+  return t;
+}
+
+/** A kit walk-in's destructible building record, its chunks starting at id `first`. */
+function walkInBuilding(b: Footprint, layout: BlockLayout, first: number, index: number): { building: DestructibleBuilding; chunks: Chunk[] } {
+  const plan = walkInPlan(b, layout);
+  const chunks = fracture(b, first, layout, plan);
+  return { chunks, building: { id: b.id, index, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), balconies: balconyFixtures(b, layout, chunks), statics: carBlock(plan), ...(b.district && { district: b.district }) } };
+}
+
+/**
  * Which chunks of the destructible buildings still stand. After damage, anything no longer connected to the ground
  * through standing chunks collapses too. A building can be restored whole (its rebuild). Runs identically on the server
  * and in the client's prediction.
+ *
+ * The core city's chunks are built with it. A lazy district's (Footprint.district) are built by `wake` (a player came
+ * near, or `near`/`apply` reached into it: its first hit) and dropped by `free` once it stands whole again, so a big
+ * area costs nothing until someone is there. Its chunks are the same either way (`eager` builds every district now).
  */
 export class Destruction {
+  /** The core city's chunks (slot 0), by id. A district's are reached through `chunk(id)`. */
   readonly chunks: Chunk[] = [];
+  /** The core city's buildings, by index. A district's are reached through `building(index)` and `loadedBuildings()`. */
   readonly buildings: DestructibleBuilding[] = [];
-  private alive: Uint8Array;
-  /** Each chunk's building, by index into `buildings`. */
-  private owner: Uint16Array;
-  /** Neighbours per chunk, worked out per building on its first damage. */
-  private neighbours: (number[] | undefined)[] = [];
-  private grid = new Map<number, number[]>();
+  /** The layout's lazy districts, by slot - 1. */
+  readonly districts: readonly LazyDistrict[];
+  /** Tables by slot (0: the core); a district's while it is built. */
+  private tables: (Table | undefined)[] = [];
   /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
   private houseSlack = new Map<number, Uint8Array>();
   /** Each low-rise's wall reach when whole (hangingWalls), worked out on first damage. */
@@ -662,15 +770,21 @@ export class Destruction {
   private freshTopples: number[] = [];
   /** Every destroyed chunk id still down, in the order it fell. The server streams this to clients; a restore takes a building's ids out. */
   readonly order: number[] = [];
+  /**
+   * Called with a district's buildings the moment `wake` builds it (by a caller or on its first hit), so the simulation
+   * adds their collision before anything breaks: Sim sets it.
+   */
+  onWake: ((buildings: readonly DestructibleBuilding[], district: LazyDistrict) => void) | null = null;
+  /** Times a district has been built (tests and the debug readout). */
+  wakes = 0;
 
-  constructor(layout: BlockLayout) {
+  /** `eager`: build every lazy district now (tests: the same chunks either way). */
+  constructor(private readonly layout: BlockLayout, options: { eager?: boolean } = {}) {
     for (const b of layout.buildings) {
-      if (!b.destructible) continue;
-      const plan = walkInPlan(b, layout);
-      const first = this.chunks.length;
-      const chunks = fracture(b, first, layout, plan);
+      if (!b.destructible || b.district) continue;
+      const { building, chunks } = walkInBuilding(b, layout, this.chunks.length, this.buildings.length);
       this.chunks.push(...chunks);
-      this.buildings.push({ id: b.id, index: this.buildings.length, footprint: b, plan, first, count: chunks.length, fixtures: fixtures(plan, chunks), balconies: balconyFixtures(b, layout, chunks), statics: carBlock(plan) });
+      this.buildings.push(building);
     }
     // The mansions, after the kit's buildings (so adding them moved no other chunk's id).
     for (const house of housesIn(layout.buildings)) {
@@ -696,23 +810,124 @@ export class Destruction {
       this.chunks.push(...chunks);
       this.buildings.push({ id: bank.id, index: this.buildings.length, footprint: bank, plan: outlinePlan(bank, [0, GROUND_TOP], BANK_ROOF), first, count: chunks.length, fixtures: bankFixtures(chunks), bespoke: 'bank', bespokeParts: parts });
     }
-    this.alive = new Uint8Array(this.chunks.length).fill(1);
-    this.owner = new Uint16Array(this.chunks.length);
-    for (const b of this.buildings) this.owner.fill(b.index, b.first, b.first + b.count);
-    for (const c of this.chunks) {
-      for (let gx = Math.floor((c.x - c.hx) / GRID); gx <= Math.floor((c.x + c.hx) / GRID); gx++) {
-        for (let gz = Math.floor((c.z - c.hz) / GRID); gz <= Math.floor((c.z + c.hz) / GRID); gz++) {
-          const key = gx * 65536 + gz;
-          const list = this.grid.get(key);
-          if (list) list.push(c.id);
-          else this.grid.set(key, [c.id]);
-        }
-      }
+    const core = newTable(0, this.chunks, this.buildings);
+    this.tables[0] = core;
+    this.districts = districtsOf(layout);
+    if (options.eager) for (const d of this.districts) this.wake(d.name);
+  }
+
+  private tableOfId(id: number): Table | undefined {
+    return this.tables[id >>> DISTRICT_ID_SHIFT];
+  }
+
+  private tableOf(b: DestructibleBuilding): Table {
+    return this.tables[b.index >>> DISTRICT_INDEX_SHIFT]!;
+  }
+
+  /** A chunk by id, core or a built district's (undefined: no such chunk, or its district isn't built). */
+  chunk(id: number): Chunk | undefined {
+    if (id < MAX_TABLE_CHUNKS) return this.chunks[id];
+    const t = this.tableOfId(id);
+    return t?.chunks[id - t.base];
+  }
+
+  /** A building by index, core or a built district's. */
+  building(index: number): DestructibleBuilding | undefined {
+    if (index < MAX_TABLE_BUILDINGS) return this.buildings[index];
+    const t = this.tables[index >>> DISTRICT_INDEX_SHIFT];
+    return t?.buildings[index - t.indexBase];
+  }
+
+  /** A building's chunks, in id order (from its own table: core or district). */
+  chunksOf(b: DestructibleBuilding): Chunk[] {
+    const t = this.tableOf(b);
+    return t.chunks.slice(b.first - t.base, b.first - t.base + b.count);
+  }
+
+  /** Every building whose table is built: the core's, then each built district's. */
+  *loadedBuildings(): IterableIterator<DestructibleBuilding> {
+    for (const t of this.tables) if (t) yield* t.buildings;
+  }
+
+  /** A district by name. */
+  district(name: string): LazyDistrict | undefined {
+    return this.districts.find((d) => d.name === name);
+  }
+
+  /** Whether a district's table is built. */
+  built(name: string): boolean {
+    const d = this.district(name);
+    return !!d && !!this.tables[d.slot];
+  }
+
+  /** Every chunk in a built table (core included): tests and the debug readout. */
+  get loadedChunks(): number {
+    let n = 0;
+    for (const t of this.tables) if (t) n += t.chunks.length;
+    return n;
+  }
+
+  /**
+   * Builds a district's chunk table (its buildings in layout order, fractured exactly as the core's are) and tells
+   * `onWake`. Returns its buildings, or null if it was already built (or no such district).
+   */
+  wake(name: string): DestructibleBuilding[] | null {
+    const d = this.district(name);
+    if (!d || this.tables[d.slot]) return null;
+    const base = d.slot << DISTRICT_ID_SHIFT;
+    const indexBase = d.slot << DISTRICT_INDEX_SHIFT;
+    const chunks: Chunk[] = [];
+    const buildings: DestructibleBuilding[] = [];
+    for (const b of d.footprints) {
+      const made = walkInBuilding(b, this.layout, base + chunks.length, indexBase + buildings.length);
+      chunks.push(...made.chunks);
+      buildings.push(made.building);
     }
+    this.tables[d.slot] = newTable(d.slot, chunks, buildings);
+    this.wakes++;
+    this.onWake?.(buildings, d);
+    return buildings;
+  }
+
+  /** Builds the district a chunk id or a building index belongs to, if it isn't (its first hit, or a server's word). */
+  private ensureSlot(slot: number): void {
+    if (slot === 0 || this.tables[slot]) return;
+    const d = this.districts[slot - 1];
+    if (d) this.wake(d.name);
+  }
+
+  /** Builds the district of a building index the server named (a rebuild, a topple) if it isn't built. */
+  ensureBuilding(index: number): DestructibleBuilding | undefined {
+    this.ensureSlot(buildingSlot(index));
+    return this.building(index);
+  }
+
+  /**
+   * Drops a district's table. Only a district standing whole can go (rebuild its damaged buildings first: Sim.freeDistrict
+   * does). Returns its buildings (their collision to take out), or null if it wasn't built or isn't whole.
+   */
+  free(name: string): DestructibleBuilding[] | null {
+    const d = this.district(name);
+    const t = d && this.tables[d.slot];
+    if (!t) return null;
+    if (t.alive.includes(0)) return null;
+    for (const b of t.buildings) {
+      if (this.topples.has(b.index)) return null;
+    }
+    for (const b of t.buildings) {
+      this.houseSlack.delete(b.index);
+      this.wallSlack.delete(b.index);
+      this.towerWalls.delete(b.index);
+    }
+    for (const c of t.chunks) this.unders.delete(c.id);
+    this.tables[d.slot] = undefined;
+    return t.buildings;
   }
 
   isAlive(id: number): boolean {
-    return this.alive[id] === 1;
+    if (id < MAX_TABLE_CHUNKS) return this.tables[0]!.alive[id] === 1;
+    const t = this.tableOfId(id);
+    return !!t && t.alive[id - t.base] === 1;
   }
 
   get destroyedCount(): number {
@@ -721,15 +936,18 @@ export class Destruction {
 
   /** The building a chunk belongs to. */
   buildingOf(id: number): DestructibleBuilding {
-    return this.buildings[this.owner[id]!]!;
+    const t = this.tableOfId(id)!;
+    return t.buildings[t.owner[id - t.base]!]!;
   }
 
-  /** How many of a building's chunks are down. */
   /** The mound building `b`'s fallen upper storeys leave (moundOf), or null. */
   mound(b: DestructibleBuilding): Mound | null {
     const t = this.topples.get(b.index);
+    const tab = this.tableOf(b);
+    const at = (id: number): Chunk => tab.chunks[id - tab.base]!;
+    const dead = (id: number): boolean => !tab.alive[id - tab.base];
     // A toppled block came down somewhere else (its field): it leaves no heap over the footprint.
-    return moundOf(b, this.chunks, t ? (id) => !this.alive[id] && !inBlock(this.chunks[id]!, t.storey) : (id) => !this.alive[id]);
+    return moundOf(b, at, t ? (id) => dead(id) && !inBlock(at(id), t.storey) : dead);
   }
 
   /** The debris field a toppled building's block left along the line it fell, once it has landed (toppleField). */
@@ -742,12 +960,14 @@ export class Destruction {
 
   /** Whether a chunk went with its building's toppled block (and so lands in the field, not over the footprint). */
   toppled(id: number): boolean {
-    const t = this.topples.get(this.owner[id]!);
-    return !!t && inBlock(this.chunks[id]!, t.storey);
+    if (!this.topples.size) return false;
+    const t = this.topples.get(this.buildingOf(id).index);
+    return !!t && inBlock(this.chunk(id)!, t.storey);
   }
 
   /** Sets a topple as the server decided it (the server, once it knows where it lands; a client, from the server). */
   setTopple(t: Topple, landed = false): void {
+    this.ensureSlot(buildingSlot(t.building));
     this.topples.set(t.building, { ...t, landed });
   }
 
@@ -767,23 +987,35 @@ export class Destruction {
   }
 
   downIn(building: DestructibleBuilding): number {
+    const t = this.tableOf(building);
+    if (!t) return 0;
     let n = 0;
-    for (let id = building.first; id < building.first + building.count; id++) if (!this.alive[id]) n++;
+    for (let i = building.first - t.base, end = i + building.count; i < end; i++) if (!t.alive[i]) n++;
     return n;
   }
 
-  /** Standing chunks whose box comes within `radius` of a point. */
+  /**
+   * Standing chunks whose box comes within `radius` of a point. A query reaching into a lazy district that isn't built
+   * builds it first: that's its first hit (a shell landing there with nobody near).
+   */
   near(x: number, y: number, z: number, radius: number): number[] {
+    for (const d of this.districts) {
+      if (!this.tables[d.slot] && districtDistance(d, x, z) <= radius) this.wake(d.name);
+    }
     const out = new Set<number>();
-    for (let gx = Math.floor((x - radius) / GRID); gx <= Math.floor((x + radius) / GRID); gx++) {
-      for (let gz = Math.floor((z - radius) / GRID); gz <= Math.floor((z + radius) / GRID); gz++) {
-        for (const id of this.grid.get(gx * 65536 + gz) ?? []) {
-          if (!this.alive[id] || out.has(id)) continue;
-          const c = this.chunks[id]!;
-          const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
-          const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
-          const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
-          if (dx * dx + dy * dy + dz * dz <= radius * radius) out.add(id);
+    for (const t of this.tables) {
+      if (!t) continue;
+      for (let gx = Math.floor((x - radius) / GRID); gx <= Math.floor((x + radius) / GRID); gx++) {
+        for (let gz = Math.floor((z - radius) / GRID); gz <= Math.floor((z + radius) / GRID); gz++) {
+          for (const id of t.grid.get(gx * 65536 + gz) ?? []) {
+            const i = id - t.base;
+            if (!t.alive[i] || out.has(id)) continue;
+            const c = t.chunks[i]!;
+            const dx = Math.max(0, Math.abs(x - c.x) - c.hx);
+            const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
+            const dz = Math.max(0, Math.abs(z - c.z) - c.hz);
+            if (dx * dx + dy * dy + dz * dz <= radius * radius) out.add(id);
+          }
         }
       }
     }
@@ -791,21 +1023,24 @@ export class Destruction {
   }
 
   private neighboursOf(id: number): number[] {
-    let list = this.neighbours[id];
+    const t = this.tableOfId(id)!;
+    let list = t.neighbours[id - t.base];
     if (list) return list;
     // First damage to this building: work out every neighbour list in it at once.
-    const b = this.buildingOf(id);
-    for (let i = b.first; i < b.first + b.count; i++) this.neighbours[i] = [];
+    const b = t.buildings[t.owner[id - t.base]!]!;
+    const lo = b.first - t.base;
+    const hi = lo + b.count;
+    for (let i = lo; i < hi; i++) t.neighbours[i] = [];
     const touch = ownDrawn(b) ? HOUSE_TOUCH : TOUCH;
-    for (let i = b.first; i < b.first + b.count; i++) {
-      const a = this.chunks[i]!;
-      for (let k = i + 1; k < b.first + b.count; k++) {
-        if (!touching(a, this.chunks[k]!, touch)) continue;
-        this.neighbours[i]!.push(k);
-        this.neighbours[k]!.push(i);
+    for (let i = lo; i < hi; i++) {
+      const a = t.chunks[i]!;
+      for (let k = i + 1; k < hi; k++) {
+        if (!touching(a, t.chunks[k]!, touch)) continue;
+        t.neighbours[i]!.push(k + t.base);
+        t.neighbours[k]!.push(i + t.base);
       }
     }
-    list = this.neighbours[id]!;
+    list = t.neighbours[id - t.base]!;
     return list;
   }
 
@@ -820,11 +1055,12 @@ export class Destruction {
         this.unsupportedHouse(b, unsupported);
         continue;
       }
+      const t = this.tableOf(b);
       const supported = new Uint8Array(b.count);
       const queue: number[] = [];
       for (let id = b.first; id < b.first + b.count; id++) {
-        const c = this.chunks[id]!;
-        if (this.alive[id] && c.y - c.hy <= TOUCH) {
+        const c = t.chunks[id - t.base]!;
+        if (t.alive[id - t.base] && c.y - c.hy <= TOUCH) {
           supported[id - b.first] = 1;
           queue.push(id);
         }
@@ -834,17 +1070,18 @@ export class Destruction {
       const light = b.plan.tower;
       while (queue.length) {
         const id = queue.pop()!;
+        const c = t.chunks[id - t.base]!;
         // (Except the roof bulkhead's walls, which hold up its cap and the lintel over its door.)
-        if (light && this.chunks[id]!.kind === 'partition' && this.chunks[id]!.y - this.chunks[id]!.hy < b.plan.storeys.roof - 0.01) continue;
+        if (light && c.kind === 'partition' && c.y - c.hy < b.plan.storeys.roof - 0.01) continue;
         for (const n of this.neighboursOf(id)) {
-          if (this.alive[n] && !supported[n - b.first]) {
+          if (t.alive[n - t.base] && !supported[n - b.first]) {
             supported[n - b.first] = 1;
             queue.push(n);
           }
         }
       }
       if (!b.plan.tower) this.hangingWalls(b, supported);
-      for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && !supported[id - b.first]) unsupported.push(id);
+      for (let id = b.first; id < b.first + b.count; id++) if (t.alive[id - t.base] && !supported[id - b.first]) unsupported.push(id);
       if (b.plan.tower) this.failedStoreys(b, supported, unsupported);
     }
     return fallen.concat(this.mark(unsupported));
@@ -858,14 +1095,15 @@ export class Destruction {
    * walls that fail; slabs and roofs keep plain connection, and are worked out again without the walls that fell.
    */
   private hangingWalls(b: DestructibleBuilding, supported: Uint8Array): void {
+    const t = this.tableOf(b);
     if (!this.wallSlack.has(b.index)) this.wallSlack.set(b.index, this.wallReach(b, () => true));
     const slack = this.wallSlack.get(b.index)!;
     for (let pass = 0; pass < 4; pass++) {
-      const reach = this.wallReach(b, (id) => this.alive[id] === 1 && supported[id - b.first] === 1);
+      const reach = this.wallReach(b, (id) => t.alive[id - t.base] === 1 && supported[id - b.first] === 1);
       let dropped = false;
       for (let id = b.first; id < b.first + b.count; id++) {
         const i = id - b.first;
-        if (!supported[i] || this.chunks[id]!.kind !== 'wall') continue;
+        if (!supported[i] || t.chunks[id - t.base]!.kind !== 'wall') continue;
         if (reach[i]! > Math.max(WALL_REACH, slack[i]!)) {
           supported[i] = 0;
           dropped = true;
@@ -876,7 +1114,8 @@ export class Destruction {
       const held = new Uint8Array(b.count);
       const queue: number[] = [];
       for (let id = b.first; id < b.first + b.count; id++) {
-        if (supported[id - b.first] && this.chunks[id]!.y - this.chunks[id]!.hy <= TOUCH) {
+        const c = t.chunks[id - t.base]!;
+        if (supported[id - b.first] && c.y - c.hy <= TOUCH) {
           held[id - b.first] = 1;
           queue.push(id);
         }
@@ -900,10 +1139,11 @@ export class Destruction {
    * slab or roof. Non-wall pieces are sources only, at their own connection.
    */
   private wallReach(b: DestructibleBuilding, standing: (id: number) => boolean): Uint8Array {
+    const t = this.tableOf(b);
     const reach = new Uint8Array(b.count).fill(255);
     const deque: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
-      const c = this.chunks[id]!;
+      const c = t.chunks[id - t.base]!;
       if (standing(id) && (c.kind !== 'wall' || c.y - c.hy <= TOUCH)) {
         reach[id - b.first] = 0;
         deque.push(id);
@@ -916,9 +1156,9 @@ export class Destruction {
       for (let k = 0; k < bucket.length; k++) {
         const id = bucket[k]!;
         if (reach[id - b.first] !== cost) continue;
-        const c = this.chunks[id]!;
+        const c = t.chunks[id - t.base]!;
         for (const n of this.neighboursOf(id)) {
-          const o = this.chunks[n]!;
+          const o = t.chunks[n - t.base]!;
           if (o.kind !== 'wall' || !standing(n)) continue;
           // On it means over it in plan too: a parapet edge-on to the roof deck inside it doesn't stand on the deck.
           const over = Math.abs(o.x - c.x) < o.hx + c.hx - 0.05 && Math.abs(o.z - c.z) < o.hz + c.hz - 0.05;
@@ -944,6 +1184,7 @@ export class Destruction {
    * Adds to `out` the still-supported chunks that go.
    */
   private failedStoreys(b: DestructibleBuilding, supported: Uint8Array, out: number[]): void {
+    const t = this.tableOf(b);
     const walls = this.storeyWalls(b);
     // A toppled tower's block is gone: only its stump's storeys are left to fail.
     const toppled = this.topples.get(b.index);
@@ -951,7 +1192,7 @@ export class Destruction {
     let failed = -1;
     for (let storey = 0; storey <= top && failed < 0; storey++) {
       let standing = 0;
-      for (const id of walls.ids[storey]!) if (this.alive[id] && supported[id - b.first]) standing += this.wallLength(id);
+      for (const id of walls.ids[storey]!) if (t.alive[id - t.base] && supported[id - b.first]) standing += this.wallLength(id);
       if (standing < STOREY_HOLD * walls.length[storey]!) failed = storey;
     }
     if (failed < 0) return;
@@ -963,8 +1204,8 @@ export class Destruction {
     }
     const all = dir < 0 && top - failed + 1 >= STOREY_CRUSH;
     for (let id = b.first; id < b.first + b.count; id++) {
-      if (!this.alive[id] || !supported[id - b.first]) continue;
-      const c = this.chunks[id]!;
+      if (!t.alive[id - t.base] || !supported[id - b.first]) continue;
+      const c = t.chunks[id - t.base]!;
       // A slab is the floor of its storey: the failed storey's own floor stays, on the storey under it.
       const goes = all || c.storey > failed || (c.storey === failed && c.kind !== 'slab');
       if (!goes) continue;
@@ -978,17 +1219,18 @@ export class Destruction {
    * gone, or away from where the standing walls' centre sits when that is more than TOPPLE_OFFSET of the half-width off.
    */
   private lopsided(b: DestructibleBuilding, walls: readonly number[], supported: Uint8Array): number {
+    const t = this.tableOf(b);
     const f = b.footprint;
     // Per side (+x, -x, +z, -z): intact and standing length; and the standing walls' length-weighted centre.
     const whole = [0, 0, 0, 0];
     const up = [0, 0, 0, 0];
     let [sx, sz, sl] = [0, 0, 0];
     for (const id of walls) {
-      const c = this.chunks[id]!;
+      const c = t.chunks[id - t.base]!;
       const len = this.wallLength(id);
       const side = c.hx >= c.hz ? (c.z > f.z ? 2 : 3) : c.x > f.x ? 0 : 1;
       whole[side]! += len;
-      if (!this.alive[id] || !supported[id - b.first]) continue;
+      if (!t.alive[id - t.base] || !supported[id - b.first]) continue;
       up[side]! += len;
       sx += c.x * len;
       sz += c.z * len;
@@ -1012,7 +1254,7 @@ export class Destruction {
 
   /** A wall panel's length along its facade. */
   private wallLength(id: number): number {
-    const c = this.chunks[id]!;
+    const c = this.chunk(id)!;
     return 2 * Math.max(c.hx, c.hz);
   }
 
@@ -1020,11 +1262,12 @@ export class Destruction {
   private storeyWalls(b: DestructibleBuilding): { ids: number[][]; length: number[] } {
     let w = this.towerWalls.get(b.index);
     if (w) return w;
+    const t = this.tableOf(b);
     const s = b.plan.storeys;
     const ids: number[][] = Array.from({ length: s.floors + 1 }, () => []);
     const length = new Array<number>(s.floors + 1).fill(0);
     for (let id = b.first; id < b.first + b.count; id++) {
-      const c = this.chunks[id]!;
+      const c = t.chunks[id - t.base]!;
       if (c.kind !== 'wall' || c.y - c.hy >= s.roof - 0.05) continue;
       const floor = c.storey === 0 ? 0 : s.ground + (c.storey - 1) * s.floorHeight;
       if (c.y - c.hy > floor + 0.05) continue;
@@ -1043,25 +1286,28 @@ export class Destruction {
    * of a storey and what's over them comes down, bar the ends that still reach a standing wall.
    */
   private unsupportedHouse(b: DestructibleBuilding, out: number[]): void {
+    const t = this.tableOf(b);
+    const alive = (id: number): boolean => t.alive[id - t.base] === 1;
+    const at = (id: number): Chunk => t.chunks[id - t.base]!;
     // How far out each piece reaches when the house is whole: a cantilever (Casa Luma's upper level over the pool)
     // holds on as long as its own support does.
     if (!this.houseSlack.has(b.index)) this.houseSlack.set(b.index, this.houseReach(b, () => true, 254));
     const slack = this.houseSlack.get(b.index)!;
-    const reach = this.houseReach(b, (id) => this.alive[id] === 1, HOUSE_REACH, slack);
+    const reach = this.houseReach(b, alive, HOUSE_REACH, slack);
     // A roof's colliders are strips side by side under one drawn roof: when one goes they all go.
     const heavy = (c: Chunk): boolean => 4 * c.hx * c.hz > HOUSE_HEAVY;
     const queue: number[] = [];
-    for (let id = b.first; id < b.first + b.count; id++) if (heavy(this.chunks[id]!) && (!this.alive[id] || reach[id - b.first] === 255)) queue.push(id);
+    for (let id = b.first; id < b.first + b.count; id++) if (heavy(at(id)) && (!alive(id) || reach[id - b.first] === 255)) queue.push(id);
     while (queue.length) {
-      const c = this.chunks[queue.pop()!]!;
+      const c = at(queue.pop()!);
       for (const n of this.neighboursOf(c.id)) {
-        const o = this.chunks[n]!;
-        if (!this.alive[n] || reach[n - b.first] === 255 || !heavy(o) || Math.abs(o.y - c.y) > 0.05 || Math.abs(o.hy - c.hy) > 0.05) continue;
+        const o = at(n);
+        if (!alive(n) || reach[n - b.first] === 255 || !heavy(o) || Math.abs(o.y - c.y) > 0.05 || Math.abs(o.hy - c.hy) > 0.05) continue;
         reach[n - b.first] = 255;
         queue.push(n);
       }
     }
-    for (let id = b.first; id < b.first + b.count; id++) if (this.alive[id] && reach[id - b.first] === 255) out.push(id);
+    for (let id = b.first; id < b.first + b.count; id++) if (alive(id) && reach[id - b.first] === 255) out.push(id);
   }
 
   /**
@@ -1070,10 +1316,12 @@ export class Destruction {
    * beside it one, and nothing hangs from what's over it.
    */
   private houseReach(b: DestructibleBuilding, standing: (id: number) => boolean, limit: number, slack?: Uint8Array): Uint8Array {
+    const t = this.tableOf(b);
+    const at = (id: number): Chunk => t.chunks[id - t.base]!;
     const reach = new Uint8Array(b.count).fill(255);
     const deque: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
-      const c = this.chunks[id]!;
+      const c = at(id);
       if (standing(id) && (c.y - c.hy <= TOUCH || c.footed)) {
         reach[id - b.first] = 0;
         deque.push(id);
@@ -1087,11 +1335,11 @@ export class Destruction {
     const props = new Map<number, Set<number>>();
     while (front.length || head < deque.length) {
       const id = front.length ? front.pop()! : deque[head++]!;
-      const c = this.chunks[id]!;
+      const c = at(id);
       const r = reach[id - b.first]!;
       for (const n of this.neighboursOf(id)) {
         if (!standing(n)) continue;
-        const o = this.chunks[n]!;
+        const o = at(n);
         // On it: its middle over this one's top. Under it: its middle below this one's foot. Else beside it.
         const on = o.y > c.y + c.hy;
         // Nothing hangs from what's over it (a roof over every wall would otherwise hold them all up).
@@ -1130,8 +1378,11 @@ export class Destruction {
   private underCount(id: number): number {
     let n = this.unders.get(id);
     if (n !== undefined) return n;
-    const o = this.chunks[id]!;
-    n = this.neighboursOf(id).filter((k) => o.y > this.chunks[k]!.y + this.chunks[k]!.hy).length;
+    const o = this.chunk(id)!;
+    n = this.neighboursOf(id).filter((k) => {
+      const c = this.chunk(k)!;
+      return o.y > c.y + c.hy;
+    }).length;
     this.unders.set(id, n);
     return n;
   }
@@ -1146,12 +1397,13 @@ export class Destruction {
    * (how far a reader had got) into the same place in the new one. Returns the ids that were down.
    */
   restore(index: number): { ids: number[]; remap: (cursor: number) => number } {
-    const b = this.buildings[index];
+    const b = this.building(index);
     if (!b) return { ids: [], remap: (c) => c };
+    const t = this.tableOf(b);
     const ids: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
-      if (this.alive[id]) continue;
-      this.alive[id] = 1;
+      if (t.alive[id - t.base]) continue;
+      t.alive[id - t.base] = 1;
       ids.push(id);
     }
     this.topples.delete(index);
@@ -1172,8 +1424,14 @@ export class Destruction {
   private mark(ids: readonly number[]): number[] {
     const out: number[] = [];
     for (const id of ids) {
-      if (id < 0 || id >= this.chunks.length || !this.alive[id] || this.chunks[id]!.fixed) continue;
-      this.alive[id] = 0;
+      if (id < 0 || !Number.isInteger(id)) continue;
+      // A district's chunk the server names (or a blast reaches) while its table isn't built: build it first.
+      if (id >= MAX_TABLE_CHUNKS) this.ensureSlot(chunkSlot(id));
+      const t = this.tableOfId(id);
+      if (!t) continue;
+      const i = id - t.base;
+      if (i >= t.chunks.length || !t.alive[i] || t.chunks[i]!.fixed) continue;
+      t.alive[i] = 0;
       this.order.push(id);
       out.push(id);
     }

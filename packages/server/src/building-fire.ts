@@ -166,7 +166,7 @@ export class BuildingFire {
 
   /** Whether the fire may still bring chunks down in a building (it has brought down less than FIRE_MAX_DOWN). */
   private mayBreak(index: number): boolean {
-    const b = this.sim.destruction.buildings[index]!;
+    const b = this.sim.destruction.building(index)!;
     return (this.fireDown.get(index) ?? 0) < FIRE_MAX_DOWN * b.count;
   }
 
@@ -229,7 +229,7 @@ export class BuildingFire {
       if (!this.mayBreak(this.cells.cells[cell]!.building)) continue;
       for (const id of this.cells.cells[cell]!.chunks) {
         if (!d.isAlive(id)) continue;
-        if (this.rng.next() < BURN_THROUGH[d.chunks[id]!.kind]) breaking.push(id);
+        if (this.rng.next() < BURN_THROUGH[d.chunk(id)!.kind]) breaking.push(id);
       }
     }
     for (const cell of out) {
@@ -287,7 +287,7 @@ export class BuildingFire {
     }
     if (changed) this.revision++;
     this.fireDown.delete(index);
-    const b = this.sim.destruction.buildings[index];
+    const b = this.sim.destruction.building(index);
     if (b) for (let i = this.giving.length - 1; i >= 0; i--) if (this.giving[i]! >= b.first && this.giving[i]! < b.first + b.count) this.giving.splice(i, 1);
   }
 

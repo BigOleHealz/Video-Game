@@ -32,7 +32,7 @@ import { buildingLadders, type BuildingLadder } from './world/building-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
-import { Destruction, type Mound } from './destruction';
+import { Destruction, type DestructibleBuilding, type LazyDistrict, type Mound } from './destruction';
 
 import { PhysicsWorld, PLAYER_RADIUS, quatRotate } from './physics';
 import { shaped, unset, type Fields } from './shape';
@@ -303,12 +303,12 @@ export class Simulation {
     this.physics = new PhysicsWorld(layout, options);
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
-    for (const chunk of this.destruction.chunks) this.physics.addChunk(chunk);
-    for (const b of this.destruction.buildings) {
-      for (const f of b.fixtures) this.physics.addFixture(f);
-      for (const f of b.balconies ?? []) this.physics.addFixture(f);
-      for (const box of b.statics ?? []) this.physics.addStatic(box);
-    }
+    this.addBuildings(this.destruction.buildings);
+    // A lazy district's collision comes with its table, whoever builds it (a player near, its first hit, the server's word).
+    this.destruction.onWake = (buildings, district) => {
+      this.addBuildings(buildings);
+      this.onDistrictWake?.(buildings, district);
+    };
     this.props = new PropField(layout);
     for (const p of this.props.props) {
       this.physics.addProp(p.id, propColliders(p));
@@ -523,6 +523,43 @@ export class Simulation {
     return changed;
   }
 
+  /** Adds destructible buildings' collision: their chunks, furniture, balconies and static boxes. */
+  private addBuildings(buildings: readonly DestructibleBuilding[]): void {
+    for (const b of buildings) {
+      for (let i = 0; i < b.count; i++) this.physics.addChunk(this.destruction.chunk(b.first + i)!);
+    }
+    for (const b of buildings) {
+      for (const f of b.fixtures) this.physics.addFixture(f);
+      for (const f of b.balconies ?? []) this.physics.addFixture(f);
+      for (const box of b.statics ?? []) this.physics.addStatic(box, b.district === undefined ? undefined : b.id);
+    }
+  }
+
+  /** Told when a lazy district's table is built (whatever built it) and when it is freed: the client's views. */
+  onDistrictWake: ((buildings: readonly DestructibleBuilding[], district: LazyDistrict) => void) | null = null;
+  onDistrictFree: ((buildings: readonly DestructibleBuilding[], district: LazyDistrict) => void) | null = null;
+
+  /** Builds a lazy district's chunk table and its collision (destruction.ts wake). Returns its buildings, or null if it was built. */
+  wakeDistrict(name: string): DestructibleBuilding[] | null {
+    return this.destruction.wake(name);
+  }
+
+  /**
+   * Drops a lazy district's chunk table and every collider it had. It must stand whole (its damaged buildings
+   * restored first: the server's rebuild, the client's Rebuild message). Returns whether it was freed.
+   */
+  freeDistrict(name: string): boolean {
+    const buildings = this.destruction.free(name);
+    if (!buildings) return false;
+    for (const b of buildings) {
+      const ids: number[] = [];
+      for (let i = 0; i < b.count; i++) ids.push(b.first + i);
+      this.physics.removeBuilding(b.id, ids, fieldKey(b.id));
+    }
+    this.onDistrictFree?.(buildings, this.destruction.district(name)!);
+    return true;
+  }
+
   /**
    * Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. `by` is the player who
    * did it (0 for nobody), for the crush damage and the police (onChunksFallen).
@@ -544,12 +581,12 @@ export class Simulation {
       const b = this.destruction.buildingOf(id);
       let m = mounds.get(b.index);
       if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
-      const c = this.destruction.chunks[id]!;
+      const c = this.destruction.chunk(id)!;
       const buried = !!m && Math.abs(c.x - m.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - m.z) + c.hz <= m.hz + m.spread;
       // A toppled block's pieces land in its field, not where they stood.
       this.physics.removeChunk(id, !buried && !this.destruction.toppled(id));
     }
-    for (const [index, m] of mounds) this.physics.setMound(this.destruction.buildings[index]!.id, m);
+    for (const [index, m] of mounds) this.physics.setMound(this.destruction.building(index)!.id, m);
   }
 
   /**
@@ -558,12 +595,12 @@ export class Simulation {
    */
   restoreBuilding(index: number): { ids: number[]; remap: (cursor: number) => number } {
     const restored = this.destruction.restore(index);
-    const b = this.destruction.buildings[index];
+    const b = this.destruction.building(index);
     if (!b || restored.ids.length === 0) return restored;
     this.physics.clearRubble(b.id);
     this.physics.setMound(b.id, null);
     this.physics.setMound(fieldKey(b.id), null);
-    for (const id of restored.ids) this.physics.addChunk(this.destruction.chunks[id]!);
+    for (const id of restored.ids) this.physics.addChunk(this.destruction.chunk(id)!);
     return restored;
   }
 
@@ -594,7 +631,7 @@ export class Simulation {
    */
   landTopple(index: number): boolean {
     if (!this.destruction.landTopple(index)) return false;
-    const b = this.destruction.buildings[index]!;
+    const b = this.destruction.building(index)!;
     this.physics.setMound(fieldKey(b.id), this.destruction.field(b));
     return true;
   }

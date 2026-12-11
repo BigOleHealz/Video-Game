@@ -8,14 +8,14 @@ import type { Footprint } from './world/block';
  * `owners`: each obstacle's destructible building index, or -1. The server's (topples.ts), and the client's debug break.
  */
 export function toppleObstacles(d: Destruction, buildings: readonly Footprint[], self: number, soft: number): { obstacles: ToppleObstacle[]; owners: number[] } {
-  const own = d.buildings[self]!.footprint.id;
+  const own = d.building(self)!.footprint.id;
   const tops = new Map<string, { top: number; index: number }>();
-  for (const b of d.buildings) {
+  for (const b of d.loadedBuildings()) {
     if (b.index === self) continue;
     let top = 0;
     for (let id = b.first; id < b.first + b.count; id++) {
       if (!d.isAlive(id)) continue;
-      const c = d.chunks[id]!;
+      const c = d.chunk(id)!;
       top = Math.max(top, c.y + c.hy);
     }
     tops.set(b.footprint.id, { top, index: b.index });
