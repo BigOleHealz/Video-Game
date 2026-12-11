@@ -93,6 +93,21 @@ describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
   });
 });
 
+describe('Miami spot-check register', () => {
+  const register = readFileSync(join(MIAMI_DATA_DIR, '../../docs/miami/approximations.md'), 'utf8');
+  const table = register.split('## Spot checks')[1]?.split('### Known spot-check misses')[0] ?? '';
+  const known = register.split('### Known spot-check misses')[1]?.split('\n## ')[0] ?? '';
+  const rows = [...table.matchAll(/^\| ([^|]+?) \|.*\| (yes|\*\*no\*\*) \|/gm)].map((m) => ({ name: m[1]!, pass: m[2] === 'yes' }));
+
+  it('runs every spec spot check (roofs and positions)', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it('explains every miss under Known spot-check misses, and lists nothing there that passes', () => {
+    for (const r of rows) expect(known.includes(`**${r.name}:**`), r.name).toBe(!r.pass);
+  });
+});
+
 describe('Miami buildings', () => {
   it('has the two detail areas and the islands', () => {
     const count = (d: string) => buildings.items.filter((b) => b.district === d).length;
@@ -132,6 +147,12 @@ describe('Miami buildings', () => {
     expect(measured / buildings.items.length).toBeGreaterThan(0.9);
   });
 
+  it('keeps the tower height of every tower drawn inside its podium polygon', () => {
+    const towers = buildings.items.filter((b) => b.lidarFlags?.includes('tower-in-podium'));
+    expect(towers.length).toBeGreaterThan(0);
+    for (const b of towers) expect(b.roofTopM ?? 0, b.id).toBeGreaterThan(b.roofM + 20);
+  });
+
   it('lists every estimated height in the approximations register', () => {
     const register = readFileSync(join(MIAMI_DATA_DIR, '../../docs/miami/approximations.md'), 'utf8');
     const listed = new Set([...register.matchAll(/^\| ([a-z]{2}-[wr]\d+) \|/gm)].map((m) => m[1]));
@@ -141,6 +162,24 @@ describe('Miami buildings', () => {
 });
 
 describe('Miami landmarks', () => {
+  it('ships each located landmark at its own OSM footprint', () => {
+    for (const l of landmarks) {
+      if (!l.buildingId) continue;
+      expect(l.siteSource, l.key).toBe('osm-footprint');
+      const b = byId.get(l.buildingId)!;
+      const xs = b.outline.map((p) => p[0]);
+      const zs = b.outline.map((p) => p[1]);
+      const [x, z] = l.site!;
+      expect(x >= Math.min(...xs) && x <= Math.max(...xs) && z >= Math.min(...zs) && z <= Math.max(...zs), l.key).toBe(true);
+    }
+  });
+
+  it('never lets an omitted landmark claim a standing building', () => {
+    for (const b of buildings.items) {
+      if (b.landmark) expect(['omit', 'cleared-lot']).not.toContain(lm(b.landmark).appearance);
+    }
+  });
+
   it('has unique keys and sets no appearance without a 2026 status', () => {
     expect(new Set(landmarks.map((l) => l.key)).size).toBe(landmarks.length);
     for (const l of landmarks) {
@@ -176,6 +215,16 @@ describe('Miami data rights', () => {
     for (const f of readdirSync(MIAMI_DATA_DIR)) {
       const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8');
       expect(text, f).not.toMatch(/arcgis\.com|gisweb\.miamidade|county_?2d|county_?3d|county2015|county_folio/i);
+      // No county record keys or ids in any field name.
+      expect(text, f).not.toMatch(/"[^"]*(county|footprint_?id|objectid|ubid|folio|globalid)[^"]*":/i);
     }
+  });
+
+  it('takes building geometry and streets only from OpenStreetMap (via Overture)', () => {
+    for (const f of ['buildings.json', 'streets.json', 'rail.json', 'landuse.json']) {
+      const head = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000);
+      expect(head, f).toMatch(/OpenStreetMap/);
+    }
+    for (const b of buildings.items) expect(b.osm, b.id).toMatch(/^[wr]\d+$/);
   });
 });

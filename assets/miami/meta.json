@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-11T01:02:32Z",
+ "generated": "2026-12-11T01:09:36Z",
  "frame": {
   "origin": "Ocean Drive and 5th Street",
   "originLonLat": [
@@ -20,7 +20,7 @@
  "sources": {
   "footprints": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
   "heights": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), class-6 roof P90 minus class-2 ground P50",
-  "lidarShift": "OSM footprints shifted (+0.25, +0.75) m onto the NAD83(2011) LiDAR before sampling",
+  "lidarShift": "OSM outlines moved 0.25 m east and 0.75 m south (the measured offset of the NAD83(2011) LiDAR) while sampling only",
   "landmarkLocator": "Overture Maps places (CDLA-Permissive-2.0), used only to pick a footprint",
   "streets": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
   "landuse": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
@@ -32,8 +32,8 @@
   "parts": 446,
   "landmarks": 101,
   "heightSources": {
-   "lidar-2021": 8966,
-   "osm-height": 259,
+   "lidar-2021": 9000,
+   "osm-height": 225,
    "estimate": 173,
    "published": 7,
    "planned": 3,

@@ -2566,7 +2566,8 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
 - Building footprints, streets, rail, parks and land use: © OpenStreetMap contributors, available under the
   Open Database License (ODbL 1.0), https://www.openstreetmap.org/copyright. Read through Overture Maps
   (release 2026-11-18.0, OpenStreetMap-sourced features only), https://overturemaps.org. The derived files in
-  `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json) are databases under the ODbL.
+  `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json, and the landmark positions and
+  footprint links in landmarks.json) are databases under the ODbL.
 - Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
   Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),

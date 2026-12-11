@@ -195,6 +195,7 @@ def main():
     places = load_places()
     lm_by_fp: dict[int, dict] = {}
     unresolved = []
+    shared_notes = []
     for lm in landmarks:
         key = lm["key"]
         lm.pop("buildingId", None)
@@ -231,11 +232,17 @@ def main():
         f = fps[fi]
         lm["buildingId"] = f["id"]
         lm["locatedBy"] = how
-        if not lm.get("site"):
-            c = polys[fi].representative_point() if not polys[fi].centroid.within(polys[fi]) else polys[fi].centroid
-            lm["site"] = [round(c.x, 2), round(c.y, 2)]
-            lm["siteSource"] = "osm-footprint"
+        # Ship the footprint's position; the CVU point, Overture place or LiDAR sample only located it.
+        c = polys[fi].representative_point() if not polys[fi].centroid.within(polys[fi]) else polys[fi].centroid
+        lm["site"] = [round(c.x, 2), round(c.y, 2)]
+        lm["siteSource"] = "osm-footprint"
         # A tower row claims its footprint; nightlife venues inside a hotel don't replace the hotel.
+        if lm.get("appearance") in ("omit", "cleared-lot"):
+            shared_notes.append((key, f["id"], f"appearance {lm['appearance']}: the footprint keeps its 2021 building; "
+                                               "the landmark does not claim it"))
+            continue
+        if fi in lm_by_fp:
+            shared_notes.append((key, f["id"], f"shares this footprint with {lm_by_fp[fi]['key']}"))
         if fi not in lm_by_fp or lm.get("kind") in ("tower", "hotel", "public", "complex"):
             if fi not in lm_by_fp or lm_by_fp[fi].get("kind") == "nightlife":
                 lm_by_fp[fi] = lm
@@ -246,6 +253,7 @@ def main():
     register_est = []
     register_changed = []
     register_flags = []
+    conflicts = []
     for i, f in enumerate(fps):
         h = heights.get(f["id"]) or {}
         lm = lm_by_fp.get(i)
@@ -261,8 +269,13 @@ def main():
             # Only when even the highest LiDAR roof is far below: a podium with a tower, a spire or a crown in the
             # OSM tag is not a change.
             if osm_h and osm_h >= 30 and osm_h > lidar + 15 and top < 0.6 * osm_h:
-                roof, src, conf = osm_h, "osm-height", "estimated"
-                note = f"changed after 2021: LiDAR roof {lidar:.1f} m, OSM height {osm_h:.1f} m"
+                lv = f.get("osmLevels")
+                if lv and 2.6 <= osm_h / lv <= 4.5:
+                    roof, src, conf = osm_h, "osm-height", "estimated"
+                    note = f"changed after 2021: LiDAR roof {lidar:.1f} m, OSM {osm_h:.1f} m over {lv} levels"
+                else:
+                    conflicts.append((f["id"], f.get("name"), f"kept LiDAR {lidar:.1f} m; OSM says {osm_h:.1f} m"
+                                      + (f" over {lv} levels" if lv else " with no level count")))
             newer = lm and (lm.get("appearance") in ("future-complete", "construction")
                             or (lm.get("yearBuilt") or 0) >= 2021)
             if pub and newer and pub > top + 20:
@@ -304,9 +317,12 @@ def main():
         if h.get("groundNavd88") is not None:
             rec["groundNavd88"] = round(h["groundNavd88"], 2)
         flags = [x for x in (h.get("flags") or ([h["flag"]] if h.get("flag") else [])) if x]
+        top = h.get("roofTopM")
+        if src == "lidar-2021" and top and top > max(roof * 1.5, roof + 20):
+            flags.append("tower-in-podium")
         if src == "lidar-2021" and flags:
             rec["lidarFlags"] = flags
-            if "multi-level" in flags and h.get("roofTopM"):
+            if ("multi-level" in flags or "tower-in-podium" in flags) and h.get("roofTopM"):
                 rec["roofTopM"] = round(h["roofTopM"], 2)
             register_flags.append((f["id"], f.get("name"), ",".join(flags), round(roof, 2), h.get("roofTopM")))
         if f.get("name"):
@@ -319,6 +335,7 @@ def main():
 
     # Building parts: shafts and tiers as OSM draws them, with their own LiDAR roofs.
     part_out = []
+    part_missing = []
     for p in parts:
         h = pheights.get(p["id"]) or {}
         lidar = h.get("roofM") if h.get("flag") != "no-roof-points" else None
@@ -330,6 +347,7 @@ def main():
             roof, src, conf = p["levels"] * LEVEL_M + 1.0, "osm-levels", "estimated"
         else:
             roof, src, conf = None, None, None
+            part_missing.append(p["id"])
         rec = {"id": p["id"], "osm": p["osm"], "buildingId": p.get("buildingId"), "outline": world(p["outline"])}
         if roof is not None:
             rec.update(roofM=round(roof, 2), roofSource=src, roofConfidence=conf)
@@ -352,7 +370,7 @@ def main():
     sources = {
         "footprints": OSM_LICENSE,
         "heights": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), class-6 roof P90 minus class-2 ground P50",
-        "lidarShift": "OSM footprints shifted (+0.25, +0.75) m onto the NAD83(2011) LiDAR before sampling",
+        "lidarShift": "OSM outlines moved 0.25 m east and 0.75 m south (the measured offset of the NAD83(2011) LiDAR) while sampling only",
         "landmarkLocator": "Overture Maps places (CDLA-Permissive-2.0), used only to pick a footprint",
     }
     write(OUT / "buildings.json", {"meta": {"generated": now, "frame": frame_meta, "sources": sources,
@@ -384,7 +402,8 @@ def main():
     }
     write(OUT / "meta.json", meta, pretty=True)
     spots = spot_checks(out, part_out, landmarks)
-    write_register(register_est, register_changed, register_flags, landmarks, unresolved, msl, counts, now, spots)
+    write_register(register_est, register_changed, register_flags, landmarks, unresolved, msl, counts, now, spots,
+                   conflicts, shared_notes, part_missing)
     print(json.dumps(meta["counts"], indent=1))
 
 
@@ -406,6 +425,20 @@ POSITIONS = [
     ("Breakwater position", "breakwater", (84.30, -589.34), ""),
     ("Miami Tower position", "miami-tower", (-5959.72, 313.20), "county polygon spans three OSM footprints"),
 ]
+
+
+KNOWN_MISSES = {
+    "Brickell City Centre Rise": "the OSM part's P90 roof is 0.6 m above the packet's 6×6 m roof window. MI8 builds the "
+                                 "shaft to the window value (158.28 m, NOAA LiDAR) kept in landmarks.json.",
+    "Brickell City Centre EAST": "the OSM part holds a rooftop element up to about 166 m (P99) above the 156.06 m roof "
+                                 "window, so its P90 is 5 m high. MI8 builds the shaft to the window value.",
+    "Clevelander position": "the packet anchor is the centre of one county roof part; OSM draws the hotel as one "
+                            "L-shaped polygon whose edge is 5.2 m from the anchor, and the LiDAR shows roof there that "
+                            "the OSM outline misses. The roof height agrees (+0.15 m). MI3 fixes the outline by hand "
+                            "from the LiDAR roof plan (and it is worth fixing in OSM).",
+    "Miami Tower position": "the county roof part spans three OSM footprints (the tower and its garage blocks); their "
+                            "union is 2.4 m from the anchor and the tower polygon's edge 1.9 m. Same building.",
+}
 
 
 def spot_checks(buildings, parts, landmarks):
@@ -461,7 +494,7 @@ def md(s):
     return (s or "").replace("|", "\\|")
 
 
-def write_register(est, changed, flags, landmarks, unresolved, msl, counts, now, spots):
+def write_register(est, changed, flags, landmarks, unresolved, msl, counts, now, spots, conflicts, shared, part_missing):
     L = []
     L.append("# Miami approximations register")
     L.append("")
@@ -480,18 +513,25 @@ def write_register(est, changed, flags, landmarks, unresolved, msl, counts, now,
     L.append("## Spot checks (spec section 6)")
     L.append("")
     L.append("Built from the shipping data (OSM outlines, our LiDAR heights). Tolerance: roof within 0.5 m of a LiDAR "
-             "value, position within 3 m. The same checks run in `tools/miami/src/miami-data.test.ts`.")
+             "value, position within 3 m. `tools/miami/src/miami-data.test.ts` runs every row: a row that fails must "
+             "be listed under **Known spot-check misses** below with its reason, or the test fails.")
     L.append("")
     L.append("| Check | Expected | Built | Error | Pass | Note |")
     L.append("| --- | ---: | ---: | ---: | --- | --- |")
     for name, exp, got, err, ok, note in spots:
         L.append(f"| {name} | {exp} | {got} | {err} | {'yes' if ok else '**no**'} | {md(note)} |")
     L.append("")
+    L.append("### Known spot-check misses")
+    L.append("")
+    for name, why in KNOWN_MISSES.items():
+        L.append(f"- **{name}:** {why}")
+    L.append("")
     L.append("## Frame and datum")
     L.append("")
     L.append("- The frame is UTM zone 17N with no datum shift (pyproj treats WGS84, NAD83 and NAD83(2011) alike here). "
-             "OSM footprints sit about (+0.25 m east, +0.75 m south) of the NAD83(2011) LiDAR; the shift is applied "
-             "only when sampling heights, and shipped outlines are OSM's own.")
+             "The NAD83(2011) LiDAR sits about 0.25 m east and 0.75 m south of the OSM footprints (measured on 390 "
+             "isolated OSM buildings); OSM outlines are moved by that much only while sampling heights, and the "
+             "shipped outlines are OSM's own.")
     if msl:
         L.append(f"- `MSL_NAVD88` = {msl.get('MSL_NAVD88_m')} m (NOAA station {msl.get('station')}, {msl.get('epoch')}).")
     else:
@@ -517,7 +557,16 @@ def write_register(est, changed, flags, landmarks, unresolved, msl, counts, now,
     L.append("- North Squared is omitted (proposed only). The five `undecided` rows did not stand in 2021, so they are omitted.")
     L.append("- Branded towers have no parody name yet: chosen in their landmark phase (MI8, MI9, MI10).")
     if unresolved:
-        L.append(f"- **Not located on a footprint ({len(unresolved)}):** {', '.join(unresolved)}.")
+        L.append(f"- **Not located on a footprint ({len(unresolved)}):** {', '.join(unresolved)}. Those with a CVU "
+                 "point keep it as their position (placed from a point, not a footprint); the rest have none.")
+    L.append("- Mandarin Oriental's address (500 Brickell Key Drive) is not in the packet: it is general knowledge, "
+             "unverified here.")
+    L.append("- Shipped positions are the matched OSM footprint's centre. Brickell City Centre's shaft points are "
+             "the packet's NOAA LiDAR roof-sample windows (their placement used county polygons for guidance).")
+    for key, bid, note in shared:
+        L.append(f"- `{key}` → `{bid}`: {note}.")
+    if part_missing:
+        L.append(f"- Building parts with no height (no LiDAR roof, no OSM tag): {', '.join(part_missing)}.")
     L.append("")
     L.append("## Buildings changed after the 2021 LiDAR")
     L.append("")
@@ -526,10 +575,23 @@ def write_register(est, changed, flags, landmarks, unresolved, msl, counts, now,
     for bid, name, note in changed:
         L.append(f"| {bid} | {md(name)} | {md(note)} |")
     L.append("")
+    L.append("## LiDAR kept against a taller OSM tag")
+    L.append("")
+    L.append("OSM's height disagrees with the 2021 LiDAR and its level count doesn't support it, so the LiDAR stands. "
+             "Check these against photos in MI3; some may be towers finished after 2021.")
+    L.append("")
+    L.append("| Building | Name | Note |")
+    L.append("| --- | --- | --- |")
+    for bid, name, note in conflicts:
+        L.append(f"| {bid} | {md(name)} | {md(note)} |")
+    L.append("")
     L.append("## LiDAR flags")
     L.append("")
-    L.append("Measured, but worth a look: `multi-level` means the roof spread is large (podium plus tower, stepped "
-             "roofs, churches); the built height is the main roof (P90) and `roofTopM` keeps the highest roof level.")
+    L.append("Measured, but worth a look: `multi-level` means the roof spread is large (stepped roofs, churches); "
+             "`tower-in-podium` means OSM draws a tower and its podium as one polygon with no building part, so the "
+             "main roof (P90, `roofM`) is the podium and `roofTopM` is the tower: **MI3 must not build these as one "
+             "slab at either height**; the tower's own outline has to come from a building part, the LiDAR roof "
+             "plan or the landmark record.")
     L.append("")
     L.append("| Building | Name | Flags | Roof (m) | Top (m) |")
     L.append("| --- | --- | --- | ---: | ---: |")

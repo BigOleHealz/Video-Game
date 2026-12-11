@@ -12,13 +12,13 @@
     "tower-roof-controls.csv",
     "requirements.md"
    ],
-   "heights": "NOAA 2021 LiDAR (CC0) roof samples; CVU / operator published heights (facts); county 2015 model roof part kept only as a bound",
-   "positions": "CVU named points and NOAA LiDAR roof samples only; others null until OSM matching",
+   "heights": "NOAA 2021 LiDAR (CC0) roof samples; CVU / operator published heights (facts); published heights are facts; county model values are not shipped",
+   "positions": "the matched OSM footprint (build.py); CVU points, Overture places and NOAA LiDAR roof samples only locate it. An unmatched landmark keeps its CVU point, listed in the register.",
    "names": "South Beach parodies from docs/PLAN.md Slice 3 (Deco District); public buildings real"
   },
-  "generated": "2026-12-11T01:01:00+00:00",
+  "generated": "2026-12-11T01:09:13+00:00",
   "generator": "tools/miami/py/landmarks.py",
-  "matched": "2026-12-11T01:02:32Z"
+  "matched": "2026-12-11T01:09:36Z"
  },
  "items": [
   {
@@ -1337,10 +1337,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1468.55,
-    4401.34
+    -1477.5,
+    4400.99
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w300232867",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1383,10 +1383,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1088.3,
-    4399.67
+    -1092.86,
+    4410.87
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w398246359",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1429,10 +1429,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1274.25,
-    4507.47
+    -1271.43,
+    4509.25
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1475,10 +1475,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1490.84,
-    5869.04
+    -1465.32,
+    5898.23
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w933174532",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1521,10 +1521,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1356.81,
-    5401.74
+    -1352.16,
+    5423.67
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w676817045",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1689,10 +1689,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1786.96,
-    5004.67
+    -1610.7,
+    4947.78
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
    "partId": "pt-w813418717",
    "buildingId": "bk-w813418718",
@@ -1736,10 +1736,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1602.55,
-    5027.45
+    -1610.7,
+    4947.78
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
    "partId": "pt-w813418712",
    "buildingId": "bk-w813418718",
@@ -1783,10 +1783,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1569.08,
-    4889.45
+    -1610.7,
+    4947.78
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
    "partId": "pt-w813418713",
    "buildingId": "bk-w813418718",
@@ -1831,10 +1831,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1509.74,
-    3294.08
+    -1513.69,
+    3276.76
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w992535952",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1924,10 +1924,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1144.58,
-    4574.89
+    -1156.9,
+    4577.76
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w995059087",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -1970,10 +1970,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1334.36,
-    3082.58
+    -1345.02,
+    3077.51
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-r9396621",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2016,10 +2016,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1614.22,
-    5312.31
+    -1612.32,
+    5318.56
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745204",
    "locatedBy": "lidar-roof-sample point, inside the footprint"
   },
@@ -2062,10 +2062,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1564.56,
-    5081.5
+    -1564.43,
+    5099.62
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w995060605",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2108,10 +2108,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1270.47,
-    3509.8
+    -1298.77,
+    3513.08
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w290629021",
    "locatedBy": "cvu-point point, 1.6 m from the footprint"
   },
@@ -2154,10 +2154,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.5,
-    5080.12
+    -1610.14,
+    5100.57
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745216",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2200,10 +2200,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1551.09,
-    5967.55
+    -1552.04,
+    5969.81
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w1071017393",
    "locatedBy": "lidar-roof-sample point, inside the footprint"
   },
@@ -2246,10 +2246,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1744.04,
-    5644.55
+    -1751.03,
+    5643.73
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w435234024",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2292,10 +2292,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1613.82,
-    5913.88
+    -1627.56,
+    5910.85
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "partId": "pt-w1105662610",
    "buildingId": "bk-w301823926",
    "locatedBy": "lidar-roof-sample point, inside the footprint"
@@ -2338,10 +2338,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1260.67,
-    5722.44
+    -1267.74,
+    5725.93
    ],
-   "siteSource": "lidar-roof-sample",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w300492232",
    "locatedBy": "lidar-roof-sample point, inside the footprint"
   },
@@ -2571,10 +2571,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1202.71,
-    3831.33
+    -1219.73,
+    3825.79
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w1459955388",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2617,10 +2617,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1597.66,
-    5800.81
+    -1596.56,
+    5802.73
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w483321192",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2663,10 +2663,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1442.27,
-    4696.11
+    -1423.97,
+    4700.36
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w300491451",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2752,10 +2752,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1512.05,
-    5778.25
+    -1503.99,
+    5782.16
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w671949120",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2797,10 +2797,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1322.82,
-    2970.54
+    -1345.37,
+    2969.82
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w483326775",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -2972,10 +2972,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1340.59,
-    3177.97
+    -1345.79,
+    3170.01
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w319427738",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3014,10 +3014,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -2211.24,
-    4810.45
+    -2204.33,
+    4811.21
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w436106585",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3056,10 +3056,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1836.88,
-    4712.71
+    -1845.64,
+    4702.18
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w465518927",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3098,10 +3098,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1300.22,
-    3286.26
+    -1340.06,
+    3279.42
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w319427739",
    "locatedBy": "cvu-point point, 5.3 m from the footprint"
   },
@@ -3140,10 +3140,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -2436.98,
-    6944.44
+    -2426.32,
+    6959.82
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w474905113",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3182,10 +3182,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1328.16,
-    5201.1
+    -1334.0,
+    5204.25
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w300211766",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3224,10 +3224,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1250.91,
-    4586.18
+    -1268.07,
+    4598.22
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w995059089",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3269,10 +3269,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1683.68,
-    5625.36
+    -1698.95,
+    5639.04
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745206",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3311,10 +3311,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1467.03,
-    3521.08
+    -1460.29,
+    3517.63
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w463472271",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3439,10 +3439,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1231.07,
-    3703.48
+    -1247.09,
+    3682.64
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w952486637",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3481,10 +3481,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1740.62,
-    4317.51
+    -1740.68,
+    4325.32
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w1363671536",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3523,10 +3523,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1578.8,
-    3379.9
+    -1579.18,
+    3378.22
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w1198194479",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3565,10 +3565,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1129.14,
-    4101.45
+    -1148.81,
+    4119.24
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w587693106",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3607,10 +3607,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1771.1,
-    5089.74
+    -1763.39,
+    5090.05
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745212",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3649,10 +3649,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1662.9,
-    5136.82
+    -1719.83,
+    5129.07
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3691,10 +3691,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1537.17,
-    5313.25
+    -1544.76,
+    5317.14
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w483321958",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3733,10 +3733,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1189.43,
-    3871.12
+    -1214.75,
+    3910.56
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3775,10 +3775,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1232.65,
-    3934.74
+    -1214.75,
+    3910.56
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3817,10 +3817,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1146.63,
-    4485.2
+    -1170.58,
+    4502.78
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w952486635",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3859,10 +3859,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1329.26,
-    3031.71
+    -1346.86,
+    3036.08
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w237435619",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3901,10 +3901,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1715.76,
-    5136.14
+    -1719.83,
+    5129.07
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3943,10 +3943,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1376.13,
-    5243.7
+    -1347.19,
+    5254.36
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w300211768",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -3985,10 +3985,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1789.89,
-    6265.04
+    -1807.73,
+    6268.78
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w301776791",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4027,10 +4027,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1838.32,
-    4608.5
+    -1842.55,
+    4620.12
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w429421646",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4069,10 +4069,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1980.97,
-    4040.11
+    -1987.98,
+    4014.86
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-r21170654",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4111,10 +4111,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1341.83,
-    5717.51
+    -1350.1,
+    5722.86
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w400594464",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4153,10 +4153,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1894.03,
-    3745.53
+    -1907.44,
+    3660.7
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w583609776",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4195,10 +4195,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1234.55,
-    4507.22
+    -1271.43,
+    4509.25
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4237,10 +4237,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1715.28,
-    4591.13
+    -1737.21,
+    4596.01
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w995059976",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4279,10 +4279,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1624.0,
-    3628.59
+    -1619.16,
+    3629.81
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w954335304",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4321,10 +4321,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1674.44,
-    3628.9
+    -1662.86,
+    3628.69
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w980774149",
    "locatedBy": "cvu-point point, inside the footprint"
   },
@@ -4363,10 +4363,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1484.53,
-    5408.28
+    -1506.21,
+    5414.31
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "bk-w283161497",
    "locatedBy": "cvu-point point, 5.9 m from the footprint"
   },
@@ -4405,10 +4405,10 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1426.05,
-    3467.45
+    -1418.59,
+    3461.76
    ],
-   "siteSource": "cvu-point",
+   "siteSource": "osm-footprint",
    "buildingId": "dt-w376446921",
    "locatedBy": "cvu-point point, inside the footprint"
   },

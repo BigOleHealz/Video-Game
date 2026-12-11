@@ -25,7 +25,7 @@ cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appear
 
 The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it under `.cache/lidar/` (about 4.3 GB for the whole area; ~5 minutes cold). DuckDB's httpfs extension can't be downloaded in cloud sessions, so Overture is read with pyarrow over HTTPS range requests.
 
-**Frame:** UTM 17N, `local x = E − 587042.398`, `z = 2851015.762 − N`, world = local + (4500, 4100). OSM footprints sit about (+0.25, +0.75) m off the NAD83(2011) LiDAR; `--shift` applies that only while sampling.
+**Frame:** UTM 17N, `local x = E − 587042.398`, `z = 2851015.762 − N`, world = local + (4500, 4100). The NAD83(2011) LiDAR sits about 0.25 m east and 0.75 m south of OSM footprints (measured on 390 isolated OSM buildings); `--shift 0.25,0.75` moves outlines by that only while sampling.
 
 **Heights:** LiDAR class-6 P90 inside the footprint (2 m in) minus class-2 P50 in a 3–12 m ring, the packet's own method; then published/planned heights for buildings that changed after 2021, OSM tags, levels × 3.2 m, an area estimate. Every record carries `roofSource` and `roofConfidence`; every estimate is in the register.
 

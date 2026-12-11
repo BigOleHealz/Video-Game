@@ -343,8 +343,8 @@ def main() -> int:
             "files": ["landmarks-southbeach.csv", "landmarks-brickell.csv", "nightlife-southbeach.csv",
                       "tower-roof-controls.csv", "requirements.md"],
             "heights": "NOAA 2021 LiDAR (CC0) roof samples; CVU / operator published heights (facts); "
-                       "county 2015 model roof part kept only as a bound",
-            "positions": "CVU named points and NOAA LiDAR roof samples only; others null until OSM matching",
+                       "published heights are facts; county model values are not shipped",
+            "positions": "the matched OSM footprint (build.py); CVU points, Overture places and NOAA LiDAR roof samples only locate it. An unmatched landmark keeps its CVU point, listed in the register.",
             "names": "South Beach parodies from docs/PLAN.md Slice 3 (Deco District); public buildings real",
         },
         "generated": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
