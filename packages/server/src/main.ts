@@ -69,6 +69,8 @@ const toppleAt = tb && Number.isFinite(Number(td)) && Number.isFinite(Number(ts)
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
 // MIAMI_TEST_BLOCK=1: rooms carry the lazy-destruction test block in Miami (local testing; the client needs VITE_MIAMI_TEST_BLOCK=1).
 const miamiTestBlock = process.env.MIAMI_TEST_BLOCK === '1';
+// MIAMI_DESTRUCTION=0: real Miami's buildings can't be destroyed (docs/miami/ARCHITECTURE.md §9); on by default. The Hello tells each client.
+const miamiDestruction = process.env.MIAMI_DESTRUCTION !== '0';
 // TRUCK_FIRST=seconds: how soon each room's first cash truck leaves the bank (local testing; default 3 minutes).
 const truckFirstSeconds = process.env.TRUCK_FIRST ? Number(process.env.TRUCK_FIRST) : undefined;
 // TRUCK_OPEN=1: each truck stops with its doors open as it leaves (the e2e grab test).
@@ -116,7 +118,7 @@ prepareCayScrub();
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, miamiDestruction, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

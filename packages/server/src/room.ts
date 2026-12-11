@@ -1,4 +1,4 @@
-import { inBay, isCoastalGun, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
@@ -369,13 +369,12 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     // Real Miami's coast rings (25 KB, kept out of the client's first download: world/miami/lands.ts). The server holds
     // them from its first room on, before anything works out a ground, wall or distance from them. Idempotent.
     provideMiamiCoast(COAST_PIECES);
-    this.sim = new Simulation(layout);
-    this.miami = new MiamiZone(this.sim.physics, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
+    this.sim = new Simulation(layout, options.miamiDestruction === undefined ? {} : { miamiDestruction: options.miamiDestruction });
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
     warmRocks(layout.lands);
     this.sim.clock = () => this.tick;
@@ -388,7 +387,8 @@ export class Room {
       this.combat.topples.restore(building.index);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
-    }, options.rebuildAfter);
+    }, options.rebuildAfter, options.miamiPolyCap);
+    this.miami = new MiamiZone(this.sim, this.rebuilds, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
     this.districts = new Districts(this.sim, (name) => this.rebuilds.restoreDistrict(name), options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds });
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
@@ -1418,15 +1418,44 @@ export class Room {
   /**
    * Knocks out the street-floor walls on the `dir` side of a tower's middle (a little past it), so it topples that way
    * (TOPPLE_AT; the same cut tower-floors.test.ts uses). Returns how many chunks fell.
+   *
+   * `building` may be one of real Miami's polygon buildings (its blockout id, while the zone is awake): it is cut now
+   * if it wasn't, and `dir` is along its own frame (0: +u, 1: -u, 2: +v, 3: -v, PolyFrame), the way it then falls.
    */
   knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3): number {
     const d = this.sim.destruction;
-    const b = [...d.loadedBuildings()].find((x) => x.id === building);
+    let b = [...d.loadedBuildings()].find((x) => x.id === building);
+    if (!b && d.polys) {
+      const at = d.polys.ids.indexOf(building);
+      if (at >= 0) b = d.ensureBuilding(POLY_INDEX + at);
+    }
     if (!b) return 0;
     const f = b.footprint;
     const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
-    const reach = (ax ? f.w : f.d) / 2;
     const ids: number[] = [];
+    if (b.poly) {
+      // Its base band's wall pieces from that side inward (in its frame) until a little over half their length is gone:
+      // that side and the near ends of the two beside it, whatever the outline's shape.
+      const { rule, wallLength } = b.poly;
+      const along = (i: number): number => rule[i]!.x * ax! + rule[i]!.z * az!;
+      const walls: number[] = [];
+      let total = 0;
+      for (let i = 0; i < b.count; i++) {
+        const c = d.chunk(b.first + i)!;
+        if (c.kind !== 'wall' || c.storey !== 0) continue;
+        walls.push(i);
+        total += wallLength[i]!;
+      }
+      walls.sort((p, q) => along(q) - along(p) || p - q);
+      let gone = 0;
+      for (const i of walls) {
+        if (gone > 0.56 * total) break;
+        gone += wallLength[i]!;
+        ids.push(b.first + i);
+      }
+      return this.sim.breakChunks(ids).length;
+    }
+    const reach = (ax ? f.w : f.d) / 2;
     for (let i = b.first; i < b.first + b.count; i++) {
       const c = d.chunk(i)!;
       if (c.kind === 'wall' && c.storey === 0 && (c.x - f.x) * ax! + (c.z - f.z) * az! > -0.15 * reach) ids.push(c.id);

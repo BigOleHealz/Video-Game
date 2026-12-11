@@ -1,4 +1,5 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type PhysicsWorld, type Simulation } from '@game/shared';
+import type { PolySource } from '@game/shared/miami-poly';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -9,6 +10,25 @@ import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH,
 export function loadMiamiBlockout(): Promise<MiamiBlockout> {
   return import('@game/shared/miami-blockout').then((m) => decodeBlockout(m.MIAMI_BLOCKOUT_DATA));
 }
+
+/**
+ * The polygon source of Miami's buildings (`@game/shared/miami-poly`: the fracture's code and a view of the blockout,
+ * docs/miami/ARCHITECTURE.md §9), loaded with the blockout at the first wake of a room that can destroy them.
+ */
+export function loadMiamiPoly(d: MiamiBlockout): Promise<PolySource> {
+  return import('@game/shared/miami-poly').then((m) => m.polySource(d));
+}
+
+/** What the zone asks of the room's rebuild (rebuilds.ts) for Miami's polygon buildings. */
+export interface ZoneRebuilds {
+  /** The tick a building was last damaged, or -1 when it stands whole. */
+  lastDamage(index: number): number;
+  /** Every cut polygon building back to its prism, everyone told of the damaged ones. */
+  restorePoly(): void;
+}
+
+/** How often (ticks) the zone frees polygon buildings something cut but didn't break (a blast that only reached them). */
+export const POLY_SWEEP_TICKS = 5 * TICK_HZ;
 
 /** Where the zone looks for players: anything with a position. */
 export interface ZoneWatcher {
@@ -57,11 +77,21 @@ export class MiamiZone {
   /** Times it has woken (tests and the debug readout). */
   wakes = 0;
   private readonly lingerTicks: number;
+  private readonly physics: PhysicsWorld;
+  /** The polygon source, loaded with the blockout when the room's Miami buildings can be destroyed. */
+  private source: PolySource | null = null;
+  /** Ticks until the next sweep of cut-but-whole polygon buildings. */
+  private sweepIn = POLY_SWEEP_TICKS;
+  /** Polygon buildings the sweep has freed (tests and the debug readout). */
+  swept = 0;
 
   constructor(
-    private readonly physics: PhysicsWorld,
+    private readonly sim: Simulation,
+    /** The room's rebuild, which stands polygon buildings up and tells everyone (null: a zone with no destruction, tests). */
+    private readonly rebuilds: ZoneRebuilds | null = null,
     options: { lingerSeconds?: number } = {},
   ) {
+    this.physics = sim.physics;
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
   }
 
@@ -82,6 +112,7 @@ export class MiamiZone {
       this.idle = 0;
       if (!this.awake) this.wake();
       this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
+      this.sweep();
       return;
     }
     if (!this.awake) return;
@@ -101,6 +132,27 @@ export class MiamiZone {
     if (!this.awake) return;
     this.physics.fillZone('miami', points, ground, now);
     this.colliders?.build(this.physics, points, triangles, now);
+    // The buildings can be destroyed from the first tick their data is in.
+    if (this.colliders && this.source && !this.sim.miamiPolyOn) this.sim.setMiamiPoly({ source: this.source, colliders: this.colliders });
+  }
+
+  /**
+   * Frees the polygon buildings that are cut but stand whole (a blast reached their footprint and broke nothing, a
+   * topple passed beside them): back to their prisms. Every POLY_SWEEP_TICKS, a pass over the cut buildings only.
+   */
+  private sweep(): void {
+    if (--this.sweepIn > 0) return;
+    this.sweepIn = POLY_SWEEP_TICKS;
+    if (!this.sim.miamiPolyOn) return;
+    for (const b of this.sim.destruction.polyBuilt()) {
+      if ((this.rebuilds?.lastDamage(b.index) ?? -1) >= 0) continue;
+      if (this.sim.freePolyBuilding(b.index)) this.swept++;
+    }
+  }
+
+  /** What is held for polygon destruction now (tests and the debug readout). */
+  get polyState(): { given: boolean; excluded: number } {
+    return { given: this.sim.miamiPolyOn, excluded: this.colliders?.excludedCount ?? 0 };
   }
 
   /** Whether everything is in: ground, seawalls and every building (tests). */
@@ -122,8 +174,11 @@ export class MiamiZone {
    */
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
-    this.loading ??= loadMiamiBlockout().then((d) => {
-      if (!this.disposed) this.colliders = new BlockoutColliders(d);
+    this.loading ??= loadMiamiBlockout().then(async (d) => {
+      const source = this.sim.miamiDestruction ? await loadMiamiPoly(d) : null;
+      if (this.disposed) return;
+      this.colliders = new BlockoutColliders(d);
+      this.source = source;
     });
     return this.loading;
   }
@@ -134,7 +189,14 @@ export class MiamiZone {
   }
 
   private sleep(): void {
+    // The zone's colliders first: a building put back in its shared part then makes no mesh.
     this.physics.freeZone('miami');
+    if (this.sim.miamiPolyOn) {
+      if (this.rebuilds) this.rebuilds.restorePoly();
+      else this.sim.freeAllPoly();
+      this.sim.setMiamiPoly(null);
+    }
+    this.sweepIn = POLY_SWEEP_TICKS;
     this.awake = false;
     this.idle = 0;
   }
