@@ -1,0 +1,1112 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "origin_lon_lat": [
+        -80.1319218209989,
+        25.7746580174803
+      ],
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "horizontal_crs": "EPSG:26917",
+      "axes": "local [x,z] metres, x east, z south",
+      "not_rfc7946": true,
+      "origin_basis": "published",
+      "origin_status": "county_reference_only",
+      "origin_source": "https://github.com/BigOleHealz/Video-Game/blob/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data/README.md"
+    },
+    "license": "ODbL-1.0 for geometry, NOAA CC0 for elevation",
+    "source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "extracted": "2026-12-10"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "park-central",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              27.08,
+              -193.63
+            ],
+            [
+              -8.61,
+              -200.95
+            ],
+            [
+              -11.68,
+              -186.1
+            ],
+            [
+              24.01,
+              -178.79
+            ],
+            [
+              27.08,
+              -193.63
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "park-central",
+        "name": "Park Central Hotel",
+        "footprint_id": "w255394411",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/255394411",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 22.23,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.64,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "delano",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              230.01,
+              -1934.0
+            ],
+            [
+              230.56,
+              -1934.03
+            ],
+            [
+              230.62,
+              -1932.2
+            ],
+            [
+              231.73,
+              -1932.24
+            ],
+            [
+              231.83,
+              -1929.28
+            ],
+            [
+              233.26,
+              -1929.32
+            ],
+            [
+              233.54,
+              -1921.08
+            ],
+            [
+              291.03,
+              -1923.06
+            ],
+            [
+              290.98,
+              -1924.31
+            ],
+            [
+              295.32,
+              -1924.45
+            ],
+            [
+              294.41,
+              -1950.7
+            ],
+            [
+              232.59,
+              -1948.59
+            ],
+            [
+              232.87,
+              -1940.38
+            ],
+            [
+              231.45,
+              -1940.33
+            ],
+            [
+              231.57,
+              -1936.76
+            ],
+            [
+              230.46,
+              -1936.73
+            ],
+            [
+              230.52,
+              -1935.08
+            ],
+            [
+              229.97,
+              -1935.06
+            ],
+            [
+              230.01,
+              -1934.0
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "delano",
+        "name": "Delano Miami Beach",
+        "footprint_id": "w263592326",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/263592326",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 46.01,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.27,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "congress",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              90.12,
+              -725.02
+            ],
+            [
+              87.73,
+              -713.23
+            ],
+            [
+              125.27,
+              -705.7
+            ],
+            [
+              127.66,
+              -717.49
+            ],
+            [
+              90.12,
+              -725.02
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "congress",
+        "name": "Congress Hotel",
+        "footprint_id": "w380875534",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380875534",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 12.0,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.6,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "crescent",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              172.01,
+              -1267.35
+            ],
+            [
+              170.27,
+              -1254.89
+            ],
+            [
+              208.81,
+              -1249.61
+            ],
+            [
+              210.54,
+              -1262.07
+            ],
+            [
+              172.01,
+              -1267.35
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "crescent",
+        "name": "Crescent Hotel",
+        "footprint_id": "w380861934",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380861934",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 14.95,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.79,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "waldorf-towers",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              47.61,
+              -502.07
+            ],
+            [
+              44.77,
+              -488.04
+            ],
+            [
+              53.74,
+              -486.24
+            ],
+            [
+              54.04,
+              -487.68
+            ],
+            [
+              72.63,
+              -483.96
+            ],
+            [
+              72.44,
+              -483.0
+            ],
+            [
+              82.67,
+              -480.96
+            ],
+            [
+              85.41,
+              -494.49
+            ],
+            [
+              47.61,
+              -502.07
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "waldorf-towers",
+        "name": "Waldorf Towers Hotel",
+        "footprint_id": "w380861939",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380861939",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 13.14,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.61,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "edison",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              110.73,
+              -629.01
+            ],
+            [
+              73.45,
+              -636.48
+            ],
+            [
+              70.83,
+              -623.55
+            ],
+            [
+              99.26,
+              -617.86
+            ],
+            [
+              98.84,
+              -615.75
+            ],
+            [
+              107.68,
+              -613.97
+            ],
+            [
+              110.73,
+              -629.01
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "edison",
+        "name": "Edison Hotel",
+        "footprint_id": "w380875540",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380875540",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 18.07,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.54,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "shelborne",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              255.71,
+              -2147.88
+            ],
+            [
+              259.05,
+              -2147.91
+            ],
+            [
+              278.34,
+              -2147.75
+            ],
+            [
+              331.13,
+              -2150.08
+            ],
+            [
+              330.89,
+              -2157.99
+            ],
+            [
+              325.1,
+              -2157.96
+            ],
+            [
+              324.5,
+              -2170.11
+            ],
+            [
+              323.49,
+              -2170.69
+            ],
+            [
+              323.47,
+              -2174.0
+            ],
+            [
+              317.56,
+              -2174.32
+            ],
+            [
+              317.43,
+              -2175.77
+            ],
+            [
+              313.51,
+              -2175.58
+            ],
+            [
+              313.46,
+              -2177.32
+            ],
+            [
+              255.88,
+              -2175.6
+            ],
+            [
+              256.04,
+              -2170.18
+            ],
+            [
+              254.86,
+              -2170.29
+            ],
+            [
+              255.71,
+              -2147.88
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "shelborne",
+        "name": "Shelborne South Beach",
+        "footprint_id": "w917311823",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/917311823",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 48.68,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.42,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "sagamore",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              304.73,
+              -1889.83
+            ],
+            [
+              222.3,
+              -1886.46
+            ],
+            [
+              222.63,
+              -1875.26
+            ],
+            [
+              219.91,
+              -1875.35
+            ],
+            [
+              218.17,
+              -1867.29
+            ],
+            [
+              248.12,
+              -1867.98
+            ],
+            [
+              248.04,
+              -1871.66
+            ],
+            [
+              273.69,
+              -1872.25
+            ],
+            [
+              273.76,
+              -1869.71
+            ],
+            [
+              360.75,
+              -1871.71
+            ],
+            [
+              360.66,
+              -1875.83
+            ],
+            [
+              337.31,
+              -1875.29
+            ],
+            [
+              336.55,
+              -1878.06
+            ],
+            [
+              305.26,
+              -1876.78
+            ],
+            [
+              304.73,
+              -1889.83
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "sagamore",
+        "name": "Sagamore Hotel",
+        "footprint_id": "w263592328",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/263592328",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 22.9,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 2.46,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "wolfsonian",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -41.37,
+              -704.99
+            ],
+            [
+              -70.44,
+              -710.66
+            ],
+            [
+              -76.34,
+              -680.72
+            ],
+            [
+              -47.27,
+              -675.06
+            ],
+            [
+              -41.37,
+              -704.99
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "wolfsonian",
+        "name": "The Wolfsonian\u2013FIU",
+        "footprint_id": "w449002308",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/449002308",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 30.35,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.19,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "lincoln-theatre",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -226.83,
+              -1779.68
+            ],
+            [
+              -226.68,
+              -1780.72
+            ],
+            [
+              -199.68,
+              -1781.5
+            ],
+            [
+              -198.92,
+              -1781.95
+            ],
+            [
+              -198.63,
+              -1782.94
+            ],
+            [
+              -199.45,
+              -1814.68
+            ],
+            [
+              -239.87,
+              -1813.63
+            ],
+            [
+              -241.62,
+              -1813.44
+            ],
+            [
+              -243.06,
+              -1812.64
+            ],
+            [
+              -244.04,
+              -1811.65
+            ],
+            [
+              -244.78,
+              -1810.3
+            ],
+            [
+              -244.92,
+              -1808.34
+            ],
+            [
+              -243.98,
+              -1780.01
+            ],
+            [
+              -243.81,
+              -1779.14
+            ],
+            [
+              -243.36,
+              -1778.4
+            ],
+            [
+              -242.72,
+              -1777.77
+            ],
+            [
+              -241.69,
+              -1777.52
+            ],
+            [
+              -229.2,
+              -1777.92
+            ],
+            [
+              -228.16,
+              -1778.13
+            ],
+            [
+              -227.36,
+              -1778.54
+            ],
+            [
+              -226.83,
+              -1779.68
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "lincoln-theatre",
+        "name": "Lincoln Theatre",
+        "footprint_id": "w120105957",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/120105957",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 18.87,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 0.89,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "hispaniola",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -260.49,
+              -1358.24
+            ],
+            [
+              -247.04,
+              -1358.69
+            ],
+            [
+              -247.73,
+              -1379.89
+            ],
+            [
+              -261.19,
+              -1379.45
+            ],
+            [
+              -260.49,
+              -1358.24
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "hispaniola",
+        "name": "Hispaniola Apartments",
+        "footprint_id": "w435740177",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/435740177",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 7.46,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 0.48,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "majestic",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              34.19,
+              -224.68
+            ],
+            [
+              -3.51,
+              -232.38
+            ],
+            [
+              -6.33,
+              -218.73
+            ],
+            [
+              2.14,
+              -216.99
+            ],
+            [
+              2.54,
+              -218.95
+            ],
+            [
+              22.19,
+              -214.93
+            ],
+            [
+              22.0,
+              -214.0
+            ],
+            [
+              31.58,
+              -212.03
+            ],
+            [
+              34.19,
+              -224.68
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "majestic",
+        "name": "Majestic Hotel",
+        "footprint_id": "w255394287",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/255394287",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 12.12,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.57,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "pelican",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              36.26,
+              -441.3
+            ],
+            [
+              33.65,
+              -428.38
+            ],
+            [
+              71.5,
+              -420.8
+            ],
+            [
+              74.12,
+              -433.71
+            ],
+            [
+              36.26,
+              -441.3
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "pelican",
+        "name": "Pelican Hotel",
+        "footprint_id": "w380861917",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380861917",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 15.42,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.58,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "tiffany",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              21.17,
+              -394.73
+            ],
+            [
+              24.18,
+              -410.39
+            ],
+            [
+              -15.93,
+              -418.02
+            ],
+            [
+              -20.82,
+              -392.64
+            ],
+            [
+              -5.49,
+              -389.71
+            ],
+            [
+              -2.95,
+              -402.88
+            ],
+            [
+              2.87,
+              -401.76
+            ],
+            [
+              2.21,
+              -398.34
+            ],
+            [
+              21.17,
+              -394.73
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "tiffany",
+        "name": "Tiffany Hotel",
+        "footprint_id": "w435578344",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/435578344",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 15.43,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.49,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "winter-haven",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              165.1,
+              -1177.89
+            ],
+            [
+              199.06,
+              -1173.23
+            ],
+            [
+              200.83,
+              -1186.04
+            ],
+            [
+              161.62,
+              -1191.42
+            ],
+            [
+              159.75,
+              -1177.94
+            ],
+            [
+              165.0,
+              -1177.22
+            ],
+            [
+              165.1,
+              -1177.89
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "winter-haven",
+        "name": "Winter Haven Hotel",
+        "footprint_id": "w380861954",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380861954",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 21.32,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 1.75,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "deco-welcome-center",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              143.07,
+              -612.14
+            ],
+            [
+              142.84,
+              -610.99
+            ],
+            [
+              149.49,
+              -609.66
+            ],
+            [
+              149.72,
+              -610.81
+            ],
+            [
+              169.76,
+              -606.8
+            ],
+            [
+              172.87,
+              -622.12
+            ],
+            [
+              170.92,
+              -622.52
+            ],
+            [
+              172.76,
+              -631.6
+            ],
+            [
+              168.06,
+              -632.54
+            ],
+            [
+              168.84,
+              -636.44
+            ],
+            [
+              150.58,
+              -640.09
+            ],
+            [
+              149.78,
+              -636.2
+            ],
+            [
+              143.89,
+              -637.38
+            ],
+            [
+              141.65,
+              -626.37
+            ],
+            [
+              137.45,
+              -627.21
+            ],
+            [
+              134.73,
+              -613.82
+            ],
+            [
+              143.07,
+              -612.14
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "landmark_id": "deco-welcome-center",
+        "name": "Art Deco Welcome Center",
+        "footprint_id": "w380875536",
+        "geometry_basis": "published",
+        "geometry_source_url": "https://www.openstreetmap.org/way/380875536",
+        "geometry_license": "ODbL-1.0",
+        "height_m": 7.5,
+        "height_basis": "measured",
+        "height_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "roof_epoch": 2021,
+        "ground_m_navd88": 2.44,
+        "ground_basis": "measured",
+        "method_source_url": "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+        "confidence": "high",
+        "notes": "Existing MI0 OSM footprint and 2021 NOAA roof sample in the handoff coordinate frame. Roof height is above local reference ground."
+      }
+    }
+  ]
+}

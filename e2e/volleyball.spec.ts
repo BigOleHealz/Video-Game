@@ -52,6 +52,32 @@ interface GameDebug {
 
 const game = <T>(page: Page, fn: (g: GameDebug) => T) => page.evaluate(`(${fn.toString()})(window.__game)`) as Promise<T>;
 
+/**
+ * Every flight a page draws, by serial, and whether a frame drew the ball mid-flight (off the hand and the sand, between
+ * its two ends). Checked frame by frame from before the serve: a serve is in the air for about 1.3 s, less than a busy
+ * CI runner's pages take to answer a few polls, so reading the flight or the ball afterwards once caught the ball
+ * already down, or the next serve's flight (#1151).
+ */
+interface Seen { flight: Flight; mid: boolean }
+async function recordFlights(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __game: GameDebug; __flights: Record<number, Seen> };
+    w.__flights = {};
+    const frame = (): void => {
+      const f = w.__game.volley?.flight;
+      const ball = w.__game.volleyBall;
+      if (f) {
+        const seen = (w.__flights[f.serial] ??= { flight: f, mid: false });
+        const [z0, z1] = [Math.min(f.from[2]!, f.to[2]!), Math.max(f.from[2]!, f.to[2]!)];
+        if (ball && ball.y > 1 && ball.z > z0 + 1 && ball.z < z1 - 1) seen.mid = true;
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+const flightsSeen = (page: Page) => page.evaluate(() => Object.values((window as unknown as { __flights: Record<number, Seen> }).__flights));
+
 async function join(page: Page): Promise<void> {
   await page.goto(`http://127.0.0.1:5173/?play&quality=low&server=${encodeURIComponent(SERVER)}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __game?: GameDebug }).__game?.snapshots ?? 0), { timeout: 90_000 }).toBeGreaterThan(2);
@@ -89,6 +115,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   const errors: string[] = [];
   for (const page of [a, b]) page.on('pageerror', (e) => errors.push(e.message));
   await Promise.all([join(a), join(b)]);
+  await Promise.all([recordFlights(a), recordFlights(b)]);
   const idA = await game(a, (g) => g.playerId);
   const idB = await game(b, (g) => g.playerId);
   // On the sand the prompt offers a game, and the four athletes are playing.
@@ -100,6 +127,7 @@ test('two players join beach volleyball, one serves, and both see the same ball 
   // serve while nobody on Coral plays, so a failed try leaves and rejoins for a fresh game.
   let serving: Page | null = null;
   let slot = -1;
+  let serve: Flight | null = null;
   for (let attempt = 0; attempt < 3 && !serving; attempt++) {
     if (attempt > 0) {
       for (const page of [a, b]) await tap(page, 'KeyE');
@@ -125,25 +153,30 @@ test('two players join beach volleyball, one serves, and both see the same ball 
       .toContain('Your serve')
       .then(() => true, () => false);
     if (!ready) continue;
+    const before = Math.max(0, ...(await flightsSeen(page)).map((f) => f.flight.serial));
     // Hold to charge (the meter fills), let go about four fifths of the way: a good deep serve.
     await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', true));
     await page.waitForTimeout(950);
     await page.evaluate(() => (window as unknown as { __game: GameDebug }).__game.press('Mouse0', false));
+    const ours = async () => (await flightsSeen(page)).find((f) => f.flight.serial > before && f.flight.kind === 'serve' && f.flight.slot === slot)?.flight;
     const served = await expect
-      .poll(() => game(page, (g) => g.volley?.flight?.kind ?? ''), { timeout: 5_000 })
-      .toBe('serve')
+      .poll(async () => !!(await ours()), { timeout: 5_000 })
+      .toBe(true)
       .then(() => true, () => false);
-    if (served) serving = page;
+    if (served) {
+      serving = page;
+      serve = (await ours())!;
+    }
   }
   expect(serving).not.toBeNull();
   const watcher = serving === a ? b : a;
 
   // Both clients get the same flight, so they draw the same ball over the net.
-  const serve = (await game(serving!, (g) => g.volley!.flight))!;
-  expect(serve.slot).toBe(slot);
-  expect(serve.to[2]).toBeLessThan(COURT_Z);
-  await expect.poll(() => game(watcher, (g) => g.volley?.flight ?? null)).toEqual(serve);
-  await expect.poll(() => game(watcher, (g) => g.volleyBall?.y ?? 0), { intervals: [50], timeout: 20_000 }).toBeGreaterThan(2.5);
+  expect(serve!.to[2]).toBeLessThan(COURT_Z);
+  const watched = async () => (await flightsSeen(watcher)).find((f) => f.flight.serial === serve!.serial) ?? null;
+  await expect.poll(async () => (await watched())?.flight ?? null).toEqual(serve);
+  await expect.poll(async () => (await watched())?.mid ?? false, { message: 'the watcher draws the serve in the air between its ends' }).toBe(true);
+  await expect.poll(async () => (await flightsSeen(serving!)).find((f) => f.flight.serial === serve!.serial)?.mid ?? false).toBe(true);
   // Surf's athletes pass, set and attack it back; nobody on Coral plays it, so it comes down for Surf's point; both see it.
   await expect.poll(() => game(a, (g) => g.volley?.point?.serial ?? 0), { timeout: 60_000 }).toBeGreaterThan(0);
   const point = (await game(a, (g) => g.volley!.point))!;
