@@ -2,14 +2,25 @@ import * as THREE from 'three/webgpu';
 import {
   colourOf,
   createRng,
+  deckStepFlight,
+  facadeHash,
+  facadeLayout,
   faceFrames,
+  insetLayoutRing,
   outlineArea,
+  inwardNormal,
+  layoutArcAt,
+  layoutRing,
+  layoutUAtVertex,
   recordRoofM,
+  rooftopLayout,
   storeyBase,
   volumeRoofM,
   wingVertices,
   type Bay,
   type ColourRef,
+  type CornerArc,
+  type FacadeLayout,
   type FaceFrame,
   type FaceSpec,
   type FacadeRecord,
@@ -179,11 +190,7 @@ const hexNum = (hex: string) => parseInt(hex.slice(1), 16);
 const lin = (hex: string): Rgb => hexToLinear(hexNum(hex));
 const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
 
-function hashString(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
+const hashString = facadeHash;
 
 /** One bay laid out on a face, clipped to the face's visible run. */
 interface LaidBay {
@@ -259,16 +266,7 @@ const GRIME_H = 1.1;
 const FACE_JITTER = 0.035;
 
 /** A rounded corner resolved: its arc in x/z. */
-interface Arc {
-  vertex: number;
-  cx: number;
-  cz: number;
-  r: number;
-  a0: number;
-  a1: number;
-  /** Tangent distance from the vertex along each edge. */
-  t: number;
-}
+type Arc = CornerArc;
 
 /**
  * Accumulates any number of heroes into one set of slot buffers (so all of them draw in one mesh per material). Add a
@@ -506,6 +504,8 @@ export class DecoBuilder {
 
 /** Builds a single hero into a DecoBuilder's buffers. */
 class HeroBuild {
+  /** The record laid out on its footprint (shared deco-facade.ts facadeLayout: the colliders read the same). */
+  private readonly layout: FacadeLayout;
   private readonly frames: FaceFrame[];
   private readonly n: number;
   /** The roof, deck and storeys of the volume being built (the record's, or a wing's or block's: see `use`). */
@@ -513,18 +513,18 @@ class HeroBuild {
   private deck: number;
   private floors: number;
   /** Per edge, the wing its face belongs to (undefined: the main volume). */
-  private readonly edgeVol: (Volume | undefined)[] = [];
+  private readonly edgeVol: (Volume | undefined)[];
   /** Outline vertices at the ends of wings (their chords start there). */
-  private readonly wingEnds = new Set<number>();
+  private readonly wingEnds: Set<number>;
   /** Blocks standing on the roof being furnished (its AC units and bulkhead keep off them). */
   private blocks: [number, number][][] = [];
   private readonly y0: number;
   private readonly rng: Rng;
-  private readonly arcs = new Map<number, Arc>();
+  private readonly arcs: Map<number, Arc>;
   /** Per edge, the run of the face left after rounded corners: [ua, ub]. */
-  private readonly runs: [number, number][] = [];
+  private readonly runs: [number, number][];
   /** Per edge, the u of outline[i] (its start) and of outline[i + 1]. */
-  private readonly uStart: number[] = [];
+  private readonly uStart: number[];
   private readonly specs: (FaceSpec | undefined)[] = [];
   /** Per edge, the laid-out bays (for corner wraps). */
   private readonly laid: LaidBay[][] = [];
@@ -541,18 +541,18 @@ class HeroBuild {
     private readonly outline: readonly (readonly [number, number])[],
     opts: DecoOptions,
   ) {
-    this.n = outline.length;
-    this.frames = faceFrames(outline);
-    this.sign = outlineArea(outline) > 0 ? 1 : -1;
+    const L = (this.layout = facadeLayout(r, outline));
+    this.n = L.n;
+    this.frames = L.frames;
+    this.sign = L.sign;
+    this.edgeVol = L.edgeVol;
+    this.wingEnds = L.wingEnds;
+    this.arcs = L.arcs;
+    this.runs = L.runs;
+    this.uStart = L.uStart;
     this.roof = recordRoofM(r);
     this.deck = this.roof - r.parapetM;
     this.floors = r.floors;
-    for (const v of r.volumes ?? []) {
-      if (v.from === undefined || v.to === undefined) continue;
-      const vs = wingVertices(v, this.n);
-      for (let k = 0; k + 1 < vs.length; k++) this.edgeVol[vs[k]!] = v;
-      this.wingEnds.add(v.from).add(v.to);
-    }
     const g = opts.groundY ?? (() => 0);
     this.y0 = Math.min(...outline.map(([x, z]) => g(x, z)));
     this.rng = createRng(hashString(r.buildingId));
@@ -564,7 +564,6 @@ class HeroBuild {
       base: r.colours.base ? lin(r.colours.base) : null,
     };
     for (const f of r.faces ?? []) for (const e of Array.isArray(f.edge) ? f.edge : [f.edge]) if (e >= 0 && e < this.n) this.specs[e] = f;
-    this.resolveCorners();
   }
 
   private col(ref: ColourRef | undefined, fallback: 'wall' | 'trim' | 'accent' | 'neon' | 'frame' | 'glass' | 'awning' | 'porch' | 'base' = 'wall'): Rgb {
@@ -577,72 +576,14 @@ class HeroBuild {
     return { ox: f.x, oy: this.y0, oz: f.z, ux: f.ux, uz: f.uz, nx: f.nx, nz: f.nz };
   }
 
-  private resolveCorners(): void {
-    const n = this.n;
-    for (let i = 0; i < n; i++) {
-      const f = this.frames[i]!;
-      const [x0, z0] = this.outline[i]!;
-      this.uStart[i] = Math.abs(f.x - x0) < 1e-6 && Math.abs(f.z - z0) < 1e-6 ? 0 : f.length;
-      this.runs[i] = [0, f.length];
-    }
-    for (const c of this.r.corners ?? []) {
-      const v = c.at;
-      if (!(v >= 0 && v < n)) continue;
-      const [vx, vz] = this.outline[v]!;
-      const [px, pz] = this.outline[(v - 1 + n) % n]!;
-      const [qx, qz] = this.outline[(v + 1) % n]!;
-      const la = Math.hypot(px - vx, pz - vz);
-      const lb = Math.hypot(qx - vx, qz - vz);
-      const da = [(px - vx) / la, (pz - vz) / la];
-      const db = [(qx - vx) / lb, (qz - vz) / lb];
-      const cosA = da[0]! * db[0]! + da[1]! * db[1]!;
-      const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)));
-      // Convex corners only: the turn must go the outline's way round.
-      const turn = (vx - px) * (qz - vz) - (vz - pz) * (qx - vx);
-      if (turn * this.sign <= 0 || alpha < 0.2 || alpha > Math.PI - 0.05) continue;
-      let t = c.radius / Math.tan(alpha / 2);
-      t = Math.min(t, la * 0.5, lb * 0.5);
-      const rad = t * Math.tan(alpha / 2);
-      const bis = [da[0]! + db[0]!, da[1]! + db[1]!];
-      const bl = Math.hypot(bis[0]!, bis[1]!);
-      const dist = rad / Math.sin(alpha / 2);
-      const cx = vx + (bis[0]! / bl) * dist;
-      const cz = vz + (bis[1]! / bl) * dist;
-      const t1 = [vx + da[0]! * t, vz + da[1]! * t];
-      const t2 = [vx + db[0]! * t, vz + db[1]! * t];
-      const a0 = Math.atan2(t1[1]! - cz, t1[0]! - cx);
-      let a1 = Math.atan2(t2[1]! - cz, t2[0]! - cx);
-      // The short way round (the arc spans pi - alpha).
-      let d = a1 - a0;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      a1 = a0 + d;
-      if (Math.abs(d) < 1e-3) continue;
-      this.arcs.set(v, { vertex: v, cx, cz, r: rad, a0, a1, t });
-      // Trim the two edges' runs at this vertex. Edge v-1 ends at v; edge v starts at v.
-      const ein = (v - 1 + n) % n;
-      const uEnd = this.uStart[ein] === 0 ? this.frames[ein]!.length : 0;
-      this.trimRun(ein, uEnd, t);
-      this.trimRun(v, this.uStart[v]!, t);
-    }
-  }
-
-  private trimRun(e: number, uAtVertex: number, t: number): void {
-    const run = this.runs[e]!;
-    if (uAtVertex === 0) run[0] = Math.max(run[0], t);
-    else run[1] = Math.min(run[1], this.frames[e]!.length - t);
-  }
-
   /** The u on edge e of outline vertex v (one of its two ends). */
   private uAtVertex(e: number, v: number): number {
-    const start = this.uStart[e]!;
-    return v === e ? start : start === 0 ? this.frames[e]!.length : 0;
+    return layoutUAtVertex(this.layout, e, v);
   }
 
   /** The rounded corner at the left (u 0) or right end of edge e, if any. */
   private arcAt(e: number, end: 'L' | 'R'): Arc | undefined {
-    const atStart = (this.uStart[e] === 0) === (end === 'L');
-    return this.arcs.get(atStart ? e : (e + 1) % this.n);
+    return layoutArcAt(this.layout, e, end);
   }
 
   /** Build to a volume's storeys and roof from here on (undefined: the record's own). */
@@ -1280,55 +1221,17 @@ class HeroBuild {
 
   /** The outline with its rounded corners swept as arcs, in the outline's winding. */
   /** The roof ring through outline vertices `verts` (default all), rounded corners swept (none at a wing's ends). */
-  private ring(verts: readonly number[] = Array.from({ length: this.n }, (_, i) => i)): [number, number][] {
-    const out: [number, number][] = [];
-    for (const v of verts) {
-      const arc = this.wingEnds.has(v) ? undefined : this.arcs.get(v);
-      if (!arc) {
-        out.push([this.outline[v]![0], this.outline[v]![1]]);
-        continue;
-      }
-      const segs = 12;
-      // Sweep from the incoming edge's tangent point to the outgoing one's.
-      const [px, pz] = this.outline[(v - 1 + this.n) % this.n]!;
-      const p0: [number, number] = [arc.cx + Math.cos(arc.a0) * arc.r, arc.cz + Math.sin(arc.a0) * arc.r];
-      const p1: [number, number] = [arc.cx + Math.cos(arc.a1) * arc.r, arc.cz + Math.sin(arc.a1) * arc.r];
-      const fromA0 = Math.hypot(p0[0] - px, p0[1] - pz) < Math.hypot(p1[0] - px, p1[1] - pz);
-      for (let k = 0; k <= segs; k++) {
-        const t = fromA0 ? arc.a0 + ((arc.a1 - arc.a0) * k) / segs : arc.a1 + ((arc.a0 - arc.a1) * k) / segs;
-        out.push([arc.cx + Math.cos(t) * arc.r, arc.cz + Math.sin(t) * arc.r]);
-      }
-    }
-    return out;
+  private ring(verts?: readonly number[]): [number, number][] {
+    return layoutRing(this.layout, this.outline, verts);
   }
 
   /** A ring moved inward by d (mitred, the miter capped). */
   private inset(ring: [number, number][], d: number): [number, number][] {
-    const m = ring.length;
-    const out: [number, number][] = [];
-    for (let i = 0; i < m; i++) {
-      const [ax, az] = ring[(i - 1 + m) % m]!;
-      const [bx, bz] = ring[i]!;
-      const [cx, cz] = ring[(i + 1) % m]!;
-      const n1 = this.inward(ax, az, bx, bz);
-      const n2 = this.inward(bx, bz, cx, cz);
-      let mx = n1[0] + n2[0];
-      let mz = n1[1] + n2[1];
-      const ml = Math.hypot(mx, mz) || 1;
-      mx /= ml;
-      mz /= ml;
-      const cosH = Math.max(0.35, mx * n1[0] + mz * n1[1]);
-      out.push([bx + (mx * d) / cosH, bz + (mz * d) / cosH]);
-    }
-    return out;
+    return insetLayoutRing(ring, d, this.sign);
   }
 
   private inward(ax: number, az: number, bx: number, bz: number): [number, number] {
-    const l = Math.hypot(bx - ax, bz - az) || 1;
-    const dx = (bx - ax) / l;
-    const dz = (bz - az) / l;
-    // Outward is sign * (dz, -dx) (deco-facade.ts faceFrames).
-    return [-this.sign * dz, this.sign * dx];
+    return inwardNormal(ax, az, bx, bz, this.sign);
   }
 
   /**
@@ -1471,55 +1374,18 @@ class HeroBuild {
 
   /** AC units and a stair bulkhead on the deck, placed from the building id. */
   private rooftop(inner: [number, number][], spec: RooftopSpec, seed: string): void {
-    const rng = createRng(hashString(`${this.r.buildingId}:${seed}`));
-    const xs = inner.map((p) => p[0]);
-    const zs = inner.map((p) => p[1]);
-    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    const clear = (x: number, z: number) => pointIn(inner, x, z) && !this.blocks.some((ring) => pointIn(ring, x, z));
-    const inside = (x: number, z: number, pad: number) => {
-      if (!clear(x, z)) return false;
-      for (const [dx, dz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad], [pad, pad], [-pad, -pad], [pad, -pad], [-pad, pad]] as const) if (!clear(x + dx, z + dz)) return false;
-      return true;
-    };
-    const placed: [number, number, number][] = [];
-    const place = (pad: number): [number, number] | null => {
-      for (let t = 0; t < 40; t++) {
-        const x = x0 + rng.next() * (x1 - x0);
-        const z = z0 + rng.next() * (z1 - z0);
-        if (inside(x, z, pad) && placed.every(([px, pz, pr]) => Math.hypot(px - x, pz - z) > pr + pad + 0.6)) {
-          placed.push([x, z, pad]);
-          return [x, z];
-        }
-      }
-      return null;
-    };
-    // Square to the longest edge, so units line up with the building.
-    let yaw = 0;
-    let best = 0;
-    for (const f of this.frames)
-      if (f.length > best) {
-        best = f.length;
-        yaw = Math.atan2(-f.uz, f.ux);
-      }
+    const { yaw, bulkhead, units } = rooftopLayout(this.r, this.layout, inner, spec, seed, this.blocks);
     const y = this.y0 + this.deck;
     const colour = this.col(spec.colour, 'wall');
-    if (spec.bulkhead ?? true) {
-      const at = place(1.9);
-      if (at) {
-        this.b._wbox('wall', at[0], y, at[1], 1.3, 2.5, 1.6, yaw, colour);
-        this.b._wbox('wall', at[0], y + 2.5, at[1], 1.4, 0.1, 1.7, yaw, this.c.trim);
-      }
+    if (bulkhead) {
+      this.b._wbox('wall', bulkhead.x, y, bulkhead.z, bulkhead.hw, bulkhead.h, bulkhead.hd, yaw, colour);
+      this.b._wbox('wall', bulkhead.x, y + bulkhead.h, bulkhead.z, bulkhead.hw + 0.1, 0.1, bulkhead.hd + 0.1, yaw, this.c.trim);
     }
-    const units = spec.units ?? 3;
     const was = this.b._setDetail(true);
-    for (let k = 0; k < units; k++) {
-      const big = rng.next() < 0.4;
-      const [hw, h, hd] = big ? [0.9, 1.2, 0.7] : [0.5, 0.75, 0.45];
-      const at = place(Math.max(hw, hd) + 0.2);
-      if (!at) continue;
-      this.b._wbox('metal', at[0], y, at[1], hw, h, hd, yaw, lin('#c9ccca'));
+    for (const u of units) {
+      this.b._wbox('metal', u.x, y, u.z, u.hw, u.h, u.hd, yaw, lin('#c9ccca'));
       // The fan grille on top.
-      this.b._wbox('metal', at[0], y + h, at[1], hw * 0.7, 0.06, hd * 0.7, yaw, lin('#4a4d4f'));
+      this.b._wbox('metal', u.x, y + u.h, u.z, u.hw * 0.7, 0.06, u.hd * 0.7, yaw, lin('#4a4d4f'));
     }
     this.b._setDetail(was);
   }
@@ -2149,6 +2015,18 @@ class HeroBuild {
         // Posts at its corners, a little in.
         const inner = it.outline.length >= 3 ? insetRing(it.outline, 0.2) : it.outline;
         for (const [px, pz] of inner) this.b._tube('metal', [px, base, pz], [px, base + it.h, pz], 0.05, lin('#d9d6cf'), 6);
+        break;
+      }
+      case 'steps': {
+        // Treads down from a deck's edge (deco-facade.ts deckStepFlight: the collider has the same).
+        const fl = deckStepFlight(this.r, it);
+        const f: Frame = { ox: fl.frame.x, oy: y, oz: fl.frame.z, ux: fl.frame.ux, uz: fl.frame.uz, nx: fl.frame.nx, nz: fl.frame.nz };
+        const floor = this.col(it.colour, 'porch');
+        const side = this.c.base ?? this.c.trim;
+        for (const t of fl.treads) {
+          b._box(f, 'wall', 0, fl.frame.length, -SINK, t.top - 0.02, t.o0, t.o1, side, ['back', 'bottom']);
+          b._box(f, 'tile', 0, fl.frame.length, t.top - 0.02, t.top, t.o0, t.o1, floor, ['back', 'bottom']);
+        }
         break;
       }
       case 'wall': {

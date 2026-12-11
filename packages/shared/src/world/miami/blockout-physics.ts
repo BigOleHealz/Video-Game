@@ -1,4 +1,6 @@
-import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, tileOf, type MiamiBlockout } from './blockout';
+import { blockoutTiles, MASSING_FOOT, MIAMI_TILE, prismCap, prismRings, ringArea2, tileKey, tileOf, type MiamiBlockout } from './blockout';
+import { HERO_FOOT, heroColliders, ringCentroid, type FacadeShape, type HeroFootprint, type HeroSolid } from './deco-facade';
+import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
 
 /**
  * Real Miami's buildings as colliders (docs/MIAMI-ISLAND.md, MI3: every building solid): one static triangle mesh per
@@ -25,7 +27,7 @@ export interface MeshScratch {
 }
 
 /**
- * The collider mesh of one tile's buildings (every prism, heroes too: they're drawn by their own views, but solid). With
+ * The collider mesh of one tile's buildings (the prisms of those given: partsOf leaves the heroes out). With
  * `scratch`, the mesh's arrays are views into its buffers, good until the next call (Rapier copies them as the collider
  * is made): the server's zone makes ~700 of these as it fills, and fresh arrays for each were most of the garbage.
  */
@@ -129,7 +131,7 @@ function capOf(d: MiamiBlockout, p: number): Cap {
   return cap;
 }
 
-/** Every tile's collider mesh (tests). */
+/** Every tile's collider mesh, every building's prism (tests). */
 export function blockoutMeshes(d: MiamiBlockout): ZoneMesh[] {
   return [...blockoutTiles(d)].map(([key, buildings]) => blockoutTileMesh(d, key, buildings));
 }
@@ -150,10 +152,12 @@ const PART_TRIANGLES = 200;
 /** Parts a tile may have (a part's key is its tile's times this, plus its number). */
 const PARTS_A_TILE = 64;
 
-interface Part {
+export interface BlockoutPart {
   key: number;
   tile: number;
   buildings: number[];
+  /** A hero's own collider (its facade record's solids) instead of buildings' prisms. */
+  hero?: ZoneMesh;
   /** Its tile's centre. */
   x: number;
   z: number;
@@ -168,19 +172,23 @@ function prismTriangles(d: MiamiBlockout, p: number): number {
   return edges * 2 + edges * (d.prismBottom[p]! > 0 ? 2 : 1);
 }
 
-const PARTS = new WeakMap<MiamiBlockout, readonly Part[]>();
+const PARTS = new WeakMap<MiamiBlockout, readonly BlockoutPart[]>();
 
-/** The blockout's parts (worked out once a decode: the server's rooms and wakes share it). */
-function partsOf(d: MiamiBlockout): readonly Part[] {
+/**
+ * The blockout's parts (worked out once a decode: the server's rooms and wakes share it). The heroes (MIAMI_HERO_IDS)
+ * are left out: their colliders are their own parts, from their facade records (heroPartsOf).
+ */
+export function partsOf(d: MiamiBlockout): readonly BlockoutPart[] {
   let parts = PARTS.get(d);
   if (parts) return parts;
-  const out: Part[] = [];
+  const out: BlockoutPart[] = [];
   for (const [tile, buildings] of blockoutTiles(d)) {
     const { tx, tz } = tileOf(tile);
     const [x, z] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
-    let part: Part | null = null;
+    let part: BlockoutPart | null = null;
     let n = 0;
     for (const b of buildings) {
+      if (MIAMI_HERO_IDS.has(d.ids[b]!)) continue;
       let t = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) t += prismTriangles(d, p);
       if (!part || (part.triangles > 0 && part.triangles + t > PART_TRIANGLES)) {
@@ -195,6 +203,90 @@ function partsOf(d: MiamiBlockout): readonly Part[] {
   return parts;
 }
 
+/** The heroes' records and footprints (`@game/shared/miami-heroes`, hero-data.ts), for their colliders. */
+export interface MiamiHeroData {
+  records: readonly FacadeShape[];
+  footprints: readonly HeroFootprint[];
+}
+
+/**
+ * A hero's collider part key: below every tile part's (those are tile * PARTS_A_TILE + n, all positive), one per
+ * MIAMI_HEROES entry, so a later phase can take one hero's out and put another in (#1574, MI14).
+ */
+export function heroPartKey(buildingId: string): number {
+  const i = MIAMI_HEROES.findIndex((h) => h.buildingId === buildingId);
+  if (i < 0) throw new Error(`${buildingId} is not a Miami hero`);
+  return -(1 + i);
+}
+
+/**
+ * One triangle mesh of a hero's solids (deco-facade.ts heroColliders), its vertices from (ox, oz): each prism's walls,
+ * its top (holes bridged in), and its underside where it doesn't stand on the ground (a canopy, a parapet on a roof).
+ */
+export function heroColliderMesh(solids: readonly HeroSolid[], key: number, ox: number, oz: number): ZoneMesh {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const vertex = (x: number, y: number, z: number) => {
+    pos.push(x - ox, y, z - oz);
+    return pos.length / 3 - 1;
+  };
+  for (const s of solids) {
+    // Outline counter-clockwise (x right, z up), holes the other way: the walls all wind outward.
+    const rings = s.rings.map((r, k) => ((ringArea2(r) > 0) === (k === 0) ? r : [...r].reverse()));
+    for (const ring of rings) {
+      const n = ring.length;
+      const v0 = pos.length / 3;
+      for (const [x, z] of ring) {
+        vertex(x, s.y0, z);
+        vertex(x, s.y1, z);
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        idx.push(v0 + i * 2, v0 + j * 2, v0 + i * 2 + 1, v0 + i * 2 + 1, v0 + j * 2, v0 + j * 2 + 1);
+      }
+    }
+    const cap = prismCap(rings);
+    const levels = s.y0 > HERO_FOOT + 0.01 ? [s.y1, s.y0] : [s.y1];
+    levels.forEach((y, l) => {
+      const v0 = pos.length / 3;
+      for (const [x, z] of cap.ring) vertex(x, y, z);
+      for (let t = 0; t < cap.tris.length; t += 3) {
+        const [a, b, c] = [v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!];
+        // The underside faces down.
+        if (l === 0) idx.push(a, b, c);
+        else idx.push(a, c, b);
+      }
+    });
+  }
+  return { key, x: ox, z: oz, vertices: Float32Array.from(pos), indices: Uint32Array.from(idx) };
+}
+
+const HERO_PARTS = new WeakMap<MiamiHeroData, readonly BlockoutPart[]>();
+
+/**
+ * The heroes' parts (each MIAMI_HEROES id's collider, made once a process from the hero data and shared by every room
+ * and wake: Rapier copies the arrays). Throws if a hero has no record or footprint in the data (facades.test.ts keeps
+ * the shipped data whole): a hero left out would have no collider at all, partsOf having dropped its prism.
+ */
+export function heroPartsOf(heroes: MiamiHeroData): readonly BlockoutPart[] {
+  let parts = HERO_PARTS.get(heroes);
+  if (parts) return parts;
+  parts = MIAMI_HEROES.map((h) => {
+    const record = heroes.records.find((r) => r.buildingId === h.buildingId);
+    const fp = heroes.footprints.find((f) => f.id === h.buildingId);
+    if (!record || !fp) throw new Error(`Miami hero ${h.key}: no facade record or footprint in the hero data (run pnpm --filter @game/miami hero-footprints)`);
+    const [cx, cz] = ringCentroid(fp.outline);
+    const tile = tileKey(Math.floor(cx / MIAMI_TILE), Math.floor(cz / MIAMI_TILE));
+    const { tx, tz } = tileOf(tile);
+    const [x, z] = [(tx + 0.5) * MIAMI_TILE, (tz + 0.5) * MIAMI_TILE];
+    const key = heroPartKey(h.buildingId);
+    const mesh = heroColliderMesh(heroColliders(record, fp), key, x, z);
+    return { key, tile, buildings: [], hero: mesh, x, z, triangles: mesh.indices.length / 3 };
+  });
+  HERO_PARTS.set(heroes, parts);
+  return parts;
+}
+
 /**
  * Adds Miami's buildings to an open zone a few meshes at a time, nearest to the given points first: all of them at once
  * cost about 170 ms (making the meshes and Rapier's trees), a stall no tick or frame can take. Each mesh is a part of a
@@ -203,13 +295,16 @@ function partsOf(d: MiamiBlockout): readonly Part[] {
  * after that this starts over. Owned by the room's zone (server) or the world session (client prediction).
  */
 export class BlockoutColliders {
-  private readonly parts: readonly Part[];
+  private readonly parts: readonly BlockoutPart[];
   /** build's distances and mesh buffers, kept between calls. */
   private buffers: MeshScratch | null = null;
   private scratch: Float64Array | null = null;
 
-  constructor(private readonly d: MiamiBlockout) {
-    this.parts = partsOf(d);
+  constructor(
+    private readonly d: MiamiBlockout,
+    heroes: MiamiHeroData,
+  ) {
+    this.parts = [...partsOf(d), ...heroPartsOf(heroes)];
   }
 
   /** How many meshes it makes in all. */
@@ -256,7 +351,7 @@ export class BlockoutColliders {
       if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
       d[k] = Infinity;
       const part = parts[k]!;
-      const mesh = blockoutTileMesh(this.d, part.tile, part.buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
+      const mesh = part.hero ?? blockoutTileMesh(this.d, part.tile, part.buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
       mesh.key = part.key;
       if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }

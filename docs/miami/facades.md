@@ -109,6 +109,11 @@ Site items (`site`, world metres; each stands on a `deck` it is inside, otherwis
 | `palm` | The game's own palm (the city's street palm model, instanced: one draw per part, two on Low), `h` tall (default 9 m), turned `yaw` (default from its place), in a small planter kerb. |
 | `umbrella` | A café or pool umbrella: eight panels `r` across (default 1.3 m) on a pole `h` tall (default 2.4 m), in `colour`, alternating `stripe`; `table: true` sets a café table and two chairs under it along `yaw`. |
 | `canopy` | A flat shade roof on posts over `outline` (a bar's), its underside `h` above the ground or deck, `thick` (default 0.22), `colour` (default `awning`). |
+| `steps` | A flight of steps down from a deck's edge, along `points` (two points on the edge, in a gap of its walls): treads 0.3 m deep stepping down away from the deck, risers of at most 0.17 m. A deck higher than 0.3 m needs them: the character controller climbs no higher a riser (`h` overrides the height, default the deck's beside it). |
+
+## Colliders
+
+Every hero is solid as it is drawn (`heroColliders` in `shared/world/miami/deco-facade.ts`, from the same `facadeLayout` the kit builds on): the main mass and each wing to its own roof deck, parapets, blocks and towers, the stair bulkhead and AC units, proud and tower bays, pylons, fins, crowns and canopies; porches with their steps, rails and columns (round their wraps); decks, pools (the floor no deeper than 0.27 m under the rim, so a player walks out again: the pools are too shallow to swim), deck steps, bars, site walls, palms and shade canopies with their posts. Eyebrows, awnings, wall signs, neon, sills and furniture have none (overhead, out of reach or too thin). A record change changes its collider with no code: re-run `pnpm --filter @game/miami hero-footprints`, which also writes the records the server and the prediction world read (`shared/world/miami/hero-data.ts`). The blockout's flat prism is left out for every `MIAMI_HEROES` id (`partsOf` in `blockout-physics.ts`); each hero is its own collider part, keyed `heroPartKey(id)`.
 
 ## Stacked massing (`volumes`)
 
@@ -121,7 +126,7 @@ One footprint, several heights. `volumes` (optional) lists parts whose roof diff
 
 `checkFacade` checks the tallest roof built (main or volume, towers aside) against the footprint's `roofM`, so a record can't hide a wrong main roof under a taller volume, or rise past the LiDAR outside a slim tower. The Brooklyner (`clevelander.json`) uses all three: a four-storey west wing, a six-storey block at the measured 20.7 m roof, and a stepped tower to 24.8 m.
 
-Extensions added by the kit (all optional): `Bay.windowH`, `Bay.setback`, `FaceSpec.windowW`, `FaceSpec.windowH`, `fin.neon`, `rooftop { units, bulkhead, colour }` (default three AC units and a stair bulkhead, placed from the building id). Review 2 added `fin.signFace`, `pylon.depth`, `pylon.steps`, `porch.umbrellas`, `porch.umbrella`, `porch.wrap`, `porthole.lit`, `SignSpec.day`, `bar.front` and the site items `palm`, `umbrella` and `canopy`, and ground-floor `corner` glazing.
+Extensions added by the kit (all optional): `Bay.windowH`, `Bay.setback`, `FaceSpec.windowW`, `FaceSpec.windowH`, `fin.neon`, `rooftop { units, bulkhead, colour }` (default three AC units and a stair bulkhead, placed from the building id). Review 2 added `fin.signFace`, `pylon.depth`, `pylon.steps`, `porch.umbrellas`, `porch.umbrella`, `porch.wrap`, `porthole.lit`, `SignSpec.day`, `bar.front` and the site items `palm`, `umbrella` and `canopy`, and ground-floor `corner` glazing. F5 (#1573) added the site item `steps`.
 
 ## Day look
 

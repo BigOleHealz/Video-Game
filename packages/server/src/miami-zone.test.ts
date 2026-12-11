@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from '@game/shared/miami-heroes';
 import { BlockoutColliders, CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_BEACH, MIAMI_LANDS, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT } from '@game/shared';
 import { Room } from './room';
 
@@ -36,7 +37,7 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(nearStart).toBeGreaterThan(0);
     for (let i = 0; i < 1500 && !room.miami.filled; i++) room.step();
     expect(room.miami.filled).toBe(true);
-    expect(physics.zoneMeshCount('miami')).toBe(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).meshCount);
+    expect(physics.zoneMeshCount('miami')).toBe(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA), { records: MIAMI_HERO_RECORDS, footprints: MIAMI_HERO_FOOTPRINTS }).meshCount);
     // Standing on the slab, not sunk into the sea.
     expect(room.sim.players.get(visitor.id)!.y).toBeGreaterThan(-0.2);
     // They go home: the zone lingers a minute, then everything it made is gone.

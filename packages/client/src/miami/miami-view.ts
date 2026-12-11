@@ -51,9 +51,10 @@ export interface MiamiBlockoutLoaded {
 }
 
 export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
-  const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
+  // The heroes' records and footprints too: their colliders are their own (the server's zone loads the same).
+  const [{ MIAMI_BLOCKOUT_DATA }, heroes] = await Promise.all([import('@game/shared/miami-blockout'), import('@game/shared/miami-heroes')]);
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-  return { data, colliders: new BlockoutColliders(data) };
+  return { data, colliders: new BlockoutColliders(data, { records: heroes.MIAMI_HERO_RECORDS, footprints: heroes.MIAMI_HERO_FOOTPRINTS }) };
 }
 
 /**

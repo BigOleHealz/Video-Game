@@ -1,3 +1,5 @@
+import { createRng } from '../../rng';
+
 /**
  * Hero facade records for real Miami's landmark buildings (docs/MIAMI-ISLAND.md MI5, the Deco District spec in
  * docs/PLAN.md "Slice 3"). A record describes how one real building looks; the client's Deco kit
@@ -235,7 +237,13 @@ export type SiteItem =
    */
   | { type: 'umbrella'; x: number; z: number; r?: number; h?: number; colour: ColourRef; stripe?: ColourRef; table?: boolean; yaw?: number }
   /** A flat roof on posts over `outline` (a bar's shade roof), its underside `h` above the ground or deck. */
-  | { type: 'canopy'; outline: [number, number][]; h: number; thick?: number; colour?: ColourRef };
+  | { type: 'canopy'; outline: [number, number][]; h: number; thick?: number; colour?: ColourRef }
+  /**
+   * A flight of steps down from a deck's edge, along `points` (two points on the edge): treads 0.3 m deep stepping down
+   * away from the deck to the ground, risers of at most 0.17 m (a deck higher than a step is climbed by these).
+   * `h` overrides the height it climbs (default: the deck's beside it).
+   */
+  | { type: 'steps'; points: [[number, number], [number, number]]; h?: number; colour?: ColourRef };
 
 export interface FacadeRecord {
   /** Landmark key in assets/miami/landmarks.json (e.g. 'breakwater'). */
@@ -269,6 +277,9 @@ export interface FacadeRecord {
   /** Reference photo links (Wikimedia Commons) and notes. Links only. */
   refs: { photos: string[]; notes?: string };
 }
+
+/** A record's look without its notes for people (provenance, photo links): what the kit and the colliders read. */
+export type FacadeShape = Omit<FacadeRecord, 'provenance' | 'refs'>;
 
 /** One footprint edge as a face: its left end, unit direction to the right (u), outward normal, length, compass. */
 export interface FaceFrame {
@@ -319,17 +330,17 @@ export function faceFrames(outline: readonly (readonly [number, number])[]): Fac
 }
 
 /** Height of the main roof (top of parapet) a record builds, metres above ground. */
-export function recordRoofM(r: FacadeRecord): number {
+export function recordRoofM(r: FacadeShape): number {
   return r.groundM + (r.floors - 1) * r.floorToFloorM + r.parapetM;
 }
 
 /** Height of a volume's roof (top of its parapet), metres above ground. */
-export function volumeRoofM(r: FacadeRecord, v: Volume): number {
+export function volumeRoofM(r: FacadeShape, v: Volume): number {
   return r.groundM + (v.floors - 1) * r.floorToFloorM + (v.parapetM ?? r.parapetM);
 }
 
 /** The tallest roof a record builds, main or volume (towers aside): what the footprint's measured roof is checked against. */
-export function tallestRoofM(r: FacadeRecord): number {
+export function tallestRoofM(r: FacadeShape): number {
   return Math.max(recordRoofM(r), ...(r.volumes ?? []).filter((v) => !v.tower).map((v) => volumeRoofM(r, v)));
 }
 
@@ -408,6 +419,11 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
     if (it.type === 'palm' && !((it.h ?? 9) >= 3 && (it.h ?? 9) <= 25)) errs.push(`${r.key}: a palm ${it.h} m tall (3 to 25)`);
     if (it.type === 'umbrella' && !((it.r ?? 1.3) > 0.3 && (it.r ?? 1.3) <= 4 && (it.h ?? 2.4) >= 1.5 && (it.h ?? 2.4) <= 4)) errs.push(`${r.key}: an umbrella ${it.r} m across on a ${it.h} m pole (0.3 to 4 m, 1.5 to 4 m)`);
     if (it.type === 'canopy' && (it.outline.length < 3 || !(it.h > 0))) errs.push(`${r.key}: a canopy needs 3 or more points and a height`);
+    if (it.type === 'steps') {
+      const f = deckStepFlight(r, it);
+      if (it.points.length !== 2 || f.frame.length < 0.6) errs.push(`${r.key}: steps need two points at least 0.6 m apart`);
+      else if (!(f.h > 0.05)) errs.push(`${r.key}: steps at (${it.points[0][0]}, ${it.points[0][1]}) are beside no deck (give h)`);
+    }
   }
   if (!(r.floors >= 1) || !Number.isInteger(r.floors)) errs.push(`${r.key}: floors ${r.floors} is not a whole number of storeys`);
   if (r.litShare !== undefined && !(r.litShare >= 0 && r.litShare <= 1)) errs.push(`${r.key}: litShare ${r.litShare} is not 0..1`);
@@ -500,4 +516,637 @@ export function colourRefs(r: FacadeRecord): ColourRef[] {
     add(v.rooftop?.colour);
   }
   return out;
+}
+
+// --- Built layout (shared by the client's Deco kit and the heroes' colliders) -------------------------------------------
+
+/** FNV-1a of a string: the seed the Deco kit draws a hero's random choices from (rooftop units, palm turns). */
+export function facadeHash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** A rounded (Streamline) corner as built: its circle's centre and radius, the arc's angles, and its tangent distance. */
+export interface CornerArc {
+  vertex: number;
+  cx: number;
+  cz: number;
+  r: number;
+  a0: number;
+  a1: number;
+  /** Tangent distance from the vertex along each edge. */
+  t: number;
+}
+
+/**
+ * How a record lays out on its footprint before any detail: each face's frame, the rounded corners (convex ones only,
+ * radius clamped to half the shorter edge), each face's run left between them, and which wing each face belongs to.
+ * The Deco kit builds from it and heroColliders makes the colliders from it, so the two can't drift apart.
+ */
+export interface FacadeLayout {
+  n: number;
+  frames: FaceFrame[];
+  /** 1 when the outline's area is positive (outward normal on the edge's left), else -1. */
+  sign: 1 | -1;
+  arcs: Map<number, CornerArc>;
+  /** Per edge, the run of the face left after rounded corners: [ua, ub]. */
+  runs: [number, number][];
+  /** Per edge, the u of outline[i] (its start): 0 or the edge's length. */
+  uStart: number[];
+  /** Per edge, the wing its face belongs to (undefined: the main volume). */
+  edgeVol: (Volume | undefined)[];
+  /** Outline vertices at the ends of wings (their chords start there; no rounded corner there). */
+  wingEnds: Set<number>;
+}
+
+export function facadeLayout(r: FacadeShape, outline: readonly (readonly [number, number])[]): FacadeLayout {
+  const n = outline.length;
+  const frames = faceFrames(outline);
+  const sign: 1 | -1 = outlineArea(outline) > 0 ? 1 : -1;
+  const edgeVol: (Volume | undefined)[] = [];
+  const wingEnds = new Set<number>();
+  for (const v of r.volumes ?? []) {
+    if (v.from === undefined || v.to === undefined) continue;
+    const vs = wingVertices(v, n);
+    for (let k = 0; k + 1 < vs.length; k++) edgeVol[vs[k]!] = v;
+    wingEnds.add(v.from).add(v.to);
+  }
+  const uStart: number[] = [];
+  const runs: [number, number][] = [];
+  const arcs = new Map<number, CornerArc>();
+  for (let i = 0; i < n; i++) {
+    const f = frames[i]!;
+    const [x0, z0] = outline[i]!;
+    uStart[i] = Math.abs(f.x - x0) < 1e-6 && Math.abs(f.z - z0) < 1e-6 ? 0 : f.length;
+    runs[i] = [0, f.length];
+  }
+  const trimRun = (e: number, uAt: number, t: number) => {
+    const run = runs[e]!;
+    if (uAt === 0) run[0] = Math.max(run[0], t);
+    else run[1] = Math.min(run[1], frames[e]!.length - t);
+  };
+  for (const c of r.corners ?? []) {
+    const v = c.at;
+    if (!(v >= 0 && v < n)) continue;
+    const [vx, vz] = outline[v]!;
+    const [px, pz] = outline[(v - 1 + n) % n]!;
+    const [qx, qz] = outline[(v + 1) % n]!;
+    const la = Math.hypot(px - vx, pz - vz);
+    const lb = Math.hypot(qx - vx, qz - vz);
+    const da = [(px - vx) / la, (pz - vz) / la];
+    const db = [(qx - vx) / lb, (qz - vz) / lb];
+    const cosA = da[0]! * db[0]! + da[1]! * db[1]!;
+    const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)));
+    // Convex corners only: the turn must go the outline's way round.
+    const turn = (vx - px) * (qz - vz) - (vz - pz) * (qx - vx);
+    if (turn * sign <= 0 || alpha < 0.2 || alpha > Math.PI - 0.05) continue;
+    let t = c.radius / Math.tan(alpha / 2);
+    t = Math.min(t, la * 0.5, lb * 0.5);
+    const rad = t * Math.tan(alpha / 2);
+    const bis = [da[0]! + db[0]!, da[1]! + db[1]!];
+    const bl = Math.hypot(bis[0]!, bis[1]!);
+    const dist = rad / Math.sin(alpha / 2);
+    const cx = vx + (bis[0]! / bl) * dist;
+    const cz = vz + (bis[1]! / bl) * dist;
+    const t1 = [vx + da[0]! * t, vz + da[1]! * t];
+    const t2 = [vx + db[0]! * t, vz + db[1]! * t];
+    const a0 = Math.atan2(t1[1]! - cz, t1[0]! - cx);
+    let a1 = Math.atan2(t2[1]! - cz, t2[0]! - cx);
+    // The short way round (the arc spans pi - alpha).
+    let d = a1 - a0;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    a1 = a0 + d;
+    if (Math.abs(d) < 1e-3) continue;
+    arcs.set(v, { vertex: v, cx, cz, r: rad, a0, a1, t });
+    // Trim the two edges' runs at this vertex. Edge v-1 ends at v; edge v starts at v.
+    const ein = (v - 1 + n) % n;
+    trimRun(ein, uStart[ein] === 0 ? frames[ein]!.length : 0, t);
+    trimRun(v, uStart[v]!, t);
+  }
+  return { n, frames, sign, arcs, runs, uStart, edgeVol, wingEnds };
+}
+
+/** The u on edge e of outline vertex v (one of its two ends). */
+export function layoutUAtVertex(L: FacadeLayout, e: number, v: number): number {
+  const start = L.uStart[e]!;
+  return v === e ? start : start === 0 ? L.frames[e]!.length : 0;
+}
+
+/** The rounded corner at the left (u 0) or right end of edge e, if any. */
+export function layoutArcAt(L: FacadeLayout, e: number, end: 'L' | 'R'): CornerArc | undefined {
+  const atStart = (L.uStart[e] === 0) === (end === 'L');
+  return L.arcs.get(atStart ? e : (e + 1) % L.n);
+}
+
+/** The roof ring through outline vertices `verts` (default all), rounded corners swept (none at a wing's ends). */
+export function layoutRing(L: FacadeLayout, outline: readonly (readonly [number, number])[], verts: readonly number[] = Array.from({ length: L.n }, (_, i) => i)): [number, number][] {
+  const out: [number, number][] = [];
+  for (const v of verts) {
+    const arc = L.wingEnds.has(v) ? undefined : L.arcs.get(v);
+    if (!arc) {
+      out.push([outline[v]![0], outline[v]![1]]);
+      continue;
+    }
+    const segs = 12;
+    // Sweep from the incoming edge's tangent point to the outgoing one's.
+    const [px, pz] = outline[(v - 1 + L.n) % L.n]!;
+    const p0: [number, number] = [arc.cx + Math.cos(arc.a0) * arc.r, arc.cz + Math.sin(arc.a0) * arc.r];
+    const p1: [number, number] = [arc.cx + Math.cos(arc.a1) * arc.r, arc.cz + Math.sin(arc.a1) * arc.r];
+    const fromA0 = Math.hypot(p0[0] - px, p0[1] - pz) < Math.hypot(p1[0] - px, p1[1] - pz);
+    for (let k = 0; k <= segs; k++) {
+      const t = fromA0 ? arc.a0 + ((arc.a1 - arc.a0) * k) / segs : arc.a1 + ((arc.a0 - arc.a1) * k) / segs;
+      out.push([arc.cx + Math.cos(t) * arc.r, arc.cz + Math.sin(t) * arc.r]);
+    }
+  }
+  return out;
+}
+
+/** The inward unit normal of edge a -> b of a ring wound like the footprint (`sign`, as FacadeLayout's). */
+export function inwardNormal(ax: number, az: number, bx: number, bz: number, sign: number): [number, number] {
+  const l = Math.hypot(bx - ax, bz - az) || 1;
+  const dx = (bx - ax) / l;
+  const dz = (bz - az) / l;
+  // Outward is sign * (dz, -dx) (faceFrames).
+  return [-sign * dz, sign * dx];
+}
+
+/** A ring moved inward by d (mitred, the mitre capped), for a ring wound like the footprint (`sign`). */
+export function insetLayoutRing(ring: readonly (readonly [number, number])[], d: number, sign: number): [number, number][] {
+  const m = ring.length;
+  const out: [number, number][] = [];
+  for (let i = 0; i < m; i++) {
+    const [ax, az] = ring[(i - 1 + m) % m]!;
+    const [bx, bz] = ring[i]!;
+    const [cx, cz] = ring[(i + 1) % m]!;
+    const n1 = inwardNormal(ax, az, bx, bz, sign);
+    const n2 = inwardNormal(bx, bz, cx, cz, sign);
+    let mx = n1[0] + n2[0];
+    let mz = n1[1] + n2[1];
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml;
+    mz /= ml;
+    const cosH = Math.max(0.35, mx * n1[0] + mz * n1[1]);
+    out.push([bx + (mx * d) / cosH, bz + (mz * d) / cosH]);
+  }
+  return out;
+}
+
+/** Point in polygon (even-odd). */
+const inside = insideRing;
+
+/** A box on a roof (world: centre, half sizes along its own yawed axes, height): a stair bulkhead or an AC unit. */
+export interface RoofBox {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  h: number;
+}
+
+/**
+ * A roof's furniture as the Deco kit places it (from the building id and `seed`: no Math.random): a stair bulkhead
+ * (1.3 x 1.6 m, 2.5 m tall) and AC units, inside `inner` (the deck inside the parapet), off `blocks`, squared to the
+ * footprint's longest face (`yaw`, wbox's: u along (cos, -sin), depth along (sin, cos)).
+ */
+export function rooftopLayout(r: FacadeShape, L: FacadeLayout, inner: readonly (readonly [number, number])[], spec: RooftopSpec, seed: string, blocks: readonly (readonly (readonly [number, number])[])[]): { yaw: number; bulkhead: RoofBox | null; units: RoofBox[] } {
+  const rng = createRng(facadeHash(`${r.buildingId}:${seed}`));
+  const xs = inner.map((p) => p[0]);
+  const zs = inner.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const clear = (x: number, z: number) => inside(inner, x, z) && !blocks.some((ring) => inside(ring, x, z));
+  const fits = (x: number, z: number, pad: number) => {
+    if (!clear(x, z)) return false;
+    for (const [dx, dz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad], [pad, pad], [-pad, -pad], [pad, -pad], [-pad, pad]] as const) if (!clear(x + dx, z + dz)) return false;
+    return true;
+  };
+  const placed: [number, number, number][] = [];
+  const place = (pad: number): [number, number] | null => {
+    for (let t = 0; t < 40; t++) {
+      const x = x0 + rng.next() * (x1 - x0);
+      const z = z0 + rng.next() * (z1 - z0);
+      if (fits(x, z, pad) && placed.every(([px, pz, pr]) => Math.hypot(px - x, pz - z) > pr + pad + 0.6)) {
+        placed.push([x, z, pad]);
+        return [x, z];
+      }
+    }
+    return null;
+  };
+  // Square to the longest edge, so units line up with the building.
+  let yaw = 0;
+  let best = 0;
+  for (const f of L.frames)
+    if (f.length > best) {
+      best = f.length;
+      yaw = Math.atan2(-f.uz, f.ux);
+    }
+  let bulkhead: RoofBox | null = null;
+  if (spec.bulkhead ?? true) {
+    const at = place(1.9);
+    if (at) bulkhead = { x: at[0], z: at[1], hw: 1.3, hd: 1.6, h: 2.5 };
+  }
+  const units: RoofBox[] = [];
+  for (let k = 0; k < (spec.units ?? 3); k++) {
+    const big = rng.next() < 0.4;
+    const [hw, h, hd] = big ? [0.9, 1.2, 0.7] : [0.5, 0.75, 0.45];
+    const at = place(Math.max(hw, hd) + 0.2);
+    if (at) units.push({ x: at[0], z: at[1], hw, hd, h });
+  }
+  return { yaw, bulkhead, units };
+}
+
+// --- Colliders -------------------------------------------------------------------------------------------------------
+
+/** A hero's footprint (assets/miami/hero-footprints.json: buildings.json's outline and measured roof, copied). */
+export interface HeroFootprint {
+  id: string;
+  outline: [number, number][];
+  roofM: number;
+}
+
+/** What a hero collider solid is (tests and the debug view; the physics world treats them all alike). */
+export type HeroSolidKind = 'mass' | 'parapet' | 'roofbox' | 'bay' | 'pylon' | 'fin' | 'crown' | 'canopy' | 'porch' | 'step' | 'rail' | 'column' | 'deck' | 'pool' | 'bar' | 'wall' | 'palm' | 'post';
+
+/**
+ * One solid of a hero's collider: a vertical prism over `rings` (the outline, then any holes, world x/z), from `y0` to
+ * `y1` metres above the hero's ground. heroColliderMesh turns them into one triangle mesh.
+ */
+export interface HeroSolid {
+  kind: HeroSolidKind;
+  rings: [number, number][][];
+  y0: number;
+  y1: number;
+}
+
+/** How far a solid standing on the ground goes below it (m), so no crack shows at a seam with the ground. */
+export const HERO_FOOT = -0.5;
+/** The Deco kit's parapet thickness (m). */
+const PARAPET = 0.25;
+/** Rails as solids: this thick (m), to this height over what they stand on. */
+const RAIL_T = 0.1;
+const RAIL_H = 1.0;
+/**
+ * The highest riser the character controller climbs (physics.ts enableAutostep 0.3) less a margin: a pool's floor is
+ * made no deeper than this below its rim, so a player who walks into a shallow pool walks out again.
+ */
+export const HERO_POOL_STEP = 0.27;
+
+type Pt = [number, number];
+
+/**
+ * A hero's collider (docs/miami/ARCHITECTURE.md "Heroes", issue #1573): what its facade record draws on its footprint,
+ * as solids a player walks on and is stopped by, from the same layout the Deco kit builds (facadeLayout). The main mass
+ * and each wing to its own roof deck with its parapet round it; blocks and towers on the roofs; the stair bulkhead and
+ * AC units; proud and tower bays, pylons, fins, crowns and canopies; porches with their steps, rails and columns
+ * (wrapping round rounded corners); site decks with pools let into them (the pool floor no deeper than HERO_POOL_STEP
+ * under the rim, so it can be walked out of), deck steps, bars, site walls, palms and shade canopies on posts.
+ *
+ * Left out, being overhead and out of reach or too thin to matter: eyebrows, bands, awnings, signs on the wall, neon,
+ * sills and window reveals, café tables, umbrellas. A bay set back above its top (a loggia under the roof slab) is
+ * solid. Pure and deterministic; each record's is worked out once a process (heroCollidersOnce).
+ */
+export function heroColliders(r: FacadeShape, footprint: Pick<HeroFootprint, 'outline'>): HeroSolid[] {
+  const outline = footprint.outline;
+  const L = facadeLayout(r, outline);
+  const out: HeroSolid[] = [];
+  const solid = (kind: HeroSolidKind, rings: Pt[][], y0: number, y1: number) => {
+    if (y1 - y0 > 1e-3 && rings[0]!.length >= 3) out.push({ kind, rings, y0, y1 });
+  };
+  const foot = (y: number) => (y <= 0 ? HERO_FOOT : y);
+  // A frame's point (u along the face, o out of it) and a box in a face's frame.
+  const P = (f: FaceFrame, u: number, o: number): Pt => [f.x + f.ux * u + f.nx * o, f.z + f.uz * u + f.nz * o];
+  const box = (kind: HeroSolidKind, f: FaceFrame, u0: number, u1: number, y0: number, y1: number, o0: number, o1: number) => {
+    if (u1 - u0 < 1e-3 || o1 - o0 < 1e-3) return;
+    solid(kind, [[P(f, u0, o0), P(f, u1, o0), P(f, u1, o1), P(f, u0, o1)]], y0, y1);
+  };
+  // A box in the world (the kit's wbox: centre, half sizes on its yawed axes).
+  const wbox = (kind: HeroSolidKind, x: number, z: number, hw: number, hd: number, yaw: number, y0: number, y1: number) => {
+    const f: FaceFrame = { edge: -1, x, z, ux: Math.cos(yaw), uz: -Math.sin(yaw), nx: Math.sin(yaw), nz: Math.cos(yaw), length: 0, facing: 0 };
+    box(kind, f, -hw, hw, y0, y1, -hd, hd);
+  };
+  const roofOf = (v: Volume | undefined) => (v ? volumeRoofM(r, v) : recordRoofM(r));
+  const deckOf = (v: Volume | undefined) => roofOf(v) - (v?.parapetM ?? r.parapetM);
+
+  // --- Massing: the main volume and each wing to its deck, its parapet round it; blocks on the roof under them.
+  const vols = r.volumes ?? [];
+  const wings = vols.filter((v) => v.from !== undefined && v.to !== undefined);
+  const inWing = new Set<number>();
+  for (const w of wings) for (const v of wingVertices(w, L.n).slice(1, -1)) inWing.add(v);
+  const blocks = vols.flatMap((v) => (v.outline && v.outline.length >= 3 ? [v.outline] : []));
+  const roof = (ring: Pt[], v: Volume | undefined, y0: number, spec: RooftopSpec, seed: string, under: readonly (readonly (readonly [number, number])[])[]) => {
+    const inner = insetLayoutRing(ring, PARAPET, L.sign);
+    const [rf, dk] = [roofOf(v), deckOf(v)];
+    solid('mass', [ring], y0, dk);
+    // The parapet as far as its coping reaches: 0.05 m proud outside, 0.03 m past its inner face, 0.07 m over the roof.
+    solid('parapet', [insetLayoutRing(ring, -0.05, L.sign), insetLayoutRing(ring, PARAPET + 0.03, L.sign)], dk, rf + 0.07);
+    const top = rooftopLayout(r, L, inner, spec, seed, under);
+    // The bulkhead to the edge of its cap.
+    if (top.bulkhead) wbox('roofbox', top.bulkhead.x, top.bulkhead.z, top.bulkhead.hw + 0.1, top.bulkhead.hd + 0.1, top.yaw, dk, dk + top.bulkhead.h + 0.1);
+    for (const u of top.units) wbox('roofbox', u.x, u.z, u.hw, u.hd, top.yaw, dk, dk + u.h + 0.06);
+  };
+  const mainRing = layoutRing(L, outline, Array.from({ length: L.n }, (_, i) => i).filter((v) => !inWing.has(v)));
+  roof(mainRing, undefined, HERO_FOOT, r.rooftop ?? {}, 'roof', blocks);
+  const wingRings = wings.map((w) => layoutRing(L, outline, wingVertices(w, L.n)));
+  wings.forEach((w, i) => roof(wingRings[i]!, w, HERO_FOOT, w.rooftop ?? r.rooftop ?? {}, `wing${i}`, blocks));
+  vols.forEach((v, i) => {
+    if (!v.outline || v.outline.length < 3) return;
+    let ring = v.outline.map(([x, z]): Pt => [x, z]);
+    if ((outlineArea(ring) > 0 ? 1 : -1) !== L.sign) ring = ring.reverse();
+    const [cx, cz] = ringCentroid(v.outline);
+    const k = wingRings.findIndex((wr) => insideRing(wr, cx, cz));
+    roof(ring, v, deckOf(k >= 0 ? wings[k] : undefined), v.rooftop ?? { units: 1, bulkhead: false }, `block${i}`, []);
+  });
+
+  // --- Faces: proud and tower bays, then the features a player can reach or stand on.
+  const specs: (FaceSpec | undefined)[] = [];
+  for (const f of r.faces ?? []) for (const e of Array.isArray(f.edge) ? f.edge : [f.edge]) if (e >= 0 && e < L.n) specs[e] = f;
+  for (let e = 0; e < L.n; e++) {
+    const f = L.frames[e]!;
+    const spec = specs[e] ?? (r.defaultFace as FaceSpec | undefined);
+    const v = L.edgeVol[e];
+    const [rf, dk] = [roofOf(v), deckOf(v)];
+    for (const bay of layoutBays(L, e, spec)) {
+      const top = bay.top ?? rf;
+      const o = bay.out ?? 0;
+      // A proud bay to its top (a lower one's coping is a hair over the roof's), then a tower bay's box with its coping.
+      if (o > 0.005) {
+        if (top > rf + 0.05) box('bay', f, bay.u0, bay.u1, HERO_FOOT, top, 0, o);
+        else box('bay', f, bay.u0, bay.u1, HERO_FOOT, Math.abs(top - rf) <= 0.05 ? rf + 0.082 : top, 0, o + 0.05);
+      }
+      if (top > rf + 0.05) box('bay', f, bay.u0 - 0.05, bay.u1 + 0.05, dk, top + 0.1, -Math.min(4, Math.max(1.2, (bay.u1 - bay.u0) * 0.6)) - 0.05, Math.max(o, 0) + 0.06);
+    }
+    for (const ft of spec?.features ?? []) {
+      switch (ft.type) {
+        case 'pylon': {
+          const o = Math.max(ft.out ?? 0, 0.02);
+          const y0 = ft.y0 ?? ((ft.out ?? 0) > 0.01 ? 0 : dk);
+          const back = -(ft.depth ?? 0.9);
+          // To the edge of its coping (0.06 m round it), and each tier of a stepped top to its own (0.04 m).
+          box('pylon', f, ft.u0 - 0.06, ft.u1 + 0.06, foot(y0), ft.y1 + 0.12, back - 0.06, o + 0.06);
+          let [ya, inset] = [ft.y1 + 0.12, 0];
+          for (const st of ft.steps ?? []) {
+            inset += st.inset;
+            const [a, z] = [ft.u0 + inset, ft.u1 - inset];
+            if (z - a < 0.1 || st.h <= 0) break;
+            box('pylon', f, a - 0.04, z + 0.04, ya - 0.02, ya + st.h + 0.08, back + inset * 0.5 - 0.04, o - Math.min(inset * 0.5, o * 0.5) + 0.04);
+            ya += st.h + 0.08;
+          }
+          break;
+        }
+        case 'fin': {
+          const [u0, u1] = [ft.u - ft.w / 2, ft.u + ft.w / 2];
+          const H = ft.y1 - ft.y0;
+          if (ft.shape === 'stepped') {
+            box('fin', f, u0, u1, foot(ft.y0), ft.y0 + H * 0.62, -0.05, ft.out);
+            box('fin', f, u0, u1, ft.y0 + H * 0.62, ft.y0 + H * 0.84, -0.05, ft.out * 0.78);
+            box('fin', f, u0, u1, ft.y0 + H * 0.84, ft.y1, -0.05, ft.out * 0.56);
+          } else box('fin', f, u0, u1, foot(ft.y0), ft.y1, -0.05, ft.out);
+          break;
+        }
+        case 'crown': {
+          let [y, inset] = [rf, 0];
+          for (const st of ft.steps) {
+            inset += st.inset;
+            if (ft.u1 - ft.u0 - 2 * inset < 0.1) break;
+            box('crown', f, ft.u0 + inset, ft.u1 - inset, y - 0.02, y + st.h, -0.8, 0.02);
+            y += st.h;
+          }
+          break;
+        }
+        case 'canopy':
+          box('canopy', f, ft.u0, ft.u1, ft.y, ft.y + (ft.thick ?? 0.3), 0, ft.out);
+          break;
+        case 'porch':
+          porch(e, ft);
+          break;
+        case 'rail':
+          box('rail', f, ft.u0, ft.u1, ft.y, ft.y + RAIL_H, (ft.out ?? 0.15) - RAIL_T / 2, (ft.out ?? 0.15) + RAIL_T / 2);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  // A rail along u0..u1 at o, broken at gaps (the kit's rail: runs shorter than 0.1 m left out).
+  function rail(f: FaceFrame, u0: number, u1: number, y: number, o: number, gaps: [number, number][]) {
+    let u = u0;
+    const runs: [number, number][] = [];
+    for (const [g0, g1] of [...gaps].sort((a, z) => a[0] - z[0])) {
+      if (g0 > u) runs.push([u, g0]);
+      u = Math.max(u, g1);
+    }
+    if (u1 > u) runs.push([u, u1]);
+    for (const [a, z] of runs) if (z - a >= 0.1) box('rail', f, a, z, y, y + RAIL_H, o - RAIL_T / 2, o + RAIL_T / 2);
+  }
+
+  // A porch along edge e (the kit's porch: slab, steps down at its middle, columns, rails, wraps round its corners).
+  function porch(e: number, ft: Extract<Feature, { type: 'porch' }>, open: { L?: boolean; R?: boolean } = {}) {
+    const f = L.frames[e]!;
+    const [ua, ub] = L.runs[e]!;
+    const wrapL = !!ft.wrap && (ft.u0 ?? ua) <= ua + 0.05;
+    const wrapR = !!ft.wrap && (ft.u1 ?? ub) >= ub - 0.05;
+    const u0 = ft.u0 ?? ua;
+    const u1 = ft.u1 ?? ub;
+    const openL = open.L || wrapL;
+    const openR = open.R || wrapR;
+    const h = ft.h ?? 0.5;
+    box('porch', f, u0, u1, HERO_FOOT, h, 0, ft.out);
+    const mid = (u0 + u1) / 2;
+    const stepW = ft.steps ? Math.min(3.2, (u1 - u0) * 0.3) : 0;
+    if (ft.steps) {
+      const n = Math.max(1, Math.ceil(h / 0.17));
+      for (let k = 1; k < n; k++) box('step', f, mid - stepW / 2, mid + stepW / 2, HERO_FOOT, h - (k * h) / n, ft.out + (k - 1) * 0.3, ft.out + k * 0.3);
+    }
+    const cols = ft.columns ?? 0;
+    for (let k = 0; k < cols; k++) {
+      const u = cols === 1 ? mid : u0 + 0.4 + (k * (u1 - u0 - 0.8)) / (cols - 1);
+      if (stepW && Math.abs(u - mid) < stepW / 2 + 0.2) continue;
+      box('column', f, u - 0.17, u + 0.17, h, r.groundM, ft.out - 0.47, ft.out - 0.13);
+    }
+    if (ft.rail ?? true) {
+      rail(f, u0 + (openL ? 0 : 0.05), u1 - (openR ? 0 : 0.05), h, ft.out - 0.08, stepW ? [[mid - stepW / 2, mid + stepW / 2]] : []);
+      for (const [u, isOpen] of [[u0 + 0.05, openL], [u1 - 0.05, openR]] as const) if (!isOpen) box('rail', f, u - RAIL_T / 2, u + RAIL_T / 2, h, h + RAIL_H, 0.05, ft.out - 0.08);
+    }
+    if (ft.wrap && !open.L && !open.R) {
+      if (wrapL) porchWrap(e, 'L', ft);
+      if (wrapR) porchWrap(e, 'R', ft);
+    }
+  }
+
+  // A wrapping porch round edge e's end: a sector round a rounded corner, then a leg on the next face.
+  function porchWrap(e: number, end: 'L' | 'R', ft: Extract<Feature, { type: 'porch' }>) {
+    const h = ft.h ?? 0.5;
+    const arc = layoutArcAt(L, e, end);
+    let left = ft.wrap ?? 0;
+    if (arc) {
+      const sector = (ri: number, ro: number): Pt[] => {
+        const segs = 12;
+        const at = (t: number, rad: number): Pt => [arc.cx + Math.cos(t) * rad, arc.cz + Math.sin(t) * rad];
+        const pts: Pt[] = [];
+        for (let k = 0; k <= segs; k++) pts.push(at(arc.a0 + ((arc.a1 - arc.a0) * k) / segs, ro));
+        for (let k = segs; k >= 0; k--) pts.push(at(arc.a0 + ((arc.a1 - arc.a0) * k) / segs, ri));
+        return pts;
+      };
+      const ro = arc.r + ft.out;
+      solid('porch', [sector(Math.max(0, arc.r - 0.02), ro)], HERO_FOOT, h);
+      if (ft.rail ?? true) solid('rail', [sector(ro - 0.08 - RAIL_T / 2, ro - 0.08 + RAIL_T / 2)], h, h + RAIL_H);
+      left -= Math.abs(arc.a1 - arc.a0) * arc.r;
+    }
+    if (left <= 0.3) return;
+    const vertex = (L.uStart[e] === 0) === (end === 'L') ? e : (e + 1) % L.n;
+    const other = vertex === e ? (e - 1 + L.n) % L.n : (e + 1) % L.n;
+    const [oa, ob] = L.runs[other]!;
+    const fromLeft = layoutUAtVertex(L, other, vertex) === 0;
+    const past = arc ? 0 : ft.out;
+    const leg: Extract<Feature, { type: 'porch' }> = {
+      ...ft,
+      u0: fromLeft ? oa - past : Math.max(oa, ob - left),
+      u1: fromLeft ? Math.min(ob, oa + left) : ob + past,
+      steps: false,
+      columns: 0,
+      wrap: 0,
+    };
+    porch(other, leg, fromLeft ? { L: true } : { R: true });
+  }
+
+  // --- Site: decks (pools let in), pools, steps, bars, walls, palms and shade canopies.
+  const site = r.site ?? [];
+  const decks = site.filter((d): d is Extract<SiteItem, { type: 'deck' }> => d.type === 'deck');
+  const deckAt = (x: number, z: number) => decks.find((d) => insideRing(d.outline, x, z));
+  const baseAt = (x: number, z: number) => {
+    const d = deckAt(x, z);
+    return d ? (d.h ?? 0.3) : 0;
+  };
+  for (const it of site) {
+    switch (it.type) {
+      case 'deck': {
+        const pools = site.filter((p): p is Extract<SiteItem, { type: 'pool' }> => p.type === 'pool' && insideRing(it.outline, ...ringCentroid(p.outline)));
+        solid('deck', [it.outline.map(([x, z]): Pt => [x, z]), ...pools.map((p) => p.outline.map(([x, z]): Pt => [x, z]))], HERO_FOOT, it.h ?? 0.3);
+        break;
+      }
+      case 'pool': {
+        const deck = deckAt(...ringCentroid(it.outline));
+        const rim = deck ? (deck.h ?? 0.3) : 0.5;
+        const floor = Math.max(Math.max(0.04, rim - 1.3), rim - HERO_POOL_STEP);
+        const ring = it.outline.map(([x, z]): Pt => [x, z]);
+        solid('pool', [ring], HERO_FOOT, floor);
+        // A pool standing on the ground: its kerb, 0.35 m wide, to the coping.
+        if (!deck) {
+          const s = outlineArea(ring) > 0 ? 1 : -1;
+          solid('pool', [insetLayoutRing(ring, -0.35, s), ring], HERO_FOOT, rim + 0.05);
+        }
+        break;
+      }
+      case 'steps':
+        siteSteps(it);
+        break;
+      case 'bar':
+        wbox('bar', it.x, it.z, it.w / 2 + 0.15, it.d / 2 + 0.15, it.yaw, HERO_FOOT, 1.16);
+        break;
+      case 'wall':
+        for (let i = 0; i + 1 < it.points.length; i++) {
+          const [ax, az] = it.points[i]!;
+          const [cx, cz] = it.points[i + 1]!;
+          const len = Math.hypot(cx - ax, cz - az);
+          if (len < 0.05) continue;
+          const yaw = Math.atan2(-(cz - az), cx - ax);
+          wbox('wall', (ax + cx) / 2, (az + cz) / 2, len / 2 + 0.12, 0.12, yaw, HERO_FOOT, it.h);
+          wbox('wall', (ax + cx) / 2, (az + cz) / 2, len / 2 + 0.16, 0.17, yaw, it.h, it.h + 0.08);
+        }
+        break;
+      case 'palm': {
+        const base = baseAt(it.x, it.z);
+        wbox('palm', it.x, it.z, 0.55, 0.55, 0, foot(base - 0.05), base + 0.25);
+        // The trunk (the city's palm model), solid to well over head height.
+        wbox('palm', it.x, it.z, 0.18, 0.18, 0, base, base + 4);
+        break;
+      }
+      case 'canopy': {
+        const [cx, cz] = ringCentroid(it.outline);
+        const base = baseAt(cx, cz);
+        solid('canopy', [it.outline.map(([x, z]): Pt => [x, z])], base + it.h, base + it.h + (it.thick ?? 0.22));
+        for (const [px, pz] of postRing(it.outline, 0.2)) wbox('post', px, pz, 0.05, 0.05, 0, base, base + it.h);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function siteSteps(it: Extract<SiteItem, { type: 'steps' }>) {
+    const flight = deckStepFlight(r, it);
+    for (const t of flight.treads) box('step', flight.frame, 0, flight.frame.length, HERO_FOOT, t.top, t.o0, t.o1);
+  }
+  return out;
+}
+
+/** Mean of a ring's points (the Deco kit's `centroid`). */
+export function ringCentroid(ring: readonly (readonly [number, number])[]): [number, number] {
+  let x = 0;
+  let z = 0;
+  for (const p of ring) {
+    x += p[0];
+    z += p[1];
+  }
+  return [x / ring.length, z / ring.length];
+}
+
+/** A ring's points moved toward its centroid by d (a shade canopy's posts, set in from its edge). */
+export function postRing(ring: readonly (readonly [number, number])[], d: number): [number, number][] {
+  if (ring.length < 3) return ring.map(([x, z]) => [x, z]);
+  const [cx, cz] = ringCentroid(ring);
+  return ring.map(([x, z]) => {
+    const l = Math.hypot(x - cx, z - cz) || 1;
+    const k = Math.max(0, l - d) / l;
+    return [cx + (x - cx) * k, cz + (z - cz) * k];
+  });
+}
+
+/** The bays of face e laid along it (their u ranges clipped to the face's run), for a face spec with bays; else none. */
+export function layoutBays(L: FacadeLayout, e: number, spec: Omit<FaceSpec, 'edge'> | undefined): (Bay & { u0: number; u1: number })[] {
+  if (!spec?.bays?.length) return [];
+  const len = L.frames[e]!.length;
+  const [ua, ub] = L.runs[e]!;
+  const bays = spec.bays;
+  const fixed = bays.reduce((s, x) => s + x.w, 0);
+  const shares = bays.filter((x) => x.w === 0).length;
+  const share = shares ? Math.max(0, (len - fixed) / shares) : 0;
+  const scale = shares ? 1 : len / Math.max(fixed, 1e-6);
+  const out: (Bay & { u0: number; u1: number })[] = [];
+  let u = 0;
+  for (const bay of bays) {
+    const w = (bay.w === 0 ? share : bay.w) * scale;
+    const u0 = Math.max(u, ua);
+    const u1 = Math.min(u + w, ub);
+    if (u1 - u0 > 0.02) out.push({ ...bay, u0, u1 });
+    u += w;
+  }
+  return out;
+}
+
+/**
+ * A deck's flight of steps (SiteItem 'steps') as the Deco kit draws it and the collider has it: a frame along the
+ * edge (u from points[0] to points[1], `o` out away from the deck), the height it climbs, and each tread below the
+ * deck's own level (its depth range out from the edge and its top).
+ */
+export function deckStepFlight(r: FacadeShape, it: Extract<SiteItem, { type: 'steps' }>): { frame: FaceFrame; h: number; treads: { o0: number; o1: number; top: number }[] } {
+  const [[ax, az], [bx, bz]] = it.points;
+  const length = Math.hypot(bx - ax, bz - az) || 1;
+  const [ux, uz] = [(bx - ax) / length, (bz - az) / length];
+  // Out is the side of the edge off the deck: (uz, -ux) or its opposite.
+  const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+  const decks = (r.site ?? []).filter((d): d is Extract<SiteItem, { type: 'deck' }> => d.type === 'deck');
+  const deckAt = (x: number, z: number) => decks.find((d) => insideRing(d.outline, x, z));
+  const flip = !!deckAt(mx + uz * 0.2, mz - ux * 0.2);
+  const [nx, nz] = flip ? [-uz, ux] : [uz, -ux];
+  const h = it.h ?? deckAt(mx - nx * 0.2, mz - nz * 0.2)?.h ?? 0;
+  // Frame as faceFrames makes one (someone outside facing the steps has u to their right): origin at the left end.
+  const forward = (bx - ax) * nz + (bz - az) * -nx > 0;
+  const frame: FaceFrame = { edge: -1, x: forward ? ax : bx, z: forward ? az : bz, ux: nz, uz: -nx, nx, nz, length, facing: ((Math.atan2(nx, -nz) * 180) / Math.PI + 360) % 360 };
+  const n = Math.max(1, Math.ceil(h / 0.17));
+  const treads: { o0: number; o1: number; top: number }[] = [];
+  for (let k = 1; k < n; k++) treads.push({ o0: (k - 1) * 0.3, o1: k * 0.3, top: h - (k * h) / n });
+  return { frame, h, treads };
 }

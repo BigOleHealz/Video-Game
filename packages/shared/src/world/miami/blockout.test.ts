@@ -6,12 +6,14 @@ import { placeStart } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, bridgeHoles, decodeBlockout, prismCap, prismRings, ringArea2 } from './blockout';
 import { BlockoutColliders, blockoutMeshes } from './blockout-physics';
+import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { isMiamiHero, MIAMI_HERO_IDS } from './heroes';
 import { MIAMI_LANDS } from './lands';
 
 beforeAll(() => initPhysics());
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+const heroes = { records: MIAMI_HERO_RECORDS, footprints: MIAMI_HERO_FOOTPRINTS };
 
 describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('decodes once, with every building, street and park consistent', () => {
@@ -49,7 +51,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('makes every building solid while the zone is built, a few meshes a tile, and frees them all with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
-    const colliders = new BlockoutColliders(d);
+    const colliders = new BlockoutColliders(d, heroes);
     // Not before the zone is built.
     expect(colliders.build(physics, [{ x: 4580, z: 3765 }], 1000)).toBe(0);
     physics.buildZone('miami');
@@ -61,7 +63,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     while (!colliders.done(physics)) colliders.build(physics, [{ x: 0, z: 0 }], 20_000);
     expect(physics.zoneMeshCount('miami')).toBe(colliders.meshCount);
     expect(physics.colliderCount).toBe(ground + colliders.meshCount);
-    // The Clevelander's wall stops a shot along Ocean Drive's sidewalk; its roof is stood on at its height.
+    // The Clevelander's wall (its own hero collider, MI5) stops a shot along Ocean Drive's sidewalk; its roof is stood on.
     const b = d.ids.indexOf('sb-w688392280');
     expect(b).toBeGreaterThanOrEqual(0);
     // A point inside it: the middle of its roof's first triangle.
