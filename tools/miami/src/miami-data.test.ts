@@ -1,0 +1,230 @@
+/**
+ * MI0 checks on the shipping Miami data (docs/MIAMI-ISLAND.md section 6): spot checks against the research
+ * packet's controls, traceability of every estimate, appearance kept apart from status, and no county data.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
+
+const buildings = loadBuildings();
+const landmarks = loadLandmarks().items;
+const byId = new Map(buildings.items.map((b) => [b.id, b]));
+const partById = new Map(buildings.parts.map((p) => [p.id, p]));
+const lm = (key: string) => {
+  const l = landmarks.find((x) => x.key === key);
+  if (!l) throw new Error(`no landmark ${key}`);
+  return l;
+};
+const buildingOf = (key: string): MiamiBuilding => {
+  const id = lm(key).buildingId;
+  const b = id ? byId.get(id) : undefined;
+  if (!b) throw new Error(`landmark ${key} has no footprint`);
+  return b;
+};
+/** Packet-local metres (Ocean Drive and 5th Street origin) to world metres. */
+const world = ([x, z]: Pt): Pt => [x + MIAMI_ORIGIN[0], z + MIAMI_ORIGIN[1]];
+
+function centroid(ring: Pt[]): Pt {
+  let a = 0;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, z0] = ring[i]!;
+    const [x1, z1] = ring[(i + 1) % ring.length]!;
+    const k = x0 * z1 - x1 * z0;
+    a += k;
+    cx += (x0 + x1) * k;
+    cz += (z0 + z1) * k;
+  }
+  return [cx / (3 * a), cz / (3 * a)];
+}
+const signedArea = (ring: Pt[]): number =>
+  ring.reduce((s, [x0, z0], i) => {
+    const [x1, z1] = ring[(i + 1) % ring.length]!;
+    return s + (x0 * z1 - x1 * z0);
+  }, 0) / 2;
+const dist = (a: Pt, b: Pt): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
+  // Roof values the packet measured from the 2021 NOAA LiDAR (or the county model, as a bound), and the roofs we
+  // built from OSM outlines and our own LiDAR pass. See the Spot checks table in docs/miami/approximations.md.
+  it.each([
+    ['clevelander', 20.53],
+    ['breakwater', 15.78],
+    ['carlyle', 16.07],
+    ['panorama-tower', 252.04],
+  ])('%s main roof', (key, roof) => {
+    expect(Math.abs(buildingOf(key).roofM - roof)).toBeLessThanOrEqual(0.5);
+    expect(buildingOf(key).roofSource).toBe('lidar-2021');
+  });
+
+  it('Miami Tower: the county model roof part (184.10 m) within 0.5 m, under the 190.5 m architectural top', () => {
+    const b = buildingOf('miami-tower');
+    expect(Math.abs(b.roofM - 184.1)).toBeLessThanOrEqual(0.5);
+    expect(b.roofM).toBeLessThanOrEqual(190.5);
+  });
+
+  it('Four Seasons: its polygon holds the podium, so the tower is its top roof level (236.735 m)', () => {
+    const b = buildingOf('four-seasons');
+    expect(b.lidarFlags).toContain('multi-level');
+    expect(Math.abs((b.roofTopM ?? 0) - 236.735)).toBeLessThanOrEqual(0.5);
+  });
+
+  it('Breakwater sits within 3 m of the packet anchor', () => {
+    expect(dist(centroid(buildingOf('breakwater').outline), world([84.3, -589.34]))).toBeLessThanOrEqual(3);
+  });
+
+  it('Brickell City Centre: three shafts, each an OSM part holding its LiDAR roof sample', () => {
+    const expected: Record<string, number> = {
+      'brickell-city-centre-rise': 158.28,
+      'brickell-city-centre-east': 156.06,
+      'brickell-city-centre-reach': 158.36,
+    };
+    for (const [key, roof] of Object.entries(expected)) {
+      const l = lm(key);
+      expect(l.measuredRoofM).toBe(roof);
+      expect(l.partId, key).toBeTruthy();
+      expect(partById.get(l.partId!)?.roofM, key).toBeGreaterThan(150);
+    }
+    // Reach's OSM part matches its window; Rise (+0.6 m) and EAST (+5 m, a higher rooftop element inside the part)
+    // don't, so MI8 builds the shafts to the window values in landmarks.json (listed in the register).
+    expect(Math.abs(partById.get(lm('brickell-city-centre-reach').partId!)!.roofM! - 158.36)).toBeLessThanOrEqual(0.5);
+  });
+});
+
+describe('Miami spot-check register', () => {
+  const register = readFileSync(join(MIAMI_DATA_DIR, '../../docs/miami/approximations.md'), 'utf8');
+  const table = register.split('## Spot checks')[1]?.split('### Known spot-check misses')[0] ?? '';
+  const known = register.split('### Known spot-check misses')[1]?.split('\n## ')[0] ?? '';
+  const rows = [...table.matchAll(/^\| ([^|]+?) \|.*\| (yes|\*\*no\*\*) \|/gm)].map((m) => ({ name: m[1]!, pass: m[2] === 'yes' }));
+
+  it('runs every spec spot check (roofs and positions)', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it('explains every miss under Known spot-check misses, and lists nothing there that passes', () => {
+    for (const r of rows) expect(known.includes(`**${r.name}:**`), r.name).toBe(!r.pass);
+  });
+});
+
+describe('Miami buildings', () => {
+  it('has the two detail areas and the islands', () => {
+    const count = (d: string) => buildings.items.filter((b) => b.district === d).length;
+    expect(count('south-beach')).toBeGreaterThan(1500);
+    expect(count('brickell') + count('downtown')).toBeGreaterThan(3000);
+    expect(count('outer')).toBeGreaterThan(1000);
+  });
+
+  it('keeps every footprint in the Miami sea (whole, so edge ones may poke out), counter-clockwise on a north-up map', () => {
+    for (const b of buildings.items) {
+      expect(b.outline.length, b.id).toBeGreaterThanOrEqual(3);
+      expect(signedArea(b.outline), b.id).toBeLessThan(0);
+      const [cx, cz] = centroid(b.outline);
+      expect(cx > -3600 && cx < 5360 && cz > 1900 && cz < 7500, b.id).toBe(true);
+      for (const [x, z] of b.outline) expect(x > -3800 && x < 5560 && z > 1700 && z < 7700, b.id).toBe(true);
+    }
+  });
+
+  it('gives every building a positive height with a source that matches its confidence', () => {
+    const confidence: Record<string, string> = {
+      'lidar-2021': 'measured',
+      published: 'published',
+      planned: 'published',
+      'osm-height': 'estimated',
+      'osm-levels': 'estimated',
+      estimate: 'estimated',
+    };
+    const ids = new Set<string>();
+    for (const b of buildings.items) {
+      expect(ids.has(b.id), b.id).toBe(false);
+      ids.add(b.id);
+      expect(b.roofM, b.id).toBeGreaterThan(0);
+      expect(b.roofM, b.id).toBeLessThan(400);
+      expect(b.roofConfidence, b.id).toBe(confidence[b.roofSource]);
+    }
+    const measured = buildings.items.filter((b) => b.roofSource === 'lidar-2021').length;
+    expect(measured / buildings.items.length).toBeGreaterThan(0.9);
+  });
+
+  it('keeps the tower height of every tower drawn inside its podium polygon', () => {
+    const towers = buildings.items.filter((b) => b.lidarFlags?.includes('tower-in-podium'));
+    expect(towers.length).toBeGreaterThan(0);
+    for (const b of towers) expect(b.roofTopM ?? 0, b.id).toBeGreaterThan(b.roofM + 20);
+  });
+
+  it('lists every estimated height in the approximations register', () => {
+    const register = readFileSync(join(MIAMI_DATA_DIR, '../../docs/miami/approximations.md'), 'utf8');
+    const listed = new Set([...register.matchAll(/^\| ([a-z]{2}-[wr]\d+) \|/gm)].map((m) => m[1]));
+    const missing = buildings.items.filter((b) => b.roofConfidence === 'estimated' && !listed.has(b.id)).map((b) => b.id);
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('Miami landmarks', () => {
+  it('ships each located landmark at its own OSM footprint', () => {
+    for (const l of landmarks) {
+      if (!l.buildingId) continue;
+      expect(l.siteSource, l.key).toBe('osm-footprint');
+      const b = byId.get(l.buildingId)!;
+      const xs = b.outline.map((p) => p[0]);
+      const zs = b.outline.map((p) => p[1]);
+      const [x, z] = l.site!;
+      expect(x >= Math.min(...xs) && x <= Math.max(...xs) && z >= Math.min(...zs) && z <= Math.max(...zs), l.key).toBe(true);
+    }
+  });
+
+  it('never lets an omitted landmark claim a standing building', () => {
+    for (const b of buildings.items) {
+      if (b.landmark) expect(['omit', 'cleared-lot']).not.toContain(lm(b.landmark).appearance);
+    }
+  });
+
+  it('has unique keys and sets no appearance without a 2026 status', () => {
+    expect(new Set(landmarks.map((l) => l.key)).size).toBe(landmarks.length);
+    for (const l of landmarks) {
+      if (l.appearance) expect(l.status2026, l.key).toBeTruthy();
+    }
+  });
+
+  it('keeps the skyline choices apart from the facts', () => {
+    const facts: Record<string, [string, string]> = {
+      'waldorf-astoria': ['under_construction', 'future-complete'],
+      baccarat: ['under_construction', 'future-complete'],
+      cipriani: ['structurally_topped_out', 'future-complete'],
+      'okan-tower': ['under_construction', 'construction'],
+      '1428-brickell': ['under_construction', 'construction'],
+      'mercedes-benz-places': ['under_construction', 'construction'],
+      'brickell-city-centre-north-squared': ['proposed', 'omit'],
+      'mandarin-oriental-miami': ['demolished', 'cleared-lot'],
+    };
+    for (const [key, [status, appearance]] of Object.entries(facts)) {
+      expect(lm(key).status2026, key).toContain(status);
+      expect(lm(key).appearance, key).toBe(appearance);
+    }
+  });
+
+  it('uses the decided Deco parody names', () => {
+    expect(lm('clevelander').gameName).toBe('The Brooklyner');
+    expect(lm('breakwater').gameName).toBe('The Breakwaiter');
+  });
+});
+
+describe('Miami data rights', () => {
+  it('ships no county-derived fields or county services in assets/miami', () => {
+    for (const f of readdirSync(MIAMI_DATA_DIR)) {
+      const text = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8');
+      expect(text, f).not.toMatch(/arcgis\.com|gisweb\.miamidade|county_?2d|county_?3d|county2015|county_folio/i);
+      // No county record keys or ids in any field name.
+      expect(text, f).not.toMatch(/"[^"]*(county|footprint_?id|objectid|ubid|folio|globalid)[^"]*":/i);
+    }
+  });
+
+  it('takes building geometry and streets only from OpenStreetMap (via Overture)', () => {
+    for (const f of ['buildings.json', 'streets.json', 'rail.json', 'landuse.json']) {
+      const head = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000);
+      expect(head, f).toMatch(/OpenStreetMap/);
+    }
+    for (const b of buildings.items) expect(b.osm, b.id).toMatch(/^[wr]\d+$/);
+  });
+});

@@ -1,4 +1,5 @@
 import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { MiamiZone } from './miami-zone';
 import { ShopClerks } from './shop-clerks';
 import {
   severs,
@@ -325,6 +326,8 @@ export class Room {
   /** Fire in the destructible buildings: lit, spreading, eating floors, burning out (building-fire.ts). */
   readonly buildingFire: BuildingFire;
   tick = 0;
+  /** Real Miami's lazy zone (docs/MIAMI-ISLAND.md): built near a player, freed when none is. */
+  readonly miami: MiamiZone;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
   private nextId = 1;
@@ -341,9 +344,10 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number } } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     this.sim = new Simulation(layout);
+    this.miami = new MiamiZone(this.sim.physics, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
     warmRocks(layout.lands);
     this.sim.clock = () => this.tick;
@@ -798,6 +802,8 @@ export class Room {
   startAt(text: string): PlaceSpawn | null {
     const at = resolvePlace(this.sim.layout, text);
     if (!at) return null;
+    // Miami's ground is only there while its zone is awake.
+    this.miami.wakeFor(at.x, at.z);
     for (const [dx, dz] of PLACE_SEARCH) {
       const [x, z] = [at.x + dx, at.z + dz];
       if (!inBay(x, z, 2)) continue;
@@ -960,7 +966,18 @@ export class Room {
     this.smuggling.dispose();
     this.fishing.dispose();
     this.ejections.dispose();
+    this.miami.dispose();
     this.sim.dispose();
+  }
+
+  /** Where the room's players are (on foot, swimming or at the wheel: the player's own position follows a vehicle). */
+  private *zoneWatchers(): Generator<{ x: number; z: number }> {
+    for (const id of this.players.keys()) {
+      const p = this.sim.players.get(id);
+      if (!p) continue;
+      const v = p.vehicle ? this.sim.vehicles.get(p.vehicle) : undefined;
+      yield v ?? p;
+    }
   }
 
   state(id: number) {
@@ -999,6 +1016,8 @@ export class Room {
 
   step(): void {
     this.tick++;
+    // Real Miami's colliders (and later its streets and people) exist only while a player is near it (miami-zone.ts).
+    this.miami.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
     if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);

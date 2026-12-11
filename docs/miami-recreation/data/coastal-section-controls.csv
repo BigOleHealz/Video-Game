@@ -1,0 +1,4 @@
+id,landward_x_m,landward_z_m,waterline_x_m,waterline_z_m,visible_sand_width_m,estimated_edge_uncertainty_m,near_mid_x_m,near_mid_z_m,landward_ground_elevation_m_navd88,mid_ground_elevation_m_navd88,image_capture,image_tile,dem_year,dem_tile
+sb-25.775,148.47,-39.54,251.47,-39.54,103,5,200.47,-39.54,2.72,1.91,2023-10-21,585000e2853000n.tif,2021,DEM_2021_2FT_318755B.tif
+sb-25.780,257.11,-594.19,391.11,-594.19,134,5,324.11,-594.19,3.46,1.48,2023-10-21,585000e2853000n.tif,2021,DEM_2021_2FT_318455K.tif
+sb-25.790,402.79,-1702.59,514.79,-1702.59,112,5,458.79,-1702.59,3.8,1.8,2023-10-21,585000e2853000n.tif,2021,DEM_2021_2FT_318155O.tif

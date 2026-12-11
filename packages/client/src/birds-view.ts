@@ -20,12 +20,40 @@ import { GullCaller } from './audio/gulls';
 export const GULL_MODEL = 'birds/gull';
 /** Where the model's right wing hinges on its body (m, bird frame), as make-gull.ts reports it. */
 const MODEL_SHOULDER: readonly [number, number, number] = [0.05, 0.041, 0.035];
+/**
+ * The whole bird's scale. The model was baked at a herring gull's 1.4 m span, which read as huge next to a player; the
+ * flock is drawn as a common or ring-billed gull instead (about 45 cm long, 1.2 m across the wings).
+ */
+const BIRD_SCALE = 0.85;
+/** The model's body, filled out against its wings (the bake left a small body on a herring gull's span). */
+const MODEL_BODY_SCALE = 1.2;
+/** The model's wing card is a third wider front to back than a gull's wing; this narrows it. */
+const MODEL_CHORD = 0.7;
 /** Where the authored gull's right wing hinges. */
 const AUTHORED_SHOULDER: readonly [number, number, number] = [0.06, 0.04, -0.04];
 
 // Sawgrass Island's egrets and herons are drawn by WadersView (waders-view.ts); everything here is gulls.
 const MAX_BIRDS = FLOCKS.reduce((n, f) => n + (isWader(f.kind) ? 0 : f.count), 0);
 const MAX_FEATHERS = 160;
+
+/** A copy of `g` with float attributes (position, normal, uv, color) and a 32-bit index, safe to transform. */
+function plainGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv', 'color']) {
+    const a = g.getAttribute(name);
+    if (!a) continue;
+    const arr = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) {
+      arr[i * a.itemSize] = a.getX(i);
+      if (a.itemSize > 1) arr[i * a.itemSize + 1] = a.getY(i);
+      if (a.itemSize > 2) arr[i * a.itemSize + 2] = a.getZ(i);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+  }
+  const idx = g.index!;
+  out.setIndex(new THREE.BufferAttribute(new Uint32Array(Array.from({ length: idx.count }, (_, i) => idx.getX(i))), 1));
+  return out;
+}
 
 function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
@@ -157,6 +185,10 @@ export class BirdsView {
   private folded = 1;
   /** How far a folded wing rolls about its own length (rad), the trailing edge down the bird's flank. */
   private foldRoll = 0;
+  /** The model's left wing is its own mirrored geometry (single-sided, so the card's top and underside never fight); the authored wing is mirrored by a negative scale. */
+  private mirrored = false;
+  /** Geometry this view made from the model's (the asset library owns the originals). */
+  private readonly ownGeometry: THREE.BufferGeometry[] = [];
   private disposed = false;
   private readonly feathers = new Feathers();
   private readonly pose: BirdPose = { x: 0, y: 0, z: 0, yaw: 0, bank: 0, flap: 0, perched: false };
@@ -168,7 +200,7 @@ export class BirdsView {
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
   private readonly p = new THREE.Vector3();
-  private readonly one = new THREE.Vector3(1, 1, 1);
+  private readonly one = new THREE.Vector3(BIRD_SCALE, BIRD_SCALE, BIRD_SCALE);
   /** Birds drawn last frame, for tests and the debug hook. */
   drawn = 0;
   /** Hears each gull call (client-only chatter), where the calling bird is. */
@@ -209,22 +241,36 @@ export class BirdsView {
     if (!body || !wing) return;
     const map = (wing.material as THREE.MeshStandardMaterial).map;
     const bodyMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
-    // Both faces: the left wing is the right one mirrored, which turns its faces round.
-    const wingMat = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    // One face each: the card's top and underside are separate quads 2 mm apart, which a double-sided material
+    // z-fights at any distance (a ghost second set of wings). The left wing is its own mirrored geometry.
+    // (The model's attributes are meshopt-quantized: copy them out as plain floats before scaling, or the scale clamps.)
+    const bodyGeo = plainGeometry(body.geometry).scale(MODEL_BODY_SCALE, MODEL_BODY_SCALE, MODEL_BODY_SCALE);
+    const rightGeo = plainGeometry(wing.geometry).scale(1, 1, MODEL_CHORD);
+    const leftGeo = rightGeo.clone().scale(-1, 1, 1);
+    const flip = leftGeo.index!;
+    for (let i = 0; i < flip.count; i += 3) {
+      const b = flip.getX(i + 1);
+      flip.setX(i + 1, flip.getX(i + 2));
+      flip.setX(i + 2, b);
+    }
+    for (const g of [bodyGeo, rightGeo, leftGeo]) this.ownGeometry.push(g);
+    const wingMat = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.5, roughness: 0.85, metalness: 0 });
     bodyMat.name = 'gull-body';
     wingMat.name = 'gull-wing';
     this.modelMaterials.push(bodyMat, wingMat);
-    this.bodies.geometry = body.geometry;
+    this.bodies.geometry = bodyGeo;
     this.bodies.material = bodyMat;
+    this.left.geometry = leftGeo;
+    this.right.geometry = rightGeo;
+    this.mirrored = true;
     for (const mesh of [this.left, this.right]) {
-      mesh.geometry = wing.geometry;
       mesh.material = wingMat;
       // An alpha-tested card's shadow would be its whole rectangle (WebGL draws the shadow pass uncut).
       mesh.castShadow = false;
     }
-    this.shoulder = MODEL_SHOULDER;
-    this.folded = 0.55;
-    this.foldRoll = 1.25;
+    this.shoulder = [MODEL_SHOULDER[0] * MODEL_BODY_SCALE, MODEL_SHOULDER[1] * MODEL_BODY_SCALE, MODEL_SHOULDER[2] * MODEL_BODY_SCALE];
+    this.folded = 0.5;
+    this.foldRoll = -0.9;
   }
 
   get latest(): BirdStateMessage | null {
@@ -345,7 +391,7 @@ export class BirdsView {
     // Mirror the left wing across the body; a folded wing is shorter.
     const [sx, sy, sz] = this.shoulder;
     const reach = b.perched ? this.folded : 1;
-    this.w.compose(this.p.set(side * sx, sy, sz), this.q, this.p2.set(side * reach, 1, 1));
+    this.w.compose(this.p.set(side * sx, sy, sz), this.q, this.p2.set((this.mirrored ? 1 : side) * reach, 1, 1));
     mesh.setMatrixAt(n, this.m2.multiplyMatrices(this.m, this.w));
   }
 
@@ -358,6 +404,7 @@ export class BirdsView {
     for (const mesh of [this.bodies, this.left, this.right]) mesh.dispose();
     for (const m of this.modelMaterials) m.dispose();
     this.bodyGeometry.dispose();
+    for (const g of this.ownGeometry) g.dispose();
     this.wingGeometry.dispose();
     this.material.dispose();
     this.feathers.dispose();
