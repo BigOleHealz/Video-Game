@@ -58,6 +58,10 @@ DECO_NAMES = {
     "Kill Your Idol": "Kill Your Idle",
     "Lost Weekend": "Lost Weakend",
     "Clevelander Beach Club": "The Brooklyner",
+    # civic brands and naming rights (#1346); public places keep their real names
+    "Kaseya Center": "Kasaya Center",
+    "Bayside Marketplace": "Baysight Marketplace",
+    "News Cafe": "Views Cafe",
 }
 # Packet landmarks the Deco table lacks: named in their landmark ticket.
 SB_PENDING = {"Kent Hotel": "MI6", "Mac's Club Deuce": "MI13", "The Abbey Brewing Company": "MI13",
@@ -326,6 +330,12 @@ def main() -> int:
              sources=[u for u in urls if "youtube" in u or "mandarin" in u] + [PACKET_URL])
     e["statusQuote"] = m.group(0)
     items.append(e)
+
+    # Civic landmarks of the Codex lane A drops (#1346): rows come from assets/miami/civic.json (tools/miami/py/codex_civic.py).
+    if (frame.OUT / "civic.json").exists():
+        import codex_civic
+
+        items += codex_civic.landmark_items()
 
     for e in items:
         if e["key"] == "brickell-city-centre":

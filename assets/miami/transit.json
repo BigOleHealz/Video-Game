@@ -1,0 +1,653 @@
+{
+ "defaults": {
+  "levelM": {
+   "metromover": 8.0,
+   "metrorail": 10.0
+  },
+  "note": "median of the non-county platform-height estimates; use when levelM is null"
+ },
+ "meta": {
+  "frame": "packet-local metres (x east, z south; same frame as landmark sites)",
+  "generated": "2026-12-11",
+  "inputs": {
+   "transit/brickell-station-order-verification.csv": "handoff-5b v1",
+   "transit/transit-stations-additions.csv": "handoff-5b v3"
+  },
+  "levelsBlanked": 7,
+  "orderMismatches": [],
+  "orderNote": "order 1 = southernmost (largest z). Brickell segment (4 stations) verified by NAD83 UTM northing offsets."
+ },
+ "stations": [
+  {
+   "basis": "estimated",
+   "canopy": "Open stair/escalator approach under a short flat canopy",
+   "colours": [
+    "#C6C6C0",
+    "#777C79"
+   ],
+   "confidence": "med",
+   "id": "financial-district-metromover",
+   "levelConfidence": "med",
+   "levelM": 8.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Financial District (Metromover)",
+   "order": 1,
+   "orderVerified": true,
+   "photoAuthor": "B137",
+   "photoLicense": "CC-BY-SA-3.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Financial_District_Metromover_Station.JPG",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Financial_District_Metromover_Station.JPG",
+    "https://creativecommons.org/licenses/by-sa/3.0",
+    "https://www.openstreetmap.org/node/6997477912"
+   ],
+   "southOfTenthM": 396.92,
+   "southToNorthRank": 1,
+   "x": -6107.1,
+   "z": 1614.6
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat ribbed overhang covering the side platforms",
+   "colours": [
+    "#B5B6AC",
+    "#D2B448"
+   ],
+   "confidence": "med",
+   "id": "brickell-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Brickell (Metromover)",
+   "order": 2,
+   "orderVerified": true,
+   "photoAuthor": "en:User:Miami92",
+   "photoLicense": "PD",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami_Metromover_pulling_into_Brickell_Station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Metromover_pulling_into_Brickell_Station.jpg",
+    "https://commons.wikimedia.org/wiki/Template:PD-user",
+    "https://www.openstreetmap.org/node/462742178"
+   ],
+   "southOfTenthM": 143.62,
+   "southToNorthRank": 2,
+   "x": -6344.5,
+   "z": 1361.3
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat longitudinal exposed-beam roof on round concrete columns",
+   "colours": [
+    "#B5B6AB",
+    "#82634B",
+    "#CBAB4C"
+   ],
+   "confidence": "med",
+   "id": "brickell-metrorail",
+   "levelConfidence": "med",
+   "levelM": 10.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metrorail",
+   "name": "Brickell (Metrorail)",
+   "order": 3,
+   "orderVerified": true,
+   "photoAuthor": "TomasVial",
+   "photoLicense": "CC-BY-4.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami-Dale_Metrorail_in_2026_02.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Brickell_metro_station_from_ground_level_2016-08.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami-Dale_Metrorail_in_2026_02.jpg",
+    "https://creativecommons.org/licenses/by/4.0",
+    "https://www.openstreetmap.org/node/462517397"
+   ],
+   "southOfTenthM": 26.26,
+   "southToNorthRank": 3,
+   "x": -6364.0,
+   "z": 1244.0
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat concrete canopy with coffered underside",
+   "colours": [
+    "#A3A694",
+    "#21486D",
+    "#D6A335"
+   ],
+   "confidence": "med",
+   "id": "tenth-street-promenade-metromover",
+   "levelConfidence": "high",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Tenth Street Promenade (Metromover)",
+   "order": 4,
+   "orderVerified": true,
+   "photoAuthor": "Adam Moss",
+   "photoLicense": "CC-BY-SA-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Promenade_Station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Promenade_Station.jpg",
+    "https://creativecommons.org/licenses/by-sa/2.0",
+    "https://www.openstreetmap.org/node/462742181"
+   ],
+   "southOfTenthM": 0.0,
+   "southToNorthRank": 4,
+   "x": -6074.3,
+   "z": 1217.7
+  },
+  {
+   "basis": "measured",
+   "canopy": "",
+   "colours": [],
+   "confidence": "med",
+   "id": "brickell-city-centre-metromover",
+   "levelConfidence": "med",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Brickell City Centre (Metromover)",
+   "order": 5,
+   "photoAuthor": "Phillip Pessar",
+   "photoLicense": "CC-BY-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Eighth_Street_station_with_BCC_construction_(Metromover)_2015.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Eighth_Street_station_with_BCC_construction_(Metromover)_2015.jpg",
+    "https://creativecommons.org/licenses/by/2.0/",
+    "https://www.openstreetmap.org/node/462742184"
+   ],
+   "x": -6033.2,
+   "z": 899.0
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat enclosed station cap between two boxy stair towers",
+   "colours": [
+    "#C6C5BA",
+    "#7D8485"
+   ],
+   "confidence": "med",
+   "id": "fifth-street-metromover",
+   "levelConfidence": "med",
+   "levelM": 9.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Fifth Street (Metromover)",
+   "order": 6,
+   "photoAuthor": "Ed Webster",
+   "photoLicense": "CC-BY-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Fifth_Street_Station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Fifth_Street_Station.jpg",
+    "https://creativecommons.org/licenses/by/2.0",
+    "https://www.openstreetmap.org/node/462742189"
+   ],
+   "x": -6049.4,
+   "z": 647.4
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Squared light concrete canopy between stair towers",
+   "colours": [
+    "#CECDC6",
+    "#2A2A27"
+   ],
+   "confidence": "med",
+   "id": "riverwalk-metromover",
+   "levelConfidence": "med",
+   "levelM": 8.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Riverwalk (Metromover)",
+   "order": 7,
+   "photoAuthor": "Ed Webster",
+   "photoLicense": "CC-BY-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Riverwalk_metro_station_Miami_2012-04.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Riverwalk_metro_station_Miami_2012-04.jpg",
+    "https://creativecommons.org/licenses/by/2.0",
+    "https://www.openstreetmap.org/node/462742190"
+   ],
+   "x": -6082.5,
+   "z": 438.7
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Guides enter a rectangular opening under an occupied building",
+   "colours": [
+    "#87928F",
+    "#CBD1C3"
+   ],
+   "confidence": "med",
+   "id": "knight-center-metromover",
+   "levelConfidence": "med",
+   "levelM": 11.5,
+   "levelNote": null,
+   "levelRangeM": [
+    10.0,
+    13.0
+   ],
+   "line": "metromover",
+   "name": "Knight Center (Metromover)",
+   "order": 8,
+   "photoAuthor": "No machine-readable author provided. Averette assumed (based on copyright claims).",
+   "photoLicense": "CC-BY-3.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Knight_Center_Metromover_station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Knight_Center_Metromover_station.jpg",
+    "https://creativecommons.org/licenses/by/3.0",
+    "https://www.openstreetmap.org/node/463206911"
+   ],
+   "x": -5965.9,
+   "z": 345.8
+  },
+  {
+   "basis": "estimated",
+   "canopy": "",
+   "colours": [
+    "#888B86"
+   ],
+   "confidence": "med",
+   "id": "third-street-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Third Street (Metromover)",
+   "order": 9,
+   "photoAuthor": "B137",
+   "photoLicense": "CC0-1.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Looking_down_South_Miami_Avenue_from_MM,_2016.jpg",
+   "sourceUrls": [
+    "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "https://commons.wikimedia.org/wiki/File:Looking_down_South_Miami_Avenue_from_MM,_2016.jpg",
+    "https://www.openstreetmap.org/node/463206909"
+   ],
+   "x": -6175.1,
+   "z": 330.9
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Shallow flat overhang above an open concrete deck",
+   "colours": [
+    "#B8C1C6",
+    "#5A6469"
+   ],
+   "confidence": "med",
+   "id": "bayfront-park-metromover",
+   "levelConfidence": "med",
+   "levelM": 8.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Bayfront Park (Metromover)",
+   "order": 10,
+   "photoAuthor": "TomasVial",
+   "photoLicense": "CC-BY-4.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Bayfront_Park_Station_in_2026.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Bayfront_Park_Station_in_2026.jpg",
+    "https://creativecommons.org/licenses/by/4.0",
+    "https://www.openstreetmap.org/node/463206912"
+   ],
+   "x": -5554.6,
+   "z": 202.9
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat deck canopies over the street-spanning station",
+   "colours": [
+    "#A5A49A",
+    "#2F566D"
+   ],
+   "confidence": "med",
+   "id": "miami-avenue-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Miami Avenue (Metromover)",
+   "order": 11,
+   "photoAuthor": "User:Johnnyjoe23",
+   "photoLicense": "PD",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami_Avenue_Metromover_station,_street_level.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Avenue_Metromover_station,_street_level.jpg",
+    "https://commons.wikimedia.org/wiki/Template:PD-user",
+    "https://www.openstreetmap.org/node/463206910"
+   ],
+   "x": -6183.8,
+   "z": 176.0
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Light side canopies and repeated curved supports",
+   "colours": [
+    "#D4D1CB",
+    "#828585"
+   ],
+   "confidence": "med",
+   "id": "first-street-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "First Street (Metromover)",
+   "order": 12,
+   "photoAuthor": "User:Kolossos",
+   "photoLicense": "CC-BY-SA-3.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami-Metromover.jpg",
+   "sourceUrls": [
+    "http://creativecommons.org/licenses/by-sa/3.0/",
+    "https://commons.wikimedia.org/wiki/File:Miami-Metromover.jpg",
+    "https://www.openstreetmap.org/node/463206913"
+   ],
+   "x": -5811.0,
+   "z": -84.8
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Broad coffered concrete ceiling over the train and platform",
+   "colours": [
+    "#A9A295",
+    "#1C3D58"
+   ],
+   "confidence": "med",
+   "id": "government-center-metromover",
+   "levelConfidence": "med",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Government Center (Metromover)",
+   "order": 13,
+   "photoAuthor": "Miami92 at English Wikipedia",
+   "photoLicense": "PD",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Metromover_at_Government_Center.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Metromover_at_Government_Center.jpg",
+    "https://commons.wikimedia.org/wiki/Template:PD-user",
+    "https://www.openstreetmap.org/node/8430170707"
+   ],
+   "x": -6436.9,
+   "z": -114.7
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Broad overhead roof slab over raised rail structure; platform geometry unclear from street",
+   "colours": [
+    "#888479"
+   ],
+   "confidence": "med",
+   "id": "government-center-metrorail",
+   "levelConfidence": "med",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metrorail",
+   "name": "Government Center (Metrorail)",
+   "order": 14,
+   "photoAuthor": "B137",
+   "photoLicense": "CC0-1.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Miami_Government_Center_from_East.jpg",
+   "sourceUrls": [
+    "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "https://commons.wikimedia.org/wiki/File:Miami_Government_Center_from_East.jpg",
+    "https://www.openstreetmap.org/node/6612182883"
+   ],
+   "x": -6437.0,
+   "z": -114.8
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Coffered flat concrete canopy",
+   "colours": [
+    "#ABA69C",
+    "#205587"
+   ],
+   "confidence": "med",
+   "id": "college-bayside-metromover",
+   "levelConfidence": "low",
+   "levelM": 8.5,
+   "levelNote": null,
+   "levelRangeM": [
+    6.5,
+    10.5
+   ],
+   "line": "metromover",
+   "name": "College Bayside (Metromover)",
+   "order": 15,
+   "photoAuthor": "Teoamez",
+   "photoLicense": "CC-BY-SA-4.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:College_Bayside_Metromover_Station_2020-03_01.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:College_Bayside_Metromover_Station_2020-03_01.jpg",
+    "https://creativecommons.org/licenses/by-sa/4.0",
+    "https://www.openstreetmap.org/node/463206900"
+   ],
+   "x": -5819.3,
+   "z": -290.4
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Shallow half-barrel roof over a pale rectangular station enclosure",
+   "colours": [
+    "#CBCDAD",
+    "#979C85"
+   ],
+   "confidence": "med",
+   "id": "wilkie-d-ferguson-jr-metromover",
+   "levelConfidence": "med",
+   "levelM": 8.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Wilkie D. Ferguson, Jr. (Metromover)",
+   "order": 16,
+   "photoAuthor": "No machine-readable author provided. Averette assumed (based on copyright claims).",
+   "photoLicense": "CC-BY-3.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Arena_State_Plaza_Metromover_station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Arena_State_Plaza_Metromover_station.jpg",
+    "https://creativecommons.org/licenses/by/3.0",
+    "https://www.openstreetmap.org/node/463206907"
+   ],
+   "x": -6363.9,
+   "z": -424.7
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Segmented shallow barrel canopy at track level",
+   "colours": [
+    "#C5C6B6",
+    "#8F9283"
+   ],
+   "confidence": "med",
+   "id": "college-north-metromover",
+   "levelConfidence": "low",
+   "levelM": 8.5,
+   "levelNote": null,
+   "levelRangeM": [
+    7.0,
+    10.0
+   ],
+   "line": "metromover",
+   "name": "College North (Metromover)",
+   "order": 17,
+   "photoAuthor": "No machine-readable author provided. Averette assumed (based on copyright claims).",
+   "photoLicense": "CC-BY-3.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:College_North_Metromover_station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:College_North_Metromover_station.jpg",
+    "https://creativecommons.org/licenses/by/3.0",
+    "https://www.openstreetmap.org/node/463206906"
+   ],
+   "x": -6040.4,
+   "z": -438.7
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Translucent arched canopy and light metal ribs in archival view",
+   "colours": [
+    "#C6C8C6",
+    "#827E75"
+   ],
+   "confidence": "med",
+   "id": "freedom-tower-metromover",
+   "levelConfidence": "med",
+   "levelM": 8.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Freedom Tower (Metromover)",
+   "order": 18,
+   "photoAuthor": "Ed Webster",
+   "photoLicense": "CC-BY-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Freedom_Tower_station.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Freedom_Tower_station.jpg",
+    "https://creativecommons.org/licenses/by/2.0",
+    "https://www.openstreetmap.org/node/463206908"
+   ],
+   "x": -5887.4,
+   "z": -609.1
+  },
+  {
+   "basis": "measured",
+   "canopy": "",
+   "colours": [],
+   "confidence": "high",
+   "id": "miami-worldcenter-metromover",
+   "levelConfidence": "high",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Miami Worldcenter (Metromover)",
+   "order": 19,
+   "photoAuthor": null,
+   "photoLicense": null,
+   "photoUrl": null,
+   "sourceUrls": [
+    "https://www.openstreetmap.org/node/463206890"
+   ],
+   "x": -5895.6,
+   "z": -828.2
+  },
+  {
+   "basis": "measured",
+   "canopy": "",
+   "colours": [],
+   "confidence": "high",
+   "id": "eleventh-street-metromover",
+   "levelConfidence": "high",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Eleventh Street (Metromover)",
+   "order": 20,
+   "photoAuthor": null,
+   "photoLicense": null,
+   "photoUrl": null,
+   "sourceUrls": [
+    "https://www.openstreetmap.org/node/463206891"
+   ],
+   "x": -5911.9,
+   "z": -1092.6
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat raised concrete deck above the entrance; upper canopy profile obscured",
+   "colours": [
+    "#D1CBC1",
+    "#B69076"
+   ],
+   "confidence": "med",
+   "id": "museum-park-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Museum Park (Metromover)",
+   "order": 21,
+   "photoAuthor": "Teoamez",
+   "photoLicense": "CC-BY-SA-4.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Museum_Park_Metromover_Station_2020-03_01.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Museum_Park_Metromover_Station_2020-03_01.jpg",
+    "https://creativecommons.org/licenses/by-sa/4.0",
+    "https://www.openstreetmap.org/node/463206894"
+   ],
+   "x": -5627.6,
+   "z": -1211.2
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Flat coffered concrete platform canopy",
+   "colours": [
+    "#ACA69A",
+    "#205582"
+   ],
+   "confidence": "med",
+   "id": "school-board-metromover",
+   "levelConfidence": "high",
+   "levelM": null,
+   "levelNote": "level blanked (its basis is not shippable); use the line default",
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "School Board (Metromover)",
+   "order": 22,
+   "photoAuthor": "Teoamez",
+   "photoLicense": "CC-BY-SA-4.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:School_Board_Metromover_Station_2020-03_01.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:School_Board_Metromover_Station_2020-03_01.jpg",
+    "https://creativecommons.org/licenses/by-sa/4.0",
+    "https://www.openstreetmap.org/node/463206899"
+   ],
+   "x": -6155.3,
+   "z": -1589.1
+  },
+  {
+   "basis": "estimated",
+   "canopy": "Long flat canopy with ribbed underside",
+   "colours": [
+    "#C3BEAD",
+    "#6B7776"
+   ],
+   "confidence": "med",
+   "id": "adrienne-arsht-center-metromover",
+   "levelConfidence": "med",
+   "levelM": 7.0,
+   "levelNote": null,
+   "levelRangeM": null,
+   "line": "metromover",
+   "name": "Adrienne Arsht Center (Metromover)",
+   "order": 23,
+   "photoAuthor": "Ed Webster",
+   "photoLicense": "CC-BY-2.0",
+   "photoUrl": "https://commons.wikimedia.org/wiki/File:Adrienne_Arsht_Center_people_mover_station_Miami_2012-04.jpg",
+   "sourceUrls": [
+    "https://commons.wikimedia.org/wiki/File:Adrienne_Arsht_Center_people_mover_station_Miami_2012-04.jpg",
+    "https://creativecommons.org/licenses/by/2.0",
+    "https://www.openstreetmap.org/node/6612199471",
+    "https://www.openstreetmap.org/node/6612199472"
+   ],
+   "x": -5635.3,
+   "z": -1603.6
+  }
+ ]
+}
