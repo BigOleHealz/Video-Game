@@ -32,7 +32,7 @@ const brokenOn = (page: Page, pane: Pane) =>
 
 test('a shot window breaks for the shooter, for someone watching, and for someone who joins later', async ({ browser }) => {
   // Three clients join one after another, and a cold CI runner takes up to half a minute each.
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   // Every client leaves when the test ends, pass or fail: players left standing at the spawn get in the way of the
@@ -59,24 +59,27 @@ test('a shot window breaks for the shooter, for someone watching, and for someon
     expect(await brokenOn(b, pane!)).toBe(false);
 
     // Keep aiming at the pane while the trigger is held, as drive-by.spec does: the aim is worked out from where A stands
-    // once, so a nudge (a pedestrian or B bumping A at the crowded spawn) swings every later round off the pane. On CI
-    // the shooter's own break never showed in 10 s on 4 Cayo Pilar runs while it passes locally (#1154).
+    // once, so a nudge (a pedestrian or B bumping A at the crowded spawn) swings every later round off the pane.
+    // The wait is counted in rounds A fired, not seconds: a starved CI runner draws a frame every 2-4 s, and the client
+    // sends at most a quarter second of input a frame, so 10 s once let only 9 of the carbine's rounds out and the pane
+    // went a moment after the wait gave up (#1151). A full magazine at it must break it (three hits do).
     const aimAtPane = (p: Pane) =>
       a.evaluate((q) => (window as unknown as { __game: GameDebug }).__game.aim(q.x + (q.dx * q.width) / 2, 1.8, q.z + (q.dz * q.width) / 2), p);
+    const ammo = () => a.evaluate(() => (window as unknown as { __game: { ammo: number } }).__game.ammo);
     await aimAtPane(pane!);
+    let last = await ammo();
     await game(a, (g) => g.press('Mouse0', true));
-    await expect.poll(async () => {
+    let rounds = 0;
+    const giveUp = Date.now() + 60_000;
+    while (rounds < 30 && Date.now() < giveUp && !(await brokenOn(a, pane!))) {
       await aimAtPane(pane!);
-      return brokenOn(a, pane!);
-    }, { timeout: 10_000, intervals: [250] }).toBe(true).catch(async (e: unknown) => {
-      // What the shooter saw, to tell a shot that never left from one that missed or one the server never confirmed.
-      const seen = await a.evaluate((q) => {
-        const g = (window as unknown as { __game: Record<string, unknown> & GameDebug }).__game;
-        return { self: g.self, weapon: g.weapon, ammo: g.ammo, shots: g.shots, lastOwnShot: g.lastOwnShot, snapshots: g.snapshots, glass: g.glass, aim: g.aim(q.x + (q.dx * q.width) / 2, 1.8, q.z + (q.dz * q.width) / 2), onB: g.panes(q.x, 2, q.z, 6).find((r) => r.id === q.id) };
-      }, pane!);
-      console.log('glass.spec shooter state', JSON.stringify({ pane, seen }));
-      throw e;
-    });
+      const now = await ammo();
+      if (now < last) rounds += last - now;
+      last = now;
+      await a.waitForTimeout(250);
+    }
+    // The last rounds' break comes back with a later snapshot.
+    await expect.poll(() => brokenOn(a, pane!), { message: `the pane breaks for the shooter (${rounds} rounds fired)`, timeout: 5_000 }).toBe(true);
     await game(a, (g) => g.press('Mouse0', false));
     await expect.poll(() => brokenOn(b, pane!), { timeout: 10_000 }).toBe(true);
 
