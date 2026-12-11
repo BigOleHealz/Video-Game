@@ -15,25 +15,80 @@ const WALL_FOOT = -6;
 /** The ground's height over the land (a centimetre up, as the city's paving). */
 const GROUND_Y = 0.01;
 
+/** The ground and its seawalls are cut into squares this big (m), each its own mesh, so the camera's far plane culls them. */
+const GROUND_TILE = 512;
+/** A seawall's run is split into pieces no longer than this (m), each going to the square of its middle. */
+const WALL_PIECE = 48;
+
 export interface MiamiGroundParts {
-  /** Paving over every land but the sand (position, normal, uv in metres). */
-  paving: THREE.BufferGeometry;
+  /** Paving over every land but the sand, a mesh a GROUND_TILE square (position, normal, uv in metres). */
+  paving: THREE.BufferGeometry[];
   /** The beach: flat sand and its sloped shore (for the shore material: color and wet attributes). */
   sand: THREE.BufferGeometry[];
-  /** The seawalls (uv: metres along the wall, height). */
-  seawall: THREE.BufferGeometry;
+  /** The seawalls, a mesh a square (uv: metres along the wall, height). */
+  seawall: THREE.BufferGeometry[];
 }
 
 /** Whether a point is in the sea and on none of the lands. */
 const wet = (all: readonly Land[], x: number, z: number) => SEA_BOUNDS.some((b) => x > b.west && x < b.east && z > b.north && z < b.south) && !all.some((o) => insideLand(o, x, z));
 
+/** Grows one mesh's arrays. */
+class Part {
+  readonly pos: number[] = [];
+  readonly nrm: number[] = [];
+  readonly uv: number[] = [];
+  readonly idx: number[] = [];
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.idx);
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** Parts by GROUND_TILE square. */
+class Tiles {
+  private readonly parts = new Map<string, Part>();
+  at(x: number, z: number): Part {
+    const key = `${Math.floor(x / GROUND_TILE)},${Math.floor(z / GROUND_TILE)}`;
+    return this.parts.get(key) ?? this.parts.set(key, new Part()).get(key)!;
+  }
+  geometries(): THREE.BufferGeometry[] {
+    return [...this.parts.values()].filter((p) => p.idx.length).map((p) => p.geometry());
+  }
+}
+
+/** A convex polygon (x, z) clipped to a box (Sutherland-Hodgman). */
+function clipToBox(poly: [number, number][], x0: number, x1: number, z0: number, z1: number): [number, number][] {
+  const planes: [(p: [number, number]) => number][] = [[(p) => p[0] - x0], [(p) => x1 - p[0]], [(p) => p[1] - z0], [(p) => z1 - p[1]]];
+  let out = poly;
+  for (const [side] of planes) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const a = input[i]!;
+      const b = input[(i + 1) % input.length]!;
+      const [da, db] = [side(a), side(b)];
+      if (da >= 0) out.push(a);
+      if (da >= 0 !== db >= 0) {
+        const t = da / (da - db);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    if (out.length < 3) return [];
+  }
+  return out;
+}
+
 /** The ground of `lands` (Miami's), with `all` (the layout's lands) to judge which edges meet the water. */
 export function miamiGround(lands: readonly Land[], all: readonly Land[]): MiamiGroundParts {
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
+  const paving = new Tiles();
   const sand: THREE.BufferGeometry[] = [];
   const wall = new WallBuilder();
+  const T = GROUND_TILE;
   for (const l of lands) {
     const ring = l.outline;
     if (!ring || l.kind === 'bridge') continue;
@@ -50,28 +105,35 @@ export function miamiGround(lands: readonly Land[], all: readonly Land[]): Miami
       sand.push(...sandCoast(ring, tris, seaward));
       continue;
     }
-    const v0 = pos.length / 3;
-    for (const [x, z] of ring) {
-      pos.push(x, GROUND_Y, z);
-      uv.push(x, -z);
+    // Each triangle cut into the squares it crosses (the coast's ear clipping leaves long slivers).
+    for (let t = 0; t < tris.length; t += 3) {
+      const tri = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!].map(([x, z]) => [x, z] as [number, number]);
+      const xs = tri.map((p) => p[0]);
+      const zs = tri.map((p) => p[1]);
+      for (let tx = Math.floor(Math.min(...xs) / T); tx <= Math.floor(Math.max(...xs) / T); tx++) {
+        for (let tz = Math.floor(Math.min(...zs) / T); tz <= Math.floor(Math.max(...zs) / T); tz++) {
+          const piece = clipToBox(tri, tx * T, (tx + 1) * T, tz * T, (tz + 1) * T);
+          if (piece.length < 3) continue;
+          const part = paving.at((tx + 0.5) * T, (tz + 0.5) * T);
+          const v0 = part.pos.length / 3;
+          for (const [x, z] of piece) {
+            part.pos.push(x, GROUND_Y, z);
+            part.nrm.push(0, 1, 0);
+            part.uv.push(x, -z);
+          }
+          // A fan, wound as the triangle was (up).
+          for (let k = 1; k + 1 < piece.length; k++) part.idx.push(v0, v0 + k, v0 + k + 1);
+        }
+      }
     }
-    for (let t = 0; t < tris.length; t++) idx.push(v0 + tris[t]!);
     wall.coast(l, coastWalls(all, l));
   }
-  const paving = new THREE.BufferGeometry();
-  paving.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  paving.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  paving.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  paving.setIndex(idx);
-  return { paving, sand, seawall: wall.geometry() };
+  return { paving: paving.geometries(), sand, seawall: wall.tiles.geometries() };
 }
 
 /** Seawall strips along runs of walled coast edges: the face to the land, the top, the face to the water, the ends. */
 class WallBuilder {
-  private readonly pos: number[] = [];
-  private readonly nrm: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly idx: number[] = [];
+  readonly tiles = new Tiles();
 
   coast(l: Land, walls: Uint8Array): void {
     const g = coastGrid(l.outline!);
@@ -96,8 +158,8 @@ class WallBuilder {
     for (const run of runs) {
       const closed = run.length === n;
       // The run's points: the start of its first edge, then each edge's end; the offset out at each (mitred where two
-      // walled edges meet, the edge's own normal at a run's end).
-      const pts: { x: number; z: number; ox: number; oz: number; nx: number; nz: number }[] = [];
+      // walled edges meet, the edge's own normal at a run's end). Long edges get points between, every WALL_PIECE.
+      const pts: WallPoint[] = [];
       const first = run[0]!;
       const at = (e: number, end: 'a' | 'b') => (end === 'a' ? [g.ax[e]!, g.az[e]!] : [g.bx[e]!, g.bz[e]!]) as [number, number];
       const push = (x: number, z: number, e1: number | null, e2: number | null) => {
@@ -115,80 +177,69 @@ class WallBuilder {
       push(sx, sz, closed ? run[n - 1]! : null, first);
       run.forEach((e, k) => {
         const next = k + 1 < run.length ? run[k + 1]! : closed ? first : null;
+        const [bx, bz] = at(e, 'b');
         const [x, z] = at(e, 'a');
+        const steps = Math.ceil(Math.hypot(x - bx, z - bz) / WALL_PIECE);
+        for (let q = 1; q < steps; q++) push(bx + ((x - bx) * q) / steps, bz + ((z - bz) * q) / steps, e, e);
         push(x, z, e, next);
       });
       this.strip(pts, !closed);
     }
   }
 
-  private strip(pts: { x: number; z: number; ox: number; oz: number; nx: number; nz: number }[], ends: boolean): void {
-    const s: number[] = [0];
-    for (let i = 1; i < pts.length; i++) s.push(s[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z));
+  private strip(pts: WallPoint[], ends: boolean): void {
     const TOP = SEAWALL_TOP;
-    // Four faces, each a row of two vertices a point: inner (land side, ground to top), top, outer (top to the foot).
-    const face = (a: (p: (typeof pts)[0]) => [number, number, number], b: (p: (typeof pts)[0]) => [number, number, number], normal: (p: (typeof pts)[0]) => [number, number, number], v: [number, number]) => {
-      const v0 = this.pos.length / 3;
-      pts.forEach((p, i) => {
-        this.pos.push(...a(p), ...b(p));
-        const nn = normal(p);
-        this.nrm.push(...nn, ...nn);
-        this.uv.push(s[i]!, v[0], s[i]!, v[1]);
-      });
-      // Wound to face its normal: the coast may run either way round.
-      const P = this.pos;
-      const corner = (k: number) => [P[k * 3]!, P[k * 3 + 1]!, P[k * 3 + 2]!] as const;
-      let flip = false;
-      for (let i = 0; i + 1 < pts.length; i++) {
-        const [a0, a1, b0] = [corner(v0 + i * 2), corner(v0 + i * 2 + 1), corner(v0 + i * 2 + 2)];
-        const [ux, uy, uz] = [b0[0] - a0[0], b0[1] - a0[1], b0[2] - a0[2]];
-        const [wx, wy, wz] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
-        const [cx, cy, cz] = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
-        const nn = normal(pts[i]!);
-        const d = cx * nn[0] + cy * nn[1] + cz * nn[2];
-        if (Math.abs(d) > 1e-6) {
-          flip = d < 0;
-          break;
-        }
+    const faces: { a: (p: WallPoint) => [number, number, number]; b: (p: WallPoint) => [number, number, number]; normal: (p: WallPoint) => [number, number, number]; v: [number, number] }[] = [
+      { a: (p) => [p.x, 0, p.z], b: (p) => [p.x, TOP, p.z], normal: (p) => [-p.nx, 0, -p.nz], v: [0, TOP] },
+      { a: (p) => [p.x, TOP, p.z], b: (p) => [p.ox, TOP, p.oz], normal: () => [0, 1, 0], v: [0, SEAWALL_THICKNESS] },
+      { a: (p) => [p.ox, TOP, p.oz], b: (p) => [p.ox, WALL_FOOT, p.oz], normal: (p) => [p.nx, 0, p.nz], v: [TOP, WALL_FOOT] },
+    ];
+    let s = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [p, q] = [pts[i]!, pts[i + 1]!];
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      if (len < 1e-6) continue;
+      const part = this.tiles.at((p.x + q.x) / 2, (p.z + q.z) / 2);
+      for (const f of faces) {
+        const v0 = part.pos.length / 3;
+        const [a0, b0, a1, b1] = [f.a(p), f.b(p), f.a(q), f.b(q)];
+        part.pos.push(...a0, ...b0, ...a1, ...b1);
+        part.nrm.push(...f.normal(p), ...f.normal(p), ...f.normal(q), ...f.normal(q));
+        part.uv.push(s, f.v[0], s, f.v[1], s + len, f.v[0], s + len, f.v[1]);
+        // Wound to face its normal (the coast may run either way round): (a0, a1, b0) faces (a1 - a0) x (b0 - a0).
+        const [ux, uy, uz] = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+        const [wx, wy, wz] = [b0[0] - a0[0], b0[1] - a0[1], b0[2] - a0[2]];
+        const nn = f.normal(p);
+        const d = (uy * wz - uz * wy) * nn[0] + (uz * wx - ux * wz) * nn[1] + (ux * wy - uy * wx) * nn[2];
+        if (d >= 0) part.idx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+        else part.idx.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
       }
-      for (let i = 0; i + 1 < pts.length; i++) {
-        const [p0, p1, q0, q1] = [v0 + i * 2, v0 + i * 2 + 1, v0 + i * 2 + 2, v0 + i * 2 + 3];
-        if (flip) this.idx.push(p0, p1, q0, p1, q1, q0);
-        else this.idx.push(p0, q0, p1, p1, q0, q1);
-      }
-    };
-    face((p) => [p.x, 0, p.z], (p) => [p.x, TOP, p.z], (p) => [-p.nx, 0, -p.nz], [0, TOP]);
-    face((p) => [p.x, TOP, p.z], (p) => [p.ox, TOP, p.oz], () => [0, 1, 0], [0, SEAWALL_THICKNESS]);
-    face((p) => [p.ox, TOP, p.oz], (p) => [p.ox, WALL_FOOT, p.oz], (p) => [p.nx, 0, p.nz], [TOP, WALL_FOOT]);
+      s += len;
+    }
     if (!ends) return;
-    // The ends, where the wall meets a beach or a neighbouring land.
+    // The ends, where the wall meets a beach or a neighbouring land (both sides drawn).
     for (const [p, q] of [[pts[0]!, pts[1]!], [pts.at(-1)!, pts.at(-2)!]] as const) {
       const [dx, dz] = [p.x - q.x, p.z - q.z];
       const len = Math.hypot(dx, dz) || 1;
-      const v0 = this.pos.length / 3;
-      this.pos.push(p.x, WALL_FOOT, p.z, p.ox, WALL_FOOT, p.oz, p.ox, TOP, p.oz, p.x, TOP, p.z);
-      for (let k = 0; k < 4; k++) this.nrm.push(dx / len, 0, dz / len);
-      this.uv.push(0, WALL_FOOT, SEAWALL_THICKNESS, WALL_FOOT, SEAWALL_THICKNESS, TOP, 0, TOP);
-      this.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3, v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+      const part = this.tiles.at(p.x, p.z);
+      const v0 = part.pos.length / 3;
+      part.pos.push(p.x, WALL_FOOT, p.z, p.ox, WALL_FOOT, p.oz, p.ox, TOP, p.oz, p.x, TOP, p.z);
+      for (let k = 0; k < 4; k++) part.nrm.push(dx / len, 0, dz / len);
+      part.uv.push(0, WALL_FOOT, SEAWALL_THICKNESS, WALL_FOOT, SEAWALL_THICKNESS, TOP, 0, TOP);
+      part.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3, v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
     }
-  }
-
-  geometry(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setIndex(this.idx);
-    return g;
   }
 }
 
-/**
- * A sandy land with an outline (real Miami's Atlantic beach): its sand, flat at street level over the polygon (`tris`,
- * index triples into `ring`), and the sloped shore swept along each run of edges that faces the water (`seaward(i)`
- * for the edge from vertex i to i + 1), not along the edges it shares with the town behind it. Parts for
- * `shoreMaterial`.
- */
+interface WallPoint {
+  x: number;
+  z: number;
+  ox: number;
+  oz: number;
+  nx: number;
+  nz: number;
+}
+
 export function sandCoast(ring: readonly (readonly [number, number])[], tris: ArrayLike<number>, seaward: (edge: number) => boolean): THREE.BufferGeometry[] {
   const n = ring.length;
   const normals = coastNormals(ring);

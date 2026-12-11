@@ -35,7 +35,12 @@ export interface MiamiMaterials {
  * The blockout's data, imported (its own chunk) and decoded, and what adds its buildings to the prediction world (made
  * here so that code stays in this lazy chunk, out of the first download).
  */
-export async function loadMiamiBlockout(): Promise<{ data: MiamiBlockout; colliders: BlockoutColliders }> {
+export interface MiamiBlockoutLoaded {
+  data: MiamiBlockout;
+  colliders: BlockoutColliders;
+}
+
+export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
   const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
   return { data, colliders: new BlockoutColliders(data) };
@@ -56,34 +61,45 @@ export class MiamiView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly apron: { dispose(): void } | null;
-  readonly blockout: MiamiBlockoutView;
+  /** The blockout over the ground, once attached (attachBlockout: within MIAMI_ZONE_REACH, its data loaded). */
+  blockout: MiamiBlockoutView | null = null;
+  private readonly kit: MiamiMaterials;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.4 km south of the spawn; in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, data: MiamiBlockout, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
-    const own = <T extends THREE.Material>(m: T): T => {
-      this.materials.push(m);
-      return m;
-    };
+    this.kit = materials;
     const parts = miamiGround(MIAMI_LANDS, layout.lands);
-    this.mesh(parts.paving, materials.sidewalk, 'miami-ground');
-    const beach = own(shoreMaterial(materials.sand));
+    for (const g of parts.paving) this.mesh(g, materials.sidewalk, 'miami-ground');
+    const beach = this.own(shoreMaterial(materials.sand));
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
-    this.mesh(parts.seawall, materials.seawall ?? materials.concrete, 'miami-seawall');
+    for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
     this.mesh(bedGeometry(), materials.sand, 'miami-bay-bed');
-    this.blockout = new MiamiBlockoutView(data, {
-      asphalt: own(layered(materials.asphalt.clone(), -2, -4)),
-      paving: own(layered(materials.sidewalk.clone(), -1.5, -3)),
-      grass: own(layered(materials.grass.clone(), -1, -2)),
-      sand: own(layered(shoreMaterial(materials.sand), -1, -2)),
-      massing: own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' })),
-    });
-    this.group.add(this.blockout.group);
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
+  }
+
+  private own<T extends THREE.Material>(m: T): T {
+    this.materials.push(m);
+    return m;
+  }
+
+  /** Adds the blockout (streets, parks and beaches, the buildings' massing), built a few tiles a frame from here on. */
+  attachBlockout(data: MiamiBlockout): MiamiBlockoutView {
+    if (this.blockout) return this.blockout;
+    const materials = this.kit;
+    this.blockout = new MiamiBlockoutView(data, {
+      asphalt: this.own(layered(materials.asphalt.clone(), -2, -4)),
+      paving: this.own(layered(materials.sidewalk.clone(), -1.5, -3)),
+      grass: this.own(layered(materials.grass.clone(), -1, -2)),
+      sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
+      massing: this.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-massing' })),
+    });
+    this.group.add(this.blockout.group);
+    return this.blockout;
   }
 
   private mesh(g: THREE.BufferGeometry, material: THREE.Material, name: string): void {
@@ -96,12 +112,13 @@ export class MiamiView {
 
   /** Once a frame: builds a few more of the blockout's tiles, nearest the camera first. */
   update(x: number, z: number): void {
-    this.blockout.update(x, z);
+    this.blockout?.update(x, z);
   }
 
   dispose(): void {
     this.group.removeFromParent();
-    this.blockout.dispose();
+    this.blockout?.dispose();
+    this.blockout = null;
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
