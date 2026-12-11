@@ -1,6 +1,7 @@
 export * from './frame';
 export * from './grid';
 export * from './ground';
+export * from './ground-pack';
 export * from './lands';
 export * from './bank';
 export * from './blockout';
