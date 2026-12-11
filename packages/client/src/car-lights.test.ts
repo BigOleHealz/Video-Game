@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BrakeLamps, carLit } from './car-lights';
+import * as THREE from 'three/webgpu';
+import { BrakeLamps, CarLights, carLit } from './car-lights';
 import { ARMORED_STYLE, POLICE_STYLE, STYLES } from './car-styles';
 
 const car = { id: 2, x: 0, y: 0, z: 0, yaw: 0, wrecked: false };
@@ -23,6 +24,11 @@ describe('car lights', () => {
     expect(carLit({ ...car, occupant: 3 })).toBe(true);
     expect(carLit({ ...car, police: true })).toBe(true);
     expect(carLit({ ...car, driven: true, wrecked: true })).toBe(false);
+  });
+
+  it("an SUV's clear cover over its red tail lamps isn't a reversing lamp (the cluster would shine white)", () => {
+    const wagon = STYLES.find((s) => s.id === 'wagon')!;
+    expect(wagon.lamps?.reverse ?? wagon.lamps?.tail).not.toContain('Suv_Lens');
   });
 
   it('every car model lights its own lamp lenses (no floating lamp cards)', () => {
@@ -83,5 +89,70 @@ describe('brake lamps on a slow frame', () => {
     lamps.begin();
     expect(lamps.level(5, 0, 0.5)).toBe(1);
     lamps.end();
+  });
+});
+
+describe('reversing lamps', () => {
+  /** Runs a car through a signed speed profile; returns the reversing lamp level after each frame. */
+  const backUp = (lamps: BrakeLamps, speeds: readonly number[]): number[] =>
+    speeds.map((s) => {
+      lamps.begin();
+      lamps.level(1, s, 1 / 60);
+      const r = lamps.reverse(1);
+      lamps.end();
+      return r;
+    });
+
+  it('stay off going forward and stopped, light backing up, and go out when it stops', () => {
+    const lamps = new BrakeLamps();
+    expect(Math.max(...backUp(lamps, [...hold(10, 1), ...ramp(10, 0, 1), ...hold(0, 1)]))).toBe(0);
+    const back = backUp(lamps, [...ramp(0, -3, 1), ...hold(-3, 1)]);
+    expect(back[back.length - 1]).toBe(1);
+    // Eases on rather than snapping.
+    expect(back.find((r) => r > 0)).toBeLessThan(1);
+    const stop = backUp(lamps, [...ramp(-3, 0, 0.5), ...hold(0, 1)]);
+    expect(stop[stop.length - 1]).toBe(0);
+  });
+});
+
+describe('tail lamp halos', () => {
+  const lamp = { at: new THREE.Vector3(0.7, 0.85, 2.2), size: 0.3 };
+  const make = () =>
+    new CarLights(
+      4,
+      (c, out) => out.makeRotationY(c.yaw).setPosition(c.x, c.y, c.z),
+      () => ({ length: 2.3, width: 0.9, height: 1.3 }),
+      false,
+      () => null,
+      () => lamp,
+    );
+  const camera = (x: number, z: number) => {
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.set(x, 1.5, z);
+    cam.lookAt(0, 0.8, 0);
+    cam.updateMatrixWorld();
+    return cam;
+  };
+  const lit = { ...car, id: 3, occupant: 1 };
+
+  it('glow round both tail lamps of a lit car after dark, seen from behind', () => {
+    const lights = make();
+    lights.setNight(1);
+    lights.update([lit], camera(0, 12));
+    expect(lights.halos).toBe(2);
+    lights.dispose();
+  });
+
+  it('are gone by day, on parked cars, and from in front of the car', () => {
+    const lights = make();
+    lights.setNight(0);
+    lights.update([lit], camera(0, 12));
+    expect(lights.halos).toBe(0);
+    lights.setNight(1);
+    lights.update([{ ...car, id: 4 }], camera(0, 12));
+    expect(lights.halos).toBe(0);
+    lights.update([lit], camera(0, -12));
+    expect(lights.halos).toBe(0);
+    lights.dispose();
   });
 });

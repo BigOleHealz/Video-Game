@@ -131,6 +131,8 @@ const GROUND = 0x0004_ffff;
 const HULL = 0x0008_ffff;
 /** The walking sweep: everything but CAR_ONLY and HULL. */
 const WALKER_QUERY = 0xffff_fff5;
+/** The walking sweep less the ground (GROUND), over a floor it can't press into (walk). */
+const WALKER_OVER_FLOOR = 0xffff_fff1;
 /** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
 const SLOPE_QUERY = 0xffff_fff9;
 /**
@@ -141,6 +143,29 @@ const SLOPE_QUERY = 0xffff_fff9;
 const BOX_SKIN = 2;
 /** Slack (m) for float32 poses and Rapier's own rounding when telling whether a box is still inside its leaf. */
 const LEAF_TOLERANCE = 0.02;
+/**
+ * How far over the floor (m) feet still count as on it: a capsule stored on Rapier's float32 grid rides a few 1e-8 m
+ * off it (centre). The snap brings such feet down onto the floor; moveCharacter's unsnapped sweep does the same.
+ */
+const FLOOR_SLACK = 1e-4;
+/**
+ * mayStep: colliders whose tops stand no more than this over the feet (m) are floor: nothing to step onto, and the most
+ * a slide over one can lift the capsule.
+ */
+const STEP_LOW = 0.02;
+/**
+ * mayStep: upright boxes whose tops stand more than this over the feet (m) can't be stepped onto. A step up lifts the
+ * capsule 0.32 m (autostep's 0.3 and the controller's gap), so its lifted foot is 0.34 m up and runs into anything
+ * higher; this adds STEP_LOW's lift and slack. (A picnic table's top is 0.4 m: bots wedged against one ran the full
+ * controller's 20 slides, a step try each, at 150 to 250 us a sweep.)
+ */
+const STEP_TALL = 0.38;
+/** mayStep's slack round the capsule and its move (m). */
+const STEP_SLACK = 0.05;
+/** A box's rotation counts as about y alone when its quaternion's x and z parts are under this. */
+const UPRIGHT = 1e-6;
+/** Most entries stepTops holds before it starts again (destruction's chunks come and go). */
+const STEP_TOPS_MAX = 200_000;
 /** Slots in carGround's cache (a power of two). */
 const GROUND_CACHE = 4096;
 /** Slack round a moved box's bounds and a query's reach (m): past any query's target distance and Rapier's skins. */
@@ -148,6 +173,20 @@ const MOVED_SLACK = 0.5;
 /** How far a character sweep reaches from the capsule's centre before its move (m): the capsule, autostep, snap and slack. */
 const SWEEP_REACH = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + 1;
 /** The fields of Rapier's KinematicCharacterController that its computeColliderMovement passes to the wasm (moveProbe). */
+/** mayStep's view of a collider: left out of the walking sweep (skip), or its top (m) and whether it's an upright box. */
+interface StepTop {
+  skip: boolean;
+  upright: boolean;
+  top: number;
+  /** Its lowest point (m), and whether it's in the ground's set. */
+  bottom: number;
+  ground: boolean;
+}
+const STEP_SKIP: StepTop = { skip: true, upright: false, top: -Infinity, bottom: -Infinity, ground: false };
+/** The broad phase's AABB query as Rapier's World wrapper calls it, with the visitor on handles (no Collider made). */
+interface RawBroadPhase {
+  collidersWithAabbIntersectingAabb(narrowPhase: unknown, bodies: unknown, colliders: unknown, centre: unknown, half: unknown, visit: (handle: number) => boolean): void;
+}
 interface RawController {
   raw: { computeColliderMovement(dt: number, broadPhase: unknown, narrowPhase: unknown, bodies: unknown, colliders: unknown, handle: number, delta: unknown, applyImpulses: boolean, mass: number | null, flags: number | undefined, groups: number | undefined, predicate: undefined): void };
   params: { dt: number };
@@ -282,6 +321,22 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
   /**
+   * The walking controller without its snap to the ground (`controller` less enableSnapToGround). The snap only ever
+   * lowers the move, and moveCharacter stands the feet at max(floorAt, feet + move.y): on the floor, where most walking
+   * happens, that max is the floor whether the move was snapped or not, so the snap's cast (a fifth of a sweep) is spent
+   * for nothing. moveCharacter sweeps with this first and sweeps again with `controller` when the snap could count.
+   */
+  private unsnapped: RAPIER.KinematicCharacterController;
+  /**
+   * The walking controller without its step up (`controller` less enableAutostep), and without the snap as well
+   * (`bare`). A step up runs only when the sweep meets a wall, and climbs it only where the wall's top is below the
+   * capsule's lifted foot; against a floor, something under the feet or an upright box standing past head... knee height,
+   * it tries (two to four more casts, a third of a sweep) and fails. moveCharacter sweeps with these where every collider
+   * within reach is one of those (stepless), and the result is the same.
+   */
+  private stepless: RAPIER.KinematicCharacterController;
+  private bare: RAPIER.KinematicCharacterController;
+  /**
    * Where each character's capsule centre is, on Rapier's float32 grid. Characters aren't colliders in the world:
    * nothing collides with them (every query leaves people out), and as leaves of the broad phase their moves changed
    * the order in which a sweep met the statics, which depended on how many world steps had run since. Along a
@@ -380,6 +435,8 @@ export class PhysicsWorld {
   /** Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one another. */
   readonly viaducts: ViaductIndex;
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
+  /** The leaves' collider handles (mayStep reads them where they are, never from stepTops). */
+  private readonly leafHandles = new Set<number>();
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   /** The Arches' rock, once built (ensureArches). */
@@ -816,6 +873,17 @@ export class PhysicsWorld {
     this.controller.enableAutostep(0.3, 0.2, false);
     this.controller.enableSnapToGround(0.3);
     this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.unsnapped = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.unsnapped.setSlideEnabled(true);
+    this.unsnapped.enableAutostep(0.3, 0.2, false);
+    this.unsnapped.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.stepless = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.stepless.setSlideEnabled(true);
+    this.stepless.enableSnapToGround(0.3);
+    this.stepless.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.bare = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.bare.setSlideEnabled(true);
+    this.bare.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
     this.swimController = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.swimController.setSlideEnabled(true);
     // The shipwreck on the deep floor (shipwreck.ts): its hull, decks and bulkheads stop swimmers, shots and the camera.
@@ -839,6 +907,7 @@ export class PhysicsWorld {
       const pose = framePose(b, s.y, s.z, s.x, 2 * Math.atan2(s.qx, s.qw));
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz).setTranslation(pose.x, pose.y, pose.z).setRotation(pose.q));
       const leaf = leafOf(b, stations[i]!, stations[i + 1]!);
+      if (leaf) this.leafHandles.add(collider.handle);
       if (leaf) this.leaves.push({ collider, bridge: index, hinge: leaf.hinge, sense: leaf.sense, x: s.x, y: s.y, z: s.z, phi: 2 * Math.atan2(s.qx, s.qw) });
       return collider.handle;
     };
@@ -951,7 +1020,10 @@ export class PhysicsWorld {
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
     // Aircraft hulls are left to clearOfHulls, which knows how tall they stand.
-    const move = this.sweep(this.controller, t, dx, dz, undefined, WALKER_QUERY);
+    // On the floor, swept without the snap (unsnapped), which only moves y: x and z stand either way. Up off the floor
+    // (a stair, rubble, an upper storey) the snap counts, so the sweep has it from the start.
+    const onFloor = feet0 <= this.floorAt(t.x, t.z, feet0) + FLOOR_SLACK;
+    let move = this.walk(t, dx, dz, onFloor);
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
@@ -961,7 +1033,19 @@ export class PhysicsWorld {
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
     // (Not down in the Sunbreak Caves' flooded level, where the key's ground is far overhead.)
     const beach = feet0 < WATER_LEVEL - 2 && this.slopeAt(nx, nz, feet0) === undefined ? undefined : this.slopeAt(nx, nz);
-    const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz, t.y - CAPSULE_LIFT), t.y + move.y - CAPSULE_LIFT);
+    let feet = beach;
+    if (feet === undefined) {
+      const floor = this.floorAt(nx, nz, t.y - CAPSULE_LIFT);
+      // The snap (move.y down by up to 0.3 m, only when it isn't already rising) can only change max(floor, feet) when
+      // the unsnapped feet stand above the floor: off a step, on rubble or an upper storey. Sweep again with it there.
+      let snapped = !onFloor;
+      if (!snapped && move.y <= 0 && t.y + move.y - CAPSULE_LIFT > floor + FLOOR_SLACK) {
+        move = this.walk(t, dx, dz, false);
+        snapped = true;
+      }
+      // Unsnapped, level with the floor: where the snap would have put them.
+      feet = !snapped && move.y <= 0 ? floor : Math.max(floor, t.y + move.y - CAPSULE_LIFT);
+    } else feet = Math.fround(feet);
     const next = centre(nx, feet, nz);
     this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
@@ -1169,6 +1253,126 @@ export class PhysicsWorld {
     const move = controller.computedMovement();
     this.probe.setTranslation(PROBE_PARK);
     return { x: move.x, y: move.y, z: move.z };
+  }
+
+  /**
+   * The walking sweep (WALKER_QUERY) from `at`, with the snap (`snap`) or without, and with the step up only where it could
+   * climb something (stepless).
+   */
+  private walk(at: { x: number; y: number; z: number }, dx: number, dz: number, unsnapped: boolean): { x: number; y: number; z: number } {
+    const r = SWEEP_REACH + Math.abs(dx) + Math.abs(dz);
+    this.flushNear(at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
+    const step = this.mayStep(at, Math.abs(dx) + Math.abs(dz));
+    const controller = step ? (unsnapped ? this.unsnapped : this.controller) : unsnapped ? this.bare : this.stepless;
+    // With no step and no snap over a floor nothing presses into, the floor's ground can only stand there: left out.
+    const groups = !step && unsnapped && this.stepFloorOnly ? WALKER_OVER_FLOOR : WALKER_QUERY;
+    this.probe.setTranslation(at);
+    this.moveProbe(controller, dx, dz, groups);
+    const move = controller.computedMovement();
+    this.probe.setTranslation(PROBE_PARK);
+    return { x: move.x, y: move.y, z: move.z };
+  }
+
+  /**
+   * Whether a walker's step up could climb anything on a move of `reach` (m) from `at`: false when every collider the
+   * walking sweep could meet is floor (STEP_LOW) or an upright box (turned about y only) taller than STEP_TALL. Anything
+   * else in reach (a kerb, a stair, rubble, a slope, a mesh, a tilted box) keeps it. Without a step up the sweep ends
+   * the same but for one thing: grazing along a wall, a step try that finds the floor again past a seam or corner
+   * carries the capsule on a few tenths of a millimetre further than a slide does (the tick replay: 60 of 8,300 sweeps,
+   * at most 6 mm, mean 1 mm, never a climb).
+   */
+  private mayStep(at: { x: number; y: number; z: number }, reach: number): boolean {
+    const w = this.world;
+    const feet = at.y - CAPSULE_LIFT;
+    this.stepLow = feet + STEP_LOW;
+    this.stepTall = feet + STEP_TALL;
+    this.stepClimbs = false;
+    this.stepFloorOnly = true;
+    const c = (this.stepCentre ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
+    const h = (this.stepHalf ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
+    c.x = at.x;
+    c.y = at.y;
+    c.z = at.z;
+    // The capsule, its controller gap, the move and a slide's climb, with slack.
+    h.x = h.z = PLAYER_RADIUS + CONTROLLER_OFFSET + reach + STEP_SLACK;
+    h.y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET + reach + STEP_SLACK;
+    (w.broadPhase as unknown as { raw: RawBroadPhase }).raw.collidersWithAabbIntersectingAabb((w.narrowPhase as unknown as { raw: unknown }).raw, (w.bodies as unknown as { raw: unknown }).raw, (w.colliders as unknown as { raw: unknown }).raw, c, h, this.stepVisit);
+    return this.stepClimbs;
+  }
+
+  /** mayStep's reach below and above, and its answer so far (set by stepVisit). */
+  private stepLow = 0;
+  private stepTall = 0;
+  private stepClimbs = false;
+  private stepFloorOnly = true;
+  private stepCentre: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
+  private stepHalf: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
+  /**
+   * What the step test needs of each collider that never moves, by handle (StepTop).
+   */
+  private readonly stepTops = new Map<number, StepTop>();
+
+  /** mayStep's broad-phase visitor: false (stop) once a collider in reach could take a step. */
+  private readonly stepVisit = (handle: number): boolean => {
+    if (handle === this.probe.handle) return true;
+    let top = this.stepTops.get(handle);
+    if (top === undefined) {
+      top = this.stepTop(handle);
+      // Vehicles and decks move and tumble, and a drawbridge's leaves tilt: read where they are now, every time.
+      if (!this.boxByHandle.has(handle) && !this.leafHandles.has(handle)) {
+        if (this.stepTops.size > STEP_TOPS_MAX) this.stepTops.clear();
+        this.stepTops.set(handle, top);
+      }
+    }
+    if (top.skip) return true;
+    // Floor-level ground, and nothing else hanging over the floor (an upright box stands on it): the sweep can't press
+    // into the floor (floorOnly).
+    if (top.ground ? top.top > this.stepLow : top.top > this.stepLow && !(top.upright && top.bottom <= this.stepLow)) this.stepFloorOnly = false;
+    if (top.top <= this.stepLow || (top.upright && top.top >= this.stepTall)) return true;
+    this.stepClimbs = true;
+    return false;
+  };
+
+  /** stepTops' entry for a collider, worked out from Rapier. */
+  private stepTop(handle: number): StepTop {
+    const c = this.world.getCollider(handle);
+    if (!c) return STEP_SKIP;
+    // Left out of the walking sweep by its groups (cars-only footprints, aircraft hulls).
+    const g = c.collisionGroups() >>> 0;
+    if (((g >>> 16) & (WALKER_QUERY & 0xffff)) === 0 || ((WALKER_QUERY >>> 16) & g & 0xffff) === 0) return STEP_SKIP;
+    const t = c.translation();
+    const q = c.rotation();
+    const shape = c.shape;
+    const ground = this.ground.has(handle);
+    switch (shape.type) {
+      case RAPIER.ShapeType.Cuboid: {
+        const hy = boxExtents((shape as RAPIER.Cuboid).halfExtents, q).y;
+        return { skip: false, upright: Math.abs(q.x) < UPRIGHT && Math.abs(q.z) < UPRIGHT, top: t.y + hy, bottom: t.y - hy, ground };
+      }
+      case RAPIER.ShapeType.Ball: {
+        const r = (shape as RAPIER.Ball).radius;
+        return { skip: false, upright: false, top: t.y + r, bottom: t.y - r, ground };
+      }
+      case RAPIER.ShapeType.Cylinder:
+      case RAPIER.ShapeType.Capsule: {
+        const s = shape as RAPIER.Cylinder;
+        return { skip: false, upright: false, top: t.y + s.halfHeight + s.radius, bottom: t.y - s.halfHeight - s.radius, ground };
+      }
+      case RAPIER.ShapeType.ConvexPolyhedron:
+      case RAPIER.ShapeType.TriMesh: {
+        const v = (shape as RAPIER.TriMesh).vertices;
+        let top = -Infinity;
+        let bottom = Infinity;
+        for (let i = 0; i < v.length; i += 3) {
+          const y = quatRotate(q, v[i]!, v[i + 1]!, v[i + 2]!).y;
+          top = Math.max(top, y);
+          bottom = Math.min(bottom, y);
+        }
+        return { skip: false, upright: false, top: t.y + top, bottom: t.y + bottom, ground };
+      }
+      default:
+        return { skip: false, upright: false, top: Infinity, bottom: -Infinity, ground };
+    }
   }
 
   /**
@@ -2858,6 +3062,9 @@ export class PhysicsWorld {
   dispose(): void {
     this.probeDelta?.free();
     this.probeDelta = undefined;
+    this.stepCentre?.free();
+    this.stepHalf?.free();
+    this.stepCentre = this.stepHalf = undefined;
     this.world.free();
     this.poser.world.free();
   }
