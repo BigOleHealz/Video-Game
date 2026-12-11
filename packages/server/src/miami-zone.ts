@@ -1,4 +1,5 @@
-import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld } from '@game/shared';
+import { BlockoutColliders, decodeBlockout, decodeCrossings, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiCrossings, miamiDistance, TICK_DT, type MiamiBlockout, type MiamiCrossing, type PhysicsWorld } from '@game/shared';
+import { MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
 /**
  * Miami's blockout data (`@game/shared/miami-blockout`, ~670 KB of packed strings, ~2.5 MB of heap decoded), loaded the
@@ -9,6 +10,13 @@ import { BlockoutColliders, decodeBlockout, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH,
 export function loadMiamiBlockout(): Promise<MiamiBlockout> {
   return import('@game/shared/miami-blockout').then((m) => decodeBlockout(m.MIAMI_BLOCKOUT_DATA));
 }
+
+/**
+ * Miami's causeways and bridges (MI4, world/miami/crossings.ts): the data's string is in the bundle, parsed and worked
+ * into viaducts and collider pieces the first time any room's zone wakes (or the warm-up primes it), then shared by every
+ * room (each makes only its own Rapier colliders, a share a tick with the ground).
+ */
+export const miamiZoneCrossings = (): readonly MiamiCrossing[] => miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
 
 /** Where the zone looks for players: anything with a position. */
 export interface ZoneWatcher {
@@ -110,7 +118,7 @@ export class MiamiZone {
 
   private wake(): void {
     if (!this.present) return;
-    this.physics.openZone('miami');
+    this.physics.openZone('miami', miamiZoneCrossings());
     void this.ready();
     this.awake = true;
     this.wakes++;
@@ -147,7 +155,7 @@ export class MiamiZone {
    */
   prime(): void {
     if (!this.present || this.awake) return;
-    this.physics.buildZone('miami');
+    this.physics.buildZone('miami', miamiZoneCrossings());
     this.physics.freeZone('miami');
   }
 

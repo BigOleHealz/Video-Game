@@ -17,6 +17,7 @@ import { MIAMI_BANK_BOUNDS, miamiAtlanticShoreX, miamiBankY } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_SEA, MIAMI_ZONE_REACH, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_HULLS, MIAMI_LANDS, miamiCentroid, miamiCoastReady, miamiDistance, provideMiamiCoast } from './lands';
 import { COAST_PIECES } from './coast-data';
+import { COAST_LANDINGS } from './crossings-data';
 import { landCentroid } from './map-points';
 import { MIAMI_SPOTS } from './map-points';
 
@@ -104,7 +105,7 @@ describe('real Miami: how far it is (lands.ts miamiDistance)', () => {
   });
 
   it('stands north of the original map, further from every land of it than the client builds or the zone wakes', () => {
-    provideMiamiCoast(COAST_PIECES);
+    provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
     // The mainland spawn is kilometres off.
     expect(miamiDistance(5.75, 36)).toBeGreaterThan(4500);
     // Every land that isn't Miami's (corners, edge middles and outline vertices): past the client's range and its slack,
@@ -126,11 +127,11 @@ describe('real Miami: how far it is (lands.ts miamiDistance)', () => {
   });
 
   it('stands in for the coast with each land\'s 8-sided hull until the rings load, never further out than the coast', () => {
-    provideMiamiCoast(COAST_PIECES);
+    provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
     expect(miamiCoastReady()).toBe(true);
     // Idempotent: the same rings stay.
     const ring = MIAMI_BEACH.outline;
-    provideMiamiCoast(COAST_PIECES);
+    provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
     expect(MIAMI_BEACH.outline).toBe(ring);
     const area = (r: readonly (readonly [number, number])[]) => r.reduce((a, [x0, z0], i) => { const [x1, z1] = r[(i + 1) % r.length]!; return a + x0 * z1 - x1 * z0; }, 0);
     MIAMI_LANDS.forEach((l, i) => {

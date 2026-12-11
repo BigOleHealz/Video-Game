@@ -136,6 +136,12 @@ export interface Land extends Bounds {
    * when it sleeps, and the client draws it from the zone's own lazy view, not the city's merged ground.
    */
   zone?: 'miami';
+  /**
+   * A zone land's seawall edges a crossing's road crosses (world/miami/crossings.ts, baked: COAST_LANDINGS), by edge
+   * index of `outline`: 0 no seawall (the road comes down onto the land), 2 the parapet without its rail (a deck passes
+   * over it). Given with the ring (provideMiamiCoast); water.ts coastWalls reads it.
+   */
+  seawallGaps?: ReadonlyMap<number, 0 | 2>;
 }
 
 /**

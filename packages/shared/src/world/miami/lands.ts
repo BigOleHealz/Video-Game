@@ -2,6 +2,7 @@ import type { Land } from '../block';
 import { coastDistance, coastGrid, coastInside } from '../coast-grid';
 import type { CoastPiece } from './coast-data';
 import { COAST_LANDS } from './coast-lands';
+import { decodeLandings } from './crossings';
 
 /**
  * Miami's ground (docs/MIAMI-ISLAND.md, MI3): the real coastline as game land, from NOAA's CUSP shoreline and the OSM
@@ -79,16 +80,23 @@ function decode(piece: CoastPiece): [number, number][] {
 export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_HULLS[0];
 
 /**
- * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`).
+ * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`), and
+ * its seawall's gaps where the crossings land (`import { COAST_LANDINGS } from '@game/shared/miami-crossings'`).
  * Idempotent; call it before anything builds Miami's ground, walls or colliders. The boxes don't move (the table's box is
  * the ring's), only the outline does, and every cache of a ring's grid or triangles is keyed by the ring itself.
  */
-export function provideMiamiCoast(pieces: readonly CoastPiece[]): void {
+export function provideMiamiCoast(pieces: readonly CoastPiece[], landings: readonly (readonly [string, string])[]): void {
   if (miamiCoastReady()) return;
   if (pieces.length !== MIAMI_LANDS.length) throw new Error('Miami coast data does not match its lands table');
+  // The seawall's gaps where the crossings land (crossings-data.ts COAST_LANDINGS, baked against these rings): given
+  // before the rings, so nothing ever sees a ring without its gaps.
+  const gaps = decodeLandings(landings);
+  for (const name of gaps.keys()) if (!MIAMI_LANDS.some((l) => l.name === name)) throw new Error(`Miami landings name no land ${name}`);
   pieces.forEach((p, i) => {
     const l = MIAMI_LANDS[i]!;
     if (p.name !== l.name) throw new Error(`Miami coast data out of order at ${p.name}`);
+    const g = gaps.get(l.name);
+    if (g) (l as { seawallGaps?: ReadonlyMap<number, 0 | 2> }).seawallGaps = g;
     (l as { outline?: readonly (readonly [number, number])[] }).outline = decode(p);
   });
 }

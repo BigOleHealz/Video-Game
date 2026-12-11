@@ -1,11 +1,15 @@
-import { provideMiamiCoast } from '@game/shared';
+import { decodeCrossings, miamiCrossings, provideMiamiCoast, type MiamiCrossing } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
+import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 
 /**
- * Real Miami's coast rings (25 KB, a lazy chunk): imported as the camera or the player comes within MIAMI_RANGE +
- * MIAMI_RANGE_SLACK of Miami's land, or the map first shows it (shared world/miami/lands.ts: until then each land's
- * outline is its 8-sided hull). Kept for the page once in: a constant, like the code that brought it.
+ * Real Miami's coast rings (25 KB) and its crossings (the causeways and bridges, ~110 KB of JSON text), a lazy chunk:
+ * imported as the camera or the player comes within MIAMI_RANGE + MIAMI_RANGE_SLACK of Miami's land, or the map first
+ * shows it (shared world/miami/lands.ts: until then each land's outline is its 8-sided hull). Kept for the page once in:
+ * a constant, like the code that brought it. They come together, so the prediction world never opens Miami's zone with
+ * the coast's seawalls standing across a crossing's landing, or without the crossings the server's zone has.
  */
-export function provideCoast(): void {
-  provideMiamiCoast(COAST_PIECES);
+export function provideCoast(): readonly MiamiCrossing[] {
+  provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
+  return miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
 }

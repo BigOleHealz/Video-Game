@@ -1,0 +1,381 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { TICK_DT } from '../../constants';
+import { crossingPieces, initPhysics, PhysicsWorld, zonePieces } from '../../physics';
+import { Simulation } from '../../sim';
+import { CHEETAH, createVehicle } from '../../vehicle';
+import { coastGrid } from '../coast-grid';
+import { coastWalls, SEAWALL_TOP } from '../../water';
+import { CITY_WITH_BASE } from '../military';
+import { COAST_PIECES } from './coast-data';
+import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
+import { BlockoutColliders, decodeBlockout } from './index';
+import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
+import { controlError, crossingBoxes, crossingPose, decodeCrossings, measuredY, miamiCrossings, roadY, sectionAt, type CrossingsData, type MiamiCrossing } from './crossings';
+import { navd88ToGameY } from './frame';
+import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
+import { MIAMI_HULLS, MIAMI_LANDS, miamiCoastReady, provideMiamiCoast } from './lands';
+import type { Land } from '../block';
+
+/** The shipped data with everything (crossings.json: the controls the runtime copy leaves out). */
+const FULL = CROSSINGS_JSON as unknown as CrossingsData;
+const DATA = decodeCrossings(MIAMI_CROSSINGS_DATA);
+const layout = CITY_WITH_BASE;
+
+/** Every height and box the crossings make (what server and client must agree on). */
+const fingerprint = (cs: readonly MiamiCrossing[]): string =>
+  JSON.stringify(cs.map((m) => [m.data.id, m.viaduct.points.map((p) => [p.x, p.z, p.h]), m.viaduct.gaps, m.sections, crossingBoxes(m)]));
+
+/**
+ * Worked out while the lands hold MI1's 8-sided stand-ins instead of the coast's rings (the client's worst load order:
+ * its crossings before its coast chunk). The test setup's room has given the rings already (vitest.config.ts), so this
+ * puts the hulls back for the call, and the rings after.
+ */
+function withHulls<T>(f: () => T): T {
+  const rings = MIAMI_LANDS.map((l) => l.outline);
+  const set = (i: number, o: Land['outline']) => ((MIAMI_LANDS[i] as { outline?: Land['outline'] }).outline = o);
+  MIAMI_HULLS.forEach((h, i) => set(i, h));
+  try {
+    return f();
+  } finally {
+    rings.forEach((r, i) => set(i, r));
+  }
+}
+
+beforeAll(async () => {
+  provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
+  await initPhysics();
+});
+
+const crossings = (): readonly MiamiCrossing[] => miamiCrossings(DATA);
+const byId = (id: string): MiamiCrossing => crossings().find((c) => c.data.id === id)!;
+
+describe('Miami crossings data (MI4, baked F2 #1570)', () => {
+  it('has every crossing the phase lists', () => {
+    const ids = DATA.crossings.map((c) => c.id);
+    for (const id of ['macarthur', 'brickell-ave-bridge', 'south-miami-ave-bridge', 'brickell-key-bridge', 'venetian', 'rickenbacker-stub', 'i-395', 'i-95']) expect(ids).toContain(id);
+  });
+
+  it('ships the runtime copy of crossings.json unchanged but for the record-only fields', () => {
+    const RECORD = new Set(['controls', 'osmWays', 'widthSource', 'deckOffsetM']);
+    const strip = (d: CrossingsData) => d.crossings.map((c) => ({ ...c, carriageways: c.carriageways.map((cw) => Object.fromEntries(Object.entries(cw).filter(([k]) => !RECORD.has(k)))) }));
+    expect(strip(DATA)).toEqual(strip(FULL));
+  });
+
+  it('holds every deck within 0.3 m of the independent LiDAR deck samples (the MI4 gate)', () => {
+    let checked = 0;
+    for (const c of FULL.crossings)
+      for (const cw of c.carriageways) {
+        expect(controlError(cw), cw.id).toBeLessThan(0.3);
+        checked += cw.controls?.length ?? 0;
+      }
+    expect(checked).toBeGreaterThan(200);
+  });
+
+  it("peaks the MacArthur's west bridge where the LiDAR has it (22.3 m NAVD88, the packet's highest sample)", () => {
+    const top = Math.max(...byId('macarthur-eb').viaduct.points.map((p) => p.h));
+    expect(Math.abs(top - navd88ToGameY(22.2))).toBeLessThan(0.4);
+  });
+
+  it('ships no county-derived geometry: plan from OSM, heights from NOAA, controls only as distance along our line', () => {
+    const text = JSON.stringify(FULL);
+    expect(text).not.toMatch(/"x_m"|"z_m"|objectid|county_axis/i);
+    for (const c of FULL.crossings) for (const cw of c.carriageways) for (const [s] of cw.controls ?? []) expect(s).toBeGreaterThanOrEqual(0);
+    expect(String((FULL.meta!['sources'] as Record<string, unknown>)['plan'])).toMatch(/OpenStreetMap/);
+  });
+
+  it('follows the measured profile off the land (bridging only LiDAR pits under unflagged decks), and every control within 0.3 m', () => {
+    let lifted = 0;
+    for (const c of crossings()) {
+      const v = c.viaduct;
+      v.points.forEach((p, i) => {
+        const s = v.s[i]!;
+        expect(Math.abs(p.h - roadY(c.data, s))).toBeLessThan(1e-9);
+        // (A station on a land section's end belongs to it: the bake eases it.)
+        if (c.data.sections.some(([a, b, k]) => k === 'land' && s >= a - 0.02 && s <= b + 0.02)) return;
+        // Never below the measurement (above it only where a pit was bridged), but for the ramp an open end on land
+        // comes down its street on (crossings_bake.py END_GRADE).
+        const len = v.s[v.s.length - 1]!;
+        const ramp = Math.min(...c.data.ends.map((e, k) => (e === 'open' ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
+        if (Math.abs(p.h - ramp) > 0.01) expect(p.h - measuredY(c.data, s), `${c.data.id} at ${s.toFixed(0)}`).toBeGreaterThan(-0.01);
+        if (p.h - measuredY(c.data, s) > 0.05) lifted++;
+      });
+    }
+    // The decks as built against the independent samples (the MI4 gate, on what's driven, not only the profile), but
+    // where an open end's ramp brings a deck down to the street (docs/miami/approximations.md: the land is flat at y 0
+    // until #1571, a metre or two under the real streets those bridges land on).
+    let held = 0;
+    for (const c of FULL.crossings)
+      for (const cw of c.carriageways) {
+        const len = cw.profile[cw.profile.length - 1]![0];
+        for (const [s, navd] of cw.controls ?? []) {
+          const ramp = Math.min(...cw.ends.map((e, k) => (e === 'open' ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
+          if (roadY(cw, s) >= ramp - 0.01) continue;
+          expect(Math.abs(roadY(cw, s) - navd88ToGameY(navd)), `${cw.id} control at ${s}`).toBeLessThan(0.3);
+          held++;
+        }
+      }
+    expect(held).toBeGreaterThan(600);
+    expect(lifted).toBeLessThan(200);
+  });
+
+  it('never steps: the road rises and falls smoothly, the ease onto the street included', () => {
+    // (I-95's and I-395's stacks are scenery, seen from the streets and the bay: their ramps are as measured.)
+    for (const c of crossings().filter((m) => m.crossing.kind !== 'scenery')) {
+      const v = c.viaduct;
+      for (let i = 1; i < v.points.length; i++) {
+        const run = v.s[i]! - v.s[i - 1]!;
+        if (run < 0.5) continue;
+        // What's driven stays under a steep ramp's 8 %.
+        expect(Math.abs(v.points[i]!.h - v.points[i - 1]!.h) / run, `${c.data.id} at ${v.s[i]!.toFixed(0)}`).toBeLessThan(0.08);
+      }
+    }
+  });
+
+  it('bakes its sections against the shipped coast: land on land, fill over water', () => {
+    // Away from a section's ends (a station either side, and the bake's 30 m join rule), each kind is what the coast says.
+    let checked = 0;
+    for (const c of crossings()) {
+      for (const r of c.sections) {
+        if (r.kind === 'bridge' || r.s1 - r.s0 < 20) continue;
+        for (let s = r.s0 + 8; s < r.s1 - 8; s += 25) {
+          const p = crossingPose(c.viaduct, s);
+          const on = MIAMI_LANDS.some((l) => insideRing(l.outline!, p.x, p.z));
+          expect(on, `${c.data.id} ${r.kind} at ${s.toFixed(0)}`).toBe(r.kind === 'land');
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+  });
+
+  it('brings every open end on land down to its street (MI3\'s streets run on from it at y 0)', () => {
+    let ends = 0;
+    for (const c of crossings()) {
+      const len = c.viaduct.s[c.viaduct.s.length - 1]!;
+      c.data.ends.forEach((e, k) => {
+        const s = k ? len : 0;
+        if (e !== 'open' || sectionAt(c.data, s) !== 'land') return;
+        expect(roadY(c.data, s), `${c.data.id} end ${k}`).toBeLessThan(0.1);
+        ends++;
+      });
+    }
+    expect(ends).toBeGreaterThan(15);
+  });
+
+  it('puts piers under the bridges and fill under the Rickenbacker causeway', () => {
+    const eb = byId('macarthur-eb');
+    expect(eb.piers.length).toBeGreaterThan(10);
+    expect(crossingBoxes(eb).filter((b) => b.kind === 'pier').length).toBeGreaterThan(10);
+    expect(crossingBoxes(byId('rickenbacker-eb')).filter((b) => b.kind === 'fill').length).toBeGreaterThan(5);
+    for (const c of crossings()) for (const b of crossingBoxes(c)) expect(Number.isFinite(b.y) && b.sy > 0).toBe(true);
+  });
+});
+
+/** Even-odd point in ring. */
+function insideRing(ring: readonly (readonly [number, number])[], x: number, z: number): boolean {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i]!;
+    const [xj, zj] = ring[j]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+describe('Miami crossings: the same on server and client, in any load order (AC4)', () => {
+  it('makes the same decks, gaps, sections and boxes before and after the coast\'s rings are in', () => {
+    // A fresh parse of the same text each time (the caches are per data object), so nothing is shared between the two.
+    const fresh = () => fingerprint(miamiCrossings(decodeCrossings({ json: MIAMI_CROSSINGS_DATA.json })));
+    const hulls = withHulls(() => {
+      expect(miamiCoastReady()).toBe(false);
+      return fresh();
+    });
+    expect(miamiCoastReady()).toBe(true);
+    expect(hulls.length).toBeGreaterThan(1000);
+    expect(fresh()).toBe(hulls);
+  });
+
+  it('works the data out once a process: parse, viaducts, boxes and collider pieces are shared (AC3)', () => {
+    expect(decodeCrossings(MIAMI_CROSSINGS_DATA)).toBe(DATA);
+    expect(miamiCrossings(DATA)).toBe(crossings());
+    const m = crossings()[0]!;
+    expect(crossingBoxes(m)).toBe(crossingBoxes(m));
+    expect(crossingPieces(crossings())).toBe(crossingPieces(crossings()));
+    // Two rooms opening their zones share the pieces and the combined road index.
+    const [a, b] = [new PhysicsWorld(layout), new PhysicsWorld(layout)];
+    a.openZone('miami', crossings());
+    b.openZone('miami', crossings());
+    expect(a.viaducts).toBe(b.viaducts);
+    expect(a.viaducts.viaducts.length).toBe((layout.viaducts?.length ?? 0) + crossings().length);
+    a.freeZone('miami');
+    b.freeZone('miami');
+    expect(a.viaducts.viaducts.length).toBe(layout.viaducts?.length ?? 0);
+    a.dispose();
+    b.dispose();
+  });
+});
+
+describe('Miami crossings in the zone (sliced fill)', () => {
+  it('rides the MacArthur only while the zone is open, builds it in budgeted pieces, and frees every collider', () => {
+    const physics = new PhysicsWorld(layout);
+    const eb = byId('macarthur-eb');
+    const crest = eb.viaduct.points.reduce((a, b) => (b.h > a.h ? b : a));
+    const before = physics.colliderCount;
+    expect(physics.viaductUnder(crest.x, crest.z)).toBeUndefined();
+    physics.openZone('miami', crossings());
+    // The road is in the index at once (cars ride its profile through carGround) though nothing is built yet.
+    expect(physics.colliderCount).toBe(before);
+    const v = physics.viaductUnder(crest.x, crest.z);
+    expect(v && Math.abs(v.h - crest.h)).toBeLessThan(0.05);
+    // Every piece small enough that a frame's fill stays near its budget (AC1/AC2: never all ~5,600 at once).
+    const pieces = crossingPieces(crossings());
+    const most = Math.max(...pieces.map((p) => p.cost));
+    expect(most).toBeLessThanOrEqual(60);
+    expect(pieces.reduce((t, p) => t + p.cost, 0)).toBeGreaterThan(3000);
+    // The client's per-frame fill (80, nothing forced): each call makes at most its budget plus one piece.
+    let calls = 0;
+    while (physics.zonePending('miami') > 0) {
+      const n0 = physics.colliderCount;
+      physics.fillZone('miami', [{ x: crest.x, z: crest.z }], 80, 0);
+      expect(physics.colliderCount - n0).toBeLessThanOrEqual(80 + most);
+      calls++;
+    }
+    expect(calls).toBeGreaterThan(50);
+    expect(Math.abs(physics.carGround(crest.x, crest.z, crest.h + 0.5).y - crest.h)).toBeLessThan(0.05);
+    physics.freeZone('miami');
+    expect(physics.colliderCount).toBe(before);
+    expect(physics.viaductUnder(crest.x, crest.z)).toBeUndefined();
+    expect(physics.carGround(crest.x, crest.z, crest.h + 0.5).y).toBeLessThan(0);
+    physics.dispose();
+  });
+
+  it('the zone without crossings has the same ground pieces (the crossings add, never change, MI3\'s)', () => {
+    const ground = zonePieces(layout.lands, 'miami');
+    const physics = new PhysicsWorld(layout);
+    physics.openZone('miami', crossings());
+    expect(physics.zonePending('miami')).toBe(ground.length + crossingPieces(crossings()).length);
+    physics.freeZone('miami');
+    physics.dispose();
+  });
+});
+
+describe("Miami's seawall at the crossings' landings (F2 #1570)", () => {
+  /** The road's centreline as segments with their height, for every carriageway. */
+  const segments = () =>
+    crossings().flatMap((c) =>
+      c.viaduct.points.slice(1).map((b, i) => ({ c, a: c.viaduct.points[i]!, b, depth: c.viaduct.depth })),
+    );
+
+  it('leaves no invisible rail across any road: wherever a deck passes a walled edge, it clears the rail or the edge has none', () => {
+    const segs = segments();
+    let gaps = 0;
+    for (const l of MIAMI_LANDS) {
+      if (!l.outline || l.kind === 'sand') continue;
+      const walls = coastWalls(layout.lands, l);
+      const g = coastGrid(l.outline);
+      for (let i = 0; i < walls.length; i++) {
+        if (l.seawallGaps?.has(i)) gaps++;
+        if (walls[i] !== 1) continue;
+        for (const s of segs) {
+          const reach = s.c.viaduct.width / 2 + 0.5;
+          if (segDistance(s.a.x, s.a.z, s.b.x, s.b.z, g.bx[i]!, g.bz[i]!, g.ax[i]!, g.az[i]!) > reach) continue;
+          // The rail stands 20 m over the parapet: the deck's underside must be over it.
+          expect(Math.min(s.a.h, s.b.h) - s.depth, `${l.name} edge ${i} across ${s.c.data.id}`).toBeGreaterThan(SEAWALL_TOP + 20);
+        }
+      }
+    }
+    expect(gaps).toBeGreaterThan(20);
+  });
+
+  it('opens the wall where a road comes down onto a land: no parapet under a low deck', () => {
+    for (const l of MIAMI_LANDS) {
+      if (!l.outline || !l.seawallGaps) continue;
+      const walls = coastWalls(layout.lands, l);
+      for (const [i, mode] of l.seawallGaps) expect(walls[i], `${l.name} edge ${i}`).toBe(mode === 0 ? 0 : walls[i] === 0 ? 0 : 2);
+    }
+  });
+});
+
+/** Least distance between segments ab and cd. */
+function segDistance(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): number {
+  const cross = (ox: number, oz: number, px: number, pz: number, qx: number, qz: number) => (px - ox) * (qz - oz) - (pz - oz) * (qx - ox);
+  const [d1, d2, d3, d4] = [cross(ax, az, bx, bz, cx, cz), cross(ax, az, bx, bz, dx, dz), cross(cx, cz, dx, dz, ax, az), cross(cx, cz, dx, dz, bx, bz)];
+  if (d1 > 0 !== d2 > 0 && d3 > 0 !== d4 > 0) return 0;
+  const pt = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => {
+    const [vx, vz] = [rx - qx, rz - qz];
+    const l2 = vx * vx + vz * vz;
+    const t = l2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((px - qx) * vx + (pz - qz) * vz) / l2));
+    return Math.hypot(px - (qx + vx * t), pz - (qz + vz * t));
+  };
+  return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
+}
+
+describe('driving the crossings end to end (AC5)', () => {
+  /** Every carriageway with a street at one end at least (I-395 and I-95 are scenery, seen and not driven). */
+  const open = () => crossings().filter((c) => c.crossing.kind !== 'scenery' && c.data.ends.includes('open'));
+  /** Cruising speed (m/s): ~110 km/h, the speed someone takes a causeway at. */
+  const CRUISE = 30;
+
+  let sim: Simulation;
+  beforeAll(() => {
+    sim = new Simulation(layout);
+    // The zone whole, as a player's arrival makes it: ground, seawalls, crossings and every building.
+    sim.physics.buildZone('miami', crossings());
+    new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).build(sim.physics, [], Infinity, Infinity);
+  }, 120_000);
+
+  /** Drives a Cheetah along the carriageway from `s0` to `s1`, steering for a point ahead on its centreline. */
+  function drive(m: MiamiCrossing, s0: number, s1: number) {
+    const v0 = m.viaduct;
+    const p = crossingPose(v0, s0);
+    const yaw = Math.atan2(-p.dx, -p.dz);
+    const car = { ...createVehicle(900, p.x, p.z, yaw), y: p.h };
+    sim.setVehicle(car);
+    const v = sim.vehicles.get(900)!;
+    const trace: { s: number; y: number; road: number; lateral: number; speed: number }[] = [];
+    let s = s0;
+    const limit = Math.ceil((s1 - s0) / 8 / TICK_DT) + 600;
+    for (let t = 0; t < limit && s < s1; t++) {
+      // Where along the line the car is: the nearest point, searched forward from the last.
+      let best = Infinity;
+      for (let q = s; q <= s + 12; q += 0.5) {
+        const r = crossingPose(v0, q);
+        const d = Math.hypot(r.x - v.x, r.z - v.z);
+        if (d < best) [best, s] = [d, q];
+      }
+      const here = crossingPose(v0, s);
+      const lateral = (v.x - here.x) * -here.dz + (v.z - here.z) * here.dx;
+      trace.push({ s, y: v.y, road: here.h, lateral, speed: v.speed });
+      const ahead = crossingPose(v0, Math.min(s1 + 20, s + 10 + Math.abs(v.speed) * 0.6));
+      const want = Math.atan2(-(ahead.x - v.x), -(ahead.z - v.z));
+      let err = want - v.yaw;
+      while (err > Math.PI) err -= 2 * Math.PI;
+      while (err < -Math.PI) err += 2 * Math.PI;
+      sim.driveAI(v, { throttle: v.speed < CRUISE ? 1 : 0, steer: Math.max(-1, Math.min(1, -err * 3)) }, TICK_DT);
+    }
+    sim.removeVehicle(900);
+    return { trace, reached: s };
+  }
+
+  it('the Cheetah drives every open carriageway from end to end: never stopped by a wall, on the deck all the way', () => {
+    expect(CHEETAH.maxSpeed).toBeGreaterThan(CRUISE);
+    const report: string[] = [];
+    for (const m of open()) {
+      const len = m.viaduct.s[m.viaduct.s.length - 1]!;
+      // From a street end; a closed end (the Rickenbacker's at the sea's wall) is stopped short of.
+      const [s0, s1] = [m.data.ends[0] === 'open' ? 2 : 30, m.data.ends[1] === 'open' ? len - 2 : len - 40];
+      const { trace, reached } = drive(m, s0, s1);
+      report.push(`${m.data.id} ${reached.toFixed(0)}/${s1.toFixed(0)}`);
+      expect(reached, `${m.data.id} reached`).toBeGreaterThanOrEqual(s1 - 1);
+      // Up to speed after the start, it stays there (a wall or a lip would stop it).
+      const moving = trace.filter((r) => r.s > s0 + 120);
+      for (const r of moving) expect(r.speed, `${m.data.id} at ${r.s.toFixed(0)}`).toBeGreaterThan(CRUISE * 0.6);
+      for (const r of trace) {
+        expect(Math.abs(r.y - r.road), `${m.data.id} height at ${r.s.toFixed(0)}`).toBeLessThan(0.3);
+        // Between its barriers wherever it has them (down on a street a driver may cut a corner).
+        if (sectionAt(m.data, r.s) !== 'land' || r.road > 0.6) expect(Math.abs(r.lateral), `${m.data.id} lateral at ${r.s.toFixed(0)}`).toBeLessThan(m.viaduct.width / 2);
+      }
+    }
+    expect(report.length).toBe(12);
+  }, 300_000);
+});

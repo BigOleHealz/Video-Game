@@ -7,6 +7,7 @@ import { provideCoast } from './coast';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
+import { CrossingsView } from './crossings-view';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -94,16 +95,20 @@ export class MiamiView {
   private readonly kit: MiamiMaterials;
   /** The ground's build while it runs (update). */
   private job: Generator<void, void> | null;
+  /** The causeways and bridges (MI4, crossings-view.ts): built after the ground, before the bay's bed. */
+  private readonly crossings: CrossingsView;
 
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false) {
     this.group.name = 'miami';
     this.kit = materials;
-    // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
-    provideCoast();
+    // The coast's rings and the crossings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
+    const crossings = provideCoast();
+    this.crossings = new CrossingsView(crossings, layout.lands, { asphalt: materials.asphalt, concrete: materials.concrete, grass: materials.grass, ...(materials.seawall ? { seawall: materials.seawall } : {}) }, fine);
+    this.group.add(this.crossings.group);
     this.job = this.build(layout);
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_SEA.north - m, south: MIAMI_CHANNEL.south }, LOW_SEA_BOX)) : null;
@@ -119,6 +124,7 @@ export class MiamiView {
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
     yield;
+    yield* this.crossings.build();
     const bed = bedBuild();
     for (let r = bed.next(); !r.done; r = bed.next()) {
       if (r.value) this.mesh(r.value, materials.sand, 'miami-bay-bed');
@@ -187,6 +193,7 @@ export class MiamiView {
 
   setNight(night: number): void {
     this.far?.setNight(night);
+    this.crossings.setNight(night);
   }
 
   dispose(): void {
@@ -195,6 +202,7 @@ export class MiamiView {
     this.blockout = null;
     this.far?.dispose();
     this.far = null;
+    this.crossings.dispose();
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
