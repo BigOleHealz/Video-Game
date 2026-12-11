@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { blockoutTileBoxes } from '@game/shared/miami-blockout-physics';
-import { blockoutTiles, boxDistance2, isMiamiHero, MASSING_FOOT, MIAMI_TILE_SLACK, prismCap, prismRings, squareIndex, tileKey, TileResidency, type MiamiBlockout, type TileBox } from '@game/shared';
+import { groundPieces } from '@game/shared/miami-ground';
+import { blockoutTiles, boxDistance2, groundFieldTouches, isMiamiHero, MASSING_FOOT, miamiBaseY, MIAMI_GROUND_FIELD, MIAMI_TILE_SLACK, prismCap, prismRings, squareIndex, tileKey, TileResidency, type MiamiBlockout, type MiamiGroundField, type TileBox } from '@game/shared';
 
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3, "every building as plain solid massing at its height"): the streets
@@ -17,7 +18,7 @@ import { blockoutTiles, boxDistance2, isMiamiHero, MASSING_FOOT, MIAMI_TILE_SLAC
 
 /** The flat layers' square (grid.ts squareIndex: tiles a side): streets, grass and sand are few triangles, so bigger squares keep their draws down. */
 const FLAT_TILES = 2;
-/** Heights over the ground (m), lowest first; the materials' polygon offsets do the rest at range. */
+/** Heights over Miami's ground (m, world/miami/ground.ts), lowest first; the materials' polygon offsets do the rest at range. */
 const GRASS_Y = 0.02;
 const SAND_Y = 0.025;
 const PAVING_Y = 0.035;
@@ -127,6 +128,8 @@ export class MiamiBlockoutView {
   constructor(
     private readonly d: MiamiBlockout,
     private readonly materials: BlockoutMaterials,
+    /** Miami's ground heights (ground.ts): what the buildings, streets and parks stand on. */
+    private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
   ) {
     this.group.name = 'miami-blockout';
     const boxes = new Map<number, TileBox>();
@@ -282,15 +285,18 @@ export class MiamiBlockoutView {
       let tallest = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
       const tone = massingTone(id, tallest);
+      // Its base on Miami's ground (ground.ts miamiBaseY): the prisms' heights are over it, as its collider's are.
+      const base = miamiBaseY(d, b, this.field);
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
         const raised = d.prismBottom[p]! > 0;
-        const bottom = raised ? d.prismBottom[p]! : MASSING_FOOT;
-        const top = d.prismTop[p]!;
+        const above = raised ? d.prismBottom[p]! : MASSING_FOOT;
+        const bottom = base + above;
+        const top = base + d.prismTop[p]!;
         const rings = prismRings(d, p);
         // Each ring's walls, facing out (the outline counter-clockwise, holes clockwise, as prismCap winds them).
         const cap = prismCap(rings);
-        const foot = colour.copy(tone).multiplyScalar(wallShade(bottom)).toArray();
-        const head = colour.copy(tone).multiplyScalar(wallShade(top)).toArray();
+        const foot = colour.copy(tone).multiplyScalar(wallShade(above)).toArray();
+        const head = colour.copy(tone).multiplyScalar(wallShade(d.prismTop[p]!)).toArray();
         rings.forEach((ring, k) => {
           let area = 0;
           for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
@@ -350,6 +356,14 @@ export class MiamiBlockoutView {
       const [l0x, l0z] = offset(d.streetXz, p, first, last, w);
       const [l1x, l1z] = offset(d.streetXz, p + 1, first, last, w);
       const [ax, az, bx, bz] = [d.streetXz[p * 2]!, d.streetXz[p * 2 + 1]!, d.streetXz[p * 2 + 2]!, d.streetXz[p * 2 + 3]!];
+      const quad: [number, number][] = [[ax + l0x, az + l0z], [ax - l0x, az - l0z], [bx - l1x, bz - l1z], [bx + l1x, bz + l1z]];
+      if (this.onField(quad)) {
+        // Over height data: its two triangles laid on the ground, cut along the samples.
+        const [q0, q1, q2, q3] = quad as [[number, number], [number, number], [number, number], [number, number]];
+        this.onGround(out, [q0, q1, q2], y, false);
+        this.onGround(out, [q0, q2, q3], y, false);
+        continue;
+      }
       const v0 = out.vertices;
       out.pos.push(ax + l0x, y, az + l0z, ax - l0x, y, az - l0z, bx - l1x, y, bz - l1z, bx + l1x, y, bz + l1z);
       out.uv.push(ax + l0x, -(az + l0z), ax - l0x, -(az - l0z), bx - l1x, -(bz - l1z), bx + l1x, -(bz + l1z));
@@ -369,6 +383,13 @@ export class MiamiBlockoutView {
         rings.push(ring);
       }
       const tris = THREE.ShapeUtils.triangulateShape(rings[0]!, rings.slice(1));
+      const flat = rings.flat();
+      if (this.onField(flat.map((v) => [v.x, v.y]))) {
+        // Over height data: each triangle laid on the ground, cut along the samples.
+        for (const t of tris) this.onGround(out, [t[0]!, t[1]!, t[2]!].map((i) => [flat[i]!.x, flat[i]!.y] as [number, number]), y, isSand);
+        this.counts[isSand ? 'sand' : 'grass']++;
+        continue;
+      }
       const v0 = out.vertices;
       for (const v of rings.flat()) {
         out.pos.push(v.x, y, v.y);
@@ -393,6 +414,34 @@ export class MiamiBlockoutView {
     this.add(paths.geometry('uv'), this.materials.paving, 'miami-paths', false);
     this.add(grass.geometry('uv'), this.materials.grass, 'miami-grass', false);
     this.add(sand.geometry('shore'), this.materials.sand, 'miami-sand', false);
+  }
+
+  /** Whether any of the field's height data lies under these points' box. */
+  private onField(pts: readonly (readonly [number, number])[]): boolean {
+    if (!this.field) return false;
+    let [w, e, n, s] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, z] of pts) [w, e, n, s] = [Math.min(w, x), Math.max(e, x), Math.min(n, z), Math.max(s, z)];
+    return groundFieldTouches(this.field, w, e, n, s);
+  }
+
+  /** A flat triangle laid on Miami's ground `lift` m up, cut along its height samples, facing up (sand: shore attributes). */
+  private onGround(out: Arrays, tri: readonly (readonly [number, number])[], lift: number, sand: boolean): void {
+    groundPieces(this.field, tri, (pts, ys) => {
+      const v0 = out.vertices;
+      pts.forEach(([x, z], k) => {
+        out.pos.push(x, ys[k]! + lift, z);
+        out.nrm.push(0, 1, 0);
+        out.uv.push(x, -z);
+        if (sand) {
+          out.col.push(1.0 * 0.98, 0.88 * 0.98, 0.7 * 0.98);
+          out.wet.push(0);
+        }
+      });
+      // Up-facing: (b - a) x (c - a) has +y when the turn is clockwise with x right and z up.
+      const [a, b, c] = [pts[0]!, pts[1]!, pts[2]!];
+      const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) >= 0;
+      for (let k = 1; k + 1 < pts.length; k++) out.idx.push(v0, up ? v0 + k : v0 + k + 1, up ? v0 + k + 1 : v0 + k);
+    });
   }
 
   dispose(): void {

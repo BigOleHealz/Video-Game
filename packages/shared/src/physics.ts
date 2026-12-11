@@ -53,10 +53,11 @@ import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbrea
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { airportStatics, hasAirport } from './world/airport';
-import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
+import { basinGround, edgeOf, insideLand, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
 import { MIAMI_TILE, tileAt, tileCentre, tileKey } from './world/miami/grid';
+import { groundFieldOf, groundMesh, miamiGroundY, type MiamiGroundField } from './world/miami/ground';
 import { TileResidency, type TileBox } from './world/miami/residency';
 
 import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
@@ -366,6 +367,8 @@ export class PhysicsWorld {
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
+  /** Miami's ground heights (world/miami/ground.ts), when its lands carry any: floorAt stands walkers on them. */
+  private readonly miamiGround: MiamiGroundField | null;
   /** Isles with hills (the tropical keys, cays.ts): walkers stand on their heightfield's own surface, as on a beach. */
   private readonly reliefs: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
@@ -563,6 +566,7 @@ export class PhysicsWorld {
     this.addSeawalls(layout.lands.filter((l) => !l.zone), layout.lands);
     for (const l of layout.lands) if (l.zone) (this.zoneLands.get(l.zone) ?? this.zoneLands.set(l.zone, []).get(l.zone)!).push(l);
     this.lands = layout.lands;
+    this.miamiGround = this.zoneLands.has('miami') ? groundFieldOf(layout.lands) : null;
     this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     for (const l of this.reliefs) {
@@ -984,6 +988,10 @@ export class PhysicsWorld {
     if (this.tunnel) {
       const road = tunnelRoadAt(x, z, ref ?? Infinity);
       if (road !== undefined) return road;
+    }
+    // On Miami's land with height data: its one ground (nothing to ask without data: the datum is street level).
+    if (this.miamiGround) {
+      for (const l of this.zoneLands.get('miami')!) if (l.kind !== 'bridge' && insideLand(l, x, z)) return miamiGroundY(x, z, this.miamiGround);
     }
     return 0;
   }
@@ -3061,12 +3069,14 @@ function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece
   const out: ZonePiece[] = [];
   const rects = lands.filter((l) => l.kind !== 'bridge' && !l.outline);
   if (rects.length) out.push({ ...boundsOf(rects), cost: rects.length * 9, slabs: rects });
+  const field = groundFieldOf(lands);
   for (const l of lands) {
     if (l.kind === 'bridge' || !l.outline) continue;
-    // Its polygon, flat at street level, one triangle mesh (no isle heightfield: kilometres of it at 2 m would cost tens
-    // of megabytes).
-    // Cut along Miami's 256 m tiles (grid.ts), a piece a tile, so a tile's ground loads and frees on its own (F4).
-    out.push(...groundTilePieces(l.outline, triangulate(l.outline)));
+    // Its polygon, one triangle mesh on Miami's one ground (world/miami/ground.ts): flat at the datum where no height
+    // data lies under it (no isle heightfield: kilometres of it at 2 m would cost tens of megabytes), cut along the
+    // field's samples where some does. Cut along Miami's 256 m tiles (grid.ts), a piece a tile, so a tile's ground loads
+    // and frees on its own (F4).
+    out.push(...groundTilePieces(l.outline, triangulate(l.outline), field));
     out.push(...coastWallPieces(all, l));
   }
   return out;
@@ -3077,7 +3087,7 @@ function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece
  * square it crosses, the pieces of a tile one triangle mesh at its centre, vertices shared within it. The clipped
  * polygons are convex, so a fan keeps each one's winding.
  */
-function groundTilePieces(ring: readonly (readonly [number, number])[], tris: Uint32Array): ZonePiece[] {
+function groundTilePieces(ring: readonly (readonly [number, number])[], tris: Uint32Array, field: MiamiGroundField | null): ZonePiece[] {
   const tiles = new Map<number, { tx: number; tz: number; pos: number[]; idx: number[]; at: Map<string, number> }>();
   const poly: [number, number][] = [];
   for (let t = 0; t < tris.length; t += 3) {
@@ -3112,19 +3122,18 @@ function groundTilePieces(ring: readonly (readonly [number, number])[], tris: Ui
   for (const [key, t] of tiles) {
     if (!t.idx.length) continue;
     const { x: cx, z: cz } = tileCentre(key);
-    const n = t.pos.length / 2;
-    const vertices = new Float32Array(n * 3);
+    const pts: [number, number][] = [];
     let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (let i = 0; i < n; i++) {
-      const [x, z] = [t.pos[i * 2]!, t.pos[i * 2 + 1]!];
-      vertices[i * 3] = x - cx;
-      vertices[i * 3 + 2] = z - cz;
+    for (let i = 0; i < t.pos.length; i += 2) {
+      const [x, z] = [t.pos[i]!, t.pos[i + 1]!];
+      pts.push([x, z]);
       west = Math.min(west, x);
       east = Math.max(east, x);
       north = Math.min(north, z);
       south = Math.max(south, z);
     }
-    const indices = Uint32Array.from(t.idx);
+    // On Miami's one ground: flat at the datum, or cut along the field's samples where height data lies under it.
+    const { vertices, indices } = groundMesh(field, pts, Uint32Array.from(t.idx), cx, cz);
     out.push({ west, east, north, south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices }, tile: key });
   }
   return out;

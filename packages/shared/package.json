@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./miami-blockout": "./src/world/miami/blockout-data.ts",
     "./miami-blockout-physics": "./src/world/miami/blockout-physics.ts",
-    "./miami-coast": "./src/world/miami/coast-data.ts"
+    "./miami-coast": "./src/world/miami/coast-data.ts",
+    "./miami-ground": "./src/world/miami/ground-mesh.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

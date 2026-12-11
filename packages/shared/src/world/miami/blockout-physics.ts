@@ -1,5 +1,6 @@
 import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, type MiamiBlockout } from './blockout';
 import { tileCentre } from './grid';
+import { miamiBaseY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
 import { boxDistance2, TileResidency, type TileBox } from './residency';
 
 /**
@@ -31,14 +32,26 @@ export interface MeshScratch {
  * `scratch`, the mesh's arrays are views into its buffers, good until the next call (Rapier copies them as the collider
  * is made): the server's zone makes ~1,260 of these over all of Miami, and fresh arrays for each were most of the garbage.
  */
-export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch): ZoneMesh {
+export function blockoutTileMesh(d: MiamiBlockout, key: number, buildings: readonly number[], scratch?: MeshScratch, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): ZoneMesh {
   const prisms: number[] = [];
   for (const b of buildings) for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) prisms.push(p);
-  return prismsMesh(d, key, key, prisms, scratch);
+  return prismsMesh(d, key, key, prisms, scratch, field);
+}
+
+/** The building whose prisms hold prism `p` (buildingPrism is ascending). */
+function buildingOfPrism(d: MiamiBlockout, p: number): number {
+  let lo = 0;
+  let hi = d.buildingPrism.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (d.buildingPrism[mid]! <= p) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
 /** The collider mesh of some of a tile's prisms (BlockoutColliders' parts), measured from the tile's centre. */
-function prismsMesh(d: MiamiBlockout, key: number, tile: number, prisms: readonly number[], scratch?: MeshScratch): ZoneMesh {
+function prismsMesh(d: MiamiBlockout, key: number, tile: number, prisms: readonly number[], scratch?: MeshScratch, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): ZoneMesh {
   const { x: ox, z: oz } = tileCentre(tile);
   const buf = scratch ?? { pos: new Float32Array(3072), idx: new Uint32Array(3072) };
   let nv = 0;
@@ -62,9 +75,16 @@ function prismsMesh(d: MiamiBlockout, key: number, tile: number, prisms: readonl
     buf.pos[k + 2] = z - oz;
   };
   {
+    let b = -1;
+    let base = Number.NaN;
     for (const p of prisms) {
-      const bottom = d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT;
-      const top = d.prismTop[p]!;
+      // Heights from the building's base on Miami's ground (ground.ts miamiBaseY: the datum without height data).
+      if (b < 0 || p < d.buildingPrism[b]! || p >= d.buildingPrism[b + 1]!) {
+        b = buildingOfPrism(d, p);
+        base = miamiBaseY(d, b, field);
+      }
+      const bottom = base + (d.prismBottom[p]! > 0 ? d.prismBottom[p]! : MASSING_FOOT);
+      const top = base + d.prismTop[p]!;
       // Walls: each ring's vertices at the bottom and the top, two triangles an edge (straight from the packed rings).
       for (let r = d.prismRing[p]!; r < d.prismRing[p + 1]!; r++) {
         const r0 = d.ringStart[r]!;
@@ -138,8 +158,8 @@ function capOf(d: MiamiBlockout, p: number): Cap {
 }
 
 /** Every tile's collider mesh (tests). */
-export function blockoutMeshes(d: MiamiBlockout): ZoneMesh[] {
-  return [...blockoutTiles(d)].map(([key, buildings]) => blockoutTileMesh(d, key, buildings));
+export function blockoutMeshes(d: MiamiBlockout, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): ZoneMesh[] {
+  return [...blockoutTiles(d)].map(([key, buildings]) => blockoutTileMesh(d, key, buildings, undefined, field));
 }
 
 /** What adds a zone's meshes: the physics world (Physics.addZoneMesh and its counts). */
@@ -256,7 +276,11 @@ export class BlockoutColliders {
   private buffers: MeshScratch | null = null;
   private scratch = new Float64Array(0);
 
-  constructor(private readonly d: MiamiBlockout) {
+  /** `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the buildings stand on. */
+  constructor(
+    private readonly d: MiamiBlockout,
+    private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
+  ) {
     const p = partsOf(d);
     this.parts = p.parts;
     this.tiles = p.tiles;
@@ -341,7 +365,7 @@ export class BlockoutColliders {
       if (d[k]! >= now2 ? spent + part.triangles > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
       taken++;
-      const mesh = prismsMesh(this.d, part.key, part.tile, part.prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
+      const mesh = prismsMesh(this.d, part.key, part.tile, part.prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
       if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }
     if (taken) {
