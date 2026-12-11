@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { checkFacade, faceFrames, recordRoofM, type FacadeRecord, type Feature, type WindowKind } from '@game/shared';
-import { buildDeco, DECO_SLOTS, frontFace, type DecoPart } from './deco-kit';
+import { buildDeco, DecoBuilder, DECO_SLOTS, defaultDayPaint, frontFace, type DecoPart } from './deco-kit';
 import { DecoHeroesView, loadFacadeRecords, partGeometry, type HeroFootprint } from './deco-heroes-view';
 import sample from './__fixtures__/deco-sample.json';
 
@@ -50,7 +50,7 @@ describe('the Deco kit (deco-kit.ts)', () => {
     const allWindows: WindowKind[] = ['none', 'single', 'pair', 'triple', 'wide', 'ribbon', 'corner', 'porthole', 'glassblock', 'door', 'shopfront', 'arch'];
     expect([...features].sort()).toEqual([...allFeatures].sort());
     expect([...windows].sort()).toEqual([...allWindows].sort());
-    expect(new Set(record.site?.map((s) => s.type))).toEqual(new Set(['pool', 'deck', 'bar', 'wall']));
+    expect(new Set(record.site?.map((s) => s.type))).toEqual(new Set(['pool', 'deck', 'bar', 'wall', 'palm', 'umbrella', 'canopy']));
     expect(checkFacade(record, FOOTPRINT.outline, FOOTPRINT.roofM)).toEqual([]);
   });
 
@@ -195,7 +195,7 @@ describe('the hero view (deco-heroes-view.ts)', () => {
       made.push(m);
       return m;
     };
-    return { made, source: { material: mat, roomMaterial: mat, night: uniform(0) } };
+    return { made, source: { material: mat, night: uniform(0) } };
   };
 
   it('merges every hero into one mesh per slot and frees all it made on dispose', async () => {
@@ -257,7 +257,299 @@ describe('the hero view (deco-heroes-view.ts)', () => {
     expect(early.drawCalls).toBe(0);
   });
 
+  it("plants the site's palms from the game's palm model (two parts on Low), and frees only its instances", async () => {
+    const { source } = kit();
+    // A stand-in palm model: four parts, as the real one (fronds, trunk, and two small ones), 10 m tall.
+    const scene = new THREE.Group();
+    // Fronds (most triangles), a trunk (the tallest of the rest), leaf bases, coconuts.
+    const geos = [[400, 8], [60, 10], [300, 6], [30, 2]].map(([tris, tall], i) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tris! * 9).map((_, k) => (k % 3 === 1 ? (k / (tris! * 9 - 2)) * tall! : 0)), 3));
+      g.setIndex(Array.from({ length: tris! * 3 }, (_, k) => k));
+      const m = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial());
+      m.name = `part${i}`;
+      scene.add(m);
+      return g;
+    });
+    const asked: string[] = [];
+    const models = { has: () => true, gltf: async (id: string) => (asked.push(id), { scene }) };
+    const withPalms = { ...record, site: [...(record.site ?? []), { type: 'palm', x: 4670, z: 3070, h: 12 }] } as FacadeRecord;
+    for (const [tier, parts] of [['low', 2], ['medium', 4]] as const) {
+      const view = new DecoHeroesView({ kit: source, tier, bloom: tier !== 'low', models }, { records: [withPalms], footprints: async () => new Map([[FOOTPRINT.id, FOOTPRINT]]), canvas: false, pause: async () => {} });
+      await view.ready;
+      const palms: THREE.InstancedMesh[] = [];
+      view.group.traverse((o) => {
+        if ((o as THREE.InstancedMesh).isInstancedMesh) palms.push(o as THREE.InstancedMesh);
+      });
+      expect(palms).toHaveLength(parts);
+      // The fixture's palm and this one; the 12 m palm is scaled from the 10 m model.
+      expect(palms[0]!.count).toBe(2);
+      const m = new THREE.Matrix4();
+      palms[0]!.getMatrixAt(1, m);
+      expect(new THREE.Vector3().setFromMatrixScale(m).y).toBeCloseTo(1.2, 3);
+      // Low draws the fronds and the trunk.
+      if (tier === 'low') expect(palms.map((p) => p.geometry)).toEqual([geos[0], geos[1]]);
+      expect(view.drawCalls).toBe(view.group.children.length);
+      let freedInstances = 0;
+      for (const p of palms) p.addEventListener('dispose', () => freedInstances++);
+      let freedModel = 0;
+      for (const g of geos) g.addEventListener('dispose', () => freedModel++);
+      view.dispose();
+      expect(freedInstances).toBe(parts);
+      expect(freedModel).toBe(0);
+    }
+    expect(asked).toEqual(['marina-palm-far', 'marina-palm']);
+  });
+
   it('loads only hero records from assets/miami/facades', () => {
     for (const r of loadFacadeRecords()) expect(r.key).not.toBe('deco-sample');
+  });
+});
+
+/** Vertex i of a part as [x, y, z]. */
+const vtx = (p: DecoPart, i: number): [number, number, number] => [p.position[i * 3]!, p.position[i * 3 + 1]!, p.position[i * 3 + 2]!];
+const nrm = (p: DecoPart, i: number): [number, number, number] => [p.normal[i * 3]!, p.normal[i * 3 + 1]!, p.normal[i * 3 + 2]!];
+const col = (p: DecoPart, i: number): [number, number, number] => [p.color[i * 3]!, p.color[i * 3 + 1]!, p.color[i * 3 + 2]!];
+const count = (p: DecoPart) => p.position.length / 3;
+
+describe('the Deco kit, MI5 review 2 (day look, neon, dressing)', () => {
+  // A bare record on the fixture's footprint: the front (edge 7) plain, with only what a test adds.
+  const bare = (over: Partial<FacadeRecord>): FacadeRecord =>
+    ({ ...record, faces: [], corners: [], site: [], defaultFace: undefined, rooftop: { units: 0, bulkhead: false }, ...over }) as unknown as FacadeRecord;
+  const front = faceFrames(FOOTPRINT.outline)[7]!;
+  /** A point on the front face's plane at (u, y), out o. */
+  const onFront = (u: number, o: number): [number, number] => [front.x + front.ux * u + front.nx * o, front.z + front.uz * u + front.nz * o];
+  /** The wall colour's brightness (sum) at the front face's plane, nearest (u, y). */
+  const wallAt = (p: DecoPart, u: number, y: number): number => {
+    const [x, z] = onFront(u, 0);
+    let best = Infinity;
+    let k = 0;
+    for (let i = 0; i < count(p); i++) {
+      const [px, py, pz] = vtx(p, i);
+      const n = nrm(p, i);
+      if (Math.abs(n[0] - front.nx) > 1e-3 || Math.abs(n[2] - front.nz) > 1e-3) continue;
+      // On the wall plane (not a slab's front edge, which also faces out).
+      if (Math.abs((px - front.x) * front.nx + (pz - front.z) * front.nz) > 0.01) continue;
+      const d = Math.hypot(px - x, pz - z) + Math.abs(py - y) * 4;
+      if (d < best) {
+        best = d;
+        const c = col(p, i);
+        k = c[0] + c[1] + c[2];
+      }
+    }
+    return k;
+  };
+
+  it('bakes shading into the stucco: grime at the foot, a shadow under an eyebrow, undersides darker', () => {
+    const r = bare({ faces: [{ edge: 7, windows: 'none', features: [{ type: 'eyebrow', y: [7.5], out: 0.8, thick: 0.12 }] }] });
+    const wall = buildDeco(r, FOOTPRINT.outline).get('wall')!;
+    const u = 6;
+    const clear = wallAt(wall, u, 5.0);
+    expect(wallAt(wall, u, 7.5)).toBeLessThan(clear * 0.85); // just under the eyebrow
+    expect(wallAt(wall, u, 0)).toBeLessThan(clear * 0.9); // the grime at the ground
+    expect(wallAt(wall, u, 7.5 - 1.3)).toBeCloseTo(clear, 2); // the eyebrow's shadow is gone 1.2 m down
+    // The eyebrow's underside (facing down) is darker than its top.
+    let top = 0;
+    let under = 0;
+    for (let i = 0; i < count(wall); i++) {
+      const [, y] = vtx(wall, i);
+      if (Math.abs(y - 7.5) < 1e-3 && nrm(wall, i)[1] < -0.99) under = Math.max(under, col(wall, i)[0]);
+      if (Math.abs(y - 7.62) < 1e-3 && nrm(wall, i)[1] > 0.99) top = Math.max(top, col(wall, i)[0]);
+    }
+    expect(under).toBeGreaterThan(0);
+    expect(under).toBeLessThan(top * 0.7);
+  });
+
+  it('jitters each face a little, the same way every time', () => {
+    const r = bare({});
+    const a = buildDeco(r, FOOTPRINT.outline).get('wall')!;
+    const b = buildDeco(r, FOOTPRINT.outline).get('wall')!;
+    expect(b.color).toEqual(a.color);
+    // Two faces of one wall colour differ by a few percent at mid-height, never more than the jitter allows.
+    const mid = (e: number) => {
+      const f = faceFrames(FOOTPRINT.outline)[e]!;
+      for (let i = 0; i < count(a); i++) {
+        const n = nrm(a, i);
+        const [x, y, z] = vtx(a, i);
+        if (Math.abs(n[0] - f.nx) < 1e-3 && Math.abs(n[2] - f.nz) < 1e-3 && y > 3 && y < 4 && Math.abs((x - f.x) * f.nx + (z - f.z) * f.nz) < 0.01) return col(a, i);
+      }
+      throw new Error(`no wall on edge ${e}`);
+    };
+    const [c7, c1] = [mid(7), mid(1)];
+    expect(c7).not.toEqual(c1);
+    for (let k = 0; k < 3; k++) expect(Math.abs(c7[k]! / c1[k]! - 1)).toBeLessThan(0.12);
+  });
+
+  it('puts fin letters on the flanks, the front edge or both', () => {
+    const fin = (signFace?: 'flanks' | 'front' | 'both') =>
+      bare({ faces: [{ edge: 7, features: [{ type: 'fin', u: 10, w: 1, out: 1.2, y0: 5, y1: 11, sign: { text: 'AB', colour: 'neon' }, ...(signFace ? { signFace } : {}) }] }] });
+    /** Sign-art quads (glow attribute's second channel 1) by the way they face: [toward the street, sideways]. */
+    const faces = (r: FacadeRecord): [number, number] => {
+      const neon = buildDeco(r, FOOTPRINT.outline).get('neon')!;
+      let street = 0;
+      let side = 0;
+      for (let i = 0; i < count(neon); i += 4) {
+        if (neon.extra![i * 2 + 1] !== 1) continue;
+        const n = nrm(neon, i);
+        if (Math.abs(n[0] - front.nx) < 1e-3 && Math.abs(n[2] - front.nz) < 1e-3) street++;
+        else side++;
+      }
+      return [street, side];
+    };
+    expect(faces(fin())).toEqual([0, 2]);
+    expect(faces(fin('flanks'))).toEqual([0, 2]);
+    expect(faces(fin('front'))).toEqual([1, 0]);
+    expect(faces(fin('both'))).toEqual([1, 2]);
+  });
+
+  it("gives sign letters a day paint apart from the tube's glow, and keeps the neon's colour in the vertex", () => {
+    expect(defaultDayPaint('#35e4ff', 'letters', 3)).not.toBe('#35e4ff');
+    // Channel letters by day are a deep shade of the neon; on a panel, a pale tint; unlit lettering is its colour.
+    const lum = (hex: string) => [16, 8, 0].reduce((s, k) => s + ((parseInt(hex.slice(1), 16) >> k) & 255), 0);
+    expect(lum(defaultDayPaint('#35e4ff', 'letters', 3))).toBeLessThan(lum('#35e4ff') * 0.6);
+    expect(lum(defaultDayPaint('#1f4f9e', 'panel', 3))).toBeGreaterThan(lum('#1f4f9e'));
+    expect(defaultDayPaint('#1d3b57', 'letters', 0)).toBe('#1d3b57');
+    const r = bare({ faces: [{ edge: 7, features: [{ type: 'sign', u: 10, y: 6, w: 4, h: 1, sign: { text: 'AB', colour: '#ff0000' } }] }] });
+    const neon = buildDeco(r, FOOTPRINT.outline).get('neon')!;
+    // The sign quad's vertex colour is the neon's (what glows), flagged as sign art.
+    expect(col(neon, 0)[0]).toBeCloseTo(1, 3);
+    expect(col(neon, 0)[1]).toBeCloseTo(0, 3);
+    expect(neon.extra![1]).toBe(1);
+  });
+
+  it('wraps a porch round a rounded corner and onto the next face, with café umbrellas over its tables', () => {
+    const r = bare({
+      corners: [{ at: 7, radius: 3 }],
+      faces: [{ edge: 7, features: [{ type: 'porch', out: 3, h: 0.45, cafe: 6, umbrellas: 3, wrap: 9 }] }],
+    });
+    const parts = buildDeco(r, FOOTPRINT.outline);
+    const tile = parts.get('tile')!;
+    // The terrace's floor runs round the corner (an arc 3 to 6 m from its centre) and on along edge 6.
+    const [vx, vz] = FOOTPRINT.outline[7]!;
+    let onArc = 0;
+    let onLeg = 0;
+    const side = faceFrames(FOOTPRINT.outline)[6]!;
+    for (let i = 0; i < count(tile); i++) {
+      const [x, y, z] = vtx(tile, i);
+      if (Math.abs(y - 0.45) > 1e-3) continue;
+      const dv = Math.hypot(x - vx, z - vz);
+      const out = (x - side.x) * side.nx + (z - side.z) * side.nz;
+      if (dv < 4.5 && out > 0.5) onArc++;
+      // Along edge 6, 4 to 9 m from the corner, out from its wall.
+      if (dv > 4 && dv < 9 && out > 0.5 && out < 3.2) onLeg++;
+    }
+    expect(onArc).toBeGreaterThan(8);
+    expect(onLeg).toBeGreaterThan(0);
+    // Three umbrellas: their apexes stand over the porch, under the ground floor's top.
+    const paint = parts.get('paint')!;
+    const apexes = new Set<string>();
+    for (let i = 0; i < count(paint); i++) {
+      const [x, y, z] = vtx(paint, i);
+      if (y > 3 && y < r.groundM) apexes.add(`${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`);
+    }
+    expect(apexes.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('glazes the ground floor round a rounded corner, and builds unlit portholes as metal discs', () => {
+    const r = bare({
+      corners: [{ at: 7, radius: 3 }],
+      faces: [
+        {
+          edge: 7,
+          bays: [{ w: 5, windows: ['corner', 'none'] }, { w: 0, windows: 'none' }],
+          features: [
+            { type: 'porthole', u: 12, y: 6, r: 0.4, lit: false },
+            { type: 'porthole', u: 16, y: 6, r: 0.4 },
+          ],
+        },
+      ],
+    });
+    const parts = buildDeco(r, FOOTPRINT.outline);
+    const glass = parts.get('glass')!;
+    const [vx, vz] = FOOTPRINT.outline[7]!;
+    let curved = 0;
+    for (let i = 0; i < count(glass); i++) {
+      const [x, y, z] = vtx(glass, i);
+      if (Math.hypot(x - vx, z - vz) < 2 && y > 0.4 && y < r.groundM) curved++;
+    }
+    expect(curved).toBeGreaterThan(8);
+    const near = (p: DecoPart, u: number) => {
+      const [x, z] = onFront(u, 0);
+      let n = 0;
+      for (let i = 0; i < count(p); i++) {
+        const [px, py, pz] = vtx(p, i);
+        if (Math.hypot(px - x, pz - z) < 0.6 && Math.abs(py - 6) < 0.6) n++;
+      }
+      return n;
+    };
+    expect(near(glass, 12)).toBe(0);
+    expect(near(parts.get('metal')!, 12)).toBeGreaterThan(16);
+    expect(near(glass, 16)).toBeGreaterThan(0);
+  });
+
+  it('stands palms, umbrellas, bar canopies and glass-block bars on the deck', () => {
+    const deck: [number, number][] = [
+      [4656.6, 3045.0],
+      [4665.9, 3046.3],
+      [4664.0, 3060.0],
+      [4655.0, 3058.5],
+    ];
+    const r = bare({
+      site: [
+        { type: 'deck', outline: deck, h: 0.45 },
+        { type: 'palm', x: 4660, z: 3050, h: 10 },
+        { type: 'palm', x: 4670, z: 3070 },
+        { type: 'umbrella', x: 4661, z: 3055, colour: 'accent', table: true },
+        { type: 'canopy', outline: [[4657, 3052], [4660, 3052], [4660, 3055], [4657, 3055]], h: 3 },
+        { type: 'bar', x: 4662, z: 3057, w: 3, d: 0.8, yaw: 0, front: 'glassblock' },
+      ],
+    });
+    const b = new DecoBuilder();
+    b.add(r, FOOTPRINT.outline);
+    // Palms are placed (the view instances the game's palm), on the deck or the ground, at their height.
+    expect(b.palms).toHaveLength(2);
+    expect(b.palms[0]).toMatchObject({ x: 4660, z: 3050, h: 10 });
+    expect(b.palms[0]!.y).toBeCloseTo(0.45, 5);
+    expect(b.palms[1]!.y).toBeCloseTo(0, 5);
+    expect(b.palms[1]!.h).toBe(9);
+    const parts = b.finish();
+    // The canopy's roof stands 3 m over the deck.
+    const paint = parts.get('paint')!;
+    let roof = 0;
+    for (let i = 0; i < count(paint); i++) {
+      const [x, y, z] = vtx(paint, i);
+      if (x > 4656.9 && x < 4660.1 && z > 3051.9 && z < 3055.1 && Math.abs(y - 3.45) < 1e-3) roof++;
+    }
+    expect(roof).toBeGreaterThan(0);
+    // The glass-block bar's sides are lit glass round its box.
+    const glass = parts.get('glass')!;
+    let block = 0;
+    for (let i = 0; i < count(glass); i++) {
+      const [x, , z] = vtx(glass, i);
+      if (Math.abs(x - 4662) < 1.6 && Math.abs(z - 3057) < 0.5) {
+        block++;
+        expect(col(glass, i)[0]).toBeCloseTo(0.8, 5);
+      }
+    }
+    expect(block).toBe(16);
+    expect(checkFacade(r, FOOTPRINT.outline, FOOTPRINT.roofM)).toEqual([]);
+  });
+
+  it('runs a pylon back by its depth and stacks its stepped top', () => {
+    const r = bare({ faces: [{ edge: 7, features: [{ type: 'pylon', u0: 10, u1: 14, y1: 14, out: 0.3, depth: 2, steps: [{ inset: 0.5, h: 0.8 }, { inset: 0.5, h: 0.6 }] }] }] });
+    const wall = buildDeco(r, FOOTPRINT.outline).get('wall')!;
+    let top = -Infinity;
+    let back = Infinity;
+    for (let i = 0; i < count(wall); i++) {
+      const [x, y, z] = vtx(wall, i);
+      const o = (x - front.x) * front.nx + (z - front.z) * front.nz;
+      const u = (x - front.x) * front.ux + (z - front.z) * front.uz;
+      if (u < 9.9 || u > 14.1) continue;
+      top = Math.max(top, y);
+      if (y > 13) back = Math.min(back, o);
+    }
+    // 14 m, its 0.12 m coping, two steps and their 0.08 m copings.
+    expect(top).toBeCloseTo(14 + 0.12 + 0.8 + 0.08 + 0.6 + 0.08, 3);
+    expect(back).toBeLessThan(-2);
   });
 });

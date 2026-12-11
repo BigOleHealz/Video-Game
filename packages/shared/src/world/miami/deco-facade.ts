@@ -90,6 +90,11 @@ export interface SignSpec {
   vertical?: boolean;
   /** Panel colour behind the letters for 'panel'. */
   panel?: ColourRef;
+  /**
+   * The letters' painted face by day (channel letters, with the neon tube in `colour` round them). Default: a deep shade
+   * of `colour` (a pale tint on a panel), so the name reads on a pale wall by day; unlit lettering (`glow` 0) is `colour`.
+   */
+  day?: ColourRef;
 }
 
 export type Feature =
@@ -99,18 +104,53 @@ export type Feature =
   | { type: 'band'; y0: number; y1: number; u0?: number; u1?: number; out?: number; colour: ColourRef; lines?: number }
   /** Vertical fin standing out of the wall (the Deco blade), optionally carrying a sign on both faces. */
   /** `w` is its thickness along the wall, `out` how far it stands out; `neon` runs a tube up both sides of its outer edge. */
-  | { type: 'fin'; u: number; w: number; out: number; y0: number; y1: number; shape?: 'plain' | 'stepped' | 'round'; colour?: ColourRef; sign?: SignSpec; neon?: ColourRef }
-  /** A raised frontispiece in the plane of the face (or proud of it), rising above the roof. */
-  | { type: 'pylon'; u0: number; u1: number; y0?: number; y1: number; out?: number; colour?: ColourRef }
+  /** `signFace`: where its letters go: up both flanks (default), down its front edge to the street, or both. */
+  | {
+      type: 'fin';
+      u: number;
+      w: number;
+      out: number;
+      y0: number;
+      y1: number;
+      shape?: 'plain' | 'stepped' | 'round';
+      colour?: ColourRef;
+      sign?: SignSpec;
+      neon?: ColourRef;
+      signFace?: 'flanks' | 'front' | 'both';
+    }
+  /**
+   * A raised frontispiece in the plane of the face (or proud of it), rising above the roof. `depth` is how far it runs
+   * back into the building (default 0.9 m); `steps` stack a stepped (ziggurat) top on it, each `inset` narrower each side.
+   */
+  | { type: 'pylon'; u0: number; u1: number; y0?: number; y1: number; out?: number; colour?: ColourRef; depth?: number; steps?: { inset: number; h: number }[] }
   /** A flat sign on the wall, on a parapet or standing on the roof (`mount: 'roof'` stands it on posts at the roof edge). `u` is its centre, `y` its bottom. */
   | { type: 'sign'; u: number; y: number; w: number; h: number; out?: number; mount?: 'face' | 'roof'; sign: SignSpec }
   /** Flat entrance canopy / marquee slab out over the sidewalk, with an optional neon edge and sign on its fascia. */
   | { type: 'canopy'; u0: number; u1: number; y: number; out: number; thick?: number; colour?: ColourRef; neon?: ColourRef; sign?: SignSpec }
   /** Sloped canvas awning. */
   | { type: 'awning'; u0: number; u1: number; y: number; out: number; drop?: number; colour: ColourRef; stripe?: ColourRef }
-  /** Raised front terrace (terrazzo) with tubular rail and optional café tables. */
-  | { type: 'porch'; u0?: number; u1?: number; out: number; h?: number; colour?: ColourRef; rail?: boolean; steps?: boolean; columns?: number; cafe?: number }
-  | { type: 'porthole'; u: number; y: number; r: number; colour?: ColourRef }
+  /**
+   * Raised front terrace (terrazzo) with tubular rail and optional café tables. `umbrellas` stands a café umbrella over
+   * that many of the tables (in `umbrella`, default the awning colour). `wrap` carries the porch this far (m) round the
+   * rounded corner at each end it reaches and on along the next face: a wrap-around porch.
+   */
+  | {
+      type: 'porch';
+      u0?: number;
+      u1?: number;
+      out: number;
+      h?: number;
+      colour?: ColourRef;
+      rail?: boolean;
+      steps?: boolean;
+      columns?: number;
+      cafe?: number;
+      umbrellas?: number;
+      umbrella?: ColourRef;
+      wrap?: number;
+    }
+  /** A round window; `lit: false` makes it a decorative metal disc set on the wall (no glass, never lit). */
+  | { type: 'porthole'; u: number; y: number; r: number; colour?: ColourRef; lit?: boolean }
   | { type: 'glassblock'; u0: number; u1: number; y0: number; y1: number }
   /** A neon tube run horizontally along the face (under a ledge, round a canopy). */
   | { type: 'neonLine'; u0: number; u1: number; y: number; out?: number; colour: ColourRef }
@@ -177,12 +217,25 @@ export interface Volume {
   tower?: boolean;
 }
 
-/** Things outside the building on its lot, in world metres: the Brooklyner's pool deck, a forecourt. */
+/**
+ * Things outside the building on its lot, in world metres: the Brooklyner's pool deck, a forecourt. Each stands on the
+ * ground, or on a `deck` it is inside (palms, umbrellas, bars and canopies).
+ */
 export type SiteItem =
   | { type: 'pool'; outline: [number, number][]; coping?: ColourRef; deck?: ColourRef }
   | { type: 'deck'; outline: [number, number][]; h?: number; colour?: ColourRef }
-  | { type: 'bar'; x: number; z: number; w: number; d: number; yaw: number; colour?: ColourRef; neon?: ColourRef }
-  | { type: 'wall'; points: [number, number][]; h: number; colour?: ColourRef };
+  /** A bar counter; `front: 'glassblock'` builds its sides of lit glass block (the Brooklyner's). */
+  | { type: 'bar'; x: number; z: number; w: number; d: number; yaw: number; colour?: ColourRef; neon?: ColourRef; front?: 'stucco' | 'glassblock' }
+  | { type: 'wall'; points: [number, number][]; h: number; colour?: ColourRef }
+  /** The game's own coconut palm (the city's street palm model), `h` metres tall (default 9), turned `yaw`. */
+  | { type: 'palm'; x: number; z: number; h?: number; yaw?: number }
+  /**
+   * A café or pool umbrella: an eight-panel canopy `r` across (default 1.3 m) on a pole `h` tall (default 2.4),
+   * alternating `stripe`; `table` sets a café table and two chairs under it, along `yaw` (radians, 0 = along x).
+   */
+  | { type: 'umbrella'; x: number; z: number; r?: number; h?: number; colour: ColourRef; stripe?: ColourRef; table?: boolean; yaw?: number }
+  /** A flat roof on posts over `outline` (a bar's shade roof), its underside `h` above the ground or deck. */
+  | { type: 'canopy'; outline: [number, number][]; h: number; thick?: number; colour?: ColourRef };
 
 export interface FacadeRecord {
   /** Landmark key in assets/miami/landmarks.json (e.g. 'breakwater'). */
@@ -339,6 +392,8 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
       for (const ft of f.features ?? []) {
         const us = 'u' in ft ? [ft.u] : 'u0' in ft ? [ft.u0, ft.u1] : [];
         for (const u of us) if (u !== undefined && (u < -1 || u > len + 1)) errs.push(`${r.key}: edge ${e} ${ft.type} at u ${u} is off a ${len.toFixed(2)} m wall`);
+        if (ft.type === 'porch' && ((ft.wrap ?? 0) < 0 || (ft.umbrellas ?? 0) < 0)) errs.push(`${r.key}: edge ${e} porch has a negative wrap or umbrella count`);
+        if (ft.type === 'pylon' && ((ft.depth ?? 1) <= 0 || (ft.steps ?? []).some((st) => !(st.h > 0) || st.inset < 0))) errs.push(`${r.key}: edge ${e} pylon has a depth or step that isn't positive`);
       }
     }
   }
@@ -348,6 +403,11 @@ export function checkFacade(r: FacadeRecord, outline: readonly (readonly [number
       const room = Math.min(frames[(c.at - 1 + n) % n]!.length, frames[c.at]!.length) / 2;
       if (!(c.radius > 0) || c.radius > room) errs.push(`${r.key}: rounded corner at vertex ${c.at} has radius ${c.radius} (0 < r <= ${room.toFixed(2)})`);
     }
+  }
+  for (const it of r.site ?? []) {
+    if (it.type === 'palm' && !((it.h ?? 9) >= 3 && (it.h ?? 9) <= 25)) errs.push(`${r.key}: a palm ${it.h} m tall (3 to 25)`);
+    if (it.type === 'umbrella' && !((it.r ?? 1.3) > 0.3 && (it.r ?? 1.3) <= 4 && (it.h ?? 2.4) >= 1.5 && (it.h ?? 2.4) <= 4)) errs.push(`${r.key}: an umbrella ${it.r} m across on a ${it.h} m pole (0.3 to 4 m, 1.5 to 4 m)`);
+    if (it.type === 'canopy' && (it.outline.length < 3 || !(it.h > 0))) errs.push(`${r.key}: a canopy needs 3 or more points and a height`);
   }
   if (!(r.floors >= 1) || !Number.isInteger(r.floors)) errs.push(`${r.key}: floors ${r.floors} is not a whole number of storeys`);
   if (r.litShare !== undefined && !(r.litShare >= 0 && r.litShare <= 1)) errs.push(`${r.key}: litShare ${r.litShare} is not 0..1`);
@@ -414,6 +474,7 @@ export function colourRefs(r: FacadeRecord): ColourRef[] {
   const sign = (s: SignSpec | undefined) => {
     add(s?.colour);
     add(s?.panel);
+    add(s?.day);
   };
   for (const f of [...(r.faces ?? []), ...(r.defaultFace ? [r.defaultFace] : [])]) {
     add(f.colour);
@@ -422,6 +483,7 @@ export function colourRefs(r: FacadeRecord): ColourRef[] {
       if ('colour' in ft) add(ft.colour);
       if ('stripe' in ft) add(ft.stripe);
       if ('neon' in ft) add(ft.neon);
+      if ('umbrella' in ft) add(ft.umbrella);
       if ('sign' in ft) sign(ft.sign);
     }
   }
@@ -430,6 +492,7 @@ export function colourRefs(r: FacadeRecord): ColourRef[] {
     if ('coping' in it) add(it.coping);
     if ('deck' in it) add(it.deck);
     if ('neon' in it) add(it.neon);
+    if ('stripe' in it) add(it.stripe);
   }
   add(r.rooftop?.colour);
   for (const v of r.volumes ?? []) {

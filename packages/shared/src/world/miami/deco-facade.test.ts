@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFacade, colourOf, faceFrames, outlineArea, recordRoofM, storeyBase, tallestRoofM, volumeRoofM, wingVertices, type FacadeRecord } from './deco-facade';
+import { checkFacade, colourOf, colourRefs, faceFrames, outlineArea, recordRoofM, storeyBase, tallestRoofM, volumeRoofM, wingVertices, type FacadeRecord } from './deco-facade';
 
 /** A 10 m square, clockwise seen from above (x east, z south): north edge first, then east, south, west. */
 const CW: [number, number][] = [
@@ -105,6 +105,58 @@ describe('facade records (deco-facade.ts)', () => {
     expect(errs).toMatch(/litShare/);
     expect(errs).toMatch(/colour 'accent' is neither/);
     expect(checkFacade(record({ refs: { photos: [] } }), CW, 11).join()).toMatch(/photo/);
+  });
+
+  it('checks the dressing: site palms, umbrellas and canopies, porch wraps and pylon tops, and their colours', () => {
+    const sound = record({
+      colours: { wall: '#f4efe6', trim: '#7fc8d8', glass: '#5a7d8a', frame: '#e8e8e8', accent: '#3a98a4', neon: '#35e4ff' },
+      faces: [
+        {
+          edge: 1,
+          features: [
+            { type: 'porch', out: 3, cafe: 4, umbrellas: 2, umbrella: 'accent', wrap: 6 },
+            { type: 'pylon', u0: 4, u1: 6, y1: 14, depth: 2, steps: [{ inset: 0.3, h: 0.5 }] },
+            { type: 'fin', u: 5, w: 1, out: 1, y0: 4, y1: 10, signFace: 'both', sign: { text: 'X', colour: 'neon', day: '#203040' } },
+            { type: 'porthole', u: 2, y: 8, r: 0.4, lit: false },
+          ],
+        },
+      ],
+      site: [
+        { type: 'palm', x: 12, z: 5, h: 10 },
+        { type: 'umbrella', x: 12, z: 8, colour: 'accent', stripe: '#ffffff', table: true },
+        { type: 'canopy', outline: [[11, 0], [14, 0], [14, 3]], h: 3 },
+        { type: 'bar', x: 13, z: 1, w: 2, d: 0.8, yaw: 0, front: 'glassblock' },
+      ],
+    });
+    expect(checkFacade(sound, CW, 11)).toEqual([]);
+    const refs = colourRefs(sound);
+    expect(refs).toContain('#203040'); // a sign's day paint
+    expect(refs).toContain('#ffffff'); // an umbrella's stripe
+    expect(refs.filter((c) => c === 'accent').length).toBe(2); // the porch's umbrellas and the site's umbrella
+    const bad = record({
+      faces: [
+        {
+          edge: 1,
+          features: [
+            { type: 'porch', out: 3, wrap: -1 },
+            { type: 'pylon', u0: 4, u1: 6, y1: 14, steps: [{ inset: 0.3, h: 0 }] },
+            { type: 'fin', u: 5, w: 1, out: 1, y0: 4, y1: 10, sign: { text: 'X', colour: 'neon', day: 'navy' } },
+          ],
+        },
+      ],
+      site: [
+        { type: 'palm', x: 12, z: 5, h: 40 },
+        { type: 'umbrella', x: 12, z: 8, r: 9, colour: '#ffffff' },
+        { type: 'canopy', outline: [[11, 0], [14, 0]], h: 3 },
+      ],
+    });
+    const errs = checkFacade(bad, CW, 11).join('\n');
+    expect(errs).toMatch(/porch has a negative wrap/);
+    expect(errs).toMatch(/pylon has a depth or step/);
+    expect(errs).toMatch(/colour 'navy' is neither/);
+    expect(errs).toMatch(/a palm 40 m tall/);
+    expect(errs).toMatch(/an umbrella 9 m across/);
+    expect(errs).toMatch(/a canopy needs 3 or more points/);
   });
 
   describe('stacked massing (volumes)', () => {

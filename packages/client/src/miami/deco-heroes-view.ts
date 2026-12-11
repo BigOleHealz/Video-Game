@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { attribute, color, float, fract, mix, smoothstep, texture, uv, vertexColor } from 'three/tsl';
+import { attribute, color, dot, float, fract, max, mix, normalWorld, smoothstep, texture, uv, vec2, vec3, vertexColor } from 'three/tsl';
 import { checkFacade, type FacadeRecord } from '@game/shared';
-import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, type DecoAtlas, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
+import { DecoBuilder, DECO_EXTRA, DECO_SLOTS, PLAIN_ATLAS, type DecoAtlas, type DecoPalm, type DecoPart, type DecoSignArt, type DecoSlot } from './deco-kit';
+import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 
 /**
  * Real Miami's hero hotels (docs/MIAMI-ISLAND.md MI5, docs/miami/facades.md): every facade record in
@@ -26,12 +27,19 @@ export interface HeroFootprint {
 /** What the view borrows from the city kit (kit/kit-view.ts `Kit`): its surfaces and its night uniform. Not ours to free. */
 export interface DecoKitSource {
   material(name: string): THREE.Material;
-  roomMaterial(name: 'plaster' | 'tile'): THREE.Material;
   readonly night: THREE.UniformNode<'float', number>;
+}
+
+/** Where the palm model comes from (the AssetLibrary: models are shared, never ours to free). */
+export interface DecoModelSource {
+  has(id: string): boolean;
+  gltf(id: string, lod?: number): Promise<{ scene: THREE.Object3D }>;
 }
 
 export interface DecoContext {
   kit: DecoKitSource;
+  /** The game's models (for the site's palms: the city's own palm). Absent: no palms. */
+  models?: DecoModelSource | null;
   /** The quality tier (the settings object's): Low gets halo cards (no bloom) and drops detail past 150 m. */
   tier: 'low' | 'medium' | 'high';
   bloom: boolean;
@@ -119,7 +127,7 @@ class SignAtlas implements DecoAtlas {
     const k = Math.min(1, 960 / Math.max(pw, ph));
     pw = Math.round(pw * k);
     ph = Math.round(ph * k);
-    const key = `${art.text}|${art.colour}|${art.style}|${art.glow}|${art.vertical}|${art.panel}|${pw}x${ph}`;
+    const key = `${art.text}|${art.colour}|${art.style}|${art.glow}|${art.vertical}|${art.panel}|${art.day}|${pw}x${ph}`;
     let id = this.ids.get(key);
     if (id === undefined) {
       id = this.items.length;
@@ -217,14 +225,19 @@ function paintSpot(g: CanvasRenderingContext2D, x0: number, y0: number): void {
 
 const FONT = (px: number) => `800 ${px}px "Futura", "Century Gothic", "Avenir Next", "Josefin Sans", "Trebuchet MS", sans-serif`;
 
-/** Lettering into a cell: channel letters (a darker face with a neon tube and hot core when lit), or on a panel. */
+/**
+ * Lettering into a cell. The alpha carries what glows (neonMaterial): channel letters are painted in their day colour
+ * at PAINT_ALPHA (their faces light at night), the neon tube round each letter at full alpha (it glows by day a little
+ * too), and a panel at PANEL_ALPHA (never lit). What glows does so in the vertex colour: the sign's neon.
+ */
 function paintSign(g: CanvasRenderingContext2D, art: DecoSignArt, x: number, y: number, w: number, h: number): void {
   g.save();
   g.beginPath();
   g.rect(x, y, w, h);
   g.clip();
+  const paint = (hex: string) => hexRgba(hex, PAINT_ALPHA);
   if (art.style === 'panel') {
-    g.fillStyle = art.panel;
+    g.fillStyle = hexRgba(art.panel, PANEL_ALPHA);
     g.fillRect(x, y, w, h);
   }
   const text = art.text.toUpperCase();
@@ -238,19 +251,16 @@ function paintSign(g: CanvasRenderingContext2D, art: DecoSignArt, x: number, y: 
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
+    g.fillStyle = paint(art.day);
+    g.fillText(ch, cx, cy);
     if (art.glow > 0) {
-      // The tube: its colour, then a pale hot core.
-      g.fillStyle = shadeHex(art.colour, art.style === 'panel' ? 1 : 0.55);
-      g.fillText(ch, cx, cy);
+      // The tube: the neon's own colour (opaque: it is what lights), a little paler down its middle.
       g.strokeStyle = art.colour;
-      g.lineWidth = Math.max(2, px * 0.09);
+      g.lineWidth = Math.max(2, px * 0.075);
       g.strokeText(ch, cx, cy);
-      g.strokeStyle = 'rgba(255,246,250,0.95)';
-      g.lineWidth = Math.max(1, px * 0.03);
+      g.strokeStyle = mixHex(art.colour, '#ffffff', 0.35);
+      g.lineWidth = Math.max(1, px * 0.025);
       g.strokeText(ch, cx, cy);
-    } else {
-      g.fillStyle = art.colour;
-      g.fillText(ch, cx, cy);
     }
   };
   if (art.vertical) {
@@ -269,10 +279,82 @@ function paintSign(g: CanvasRenderingContext2D, art: DecoSignArt, x: number, y: 
   g.restore();
 }
 
-function shadeHex(hex: string, k: number): string {
+/** Alpha of a sign's letters' paint (lit at night as channel letters' faces) and of a panel behind them (never lit): both above the material's alpha test, below its tube mask. */
+const PAINT_ALPHA = 0.8;
+const PANEL_ALPHA = 0.6;
+
+function hexRgba(hex: string, a: number): string {
   const n = parseInt(hex.slice(1), 16);
-  const c = (s: number) => Math.round(((n >> s) & 255) * k);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function mixHex(a: string, b: string, k: number): string {
+  const [x, y] = [parseInt(a.slice(1), 16), parseInt(b.slice(1), 16)];
+  const c = (sh: number) => Math.round(((x >> sh) & 255) * (1 - k) + ((y >> sh) & 255) * k);
   return `rgb(${c(16)},${c(8)},${c(0)})`;
+}
+
+/** Metres one repeat of the kit's stucco set covers (assets/materials/materials.json `stucco.tile`). */
+const STUCCO_TILE = 2.5;
+/** The stucco colour map's mean (linear): its grain is measured against it. */
+const STUCCO_MEAN = 0.66;
+/** The warm bounce's strength (a fraction of the wall's own colour). */
+const BOUNCE = 0.7;
+/** How much of the sky's image light a hero's wall takes (the rest of its view is street, sand and the building opposite). */
+const SKY_SEEN = 0.5;
+
+/**
+ * The heroes' stucco: the city kit's stucco set (its maps, shared, not ours), tinted by the vertex colour that carries
+ * the record's paint and the kit's baked shading (grime, the shadow under ledges, per-face jitter), and made to read at
+ * street distance (MI5 review: by day the heroes read as flat, cool, untextured massing):
+ *
+ * - the grain is boosted (the set's own is about 7% and averages away in the mips by 20 m), and a second, coarse sample
+ *   of the same map (one repeat in 12 m) mottles the paint the way sun and rain weather it, which survives distance;
+ * - a warm bounce: Ocean Drive's sunlit pavement and sand throw warm light into the shaded fronts (the east faces are in
+ *   shade from noon), where the sky's blue image light alone turned cream walls blue-grey. It is emissive by day only,
+ *   strongest on faces turned down and sideways, about a tenth of the wall's own colour: no light, no shadow.
+ *
+ * One material for every hero (the wall slot's single draw). Without the set's maps (tests, a build with no assets) it is
+ * the flat tint.
+ */
+function stuccoMaterial(base: THREE.Material, night: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+  const src = base as THREE.MeshStandardNodeMaterial;
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  m.name = 'deco-stucco';
+  let paint: THREE.Node<'vec3'> = vec3(1, 1, 1);
+  if (src.map) {
+    const fine = dot(texture(src.map, uv().div(STUCCO_TILE)).rgb, vec3(1 / 3)).div(STUCCO_MEAN);
+    const coarse = dot(texture(src.map, uv().div(STUCCO_TILE * 4.8).add(vec2(0.37, 0.61))).rgb, vec3(1 / 3)).div(STUCCO_MEAN);
+    // Grain at 1.25x the set's, mottling at 0.75x its contrast over 12 m; both about their mean so the paint keeps its value.
+    const grain = fine.sub(1).mul(1.25).add(1);
+    const mottle = coarse.sub(1).mul(0.6).add(1);
+    paint = vec3(grain.mul(mottle).clamp(0.55, 1.3));
+    m.colorNode = paint;
+    if (src.normalMap) {
+      m.normalMap = src.normalMap;
+      m.normalScale.set(1.4, 1.4);
+    }
+  }
+  // A wall on a street sees half the sky: the image light treats the lower half as more sky, so cut it (aoNode only
+  // scales indirect light; the sun is untouched) and give the lower half back as the warm bounce off the pavement.
+  m.aoNode = float(SKY_SEEN);
+  const facing = float(0.75).sub(normalWorld.y.mul(0.25));
+  m.emissiveNode = vertexColor().mul(paint).mul(color(0xffdcb0)).mul(max(facing, 0.4)).mul(float(1).sub(night)).mul(BOUNCE);
+  return m;
+}
+
+/**
+ * The heroes' terrazzo and decks: the kit's tile set (maps shared) in the vertex colour, honed, taking the same share
+ * of the sky's image light as the stucco and a little warm bounce, so a tan deck reads tan in the sun and the shade
+ * instead of sky-blue (the kit's own room tile takes the full blue sky).
+ */
+function tileMaterial(base: THREE.Material, night: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
+  const src = base as THREE.MeshStandardNodeMaterial;
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, map: src.map, normalMap: src.normalMap });
+  m.name = 'deco-tile';
+  m.aoNode = float(SKY_SEEN);
+  m.emissiveNode = vertexColor().mul(color(0xffdcb0)).mul(float(1).sub(night)).mul(BOUNCE * 0.5);
+  return m;
 }
 
 /** Glass whose tint is the record's, lit at night the way the city kit's is (kit-view.ts): a lit room, a drawn curtain. */
@@ -288,10 +370,11 @@ function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshSta
   const fromLeft = fract(lit.mul(7.1)).greaterThan(0.5);
   const curtained = fromLeft.select(across.lessThan(drawn), across.greaterThan(float(1).sub(drawn)));
   const room = ceiling.mul(middle).mul(curtained.select(float(0.3), float(1)));
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.06, metalness: 0.35 });
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.08, metalness: 0.2 });
   const tint = attribute<'vec3'>('tint', 'vec3');
-  // A little lighter up the pane, where it mirrors more sky, so a window doesn't read as one flat painted tone.
-  m.colorNode = tint.mul(mix(float(0.82), float(1.12), up));
+  // Darker low in the pane, where the room behind shows (blinds, furniture), lighter up it where it mirrors more sky, so
+  // a window doesn't read as one flat painted blue tone.
+  m.colorNode = tint.mul(mix(float(0.5), float(1.05), smoothstep(0, 0.9, up)));
   // Pale glass (glass block, frosted) is rough: a mirror-smooth pale pane flares in the sun and the moon.
   m.roughnessNode = mix(float(0.06), float(0.5), smoothstep(0.35, 0.6, tint.g));
   m.emissiveNode = bulb.mul(lit.mul(lit)).mul(room).mul(night).mul(1.1);
@@ -299,18 +382,33 @@ function glassMaterial(night: THREE.UniformNode<'float', number>): THREE.MeshSta
   return m;
 }
 
-/** Tubes and lettering: the atlas times the vertex colour, glowing a little by day and hard at night. */
+/**
+ * Tubes and lettering. By day a tube is coloured glass and a sign its painted letters (the atlas's colours); what glows
+ * is the vertex colour (the neon's), on tubes everywhere and on sign art only where the atlas's alpha marks the tube.
+ * The glow is the neon's hue normalised and deepened (its brightest channel at NEON_NIGHT), so the core keeps its colour
+ * through the tone mapping instead of burning white; the coloured halo cards carry the spill.
+ */
 function neonMaterial(atlas: THREE.Texture, night: THREE.UniformNode<'float', number>): THREE.MeshStandardNodeMaterial {
   const art = texture(atlas, uv());
-  const tint = art.rgb.mul(vertexColor());
-  const glow = attribute<'float'>('glow', 'float');
+  const vc = vertexColor();
+  const glow = attribute<'vec2'>('glow', 'vec2');
+  const onSign = glow.y;
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0, alphaTest: 0.5 });
-  m.colorNode = tint;
+  m.colorNode = mix(art.rgb.mul(vc), art.rgb, onSign);
   m.opacityNode = art.a;
-  m.emissiveNode = tint.mul(glow).mul(night.mul(3.2).add(0.6));
+  const hue = vc.div(max(max(vc.r, vc.g), max(vc.b, 0.001))).pow(1.5);
+  // On sign art: the tube (alpha 1) and, at night, the letters' faces (lit channel letters, so a sign still reads far
+  // off, where the mips blur its thin tubes into the paint); never a panel (alpha PANEL_ALPHA).
+  const tube = mix(float(1), smoothstep(0.88, 0.97, art.a), onSign);
+  const letter = mix(float(1), smoothstep(PANEL_ALPHA + 0.03, PAINT_ALPHA - 0.02, art.a), onSign);
+  const lit = night.mul(NEON_NIGHT).mul(letter).mul(tube.mul(0.45).add(0.55)).add(tube.mul(NEON_DAY));
+  m.emissiveNode = hue.mul(glow.x).mul(lit);
   m.name = 'deco-neon';
   return m;
 }
+/** The neon's glow at night and by day (brightest channel, linear). */
+const NEON_NIGHT = 2.6;
+const NEON_DAY = 0.25;
 
 function haloMaterial(atlas: THREE.Texture, night: THREE.UniformNode<'float', number>): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -351,6 +449,8 @@ export class DecoHeroesView {
   readonly ready: Promise<void>;
   private readonly owned: { dispose(): void }[] = [];
   private readonly meshes = new Map<DecoSlot, { mesh: THREE.Mesh; base: number; all: number }>();
+  /** The site's palms: one instanced mesh per sub-mesh of the game's palm model. */
+  private readonly palms: THREE.InstancedMesh[] = [];
   /** Hero centres in x/z, for the detail range. */
   private centres: [number, number][] = [];
   private detail = true;
@@ -389,7 +489,7 @@ export class DecoHeroesView {
       if (errs.length) this.problems.push(...errs);
       // A face at a time, pausing whenever a slice has run 6 ms, so no frame waits on a whole hotel.
       let slice = performance.now();
-      const steps = builder.addSteps(r, fp.outline, { atlas: atlas ?? PLAIN_ATLAS, halos: !this.ctx.bloom, ...(opts.groundY ? { groundY: opts.groundY } : {}) });
+      const steps = builder.addSteps(r, fp.outline, { atlas: atlas ?? PLAIN_ATLAS, halos: true, haloGain: this.ctx.bloom ? 0.6 : 1, ...(opts.groundY ? { groundY: opts.groundY } : {}) });
       while (!steps.next().done) {
         if (performance.now() - slice < 6) continue;
         await pause();
@@ -422,10 +522,10 @@ export class DecoHeroesView {
       return m;
     };
     const materials: Record<DecoSlot, () => THREE.Material> = {
-      wall: () => kit.material('stucco'),
+      wall: () => own(stuccoMaterial(kit.material('stucco'), kit.night)),
       glass: () => own(glassMaterial(kit.night)),
       metal: () => kit.material('metal'),
-      tile: () => kit.roomMaterial('tile'),
+      tile: () => own(tileMaterial(kit.material('tile'), kit.night)),
       paint: () => kit.material('paint'),
       neon: () => own(neonMaterial(tex, kit.night)),
       halo: () => own(haloMaterial(tex, kit.night)),
@@ -448,6 +548,52 @@ export class DecoHeroesView {
       this.group.add(mesh);
     }
     this.setDetail(this.detail);
+    if (builder.palms.length && this.ctx.models) await this.plantPalms(builder.palms, this.ctx.models);
+  }
+
+  /**
+   * The site's palms, from the game's own palm (props.ts: the street palm; on Low its lighter cut, trunk and fronds
+   * only): one instanced mesh per sub-mesh it draws. The model is the library's, shared: only the instances are ours.
+   */
+  private async plantPalms(palms: DecoPalm[], models: DecoModelSource): Promise<void> {
+    const low = this.ctx.tier === 'low';
+    const id = low && models.has(PALM_FAR_MODEL) ? PALM_FAR_MODEL : PALM_MODEL;
+    if (!models.has(id)) return;
+    const gltf = await models.gltf(id).catch(() => null);
+    if (!gltf || this.disposed) return;
+    gltf.scene.updateMatrixWorld(true);
+    const height = new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3()).y || 1;
+    const subs: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) subs.push(o as THREE.Mesh);
+    });
+    // Low draws two parts, so the palms cost two draws: the fronds (the most triangles) and the trunk (the tallest of
+    // the rest; the small parts are the leaf bases and coconuts).
+    let parts = subs;
+    if (low && subs.length > 2) {
+      const fronds = subs.reduce((a, b) => ((b.geometry.index?.count ?? 0) > (a.geometry.index?.count ?? 0) ? b : a));
+      const tall = (m: THREE.Mesh) => new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).y;
+      const trunk = subs.filter((m) => m !== fronds).reduce((a, b) => (tall(b) > tall(a) ? b : a));
+      parts = [fronds, trunk];
+    }
+    const place = new THREE.Matrix4();
+    const turn = new THREE.Quaternion();
+    const Y = new THREE.Vector3(0, 1, 0);
+    for (const src of parts) {
+      const inst = new THREE.InstancedMesh(src.geometry, src.material, palms.length);
+      inst.name = `miami-heroes:palm-${src.name}`;
+      palms.forEach((p, i) => {
+        const k = p.h / height;
+        place.compose(new THREE.Vector3(p.x, p.y, p.z), turn.setFromAxisAngle(Y, p.yaw), new THREE.Vector3(k, k, k)).multiply(src.matrixWorld);
+        inst.setMatrixAt(i, place);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.castShadow = !low;
+      inst.receiveShadow = true;
+      this.palms.push(inst);
+      this.group.add(inst);
+    }
   }
 
   private setDetail(on: boolean): void {
@@ -465,9 +611,9 @@ export class DecoHeroesView {
     if (want !== this.detail) this.setDetail(want);
   }
 
-  /** Draw calls this view adds (one per slot mesh). */
+  /** Draw calls this view adds (one per slot mesh, and per palm part). */
   get drawCalls(): number {
-    return this.meshes.size;
+    return this.meshes.size + this.palms.length;
   }
 
   dispose(): void {
@@ -475,6 +621,9 @@ export class DecoHeroesView {
     this.group.removeFromParent();
     for (const o of this.owned) o.dispose();
     this.owned.length = 0;
+    // The palms' instance buffers are ours; their geometry and material are the model's (the library's).
+    for (const p of this.palms) p.dispose();
+    this.palms.length = 0;
     this.meshes.clear();
     this.group.clear();
   }

@@ -889,7 +889,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       disposers.push(() => strip.dispose());
     }
     // Real Miami, 2 to 7 km south (docs/MIAMI-ISLAND.md): a lazy chunk, imported and built only near it (frame loop).
-    miamiMaterials = { ...streetMaterials, deco: { kit, tier: profile.tier, bloom: profile.bloom } };
+    miamiMaterials = { ...streetMaterials, deco: { kit, tier: profile.tier, bloom: profile.bloom, models: haveAssets ? assets : null } };
     // The docks' timber (the East Quay marina, Casa Luma's private dock): deck boards, pilings, cleats, fenders, ladders.
     // (The tropical keys' jetties are built with their keys, below: drawn only near them.)
     const dockMaterials = { deck: kit.material('deck'), timber: kit.material('piling') };

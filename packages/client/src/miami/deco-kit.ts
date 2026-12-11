@@ -44,14 +44,14 @@ import { hexToLinear } from '../kit/assemble';
 export const DECO_SLOTS = ['wall', 'glass', 'metal', 'tile', 'paint', 'neon', 'halo', 'water'] as const;
 export type DecoSlot = (typeof DECO_SLOTS)[number];
 
-/** Floats per vertex in a slot's `extra` attribute (glass: tint rgb; neon: glow). */
+/** Floats per vertex in a slot's `extra` attribute (glass: tint rgb; neon: glow and 1 on sign art, 0 on tubes). */
 export const DECO_EXTRA: Record<DecoSlot, { name: string; size: number } | null> = {
   wall: null,
   glass: { name: 'tint', size: 3 },
   metal: null,
   tile: null,
   paint: null,
-  neon: { name: 'glow', size: 1 },
+  neon: { name: 'glow', size: 2 },
   halo: null,
   water: null,
 };
@@ -67,6 +67,15 @@ export interface DecoPart {
   baseCount: number;
 }
 
+/** A palm a record's site stands: its foot (world), height (m) and turn. */
+export interface DecoPalm {
+  x: number;
+  y: number;
+  z: number;
+  h: number;
+  yaw: number;
+}
+
 /** A sign's lettering, resolved to colours. */
 export interface DecoSignArt {
   text: string;
@@ -75,6 +84,8 @@ export interface DecoSignArt {
   glow: number;
   vertical: boolean;
   panel: string;
+  /** The letters' painted face by day (channel letters); the neon tube round them is `colour`. */
+  day: string;
 }
 
 /** Where things are in the sign atlas, as uv rects [u0, v0, u1, v1] (v0 the bottom). */
@@ -96,8 +107,10 @@ export interface DecoOptions {
   /** Ground height under a point (Miami's land is flat at 0 for now). */
   groundY?: (x: number, z: number) => number;
   atlas?: DecoAtlas;
-  /** Additive halo cards round neon and signs (Low, which has no bloom). Light pools are drawn either way. */
+  /** Additive halo cards round neon and signs. Light pools are drawn either way. */
   halos?: boolean;
+  /** The halos' strength (1 on Low, which has no bloom; less where bloom adds its own). */
+  haloGain?: number;
 }
 
 type V3 = [number, number, number];
@@ -152,6 +165,12 @@ const TUBE = 0.045;
 
 const WINDOW_W: Partial<Record<WindowKind, number>> = { single: 0.9, pair: 1.75, triple: 2.6, wide: 2.3, glassblock: 1.2, door: 1.8, arch: 1.6 };
 
+/** Slots whose vertex colour is an albedo tint (so baked shading may darken it); glass and neon carry data there. */
+const SHADED = new Set<DecoSlot>(['wall', 'tile', 'paint']);
+/** How much a face pointing down is darkened (1 for a face pointing up or sideways, UNDERSIDE straight down). */
+const UNDERSIDE = 0.62;
+const underside = (n: V3): number => (n[1] < -0.3 ? 1 - (1 - UNDERSIDE) * Math.min(1, (-n[1] - 0.3) / 0.6) : 1);
+
 const hexNum = (hex: string) => parseInt(hex.slice(1), 16);
 const lin = (hex: string): Rgb => hexToLinear(hexNum(hex));
 const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
@@ -193,6 +212,26 @@ interface Opening {
   openR: boolean;
 }
 
+/**
+ * Something standing out of a face over its wall (an eyebrow, canopy, awning, deep band): the wall under it is baked
+ * darker, most just under it and fading over `fall` metres down (ambient occlusion in the vertex colour, as the sky's
+ * image light can't shade it). `wraps`: it carries on round a rounded corner at its end.
+ */
+interface Occluder {
+  u0: number;
+  u1: number;
+  y: number;
+  fall: number;
+  k: number;
+  wraps: boolean;
+}
+
+/** The grime along a wall's foot: this much darker at the ground, fading out by GRIME_H metres up. */
+const GRIME = 0.2;
+const GRIME_H = 1.1;
+/** Per-face tint jitter (fraction): no two faces of a building are quite the same paint or weathering. */
+const FACE_JITTER = 0.035;
+
 /** A rounded corner resolved: its arc in x/z. */
 interface Arc {
   vertex: number;
@@ -214,8 +253,11 @@ export class DecoBuilder {
   private detail = false;
   private atlas: DecoAtlas = PLAIN_ATLAS;
   private halos = false;
+  private haloGain = 1;
   /** Heroes added. */
   heroes = 0;
+  /** Palms the site items stand (the game's palm model: the view instances it; the kit only places them). */
+  readonly palms: DecoPalm[] = [];
 
   private slot(s: DecoSlot): Acc {
     let a = this.acc.get(s);
@@ -247,7 +289,10 @@ export class DecoBuilder {
   private quad(slot: DecoSlot, p: [V3, V3, V3, V3], n: V3, uvs: [number, number][], c: Rgb, ext: readonly number[] = [], cols?: Rgb[]): void {
     const s = this.slot(slot);
     const flip = dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), n) < 0;
-    const ids = p.map((q, k) => this.vert(s, q, n, uvs[k]!, cols?.[k] ?? c, ext));
+    // Undersides (eyebrows, canopies, sills, window heads) see only the ground: baked darker, so a ledge reads by day
+    // even in the shade, where the sky's image light alone left it as bright as the wall (MI5 review: flat massing).
+    const k = SHADED.has(slot) ? underside(n) : 1;
+    const ids = p.map((q, i) => this.vert(s, q, n, uvs[i]!, k === 1 ? (cols?.[i] ?? c) : shade(cols?.[i] ?? c, k), ext));
     if (flip) {
       this.tri(slot, ids[0]!, ids[2]!, ids[1]!);
       this.tri(slot, ids[0]!, ids[3]!, ids[2]!);
@@ -261,7 +306,8 @@ export class DecoBuilder {
   private tri3(slot: DecoSlot, p: [V3, V3, V3], n: V3, uvs: [number, number][], c: Rgb, ext: readonly number[] = []): void {
     const s = this.slot(slot);
     const flip = dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), n) < 0;
-    const ids = p.map((q, k) => this.vert(s, q, n, uvs[k]!, c, ext));
+    const cc = SHADED.has(slot) ? shade(c, underside(n)) : c;
+    const ids = p.map((q, k) => this.vert(s, q, n, uvs[k]!, cc, ext));
     if (flip) this.tri(slot, ids[0]!, ids[2]!, ids[1]!);
     else this.tri(slot, ids[0]!, ids[1]!, ids[2]!);
   }
@@ -322,12 +368,12 @@ export class DecoBuilder {
     const w = this.atlas.white;
     const s = this.slot('neon');
     const before = s.count;
-    this.tube('neon', a, b, TUBE / 2, colour, 6, [glow]);
+    this.tube('neon', a, b, TUBE / 2, colour, 6, [glow, 0]);
     for (let k = before * 2; k < s.uv.length; k += 2) {
       s.uv[k] = w[0];
       s.uv[k + 1] = w[1];
     }
-    if (this.halos) this.haloBar(a, b, n, 0.8, shade(colour, 0.9 * glow));
+    if (this.halos) this.haloBar(a, b, n, 0.8, shade(colour, 0.9 * glow * this.haloGain));
   }
 
   /** A soft additive bar along a-b in the plane facing `n`, `width` across. */
@@ -360,9 +406,10 @@ export class DecoBuilder {
     const r: V3 = [n[2] * (w / 2), 0, -n[0] * (w / 2)];
     const up = h / 2;
     const p = (sr: number, su: number): V3 => [c[0] + r[0] * sr, c[1] + up * su, c[2] + r[2] * sr];
-    this.quad('neon', [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [1, 1, 1], [art.glow / 3]);
+    // The vertex colour is the tube's (what glows); the art's own colours are the letters' paint by day.
+    this.quad('neon', [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], lin(art.colour), [art.glow / 3, 1]);
     if (this.halos && art.glow > 0) {
-      const glowC = shade(lin(art.colour), 0.6 * Math.min(1.5, art.glow / 3));
+      const glowC = shade(lin(art.colour), 0.6 * Math.min(1.5, art.glow / 3) * this.haloGain);
       const k = (w / 2 + 0.5) / (w / 2);
       this.spot([c[0] + n[0] * 0.04, c[1], c[2] + n[2] * 0.04], [r[0] * k, 0, r[2] * k], [0, up + 0.5, 0], n, glowC);
     }
@@ -380,6 +427,7 @@ export class DecoBuilder {
   *addSteps(r: FacadeRecord, outline: readonly (readonly [number, number])[], opts: DecoOptions = {}): Generator<void> {
     this.atlas = opts.atlas ?? PLAIN_ATLAS;
     this.halos = !!opts.halos;
+    this.haloGain = opts.haloGain ?? 1;
     this.heroes++;
     yield* new HeroBuild(this, r, outline, opts).build();
   }
@@ -451,6 +499,10 @@ class HeroBuild {
   private readonly laid: LaidBay[][] = [];
   private readonly c: { wall: Rgb; trim: Rgb; glass: Rgb; frame: Rgb; base: Rgb | null };
   private readonly sign: number;
+  /** What shades the wall being built (its face's occluders; empty on volume walls and roofs). */
+  private occ: Occluder[] = [];
+  /** Per edge, its occluders (a rounded corner takes its neighbours' wrapping ones). */
+  private readonly faceOcc: Occluder[][] = [];
 
   constructor(
     private readonly b: DecoBuilder,
@@ -597,7 +649,8 @@ class HeroBuild {
     const h = this.storeyTop(s) - b;
     if (s === 0) {
       const head = Math.max(2.2, h - 0.8);
-      if (kind === 'shopfront') return [0.45, head];
+      // Ground-floor corner glazing (round a rounded corner) is shopfront glass.
+      if (kind === 'shopfront' || kind === 'corner') return [0.45, head];
       if (kind === 'door') return [0, Math.min(head, 3.0)];
       if (kind === 'arch') return [0, Math.max(2.4, h - 0.35)];
       if (kind === 'porthole') return [b + h * 0.55, b + h * 0.55];
@@ -627,7 +680,7 @@ class HeroBuild {
   }
 
   private litValue(s: number, kind: WindowKind): number {
-    if (s === 0 && (kind === 'shopfront' || kind === 'door' || kind === 'arch')) {
+    if (s === 0 && (kind === 'shopfront' || kind === 'door' || kind === 'arch' || kind === 'corner')) {
       const use = this.r.groundUse;
       const v = use === 'cafe' || use === 'bar' || use === 'restaurant' ? 1 : use === 'lobby' ? 0.85 : use === 'shop' ? 0.8 : 0;
       this.rng.next();
@@ -641,11 +694,62 @@ class HeroBuild {
 
   // --- Faces --------------------------------------------------------------------------------------------------------
 
+  /** Edge e's tint jitter: a slight brightness and warmth shift, the same for a building id every time. */
+  private jitter(e: number): (c: Rgb) => Rgb {
+    const h = hashString(`${this.r.buildingId}:face${e}`);
+    const a = ((h & 1023) / 1023 - 0.5) * 2 * FACE_JITTER;
+    const w = (((h >>> 10) & 1023) / 1023 - 0.5) * FACE_JITTER;
+    return (c) => [c[0] * (1 + a + w), c[1] * (1 + a), c[2] * (1 + a - w)];
+  }
+
+  /** What shades a face's wall: its eyebrows, canopies, awnings and deep bands. */
+  private occluders(spec: FaceSpec | undefined, ua: number, ub: number): Occluder[] {
+    const out: Occluder[] = [];
+    const add = (u0: number, u1: number, y: number, depth: number, wraps = false) => {
+      if (depth < 0.12) return;
+      out.push({ u0, u1, y, fall: Math.min(2.4, Math.max(0.4, depth * 1.5)), k: Math.min(0.42, 0.16 + depth * 0.2), wraps });
+    };
+    for (const ft of spec?.features ?? []) {
+      if (ft.type === 'eyebrow') for (const y of [...(ft.y ?? []), ...(ft.storeys ?? []).map((s) => this.eyebrowY(s))]) add(ft.u0 ?? ua, ft.u1 ?? ub, y, ft.out, !!ft.wrap);
+      else if (ft.type === 'canopy') add(ft.u0, ft.u1, ft.y, ft.out);
+      else if (ft.type === 'awning') add(ft.u0, ft.u1, ft.y - (ft.drop ?? ft.out * 0.55) * 0.5, ft.out);
+      else if (ft.type === 'band' && (ft.out ?? 0) >= 0.12) add(ft.u0 ?? ua, ft.u1 ?? ub, ft.y0, ft.out ?? 0);
+    }
+    return out;
+  }
+
+  /** The baked shading at (u, y) on the wall being built: grime at the foot, darker under what stands out over it. */
+  private ao(u: number, y: number, occ: Occluder[] = this.occ): number {
+    let k = 1 - GRIME * Math.min(1, Math.max(0, 1 - y / GRIME_H));
+    for (const o of occ) if (u >= o.u0 - 1e-3 && u <= o.u1 + 1e-3 && y <= o.y + 1e-3) k *= 1 - o.k * Math.min(1, Math.max(0, 1 - (o.y - y) / o.fall));
+    return k;
+  }
+
+  /** Heights between y0 and y1 where the baked shading bends (so a wall panel is cut there and its colours ramp true). */
+  private aoCuts(y0: number, y1: number, occ: Occluder[] = this.occ): number[] {
+    const ys = [0, GRIME_H, ...occ.flatMap((o) => [o.y, o.y - o.fall])];
+    return ys.filter((y) => y > y0 + 1e-3 && y < y1 - 1e-3);
+  }
+
+  /** A wall rectangle in the face plane, its corners shaded by `ao`, cut where an occluder's run starts or ends. */
+  private wallRect(f: Frame, u0: number, u1: number, y0: number, y1: number, o: number, c: Rgb): void {
+    if (u1 - u0 < 1e-4 || y1 - y0 < 1e-4) return;
+    const us = [u0, ...this.occ.filter((x) => x.y > y0 && x.y - x.fall < y1).flatMap((x) => [x.u0, x.u1]).filter((u) => u > u0 + 1e-3 && u < u1 - 1e-3).sort((a, b) => a - b), u1];
+    const n = D(f, 0, 0, 1);
+    for (let i = 0; i + 1 < us.length; i++) {
+      const [a, z] = [us[i]!, us[i + 1]!];
+      if (z - a < 1e-4) continue;
+      const cols: Rgb[] = [shade(c, this.ao(a, y0)), shade(c, this.ao(z, y0)), shade(c, this.ao(z, y1)), shade(c, this.ao(a, y1))];
+      this.b._quad('wall', [P(f, a, y0, o), P(f, z, y0, o), P(f, z, y1, o), P(f, a, y1, o)], n, [[a, y0], [z, y0], [z, y1], [a, y1]], c, [], cols);
+    }
+  }
+
   private layBays(e: number): LaidBay[] {
     const f = this.frames[e]!;
     const spec = this.specs[e] ?? (this.r.defaultFace as FaceSpec | undefined);
     const [ua, ub] = this.runs[e]!;
-    const faceColour = this.col(spec?.colour);
+    const jit = this.jitter(e);
+    const faceColour = jit(this.col(spec?.colour));
     const roundL = !!this.arcAt(e, 'L');
     const roundR = !!this.arcAt(e, 'R');
     let bays: Bay[];
@@ -685,7 +789,7 @@ class HeroBuild {
           out: bay.out ?? 0,
           top: bay.top ?? this.roof,
           setback: bay.setback ?? 2.5,
-          colour: bay.colour ? this.col(bay.colour) : faceColour,
+          colour: bay.colour ? jit(this.col(bay.colour)) : faceColour,
           spec: bay,
           roundL: roundL && Math.abs(u0 - ua) < 1e-6,
           roundR: roundR && Math.abs(u1 - ub) < 1e-6,
@@ -717,14 +821,15 @@ class HeroBuild {
         const joins = (o: LaidBay | undefined) => !!o && o.out === bay.out && ['ribbon', 'corner'].includes(this.kindAt(o.spec.windows, s)) && (kind === 'ribbon' || kind === 'corner');
         const openL = joins(prev) || (kind === 'corner' && bay.roundL);
         const openR = joins(next) || (kind === 'corner' && bay.roundR);
-        const margin = kind === 'shopfront' ? 0.25 : 0.3;
+        const shop = kind === 'shopfront' || (kind === 'corner' && s === 0);
+        const margin = shop ? 0.25 : 0.3;
         const u0 = openL ? bay.u0 : bay.u0 + Math.min(margin, w * 0.2);
         const u1 = openR ? bay.u1 : bay.u1 - Math.min(margin, w * 0.2);
         if (u1 - u0 < 0.3) continue;
-        const pitch = kind === 'shopfront' ? 1.6 : 1.15;
+        const pitch = shop ? 1.6 : 1.15;
         const k = Math.max(1, Math.round((u1 - u0) / pitch));
         const vbars = Array.from({ length: k - 1 }, (_, i) => u0 + ((i + 1) * (u1 - u0)) / k);
-        const hbars = kind === 'shopfront' ? [Math.max(sill + 0.5, head - 0.6)] : [];
+        const hbars = shop ? [Math.max(sill + 0.5, head - 0.6)] : [];
         ops.push({ u0, u1, y0: sill, y1: head, kind, lit, vbars, hbars, openL, openR });
         continue;
       }
@@ -751,7 +856,7 @@ class HeroBuild {
   private featureOpenings(spec: FaceSpec | undefined): Opening[] {
     const ops: Opening[] = [];
     for (const ft of spec?.features ?? []) {
-      if (ft.type === 'porthole') ops.push({ u0: ft.u - ft.r, u1: ft.u + ft.r, y0: ft.y - ft.r, y1: ft.y + ft.r, kind: 'porthole', lit: this.litValue(1, 'porthole'), vbars: [], hbars: [], openL: false, openR: false });
+      if (ft.type === 'porthole' && ft.lit !== false) ops.push({ u0: ft.u - ft.r, u1: ft.u + ft.r, y0: ft.y - ft.r, y1: ft.y + ft.r, kind: 'porthole', lit: this.litValue(1, 'porthole'), vbars: [], hbars: [], openL: false, openR: false });
       if (ft.type === 'glassblock') {
         const vbars: number[] = [];
         const hbars: number[] = [];
@@ -771,6 +876,8 @@ class HeroBuild {
     this.laid[e] = bays;
     const [ua, ub] = this.runs[e]!;
     if (ub - ua < 0.02) return;
+    this.occ = this.occluders(spec, ua, ub);
+    this.faceOcc[e] = this.occ;
     const extra = this.featureOpenings(spec);
     const yb = -SINK;
     bays.forEach((bay, i) => {
@@ -802,6 +909,7 @@ class HeroBuild {
       if (this.c.base) this.plinth(f, bay, ops);
     });
     this.returns(f, bays, ua, ub, yb);
+    this.occ = [];
     for (const ft of spec?.features ?? []) this.feature(e, f, ft);
   }
 
@@ -820,7 +928,7 @@ class HeroBuild {
   private returns(f: Frame, bays: LaidBay[], ua: number, ub: number, yb: number): void {
     const prof = (bay: LaidBay | null, y: number): number => (!bay ? 0 : y < Math.min(bay.top, this.roof) ? bay.out : bay.top < this.roof ? -bay.setback : bay.out);
     const cuts = (a: LaidBay | null, c: LaidBay | null) =>
-      [...new Set([yb, this.roof, ...[a, c].flatMap((x) => (x && x.top < this.roof ? [x.top] : []))])].filter((y) => y >= yb && y <= this.roof).sort((p, q) => p - q);
+      [...new Set([yb, this.roof, ...this.aoCuts(yb, this.roof), ...[a, c].flatMap((x) => (x && x.top < this.roof ? [x.top] : []))])].filter((y) => y >= yb && y <= this.roof).sort((p, q) => p - q);
     const edge = (u: number, left: LaidBay | null, right: LaidBay | null) => {
       const ys = cuts(left, right);
       for (let k = 0; k + 1 < ys.length; k++) {
@@ -834,7 +942,8 @@ class HeroBuild {
         const c = (leftProud ? left : right)?.colour ?? this.c.wall;
         const [o0, o1] = [Math.min(oL, oR), Math.max(oL, oR)];
         const n = D(f, leftProud ? 1 : -1, 0, 0);
-        this.b._quad('wall', [P(f, u, y0, o0), P(f, u, y0, o1), P(f, u, y1, o1), P(f, u, y1, o0)], n, [[o0, y0], [o1, y0], [o1, y1], [o0, y1]], c);
+        const [k0, k1] = [this.ao(u, y0), this.ao(u, y1)];
+        this.b._quad('wall', [P(f, u, y0, o0), P(f, u, y0, o1), P(f, u, y1, o1), P(f, u, y1, o0)], n, [[o0, y0], [o1, y0], [o1, y1], [o0, y1]], c, [], [shade(c, k0), shade(c, k0), shade(c, k1), shade(c, k1)]);
       }
     };
     if (!bays.length) return;
@@ -855,18 +964,18 @@ class HeroBuild {
     // Drop any hole that overlaps one already kept.
     const kept: typeof holes = [];
     for (const h of holes) if (!kept.some((k) => h.u0 < k.u1 - 1e-6 && h.u1 > k.u0 + 1e-6 && h.y0 < k.y1 - 1e-6 && h.y1 > k.y0 + 1e-6)) kept.push(h);
-    const ys = [...new Set([y0, y1, ...kept.flatMap((h) => [h.y0, h.y1])])].sort((a, b) => a - b);
+    const ys = [...new Set([y0, y1, ...kept.flatMap((h) => [h.y0, h.y1]), ...this.aoCuts(y0, y1)])].sort((a, b) => a - b);
     for (let k = 0; k + 1 < ys.length; k++) {
       const [ya, yc] = [ys[k]!, ys[k + 1]!];
       if (yc - ya < 1e-5) continue;
       let u = u0;
       for (const h of kept) {
         if (h.y0 <= ya + 1e-6 && h.y1 >= yc - 1e-6) {
-          this.b._front(f, 'wall', u, h.u0, ya, yc, o, c);
+          this.wallRect(f, u, h.u0, ya, yc, o, c);
           u = Math.max(u, h.u1);
         }
       }
-      this.b._front(f, 'wall', u, u1, ya, yc, o, c);
+      this.wallRect(f, u, u1, ya, yc, o, c);
     }
     // Fill the corners round arches and portholes.
     for (const h of kept) {
@@ -912,7 +1021,8 @@ class HeroBuild {
     const arch = op.kind === 'arch';
     const rr = (u1 - u0) / 2;
     const spring = arch ? Math.max(y0, y1 - rr) : y1;
-    // Reveals (the wall's thickness round the opening), in the wall's colour: they catch the light and the shadow.
+    // Reveals (the wall's thickness round the opening), in the wall's colour a little shaded (they see less sky).
+    wallC = shade(wallC, 0.86);
     if (!op.openL) b._quad('wall', [P(f, u0, y0, o), P(f, u0, y0, g), P(f, u0, spring, g), P(f, u0, spring, o)], D(f, 1, 0, 0), [[o, y0], [g, y0], [g, spring], [o, spring]], wallC);
     if (!op.openR) b._quad('wall', [P(f, u1, y0, o), P(f, u1, y0, g), P(f, u1, spring, g), P(f, u1, spring, o)], D(f, -1, 0, 0), [[o, y0], [g, y0], [g, spring], [o, spring]], wallC);
     if (!arch) b._quad('wall', [P(f, u0, y1, o), P(f, u1, y1, o), P(f, u1, y1, g), P(f, u0, y1, g)], [0, -1, 0], [[u0, o], [u1, o], [u1, g], [u0, g]], wallC);
@@ -1011,13 +1121,32 @@ class HeroBuild {
   /** The corner-wrap window bands on an arc: storeys where the bay on either side wraps round it. */
   /** The wall colour round a rounded corner: the incoming face's end bay's (or the other's), else the record's. */
   private arcColour(arc: Arc): Rgb {
+    return this.arcEnds(arc)[0];
+  }
+
+  /** The wall colour at each end of a rounded corner: the end bay's of the incoming face and of the outgoing one. */
+  private arcEnds(arc: Arc): [Rgb, Rgb] {
     const n = this.n;
-    for (const e of [(arc.vertex - 1 + n) % n, arc.vertex]) {
+    const ends = [(arc.vertex - 1 + n) % n, arc.vertex].map((e) => {
       const bays = this.laid[e] ?? [];
-      const bay = this.uAtVertex(e, arc.vertex) === 0 ? bays[0] : bays[bays.length - 1];
-      if (bay) return bay.colour;
+      return (this.uAtVertex(e, arc.vertex) === 0 ? bays[0] : bays[bays.length - 1])?.colour;
+    });
+    const a = ends[0] ?? ends[1] ?? this.c.wall;
+    return [a, ends[1] ?? a];
+  }
+
+  /** What shades a rounded corner's wall: the wrapping occluders of either face that reach it (u ignored). */
+  private arcOccluders(arc: Arc): Occluder[] {
+    const n = this.n;
+    const out: Occluder[] = [];
+    for (const e of [(arc.vertex - 1 + n) % n, arc.vertex]) {
+      const uEnd = this.uAtVertex(e, arc.vertex) === 0 ? this.runs[e]![0] : this.runs[e]![1];
+      for (const o of this.faceOcc[e] ?? []) {
+        if (!o.wraps || uEnd < o.u0 - 0.1 || uEnd > o.u1 + 0.1) continue;
+        if (!out.some((x) => Math.abs(x.y - o.y) < 0.05)) out.push({ ...o, u0: -Infinity, u1: Infinity });
+      }
     }
-    return this.c.wall;
+    return out;
   }
 
   private arcBands(arc: Arc): [number, number][] {
@@ -1031,7 +1160,7 @@ class HeroBuild {
     const a = endBay(ein);
     const c = endBay(eout);
     const bands: [number, number][] = [];
-    for (let s = 1; s < this.floors; s++) {
+    for (let s = 0; s < this.floors; s++) {
       const ka = a ? this.kindAt(a.spec.windows, s) : 'none';
       const kc = c ? this.kindAt(c.spec.windows, s) : 'none';
       if (ka === 'corner' || kc === 'corner') {
@@ -1054,19 +1183,37 @@ class HeroBuild {
       y = s1;
     }
     solid.push([y, this.roof]);
+    // Cut the solid runs where the baked shading bends (grime, the wrapping eyebrows' shadow).
+    const occ = this.arcOccluders(arc);
+    const rows: [number, number][] = solid.flatMap(([ya, yc]) => {
+      const ys = [ya, ...this.aoCuts(ya, yc, occ).sort((p, q) => p - q), yc];
+      return ys.slice(0, -1).map((v, i): [number, number] => [v, ys[i + 1]!]);
+    });
     const at = (t: number, rad: number, yy: number): V3 => [arc.cx + Math.cos(t) * rad, this.y0 + yy, arc.cz + Math.sin(t) * rad];
     const nrm = (t: number): V3 => [Math.cos(t), 0, Math.sin(t)];
     const g = arc.r - WIN_DEPTH;
     const wallC = this.arcColour(arc);
-    const lits = bands.map(() => this.litValue(1, 'corner'));
+    // The two faces' tints blend round the corner (each face has its own jitter); the arc runs from a0 at the incoming
+    // face's tangent point or the outgoing one's.
+    const [ca, cb] = this.arcEnds(arc);
+    const [px, pz] = this.outline[(arc.vertex - 1 + this.n) % this.n]!;
+    const fromIn = Math.hypot(arc.cx + Math.cos(arc.a0) * arc.r - px, arc.cz + Math.sin(arc.a0) * arc.r - pz) < Math.hypot(arc.cx + Math.cos(arc.a1) * arc.r - px, arc.cz + Math.sin(arc.a1) * arc.r - pz);
+    const tint = (t: number): Rgb => {
+      const k = fromIn ? t : 1 - t;
+      return [ca[0] + (cb[0] - ca[0]) * k, ca[1] + (cb[1] - ca[1]) * k, ca[2] + (cb[2] - ca[2]) * k];
+    };
+    // Ground-floor corner glass is the shop's (lit by its use); upper bands are rooms.
+    const lits = bands.map(([sa]) => (sa < this.r.groundM ? this.litValue(0, 'corner') : this.litValue(1, 'corner')));
     for (let k = 0; k < segs; k++) {
       const t0 = arc.a0 + ((arc.a1 - arc.a0) * k) / segs;
       const t1 = arc.a0 + ((arc.a1 - arc.a0) * (k + 1)) / segs;
       const tm = (t0 + t1) / 2;
       const [s0, s1] = [(k / segs) * Math.abs(arc.a1 - arc.a0) * arc.r, ((k + 1) / segs) * Math.abs(arc.a1 - arc.a0) * arc.r];
-      for (const [ya, yc] of solid) {
+      for (const [ya, yc] of rows) {
         if (yc - ya < 1e-4) continue;
-        b._quad('wall', [at(t0, arc.r, ya), at(t1, arc.r, ya), at(t1, arc.r, yc), at(t0, arc.r, yc)], nrm(tm), [[s0, ya], [s1, ya], [s1, yc], [s0, yc]], wallC);
+        const [c0, c1] = [tint(k / segs), tint((k + 1) / segs)];
+        const [ka, kc] = [this.ao(0, ya, occ), this.ao(0, yc, occ)];
+        b._quad('wall', [at(t0, arc.r, ya), at(t1, arc.r, ya), at(t1, arc.r, yc), at(t0, arc.r, yc)], nrm(tm), [[s0, ya], [s1, ya], [s1, yc], [s0, yc]], wallC, [], [shade(c0, ka), shade(c1, ka), shade(c1, kc), shade(c0, kc)]);
       }
       for (const [bi, [sa, sc]] of bands.entries()) {
         const lit = lits[bi]!;
@@ -1387,10 +1534,21 @@ class HeroBuild {
         break;
       case 'pylon': {
         const c = this.col(ft.colour, 'wall');
-        const o = ft.out ?? 0;
-        const y0 = ft.y0 ?? (o > 0.01 ? 0 : this.deck);
-        b._box(f, 'wall', ft.u0, ft.u1, y0 - (y0 <= 0 ? SINK : 0), ft.y1, -0.9, Math.max(o, 0.02), c, ['bottom']);
-        b._box(f, 'wall', ft.u0 - 0.06, ft.u1 + 0.06, ft.y1, ft.y1 + 0.12, -0.96, Math.max(o, 0.02) + 0.06, this.c.trim, ['bottom']);
+        const o = Math.max(ft.out ?? 0, 0.02);
+        const y0 = ft.y0 ?? ((ft.out ?? 0) > 0.01 ? 0 : this.deck);
+        const back = -(ft.depth ?? 0.9);
+        b._box(f, 'wall', ft.u0, ft.u1, y0 - (y0 <= 0 ? SINK : 0), ft.y1, back, o, c, ['bottom']);
+        // Its coping, then any stepped top: each tier narrower each side by its inset, with its own thin coping.
+        b._box(f, 'wall', ft.u0 - 0.06, ft.u1 + 0.06, ft.y1, ft.y1 + 0.12, back - 0.06, o + 0.06, this.c.trim, ['bottom']);
+        let [ya, inset] = [ft.y1 + 0.12, 0];
+        for (const st of ft.steps ?? []) {
+          inset += st.inset;
+          const [a, z] = [ft.u0 + inset, ft.u1 - inset];
+          if (z - a < 0.1 || st.h <= 0) break;
+          b._box(f, 'wall', a, z, ya - 0.02, ya + st.h, back + inset * 0.5, o - Math.min(inset * 0.5, o * 0.5), c, ['bottom']);
+          b._box(f, 'wall', a - 0.04, z + 0.04, ya + st.h, ya + st.h + 0.08, back + inset * 0.5 - 0.04, o - Math.min(inset * 0.5, o * 0.5) + 0.04, this.c.trim, ['bottom']);
+          ya += st.h + 0.08;
+        }
         break;
       }
       case 'sign':
@@ -1429,8 +1587,11 @@ class HeroBuild {
         this.porch(e, f, ft);
         break;
       case 'porthole':
+        // A lit porthole is cut as an opening with the face's bays (featureOpenings); an unlit one is a metal disc.
+        if (ft.lit === false) this.disc3(f, ft.u, ft.y, ft.r, this.col(ft.colour, 'frame'));
+        break;
       case 'glassblock':
-        // Cut as openings with the face's bays (featureOpenings).
+        // Cut as an opening with the face's bays (featureOpenings).
         break;
       case 'neonLine':
         b._neonTube(P(f, ft.u0, ft.y, ft.out ?? 0.08), P(f, ft.u1, ft.y, ft.out ?? 0.08), this.col(ft.colour, 'neon'), wallN);
@@ -1502,6 +1663,7 @@ class HeroBuild {
       glow: s.glow ?? 3,
       vertical: s.vertical ?? onFin,
       panel: colourOf(this.r, s.panel, 'wall'),
+      day: s.day ? colourOf(this.r, s.day, 'neon') : defaultDayPaint(colourOf(this.r, s.colour, 'neon'), s.style ?? 'letters', s.glow ?? 3),
     };
   }
 
@@ -1549,10 +1711,18 @@ class HeroBuild {
       const span = shape === 'stepped' ? H * 0.62 : H;
       const wM = flat * 0.84;
       const hM = span * 0.92;
+      const face = ft.signFace ?? 'flanks';
       // Letters up both flanks, each reading from its own side.
-      for (const s of [-1, 1] as const) {
-        const u = s < 0 ? u0 - 0.012 : u1 + 0.012;
-        this.b._signQuad(P(f, u, ft.y0 + span / 2, flat * 0.5), D(f, s, 0, 0), wM, art.vertical ? hM : Math.min(hM, wM * 0.3), art);
+      if (face !== 'front')
+        for (const s of [-1, 1] as const) {
+          const u = s < 0 ? u0 - 0.012 : u1 + 0.012;
+          this.b._signQuad(P(f, u, ft.y0 + span / 2, flat * 0.5), D(f, s, 0, 0), wM, art.vertical ? hM : Math.min(hM, wM * 0.3), art);
+        }
+      // Down the front edge, to the street: as wide as the blade (on a round nose, just proud of its crown).
+      if (face !== 'flanks') {
+        const o = (shape === 'stepped' ? ft.out : flat + (shape === 'round' ? ft.w / 2 : 0)) + 0.015;
+        const w = ft.w * 0.86;
+        this.b._signQuad(P(f, ft.u, ft.y0 + span / 2, o), D(f, 0, 0, 1), w, art.vertical ? hM : Math.min(hM, w * 0.3), art);
       }
     }
   }
@@ -1605,18 +1775,27 @@ class HeroBuild {
     }
   }
 
-  private porch(e: number, f: Frame, ft: Extract<Feature, { type: 'porch' }>): void {
+  /**
+   * A porch along edge e. `open` leaves out the side rail and trim at an end where the porch carries on (round a corner);
+   * a porch with `wrap` carries itself round each rounded (or sharp) corner its run reaches and on along the next face.
+   */
+  private porch(e: number, f: Frame, ft: Extract<Feature, { type: 'porch' }>, open: { L?: boolean; R?: boolean } = {}): void {
     const b = this.b;
     const [ua, ub] = this.runs[e]!;
+    const wrapL = !!ft.wrap && (ft.u0 ?? ua) <= ua + 0.05;
+    const wrapR = !!ft.wrap && (ft.u1 ?? ub) >= ub - 0.05;
+    // At a sharp corner the wrap's leg on the next face covers the corner square; here the porch stops at the wall.
     const u0 = ft.u0 ?? ua;
     const u1 = ft.u1 ?? ub;
+    const openL = open.L || wrapL;
+    const openR = open.R || wrapR;
     const h = ft.h ?? 0.5;
     const floor = this.col(ft.colour, 'porch');
     const side = this.c.base ?? this.c.trim;
     // The terrace: terrazzo on top, stucco round its edge.
     b._box(f, 'tile', u0, u1, h - 0.02, h, 0, ft.out, floor, ['back', 'bottom', 'left', 'right', 'front']);
-    b._box(f, 'wall', u0, u1, -SINK, h - 0.02, 0, ft.out, side, ['back', 'bottom', 'top']);
-    b._box(f, 'wall', u0 - 0.03, u1 + 0.03, h - 0.06, h + 0.02, ft.out - 0.05, ft.out + 0.04, this.c.trim, ['back', 'bottom']);
+    b._box(f, 'wall', u0, u1, -SINK, h - 0.02, 0, ft.out, side, ['back', 'bottom', 'top', ...(openL ? ['left'] : []), ...(openR ? ['right'] : [])]);
+    b._box(f, 'wall', u0 - (openL ? 0 : 0.03), u1 + (openR ? 0 : 0.03), h - 0.06, h + 0.02, ft.out - 0.05, ft.out + 0.04, this.c.trim, ['back', 'bottom', ...(openL ? ['left'] : []), ...(openR ? ['right'] : [])]);
     const mid = (u0 + u1) / 2;
     const stepW = ft.steps ? Math.min(3.2, (u1 - u0) * 0.3) : 0;
     if (ft.steps) {
@@ -1639,38 +1818,165 @@ class HeroBuild {
     }
     if (ft.rail ?? true) {
       const gaps: [number, number][] = stepW ? [[mid - stepW / 2, mid + stepW / 2]] : [];
-      this.rail(f, u0 + 0.05, u1 - 0.05, h, ft.out - 0.08, this.c.frame, gaps);
+      this.rail(f, u0 + (openL ? 0 : 0.05), u1 - (openR ? 0 : 0.05), h, ft.out - 0.08, this.c.frame, gaps);
       // The sides.
       const was = b._setDetail(true);
-      for (const u of [u0 + 0.05, u1 - 0.05]) {
+      for (const [u, isOpen] of [[u0 + 0.05, openL], [u1 - 0.05, openR]] as const) {
+        if (isOpen) continue;
         b._tube('metal', P(f, u, h + 0.95, 0.05), P(f, u, h + 0.95, ft.out - 0.08), 0.022, this.c.frame, 5);
         b._tube('metal', P(f, u, h + 0.45, 0.05), P(f, u, h + 0.45, ft.out - 0.08), 0.015, this.c.frame, 4);
       }
       b._setDetail(was);
     }
-    // Café tables with two chairs each (simple: real café furniture can replace them).
+    // Café tables with two chairs each (simple: real café furniture can replace them), some under an umbrella.
     const tables = ft.cafe ?? 0;
+    const shades = Math.min(tables, ft.umbrellas ?? 0);
     if (tables > 0 && ft.out > 1.6) {
-      const was = b._setDetail(true);
       const usable = (u1 - u0 - 1.2) / tables;
       for (let k = 0; k < tables; k++) {
         const u = u0 + 0.6 + usable * (k + 0.5);
         if (stepW && Math.abs(u - mid) < stepW / 2 + 0.5) continue;
         const o = ft.out * 0.5;
-        const top = P(f, u, h + 0.74, o);
-        this.disc(top, 0.36, 0.03, lin('#f2efe8'));
-        b._tube('metal', P(f, u, h, o), P(f, u, h + 0.73, o), 0.03, lin('#2b2b2b'), 5);
-        for (const s of [-1, 1] as const) {
-          const cu = u + s * 0.62;
-          b._box(f, 'paint', cu - 0.21, cu + 0.21, h + 0.44, h + 0.48, o - 0.21, o + 0.21, lin('#2f2a26'), []);
-          b._box(f, 'paint', s < 0 ? cu - 0.21 : cu + 0.17, s < 0 ? cu - 0.17 : cu + 0.21, h + 0.48, h + 0.92, o - 0.21, o + 0.21, lin('#2f2a26'), []);
-          for (const [du, dO] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]] as const) b._box(f, 'metal', cu + du - 0.015, cu + du + 0.015, h, h + 0.44, o + dO - 0.015, o + dO + 0.015, lin('#2b2b2b'), ['top', 'bottom', 'back']);
+        this.cafeTable(f, u, o, h);
+        // Umbrellas over every (tables / umbrellas)-th table, sized to the porch (under the storey above).
+        if (shades && Math.floor(((k + 1) * shades) / tables) > Math.floor((k * shades) / tables)) {
+          const r = Math.min(1.35, ft.out * 0.5 - 0.15, usable * 0.55);
+          const pole = Math.min(2.3, this.r.groundM - h - 0.55);
+          if (r > 0.5 && pole > 1.7) this.umbrella(P(f, u, h, o), r, pole, this.col(ft.umbrella, 'awning'), null, f.ux, f.uz);
         }
       }
-      b._setDetail(was);
     }
     // The porch ceiling's glow at night.
     if (this.r.groundUse) b._spot(P(f, mid, h + 0.02, ft.out / 2), D(f, (u1 - u0) / 2, 0, 0), D(f, 0, 0, ft.out / 2 + 0.5), [0, 1, 0], shade(lin('#ffc47a'), 0.28));
+    if (ft.wrap && !open.L && !open.R) {
+      if (wrapL) this.porchWrap(e, 'L', ft);
+      if (wrapR) this.porchWrap(e, 'R', ft);
+    }
+  }
+
+  /** A café table with a chair each side (along u), standing on y = h at (u, o) in frame f (detail). */
+  private cafeTable(f: Frame, u: number, o: number, h: number): void {
+    const b = this.b;
+    const was = b._setDetail(true);
+    this.disc(P(f, u, h + 0.74, o), 0.36, 0.03, lin('#f2efe8'));
+    b._tube('metal', P(f, u, h, o), P(f, u, h + 0.73, o), 0.03, lin('#2b2b2b'), 5);
+    for (const s of [-1, 1] as const) {
+      const cu = u + s * 0.62;
+      b._box(f, 'paint', cu - 0.21, cu + 0.21, h + 0.44, h + 0.48, o - 0.21, o + 0.21, lin('#2f2a26'), []);
+      b._box(f, 'paint', s < 0 ? cu - 0.21 : cu + 0.17, s < 0 ? cu - 0.17 : cu + 0.21, h + 0.48, h + 0.92, o - 0.21, o + 0.21, lin('#2f2a26'), []);
+      for (const [du, dO] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]] as const) b._box(f, 'metal', cu + du - 0.015, cu + du + 0.015, h, h + 0.44, o + dO - 0.015, o + dO + 0.015, lin('#2b2b2b'), ['top', 'bottom', 'back']);
+    }
+    b._setDetail(was);
+  }
+
+  /** Carries a wrapping porch round edge e's end: an arc sector round a rounded corner, then a leg on the next face. */
+  private porchWrap(e: number, end: 'L' | 'R', ft: Extract<Feature, { type: 'porch' }>): void {
+    const b = this.b;
+    const h = ft.h ?? 0.5;
+    const floor = this.col(ft.colour, 'porch');
+    const side = this.c.base ?? this.c.trim;
+    const arc = this.arcAt(e, end);
+    let left = ft.wrap ?? 0;
+    if (arc) {
+      const segs = 12;
+      const at = (t: number, rad: number, yy: number): V3 => [arc.cx + Math.cos(t) * rad, this.y0 + yy, arc.cz + Math.sin(t) * rad];
+      const ro = arc.r + ft.out;
+      const ri = arc.r - 0.02;
+      const railR = ro - 0.08;
+      const was = b._setDetail(true);
+      for (let k = 0; k < segs; k++) {
+        const t0 = arc.a0 + ((arc.a1 - arc.a0) * k) / segs;
+        const t1 = arc.a0 + ((arc.a1 - arc.a0) * (k + 1)) / segs;
+        const tm = (t0 + t1) / 2;
+        const nOut: V3 = [Math.cos(tm), 0, Math.sin(tm)];
+        b._setDetail(false);
+        b._quad('tile', [at(t0, ri, h), at(t1, ri, h), at(t1, ro, h), at(t0, ro, h)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], floor);
+        b._quad('wall', [at(t0, ro, -SINK), at(t1, ro, -SINK), at(t1, ro, h - 0.02), at(t0, ro, h - 0.02)], nOut, [[0, 0], [1, 0], [1, h], [0, h]], side);
+        // The trim lip round the edge.
+        b._quad('wall', [at(t0, ro - 0.05, h + 0.02), at(t1, ro - 0.05, h + 0.02), at(t1, ro + 0.04, h + 0.02), at(t0, ro + 0.04, h + 0.02)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], this.c.trim);
+        b._quad('wall', [at(t0, ro + 0.04, h - 0.06), at(t1, ro + 0.04, h - 0.06), at(t1, ro + 0.04, h + 0.02), at(t0, ro + 0.04, h + 0.02)], nOut, [[0, 0], [1, 0], [1, 0.08], [0, 0.08]], this.c.trim);
+        if (ft.rail ?? true) {
+          b._setDetail(true);
+          b._tube('metal', at(t0, railR, h + 0.95), at(t1, railR, h + 0.95), 0.024, this.c.frame, 6);
+          b._tube('metal', at(t0, railR, h + 0.45), at(t1, railR, h + 0.45), 0.016, this.c.frame, 4);
+          if (k % 3 === 0) b._tube('metal', at(t0, railR, h), at(t0, railR, h + 0.95), 0.02, this.c.frame, 4);
+        }
+      }
+      b._setDetail(was);
+      left -= Math.abs(arc.a1 - arc.a0) * arc.r;
+    }
+    if (left <= 0.3) return;
+    // The leg on the next face, from the shared corner (past it by the porch's depth at a sharp corner, to fill the
+    // corner square).
+    const n = this.n;
+    const vertex = (this.uStart[e] === 0) === (end === 'L') ? e : (e + 1) % n;
+    const other = vertex === e ? (e - 1 + n) % n : (e + 1) % n;
+    const [oa, ob] = this.runs[other]!;
+    const fromLeft = this.uAtVertex(other, vertex) === 0;
+    const past = arc ? 0 : ft.out;
+    const leg: Extract<Feature, { type: 'porch' }> = {
+      ...ft,
+      u0: fromLeft ? oa - past : Math.max(oa, ob - left),
+      u1: fromLeft ? Math.min(ob, oa + left) : ob + past,
+      steps: false,
+      columns: 0,
+      cafe: Math.floor(left / 3.2),
+      umbrellas: Math.min(ft.umbrellas ?? 0, Math.floor(left / 6.4)),
+      wrap: 0,
+    };
+    this.porch(other, this.frame(other), leg, fromLeft ? { L: true } : { R: true });
+  }
+
+  /**
+   * A café or pool umbrella standing at `base` (world): a pole `pole` tall, an eight-panel canopy `r` across its
+   * rim, with a short valance; panels alternate `stripe` if given. `ux, uz` square it to a face.
+   */
+  private umbrella(base: V3, r: number, pole: number, c: Rgb, stripe: Rgb | null, ux = 1, uz = 0): void {
+    const b = this.b;
+    const panels = 8;
+    const rim = base[1] + pole;
+    const apex: V3 = [base[0], rim + r * 0.32, base[2]];
+    const yaw = Math.atan2(uz, ux) + Math.PI / panels;
+    const pt = (k: number, rad: number, y: number): V3 => [base[0] + Math.cos(yaw + (k / panels) * Math.PI * 2) * rad, y, base[2] + Math.sin(yaw + (k / panels) * Math.PI * 2) * rad];
+    for (let k = 0; k < panels; k++) {
+      const cc = stripe && k % 2 ? stripe : c;
+      const [a, z] = [pt(k, r, rim), pt(k + 1, r, rim)];
+      const nUp = cross(sub(z, apex), sub(a, apex));
+      const l = Math.hypot(...nUp) || 1;
+      const n: V3 = [nUp[0] / l, nUp[1] / l, nUp[2] / l];
+      const up: V3 = n[1] > 0 ? n : [-n[0], -n[1], -n[2]];
+      b._tri3('paint', [apex, a, z], up, [[0.5, 1], [0, 0], [1, 0]], cc);
+      b._tri3('paint', [apex, z, a], [-up[0], -up[1], -up[2]], [[0.5, 1], [1, 0], [0, 0]], cc);
+      // The valance: a short skirt round the rim.
+      const [a2, z2] = [pt(k, r, rim - 0.14), pt(k + 1, r, rim - 0.14)];
+      const m = (k + 0.5) / panels;
+      const nOut: V3 = [Math.cos(yaw + m * Math.PI * 2), 0, Math.sin(yaw + m * Math.PI * 2)];
+      b._quad('paint', [a2, z2, z, a], nOut, [[0, 0], [1, 0], [1, 1], [0, 1]], cc);
+      b._quad('paint', [a, z, z2, a2], [-nOut[0], 0, -nOut[2]], [[0, 0], [1, 0], [1, 1], [0, 1]], shade(cc, 0.8));
+    }
+    const was = b._setDetail(true);
+    b._tube('metal', base, [apex[0], apex[1] + 0.12, apex[2]], 0.025, lin('#e8e6e0'), 5);
+    b._wbox('metal', base[0], base[1], base[2], 0.22, 0.06, 0.22, yaw, lin('#3a3a3a'));
+    b._setDetail(was);
+  }
+
+  /** A decorative metal disc on the wall (u, y the centre), proud 5 cm, inside a raised stucco trim ring. */
+  private disc3(f: Frame, cu: number, cy: number, rr: number, c: Rgb): void {
+    const b = this.b;
+    const steps = 16;
+    const n = D(f, 0, 0, 1);
+    const ro = rr + 0.09;
+    for (let k = 0; k < steps; k++) {
+      const a = (k / steps) * Math.PI * 2;
+      const z = ((k + 1) / steps) * Math.PI * 2;
+      const pt = (t: number, r: number): [number, number] => [cu + Math.cos(t) * r, cy + Math.sin(t) * r];
+      const [pa, pz, ta, tz] = [pt(a, rr), pt(z, rr), pt(a, ro), pt(z, ro)];
+      b._tri3('metal', [P(f, cu, cy, 0.06), P(f, pa[0], pa[1], 0.05), P(f, pz[0], pz[1], 0.05)], n, [[cu, cy], pa, pz], c);
+      const nm = (a + z) / 2;
+      b._quad('metal', [P(f, pa[0], pa[1], 0), P(f, pz[0], pz[1], 0), P(f, pz[0], pz[1], 0.05), P(f, pa[0], pa[1], 0.05)], D(f, Math.cos(nm), Math.sin(nm), 0), [[0, 0], [1, 0], [1, 1], [0, 1]], shade(c, 0.85));
+      b._quad('wall', [P(f, pa[0], pa[1], 0.035), P(f, pz[0], pz[1], 0.035), P(f, tz[0], tz[1], 0.035), P(f, ta[0], ta[1], 0.035)], n, [pa, pz, tz, ta], this.c.trim);
+      b._quad('wall', [P(f, ta[0], ta[1], 0), P(f, tz[0], tz[1], 0), P(f, tz[0], tz[1], 0.035), P(f, ta[0], ta[1], 0.035)], D(f, Math.cos(nm), Math.sin(nm), 0), [[0, 0], [1, 0], [1, 1], [0, 1]], this.c.trim);
+    }
   }
 
   /** A flat disc (table top), facing up, with a thin edge. */
@@ -1764,7 +2070,8 @@ class HeroBuild {
         const c = this.col(it.colour, 'accent');
         const hw = it.w / 2;
         const hd = it.d / 2;
-        b._wbox('wall', it.x, y - SINK, it.z, hw, 1.1 + SINK, hd, it.yaw, c);
+        if (it.front === 'glassblock') this.glassBlockBox(it.x, y - SINK, it.z, hw, 1.1 + SINK, hd, it.yaw);
+        else b._wbox('wall', it.x, y - SINK, it.z, hw, 1.1 + SINK, hd, it.yaw, c);
         b._wbox('tile', it.x, y + 1.1, it.z, hw + 0.15, 0.06, hd + 0.15, it.yaw, lin('#2c2a28'), []);
         if (it.neon) {
           const nc = this.col(it.neon, 'neon');
@@ -1783,6 +2090,31 @@ class HeroBuild {
         b._spot([it.x, y + 0.03, it.z], [hw + 1.5, 0, 0], [0, 0, hd + 1.5], [0, 1, 0], shade(lin('#ffb86b'), 0.3));
         break;
       }
+      case 'palm': {
+        const base = this.siteBase(it.x, it.z);
+        this.b.palms.push({ x: it.x, y: y + base, z: it.z, h: it.h ?? 9, yaw: it.yaw ?? (hashString(`${this.r.buildingId}:${it.x},${it.z}`) % 628) / 100 });
+        // A planter kerb round its foot.
+        b._wbox('wall', it.x, y + base - 0.05, it.z, 0.55, 0.3, 0.55, 0, this.c.trim);
+        break;
+      }
+      case 'umbrella': {
+        const base = this.siteBase(it.x, it.z);
+        const yaw = it.yaw ?? 0;
+        const [ux, uz] = [Math.cos(yaw), -Math.sin(yaw)];
+        this.umbrella([it.x, y + base, it.z], it.r ?? 1.3, it.h ?? 2.4, this.col(it.colour, 'awning'), it.stripe ? this.col(it.stripe) : null, ux, uz);
+        if (it.table) this.cafeTable({ ox: it.x, oy: y + base, oz: it.z, ux, uz, nx: -uz, nz: ux }, 0, 0, 0);
+        break;
+      }
+      case 'canopy': {
+        const [cx, cz] = centroid(it.outline);
+        const base = y + this.siteBase(cx, cz);
+        const t = it.thick ?? 0.22;
+        this.slabPoly(it.outline, base - y + it.h + t, this.col(it.colour, 'awning'), [], { from: base - y + it.h, slot: 'paint', edge: this.col(it.colour, 'awning'), under: true });
+        // Posts at its corners, a little in.
+        const inner = it.outline.length >= 3 ? insetRing(it.outline, 0.2) : it.outline;
+        for (const [px, pz] of inner) this.b._tube('metal', [px, base, pz], [px, base + it.h, pz], 0.05, lin('#d9d6cf'), 6);
+        break;
+      }
       case 'wall': {
         const c = this.col(it.colour, 'wall');
         for (let i = 0; i + 1 < it.points.length; i++) {
@@ -1799,8 +2131,11 @@ class HeroBuild {
     }
   }
 
-  /** A raised slab on a polygon (decks), top in tile, edge in stucco, holes cut for pools. */
-  private slabPoly(ring: [number, number][], h: number, top: Rgb, holes: [number, number][][]): void {
+  /**
+   * A raised slab on a polygon (decks), top in tile, edge in stucco, holes cut for pools. `o` makes it a floating slab
+   * from `from` up to h (a canopy roof) in `slot`, its edge in `edge`, with an underside.
+   */
+  private slabPoly(ring: [number, number][], h: number, top: Rgb, holes: [number, number][][], o?: { from: number; slot: DecoSlot; edge: Rgb; under: boolean }): void {
     const b = this.b;
     const y = this.y0;
     const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
@@ -1809,7 +2144,8 @@ class HeroBuild {
     for (const t of THREE.ShapeUtils.triangulateShape(contour, hv)) {
       const [i, j, k] = t as [number, number, number];
       const pts = [all[i]!, all[j]!, all[k]!];
-      b._tri3('tile', pts.map(([x, z]): V3 => [x, y + h, z]) as [V3, V3, V3], [0, 1, 0], pts.map(([x, z]): [number, number] => [x, z]), top);
+      b._tri3(o?.slot ?? 'tile', pts.map(([x, z]): V3 => [x, y + h, z]) as [V3, V3, V3], [0, 1, 0], pts.map(([x, z]): [number, number] => [x, z]), top);
+      if (o?.under) b._tri3(o.slot, pts.map(([x, z]): V3 => [x, y + o.from, z]) as [V3, V3, V3], [0, -1, 0], pts.map(([x, z]): [number, number] => [x, z]), top);
     }
     const c = centroid(ring);
     for (let i = 0; i < ring.length; i++) {
@@ -1822,9 +2158,69 @@ class HeroBuild {
         nz = -nz;
       }
       const l = Math.hypot(nx, nz) || 1;
-      b._quad('wall', [[a[0], y - SINK, a[1]], [d[0], y - SINK, d[1]], [d[0], y + h, d[1]], [a[0], y + h, a[1]]], [nx / l, 0, nz / l], [[0, 0], [1, 0], [1, h], [0, h]], this.c.base ?? this.c.trim);
+      const lo = o ? o.from : -SINK;
+      b._quad(o?.slot ?? 'wall', [[a[0], y + lo, a[1]], [d[0], y + lo, d[1]], [d[0], y + h, d[1]], [a[0], y + h, a[1]]], [nx / l, 0, nz / l], [[0, 0], [1, 0], [1, h], [0, h]], o?.edge ?? this.c.base ?? this.c.trim);
     }
   }
+
+  /** The height of the deck under a site point (0 off every deck). */
+  private siteBase(x: number, z: number): number {
+    const deck = (this.r.site ?? []).find((d): d is Extract<SiteItem, { type: 'deck' }> => d.type === 'deck' && pointIn(d.outline, x, z));
+    return deck ? (deck.h ?? 0.3) : 0;
+  }
+
+  /**
+   * A box (world: centre, half sizes on its yawed axes, as wbox) whose sides are lit glass block: pale panes lit from
+   * within at night, white mortar lines every 0.25 m, a stucco plinth and the counter over it.
+   */
+  private glassBlockBox(x: number, y0: number, z: number, hw: number, h: number, hd: number, yaw: number): void {
+    const b = this.b;
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const pt = (u: number, yy: number, o: number): V3 => [x + cy * u + sy * o, y0 + yy, z - sy * u + cy * o];
+    const tint = lin('#cfe3df');
+    const mortar = lin('#eef0ea');
+    const plinth = 0.12 + SINK;
+    b._wbox('wall', x, y0, z, hw, plinth, hd, yaw, this.c.base ?? this.c.trim);
+    const sides: [number, number, number, number, number, number][] = [
+      // u0, o0, u1, o1 (the side's run, left to right seen from outside), outward normal (local u, o)
+      [-hw, hd, hw, hd, 0, 1],
+      [hw, -hd, -hw, -hd, 0, -1],
+      [hw, hd, hw, -hd, 1, 0],
+      [-hw, -hd, -hw, hd, -1, 0],
+    ];
+    for (const [ua, oa, uc, oc, nu, no] of sides) {
+      const n: V3 = [cy * nu + sy * no, 0, -sy * nu + cy * no];
+      const len = Math.hypot(uc - ua, oc - oa);
+      const [ya, yc] = [plinth, h];
+      const lit = 0.8;
+      const cols: Rgb[] = [[lit, 0, 0], [lit, 0, 1], [lit, 1, 1], [lit, 1, 0]];
+      b._quad('glass', [pt(ua, ya, oa), pt(uc, ya, oc), pt(uc, yc, oc), pt(ua, yc, oa)], n, [[0, ya], [len, ya], [len, yc], [0, yc]], [lit, 0, 0], tint, cols);
+      const was = b._setDetail(true);
+      const k = Math.max(1, Math.round(len / 0.25));
+      const off: V3 = [n[0] * 0.012, 0, n[2] * 0.012];
+      const lerp = (t: number, yy: number): V3 => {
+        const p = pt(ua + (uc - ua) * t, yy, oa + (oc - oa) * t);
+        return [p[0] + off[0], p[1], p[2] + off[2]];
+      };
+      for (let i = 1; i < k; i++) b._tube('metal', lerp(i / k, ya), lerp(i / k, yc), 0.012, mortar, 3);
+      for (let yy = ya + 0.25; yy < yc - 0.05; yy += 0.25) b._tube('metal', lerp(0, yy), lerp(1, yy), 0.012, mortar, 3);
+      b._setDetail(was);
+    }
+  }
+}
+
+/**
+ * Channel letters' face by day when a sign names none: a deep shade of the neon's own colour (enamelled metal letters
+ * read on a pale wall, where a pale tube alone vanished by day); on a panel, a pale tint of it (letters on a dark
+ * ground); unlit painted lettering is its colour.
+ */
+export function defaultDayPaint(neon: string, style: 'letters' | 'panel', glow: number): string {
+  if (glow <= 0) return neon;
+  const n = parseInt(neon.slice(1), 16);
+  const [to, k] = style === 'panel' ? [0xf4f1ea, 0.55] : [0x1d2a33, 0.58];
+  const mixc = (sh: number) => Math.round(((n >> sh) & 255) * (1 - k) + ((to >> sh) & 255) * k);
+  return `#${((mixc(16) << 16) | (mixc(8) << 8) | mixc(0)).toString(16).padStart(6, '0')}`;
 }
 
 function centroid(ring: readonly (readonly [number, number])[]): [number, number] {
@@ -1835,6 +2231,16 @@ function centroid(ring: readonly (readonly [number, number])[]): [number, number
     z += p[1];
   }
   return [x / ring.length, z / ring.length];
+}
+
+/** A ring moved toward its centroid by d (posts set in from a canopy's edge; a convex-ish ring is enough). */
+function insetRing(ring: readonly (readonly [number, number])[], d: number): [number, number][] {
+  const [cx, cz] = centroid(ring);
+  return ring.map(([x, z]) => {
+    const l = Math.hypot(x - cx, z - cz) || 1;
+    const k = Math.max(0, l - d) / l;
+    return [cx + (x - cx) * k, cz + (z - cz) * k];
+  });
 }
 
 /** Point in polygon (even-odd). */

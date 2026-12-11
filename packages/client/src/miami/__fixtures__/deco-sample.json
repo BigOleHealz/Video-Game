@@ -20,62 +20,457 @@
     "porch": "#d8cfc0",
     "base": "#8fb9a8"
   },
-  "corners": [{ "at": 7, "radius": 3 }, { "at": 0, "radius": 3 }],
+  "corners": [
+    {
+      "at": 7,
+      "radius": 3
+    },
+    {
+      "at": 0,
+      "radius": 3
+    }
+  ],
   "groundUse": "cafe",
   "litShare": 0.4,
-  "rooftop": { "units": 4 },
+  "rooftop": {
+    "units": 4
+  },
   "faces": [
     {
       "edge": 7,
       "bays": [
-        { "w": 4.5, "windows": ["shopfront", "corner"] },
-        { "w": 4.2, "windows": ["shopfront", "ribbon"] },
-        { "w": 2.5, "windows": ["none", "glassblock"] },
-        { "w": 0, "windows": ["door", "triple"], "out": 0.35, "top": 15.2, "colour": "accent" },
-        { "w": 2.5, "windows": ["none", "porthole"] },
-        { "w": 4.2, "windows": ["shopfront", "ribbon"] },
-        { "w": 4.5, "windows": ["shopfront", "corner"] }
+        {
+          "w": 4.5,
+          "windows": [
+            "corner",
+            "corner"
+          ]
+        },
+        {
+          "w": 4.2,
+          "windows": [
+            "shopfront",
+            "ribbon"
+          ]
+        },
+        {
+          "w": 2.5,
+          "windows": [
+            "none",
+            "glassblock"
+          ]
+        },
+        {
+          "w": 0,
+          "windows": [
+            "door",
+            "triple"
+          ],
+          "out": 0.35,
+          "top": 15.2,
+          "colour": "accent"
+        },
+        {
+          "w": 2.5,
+          "windows": [
+            "none",
+            "porthole"
+          ]
+        },
+        {
+          "w": 4.2,
+          "windows": [
+            "shopfront",
+            "ribbon"
+          ]
+        },
+        {
+          "w": 4.5,
+          "windows": [
+            "shopfront",
+            "corner"
+          ]
+        }
       ],
       "features": [
-        { "type": "eyebrow", "storeys": [1, 2], "out": 0.6, "wrap": 6 },
-        { "type": "band", "y0": 3.72, "y1": 4.12, "colour": "accent2", "lines": 3, "out": 0.03 },
-        { "type": "fin", "u": 13.86, "w": 0.45, "out": 1.6, "y0": 5.0, "y1": 16.6, "shape": "stepped", "colour": "trim", "neon": "neon", "sign": { "text": "Sample", "colour": "neon2" } },
-        { "type": "canopy", "u0": 11.4, "u1": 16.3, "y": 3.0, "out": 2.6, "thick": 0.6, "colour": "trim", "neon": "neon", "sign": { "text": "The Sample", "colour": "neon" } },
-        { "type": "porch", "u0": 3.4, "u1": 10.9, "out": 3.2, "h": 0.5, "rail": true, "steps": true, "columns": 3, "cafe": 3 },
-        { "type": "awning", "u0": 17.2, "u1": 24.2, "y": 3.85, "out": 1.6, "colour": "awning", "stripe": "#f4f1ea" },
-        { "type": "neonLine", "u0": 3.4, "u1": 10.9, "y": 3.55, "colour": "neon2" },
-        { "type": "sign", "u": 6.5, "y": 11.8, "w": 6, "h": 1.4, "mount": "roof", "sign": { "text": "Hotel", "colour": "neon2" } },
-        { "type": "eyebrow", "u0": 19.5, "u1": 24.6, "y": [7.05], "out": 1.0, "thick": 0.15 },
-        { "type": "rail", "u0": 19.6, "u1": 24.5, "y": 7.2, "out": 0.9 }
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2
+          ],
+          "out": 0.6,
+          "wrap": 6
+        },
+        {
+          "type": "band",
+          "y0": 3.72,
+          "y1": 4.12,
+          "colour": "accent2",
+          "lines": 3,
+          "out": 0.03
+        },
+        {
+          "type": "fin",
+          "u": 13.86,
+          "w": 0.45,
+          "out": 1.6,
+          "y0": 5.0,
+          "y1": 16.6,
+          "shape": "stepped",
+          "colour": "trim",
+          "neon": "neon",
+          "sign": {
+            "text": "Sample",
+            "colour": "neon2"
+          },
+          "signFace": "both"
+        },
+        {
+          "type": "canopy",
+          "u0": 11.4,
+          "u1": 16.3,
+          "y": 3.0,
+          "out": 2.6,
+          "thick": 0.6,
+          "colour": "trim",
+          "neon": "neon",
+          "sign": {
+            "text": "The Sample",
+            "colour": "neon"
+          }
+        },
+        {
+          "type": "porch",
+          "u1": 10.9,
+          "out": 3.2,
+          "h": 0.5,
+          "rail": true,
+          "steps": true,
+          "columns": 3,
+          "cafe": 3,
+          "wrap": 6,
+          "umbrellas": 1,
+          "umbrella": "accent"
+        },
+        {
+          "type": "awning",
+          "u0": 17.2,
+          "u1": 24.2,
+          "y": 3.85,
+          "out": 1.6,
+          "colour": "awning",
+          "stripe": "#f4f1ea"
+        },
+        {
+          "type": "neonLine",
+          "u0": 3.4,
+          "u1": 10.9,
+          "y": 3.55,
+          "colour": "neon2"
+        },
+        {
+          "type": "sign",
+          "u": 6.5,
+          "y": 11.8,
+          "w": 6,
+          "h": 1.4,
+          "mount": "roof",
+          "sign": {
+            "text": "Hotel",
+            "colour": "neon2"
+          }
+        },
+        {
+          "type": "eyebrow",
+          "u0": 19.5,
+          "u1": 24.6,
+          "y": [
+            7.05
+          ],
+          "out": 1.0,
+          "thick": 0.15
+        },
+        {
+          "type": "rail",
+          "u0": 19.6,
+          "u1": 24.5,
+          "y": 7.2,
+          "out": 0.9
+        }
       ]
     },
     {
       "edge": 0,
-      "windows": ["single", "pair"],
+      "windows": [
+        "single",
+        "pair"
+      ],
       "spacing": 3.4,
       "features": [
-        { "type": "crown", "u0": 16, "u1": 24, "steps": [{ "inset": 0, "h": 0.7 }, { "inset": 0.8, "h": 0.6 }, { "inset": 0.8, "h": 0.5 }] },
-        { "type": "pylon", "u0": 30, "u1": 32, "y1": 14, "out": 0.25 },
-        { "type": "sign", "u": 10, "y": 8.75, "w": 5, "h": 1.0, "sign": { "text": "Sample", "style": "panel", "colour": "#1d3b57", "panel": "accent2", "glow": 0 } },
-        { "type": "porthole", "u": 35.5, "y": 4.0, "r": 0.45 }
+        {
+          "type": "crown",
+          "u0": 16,
+          "u1": 24,
+          "steps": [
+            {
+              "inset": 0,
+              "h": 0.7
+            },
+            {
+              "inset": 0.8,
+              "h": 0.6
+            },
+            {
+              "inset": 0.8,
+              "h": 0.5
+            }
+          ]
+        },
+        {
+          "type": "pylon",
+          "u0": 30,
+          "u1": 32,
+          "y1": 14,
+          "out": 0.25,
+          "depth": 1.4,
+          "steps": [
+            {
+              "inset": 0.3,
+              "h": 0.6
+            },
+            {
+              "inset": 0.3,
+              "h": 0.4
+            }
+          ]
+        },
+        {
+          "type": "sign",
+          "u": 10,
+          "y": 8.75,
+          "w": 5,
+          "h": 1.0,
+          "sign": {
+            "text": "Sample",
+            "style": "panel",
+            "colour": "#1d3b57",
+            "panel": "accent2",
+            "glow": 0
+          }
+        },
+        {
+          "type": "porthole",
+          "u": 35.5,
+          "y": 4.0,
+          "r": 0.45
+        },
+        {
+          "type": "porthole",
+          "u": 33.5,
+          "y": 9.5,
+          "r": 0.35,
+          "lit": false,
+          "colour": "accent"
+        }
       ]
     },
     {
       "edge": 1,
-      "windows": ["none", "single"],
+      "windows": [
+        "none",
+        "single"
+      ],
       "spacing": 4,
-      "features": [{ "type": "glassblock", "u0": 11.5, "u1": 12.7, "y0": 1.0, "y1": 10.4 }]
+      "features": [
+        {
+          "type": "glassblock",
+          "u0": 11.5,
+          "u1": 12.7,
+          "y0": 1.0,
+          "y1": 10.4
+        }
+      ]
     },
-    { "edge": 2, "bays": [{ "w": 0, "windows": ["arch", "single"] }, { "w": 0, "windows": ["arch", "single"] }, { "w": 0, "windows": ["arch", "single"] }] },
-    { "edge": 3, "windows": ["wide", "wide"], "spacing": 6, "features": [{ "type": "fin", "u": 6, "w": 0.3, "out": 0.6, "y0": 4.2, "y1": 11.8 }] },
-    { "edge": 6, "features": [{ "type": "fin", "u": 4, "w": 0.4, "out": 0.9, "y0": 0.5, "y1": 12.6, "shape": "round", "colour": "accent" }] }
+    {
+      "edge": 2,
+      "bays": [
+        {
+          "w": 0,
+          "windows": [
+            "arch",
+            "single"
+          ]
+        },
+        {
+          "w": 0,
+          "windows": [
+            "arch",
+            "single"
+          ]
+        },
+        {
+          "w": 0,
+          "windows": [
+            "arch",
+            "single"
+          ]
+        }
+      ]
+    },
+    {
+      "edge": 3,
+      "windows": [
+        "wide",
+        "wide"
+      ],
+      "spacing": 6,
+      "features": [
+        {
+          "type": "fin",
+          "u": 6,
+          "w": 0.3,
+          "out": 0.6,
+          "y0": 4.2,
+          "y1": 11.8
+        }
+      ]
+    },
+    {
+      "edge": 6,
+      "features": [
+        {
+          "type": "fin",
+          "u": 4,
+          "w": 0.4,
+          "out": 0.9,
+          "y0": 0.5,
+          "y1": 12.6,
+          "shape": "round",
+          "colour": "accent"
+        }
+      ]
+    }
   ],
   "site": [
-    { "type": "deck", "outline": [[4656.6, 3045.0], [4665.9, 3046.3], [4664.0, 3060.0], [4655.0, 3058.5]], "h": 0.45, "colour": "porch" },
-    { "type": "pool", "outline": [[4657.6, 3047.2], [4663.6, 3048.0], [4662.5, 3055.5], [4656.6, 3054.7]], "coping": "#efe9dc" },
-    { "type": "bar", "x": 4659.8, "z": 3057.4, "w": 3.0, "d": 0.8, "yaw": -0.136, "colour": "accent", "neon": "neon2" },
-    { "type": "wall", "points": [[4654.6, 3058.6], [4654.2, 3062.0]], "h": 1.6 }
+    {
+      "type": "deck",
+      "outline": [
+        [
+          4656.6,
+          3045.0
+        ],
+        [
+          4665.9,
+          3046.3
+        ],
+        [
+          4664.0,
+          3060.0
+        ],
+        [
+          4655.0,
+          3058.5
+        ]
+      ],
+      "h": 0.45,
+      "colour": "porch"
+    },
+    {
+      "type": "pool",
+      "outline": [
+        [
+          4657.6,
+          3047.2
+        ],
+        [
+          4663.6,
+          3048.0
+        ],
+        [
+          4662.5,
+          3055.5
+        ],
+        [
+          4656.6,
+          3054.7
+        ]
+      ],
+      "coping": "#efe9dc"
+    },
+    {
+      "type": "bar",
+      "x": 4659.8,
+      "z": 3057.4,
+      "w": 3.0,
+      "d": 0.8,
+      "yaw": -0.136,
+      "colour": "accent",
+      "neon": "neon2",
+      "front": "glassblock"
+    },
+    {
+      "type": "wall",
+      "points": [
+        [
+          4654.6,
+          3058.6
+        ],
+        [
+          4654.2,
+          3062.0
+        ]
+      ],
+      "h": 1.6
+    },
+    {
+      "type": "palm",
+      "x": 4664.6,
+      "z": 3049.5,
+      "h": 8
+    },
+    {
+      "type": "umbrella",
+      "x": 4661.0,
+      "z": 3057.0,
+      "r": 1.2,
+      "h": 2.3,
+      "colour": "accent",
+      "stripe": "#f4f1ea",
+      "table": true,
+      "yaw": -0.136
+    },
+    {
+      "type": "canopy",
+      "outline": [
+        [
+          4657.5,
+          3056.2
+        ],
+        [
+          4662.2,
+          3056.8
+        ],
+        [
+          4661.9,
+          3058.9
+        ],
+        [
+          4657.2,
+          3058.3
+        ]
+      ],
+      "h": 2.8,
+      "colour": "awning"
+    }
   ],
-  "provenance": { "everything": "estimated" },
-  "refs": { "photos": ["https://commons.wikimedia.org/wiki/Category:Cardozo_Hotel"], "notes": "Test fixture: exercises every feature and window kind on the Cardozo's footprint. Not a real hotel's look." }
+  "provenance": {
+    "everything": "estimated"
+  },
+  "refs": {
+    "photos": [
+      "https://commons.wikimedia.org/wiki/Category:Cardozo_Hotel"
+    ],
+    "notes": "Test fixture: exercises every feature and window kind on the Cardozo's footprint. Not a real hotel's look."
+  }
 }

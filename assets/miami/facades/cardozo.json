@@ -18,67 +18,285 @@
     "porch": "#d8cfbf",
     "base": "#cdbfa5"
   },
-  "corners": [{ "at": 7, "radius": 3 }, { "at": 0, "radius": 3 }],
+  "corners": [
+    {
+      "at": 7,
+      "radius": 3
+    },
+    {
+      "at": 0,
+      "radius": 3
+    }
+  ],
   "groundUse": "cafe",
   "litShare": 0.4,
   "faces": [
     {
       "edge": 7,
       "bays": [
-        { "w": 4.8, "windows": ["shopfront", "corner"] },
-        { "w": 3.4, "windows": ["shopfront", "single"], "windowW": 1.1 },
-        { "w": 3.4, "windows": ["shopfront", "single"], "windowW": 1.1 },
-        { "w": 0, "windows": ["door", "triple"], "out": 0.2, "top": 12.45 },
-        { "w": 3.4, "windows": ["shopfront", "pair"] },
-        { "w": 3.4, "windows": ["shopfront", "pair"] },
-        { "w": 4.8, "windows": ["shopfront", "corner"] }
+        {
+          "w": 4.8,
+          "windows": [
+            "corner",
+            "corner"
+          ]
+        },
+        {
+          "w": 3.4,
+          "windows": [
+            "shopfront",
+            "single"
+          ],
+          "windowW": 1.1
+        },
+        {
+          "w": 3.4,
+          "windows": [
+            "shopfront",
+            "single"
+          ],
+          "windowW": 1.1
+        },
+        {
+          "w": 0,
+          "windows": [
+            "door",
+            "triple"
+          ],
+          "out": 0.2,
+          "top": 12.45
+        },
+        {
+          "w": 3.4,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 3.4,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 4.8,
+          "windows": [
+            "corner",
+            "corner"
+          ]
+        }
       ],
       "features": [
-        { "type": "eyebrow", "storeys": [1, 2], "out": 0.6, "thick": 0.13, "wrap": 4.72 },
-        { "type": "eyebrow", "y": [3.98], "out": 0.4, "thick": 0.12, "wrap": 4.72 },
-        { "type": "pylon", "u0": 12.86, "u1": 14.86, "y0": 12.55, "y1": 13.05, "out": 0.2, "colour": "wall" },
-        { "type": "band", "y0": 12.25, "y1": 12.38, "u0": 11.6, "u1": 16.11, "out": 0.24, "colour": "accent" },
-        { "type": "sign", "u": 13.86, "y": 10.0, "w": 4.4, "h": 1.35, "out": 0.27, "sign": { "text": "CARDOZA", "colour": "neon", "glow": 2.5 } },
-        { "type": "porthole", "u": 10.6, "y": 10.75, "r": 0.32 },
-        { "type": "porthole", "u": 17.11, "y": 10.75, "r": 0.32 },
-        { "type": "porch", "u0": 3.2, "u1": 24.5, "out": 3.0, "h": 0.45, "rail": true, "steps": true, "cafe": 6 },
-        { "type": "canopy", "u0": 11.7, "u1": 16.0, "y": 3.3, "out": 3.2, "thick": 0.4, "colour": "trim", "neon": "neon" },
-        { "type": "awning", "u0": 3.4, "u1": 11.4, "y": 3.45, "out": 2.7, "drop": 0.75, "colour": "awning" },
-        { "type": "awning", "u0": 16.3, "u1": 24.3, "y": 3.45, "out": 2.7, "drop": 0.75, "colour": "awning" }
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2
+          ],
+          "out": 0.6,
+          "thick": 0.13,
+          "wrap": 4.72
+        },
+        {
+          "type": "eyebrow",
+          "y": [
+            3.98
+          ],
+          "out": 0.4,
+          "thick": 0.12,
+          "wrap": 4.72
+        },
+        {
+          "type": "pylon",
+          "u0": 12.86,
+          "u1": 14.86,
+          "y0": 12.55,
+          "y1": 13.05,
+          "out": 0.2,
+          "colour": "wall"
+        },
+        {
+          "type": "band",
+          "y0": 12.25,
+          "y1": 12.38,
+          "u0": 11.6,
+          "u1": 16.11,
+          "out": 0.24,
+          "colour": "accent"
+        },
+        {
+          "type": "sign",
+          "u": 13.86,
+          "y": 10.0,
+          "w": 4.4,
+          "h": 1.35,
+          "out": 0.27,
+          "sign": {
+            "text": "CARDOZA",
+            "colour": "neon",
+            "glow": 2.5
+          }
+        },
+        {
+          "type": "porthole",
+          "u": 10.6,
+          "y": 10.75,
+          "r": 0.32,
+          "lit": false
+        },
+        {
+          "type": "porthole",
+          "u": 17.11,
+          "y": 10.75,
+          "r": 0.32,
+          "lit": false
+        },
+        {
+          "type": "porch",
+          "u1": 24.5,
+          "out": 3.0,
+          "h": 0.45,
+          "rail": true,
+          "steps": true,
+          "cafe": 6,
+          "wrap": 9,
+          "umbrellas": 4,
+          "umbrella": "#e9e2d2"
+        },
+        {
+          "type": "canopy",
+          "u0": 11.7,
+          "u1": 16.0,
+          "y": 3.3,
+          "out": 3.2,
+          "thick": 0.4,
+          "colour": "trim",
+          "neon": "neon"
+        }
       ]
     },
     {
       "edge": 6,
       "bays": [
-        { "w": 3.6, "windows": ["single", "single"] },
-        { "w": 3.6, "windows": ["shopfront", "pair"] },
-        { "w": 3.6, "windows": ["shopfront", "pair"] },
-        { "w": 0, "windows": ["shopfront", "corner"] }
+        {
+          "w": 3.6,
+          "windows": [
+            "single",
+            "single"
+          ]
+        },
+        {
+          "w": 3.6,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 3.6,
+          "windows": [
+            "shopfront",
+            "pair"
+          ]
+        },
+        {
+          "w": 0,
+          "windows": [
+            "corner",
+            "corner"
+          ]
+        }
       ],
       "features": [
-        { "type": "eyebrow", "storeys": [1, 2], "out": 0.6, "thick": 0.13 },
-        { "type": "eyebrow", "y": [3.98], "out": 0.4, "thick": 0.12 },
-        { "type": "awning", "u0": 3.8, "u1": 10.6, "y": 3.4, "out": 1.5, "drop": 0.6, "colour": "awning" }
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2
+          ],
+          "out": 0.6,
+          "thick": 0.13
+        },
+        {
+          "type": "eyebrow",
+          "y": [
+            3.98
+          ],
+          "out": 0.4,
+          "thick": 0.12
+        },
+        {
+          "type": "awning",
+          "u0": 3.8,
+          "u1": 10.6,
+          "y": 3.4,
+          "out": 1.5,
+          "drop": 0.6,
+          "colour": "awning"
+        }
       ]
     },
     {
       "edge": 0,
       "bays": [
-        { "w": 4.8, "windows": ["shopfront", "corner"] },
-        { "w": 0, "windows": "none" }
+        {
+          "w": 4.8,
+          "windows": [
+            "corner",
+            "corner"
+          ]
+        },
+        {
+          "w": 0,
+          "windows": "none"
+        }
       ],
       "features": [
-        { "type": "eyebrow", "storeys": [1, 2], "u1": 4.8, "out": 0.6, "thick": 0.13 },
-        { "type": "eyebrow", "y": [3.98], "u1": 4.8, "out": 0.4, "thick": 0.12 }
+        {
+          "type": "eyebrow",
+          "storeys": [
+            1,
+            2
+          ],
+          "u1": 4.8,
+          "out": 0.6,
+          "thick": 0.13
+        },
+        {
+          "type": "eyebrow",
+          "y": [
+            3.98
+          ],
+          "u1": 4.8,
+          "out": 0.4,
+          "thick": 0.12
+        }
       ]
     }
   ],
   "defaultFace": {
-    "windows": ["single", "single"],
+    "windows": [
+      "single",
+      "single"
+    ],
     "spacing": 3.3,
-    "features": [{ "type": "eyebrow", "storeys": [1, 2], "out": 0.35, "thick": 0.1 }]
+    "features": [
+      {
+        "type": "eyebrow",
+        "storeys": [
+          1,
+          2
+        ],
+        "out": 0.35,
+        "thick": 0.1
+      }
+    ]
   },
-  "rooftop": { "units": 3 },
+  "rooftop": {
+    "units": 3
+  },
   "provenance": {
     "roof": "measured",
     "floors": "published",
@@ -90,8 +308,8 @@
     "fenestration": "published",
     "colours": "estimated",
     "sign": "estimated",
-    "porch": "published",
-    "awnings": "estimated",
+    "porch": "published (wrap-around); umbrellas estimated",
+    "awnings": "estimated (side street only; the front has caf\u00e9 umbrellas)",
     "sides": "estimated"
   },
   "refs": {

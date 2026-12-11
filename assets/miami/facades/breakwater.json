@@ -419,7 +419,8 @@
     "porch": "published",
     "bands": "published",
     "windows": "estimated",
-    "sideFaces": "estimated"
+    "sideFaces": "estimated",
+    "cafeUmbrellas": "estimated"
   },
   "refs": {
     "photos": [
@@ -428,5 +429,51 @@
       "https://commons.wikimedia.org/wiki/File:20111001_1492_South_Beach_Breakwater_Hotel_dusk_crop.jpg"
     ],
     "notes": "Photos could not be viewed (Wikimedia blocked from the build machine); the look is from memory of the real building plus text. Read from text sources (web search snippets of the MDPL/RuskinARC survey, Time Out, Culture Trip, hotel listings): Anton Skislewicz, 1939; symmetrical facade; 'projected central sign tower with ship-like prow', 'central vertical racing stripes', 'horizontal banding'; 'bright yellow and blue against its cream base'; 'symmetrical front porch of terrazzo and fluted posts'; the tower is 'a glowing blue beacon' at night; neon name on the central tower. Measured: main roof 15.73 m (NOAA 2021 LiDAR; docs/MIAMI-ISLAND.md also notes a separate lower part at 11.33 m and that the sign tower is separate from the roof). Estimated: 4 storeys (Codex v3; surveys call it three-storey, likely counting the floors above the porch level or the lower part; the LiDAR roof needs 4 at these storey heights), storey heights, tower height (~24.7 m to the stepped top, finial to 26.6 m), tower and fin widths, window grouping, the exact placement of the blue and yellow stripes, the porch canopy slab and its blue neon edge, the blue letter panel behind the neon letters, side faces. The lower 11.33 m part (likely the rear wing beyond the south light court) is built at the main height: one volume."
-  }
+  },
+  "site": [
+    {
+      "type": "umbrella",
+      "x": 4606.31,
+      "z": 3526.18,
+      "r": 1.25,
+      "h": 2.3,
+      "colour": "accent",
+      "stripe": "trim",
+      "table": true,
+      "yaw": 1.3704
+    },
+    {
+      "type": "umbrella",
+      "x": 4607.26,
+      "z": 3521.47,
+      "r": 1.25,
+      "h": 2.3,
+      "colour": "accent",
+      "stripe": "trim",
+      "table": true,
+      "yaw": 1.3704
+    },
+    {
+      "type": "umbrella",
+      "x": 4609.45,
+      "z": 3510.69,
+      "r": 1.25,
+      "h": 2.3,
+      "colour": "accent",
+      "stripe": "trim",
+      "table": true,
+      "yaw": 1.3704
+    },
+    {
+      "type": "umbrella",
+      "x": 4610.41,
+      "z": 3505.99,
+      "r": 1.25,
+      "h": 2.3,
+      "colour": "accent",
+      "stripe": "trim",
+      "table": true,
+      "yaw": 1.3704
+    }
+  ]
 }
