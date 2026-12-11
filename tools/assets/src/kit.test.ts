@@ -74,12 +74,24 @@ describe('building kit', () => {
     for (const [x, top] of [[3.0, 5.6], [4.9, 5.6], [0.34, 3.9]] as const) {
       // The backplate reaches past the housing's sides (0.18 m).
       expect(pts.some(([px, py, pz]) => Math.abs(px - x) > 0.28 && Math.abs(px - x) < 0.35 && py < top && py > top - 1.2 && Math.abs(pz) < 0.02), `plate at ${x}`).toBe(true);
-      // The rear door stands out behind the housing's back (z -0.15).
-      expect(pts.some(([px, py, pz]) => Math.abs(px - x) < 0.15 && py < top && py > top - 1 && pz < -0.2), `rear at ${x}`).toBe(true);
+      // The rear door stands out behind the housing's back (z +0.15; the heads face -z).
+      expect(pts.some(([px, py, pz]) => Math.abs(px - x) < 0.15 && py < top && py > top - 1 && pz > 0.2), `rear at ${x}`).toBe(true);
     }
     // The yellow border rides on the plate's face toward traffic, round all four sides of every head.
     const border = kit.get('traffic-signal')!.parts.get('signal-border')!;
     expect(border.position.length / 3).toBe(3 * 4 * 4);
-    for (let i = 2; i < border.position.length; i += 3) expect(border.position[i]).toBeGreaterThan(0.01);
+    for (let i = 2; i < border.position.length; i += 3) expect(border.position[i]).toBeLessThan(-0.01);
+  });
+
+  it('hangs the traffic signal heads facing -z, over the lanes oncoming traffic uses (right-hand traffic, not mirrored)', () => {
+    const parts = kit.get('traffic-signal')!.parts;
+    for (const m of ['signal-red', 'signal-amber', 'signal-green'] as const) {
+      const p = parts.get(m)!;
+      // The domed lens points out of the housing: its apex normals face -z, and it sits on the -z side of the arm.
+      let nz = 0;
+      for (let i = 0; i < p.normal.length / 3; i++) nz += p.normal[i * 3 + 2]!;
+      expect(nz, m).toBeLessThan(0);
+      for (let i = 0; i < p.position.length / 3; i++) expect(p.position[i * 3 + 2]!, m).toBeLessThan(0);
+    }
   });
 });

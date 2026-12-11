@@ -21,7 +21,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { BAY_BOUNDS, caveDark, hasTunnel, tunnelCutAt, tunnelDryAt, sunbreakFloodDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
+import { SEA_EXTENT, caveDark, hasTunnel, tunnelCutAt, tunnelDryAt, sunbreakFloodDark, OCEAN_CLEARS, outsideShelf, seabedOutcrops, seabedY, SHELF_BOUNDS, WATER_LEVEL, wallRocks, waterClarity, type Land } from '@game/shared';
 import { deepBedGeometry } from './water/deep-bed';
 import { DropOffRocks } from './reef/drop-off-rocks';
 import type { AssetLibrary } from './assets';
@@ -173,7 +173,7 @@ export class Underwater {
     this.vents = new VentsView(this.quality.vents);
     this.surfaceMaterial = surfaceMaterial(this.uSun, this.uDay, this.uWater);
     // The surface from below, over the whole sea and a margin past its walls (one quad: the fog hides its far reaches).
-    const sea = BAY_BOUNDS;
+    const sea = SEA_EXTENT;
     const margin = 300;
     this.surface = new THREE.Mesh(
       new THREE.PlaneGeometry(sea.east - sea.west + 2 * margin, sea.south - sea.north + 2 * margin).rotateX(-Math.PI / 2).translate((sea.west + sea.east) / 2, WATER_LEVEL - 0.01, (sea.north + sea.south) / 2),
