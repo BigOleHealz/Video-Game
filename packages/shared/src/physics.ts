@@ -142,14 +142,18 @@ const LEAF_TOLERANCE = 0.02;
  * off it (centre). The snap brings such feet down onto the floor; moveCharacter's unsnapped sweep does the same.
  */
 const FLOOR_SLACK = 1e-4;
-/** mayStep: tops this far over the feet (m) or lower are under them; a wall hit is 0.1 m up the capsule's lower cap at least. */
-const STEP_LOW = 0.05;
 /**
- * mayStep: upright boxes whose tops stand this far over the feet (m) can't be stepped onto. A step up lifts the capsule
- * 0.32 m (autostep's 0.3 and the controller's gap) and needs 0.02 m clear over the top besides, so its lifted foot meets
- * anything over 0.34 m; past this, with slack, the step always fails.
+ * mayStep: colliders whose tops stand no more than this over the feet (m) are floor: nothing to step onto, and the most
+ * a slide over one can lift the capsule.
  */
-const STEP_TALL = 0.45;
+const STEP_LOW = 0.02;
+/**
+ * mayStep: upright boxes whose tops stand more than this over the feet (m) can't be stepped onto. A step up lifts the
+ * capsule 0.32 m (autostep's 0.3 and the controller's gap), so its lifted foot is 0.34 m up and runs into anything
+ * higher; this adds STEP_LOW's lift and slack. (A picnic table's top is 0.4 m: bots wedged against one ran the full
+ * controller's 20 slides, a step try each, at 150 to 250 us a sweep.)
+ */
+const STEP_TALL = 0.38;
 /** mayStep's slack round the capsule and its move (m). */
 const STEP_SLACK = 0.05;
 /** A box's rotation counts as about y alone when its quaternion's x and z parts are under this. */
@@ -1252,17 +1256,18 @@ export class PhysicsWorld {
   }
 
   /**
-   * Whether a walker's step up could do anything on a move of `reach` (m) from `at`: false when every collider the
-   * walking sweep could meet lies under the feet (STEP_LOW) or is an upright box (turned about y only) standing past
-   * STEP_TALL. A step up runs only after the sweep meets a wall, and a wall needs the contact up the capsule's side;
-   * the lifted capsule then meets the same upright face (its side spans those heights) and the step fails. Anything
-   * else in reach (a kerb, a stair, rubble, a slope, a mesh) keeps it.
+   * Whether a walker's step up could climb anything on a move of `reach` (m) from `at`: false when every collider the
+   * walking sweep could meet is floor (STEP_LOW) or an upright box (turned about y only) taller than STEP_TALL. Anything
+   * else in reach (a kerb, a stair, rubble, a slope, a mesh, a tilted box) keeps it. Without a step up the sweep ends
+   * the same but for one thing: grazing along a wall, a step try that finds the floor again past a seam or corner
+   * carries the capsule on a few tenths of a millimetre further than a slide does (the tick replay: 60 of 8,300 sweeps,
+   * at most 6 mm, mean 1 mm, never a climb).
    */
   private mayStep(at: { x: number; y: number; z: number }, reach: number): boolean {
     const w = this.world;
     const feet = at.y - CAPSULE_LIFT;
     this.stepLow = feet + STEP_LOW;
-    this.stepTall = feet + STEP_TALL + reach;
+    this.stepTall = feet + STEP_TALL;
     this.stepClimbs = false;
     const c = (this.stepCentre ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
     const h = (this.stepHalf ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
