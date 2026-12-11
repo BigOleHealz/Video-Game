@@ -16,7 +16,7 @@ What goes in (docs/miami/approximations.md, "Phase notes", lists what this appro
 - Each building is one prism (its outline and holes, from the ground to roofM); one with OSM building parts is the
   base outline up to min(roofM, the lowest part's roof) and each part from max(its minHeightM, that) to its roof.
 - A landmark with a LiDAR roof window (measuredRoofM, the packet's 6x6 m sample of the main roof) builds the prism it
-  names to it: its part (partId), else the building's tallest prism. The footprint P90 can catch a crown or rooftop
+  names to it: its part (partId), else the building's tallest prism (unless the window is below that prism's foot). The footprint P90 can catch a crown or rooftop
   plant (Brickell City Centre EAST +5 m, Jade +6 m) or miss a small top roof (Four Seasons -4.8 m); the spec's spot
   checks hold the built roof to the window within 0.5 m (docs/MIAMI-ISLAND.md section 6).
 - Streets: every item on the built lands, cut where it is a bridge or a tunnel (bridgeAt, tunnelAt; whole items
@@ -212,7 +212,11 @@ def main():
             if k is None:
                 continue
             lo, _, rs = out[k]
-            out[k] = (lo, max(window, lo + QUANT), rs)
+            if window - lo < 0.3:
+                # The sample is a lower roof than this prism stands on (a civic row naming no part, e.g. the
+                # Alfred I. duPont Building's 75.5 m main roof under its 80.6 m tower part): leave the prism.
+                continue
+            out[k] = (lo, window, rs)
             roofed += 1
         bs.uint(len(out))
         for lo, hi, rs in out:
