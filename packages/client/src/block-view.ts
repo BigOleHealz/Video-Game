@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS, STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
+import { CAYO_PILAR, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS, STRIP_LANDS, AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_ORIGIN, AIRPORT_RUNWAY, GATE_CROSSING, GATE_STAND, jetCenterPavement, jetStandMarkings, highwayMouth, INNER_SHOULDER, LANE_WIDTH, MEDIAN, ISLA_ROADS, bridgeBounds, bridgesOf, lawnEdges, lawnRects, CUL_DE_SAC_RADIUS, frameTurn, deckAt, deckStations, DOCK_LANDS, edgeOf, shoreEdges, SWIM_POOLS, basinInner, basinPolygon, type BlockLayout, type Bridge, type Land, type Road, type ShoreEdge } from '@game/shared';
 import { hasTunnel, TUNNEL_CUTS, TUNNEL_MOUTH, APRON_CUT_LENGTH, AIRPORT_UNDERPASS_EAST } from '@game/shared';
 import { isDockEdge } from './dock-plan';
 import { apronConcrete, variedGrass } from './ground-variation';
@@ -87,6 +87,24 @@ function groundRect(x0: number, x1: number, z0: number, z1: number, y: number, b
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute([x0, -z1, x1, -z1, x1, -z0, x0, -z0], 2));
   g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+/** A flat polygon of ground (any simple outline) at height `y`, facing up, with UVs in world metres like groundRect's. */
+function flatPolygon(poly: readonly (readonly [number, number])[], y: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(poly.flatMap(([x, z]) => [x, y, z]), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(poly.flatMap(() => [0, 1, 0]), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(poly.flatMap(([x, z]) => [x, -z]), 2));
+  // Ear-clipped, each face wound so its normal is up.
+  const index: number[] = [];
+  for (const face of THREE.ShapeUtils.triangulateShape(poly.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+    const [a, b, c] = face as [number, number, number];
+    const [pa, pb, pc] = [poly[a]!, poly[b]!, poly[c]!];
+    const up = (pb[1] - pa[1]) * (pc[0] - pa[0]) - (pb[0] - pa[0]) * (pc[1] - pa[1]) > 0;
+    index.push(...(up ? [a, b, c] : [a, c, b]));
+  }
+  g.setIndex(index);
   return g;
 }
 
@@ -251,10 +269,13 @@ export function buildStreets(
   ], materials.sidewalk, 'sidewalk');
   // Beaches: sand, and the slope walkers wade down into the water (beach-shore.ts).
   const sands = layout.lands.filter((l) => l.kind === 'sand');
-  const isleGround = isles.map(isleParts);
+  // A moat cut into an isle (Fort Boomer's) leaves a hole in its grass for fort-view.ts's banks and water; the grass
+  // inside the moat (the berm and the parade ground) is drawn here with the rest, under the walls.
+  const isleGround = isles.map((l) => isleParts(l, l.basin ? [basinPolygon(l.basin, l.basin.outer)] : []));
+  const ringed = isles.flatMap((l) => (l.basin ? [flatPolygon(basinInner(l.basin), 0.015)] : []));
   const shore = sands.length || isles.length ? shoreMaterial(materials.sand) : null;
   if (shore) add([...sandParts(layout.lands), ...isleGround.flatMap((g) => g.sand)], shore, 'sand');
-  const wild = [...isleGround.flatMap((g) => g.grass), ...(airport ? cutOut(airportGrass(), cuts).map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
+  const wild = [...isleGround.flatMap((g) => g.grass), ...ringed, ...(airport ? cutOut(airportGrass(), cuts).map(([w, e, n, so]) => rect(w, e, n, so, 0.01)) : [])];
   if (wild.length) add(wild, grass, 'island-grass');
   // Straight runs carry their lane coordinates for the wear (road-wear.ts); fills, circles and aprons don't.
   const asphalt = roadWearMaterial(materials.asphalt);
