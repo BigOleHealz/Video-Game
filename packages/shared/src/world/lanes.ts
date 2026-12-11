@@ -17,6 +17,26 @@ export function signalLight(group: 0 | 1, seconds: number): SignalLight {
   return t < SIGNAL_GREEN ? 'green' : t < SIGNAL_GREEN + SIGNAL_AMBER ? 'amber' : 'red';
 }
 
+/**
+ * Seconds a junction's signal cycle runs ahead of the city's, from its id: a hashed spread so a big network's lights
+ * (Miami's 5,540 junctions) don't all change together. 0 for no junction.
+ */
+export function junctionOffset(junction: number | undefined): number {
+  if (junction === undefined) return 0;
+  let h = Math.imul(junction ^ 0x9e3779b9, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return ((h >>> 0) / 0x1_0000_0000) * SIGNAL_CYCLE;
+}
+
+/**
+ * The light shown to `group` at a junction's stop line: the city's lanes and crosswalks have no junction and follow
+ * the world-wide cycle (signalLight), a network with junction ids gets a cycle per junction.
+ */
+export function signalAt(junction: number | undefined, group: 0 | 1, seconds: number): SignalLight {
+  return signalLight(group, seconds + junctionOffset(junction));
+}
+
 /** A quadratic curve through an intersection, sampled by arc length. */
 export interface TurnPath {
   to: number;
@@ -45,6 +65,8 @@ export interface Lane {
   length: number;
   /** Which signal group governs the stop line at the end. */
   group: 0 | 1;
+  /** The junction at the end, for its own signal cycle (signalAt); the city's lanes leave it unset and share one. */
+  junction?: number;
   /** Ends at an intersection's stop line (with turns), or runs off the map edge (no turns). */
   turns: TurnPath[];
   /** Starts at the map edge: where new traffic enters. */
@@ -89,7 +111,7 @@ export function turnPose(turn: TurnPath, s: number): { x: number; z: number; yaw
   return { x, z, yaw: yawOf(tx, tz) };
 }
 
-function makeTurn(from: Lane, to: Lane): TurnPath {
+export function makeTurn(from: Lane, to: Lane): TurnPath {
   const p0: [number, number] = [from.bx, from.bz];
   const p2: [number, number] = [to.ax, to.az];
   const cross = from.dx * to.dz - from.dz * to.dx;
@@ -287,12 +309,19 @@ function rampLanes(ramp: Ramp, lanes: Lane[], roadLanes: number): void {
  */
 export function routableLanes(lanes: readonly Lane[]): boolean[] {
   const ok = lanes.map((l) => l.turns.length > 0);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const l of lanes) {
-      if (ok[l.id] && !l.turns.some((t) => ok[t.to])) {
-        ok[l.id] = false;
-        changed = true;
+  // How many ways on each lane still has, and who turns into it: a lane losing its last way on is a dead end, and so
+  // may be every lane into it (a worklist, so a Miami-size network with long dead-end chains stays linear).
+  const left = lanes.map((l) => l.turns.reduce((n, t) => n + (ok[t.to] ? 1 : 0), 0));
+  const into: number[][] = lanes.map(() => []);
+  for (const l of lanes) for (const t of l.turns) into[t.to]!.push(l.id);
+  const dead: number[] = [];
+  for (const l of lanes) if (ok[l.id] && left[l.id] === 0) { ok[l.id] = false; dead.push(l.id); }
+  for (let q = 0; q < dead.length; q++) {
+    for (const from of into[dead[q]!]!) {
+      if (!ok[from]) continue;
+      if (--left[from]! === 0) {
+        ok[from] = false;
+        dead.push(from);
       }
     }
   }
