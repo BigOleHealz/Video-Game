@@ -1444,7 +1444,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     avatar.rotation.x = -pitch; // the body faces local -Z, so nose-down is a turn the other way about X
   };
   // Guns in hand. The muzzle-flash light costs a light in every lit shader, so Low goes without it.
-  const weapons = new Weapons({ light: profile.tier !== 'low' });
+  const weapons = new Weapons({ light: profile.tier !== 'low', shadows: profile.tier !== 'low' });
   if (weapons.light) world.scene.add(weapons.light);
   if (haveAssets && assets.has(CARBINE_MODEL)) void Promise.all([assets.instantiate(CARBINE_MODEL), assets.has(CARBINE_SIGHT_MODEL) ? assets.instantiate(CARBINE_SIGHT_MODEL) : Promise.resolve(undefined)]).then(([m, sight]) => weapons.setCarbine(m, sight)).catch((e: unknown) => console.warn('carbine failed to load', e));
   // The shotgun, launcher, flamethrower and sniper rifle download the first time anyone in view holds one (the stand-in
@@ -1645,7 +1645,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
    * only the styles in view are drawn. fleets[0] is the scanned supercar (the layout's own car and the police); until a
    * style's model loads its cars ride in that fleet (a dev box until even that loads).
    */
-  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low'));
+  const fleets = stylesFor(profile.carStyles).map((style) => new CarFleet(48, placeholderMaterial, style, profile.tier !== 'low', profile.tier === 'low', profile.tier !== 'low', profile.tier === 'low'));
   for (const fleet of fleets) fleet.isDrawn = (mesh) => shaderBuilds.drawn(mesh);
   const fleet = fleets[0]!;
   /** The patrol sedan's fleet (after the traffic styles): police cruisers ride in it, and the light bar sits on its roof. */

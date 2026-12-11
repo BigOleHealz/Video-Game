@@ -1,9 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COUNTER_SIZE, MARKET_ALLEY, MARKET_STATICS, STALLS } from '@game/shared';
-
-const std = (color: number, roughness: number, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardNodeMaterial =>
-  new THREE.MeshStandardNodeMaterial({ color, roughness, metalness: 0, side });
+import { plainBatch } from './plain-batch';
 
 /** Striped awning cloth, one stripe per tile. */
 function stripes(a: string, b: string): THREE.CanvasTexture {
@@ -30,7 +28,7 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number, r
 /**
  * Harbor Key Market's stalls in the alley between the halls: a timber counter at each (matching the server's
  * collision), crates of goods on it, and a striped awning over each side of the alley. Placeholder dressing like the
- * casino floor; about four draws, built once since the stalls never move.
+ * casino floor; two draws, built once since the stalls never move.
  */
 export class MarketView {
   readonly group = new THREE.Group();
@@ -71,20 +69,19 @@ export class MarketView {
     awningTex.repeat.set(width / 0.7, 1);
     this.textures.push(awningTex);
     const clothMat = new THREE.MeshStandardNodeMaterial({ map: awningTex, roughness: 0.85, side: THREE.DoubleSide });
-    const parts: [THREE.BufferGeometry[], THREE.Material][] = [
-      [wood, std(0x7a5236, 0.75)],
-      [crates, std(0xb38a52, 0.9)],
-      [poles, std(0x2f3437, 0.5)],
-      [cloth, clothMat],
-    ];
-    for (const [geos, mat] of parts) {
-      const merged = mergeGeometries(geos, false)!;
-      for (const g of geos) g.dispose();
-      const mesh = new THREE.Mesh(merged, mat);
+    // The timber, crates and brackets in one draw (plain-batch.ts), the striped cloth in another.
+    const solid = plainBatch([
+      { geometries: wood, color: 0x7a5236, roughness: 0.75 },
+      { geometries: crates, color: 0xb38a52, roughness: 0.9 },
+      { geometries: poles, color: 0x2f3437, roughness: 0.5 },
+    ]);
+    const awnings = new THREE.Mesh(mergeGeometries(cloth, false)!, clothMat);
+    for (const g of cloth) g.dispose();
+    for (const mesh of [solid, awnings]) {
       mesh.castShadow = shadows;
       mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.materials.push(mat);
+      this.materials.push(mesh.material as THREE.Material);
     }
   }
 
