@@ -32,8 +32,10 @@ describe('codec', () => {
   });
 
   it('round-trips a hello with its room, mode, resume token and day clock', () => {
-    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 }, name: 'Bay_Runner', account: true, miamiData: 0xdeadbeef } as const;
+    const hello = { type: MessageType.Hello, playerId: 7, tick: 12345, room: 'bay-2', roomName: 'Bay 2', mode: 'free', capacity: 10, resume: '00ff10a0b1c2d3e4f5061728394a5b6c', resumed: true, day: { length: 2880, start: 19.25 }, name: 'Bay_Runner', account: true, miamiData: 0xdeadbeef, miamiDestruction: true } as const;
     expect(decode(encode(hello))).toEqual(hello);
+    // Miami's polygon destruction switched off for the room (F6).
+    expect(decode(encode({ ...hello, miamiDestruction: false }))).toEqual({ ...hello, miamiDestruction: false });
     const zombies = { ...hello, room: 'zombies-1', roomName: 'Zombies 1', mode: 'zombies' } as const;
     expect(decode(encode(zombies))).toEqual(zombies);
     const base = { ...hello, room: 'base-1', roomName: 'Base 1', mode: 'military' } as const;
@@ -981,7 +983,8 @@ describe('wall state', () => {
 
 describe('rebuild', () => {
   it('round-trips the buildings that stand again, and refuses a truncated list', () => {
-    const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15, (2 << 10) | 5] };
+    // The core's, a lazy district's, and Miami's polygon buildings' (POLY_INDEX + blockout index: past 16 bits).
+    const m: RebuildMessage = { type: MessageType.Rebuild, buildings: [0, 7, 15, (2 << 10) | 5, 65536, 65536 + 7836, 0xffffffff] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, buildings: [] }))).toEqual({ ...m, buildings: [] });
     const bytes = new Uint8Array(encode(m));
@@ -991,13 +994,13 @@ describe('rebuild', () => {
 
 describe('topple', () => {
   it('round-trips the towers toppling, and refuses a truncated list or a bad direction', () => {
-    const m: ToppleMessage = { type: MessageType.Topple, topples: [{ building: 3, storey: 0, dir: 2, seed: 51234, start: 987654, stop: 90 }, { building: (1 << 10) | 40, storey: 7, dir: 1, seed: 0, start: 12, stop: 131 }] };
+    const m: ToppleMessage = { type: MessageType.Topple, topples: [{ building: 3, storey: 0, dir: 2, seed: 51234, start: 987654, stop: 90 }, { building: (1 << 10) | 40, storey: 7, dir: 1, seed: 0, start: 12, stop: 131 }, { building: 65536 + 7836, storey: 30, dir: 3, seed: 65535, start: 0xffffffff, stop: 150 }] };
     expect(decode(encode(m))).toEqual(m);
     expect(decode(encode({ ...m, topples: [] }))).toEqual({ ...m, topples: [] });
     const bytes = new Uint8Array(encode(m));
     expect(() => decode(bytes.slice(0, bytes.length - 1).buffer)).toThrow(ProtocolError);
-    // The second topple's direction byte (header 2, count 1, first topple 11, then building u16 and storey).
-    bytes[2 + 1 + 11 + 3] = 4;
+    // The second topple's direction byte (header 2, count 1, first topple 13, then building u32 and storey).
+    bytes[2 + 1 + 13 + 5] = 4;
     expect(() => decode(bytes.buffer)).toThrow(ProtocolError);
   });
 });

@@ -45,7 +45,8 @@ export interface LumpPusher {
 /**
  * A chunk's lumps: split along its two longest axes into pieces about LUMP_SIZE across (two to `most` each way), each a
  * little different in size, thin panels thickened so they read as masonry, not cards. A car within 8 m moving faster
- * than 2 m/s throws them along its path; otherwise they slump outward a little.
+ * than 2 m/s throws them along its path; otherwise they slump outward a little. A turned chunk's lumps (Chunk.yaw)
+ * are placed in its turn; their half sizes stay along its own axes (the crush check reads them as a radius).
  */
 export function chunkLumps(c: Chunk, pushers: readonly LumpPusher[] = [], most = LUMP_SPLIT): Lump[] {
   const rng = createRng(0x9e3779b1 ^ (c.id * 2654435761));
@@ -73,6 +74,10 @@ export function chunkLumps(c: Chunk, pushers: readonly LumpPusher[] = [], most =
   const vh = h(v);
   const nu = Math.min(most, Math.max(2, Math.round((uh * 2) / LUMP_SIZE)));
   const nv = Math.min(most, Math.max(2, Math.round((vh * 2) / LUMP_SIZE)));
+  // A turned chunk (a Miami polygon building's) is split in its own turn: each lump's place is turned with it.
+  const turned = c.yaw !== undefined && c.yaw !== 0;
+  const cos = turned ? Math.cos(c.yaw!) : 1;
+  const sin = turned ? Math.sin(c.yaw!) : 0;
   const out: Lump[] = [];
   for (let i = 0; i < nu; i++) {
     for (let k = 0; k < nv; k++) {
@@ -92,7 +97,10 @@ export function chunkLumps(c: Chunk, pushers: readonly LumpPusher[] = [], most =
       const sx = (rng.next() - 0.5) * 6;
       const sy = (rng.next() - 0.5) * 6;
       const sz = (rng.next() - 0.5) * 6;
-      out.push({ x: c.x + off(0), y: c.y + off(1), z: c.z + off(2), vx: px + jx, vy: jy, vz: pz + jz, hx: half(0), hy: half(1), hz: half(2), rx, ry, rz, sx, sy, sz });
+      // (Local +x is world (cos, 0, -sin), local +z world (sin, 0, cos).)
+      const x = turned ? c.x + off(0) * cos + off(2) * sin : c.x + off(0);
+      const z = turned ? c.z - off(0) * sin + off(2) * cos : c.z + off(2);
+      out.push({ x, y: c.y + off(1), z, vx: px + jx, vy: jy, vz: pz + jz, hx: half(0), hy: half(1), hz: half(2), rx, ry, rz, sx, sy, sz });
     }
   }
   return out;

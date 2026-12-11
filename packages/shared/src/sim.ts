@@ -32,7 +32,9 @@ import { buildingLadders, type BuildingLadder } from './world/building-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
 import type { InputCommand } from './input';
-import { Destruction, type DestructibleBuilding, type LazyDistrict, type Mound } from './destruction';
+import { Destruction, POLY_INDEX, type DestructibleBuilding, type LazyDistrict, type Mound } from './destruction';
+import type { BlockoutColliders } from './world/miami/blockout-physics';
+import type { PolySource } from './world/miami/poly-source';
 
 import { PhysicsWorld, PLAYER_RADIUS, quatRotate } from './physics';
 import { shaped, unset, type Fields } from './shape';
@@ -299,9 +301,20 @@ export class Simulation {
     hulls: () => this.hulls(),
   };
 
-  /** `deferIsles`: the client's prediction world builds far isles' ground on approach (PhysicsWorld). */
-  constructor(readonly layout: BlockLayout, options: { deferIsles?: boolean } = {}) {
+  /**
+   * Whether real Miami's polygon buildings can be destroyed in this world (docs/miami/ARCHITECTURE.md §9): the room's
+   * option on the server (the Hello carries it), the Hello's word on a client. False: setMiamiPoly does nothing, so
+   * every Miami building stays the solid prism it is.
+   */
+  readonly miamiDestruction: boolean;
+
+  /**
+   * `deferIsles`: the client's prediction world builds far isles' ground on approach (PhysicsWorld). `miamiDestruction`
+   * (default true): false switches Miami's polygon destruction off (setMiamiPoly does nothing).
+   */
+  constructor(readonly layout: BlockLayout, options: { deferIsles?: boolean; miamiDestruction?: boolean } = {}) {
     this.physics = new PhysicsWorld(layout, options);
+    this.miamiDestruction = options.miamiDestruction ?? true;
     this.bridgeStates = initialBridgeStates(this.physics.bridges.length);
     this.destruction = new Destruction(layout);
     this.addBuildings(this.destruction.buildings);
@@ -309,6 +322,12 @@ export class Simulation {
     this.destruction.onWake = (buildings, district) => {
       this.addBuildings(buildings);
       this.onDistrictWake?.(buildings, district);
+    };
+    // A polygon building's too: out of its tile's shared part (made again without it), its own chunks in.
+    this.destruction.onPolyWake = (building) => {
+      this.miamiPoly?.colliders.exclude(this.physics, building.poly!.b);
+      this.addBuildings([building]);
+      this.onPolyWake?.(building);
     };
     this.props = new PropField(layout);
     for (const p of this.props.props) {
@@ -389,6 +408,13 @@ export class Simulation {
     const reach = landShape(v).halfLength * 0.9;
     const radius = 0.8 + incoming * 0.06;
     const near = this.destruction.near(v.x - hit.nx * reach, 0.9, v.z - hit.nz * reach, radius);
+    if (hit.chunk === undefined) {
+      // A zone's building mesh (SweepHit.mesh): `near` has just cut the polygon building behind it, if it is one that
+      // can be destroyed. Its wall pieces at the contact break; nothing there (a hero, destruction off) is a plain crash.
+      if (!near.length) return false;
+      this.breakChunks(near, v.driver ?? 0);
+      return true;
+    }
     this.breakChunks([hit.chunk, ...near], v.driver ?? 0);
     return true;
   };
@@ -561,6 +587,92 @@ export class Simulation {
     return true;
   }
 
+  /** The source and the collider parts of Miami's polygon buildings, while they are given (setMiamiPoly). */
+  private miamiPoly: { source: PolySource; colliders: Pick<BlockoutColliders, 'exclude' | 'include'> } | null = null;
+  /**
+   * Told when a polygon building is cut into chunks (whatever cut it: a blast's `near`, a vehicle, the server's chunk
+   * ids), after its collision is in and before anything of it breaks, and when it goes back to its prism (its rebuild,
+   * a free, the source taken away): the client's views.
+   */
+  onPolyWake: ((building: DestructibleBuilding) => void) | null = null;
+  onPolyFree: ((building: DestructibleBuilding) => void) | null = null;
+
+  /**
+   * Gives the simulation Miami's polygon buildings (the zone awake with the blockout loaded: `source` from
+   * world/miami/poly-source.ts polySource, `colliders` the BlockoutColliders that fills this physics world), or with
+   * null takes them away. Does nothing when `miamiDestruction` is off.
+   *
+   * Given: `Destruction.near`, `breakChunks`, `applyDestroyed` and vehicles' hard hits cut a building at its first hit;
+   * chunk ids kept aside while there was no source (a client far from Miami) are applied now, their buildings cut, and
+   * returned as `applyDestroyed` returns them (the caller's views show them), landed topples' debris fields with them.
+   *
+   * Taken away: every cut building's collision goes and it is put back in its shared part (`colliders.include`, which
+   * makes nothing when the zone is already freed), `onPolyFree` told. What was down is kept aside in `Destruction` for
+   * the next source. **A server calls `freeAllPoly()` first**, so everything stands and clients are told. Call this
+   * before the colliders object is dropped: it is what empties its exclusion set.
+   */
+  setMiamiPoly(poly: { source: PolySource; colliders: Pick<BlockoutColliders, 'exclude' | 'include'> } | null): number[] {
+    if (!this.miamiDestruction) return [];
+    const old = this.miamiPoly;
+    if (poly && old && poly.source === old.source && poly.colliders === old.colliders) return [];
+    if (old) for (const b of this.destruction.polyBuilt()) this.dropPoly(b);
+    this.destruction.setPolySource(null);
+    this.miamiPoly = poly;
+    if (!poly) return [];
+    const fallen = this.destruction.setPolySource(poly.source);
+    this.chunksFell(fallen);
+    for (const [index, t] of this.destruction.topples) {
+      const b = index >= POLY_INDEX && t.landed ? this.destruction.building(index) : undefined;
+      if (b) this.physics.setMound(fieldKey(b.id), this.destruction.field(b));
+    }
+    return fallen;
+  }
+
+  /** Whether Miami's polygon buildings are given now (setMiamiPoly). */
+  get miamiPolyOn(): boolean {
+    return this.miamiPoly !== null;
+  }
+
+  /** A cut polygon building's collision out (chunks, rubble, mound, field), its prism back in its shared part, the views told. */
+  private dropPoly(b: DestructibleBuilding): void {
+    const ids: number[] = [];
+    for (let i = 0; i < b.count; i++) ids.push(b.first + i);
+    this.physics.removeBuilding(b.id, ids, fieldKey(b.id));
+    this.miamiPoly?.colliders.include(this.physics, b.poly!.b);
+    this.onPolyFree?.(b);
+  }
+
+  /**
+   * Frees a polygon building (by building index) that stands whole with no topple: its table and chunk colliders go
+   * and it is its prism in the shared part again (`onPolyFree`). False if it isn't cut, or is damaged (restoreBuilding
+   * stands it up and frees it). For the zone's sweep over `destruction.polyBuilt()`: a building a blast reached but
+   * didn't break.
+   */
+  freePolyBuilding(index: number): boolean {
+    const b = this.destruction.freePoly(index);
+    if (!b) return false;
+    this.dropPoly(b);
+    return true;
+  }
+
+  /**
+   * Stands up and frees every cut polygon building (the zone going to sleep). `restored`: the indices of the ones that
+   * were damaged or toppled, in the order they were cut, for a Rebuild message; `remap` moves a cursor into the old
+   * destruction order to its place in the new one (every restore's remap, one after the other). Free the physics zone
+   * first (`physics.freeZone`) and no shared part is made again for nothing.
+   */
+  freeAllPoly(): { restored: number[]; remap: (cursor: number) => number } {
+    const restored: number[] = [];
+    const remaps: ((cursor: number) => number)[] = [];
+    for (const b of this.destruction.polyBuilt()) {
+      const toppled = this.destruction.topples.has(b.index);
+      const r = this.restoreBuilding(b.index);
+      if (r.ids.length || toppled) restored.push(b.index);
+      if (r.ids.length) remaps.push(r.remap);
+    }
+    return { restored, remap: (cursor) => remaps.reduce((c, f) => f(c), cursor) };
+  }
+
   /**
    * Breaks chunks (with collapse) and removes their collision. Returns every chunk that fell. `by` is the player who
    * did it (0 for nobody), for the crush damage and the police (onChunksFallen).
@@ -582,8 +694,7 @@ export class Simulation {
       const b = this.destruction.buildingOf(id);
       let m = mounds.get(b.index);
       if (m === undefined) mounds.set(b.index, (m = this.destruction.mound(b)));
-      const c = this.destruction.chunk(id)!;
-      const buried = !!m && Math.abs(c.x - m.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - m.z) + c.hz <= m.hz + m.spread;
+      const buried = !!m && this.destruction.inMound(id, m);
       // A toppled block's pieces land in its field, not where they stood.
       this.physics.removeChunk(id, !buried && !this.destruction.toppled(id));
     }
@@ -593,10 +704,16 @@ export class Simulation {
   /**
    * Stands a destructible building up again (its rebuild): its chunks and furniture come back and its rubble goes.
    * `remap` moves a cursor into the old destruction order to the same place in the new one.
+   *
+   * A Miami polygon building is stood up and then freed, on the server and the client alike: its table and its chunks'
+   * collision go, it is its prism in its tile's shared part again, and `onPolyFree` is told (`freed`). After this
+   * `destruction.building(index)` is undefined for it: `building` is the record it had (its id, its frame). One that
+   * isn't cut here (a client far from Miami) only forgets what was kept aside for it.
    */
-  restoreBuilding(index: number): { ids: number[]; remap: (cursor: number) => number } {
+  restoreBuilding(index: number): { ids: number[]; remap: (cursor: number) => number; building?: DestructibleBuilding; freed?: boolean } {
     const restored = this.destruction.restore(index);
     const b = this.destruction.building(index);
+    if (b?.poly) return { ...restored, building: b, freed: this.freePolyBuilding(index) };
     if (!b || restored.ids.length === 0) return restored;
     this.physics.clearRubble(b.id);
     this.physics.setMound(b.id, null);

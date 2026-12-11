@@ -72,6 +72,11 @@ export interface HelloMessage {
   account: boolean;
   /** The server's MIAMI_DATA_HASH (u32): a client whose shipped Miami data differs reloads (miamiDataMismatch). */
   miamiData: number;
+  /**
+   * Whether real Miami's polygon buildings can be destroyed in this room (docs/miami/ARCHITECTURE.md §9; the server's
+   * MIAMI_DESTRUCTION=0 switches it off): the client builds its simulation with the same `miamiDestruction`.
+   */
+  miamiDestruction: boolean;
 }
 
 /** True when a Hello's Miami data isn't the one this build carries: the CDN client and the server deploy apart. */
@@ -142,7 +147,7 @@ function tokenBytes(hex: string): Uint8Array {
 const hexOf = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 export function helloSize(m: HelloMessage): number {
-  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2 + 1 + bytesOf(m.name, MAX_PLAYER_NAME, 'name').length + 1 + 4;
+  return 4 + 4 + 1 + bytesOf(m.room, 32, 'room id').length + 1 + bytesOf(m.roomName, MAX_ROOM_NAME, 'room name').length + 1 + 1 + 1 + tokenBytes(m.resume).length + 1 + 2 + 2 + 1 + bytesOf(m.name, MAX_PLAYER_NAME, 'name').length + 1 + 4 + 1;
 }
 
 export function writeHello(m: HelloMessage, view: DataView, start: number): void {
@@ -160,7 +165,8 @@ export function writeHello(m: HelloMessage, view: DataView, start: number): void
   view.setUint16(o, Math.round(day.start * 100)); o += 2;
   o = writeBytes(view, o, bytesOf(m.name, MAX_PLAYER_NAME, 'name'));
   view.setUint8(o++, m.account ? 1 : 0);
-  view.setUint32(o, m.miamiData >>> 0);
+  view.setUint32(o, m.miamiData >>> 0); o += 4;
+  view.setUint8(o, m.miamiDestruction ? 1 : 0);
 }
 
 export function readHello(view: DataView, start: number): HelloMessage {
@@ -179,7 +185,8 @@ export function readHello(view: DataView, start: number): HelloMessage {
   const name = r.text(MAX_PLAYER_NAME);
   const account = r.u8() === 1;
   const miamiData = r.u32();
-  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour }, name, account, miamiData };
+  const miamiDestruction = r.u8() === 1;
+  return { type: HELLO_TYPE, playerId, tick, room, roomName, mode, capacity, resume: hexOf(token), resumed, day: { length, start: startHour }, name, account, miamiData, miamiDestruction };
 }
 
 export function joinSize(m: JoinMessage): number {

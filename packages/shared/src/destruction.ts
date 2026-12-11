@@ -7,7 +7,9 @@ import { HOUSES, housesIn, type House, type HouseId } from './estates/houses';
 import { CAFE, CAFE_ROOF_TOP, cafeChunks, cafeFixtures } from './world/lantern-cafe';
 import { bankChunks, bankFixtures } from './bank/chunks';
 import { BACK_WALL_Z, BANK_BUILDING_ID, BANK_ROOF, GROUND_TOP } from './bank/geometry';
-import { TOPPLE_OFFSET, toppleBlock, toppleField, type Topple, type ToppleDir } from './topple';
+import { storeyFloor, TOPPLE_OFFSET, toppleBlock, toppleField, type Topple, type ToppleDir } from './topple';
+import type { PolyFracture, PolyFrame } from './world/miami/poly-fracture';
+import type { PolySource } from './world/miami/poly-source';
 
 export type ChunkKind = 'wall' | 'slab' | 'roof' | 'partition';
 
@@ -43,6 +45,13 @@ export interface Chunk {
    * its world centre and hx, hy, hz its half extents in its own turn. Absent: axis-aligned.
    */
   yaw?: number;
+  /**
+   * A Miami polygon building's slab or roof tile that isn't a plain rectangle (a cell a diagonal or curved wall
+   * crosses): its exact shape as convex polygons, WORLD [x, z] points, counter-clockwise seen from above
+   * (PolyFracture.pieces). Its collider is these extruded by the tile's thickness (physics.ts addChunk), and its view
+   * draws them; the box (x, z, hx, hz, yaw) is their bounding box in the building's frame.
+   */
+  pieces?: readonly (readonly (readonly [number, number])[])[];
 }
 
 /** WalkInPartition panels are cut about this wide. */
@@ -411,13 +420,18 @@ const RUBBLE_SPREAD = 0.6;
 /** How far each side slopes in from the base to the top: about 35 degrees. */
 const RUBBLE_SLOPE = 0.35;
 
-/** A ground footprint, centred at (x, z) with half extents (hx, hz), standing at height y (the ground, 0). */
+/**
+ * A ground footprint, centred at (x, z) with half extents (hx, hz), standing at height y (the ground, 0). `yaw`: turned
+ * by that much about +Y, as its chunk was (a Miami polygon building's): the half extents are in that turn, and whoever
+ * places rubbleHull's corners turns them by it. Absent: axis-aligned.
+ */
 export interface RubbleBox {
   x: number;
   y: number;
   z: number;
   hx: number;
   hz: number;
+  yaw?: number;
 }
 
 /**
@@ -428,7 +442,7 @@ export interface RubbleBox {
 export function rubbleBox(c: Chunk): RubbleBox {
   const hx = Math.max(c.hx, RUBBLE_SPREAD);
   const hz = Math.max(c.hz, RUBBLE_SPREAD);
-  return { x: c.x, y: 0, z: c.z, hx, hz };
+  return c.yaw === undefined ? { x: c.x, y: 0, z: c.z, hx, hz } : { x: c.x, y: 0, z: c.z, hx, hz, yaw: c.yaw };
 }
 
 /**
@@ -466,6 +480,12 @@ export interface Mound {
   h: number;
   /** How far its foot spreads out past the top on every side. */
   spread: number;
+  /**
+   * Turned by this much about +Y (three.js/Rapier convention: its local +x is world (cos yaw, 0, -sin yaw)), about its
+   * centre: a Miami polygon building's heap and debris field lie in the building's own frame. hx and hz are in that
+   * turn; moundHull stays local, and whoever places it turns it. Absent: axis-aligned.
+   */
+  yaw?: number;
 }
 
 /** A building's mound when everything above its street floor is down: this much per upper storey, up to MOUND_CAP (m). */
@@ -557,11 +577,38 @@ export function moundHull(m: Mound): number[] {
   return [-bx, 0, -bz, bx, 0, -bz, bx, 0, bz, -bx, 0, bz, -m.hx, m.h, -m.hz, m.hx, m.h, -m.hz, m.hx, m.h, m.hz, -m.hx, m.h, m.hz];
 }
 
+/**
+ * What a Miami polygon building carries beside the kit's fields (DestructibleBuilding.poly): its place in the blockout,
+ * its own turned frame and its fracture's tables, for the views and the physics.
+ */
+export interface PolyBuilding {
+  /** Its blockout index: its building index is POLY_INDEX + b and its chunk ids (POLY_SLOT + b) * 65536 + local. */
+  b: number;
+  /** Its frame (frameToWorld, worldToFrame): what `footprint`, the rules, its topple and its mound are worked out in. */
+  frame: PolyFrame;
+  /** Per chunk (by id - first): a clipped slab or roof tile's convex pieces, world (also on the chunk: Chunk.pieces). */
+  pieces: PolyFracture['pieces'];
+  /** Per chunk: the same chunk as an axis-aligned box in the frame (x = u, z = v, y from the building's base): the rules' boxes. */
+  rule: readonly Chunk[];
+  /** Per chunk: a wall piece's length along its wall (m), and its side by its outward normal (0 +u, 1 -u, 2 +v, 3 -v; 255: not a wall). */
+  wallLength: Float32Array;
+  wallSide: Uint8Array;
+  /** Real storeys (about 3.4 m) in each band of `plan.storeys`, and the grid's cell (m): the fracture's size ladder. */
+  bandStoreys: number;
+  cell: number;
+}
+
 /** One destructible building: its plan and its run of chunk ids. */
 export interface DestructibleBuilding {
+  /** A kit or bespoke building's layout id; a Miami polygon building's blockout id. */
   id: string;
-  /** Its place among the layout's destructible buildings: the id restore events carry. */
+  /** Its place among the layout's destructible buildings: the id restore events carry. A polygon building's is POLY_INDEX + its blockout index. */
   index: number;
+  /**
+   * Its box in plan. **A Miami polygon building's (`poly` set) is in its own FRAME, not the world**: x and z are the
+   * frame's u and v, w runs along u and d along v (PolyFracture.footprint), and `id` is the blockout's. Take a world
+   * point into it with `footprintPoint(b, x, z)` before comparing, and out with `frameToWorld(b.poly.frame, u, v)`.
+   */
   footprint: Footprint;
   plan: WalkInPlan;
   first: number;
@@ -587,6 +634,28 @@ export interface DestructibleBuilding {
   bespoke?: 'cafe' | 'bank';
   /** A bespoke building's chunks by index into its parts (the bank's BANK_LAYOUT.parts, bankChunks). */
   bespokeParts?: number[][];
+  /**
+   * One of real Miami's polygon buildings (docs/miami/ARCHITECTURE.md §9), cut by polyFracture when it was first hit:
+   * `footprint` is in its frame, `plan` a bare outline of its storey bands (`tower`: four bands or more), no fixtures.
+   */
+  poly?: PolyBuilding;
+}
+
+/** A point of a building's frame in the world (PolyFrame: x = ox + u cos + v sin, z = oz - u sin + v cos). */
+export const frameToWorld = (f: PolyFrame, u: number, v: number): { x: number; z: number } => ({ x: f.ox + u * f.cos + v * f.sin, z: f.oz - u * f.sin + v * f.cos });
+/** A world point in a building's frame: x is u, z is v. */
+export const worldToFrame = (f: PolyFrame, x: number, z: number): { x: number; z: number } => ({ x: (x - f.ox) * f.cos - (z - f.oz) * f.sin, z: (x - f.ox) * f.sin + (z - f.oz) * f.cos });
+/**
+ * A world point in the coordinates of a building's `footprint`: itself for a kit or bespoke building, the frame's (u, v)
+ * for a Miami polygon building. What a "is this near or inside the building" test compares with `footprint`.
+ */
+export const footprintPoint = (b: DestructibleBuilding, x: number, z: number): { x: number; z: number } => (b.poly ? worldToFrame(b.poly.frame, x, z) : { x, z });
+
+/** A mound worked out in a building's footprint coordinates, as the world has it: a polygon building's is turned with its frame. */
+function placed(b: DestructibleBuilding, m: Mound | null): Mound | null {
+  if (!m || !b.poly) return m;
+  const at = frameToWorld(b.poly.frame, m.x, m.z);
+  return { ...m, x: Math.round(at.x * 1000) / 1000, z: Math.round(at.z * 1000) / 1000, yaw: b.poly.frame.yaw };
 }
 
 /** Whether a building's chunks are a mansion's or a bespoke building's (drawn by their own views, held up piece by piece). */
@@ -656,10 +725,25 @@ export const DISTRICT_LINGER = 60;
 /** The client drops a whole district's table only this much further out (m) than it builds it, so it doesn't flap at the edge. */
 export const DISTRICT_SLACK = 150;
 
-/** A district's chunk-id slot, from a chunk id. */
-export const chunkSlot = (id: number): number => id >>> DISTRICT_ID_SHIFT;
-/** A district's slot, from a building index. */
-export const buildingSlot = (index: number): number => index >>> DISTRICT_INDEX_SHIFT;
+/**
+ * Real Miami's polygon buildings (docs/miami/ARCHITECTURE.md §9): each has a table of its own, built at its first hit.
+ * Building `b` of the blockout has slot POLY_SLOT + b, chunk ids (POLY_SLOT + b) * 65536 + local and building index
+ * POLY_INDEX + b (past every district's: the last is 63 << 10 | 1023 = 65535). Chunk ids stay under 2^32 for 65,471
+ * buildings; the arithmetic is by multiplication, never a shift that could go negative.
+ */
+export const POLY_SLOT = MAX_DISTRICTS + 1;
+export const POLY_INDEX = (MAX_DISTRICTS + 1) << DISTRICT_INDEX_SHIFT;
+
+/** A table's slot from a chunk id: 0 the core, 1..63 a district, POLY_SLOT + b a polygon building. */
+export const chunkSlot = (id: number): number => Math.floor(id / MAX_TABLE_CHUNKS);
+/** A table's slot from a building index (the same slots as chunkSlot). */
+export const buildingSlot = (index: number): number => (index >= POLY_INDEX ? POLY_SLOT + (index - POLY_INDEX) : index >>> DISTRICT_INDEX_SHIFT);
+/** A polygon building's blockout index from its building index, or -1 for any other building's. */
+export const polyOfIndex = (index: number): number => (index >= POLY_INDEX ? index - POLY_INDEX : -1);
+/** A polygon building's blockout index from one of its chunk ids, or -1 for any other chunk's. */
+export const polyOfChunk = (id: number): number => (id >= POLY_SLOT * MAX_TABLE_CHUNKS ? Math.floor(id / MAX_TABLE_CHUNKS) - POLY_SLOT : -1);
+/** A polygon building's first chunk id. */
+export const polyFirstId = (b: number): number => (POLY_SLOT + b) * MAX_TABLE_CHUNKS;
 
 /** A lazy district as the layout gives it: its destructible buildings and the box round them. */
 export interface LazyDistrict {
@@ -708,11 +792,24 @@ interface Table {
   owner: Uint16Array;
   /** Neighbours (chunk ids) per chunk, worked out per building on its first damage. */
   neighbours: (number[] | undefined)[];
+  /** Chunk ids by GRID cell of their `rule` box (the world's cells for the core and the districts, the frame's for a polygon building). */
   grid: Map<number, number[]>;
+  /**
+   * The boxes the support rules and the grid read, by local index: the chunks themselves for the core and the
+   * districts; for a polygon building the same chunks as axis-aligned boxes in its frame (PolyFracture.rule).
+   */
+  rule: readonly Chunk[];
+  /** A polygon building's table: its frame and its fracture's wall tables. */
+  poly?: PolyBuilding;
+  /**
+   * A polygon building's chunks that don't lie along its frame (diagonal and curved walls), by local index: the cosine
+   * and sine of their turn from the frame (two a chunk), NaN for the rest, whose `rule` box is the chunk itself.
+   */
+  skew?: Float64Array;
 }
 
 function gridTable(t: Table): void {
-  for (const c of t.chunks) {
+  for (const c of t.rule) {
     for (let gx = Math.floor((c.x - c.hx) / GRID); gx <= Math.floor((c.x + c.hx) / GRID); gx++) {
       for (let gz = Math.floor((c.z - c.hz) / GRID); gz <= Math.floor((c.z + c.hz) / GRID); gz++) {
         const key = gx * 65536 + gz;
@@ -724,12 +821,53 @@ function gridTable(t: Table): void {
   }
 }
 
-function newTable(slot: number, chunks: Chunk[], buildings: DestructibleBuilding[]): Table {
+function newTable(slot: number, chunks: Chunk[], buildings: DestructibleBuilding[], rule: readonly Chunk[] = chunks): Table {
   if (chunks.length > MAX_TABLE_CHUNKS) throw new Error(`${chunks.length} chunks in table ${slot}, at most ${MAX_TABLE_CHUNKS}`);
   if (buildings.length > MAX_TABLE_BUILDINGS) throw new Error(`${buildings.length} buildings in table ${slot}, at most ${MAX_TABLE_BUILDINGS}`);
-  const t: Table = { slot, base: slot << DISTRICT_ID_SHIFT, indexBase: slot << DISTRICT_INDEX_SHIFT, chunks, buildings, alive: new Uint8Array(chunks.length).fill(1), owner: new Uint16Array(chunks.length), neighbours: [], grid: new Map() };
+  const poly = buildings[0]?.poly;
+  const t: Table = { slot, base: slot * MAX_TABLE_CHUNKS, indexBase: poly ? POLY_INDEX + poly.b : slot << DISTRICT_INDEX_SHIFT, chunks, buildings, alive: new Uint8Array(chunks.length).fill(1), owner: new Uint16Array(chunks.length), neighbours: [], grid: new Map(), rule };
   buildings.forEach((b, i) => t.owner.fill(i, b.first - t.base, b.first - t.base + b.count));
   gridTable(t);
+  return t;
+}
+
+/** A chunk's half extents and its `rule` box's agree to this (m): it lies along its building's frame. */
+const ALIGNED = 1e-6;
+
+/**
+ * One of Miami's polygon buildings as a table of its own (docs/miami/ARCHITECTURE.md §9): its fracture's chunks (world,
+ * turned), its rule boxes (frame) and a building record whose footprint and plan are the frame's.
+ */
+function polyTable(source: PolySource, b: number): Table | null {
+  const first = polyFirstId(b);
+  const f = source.fracture(b, first);
+  if (!f.chunks.length) return null;
+  const chunks = f.chunks;
+  const id = source.ids[b]!;
+  const skew = new Float64Array(chunks.length * 2).fill(NaN);
+  let skewed = false;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i]!;
+    const r = f.rule[i]!;
+    const shape = f.pieces[i];
+    if (shape) c.pieces = shape;
+    // Along the frame (or a quarter turn from it) its box in the frame is the chunk itself.
+    if ((Math.abs(r.hx - c.hx) <= ALIGNED && Math.abs(r.hz - c.hz) <= ALIGNED) || (Math.abs(r.hx - c.hz) <= ALIGNED && Math.abs(r.hz - c.hx) <= ALIGNED)) continue;
+    const turn = (c.yaw ?? f.frame.yaw) - f.frame.yaw;
+    skew[i * 2] = Math.cos(turn);
+    skew[i * 2 + 1] = Math.sin(turn);
+    skewed = true;
+  }
+  // (Only `id` matters of the kind: nothing draws a polygon building as a kit facade.)
+  const footprint: Footprint = { id, x: f.footprint.x, z: f.footprint.z, w: f.footprint.w, d: f.footprint.d, h: f.footprint.h, kind: f.tower ? 'tower' : 'apartments', destructible: true };
+  const levels: number[] = [];
+  for (let s = 0; s <= f.storeys.floors; s++) levels.push(storeyFloor(f.storeys, s));
+  const plan: WalkInPlan = { ...outlinePlan(footprint, levels, f.storeys.roof), storeys: f.storeys, tower: f.tower };
+  const poly: PolyBuilding = { b, frame: f.frame, pieces: f.pieces, rule: f.rule, wallLength: f.wallLength, wallSide: f.wallSide, bandStoreys: f.bandStoreys, cell: f.cell };
+  const building: DestructibleBuilding = { id, index: POLY_INDEX + b, footprint, plan, first, count: chunks.length, fixtures: [], poly };
+  const t = newTable(POLY_SLOT + b, chunks, [building], f.rule);
+  t.poly = poly;
+  if (skewed) t.skew = skew;
   return t;
 }
 
@@ -758,6 +896,19 @@ export class Destruction {
   readonly districts: readonly LazyDistrict[];
   /** Tables by slot (0: the core); a district's while it is built. */
   private tables: (Table | undefined)[] = [];
+  /** Miami's polygon buildings' tables, by blockout index, while each is built (its first hit to its rebuild). */
+  private polyTables = new Map<number, Table>();
+  /** Where polygon buildings come from (setPolySource): null far from Miami, or with its destruction switched off. */
+  private polySource: PolySource | null = null;
+  /** Polygon buildings the source cuts into no chunks at all (a degenerate outline): never asked again. */
+  private polyEmpty = new Set<number>();
+  /**
+   * Polygon chunk ids `apply` was given while there was no source to cut their buildings (a client far from Miami), by
+   * blockout index, in the order they came: applied when a source is set, dropped by the building's `restore`.
+   */
+  private deferred = new Map<number, number[]>();
+  /** Each polygon low-rise's walls that stand on a wall when whole (wallReach), worked out on first damage. */
+  private wallFeet = new Map<number, Uint8Array>();
   /** Each mansion's pieces' reach when whole (houseReach), by building index, worked out on its first damage. */
   private houseSlack = new Map<number, Uint8Array>();
   /** Each low-rise's wall reach when whole (hangingWalls), worked out on first damage. */
@@ -782,6 +933,14 @@ export class Destruction {
   onWake: ((buildings: readonly DestructibleBuilding[], district: LazyDistrict) => void) | null = null;
   /** Times a district has been built (tests and the debug readout). */
   wakes = 0;
+  /**
+   * Called with a polygon building the moment its table is built (its first hit: `near` reaching it, a chunk id of its
+   * own in `destroy` or `apply`, `ensureBuilding`), before anything of it breaks: Sim takes it out of its shared collider
+   * part and adds its chunks' collision.
+   */
+  onPolyWake: ((building: DestructibleBuilding) => void) | null = null;
+  /** Times a polygon building has been built (tests and the debug readout). */
+  polyWakes = 0;
 
   /** `eager`: build every lazy district now (tests: the same chunks either way). */
   constructor(private readonly layout: BlockLayout, options: { eager?: boolean } = {}) {
@@ -822,36 +981,146 @@ export class Destruction {
   }
 
   private tableOfId(id: number): Table | undefined {
-    return this.tables[id >>> DISTRICT_ID_SHIFT];
+    const slot = Math.floor(id / MAX_TABLE_CHUNKS);
+    return slot < POLY_SLOT ? this.tables[slot] : this.polyTables.get(slot - POLY_SLOT);
   }
 
   private tableOf(b: DestructibleBuilding): Table {
-    return this.tables[b.index >>> DISTRICT_INDEX_SHIFT]!;
+    return b.poly ? this.polyTables.get(b.poly.b)! : this.tables[b.index >>> DISTRICT_INDEX_SHIFT]!;
   }
 
-  /** A chunk by id, core or a built district's (undefined: no such chunk, or its district isn't built). */
+  /** A chunk by id, core, a built district's or a built polygon building's (undefined: no such chunk, or its table isn't built). */
   chunk(id: number): Chunk | undefined {
     if (id < MAX_TABLE_CHUNKS) return this.chunks[id];
     const t = this.tableOfId(id);
     return t?.chunks[id - t.base];
   }
 
-  /** A building by index, core or a built district's. */
+  /** A building by index, core, a built district's or a built polygon building's. */
   building(index: number): DestructibleBuilding | undefined {
     if (index < MAX_TABLE_BUILDINGS) return this.buildings[index];
+    if (index >= POLY_INDEX) return this.polyTables.get(index - POLY_INDEX)?.buildings[0];
     const t = this.tables[index >>> DISTRICT_INDEX_SHIFT];
     return t?.buildings[index - t.indexBase];
   }
 
-  /** A building's chunks, in id order (from its own table: core or district). */
+  /** A building's chunks, in id order (from its own table: core, district or its own). */
   chunksOf(b: DestructibleBuilding): Chunk[] {
     const t = this.tableOf(b);
     return t.chunks.slice(b.first - t.base, b.first - t.base + b.count);
   }
 
-  /** Every building whose table is built: the core's, then each built district's. */
+  /** Every building whose table is built: the core's, then each built district's, then the built polygon buildings (in the order they were built). */
   *loadedBuildings(): IterableIterator<DestructibleBuilding> {
     for (const t of this.tables) if (t) yield* t.buildings;
+    for (const t of this.polyTables.values()) yield* t.buildings;
+  }
+
+  /** The polygon buildings whose tables are built, in the order they were built. */
+  polyBuilt(): DestructibleBuilding[] {
+    return [...this.polyTables.values()].map((t) => t.buildings[0]!);
+  }
+
+  /** Where polygon buildings come from now (setPolySource), or null. */
+  get polys(): PolySource | null {
+    return this.polySource;
+  }
+
+  /**
+   * Gives (or with null, takes away) the source of Miami's polygon buildings (world/miami/poly-source.ts polySource).
+   *
+   * With a source: `near` cuts every destructible building its query reaches, `destroy`/`apply` the building of a
+   * polygon chunk id, and `ensureBuilding` the one of an index, each telling `onPolyWake` first. Chunk ids kept aside
+   * while there was none are applied now (their buildings cut, `onPolyWake` told): returned, as `apply` returns them.
+   *
+   * Without one: every built polygon table is dropped here, whole or not. A damaged one's fallen ids leave `order` and
+   * are kept aside (so a client that walks out of Miami's range and back sees the same holes); its topple is kept. Its
+   * collision is the caller's to take out first (Sim.setMiamiPoly does). A server stands them up first (Sim.freeAllPoly),
+   * so it keeps nothing aside.
+   */
+  setPolySource(source: PolySource | null): number[] {
+    if (source === this.polySource) return [];
+    for (const b of [...this.polyTables.keys()]) this.shelvePoly(b);
+    this.polyEmpty.clear();
+    this.polySource = source;
+    if (!source) return [];
+    const kept = [...this.deferred.entries()].sort((p, q) => p[0] - q[0]);
+    this.deferred.clear();
+    const out: number[] = [];
+    for (const [, ids] of kept) out.push(...this.mark(ids));
+    return out;
+  }
+
+  /** Drops a built polygon table, keeping its fallen ids aside (setPolySource). */
+  private shelvePoly(b: number): void {
+    const t = this.polyTables.get(b);
+    if (!t) return;
+    const down = this.order.filter((id) => id >= t.base && id < t.base + t.chunks.length);
+    if (down.length) {
+      this.deferred.set(b, down);
+      let w = 0;
+      for (const id of this.order) if (id < t.base || id >= t.base + t.chunks.length) this.order[w++] = id;
+      this.order.length = w;
+    }
+    this.forgetPoly(t);
+  }
+
+  /** Takes a polygon table and everything worked out for its building away. */
+  private forgetPoly(t: Table): void {
+    const b = t.buildings[0]!;
+    this.wallSlack.delete(b.index);
+    this.wallFeet.delete(b.index);
+    this.towerWalls.delete(b.index);
+    this.houseSlack.delete(b.index);
+    if (this.unders.size) for (const c of t.chunks) this.unders.delete(c.id);
+    this.polyTables.delete(b.poly!.b);
+  }
+
+  /** Builds polygon building `b`'s table if there is a source and it isn't built, telling `onPolyWake`. */
+  private wakePoly(b: number): Table | undefined {
+    const had = this.polyTables.get(b);
+    if (had) return had;
+    const source = this.polySource;
+    if (!source || !Number.isInteger(b) || b < 0 || b >= source.count || !source.destructible[b] || this.polyEmpty.has(b)) return undefined;
+    const t = polyTable(source, b);
+    if (!t) {
+      this.polyEmpty.add(b);
+      return undefined;
+    }
+    this.polyTables.set(b, t);
+    this.polyWakes++;
+    this.onPolyWake?.(t.buildings[0]!);
+    return t;
+  }
+
+  /**
+   * Drops a polygon building's table (by building index) once it stands whole with no topple: back to its prism in the
+   * shared collider part and the massing (Sim.freePolyBuilding does the collision). Returns the building, or null if it
+   * isn't built, isn't whole or has toppled (restore it first).
+   */
+  freePoly(index: number): DestructibleBuilding | null {
+    const t = index >= POLY_INDEX ? this.polyTables.get(index - POLY_INDEX) : undefined;
+    if (!t || t.alive.includes(0) || this.topples.has(index)) return null;
+    this.forgetPoly(t);
+    return t.buildings[0]!;
+  }
+
+  /** How much is held for polygon buildings (tests and the debug readout): a freed building leaves nothing in any of these. */
+  get polyCounts(): { tables: number; chunks: number; deferred: number; empty: number; wallSlack: number; wallFeet: number; towerWalls: number; unders: number; neighbours: number } {
+    let chunks = 0;
+    let neighbours = 0;
+    for (const t of this.polyTables.values()) {
+      chunks += t.chunks.length;
+      neighbours += t.neighbours.length;
+    }
+    const mine = (m: Map<number, unknown>): number => {
+      let n = 0;
+      for (const k of m.keys()) if (k >= POLY_INDEX) n++;
+      return n;
+    };
+    let unders = 0;
+    for (const id of this.unders.keys()) if (id >= POLY_SLOT * MAX_TABLE_CHUNKS) unders++;
+    return { tables: this.polyTables.size, chunks, deferred: this.deferred.size, empty: this.polyEmpty.size, wallSlack: mine(this.wallSlack), wallFeet: mine(this.wallFeet), towerWalls: mine(this.towerWalls), unders, neighbours };
   }
 
   /** A district by name. */
@@ -869,6 +1138,7 @@ export class Destruction {
   get loadedChunks(): number {
     let n = 0;
     for (const t of this.tables) if (t) n += t.chunks.length;
+    for (const t of this.polyTables.values()) n += t.chunks.length;
     return n;
   }
 
@@ -894,14 +1164,18 @@ export class Destruction {
     return buildings;
   }
 
-  /** Builds the district a chunk id or a building index belongs to, if it isn't (its first hit, or a server's word). */
+  /** Builds the table (a district's, or a polygon building's) a chunk id or a building index belongs to, if it isn't (its first hit, or a server's word). */
   private ensureSlot(slot: number): void {
+    if (slot >= POLY_SLOT) {
+      this.wakePoly(slot - POLY_SLOT);
+      return;
+    }
     if (slot === 0 || this.tables[slot]) return;
     const d = this.districts[slot - 1];
     if (d) this.wake(d.name);
   }
 
-  /** Builds the district of a building index the server named (a rebuild, a topple) if it isn't built. */
+  /** Builds the district (or the polygon building) of a building index the server named (a rebuild, a topple) if it isn't built. */
   ensureBuilding(index: number): DestructibleBuilding | undefined {
     this.ensureSlot(buildingSlot(index));
     return this.building(index);
@@ -945,22 +1219,40 @@ export class Destruction {
     return t.buildings[t.owner[id - t.base]!]!;
   }
 
-  /** The mound building `b`'s fallen upper storeys leave (moundOf), or null. */
+  /**
+   * The mound building `b`'s fallen upper storeys leave (moundOf), or null. A polygon building's is worked out in its
+   * frame and given with its centre in the world and the frame's turn (Mound.yaw).
+   */
   mound(b: DestructibleBuilding): Mound | null {
     const t = this.topples.get(b.index);
     const tab = this.tableOf(b);
-    const at = (id: number): Chunk => tab.chunks[id - tab.base]!;
+    const at = (id: number): Chunk => tab.rule[id - tab.base]!;
     const dead = (id: number): boolean => !tab.alive[id - tab.base];
     // A toppled block came down somewhere else (its field): it leaves no heap over the footprint.
-    return moundOf(b, at, t ? (id) => dead(id) && !inBlock(at(id), t.storey) : dead);
+    return placed(b, moundOf(b, at, t ? (id) => dead(id) && !inBlock(at(id), t.storey) : dead));
   }
 
-  /** The debris field a toppled building's block left along the line it fell, once it has landed (toppleField). */
+  /**
+   * The debris field a toppled building's block left along the line it fell, once it has landed (toppleField). A
+   * polygon building's lies along its frame's axis: its centre in the world, turned by the frame's yaw (Mound.yaw).
+   */
   field(b: DestructibleBuilding): Mound | null {
     const t = this.topples.get(b.index);
     if (!t?.landed) return null;
     const f = toppleField(toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir), t.stop);
-    return { x: f.x, y: 0, z: f.z, hx: f.hx, hz: f.hz, h: f.h, spread: f.spread };
+    return placed(b, { x: f.x, y: 0, z: f.z, hx: f.hx, hz: f.hz, h: f.h, spread: f.spread });
+  }
+
+  /**
+   * Whether chunk `id` lies wholly within mound `m`'s foot (`m` from `mound` or `field` of the chunk's own building): it
+   * leaves no rubble of its own there. In the building's frame for a polygon building, as the mound was worked out.
+   */
+  inMound(id: number, m: Mound): boolean {
+    const t = this.tableOfId(id);
+    const c = t?.rule[id - t.base];
+    if (!c) return false;
+    const at = t!.poly ? worldToFrame(t!.poly.frame, m.x, m.z) : m;
+    return Math.abs(c.x - at.x) + c.hx <= m.hx + m.spread && Math.abs(c.z - at.z) + c.hz <= m.hz + m.spread;
   }
 
   /** Whether a chunk went with its building's toppled block (and so lands in the field, not over the footprint). */
@@ -970,7 +1262,10 @@ export class Destruction {
     return !!t && inBlock(this.chunk(id)!, t.storey);
   }
 
-  /** Sets a topple as the server decided it (the server, once it knows where it lands; a client, from the server). */
+  /**
+   * Sets a topple as the server decided it (the server, once it knows where it lands; a client, from the server). A
+   * polygon building's with no source to cut it (a client far from Miami) is kept for when its chunks are applied.
+   */
   setTopple(t: Topple, landed = false): void {
     this.ensureSlot(buildingSlot(t.building));
     this.topples.set(t.building, { ...t, landed });
@@ -1007,6 +1302,69 @@ export class Destruction {
     for (const d of this.districts) {
       if (!this.tables[d.slot] && districtDistance(d, x, z) <= radius) this.wake(d.name);
     }
+    // A polygon building the query reaches that isn't cut yet: this is its first hit.
+    const source = this.polySource;
+    if (source) {
+      for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.top[b]!) this.wakePoly(b);
+    }
+    if (this.polyTables.size) {
+      const poly = this.nearPoly(x, y, z, radius);
+      if (poly.length) return this.nearTables(x, y, z, radius).concat(poly);
+    }
+    return this.nearTables(x, y, z, radius);
+  }
+
+  /** `near` over the built polygon buildings: candidates through each one's frame grid, then the distance to the chunk's own turned box. Sorted by id. */
+  private nearPoly(x: number, y: number, z: number, radius: number): number[] {
+    const out: number[] = [];
+    const r2 = radius * radius;
+    for (const t of this.polyTables.values()) {
+      const frame = t.poly!.frame;
+      const f = t.buildings[0]!.footprint;
+      const { x: u, z: v } = worldToFrame(frame, x, z);
+      const fu = Math.max(0, Math.abs(u - f.x) - f.w / 2);
+      const fv = Math.max(0, Math.abs(v - f.z) - f.d / 2);
+      if (fu * fu + fv * fv > r2) continue;
+      const from = out.length;
+      for (let gx = Math.floor((u - radius) / GRID); gx <= Math.floor((u + radius) / GRID); gx++) {
+        for (let gz = Math.floor((v - radius) / GRID); gz <= Math.floor((v + radius) / GRID); gz++) {
+          const list = t.grid.get(gx * 65536 + gz);
+          if (!list) continue;
+          for (const id of list) {
+            const i = id - t.base;
+            if (!t.alive[i]) continue;
+            const c = t.chunks[i]!;
+            const r = t.rule[i]!;
+            const dy = Math.max(0, Math.abs(y - c.y) - c.hy);
+            let dx: number;
+            let dz: number;
+            const cos = t.skew ? t.skew[i * 2]! : NaN;
+            if (cos === cos) {
+              // In the chunk's own turn (from the frame's): its local +x is the frame's (cos, -sin).
+              const sin = t.skew![i * 2 + 1]!;
+              const [du, dv] = [u - r.x, v - r.z];
+              dx = Math.max(0, Math.abs(du * cos - dv * sin) - c.hx);
+              dz = Math.max(0, Math.abs(du * sin + dv * cos) - c.hz);
+            } else {
+              dx = Math.max(0, Math.abs(u - r.x) - r.hx);
+              dz = Math.max(0, Math.abs(v - r.z) - r.hz);
+            }
+            if (dx * dx + dy * dy + dz * dz <= r2) out.push(id);
+          }
+        }
+      }
+      // (A chunk over several grid cells comes up once.)
+      if (out.length - from > 1) {
+        const mine = [...new Set(out.splice(from))].sort((a, b) => a - b);
+        for (const id of mine) out.push(id);
+      }
+    }
+    // Tables are in the order they were built: by id over all of them.
+    return this.polyTables.size > 1 ? out.sort((a, b) => a - b) : out;
+  }
+
+  /** `near` over the core and the built districts. */
+  private nearTables(x: number, y: number, z: number, radius: number): number[] {
     const out = new Set<number>();
     for (const t of this.tables) {
       if (!t) continue;
@@ -1038,9 +1396,9 @@ export class Destruction {
     for (let i = lo; i < hi; i++) t.neighbours[i] = [];
     const touch = ownDrawn(b) ? HOUSE_TOUCH : TOUCH;
     for (let i = lo; i < hi; i++) {
-      const a = t.chunks[i]!;
+      const a = t.rule[i]!;
       for (let k = i + 1; k < hi; k++) {
-        if (!touching(a, t.chunks[k]!, touch)) continue;
+        if (!touching(a, t.rule[k]!, touch)) continue;
         t.neighbours[i]!.push(k + t.base);
         t.neighbours[k]!.push(i + t.base);
       }
@@ -1064,7 +1422,7 @@ export class Destruction {
       const supported = new Uint8Array(b.count);
       const queue: number[] = [];
       for (let id = b.first; id < b.first + b.count; id++) {
-        const c = t.chunks[id - t.base]!;
+        const c = t.rule[id - t.base]!;
         if (t.alive[id - t.base] && c.y - c.hy <= TOUCH) {
           supported[id - b.first] = 1;
           queue.push(id);
@@ -1075,7 +1433,7 @@ export class Destruction {
       const light = b.plan.tower;
       while (queue.length) {
         const id = queue.pop()!;
-        const c = t.chunks[id - t.base]!;
+        const c = t.rule[id - t.base]!;
         // (Except the roof bulkhead's walls, which hold up its cap and the lintel over its door.)
         if (light && c.kind === 'partition' && c.y - c.hy < b.plan.storeys.roof - 0.01) continue;
         for (const n of this.neighboursOf(id)) {
@@ -1108,7 +1466,7 @@ export class Destruction {
       let dropped = false;
       for (let id = b.first; id < b.first + b.count; id++) {
         const i = id - b.first;
-        if (!supported[i] || t.chunks[id - t.base]!.kind !== 'wall') continue;
+        if (!supported[i] || t.rule[id - t.base]!.kind !== 'wall') continue;
         if (reach[i]! > Math.max(WALL_REACH, slack[i]!)) {
           supported[i] = 0;
           dropped = true;
@@ -1119,7 +1477,7 @@ export class Destruction {
       const held = new Uint8Array(b.count);
       const queue: number[] = [];
       for (let id = b.first; id < b.first + b.count; id++) {
-        const c = t.chunks[id - t.base]!;
+        const c = t.rule[id - t.base]!;
         if (supported[id - b.first] && c.y - c.hy <= TOUCH) {
           held[id - b.first] = 1;
           queue.push(id);
@@ -1145,10 +1503,14 @@ export class Destruction {
    */
   private wallReach(b: DestructibleBuilding, standing: (id: number) => boolean): Uint8Array {
     const t = this.tableOf(b);
+    // A polygon building's floor tiles run out under its walls to the outline (the kit's stop inside them), so every
+    // upper wall is "on" its storey's floor: there, only a wall that had no wall under it when whole (an upper prism's
+    // first row on the roof below, a setback) stands on a slab; the rest stand on walls, as the kit's do.
+    const feet = b.poly ? this.wallFeetOf(b) : null;
     const reach = new Uint8Array(b.count).fill(255);
     const deque: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
-      const c = t.chunks[id - t.base]!;
+      const c = t.rule[id - t.base]!;
       if (standing(id) && (c.kind !== 'wall' || c.y - c.hy <= TOUCH)) {
         reach[id - b.first] = 0;
         deque.push(id);
@@ -1161,9 +1523,9 @@ export class Destruction {
       for (let k = 0; k < bucket.length; k++) {
         const id = bucket[k]!;
         if (reach[id - b.first] !== cost) continue;
-        const c = t.chunks[id - t.base]!;
+        const c = t.rule[id - t.base]!;
         for (const n of this.neighboursOf(id)) {
-          const o = t.chunks[n - t.base]!;
+          const o = t.rule[n - t.base]!;
           if (o.kind !== 'wall' || !standing(n)) continue;
           // On it means over it in plan too: a parapet edge-on to the roof deck inside it doesn't stand on the deck.
           const over = Math.abs(o.x - c.x) < o.hx + c.hx - 0.05 && Math.abs(o.z - c.z) < o.hz + c.hz - 0.05;
@@ -1171,6 +1533,7 @@ export class Destruction {
           if (!on && o.y < c.y - c.hy) continue;
           // Beside a slab or roof holds a wall up not at all.
           if (!on && c.kind !== 'wall') continue;
+          if (feet && on && c.kind !== 'wall' && feet[n - b.first]) continue;
           const next = on ? cost : cost + 1;
           if (next >= 255 || next >= reach[n - b.first]!) continue;
           reach[n - b.first] = next;
@@ -1179,6 +1542,25 @@ export class Destruction {
       }
     }
     return reach;
+  }
+
+  /** A polygon building's wall pieces that stand on another wall piece when it is whole (1), by id - first: worked out once. */
+  private wallFeetOf(b: DestructibleBuilding): Uint8Array {
+    let feet = this.wallFeet.get(b.index);
+    if (feet) return feet;
+    const t = this.tableOf(b);
+    feet = new Uint8Array(b.count);
+    for (let id = b.first; id < b.first + b.count; id++) {
+      const c = t.rule[id - t.base]!;
+      if (c.kind !== 'wall') continue;
+      for (const n of this.neighboursOf(id)) {
+        const o = t.rule[n - t.base]!;
+        if (o.kind !== 'wall' || !(o.y > c.y + c.hy)) continue;
+        if (Math.abs(o.x - c.x) < o.hx + c.hx - 0.05 && Math.abs(o.z - c.z) < o.hz + c.hz - 0.05) feet[n - b.first] = 1;
+      }
+    }
+    this.wallFeet.set(b.index, feet);
+    return feet;
   }
 
   /**
@@ -1210,7 +1592,7 @@ export class Destruction {
     const all = dir < 0 && top - failed + 1 >= STOREY_CRUSH;
     for (let id = b.first; id < b.first + b.count; id++) {
       if (!t.alive[id - t.base] || !supported[id - b.first]) continue;
-      const c = t.chunks[id - t.base]!;
+      const c = t.rule[id - t.base]!;
       // A slab is the floor of its storey: the failed storey's own floor stays, on the storey under it.
       const goes = all || c.storey > failed || (c.storey === failed && c.kind !== 'slab');
       if (!goes) continue;
@@ -1231,9 +1613,10 @@ export class Destruction {
     const up = [0, 0, 0, 0];
     let [sx, sz, sl] = [0, 0, 0];
     for (const id of walls) {
-      const c = t.chunks[id - t.base]!;
+      const c = t.rule[id - t.base]!;
       const len = this.wallLength(id);
-      const side = c.hx >= c.hz ? (c.z > f.z ? 2 : 3) : c.x > f.x ? 0 : 1;
+      // (A polygon wall's side is its outward normal's, from its fracture: a wall round a courtyard faces in.)
+      const side = t.poly ? t.poly.wallSide[id - t.base]! & 3 : c.hx >= c.hz ? (c.z > f.z ? 2 : 3) : c.x > f.x ? 0 : 1;
       whole[side]! += len;
       if (!t.alive[id - t.base] || !supported[id - b.first]) continue;
       up[side]! += len;
@@ -1257,13 +1640,25 @@ export class Destruction {
     return best;
   }
 
-  /** A wall panel's length along its facade. */
+  /** A wall panel's length along its facade (a polygon wall piece's real length along its wall, from its fracture). */
   private wallLength(id: number): number {
+    if (id >= POLY_SLOT * MAX_TABLE_CHUNKS) {
+      const t = this.tableOfId(id)!;
+      return t.poly!.wallLength[id - t.base]!;
+    }
     const c = this.chunk(id)!;
     return 2 * Math.max(c.hx, c.hz);
   }
 
-  /** A tower's load-bearing wall panels per storey (full-height ones: not lintels over doors, not the parapet), worked out once. */
+  /**
+   * A tower's load-bearing wall panels per storey (full-height ones: not lintels over doors, not the parapet), worked out once.
+   *
+   * A polygon tower's wall pieces are all whole rows of a prism, but a prism that starts part-way up a band (a tower on
+   * a podium whose roof isn't on a band line) has a first row whose foot is above that band's floor: by the full-height
+   * test those don't count, so the band is carried by the prisms that do start at its floor (the podium's top row), and
+   * goes when half of those are gone. Where a band has no wall starting at its floor at all (6 of Miami's 1,024 towers
+   * have one such band), every wall piece in it counts: otherwise it could never fail by this rule.
+   */
   private storeyWalls(b: DestructibleBuilding): { ids: number[][]; length: number[] } {
     let w = this.towerWalls.get(b.index);
     if (w) return w;
@@ -1272,12 +1667,21 @@ export class Destruction {
     const ids: number[][] = Array.from({ length: s.floors + 1 }, () => []);
     const length = new Array<number>(s.floors + 1).fill(0);
     for (let id = b.first; id < b.first + b.count; id++) {
-      const c = t.chunks[id - t.base]!;
+      const c = t.rule[id - t.base]!;
       if (c.kind !== 'wall' || c.y - c.hy >= s.roof - 0.05) continue;
       const floor = c.storey === 0 ? 0 : s.ground + (c.storey - 1) * s.floorHeight;
       if (c.y - c.hy > floor + 0.05) continue;
       ids[c.storey]!.push(id);
       length[c.storey]! += this.wallLength(id);
+    }
+    if (b.poly && length.includes(0)) {
+      const bare = length.map((l) => l === 0);
+      for (let id = b.first; id < b.first + b.count; id++) {
+        const c = t.rule[id - t.base]!;
+        if (c.kind !== 'wall' || !bare[c.storey]) continue;
+        ids[c.storey]!.push(id);
+        length[c.storey]! += this.wallLength(id);
+      }
     }
     w = { ids, length };
     this.towerWalls.set(b.index, w);
@@ -1293,7 +1697,7 @@ export class Destruction {
   private unsupportedHouse(b: DestructibleBuilding, out: number[]): void {
     const t = this.tableOf(b);
     const alive = (id: number): boolean => t.alive[id - t.base] === 1;
-    const at = (id: number): Chunk => t.chunks[id - t.base]!;
+    const at = (id: number): Chunk => t.rule[id - t.base]!;
     // How far out each piece reaches when the house is whole: a cantilever (Casa Luma's upper level over the pool)
     // holds on as long as its own support does.
     if (!this.houseSlack.has(b.index)) this.houseSlack.set(b.index, this.houseReach(b, () => true, 254));
@@ -1322,7 +1726,7 @@ export class Destruction {
    */
   private houseReach(b: DestructibleBuilding, standing: (id: number) => boolean, limit: number, slack?: Uint8Array): Uint8Array {
     const t = this.tableOf(b);
-    const at = (id: number): Chunk => t.chunks[id - t.base]!;
+    const at = (id: number): Chunk => t.rule[id - t.base]!;
     const reach = new Uint8Array(b.count).fill(255);
     const deque: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
@@ -1383,9 +1787,10 @@ export class Destruction {
   private underCount(id: number): number {
     let n = this.unders.get(id);
     if (n !== undefined) return n;
-    const o = this.chunk(id)!;
+    const t = this.tableOfId(id)!;
+    const o = t.rule[id - t.base]!;
     n = this.neighboursOf(id).filter((k) => {
-      const c = this.chunk(k)!;
+      const c = t.rule[k - t.base]!;
       return o.y > c.y + c.hy;
     }).length;
     this.unders.set(id, n);
@@ -1403,7 +1808,14 @@ export class Destruction {
    */
   restore(index: number): { ids: number[]; remap: (cursor: number) => number } {
     const b = this.building(index);
-    if (!b) return { ids: [], remap: (c) => c };
+    if (!b) {
+      // A polygon building that isn't cut here (a client far from Miami): what was kept aside for it is over.
+      if (index >= POLY_INDEX) {
+        this.deferred.delete(index - POLY_INDEX);
+        this.topples.delete(index);
+      }
+      return { ids: [], remap: (c) => c };
+    }
     const t = this.tableOf(b);
     const ids: number[] = [];
     for (let id = b.first; id < b.first + b.count; id++) {
@@ -1430,10 +1842,19 @@ export class Destruction {
     const out: number[] = [];
     for (const id of ids) {
       if (id < 0 || !Number.isInteger(id)) continue;
-      // A district's chunk the server names (or a blast reaches) while its table isn't built: build it first.
+      // A district's chunk (or a polygon building's) the server names, or a blast reaches, while its table isn't built: build it first.
       if (id >= MAX_TABLE_CHUNKS) this.ensureSlot(chunkSlot(id));
       const t = this.tableOfId(id);
-      if (!t) continue;
+      if (!t) {
+        // No source to cut a polygon building with (a client far from Miami): kept for when there is one.
+        const b = this.polySource ? -1 : polyOfChunk(id);
+        if (b >= 0) {
+          const kept = this.deferred.get(b);
+          if (!kept) this.deferred.set(b, [id]);
+          else if (!kept.includes(id)) kept.push(id);
+        }
+        continue;
+      }
       const i = id - t.base;
       if (i >= t.chunks.length || !t.alive[i] || t.chunks[i]!.fixed) continue;
       t.alive[i] = 0;

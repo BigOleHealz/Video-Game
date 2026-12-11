@@ -138,6 +138,7 @@ export function blockoutMeshes(d: MiamiBlockout): ZoneMesh[] {
 export interface ZoneMeshHost {
   zoneOpen(zone: 'miami'): boolean;
   addZoneMesh(zone: 'miami', mesh: ZoneMesh): boolean;
+  removeZoneMesh(zone: 'miami', key: number): boolean;
   hasZoneMesh(zone: 'miami', key: number): boolean;
   zoneMeshCount(zone: 'miami'): number;
 }
@@ -169,6 +170,18 @@ export function prismTriangles(d: MiamiBlockout, p: number): number {
 }
 
 const PARTS = new WeakMap<MiamiBlockout, readonly Part[]>();
+const PART_OF = new WeakMap<MiamiBlockout, Int32Array>();
+
+/** Each building's part (an index into partsOf), worked out once a decode. */
+function partOf(d: MiamiBlockout): Int32Array {
+  let of = PART_OF.get(d);
+  if (of) return of;
+  of = new Int32Array(d.ids.length).fill(-1);
+  const parts = partsOf(d);
+  for (let k = 0; k < parts.length; k++) for (const b of parts[k]!.buildings) of[b] = k;
+  PART_OF.set(d, of);
+  return of;
+}
 
 /** The blockout's parts (worked out once a decode: the server's rooms and wakes share it). */
 function partsOf(d: MiamiBlockout): readonly Part[] {
@@ -203,25 +216,106 @@ export const blockoutColliderParts = (d: MiamiBlockout): readonly { readonly key
  * MIAMI_TILE tile (at most about PART_TRIANGLES triangles). Parts within `now` metres of a point are added at once
  * whatever the budget (a place link's start). Holds no colliders: the physics world does, and its freeZone frees them;
  * after that this starts over. Owned by the room's zone (server) or the world session (client prediction).
+ *
+ * **Excluded buildings** (F6, docs/miami/ARCHITECTURE.md §9): a polygon building cut into destructible chunks has
+ * chunk colliders of its own and must not also be solid in its tile's shared part. `exclude` takes it out (its part,
+ * if it is in, is made again without it), `include` puts it back; `build` makes every part without the excluded ones.
+ * The set belongs to whoever excludes: the simulation (Sim.setMiamiPoly) excludes at a building's first hit and
+ * includes at its rebuild or free, and includes every one when the polygon source is taken away. `freeZone` knows
+ * nothing of it and clears nothing: a building still cut when the zone is freed and opened again stays out of its part,
+ * which is right, because its chunk colliders are still in the world.
  */
 export class BlockoutColliders {
   private readonly parts: readonly Part[];
   /** build's distances and mesh buffers, kept between calls. */
   private buffers: MeshScratch | null = null;
   private scratch: Float64Array | null = null;
+  /** Buildings left out of their parts (exclude), and how many of each part's (by part index) are. */
+  private readonly out = new Set<number>();
+  private readonly outIn = new Map<number, number>();
+  /** Parts every building of which is excluded: they make no mesh. */
+  private empty = 0;
 
   constructor(private readonly d: MiamiBlockout) {
     this.parts = partsOf(d);
   }
 
-  /** How many meshes it makes in all. */
+  /** How many meshes it makes in all (with nothing excluded). */
   get meshCount(): number {
     return this.parts.length;
   }
 
-  /** Whether every mesh is in. */
+  /** Whether every mesh is in (a part whose buildings are all excluded has none). */
   done(physics: ZoneMeshHost): boolean {
-    return physics.zoneMeshCount('miami') >= this.parts.length;
+    return physics.zoneMeshCount('miami') >= this.parts.length - this.empty;
+  }
+
+  /** Whether a building is left out of its part. */
+  excluded(b: number): boolean {
+    return this.out.has(b);
+  }
+
+  /** How many buildings are left out (tests and the debug readout). */
+  get excludedCount(): number {
+    return this.out.size;
+  }
+
+  /** The buildings a part's mesh holds now: all of them, less the excluded. */
+  private standing(k: number): readonly number[] {
+    const part = this.parts[k]!;
+    return this.outIn.get(k) ? part.buildings.filter((b) => !this.out.has(b)) : part.buildings;
+  }
+
+  /** A part's mesh (its key set), or null when every building of it is excluded. */
+  private mesh(k: number): ZoneMesh | null {
+    const part = this.parts[k]!;
+    const buildings = this.standing(k);
+    if (!buildings.length) return null;
+    const mesh = blockoutTileMesh(this.d, part.tile, buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
+    mesh.key = part.key;
+    return mesh;
+  }
+
+  /** Makes a part's mesh again if it is in (a building of it was excluded or included). */
+  private remake(physics: ZoneMeshHost, k: number, add: boolean): void {
+    const key = this.parts[k]!.key;
+    if (!physics.zoneOpen('miami')) return;
+    const had = physics.removeZoneMesh('miami', key);
+    if (!had && !add) return;
+    const mesh = this.mesh(k);
+    if (mesh) physics.addZoneMesh('miami', mesh);
+  }
+
+  /**
+   * Leaves building `b` out of its part: the part's mesh, if it is in, is made again without it (not at all if no
+   * building of it is left); if it isn't in yet, `build` makes it without `b` when its turn comes. False if `b` was
+   * already out (or is no building).
+   */
+  exclude(physics: ZoneMeshHost, b: number): boolean {
+    const k = partOf(this.d)[b] ?? -1;
+    if (k < 0 || this.out.has(b)) return false;
+    this.out.add(b);
+    const n = (this.outIn.get(k) ?? 0) + 1;
+    this.outIn.set(k, n);
+    if (n === this.parts[k]!.buildings.length) this.empty++;
+    this.remake(physics, k, false);
+    return true;
+  }
+
+  /**
+   * Puts building `b` back in its part. While the zone is open the part's mesh is made now with it, whether or not the
+   * part was in (a building standing up again must be solid at once, not when `build` next comes round); a freed zone
+   * gets nothing. False if `b` wasn't out.
+   */
+  include(physics: ZoneMeshHost, b: number): boolean {
+    const k = partOf(this.d)[b] ?? -1;
+    if (k < 0 || !this.out.delete(b)) return false;
+    const n = this.outIn.get(k)!;
+    if (n === this.parts[k]!.buildings.length) this.empty--;
+    if (n > 1) this.outIn.set(k, n - 1);
+    else this.outIn.delete(k);
+    this.remake(physics, k, true);
+    return true;
   }
 
   /**
@@ -238,7 +332,7 @@ export class BlockoutColliders {
     const d = (this.scratch ??= new Float64Array(parts.length));
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
-      if (physics.hasZoneMesh('miami', part.key)) {
+      if (physics.hasZoneMesh('miami', part.key) || this.outIn.get(i) === part.buildings.length) {
         d[i] = Infinity;
         continue;
       }
@@ -258,9 +352,8 @@ export class BlockoutColliders {
       if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
       d[k] = Infinity;
       const part = parts[k]!;
-      const mesh = blockoutTileMesh(this.d, part.tile, part.buildings, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }));
-      mesh.key = part.key;
-      if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
+      const mesh = this.mesh(k);
+      if (mesh && physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }
     return spent;
   }

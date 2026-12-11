@@ -16,10 +16,11 @@ import { HIMARS, HIMARS_SPEC, isHimars } from './himars';
 import { offWheels, stepTumble, tumbleResting, tumbling, type SlamHandler, type TumbleBody } from './tumble';
 
 /**
- * Called when the car hits a destructible chunk. Returns true when the obstacle broke, so the
- * car carries on through it (minus some speed) instead of stopping.
+ * Called when the car hits a destructible chunk (`hit.chunk`), or a zone's building mesh (`hit.mesh`, no chunk: one of
+ * Miami's polygon buildings not yet cut into chunks). Returns true when the obstacle broke, so the car carries on
+ * through it (minus some speed) instead of stopping.
  */
-export type ImpactHandler = (v: VehicleState, hit: SweepHit & { chunk: number }, incoming: number) => boolean;
+export type ImpactHandler = (v: VehicleState, hit: SweepHit, incoming: number) => boolean;
 
 /** Where a car touched something and how hard: the world point (m) and the impulse (N·s, normal and friction together) it took. */
 export interface CarContact {
@@ -1035,8 +1036,8 @@ export function collide(v: VehicleState, yaw0: number, dx: number, dz: number, d
         continue;
       }
     }
-    if (hit.chunk !== undefined && hooks?.impact && breaks < 3) {
-      if (hooks.impact(v, hit as SweepHit & { chunk: number }, into)) {
+    if ((hit.chunk !== undefined || hit.mesh) && hooks?.impact && breaks < 3) {
+      if (hooks.impact(v, hit, into)) {
         // Smashing through a panel still hurts a little: more the more speed it cost, never nothing.
         const keep = breakThroughKeep(carSpec(v).mass, into);
         const severity = Math.max(CRASH_DAMAGE_SPEED + into * 0.2, into * (1 - keep) * 0.8);
