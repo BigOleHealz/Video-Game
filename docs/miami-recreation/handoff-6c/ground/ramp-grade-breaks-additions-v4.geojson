@@ -1,0 +1,63 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "coordinate_frame": {
+      "crs": "EPSG:26917",
+      "utm_origin_easting_m": 587042.3982486561,
+      "utm_origin_northing_m": 2851015.7623790684,
+      "axes": "x east, z south"
+    },
+    "observation_year": 2021,
+    "notes": "2021 transverse local profile control. Apply to the sampled pavement band and keep the original inherited ID as a cross-reference."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "6c-south-miami-ave-874664-span2-north-deck-grade",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -6165.291,
+            556.653
+          ],
+          [
+            -6170.087,
+            556.855
+          ]
+        ]
+      },
+      "properties": {
+        "prior_grade_id": "grade-ramp-49015227-ea38-4a5c-8aa9-66f4707d8625-span-2-end-ramp_end",
+        "span_id": "49015227-ea38-4a5c-8aa9-66f4707d8625-span-2",
+        "nbi_structure_id": "874664",
+        "measure_kind": "historical_pavement_grade_change",
+        "basis": "LiDAR piecewise linear fit and image-visible pavement seam",
+        "fit_center_local_x_m": -6167.689,
+        "fit_center_local_z_m": 556.754,
+        "survey_year": 2021,
+        "relative_deckward_shift_m": -4.5,
+        "station_bracket_deckward_shift_m": [
+          -6.5,
+          -2.5
+        ],
+        "working_local_longitudinal_uncertainty_m": 2.0,
+        "working_absolute_longitudinal_allowance_m": 3.2,
+        "pavement_m_navd88": 9.089,
+        "working_vertical_uncertainty_m": 0.15,
+        "landward_grade_pct": 5.238,
+        "deckward_grade_pct": 2.344,
+        "fit_rmse_m": 0.0151,
+        "coverage_transverse_m": 4.8,
+        "imagery_observed": "2023-10-21",
+        "imagery_source_url": "https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/579000e2853000n.tif",
+        "lidar_source_url": "https://www.fisheries.noaa.gov/inport/item/76028",
+        "lidar_tile_ids": [
+          "20210410_318751F.copc.laz"
+        ],
+        "osm_geometry_source_url": "https://www.openstreetmap.org/way/1061087840|https://www.openstreetmap.org/way/1536276837|https://www.openstreetmap.org/way/1536276849|https://www.openstreetmap.org/way/49234653|https://www.openstreetmap.org/way/49234655|https://www.openstreetmap.org/way/992946537|https://www.openstreetmap.org/way/992946539",
+        "geometry_license": "ODbL attribution retained for inherited lane alignment. Fitted position derived from NOAA public-domain imagery and LiDAR."
+      }
+    }
+  ]
+}
