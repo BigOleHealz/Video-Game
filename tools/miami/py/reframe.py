@@ -14,9 +14,10 @@ Rules for a move (a test in shared world/miami/miami.test.ts holds them):
 - Both components are whole multiples of 256 m (the Miami tile, four 64 m cells), so every building keeps its cell,
   its tile and its place in each tile-ordered stream.
 
-Coordinate fields are named here; a new file or field with world coordinates (MI4's crossings.json, for one) must be
-added to FILES and FIELDS by the phase that adds it, and the check fails if a file's numbers moved by anything but the
-shift or if anything else in it changed.
+Coordinate fields are named here, per file; a new file or field with world coordinates (MI4's crossings.json, for one)
+must be added to FILES by the phase that adds it, and the check fails if a file's numbers moved by anything but the
+shift or if anything else in it changed. New data is better written in packet-local metres (as transit.json and water/
+are) and placed by the generator that turns it into game data: then a move doesn't touch it at all.
 """
 from __future__ import annotations
 
@@ -28,24 +29,25 @@ from pathlib import Path
 
 import frame
 
-# Every committed file holding world coordinates, and the generated ones that are rebuilt rather than moved.
-FILES = [
-    frame.OUT / "buildings.json",
-    frame.OUT / "landmarks.json",
-    frame.OUT / "landuse.json",
-    frame.OUT / "rail.json",
-    frame.OUT / "shoreline.json",
-    frame.OUT / "streets.json",
-    frame.OUT / "meta.json",
-    frame.TOOL / "py" / "handfix.json",
-]
-
-# Keys whose value is a point, a ring, or rings of [x, z] world metres.
-FIELDS = ("outline", "holes", "points", "point", "site", "osmOutline")
+# Every committed file holding world coordinates, and its keys whose value is a point, a ring, or rings of [x, z]
+# world metres. (The generated game modules are rebuilt, not moved.) Files written in packet-local metres need no move
+# and are not listed: transit.json and water/*.json, but for the bathymetry grid's world origin.
+RINGS = ("outline", "holes", "points", "point", "site")
+FILES = {
+    frame.OUT / "buildings.json": RINGS,
+    frame.OUT / "landmarks.json": RINGS,
+    frame.OUT / "landuse.json": RINGS,
+    frame.OUT / "rail.json": RINGS,
+    frame.OUT / "shoreline.json": RINGS,
+    frame.OUT / "streets.json": RINGS,
+    frame.OUT / "meta.json": (),
+    frame.OUT / "civic.json": RINGS + ("outlineSite", "cropWorld", "xz", "start", "end"),
+    frame.OUT / "water" / "bathymetry.json": ("originWorld",),
+    frame.TOOL / "py" / "handfix.json": RINGS + ("osmOutline",),
+}
 
 NUM = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
 PAIR = re.compile(rf"\[(\s*)({NUM})(\s*,\s*)({NUM})(\s*)\]")
-KEY = re.compile(r'"(' + "|".join(FIELDS) + r')"(\s*:\s*)\[')
 ORIGIN = re.compile(rf'("miamiOrigin"\s*:\s*\[\s*)({NUM})(\s*,\s*)({NUM})(\s*\])')
 
 
@@ -68,11 +70,14 @@ def span_end(text: str, start: int) -> int:
     raise ValueError("unbalanced brackets")
 
 
-def move_text(text: str, dx: Decimal, dz: Decimal) -> tuple[str, int]:
+def move_text(text: str, fields: tuple[str, ...], dx: Decimal, dz: Decimal) -> tuple[str, int]:
     out: list[str] = []
     at = 0
     moved = 0
-    for m in KEY.finditer(text):
+    if not fields:
+        return text, 0
+    key = re.compile(r'"(' + "|".join(fields) + r')"(\s*:\s*)\[')
+    for m in key.finditer(text):
         start = m.end() - 1
         if start < at:
             continue                          # a field inside one already moved
@@ -90,33 +95,33 @@ def move_text(text: str, dx: Decimal, dz: Decimal) -> tuple[str, int]:
     return "".join(out), moved
 
 
-def points_of(doc, into: list) -> None:
-    """Every coordinate pair under a FIELDS key, in document order (the check's view of the file)."""
+def points_of(doc, fields, into: list) -> None:
+    """Every coordinate pair under one of the file's coordinate keys, in document order (the check's view of the file)."""
     if isinstance(doc, dict):
         for k, v in doc.items():
-            if k in FIELDS:
-                pairs_of(v, into)
+            if k in fields:
+                pairs_of(v, fields, into)
             else:
-                points_of(v, into)
+                points_of(v, fields, into)
     elif isinstance(doc, list):
         for v in doc:
-            points_of(v, into)
+            points_of(v, fields, into)
 
 
-def pairs_of(v, into: list) -> None:
+def pairs_of(v, fields, into: list) -> None:
     if isinstance(v, list) and len(v) == 2 and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in v):
         into.append(v)
     elif isinstance(v, list):
         for x in v:
-            pairs_of(x, into)
+            pairs_of(x, fields, into)
     elif isinstance(v, dict):
-        points_of(v, into)
+        points_of(v, fields, into)
 
 
-def blank(doc):
+def blank(doc, fields):
     """The document with every coordinate pair and recorded origin zeroed: what a move must leave untouched."""
     pts: list = []
-    points_of(doc, pts)
+    points_of(doc, fields, pts)
     for p in pts:
         p[0] = p[1] = 0
     def origins(d):
@@ -140,8 +145,9 @@ def recorded_origin(text: str):
 
 def main() -> int:
     target = (Decimal(repr(frame.MIAMI_ORIGIN[0])), Decimal(repr(frame.MIAMI_ORIGIN[1])))
-    # The origin the data stands at: every file that records one must agree (handfix.json and landmarks.json don't
-    # record one and move with the rest).
+    # The origin the data stands at: every file that records one must agree (handfix.json, landmarks.json and civic.json
+    # don't record one and move with the rest, so never run this on a tree where only some files were moved: after a
+    # merge that brought data in, take that data whole from the other side first).
     texts = {p: p.read_text("utf-8") for p in FILES if p.exists()}
     recorded = {o for o in (recorded_origin(t) for t in texts.values()) if o}
     if len(recorded) != 1:
@@ -156,20 +162,21 @@ def main() -> int:
         print(f"a move must be whole Miami tiles (256 m) each way; this one is ({dx}, {dz})", file=sys.stderr)
         return 1
     for path, text in texts.items():
-        new, moved = move_text(text, dx, dz)
+        fields = FILES[path]
+        new, moved = move_text(text, fields, dx, dz)
         new = ORIGIN.sub(lambda m: f"{m[1]}{fmt(target[0])}{m[3]}{fmt(target[1])}{m[5]}", new)
         # Check: the same document but for its coordinates, and every coordinate moved by exactly the shift.
         before, after = json.loads(text), json.loads(new)
         a: list = []
         b: list = []
-        points_of(before, a)
-        points_of(after, b)
+        points_of(before, fields, a)
+        points_of(after, fields, b)
         if len(a) != len(b) or len(a) != moved:
             raise SystemExit(f"{path.name}: {len(a)} coordinates before, {len(b)} after, {moved} moved")
         for p, q in zip(a, b):
             if abs(q[0] - p[0] - float(dx)) > 1e-6 or abs(q[1] - p[1] - float(dz)) > 1e-6:
                 raise SystemExit(f"{path.name}: {p} became {q}")
-        if blank(before) != blank(after):
+        if blank(before, fields) != blank(after, fields):
             raise SystemExit(f"{path.name}: something other than coordinates changed")
         path.write_text(new, "utf-8")
         print(f"{path.relative_to(frame.ROOT)}: {moved} points moved by ({dx}, {dz})")
