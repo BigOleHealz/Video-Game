@@ -42,18 +42,21 @@ const laneObjects = heap() - before;
 const turns = net.lanes.reduce((n, l) => n + l.turns.length, 0);
 
 const beforeIdx = heap();
+const tc = performance.now();
 const traffic = new Traffic(room.sim, new Map(), 1, 0, undefined, 0, { lanes: net.lanes, ids: [0x8000, 0x9000] });
 const pursuit = new Pursuit(room.sim, room.police, net.lanes, 3);
 const police = new Police(room.sim, net.walk, createRng(5));
 const peds = new Pedestrians(room.sim, 7, 0, 0, { nodes: net.walk, ids: [0x9000, 0xa000] });
+const constructMs = performance.now() - tc;
 const indexes = heap() - beforeIdx;
 type Bytes = { bytes: number };
-const t = traffic as unknown as { laneGrid: Bytes; isleGrid: Bytes };
-const pu = pursuit as unknown as { grid: Bytes; next: Parameters<typeof csrBytes>[0]; dist: Float64Array };
+const t = traffic as unknown as { laneGrid: Bytes; isleGrid: Bytes; landmarks: Bytes };
+const pu = pursuit as unknown as { grid: Bytes; next: Parameters<typeof csrBytes>[0]; dist: Float64Array; landmarks: Bytes };
 const searchBytes = t.laneGrid.bytes + pu.grid.bytes + csrBytes(pu.next) + pu.dist.byteLength * 6;
+const landmarkBytes = t.landmarks.bytes + pu.landmarks.bytes;
 console.log(JSON.stringify({
   measure: 'network', nodes: net.nodes, junctions: net.junctions, lanes: net.lanes.length, turns, walkNodes: net.walk.length,
-  buildMs: Math.round(buildMs), laneObjectsMB: mb(laneObjects), searchIndexesMB: mb(searchBytes), allIndexesHeapMB: mb(indexes),
+  buildMs: Math.round(buildMs), laneObjectsMB: mb(laneObjects), searchIndexesMB: mb(searchBytes), landmarksMB: mb(landmarkBytes), allIndexesHeapMB: mb(indexes), constructMs: Math.round(constructMs),
 }));
 
 const rng = createRng(42);
@@ -132,4 +135,4 @@ stats('pedestrians.shortestWalks', Array.from({ length: 2000 }, () => { const s 
 
 traffic.dispose();
 peds.dispose();
-room.dispose?.();
+room.dispose();
