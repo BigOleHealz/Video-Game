@@ -199,7 +199,9 @@ describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
       // A metre out from each edge's middle: a wall exactly where that is water (the channel north of the Miami sea too).
       const [x, z] = [(g.ax[i]! + g.bx[i]!) / 2 + g.nxs[i]!, (g.az[i]! + g.bz[i]!) / 2 + g.nzs[i]!];
       const water = on(x, z) === null && inBay(x, z);
-      expect(walls[i], `${x},${z}`).toBe(water ? 1 : 0);
+      // (But where a crossing lands: the MacArthur's road comes down onto it at Fifth Street, crossings.ts.)
+      const gap = MIAMI_BEACH.seawallGaps?.get(i);
+      expect(walls[i], `${x},${z}`).toBe(water ? (gap ?? 1) : 0);
     }
     // Downtown runs out to the sea's north and west walls: no seawall along them.
     const dg = coastGrid(DOWNTOWN_MIAMI.outline!);
