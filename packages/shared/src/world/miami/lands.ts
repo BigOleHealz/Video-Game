@@ -1,6 +1,7 @@
 import type { Land } from '../block';
 import { coastDistance, coastGrid, coastInside } from '../coast-grid';
-import { COAST_PIECES, type CoastPiece } from './coast-data';
+import type { CoastPiece } from './coast-data';
+import { COAST_LANDS } from './coast-lands';
 
 /**
  * Miami's ground (docs/MIAMI-ISLAND.md, MI3): the real coastline as game land, from NOAA's CUSP shoreline and the OSM
@@ -14,13 +15,57 @@ import { COAST_PIECES, type CoastPiece } from './coast-data';
  * player is near, drawn by the client's lazy Miami view). Outlined lands in the zone are not isles: their coast is a
  * seawall wherever it meets the water (water.ts coastWalls), their ground a flat collider of the polygon (physics.ts
  * buildZone), and their ground queries go through a coarse grid (coast-grid.ts).
+ *
+ * The rings (25 KB) stay out of the first download: until provideMiamiCoast hands them over, each land's outline is
+ * its 8-sided hull (coast-lands.ts), which holds the whole land, so miamiDistance reads at most the true distance and
+ * Miami is asked for in time. The server provides them as it starts (miami-zone.ts); the client imports them
+ * (miami/coast.ts) as the camera or the player comes within MIAMI_RANGE + MIAMI_RANGE_SLACK, and nothing reads a ring
+ * nearer than that before then. Every room shares them: it's a constant, loaded late, the same for every reader.
  */
+
+/** The 8-sided hull from a coast-lands.ts row (dm): x = west, east; z = north, south; x + z and x - z between their bounds. */
+function hull(w: number, e: number, n: number, s: number, s0: number, s1: number, d0: number, d1: number): [number, number][] {
+  const pts: [number, number][] = [
+    [s0 - n, n], [d1 + n, n], [e, e - d1], [e, s1 - e], [s1 - s, s], [d0 + s, s], [w, w - d0], [w, s0 - w],
+  ];
+  const ring: [number, number][] = [];
+  for (const [x, z] of pts) {
+    const last = ring[ring.length - 1];
+    if (!last || last[0] !== x / 10 || last[1] !== z / 10) ring.push([x / 10, z / 10]);
+  }
+  if (ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1]) ring.pop();
+  // Counter-clockwise on a north-up map like the rings (a negative shoelace in x, z): this order goes the other way.
+  return ring.reverse();
+}
+
+/** Each Miami land's stand-in outline until its ring comes: its 8-sided hull, in MIAMI_LANDS's order. */
+export const MIAMI_HULLS: readonly (readonly (readonly [number, number])[])[] = COAST_LANDS.map(([, , w, e, n, s, s0, s1, d0, d1]) => hull(w!, e!, n!, s!, s0!, s1!, d0!, d1!));
+
+/** Every Miami land, in a fixed order (appended after the city's and the base's, so no other land's index moves). */
+export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, n, s], i) => ({
+  name,
+  kind,
+  west: w! / 10,
+  east: e! / 10,
+  north: n! / 10,
+  south: s! / 10,
+  outline: MIAMI_HULLS[i]!,
+  far: true,
+  zone: 'miami' as const,
+}));
+
+/** Each land's area centroid (m), from coast-lands.ts: the map marks a land here, with or without its ring. */
+const CENTROIDS = new Map<Land, { x: number; z: number }>(MIAMI_LANDS.map((l, i) => [l, { x: COAST_LANDS[i]![10]! / 10, z: COAST_LANDS[i]![11]! / 10 }]));
+
+/** A Miami land's area centroid (undefined for any other land). */
+export const miamiCentroid = (l: Land): { x: number; z: number } | undefined => CENTROIDS.get(l);
 
 /** A piece's ring, decoded from decimetre steps (coast-data.ts) to world metres. */
 function decode(piece: CoastPiece): [number, number][] {
   const d = piece.d.split(',').map(Number);
   const ring: [number, number][] = [];
-  let [x, z] = [d[0]!, d[1]!];
+  let x = d[0]!;
+  let z = d[1]!;
   ring.push([x / 10, z / 10]);
   for (let k = 2; k + 1 < d.length; k += 2) {
     x += d[k]!;
@@ -30,20 +75,23 @@ function decode(piece: CoastPiece): [number, number][] {
   return ring;
 }
 
-function landOf(piece: CoastPiece): Land {
-  const outline = decode(piece);
-  let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const [x, z] of outline) {
-    west = Math.min(west, x);
-    east = Math.max(east, x);
-    north = Math.min(north, z);
-    south = Math.max(south, z);
-  }
-  return { name: piece.name, kind: piece.kind, west, east, north, south, outline, far: true, zone: 'miami' };
-}
+/** True once provideMiamiCoast has given the lands their real rings. */
+export const miamiCoastReady = (): boolean => MIAMI_LANDS[0]!.outline !== MIAMI_HULLS[0];
 
-/** Every Miami land, in a fixed order (appended after the city's and the base's, so no other land's index moves). */
-export const MIAMI_LANDS: readonly Land[] = COAST_PIECES.map(landOf);
+/**
+ * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`).
+ * Idempotent; call it before anything builds Miami's ground, walls or colliders. The boxes don't move (the table's box is
+ * the ring's), only the outline does, and every cache of a ring's grid or triangles is keyed by the ring itself.
+ */
+export function provideMiamiCoast(pieces: readonly CoastPiece[]): void {
+  if (miamiCoastReady()) return;
+  if (pieces.length !== MIAMI_LANDS.length) throw new Error('Miami coast data does not match its lands table');
+  pieces.forEach((p, i) => {
+    const l = MIAMI_LANDS[i]!;
+    if (p.name !== l.name) throw new Error(`Miami coast data out of order at ${p.name}`);
+    (l as { outline?: readonly (readonly [number, number])[] }).outline = decode(p);
+  });
+}
 
 const named = (name: string): Land => {
   const l = MIAMI_LANDS.find((k) => k.name === name);

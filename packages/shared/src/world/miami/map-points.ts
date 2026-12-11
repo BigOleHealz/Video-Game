@@ -1,5 +1,5 @@
 import type { Land } from '../block';
-import { MIAMI_LANDS } from './lands';
+import { MIAMI_LANDS, miamiCentroid } from './lands';
 
 /**
  * Real Miami's named spots (docs/MIAMI-ISLAND.md, MI3): the street-level points the map marks and the `?at=` places start
@@ -26,8 +26,10 @@ export const MIAMI_SPOTS = {
   watsonIsland: { x: 223, z: 3004 },
 } as const;
 
-/** Area-weighted centroid of a land's outline (its box's centre for a plain rectangle). */
+/** Area-weighted centroid of a land's outline (its box's centre for a plain rectangle; a Miami land's from its table, ring or not). */
 export function landCentroid(l: Land): { x: number; z: number } {
+  const known = miamiCentroid(l);
+  if (known) return known;
   const o = l.outline;
   if (!o || o.length < 3) return { x: (l.west + l.east) / 2, z: (l.north + l.south) / 2 };
   let [a, cx, cz] = [0, 0, 0];

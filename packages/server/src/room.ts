@@ -1,4 +1,5 @@
-import { inBay, isCoastalGun, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { COAST_PIECES } from '@game/shared/miami-coast';
 import { MiamiZone } from './miami-zone';
 import { ShopClerks } from './shop-clerks';
 import {
@@ -346,6 +347,9 @@ export class Room {
 
   constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
+    // Real Miami's coast rings (25 KB, kept out of the client's first download: world/miami/lands.ts). The server holds
+    // them from its first room on, before anything works out a ground, wall or distance from them. Idempotent.
+    provideMiamiCoast(COAST_PIECES);
     this.sim = new Simulation(layout);
     this.miami = new MiamiZone(this.sim.physics, options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds });
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.

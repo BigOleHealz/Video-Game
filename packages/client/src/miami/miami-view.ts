@@ -3,6 +3,7 @@ import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from '
 import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
+import { provideCoast } from './coast';
 import { miamiGround } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
@@ -97,6 +98,8 @@ export class MiamiView {
   constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
     this.group.name = 'miami';
     this.kit = materials;
+    // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
+    provideCoast();
     const parts = miamiGround(MIAMI_LANDS, layout.lands);
     const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
     for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');

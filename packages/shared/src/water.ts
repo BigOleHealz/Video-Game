@@ -720,21 +720,22 @@ export const sideNormal = (side: number): { nx: number; nz: number } => SIDES[si
 /** The side (SIDES) nearest a normal: what a vault or climb over a slanting coast's wall carries on the wire. */
 const axisSide = (nx: number, nz: number): number => (Math.abs(nx) > Math.abs(nz) ? (nx < 0 ? 2 : 3) : nz < 0 ? 0 : 1);
 
-const COAST_WALLS = new WeakMap<readonly Land[], Map<Land, Uint8Array>>();
+const COAST_WALLS = new WeakMap<readonly Land[], Map<Land, { ring: Land['outline']; walls: Uint8Array }>>();
 
 /**
  * Which edges of a zone's outlined land (real Miami's) carry a seawall, by edge (coast-grid.ts numbering: edge i ends at
  * vertex i): 1 where the water is a metre out from its middle, 0 where another land is (a beach, a neighbouring land)
  * or the Miami sea's own wall stands (the land runs on past it). Beaches (sand) have none. Worked out once per lands
- * array and land: physics.ts builds the walls from it and nearestShore climbs and vaults over them.
+ * array and land: physics.ts builds the walls from it and nearestShore climbs and vaults over them. (Again if the land's
+ * outline changes: Miami's stand-in hulls give way to their rings all at once, lands.ts provideMiamiCoast.)
  */
 export function coastWalls(lands: readonly Land[], land: Land): Uint8Array {
   let byLand = COAST_WALLS.get(lands);
   if (!byLand) COAST_WALLS.set(lands, (byLand = new Map()));
-  let walls = byLand.get(land);
-  if (walls) return walls;
+  const known = byLand.get(land);
+  if (known && known.ring === land.outline) return known.walls;
   const ring = land.outline ?? [];
-  walls = new Uint8Array(ring.length);
+  const walls = new Uint8Array(ring.length);
   if (land.kind !== 'sand' && land.outline) {
     const g = coastGrid(land.outline);
     for (let i = 0; i < ring.length; i++) {
@@ -745,7 +746,7 @@ export function coastWalls(lands: readonly Land[], land: Land): Uint8Array {
       walls[i] = 1;
     }
   }
-  byLand.set(land, walls);
+  byLand.set(land, { ring: land.outline, walls });
   return walls;
 }
 

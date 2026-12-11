@@ -15,7 +15,9 @@ import { beachGround, carGround, coastWalls, inBay, nearestShore, onLandOrWall, 
 import { coastGrid } from '../coast-grid';
 import { miamiAtlanticShoreX } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
-import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
+import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_HULLS, MIAMI_LANDS, miamiCentroid, miamiCoastReady, miamiDistance, provideMiamiCoast } from './lands';
+import { COAST_PIECES } from './coast-data';
+import { landCentroid } from './map-points';
 import { MIAMI_SPOTS } from './map-points';
 
 import { polygonDistance, polygonInside } from '../block';
@@ -90,6 +92,37 @@ describe('real Miami: how far it is (lands.ts miamiDistance)', () => {
       expect(miamiDistance(x, z)).toBeCloseTo(exact(x, z), 6);
     }
     expect(miamiDistance(5.75, 36)).toBeGreaterThan(2060);
+  });
+
+  it('stands in for the coast with each land\'s 8-sided hull until the rings load, never further out than the coast', () => {
+    provideMiamiCoast(COAST_PIECES);
+    expect(miamiCoastReady()).toBe(true);
+    // Idempotent: the same rings stay.
+    const ring = MIAMI_BEACH.outline;
+    provideMiamiCoast(COAST_PIECES);
+    expect(MIAMI_BEACH.outline).toBe(ring);
+    const area = (r: readonly (readonly [number, number])[]) => r.reduce((a, [x0, z0], i) => { const [x1, z1] = r[(i + 1) % r.length]!; return a + x0 * z1 - x1 * z0; }, 0);
+    MIAMI_LANDS.forEach((l, i) => {
+      const hull = MIAMI_HULLS[i]!;
+      expect(hull.length).toBeGreaterThanOrEqual(3);
+      expect(hull.length).toBeLessThanOrEqual(8);
+      // The rings' winding, and the same box.
+      expect(Math.sign(area(hull))).toBe(Math.sign(area(l.outline!)));
+      expect(Math.min(...hull.map((p) => p[0]))).toBeCloseTo(l.west, 6);
+      expect(Math.max(...hull.map((p) => p[1]))).toBeCloseTo(l.south, 6);
+      // Every vertex of the ring inside (or on) its hull.
+      for (const [x, z] of l.outline!) if (!polygonInside(hull, x, z)) expect(polygonDistance(hull, x, z)).toBeLessThan(0.01);
+      // The table's centroid is the ring's.
+      const c = miamiCentroid(l)!;
+      const real = landCentroid({ ...l, name: `${l.name} copy` });
+      expect(Math.hypot(c.x - real.x, c.z - real.z)).toBeLessThan(0.1);
+    });
+    // So a distance to the hulls (what the client measures before the rings come) never exceeds the coast's.
+    const hullDistance = (x: number, z: number) => Math.min(...MIAMI_HULLS.map((h) => (polygonInside(h, x, z) ? 0 : polygonDistance(h, x, z))));
+    for (const [x, z] of [[5.75, 36], [-800, 1700], [-2000, 1000], [1500, 1500], [-500, 3000], [4300, 3000], [3000, 3000], [0, -500]] as const) {
+      expect(hullDistance(x, z)).toBeLessThanOrEqual(miamiDistance(x, z) + 1e-6);
+    }
+    expect(hullDistance(5.75, 36)).toBeGreaterThan(2000);
   });
 });
 

@@ -2802,17 +2802,21 @@ const ZONE_WALL_BIN = 128;
 /** A ground mesh's cost per triangle (Rapier's tree over it), in colliders: measured, ~1/10 of a cuboid's. */
 const GROUND_TRIANGLE_COST = 0.1;
 
-const ZONE_PIECES = new WeakMap<readonly Land[], Map<string, readonly ZonePiece[]>>();
+const ZONE_PIECES = new WeakMap<readonly Land[], Map<string, { rings: readonly Land['outline'][]; pieces: readonly ZonePiece[] }>>();
 
 /**
  * A zone's pieces (cached per layout's lands and zone: pure functions of constants, so a process works them out once,
- * and every room and wake after reuses them; Rapier copies what it's given).
+ * and every room and wake after reuses them; Rapier copies what it's given). Made again if an outline changed (Miami's
+ * stand-in hulls giving way to their rings, lands.ts provideMiamiCoast).
  */
 export function zonePieces(all: readonly Land[], zone: NonNullable<Land['zone']>): readonly ZonePiece[] {
   let byZone = ZONE_PIECES.get(all);
   if (!byZone) ZONE_PIECES.set(all, (byZone = new Map()));
-  let pieces = byZone.get(zone);
-  if (!pieces) byZone.set(zone, (pieces = makeZonePieces(all, all.filter((l) => l.zone === zone))));
+  const lands = all.filter((l) => l.zone === zone);
+  const known = byZone.get(zone);
+  if (known && lands.every((l, i) => known.rings[i] === l.outline)) return known.pieces;
+  const pieces = makeZonePieces(all, lands);
+  byZone.set(zone, { rings: lands.map((l) => l.outline), pieces });
   return pieces;
 }
 

@@ -108,12 +108,13 @@ describe("the client's first download", () => {
     return seen;
   }
 
-  it("doesn't import Miami's blockout data (the lazy Miami chunk loads it)", () => {
+  it("doesn't import Miami's blockout data or its coast rings (the lazy Miami chunks load them)", () => {
     const graph = staticGraph(resolve(here, 'main.ts'));
     // The walk reached the map and the shared index.
     expect(graph.has(resolve(here, 'map-ui.ts'))).toBe(true);
     expect(graph.has(resolve(shared, 'world/miami/lands.ts'))).toBe(true);
-    expect([...graph].filter((f) => f.includes('miami-blockout') || f.endsWith('blockout-data.ts'))).toEqual([]);
+    expect([...graph].filter((f) => f.includes('miami-blockout') || f.endsWith('blockout-data.ts') || f.includes('miami-coast') || f.endsWith('coast-data.ts'))).toEqual([]);
+    expect(graph.has(resolve(here, 'miami/coast.ts'))).toBe(false);
     expect(graph.has(resolve(here, 'miami/miami-view.ts'))).toBe(false);
   });
 });

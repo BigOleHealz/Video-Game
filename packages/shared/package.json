@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./miami-blockout": "./src/world/miami/blockout-data.ts"
+    "./miami-blockout": "./src/world/miami/blockout-data.ts",
+    "./miami-coast": "./src/world/miami/coast-data.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
