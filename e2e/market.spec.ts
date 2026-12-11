@@ -48,10 +48,12 @@ async function join(page: Page): Promise<void> {
  * Walks to within `reach` metres of each point in turn, steering at it as it goes. `arrived` ends the last leg early: it is
  * the game's own answer to "is the shopper at the counter", which a distance to a point can't give on a slow page that
  * reacts a few hundred milliseconds late and so rides back and forth along a counter 2.2 m wide.
- * `onLine` holds each leg to the straight line from where it starts: it steers at a point a metre ahead on the line, and
- * when the shopper has drifted more than half a metre off it, at the line half a metre back, so drift is taken out as it
- * builds instead of being steered round (a lagging page aimed at the end point drifted 1.3 m north into the gap behind
- * Nora's counter and pushed on its back: "stuck at (11.50, -185.43)", three CI runs on 2026-12-11).
+ * `onLine` holds each leg to the straight line from where it starts: it steers at the line as far ahead of the shopper
+ * as the shopper is off it (at least 1.5 m), so drift is taken out at 45 degrees or less as it builds instead of being
+ * steered round (a lagging page aimed at the end point drifted 1.3 m north into the gap behind Nora's counter and pushed
+ * on its back: "stuck at (11.50, -185.43)", three CI runs on 2026-12-11). The point is always ahead: steering at the line
+ * level with or behind the shopper ran it in circles round the leg's start ("stuck at (7.56, -184.96)", orbiting
+ * (6.5, -185.6) at a run, 1 in 2 local runs).
  */
 async function walk(page: Page, points: [number, number][], reach = 1, sprint = false, arrived?: (g: GameDebug) => boolean, onLine = false): Promise<void> {
   if (sprint) await game(page, (g) => g.press('ShiftLeft', true));
@@ -70,7 +72,7 @@ async function walk(page: Page, points: [number, number][], reach = 1, sprint = 
       if (!onLine) return [x, z];
       const along = (sx - from.x) * ux + (sz - from.z) * uz;
       const off = Math.abs((sx - from.x) * uz - (sz - from.z) * ux);
-      const t = Math.min(len, Math.max(0, along + (off > 0.5 ? -0.5 : 1)));
+      const t = Math.min(len, Math.max(0, along) + Math.max(1.5, off));
       return t >= len ? [x, z] : [from.x + ux * t, from.z + uz * t];
     };
     const target = last ? reach : Math.max(reach, 1.5);
