@@ -3,12 +3,13 @@ import { initPhysics, PhysicsWorld } from '../../physics';
 import { Simulation } from '../../sim';
 import { TICK_DT } from '../../constants';
 import type { InputCommand } from '../../input';
+import { Buttons } from '../../movement';
 import { CITY_WITH_BASE } from '../military';
 import { PLACES } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
 import { BlockoutColliders, heroPartKey, heroPartsOf, partsOf } from './blockout-physics';
-import { facadeLayout, insideRing, layoutRing, placeFacade, placeFootprint } from './deco-facade';
+import { facadeLayout, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, ringDistance as ringGap } from './deco-facade';
 import { miamiToWorld as mi } from './frame';
 import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { MIAMI_HERO_IDS, MIAMI_HEROES } from './heroes';
@@ -141,6 +142,59 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
       }
     });
   }
+
+  /** Every mass (main block and wings) of a hero as its colliders have them. */
+  const masses = (key: string) => {
+    const r = record(key);
+    return heroColliders(r, footprint(r.buildingId)).filter((s) => s.kind === 'mass').map((s) => s.rings[0]!);
+  };
+  /** Heads `yaw` with Space tapped every `every` ticks (0: never), sprinting or not. */
+  const hop = (yaw: number, seconds: number, every: number, sprint = false) => {
+    for (let i = 0; i < seconds / TICK_DT; i++) {
+      const buttons = (sprint ? Buttons.Sprint : 0) | (every && i % every === 0 ? Buttons.Jump : 0);
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw, buttons } satisfies InputCommand, TICK_DT);
+    }
+  };
+  /** Hopping at a wall from (x, z): straight on, then veering either way, as a player does pushing into a corner. */
+  const hopAt = (x: number, z: number, yaw: number, sprint: boolean) => {
+    put(x, z, 1.5);
+    hop(yaw, 0.6, 0);
+    hop(yaw, 0.4, 0, sprint);
+    hop(yaw, 2.5, 11, sprint);
+    hop(yaw + 0.6, 1, 7, sprint);
+    hop(yaw - 0.6, 1, 9, sprint);
+    hop(yaw, 1, 5, sprint);
+  };
+
+  it("can't be squeezed into the Brooklyner by jumping over its deck's low wall from 10th Street (the headless player)", () => {
+    // The user's jump: from the 10th Street sidewalk, north-west over the deck's low wall into its corner with the west
+    // wing. With the deck and wall stopping short of the wing, the slot between them put the player through the wing's
+    // wall into its hollow inside, where the hotel's walls hid all but their legs.
+    const inside = masses('clevelander');
+    const start = mi(92, -649);
+    hopAt(start.x, start.z, Math.PI / 4, false);
+    expect(inside.some((m) => insideRing(m, me().x, me().z)), `inside the hotel at ${me().x.toFixed(2)}, ${me().z.toFixed(2)}`).toBe(false);
+  });
+
+  it("finds no way into the Brooklyner hopping round either end of its deck's west side", () => {
+    const inside = masses('clevelander');
+    const ends: string[] = [];
+    // Both ends of the slot that was there: the 10th Street corner and the notch under the north building.
+    for (const [cx, cz] of [[88.5, -651], [94, -679]] as const) {
+      for (let dx = -2.5; dx <= 2.5; dx += 1) {
+        for (let dz = -2.5; dz <= 2.5; dz += 1) {
+          const at = mi(cx + dx, cz + dz);
+          // Starting clear of the walls (a body put down overlapping one is past it already).
+          if (inside.some((m) => insideRing(m, at.x, at.z) || ringGap(m, at.x, at.z) < 0.5)) continue;
+          for (let k = 0; k < 8; k++) {
+            hopAt(at.x, at.z, (k / 8) * Math.PI * 2, k % 2 === 1);
+            if (inside.some((m) => insideRing(m, me().x, me().z))) ends.push(`from ${at.x.toFixed(1)}, ${at.z.toFixed(1)} heading ${k}: ${me().x.toFixed(2)}, ${me().z.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(ends).toEqual([]);
+  });
 
   it("climbs the Brooklyner's deck steps from Ocean Drive's sidewalk and stands on the pool deck", () => {
     const deck = record('clevelander').site!.find((s) => s.type === 'deck')!;

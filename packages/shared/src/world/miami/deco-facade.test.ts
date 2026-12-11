@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFacade, colourOf, colourRefs, faceFrames, outlineArea, recordRoofM, storeyBase, tallestRoofM, volumeRoofM, wingVertices, type FacadeRecord } from './deco-facade';
+import { checkFacade, colourOf, colourRefs, faceFrames, HERO_SEAT_INTO, outlineArea, recordRoofM, seatFacade, storeyBase, tallestRoofM, volumeRoofM, wingVertices, type FacadeRecord, type SiteItem } from './deco-facade';
 
 /** A 10 m square, clockwise seen from above (x east, z south): north edge first, then east, south, west. */
 const CW: [number, number][] = [
@@ -233,3 +233,46 @@ describe('facade records (deco-facade.ts)', () => {
     });
   });
 });
+
+describe('decks and low walls seated against the building (seatFacade, issue #1573)', () => {
+  // The 10 m square building (x 0..10, z 0..10, z south); its south face is z = 10.
+  const seated = (site: SiteItem[]) => seatFacade(record({ site }), CW).site!;
+  const deck = (outline: [number, number][]): SiteItem => ({ type: 'deck', outline, h: 0.45 });
+
+  it("runs a deck edge that stops short of the wall into it, and leaves its other edges where they were", () => {
+    for (const outline of [
+      [[1, 10.4], [9, 10.4], [9, 16], [1, 16]],
+      [[1, 16], [9, 16], [9, 10.4], [1, 10.4]],
+    ] as [number, number][][]) {
+      const out = seated([deck(outline)])[0]!;
+      expect(out.type).toBe('deck');
+      if (out.type !== 'deck') continue;
+      for (const [i, [x, z]] of outline.entries()) {
+        const [sx, sz] = out.outline[i]!;
+        // The north edge (z 10.4, 0.4 m short) goes SEAT_INTO past the wall; the street side stays.
+        if (z === 10.4) expect([sx, sz]).toEqual([x, expect.closeTo(10 - HERO_SEAT_INTO, 5)]);
+        else expect([sx, sz]).toEqual([x, z]);
+      }
+    }
+  });
+
+  it('leaves a deck alone that stands clear of the building, or whose near edge faces away from it', () => {
+    const clear = deck([[1, 12], [9, 12], [9, 16], [1, 16]]);
+    expect(seated([clear])[0]).toEqual(clear);
+    // Its east edge is near the building's south-east corner, but its outside is the street to the east.
+    const beside = deck([[10.3, 10.4], [14, 10.4], [14, 16], [10.3, 16]]);
+    const out = seated([beside])[0]!;
+    expect(out.type === 'deck' && out.outline.map(([x]) => x)).toEqual([10.3, 14, 14, 10.3]);
+  });
+
+  it("runs a low wall that stops short of the building on into it, not one that doesn't reach it", () => {
+    const [short, far] = seated([
+      { type: 'wall', points: [[5, 14], [5, 10.3]], h: 0.7 },
+      { type: 'wall', points: [[2, 14], [2, 12]], h: 0.7 },
+    ]);
+    expect(short!.type === 'wall' && short!.points[0]).toEqual([5, 14]);
+    expect(short!.type === 'wall' && short!.points[1]![1]).toBeLessThan(10 - HERO_SEAT_INTO + 0.06);
+    expect(far!.type === 'wall' && far!.points).toEqual([[2, 14], [2, 12]]);
+  });
+});
+

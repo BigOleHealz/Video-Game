@@ -326,6 +326,110 @@ export function placeFootprint<F extends { outline: readonly (readonly [number, 
   return { ...f, outline: f.outline.map(placePt) };
 }
 
+/** A deck edge or a low wall's end within this of the building's walls (m) is run into them (seatFacade). */
+export const HERO_SEAT_REACH = 1.5;
+/** How far past the building's wall a seated deck edge or wall end goes (m): well over a body's radius. */
+export const HERO_SEAT_INTO = 0.5;
+
+/** Distance from (x, z) to the nearest edge of a ring. */
+export function ringDistance(ring: readonly (readonly [number, number])[], x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i]!;
+    const [bx, bz] = ring[(i + 1) % ring.length]!;
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
+/**
+ * A record's decks and low walls seated against its building (issue #1573): a deck edge that runs along the
+ * building's wall a hand's width to a metre and a half short of it (as traced outlines do) is moved into the wall, and
+ * a low wall that stops short of the building runs on into it. Left as traced, the slot between them is too narrow to
+ * stand in and too deep to step out of: a player jumping into it is squeezed through the wall into the building's
+ * hollow inside (the Brooklyner's deck against its west wing, from 10th Street). The kit draws and the colliders
+ * solidify the same seated site; the part inside the building is hidden by its walls. Placed record and footprint.
+ */
+export function seatFacade<R extends FacadeShape>(r: R, outline: readonly (readonly [number, number])[]): R {
+  if (!r.site?.some((it) => it.type === 'deck' || it.type === 'wall')) return r;
+  const ring = layoutRing(facadeLayout(r, outline), outline);
+  const into = (x: number, z: number) => insideRing(ring, x, z);
+  const site = r.site.map((it): SiteItem => {
+    if (it.type === 'deck') return { ...it, outline: seatOutline(it.outline, ring, into) };
+    if (it.type === 'wall') return { ...it, points: seatWall(it.points, ring, into) };
+    return it;
+  });
+  return { ...r, site };
+}
+
+/** A deck outline with each edge along the building (within HERO_SEAT_REACH, its outward side into it) moved HERO_SEAT_INTO into it. */
+function seatOutline(o: readonly (readonly [number, number])[], ring: readonly (readonly [number, number])[], into: (x: number, z: number) => boolean): [number, number][] {
+  const n = o.length;
+  // Each edge's outward normal (away from the deck) and how far it moves (0: it stays).
+  const normals: [number, number][] = [];
+  const moves: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = o[i]!;
+    const [bx, bz] = o[(i + 1) % n]!;
+    const len = Math.hypot(bx - ax, bz - az) || 1;
+    // The normal on the deck's outside (either winding).
+    let [nx, nz] = [(bz - az) / len, -(bx - ax) / len];
+    if (insideRing(o, (ax + bx) / 2 + nx * 0.02, (az + bz) / 2 + nz * 0.02)) [nx, nz] = [-nx, -nz];
+    normals.push([nx, nz]);
+    const gaps = [o[i]!, [(ax + bx) / 2, (az + bz) / 2] as const, o[(i + 1) % n]!].map(([x, z]) => ringDistance(ring, x, z));
+    const gap = Math.max(...gaps);
+    const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+    const toward = into(mx + nx * (gaps[1]! + 0.25), mz + nz * (gaps[1]! + 0.25));
+    moves.push(gap <= HERO_SEAT_REACH && toward && !into(mx, mz) ? gap + HERO_SEAT_INTO : 0);
+  }
+  if (moves.every((m) => m === 0)) return o.map(([x, z]): [number, number] => [x, z]);
+  return o.map(([px, pz], j): [number, number] => {
+    const i = (j + n - 1) % n;
+    const [m1, m2] = [moves[i]!, moves[j]!];
+    if (m1 === 0 && m2 === 0) return [px, pz];
+    // The two edges' lines through this corner, each moved out by its own amount; the corner is where they meet.
+    const [n1x, n1z] = normals[i]!;
+    const [n2x, n2z] = normals[j]!;
+    const [d1x, d1z] = [n1z, -n1x];
+    const [d2x, d2z] = [n2z, -n2x];
+    const [p1x, p1z] = [px + n1x * m1, pz + n1z * m1];
+    const [p2x, p2z] = [px + n2x * m2, pz + n2z * m2];
+    const cross = d1x * d2z - d1z * d2x;
+    if (Math.abs(cross) < 0.2) return m1 >= m2 ? [p1x, p1z] : [p2x, p2z];
+    const t = ((p2x - p1x) * d2z - (p2z - p1z) * d2x) / cross;
+    const [qx, qz] = [p1x + d1x * t, p1z + d1z * t];
+    // A needle-sharp corner would shoot far out: no further than the larger move's twice.
+    const far = Math.hypot(qx - px, qz - pz);
+    const cap = 2 * Math.max(m1, m2);
+    return far <= cap ? [qx, qz] : [px + ((qx - px) * cap) / far, pz + ((qz - pz) * cap) / far];
+  });
+}
+
+/** A low wall's ends run on into the building where they stop within HERO_SEAT_REACH of it, HERO_SEAT_INTO past its wall. */
+function seatWall(points: readonly (readonly [number, number])[], ring: readonly (readonly [number, number])[], into: (x: number, z: number) => boolean): [number, number][] {
+  const out = points.map(([x, z]): [number, number] => [x, z]);
+  if (out.length < 2) return out;
+  const extend = (end: number, prev: number) => {
+    const [ex, ez] = out[end]!;
+    const [px, pz] = out[prev]!;
+    if (into(ex, ez) || ringDistance(ring, ex, ez) > HERO_SEAT_REACH) return;
+    const len = Math.hypot(ex - px, ez - pz);
+    if (len < 0.05) return;
+    const [dx, dz] = [(ex - px) / len, (ez - pz) / len];
+    for (let s = 0.05; s <= HERO_SEAT_REACH + 0.05; s += 0.05) {
+      if (into(ex + dx * s, ez + dz * s)) {
+        out[end] = [ex + dx * (s + HERO_SEAT_INTO), ez + dz * (s + HERO_SEAT_INTO)];
+        return;
+      }
+    }
+  };
+  extend(0, 1);
+  extend(out.length - 1, out.length - 2);
+  return out;
+}
+
 /** One footprint edge as a face: its left end, unit direction to the right (u), outward normal, length, compass. */
 export interface FaceFrame {
   edge: number;
@@ -858,8 +962,10 @@ type Pt = [number, number];
  * solid. Pure and deterministic; each hero's is worked out once a process (blockout-physics.ts heroPartsOf). The record and
  * footprint are placed ones (placeFacade, placeFootprint): the solids are in world metres.
  */
-export function heroColliders(r: FacadeShape, footprint: Pick<HeroFootprint, 'outline'>): HeroSolid[] {
+export function heroColliders(record: FacadeShape, footprint: Pick<HeroFootprint, 'outline'>): HeroSolid[] {
   const outline = footprint.outline;
+  // The site as drawn: decks and low walls run into the building (no slot to be squeezed through the wall from).
+  const r = seatFacade(record, outline);
   const L = facadeLayout(r, outline);
   const out: HeroSolid[] = [];
   const solid = (kind: HeroSolidKind, rings: Pt[][], y0: number, y1: number) => {

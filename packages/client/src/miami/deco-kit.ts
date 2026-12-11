@@ -11,6 +11,7 @@ import {
   inwardNormal,
   layoutArcAt,
   layoutRing,
+  seatFacade,
   layoutUAtVertex,
   recordRoofM,
   rooftopLayout,
@@ -535,12 +536,16 @@ class HeroBuild {
   /** Per edge, its occluders (a rounded corner takes its neighbours' wrapping ones). */
   private readonly faceOcc: Occluder[][] = [];
 
+  /** The record with its decks and low walls seated against the building (shared seatFacade: the colliders read the same). */
+  private readonly r: FacadeRecord;
+
   constructor(
     private readonly b: DecoBuilder,
-    private readonly r: FacadeRecord,
+    record: FacadeRecord,
     private readonly outline: readonly (readonly [number, number])[],
     opts: DecoOptions,
   ) {
+    const r = (this.r = seatFacade(record, outline));
     const L = (this.layout = facadeLayout(r, outline));
     this.n = L.n;
     this.frames = L.frames;
