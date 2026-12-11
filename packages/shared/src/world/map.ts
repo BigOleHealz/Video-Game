@@ -23,6 +23,7 @@ import type { BlockLayout, Land } from './block';
 import { RENTAL_DESK } from './city';
 import { GUN_STORE_BUILDING, GUN_STORE_NAME } from '../gun-store';
 import { AIRPORT_APRON_Z, AIRPORT_ISLAND, AIRPORT_SPUR_X, ISLA_LARGA } from './isla-larga';
+import { CAYO_PILAR_NAME, PILAR_MIDDLE, PILAR_ST_SOUTH } from './cayo-pilar';
 import { landingLand, TURTLE_ROCKS } from './cays';
 import { NATURAL_ISLES, NORTH_POINT } from './north-point';
 import { pierMapPoint } from './north-point-works';
@@ -175,9 +176,10 @@ export function mapPois(layout: BlockLayout): MapPoi[] {
   // The crossing: the airport over its drawbridge, and Isla Larga across the high bridge.
   // The destroyer's anchorage (warship.ts): Free Roam rooms keep her there, and she comes back there when left.
   if (lands.length) out.push({ id: 'destroyer', kind: PoiKind.Ship, name: 'Destroyer', note: 'Free Roam: swim out and climb aboard; her helipad takes a helicopter', x: DESTROYER_ANCHORAGE.x, z: DESTROYER_ANCHORAGE.z, sea: true });
-  if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 off the highway, over the drawbridge', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
+  if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'airport', kind: PoiKind.Airport, name: 'Airport', note: 'Exit 1 to Cayo Pilar, then the drawbridge; or the Mudshark Tunnel from street 61', x: AIRPORT_SPUR_X, z: AIRPORT_APRON_Z - 14 });
   // The airport's private side (private-aviation.ts): the jet centre south of the runway, where the private jets park.
   if (lands.some((l) => l.name === AIRPORT_ISLAND.name)) out.push({ id: 'jet-center', kind: PoiKind.Airport, name: JET_CENTER.name, note: 'private jets, south of the runway', x: (JET_CENTER.west + JET_CENTER.east) / 2, z: (JET_CENTER.north + JET_CENTER.south) / 2 });
+  if (lands.some((l) => l.name === CAYO_PILAR_NAME)) out.push({ id: 'cayo-pilar', kind: PoiKind.Town, name: CAYO_PILAR_NAME, note: 'Exit 1 off the highway', x: PILAR_MIDDLE, z: PILAR_ST_SOUTH });
   if (lands.some((l) => l.name === ISLA_LARGA.name)) out.push({ id: 'isla-larga', kind: PoiKind.Town, name: 'Isla Larga', note: 'across the high bridge', x: (ISLA_LARGA.west + ISLA_LARGA.east) / 2, z: (ISLA_LARGA.north + ISLA_LARGA.south) / 2 });
   // The tropical keys north of the highway (cays.ts) and North Point (north-point.ts): each one, its boat landing and
   // what's there.

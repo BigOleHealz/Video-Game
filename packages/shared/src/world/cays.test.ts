@@ -4,7 +4,7 @@ import { BAY_BOUNDS, BEACH_REACH, onLandOrWall, seabedY, WATER_LEVEL } from '../
 import { insideLand, polygonDistance, shoreEdges } from './block';
 import { CITY } from './city';
 import { CHANNEL, CROSSING_Z, HIGHWAY_WIDTH } from '../index';
-import { AIRPORT_RAMP_VIADUCTS } from './airport-interchange';
+import { INTERCHANGE_RAMP_VIADUCTS } from './airport-interchange';
 import { CAY_FLATS, cayBankY, CAY_BANK_BOUNDS } from './cay-bank';
 import { CAY_ISLES, CAY_LANDINGS, CAY_MAX_HEIGHT, CAYS, cayGround, cayHeight, cayInland, cayNaturalHeight, cayOutline, landingLand, trailLength, TURTLE_ROCKS, type CayDef } from './cays';
 import { MANGROVE_OVERLOOK, mangroveCores } from './mangrove-key';
@@ -68,7 +68,7 @@ describe('the tropical keys', () => {
     edges[2]!.push(...flatEdges.flat());
     expect(minGap(edges[0]!, edges[1]!)).toBeGreaterThan(120);
     expect(minGap(edges[1]!, edges[2]!)).toBeGreaterThan(120);
-    const ramps = AIRPORT_RAMP_VIADUCTS.flatMap((v) => v.points.map((p): [number, number] => [p.x, p.z]));
+    const ramps = INTERCHANGE_RAMP_VIADUCTS.flatMap((v) => v.points.map((p): [number, number] => [p.x, p.z]));
     for (const e of edges) expect(minGap(e, ramps)).toBeGreaterThan(90 + 10);
   });
 

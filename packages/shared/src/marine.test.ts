@@ -38,7 +38,8 @@ describe('openWater', () => {
       for (const l of CITY.lands) {
         // Bridges stand over the bay: no shelf under them.
         if (l.kind === 'bridge') continue;
-        if (l.kind === 'sand') {
+        // A natural island (an isle: Cayo Pilar, on the plateau's edge) is beach all round, like the sand.
+        if (l.kind === 'sand' || l.kind === 'isle') {
           beach = Math.max(beach, beachProfile(distanceOut(l, x, z)));
           continue;
         }
