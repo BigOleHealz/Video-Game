@@ -16,6 +16,7 @@ import { cellInTile, miamiCellKey, parseDistricts, tileKey, tileOfCell, type Mia
  * - cells (F1, grid.ts): tiles; per tile (the buildings come a tile at a time, in this order): its column and row as
  *   steps from the previous tile's, its district (into `districts`), its buildings' count, then each one's cell in it
  *   (grid.ts cellPlace). The cell is the building's owner point's, worked out offline (tools/miami/py/grid.py).
+ * - flags (#1574): one varint per building, in order; bit 0 = destructible (every building but the heroes, heroes.ts).
  * - districts: `id:slot:chunk`, comma-separated, in slot order.
  */
 
@@ -25,6 +26,7 @@ export interface MiamiBlockoutData {
   readonly landuse: string;
   readonly ids: string;
   readonly cells: string;
+  readonly flags: string;
   readonly districts: string;
 }
 
@@ -37,6 +39,8 @@ export interface MiamiBlockout extends TileDistricts {
   /** Per building, its shipped cell (grid.ts miamiCellKey) and that cell's tile (tileKey): one owner for every system. */
   readonly buildingCell: Uint32Array;
   readonly buildingTile: Uint32Array;
+  /** Per building, 1 when it may be destroyed (flags bit 0: every building but the heroes), else 0. */
+  readonly destructible: Uint8Array;
   /** The districts (grid.ts), in slot order. */
   readonly districts: readonly MiamiDistrict[];
   /** Each tile's district (index into districts), by tileKey: every tile owning a building. */
@@ -189,6 +193,10 @@ function decode(data: MiamiBlockoutData): MiamiBlockout {
   }
   if (at !== nb) throw new Error(`Miami blockout: ${at} cells, ${nb} buildings`);
 
+  const f = new Reader(fromBase64(data.flags));
+  const destructible = new Uint8Array(nb);
+  for (let b = 0; b < nb; b++) destructible[b] = f.uint() & 1;
+
   const s = new Reader(fromBase64(data.streets));
   const ns = s.uint();
   const streetKind = new Uint8Array(ns);
@@ -220,12 +228,13 @@ function decode(data: MiamiBlockoutData): MiamiBlockout {
   }
   useRing.push(useRingStart.length);
   useRingStart.push(uxz.length / 2);
-  if (!r.done || !s.done || !u.done || !c.done) throw new Error('Miami blockout: trailing data');
+  if (!r.done || !s.done || !u.done || !c.done || !f.done) throw new Error('Miami blockout: trailing data');
   return {
     ids,
     buildingPrism: firsts,
     buildingCell,
     buildingTile,
+    destructible,
     districts,
     tileDistrict,
     prismBottom: Float32Array.from(bottom),

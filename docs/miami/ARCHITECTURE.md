@@ -115,10 +115,10 @@ Mean vertex and area centroid put 330 buildings in different 64 m cells and 71 i
 **Buildings** (`assets/miami/buildings.json`, MI0; spec §6):
 - `{id, osm, district, place, outline, holes?, roofM, roofTopM?, roofSource, roofConfidence, groundNavd88, levels?, landmark?, name?, lidarFlags?}`.
 - `id` is `<prefix>-w<osm way id>`. It is stable while OSM keeps the way, and MI5's tool throws if a hero id disappears.
-- `owner` ([x, z], world) and `cell` ([cx, cz]) per building (#1569; `reframe.py` moves `owner` as a point and `cell` by the move in cells). **TARGET:** adds `baseY` (#1571) and `destructible` (#1574).
+- `owner` ([x, z], world) and `cell` ([cx, cz]) per building (#1569; `reframe.py` moves `owner` as a point and `cell` by the move in cells). `destructible` (true for every building but the heroes, #1574; stamped by `grid.py` from `MIAMI_HERO_IDS`, shipped as bit 0 of the blockout's `flags` stream). **TARGET:** adds `baseY` (#1571).
 
 **Blockout encoding** (`blockout-data.ts`, MI3):
-- base64 varints of prisms, rings, heights and street lines, all with a global building index. Buildings come a tile at a time; the `cells` stream gives each tile's step, district and count, then each building's cell in its tile (`cellPlace`), and `districts` the district table (#1569).
+- base64 varints of prisms, rings, heights and street lines, all with a global building index. Buildings come a tile at a time; the `cells` stream gives each tile's step, district and count, then each building's cell in its tile (`cellPlace`), and `districts` the district table (#1569). The `flags` stream (#1574) is one varint per building in blockout order, bit 0 = destructible.
 - It is decoded whole today. **TARGET #1569/#1361:** per-tile byte offsets, so one tile can be decoded alone. The far and collider data stay in a core chunk of about 380 KB brotli, and the kit fields go to the district chunks, keyed by building id.
 
 **Coast** (`coast-data.ts`, MI3):

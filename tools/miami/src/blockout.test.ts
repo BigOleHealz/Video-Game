@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/blockout-data';
 import { decodeBlockout, prismRings } from '../../../packages/shared/src/world/miami/blockout';
+import { MIAMI_HERO_IDS } from '../../../packages/shared/src/world/miami/heroes';
 import { MIAMI_LANDS } from '../../../packages/shared/src/world/miami/lands';
 import { insideLand } from '../../../packages/shared/src/world/block';
 import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
@@ -23,6 +24,7 @@ interface Building {
   outline: Pt[];
   holes?: Pt[][];
   roofM: number;
+  destructible?: boolean;
 }
 interface Part {
   buildingId: string;
@@ -75,6 +77,17 @@ describe("Miami's blockout data (MI3) against its sources", () => {
       expect(BLOCKED.includes(b.place ?? ''), id).toBe(false);
     }
     expect(new Set(d.ids).size).toBe(d.ids.length);
+  });
+
+  it("ships each building's destructible flag as buildings.json has it: every building but the heroes (#1574)", () => {
+    for (const b of source.items) expect(b.destructible, b.id).toBe(!MIAMI_HERO_IDS.has(b.id));
+    d.ids.forEach((id, i) => expect(d.destructible[i] === 1, id).toBe(byId.get(id)!.destructible));
+  });
+
+  it("reads grid.py's hero ids from heroes.ts: the same set the stamps used", () => {
+    const text = readFileSync(new URL('../../../packages/shared/src/world/miami/heroes.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    const listed = (/MIAMI_HERO_IDS[^=]*=\s*new Set(?:<[^>]*>)?\(\s*(\[[\s\S]*?\])?\s*\)/.exec(text)?.[1] ?? '').match(/'[^']*'|"[^"]*"/g) ?? [];
+    expect(new Set(listed.map((q) => q.slice(1, -1)))).toEqual(new Set(MIAMI_HERO_IDS));
   });
 
   it('keeps every outline within 0.1 m of its source, vertex for vertex, and builds each to its roof', () => {
