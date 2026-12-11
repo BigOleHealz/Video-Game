@@ -213,6 +213,25 @@ Every room holds the whole world, Render's starter box is 512 MB with two rooms 
 
 Palms, cars, traffic, pedestrians (Rocketbox), beach loungers and umbrellas, lifeguard-stand logic, café furniture (Caffè Lanterna), Beach Club party system, Club Lucero interiors and drinks, the drawbridge system (Brickell Avenue bridge), the Isla highway viaduct and ramps code (MacArthur, I-395), marine growth on piles and seawalls, the beach swash/wrack shader, Strip pools (`SWIM_POOLS`), `signs.ts` canvas text for neon, skyline tower types, the existing stucco/glass/concrete material sets. New assets source-first (ambientCG / Poly Haven CC0, then CC BY Sketchfab), each in `CREDITS.md` with `pnpm assets:credits`. No Megascans or Fab. No stylised low-poly packs.
 
+## 8b. Areas BLOCKED on incoming research (2026-12-11)
+
+The packet covers only South Beach 5th-17th and the Brickell/Downtown riverfront. It has **no topography or specs** for the islands and districts below. The owner has Codex researching them now. **Until that data lands, they are BLOCKED: build agents place plain placeholder land only (the CUSP shoreline polygon extruded to a flat slab, no buildings, no streets, no props, no detail work, no subagents) and spend no further effort on them.**
+
+| Area | Blocked work | Placeholder until then |
+| --- | --- | --- |
+| Venetian Islands (Biscayne, San Marco, San Marino, Di Lido, Rivo Alto, Belle Isle, Venetian Causeway) | land shape, causeway, houses, MI4 Venetian stub, MI10 fabric | CUSP slab, causeway as a flat two-lane deck stub only |
+| Fisher Island | land, buildings, marina, ferry dock | CUSP slab |
+| PortMiami / Dodge Island | terminals, cranes, cruise ships, tunnel portals, MI11 horizon | CUSP slab |
+| Star, Palm, Hibiscus Islands, Watson Island | houses, streets, the MI3 Watson Island detail | CUSP slab |
+| Virginia Key (if in scope) | land, Rickenbacker causeway beyond the MI4 stub | CUSP slab |
+| Any other island or district with no packet rows | anything | CUSP slab or open water |
+
+Affected phases: MI3 (Watson Island), MI4 (Venetian and Rickenbacker stubs beyond a flat deck), MI10 and MI11 (Fisher, Virginia Key, PortMiami, backdrop lands). Their other work is not blocked.
+
+**Where the data should land:** the same shape as the existing packet, in `docs/miami-recreation/data/` on the owner's data branch (a new pinned commit; then add the pin to section 2 and keep it out of main, per Rights). Metres, origin Ocean Drive and 5th Street (WGS84 -80.1319218, 25.7746580), UTM 17N, `x = E - 587042.398`, `z = 2851015.762 - N`, x east, z south, y up, NAVD88 elevations. Per area: footprints (`buildings-<area>.geojson`), streets (`streets.geojson` rows or an `-<area>` file), a landmark CSV, a DEM/terrain control CSV like `coastal-section-controls.csv`, bridge deck controls for crossings, and a note on sources and licence so MI0's pipeline can apply the Rights rules (county data stays offline cross-check only).
+
+**Re-check rule:** every build thread for a phase listed above, and any new Miami thread, checks at the start whether this section still says BLOCKED and whether a new packet commit exists (ask the owner or look for a newer pin in section 2). When the data arrives, the first job is an MI0-style ingest pass for those areas, then this section is updated (rows unblocked, specs added) and the affected phases are scheduled.
+
 ## 9. What this supersedes
 
 - **The Deco District slice of the Isla Larga barrier island** (docs/PLAN.md "Slice 3, the Deco District", issue #1170, PRs #1171/#1172/#1175): its **location and its "what gets cut" compression** are superseded: real South Beach is built here at 1:1, nothing cut or reordered. **Everything else in it carries over** and is the spec for MI2 and MI5–MI7 and MI13–MI14: the iconic-building list and parody names, the Deco kit pieces, neon rules, the nightlife table and the four enterable clubs, drunk people, the instanced crowd tier, anchored crowds, lazy destruction (D0), and the owner's decisions of 2026-12-10 (Night lobby choice at 22:00, destructible heroes, crowd tier, real street names, parody building names, every recognisable building at true size).
@@ -252,6 +271,8 @@ One agent per phase, one PR per phase (landmark phases fan out further, see Proc
 - **Bay bed:** `shared/world/miami/bank.ts` gives Biscayne Bay's 3 m flats, the Atlantic shelf and the fall into the channel (approximate depths, `docs/miami/approximations.md`).
 - **Not yet:** map tile (MI3), respawn in Miami (MI12), lobby choice (MI12). `?at=miami` drops you on the placeholder at Ocean Drive and 5th.
 - Measured (`pnpm --filter @game/server perf:miami`): idle-room heap +0.1 to 0.3 MB with Miami's lands, tick unchanged within noise; the awake zone is 51 colliders and frees them all.
+
+**Blocked areas** (Venetian Islands, Fisher Island, PortMiami, Star/Palm/Hibiscus, Watson, Virginia Key) stay placeholder slabs in every phase above until the owner's research arrives: see section 8b.
 
 **MI2 as built (2026-12-11, PR on branch `miami-lazy-destruction`):** lazy destruction districts, engine only (no Miami building is destructible until MI14 switches the heroes on).
 - **A district is a tag on a footprint** (`Footprint.district`). `Destruction` builds the core city's chunks as before (its ids, indices and `rebuilds.test`'s open-time gate unchanged) and a district's only on `wake`: a player within `DISTRICT_REACH` (400 m) of its buildings (server `districts.ts`, owned by `Room`; the client's prediction world the same round its player or camera), or the first time a blast, a car or a server message reaches into it (`near`, `apply`, `setTopple`, `ensureBuilding`). It is freed `DISTRICT_LINGER` (60 s) after the last player leaves, once its damage is stood up (`Rebuilds.restoreDistrict`: a Rebuild event to everyone, like any rebuild; it waits while a car or person stands in a ruin or a building burns). The client drops a whole one `DISTRICT_SLACK` further out; a damaged one stays until the server's rebuild.
