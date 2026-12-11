@@ -70,7 +70,7 @@ A face is split left to right into `bays` (`w` metres; `w: 0` shares out what th
 | `single`, `pair`, `triple` | 0.9 / 1.75 / 2.6 m casements with a transom bar, set 17 cm into the wall: reveals, metal frame and mullions, a projecting sill. `windowW`, `windowH` override the size. |
 | `wide` | A 2.3 m picture window in three lights |
 | `ribbon` | A strip across the whole bay; it runs on unbroken into a neighbouring ribbon bay |
-| `corner` | A ribbon that wraps round a rounded corner (`corners`) at the bay's end |
+| `corner` | A ribbon that wraps round a rounded corner (`corners`) at the bay's end; on the ground floor, shopfront glass that curves round it |
 | `porthole` | A round window with a metal ring and a raised trim ring |
 | `glassblock` | A glass-block panel (pale glass with white mortar lines) |
 | `door` | A glazed double door with a transom (ground floor) |
@@ -85,20 +85,30 @@ Positions are in the face's frame (`u`, `y` metres; `out` outward).
 | --- | --- |
 | `eyebrow` | A thin ledge over windows: `storeys` (placed just over that storey's window heads) or `y` list; `out`, `thick`, `u0..u1` (default the whole run); `wrap` carries it this far round a sharp corner, or all the way round a rounded one. |
 | `band` | Horizontal colour band `y0..y1`, proud by `out`; `lines` adds that many speed lines. |
-| `fin` | Vertical blade at `u`, `w` thick, standing `out` from the wall, `y0..y1`; `shape` plain, stepped or round; `sign` puts vertical letters up both flanks; `neon` runs tubes up its edge. |
-| `pylon` | A frontispiece `u0..u1` up to `y1` (above the roof), proud by `out`. |
+| `fin` | Vertical blade at `u`, `w` thick, standing `out` from the wall, `y0..y1`; `shape` plain, stepped or round; `sign` puts vertical letters on it, where `signFace` says: up both flanks (`flanks`, default), down its front edge to the street (`front`, as wide as the blade: make it 0.9 m or more), or `both`; `neon` runs tubes up its edge. |
+| `pylon` | A frontispiece `u0..u1` up to `y1` (above the roof), proud by `out`, running `depth` back into the building (default 0.9 m); `steps` (`[{ inset, h }]`) stack a stepped top on it, each tier `inset` narrower each side. |
 | `sign` | Flat sign centred at `u`, bottom at `y`, `w` by `h`; `mount: 'roof'` stands it on posts on the roof. |
 | `canopy` | Entrance slab `u0..u1`, underside at `y`, `out` deep, `thick`; `neon` edge tube; `sign` on its fascia (or standing on it when thinner than 0.5 m). Pools light on the sidewalk at night. |
 | `awning` | Canvas awning attached at `y`, `out` deep, dropping `drop`; `stripe` alternates a second colour. |
-| `porch` | Raised terrazzo terrace `u0..u1`, `out` deep, `h` high, with `rail`, `steps`, `columns` and `cafe` tables. |
-| `porthole`, `glassblock` | Cut into the wall wherever they sit (keep them clear of the windows). |
+| `porch` | Raised terrazzo terrace `u0..u1`, `out` deep, `h` high, with `rail`, `steps`, `columns` and `cafe` tables; `umbrellas` stands a café umbrella (colour `umbrella`, default `awning`) over that many of the tables, where the storey above leaves room (not under a canopy or awning: put sidewalk umbrellas in `site` instead). `wrap` (m) carries it round the rounded corner at each end its run reaches (leave `u0`/`u1` out at that end) and that far on along the next face: a wrap-around porch. |
+| `porthole`, `glassblock` | Cut into the wall wherever they sit (keep them clear of the windows). A porthole with `lit: false` is a decorative metal disc on the wall instead (in `colour`, default `frame`). |
 | `neonLine` | A horizontal neon tube `u0..u1` at `y`. |
 | `crown` | Stepped (ziggurat) parapet crown on the roof line, `steps` each `inset` narrower and `h` taller. |
 | `rail` | Tubular balcony or terrace rail standing on `y`. |
 
-Sign text is always the parody name (`gameName`), never the real one. `glow` (default 3) is how hard it shines at night; 0 is painted lettering.
+Sign text is always the parody name (`gameName`), never the real one. `glow` (default 3) is how hard it shines at night; 0 is painted lettering. Lit signs are channel letters: by day their faces show `day` (default a deep shade of `colour`; on a `panel`, a pale tint of it), so a name reads on a pale wall; at night the faces and the neon tube round each letter glow in `colour`, which keeps its hue in the core (the halo carries the spill).
 
-Site items (`site`, world metres): `pool` (outline; sunk into a `deck` that contains it, otherwise raised with a low wall), `deck`, `bar` (with a `neon` edge), `wall`.
+Site items (`site`, world metres; each stands on a `deck` it is inside, otherwise on the ground):
+
+| Item | Fields |
+| --- | --- |
+| `pool` | `outline`; sunk into a `deck` that contains it, otherwise raised with a low wall. `coping`. |
+| `deck` | `outline`, `h` (default 0.3), `colour` (default `porch`). |
+| `bar` | Counter at `x, z`, `w` by `d`, turned `yaw`, with a `neon` edge; `front: 'glassblock'` builds its sides of glass block lit from within at night. |
+| `wall` | A low wall along `points`, `h` tall, with a coping. |
+| `palm` | The game's own palm (the city's street palm model, instanced: one draw per part, two on Low), `h` tall (default 9 m), turned `yaw` (default from its place), in a small planter kerb. |
+| `umbrella` | A café or pool umbrella: eight panels `r` across (default 1.3 m) on a pole `h` tall (default 2.4 m), in `colour`, alternating `stripe`; `table: true` sets a café table and two chairs under it along `yaw`. |
+| `canopy` | A flat shade roof on posts over `outline` (a bar's), its underside `h` above the ground or deck, `thick` (default 0.22), `colour` (default `awning`). |
 
 ## Stacked massing (`volumes`)
 
@@ -111,11 +121,15 @@ One footprint, several heights. `volumes` (optional) lists parts whose roof diff
 
 `checkFacade` checks the tallest roof built (main or volume, towers aside) against the footprint's `roofM`, so a record can't hide a wrong main roof under a taller volume, or rise past the LiDAR outside a slim tower. The Brooklyner (`clevelander.json`) uses all three: a four-storey west wing, a six-storey block at the measured 20.7 m roof, and a stepped tower to 24.8 m.
 
-Extensions added by the kit (all optional): `Bay.windowH`, `Bay.setback`, `FaceSpec.windowW`, `FaceSpec.windowH`, `fin.neon`, `rooftop { units, bulkhead, colour }` (default three AC units and a stair bulkhead, placed from the building id).
+Extensions added by the kit (all optional): `Bay.windowH`, `Bay.setback`, `FaceSpec.windowW`, `FaceSpec.windowH`, `fin.neon`, `rooftop { units, bulkhead, colour }` (default three AC units and a stair bulkhead, placed from the building id). Review 2 added `fin.signFace`, `pylon.depth`, `pylon.steps`, `porch.umbrellas`, `porch.umbrella`, `porch.wrap`, `porthole.lit`, `SignSpec.day`, `bar.front` and the site items `palm`, `umbrella` and `canopy`, and ground-floor `corner` glazing.
+
+## Day look
+
+The heroes' stucco is their own material over the city kit's stucco maps (shared): the grain boosted and a coarse second sample of the map mottling the paint over about 12 m, so the walls read as rendered stucco at street distance. The fronts face east, in shade from noon, where the sky's blue image light alone turned cream walls blue-grey and the tone mapping washed them out: a hero wall takes half the sky's image light (`aoNode`: it sees half the sky) and gets the other half back as a warm bounce off the street (emissive by day, about a tenth of its colour; never a light). The kit bakes shading into the vertex colour: grime at the foot of the walls, the wall darker under eyebrows, canopies, awnings and deep bands (fading over about 1.5 times their depth), undersides and window reveals darker, and every face a slightly different tint (blended round rounded corners). Decks and terrazzo get the same treatment on the kit's tile maps. Colours in a record are the paint as it is: the lighting makes them read warm.
 
 ## Night
 
-Rooms are held at 14:00 unless the server runs with `DAYNIGHT=1`; `?time=22` shows night locally. A share of the windows (`litShare`, default 0.35) light up with warm or cool rooms and drawn curtains (the city kit's glass shader), the ground floor glows by `groundUse`, canopies and porches throw light pools on the pavement, and neon glows through bloom on Medium and High and through additive halo cards on Low. Neon is emissive only, never a light.
+Rooms are held at 14:00 unless the server runs with `DAYNIGHT=1`; `?time=22` shows night locally. A share of the windows (`litShare`, default 0.35) light up with warm or cool rooms and drawn curtains (the city kit's glass shader), the ground floor glows by `groundUse`, canopies and porches throw light pools on the pavement, and neon glows through additive halo cards in its own colour (full strength on Low, which has no bloom; weaker on Medium and High, where bloom adds to them). Glass-block bars glow from within. Neon is emissive only, never a light.
 
 ## Previewing and screenshots
 
@@ -138,4 +152,6 @@ In the browser: `http://localhost:5173/?at=<x>,<z>,<yaw>&quality=low&time=22`.
 - Rounded corners only on convex corners; the tangent length is capped at half of each edge.
 - Eyebrows that wrap a sharp corner onto a face that has its own eyebrow at the same height will overlap: give the wrap to one face only.
 - Heroes are not destructible and have no colliders of their own yet (the MI3 blockout keeps their footprint colliders).
-- Café tables are simple stand-ins (a disc and two chairs); real café furniture can replace them.
+- Café tables are simple stand-ins (a disc and two chairs); real café furniture can replace them. Umbrellas are simple eight-panel cones.
+- The baked shading is per vertex: it follows ledges and canopies along a face, not round fins or onto neighbouring buildings (no real contact shadows).
+- A porch wrap and an eyebrow wrap don't check what is already on the next face: give a wrap to one face only.

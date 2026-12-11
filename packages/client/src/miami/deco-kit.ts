@@ -33,10 +33,11 @@ import { hexToLinear } from '../kit/assemble';
  * shopfronts, arches), rounded Streamline corners, every Feature type, site items, a parapet with its coping and the
  * roof's AC units and stair bulkhead (placed from the building id: no Math.random).
  *
- * Slots and their vertex colour: `wall` (stucco, tinted: walls, trim and the roof deck), `glass` (r: night glow 0..1, g/b: the
- * vertex's place up and across its pane, as the city kit's glass; `tint` attribute: the glass colour by day), `metal`
- * (tinted), `tile` (terrazzo, tinted), `paint` (awning canvas, furniture), `neon` (tubes and sign letters: uv into the
- * sign atlas; `glow` attribute), `halo` (additive night glow cards: sidewalk light pools, and on Low the neon halos),
+ * Slots and their vertex colour: `wall` (stucco, tinted, with baked shading: walls, trim and the roof deck), `glass` (r:
+ * night glow 0..1, g/b: the vertex's place up and across its pane, as the city kit's glass; `tint` attribute: the glass
+ * colour by day), `metal` (tinted), `tile` (terrazzo, tinted), `paint` (awning canvas, umbrellas, furniture), `neon`
+ * (tubes and sign letters: uv into the sign atlas; colour: the neon's; `glow` attribute: strength, and 1 on sign art),
+ * `halo` (additive night glow cards: sidewalk light pools and neon halos),
  * `water` (pools). Each slot's index list is ordered base first, then detail (`baseCount` indices): a far view draws
  * only the base (frames, mullions, rails, furniture and rooftop units are detail).
  */

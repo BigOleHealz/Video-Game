@@ -7,13 +7,13 @@ import { PALM_FAR_MODEL, PALM_MODEL } from '../props';
 /**
  * Real Miami's hero hotels (docs/MIAMI-ISLAND.md MI5, docs/miami/facades.md): every facade record in
  * assets/miami/facades/*.json built by the Deco kit on its real footprint, all heroes merged into one mesh per material
- * (about 8 draws for every hero on Low). Part of MiamiView's lazy chunk: built near Miami, freed with it.
+ * (8 draws for every hero, plus the palms: two on Low). Part of MiamiView's lazy chunk: built near Miami, freed with it.
  *
  * Adding a hero is adding its JSON (and its id to MIAMI_HEROES): no code change. The records are bundled into this
  * chunk; the footprints come from buildings.json, imported lazily here (its own chunk, fetched only near Miami).
  *
- * Neon is emissive, never a light. By day the tubes read as coloured glass; at night Medium and High get their glow from
- * bloom and Low from additive halo cards. A share of windows light up at night (the record's litShare), the ground
+ * Neon is emissive, never a light. By day the tubes read as coloured glass and signs as painted channel letters; at night
+ * they glow in their own colour, with additive halo cards on every tier (and bloom on Medium and High). A share of windows light up at night (the record's litShare), the ground
  * floor's café or bar glows, and light pools under canopies and porches.
  */
 

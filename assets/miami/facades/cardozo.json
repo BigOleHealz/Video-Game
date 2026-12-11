@@ -144,14 +144,16 @@
           "u": 10.6,
           "y": 10.75,
           "r": 0.32,
-          "lit": false
+          "lit": false,
+          "colour": "accent"
         },
         {
           "type": "porthole",
           "u": 17.11,
           "y": 10.75,
           "r": 0.32,
-          "lit": false
+          "lit": false,
+          "colour": "accent"
         },
         {
           "type": "porch",
@@ -309,7 +311,7 @@
     "colours": "estimated",
     "sign": "estimated",
     "porch": "published (wrap-around); umbrellas estimated",
-    "awnings": "estimated (side street only; the front has caf\u00e9 umbrellas)",
+    "awnings": "estimated (side street only; the front has café umbrellas)",
     "sides": "estimated"
   },
   "refs": {
