@@ -1,4 +1,5 @@
-import { MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type PhysicsWorld } from '@game/shared';
+import { crossingBoxes, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiCrossings, miamiDistance, TICK_DT, type CrossingsData, type PhysicsWorld } from '@game/shared';
+import CROSSINGS from '../../../assets/miami/crossings.json';
 
 /** Where the zone looks for players: anything with a position. */
 export interface ZoneWatcher {
@@ -12,13 +13,15 @@ export interface ZoneWatcher {
  * until a player comes within MIAMI_ZONE_REACH of Miami's land, and all of it goes MIAMI_ZONE_LINGER seconds after the
  * last one leaves. Owned by the Room (online-ready rules 1 and 2): disposed with it.
  *
- * MI1 holds only the ground's colliders (Physics.buildZone: the slabs and their seawalls). Later phases hang their
+ * MI1 holds the ground's colliders (Physics.buildZone: the slabs and their seawalls), MI4 the crossings' roads, piers
+ * and fill (world/miami/crossings.ts, from assets/miami/crossings.json). Later phases hang their
  * Miami-only systems (streets, people, destruction tables) on wake and sleep.
  */
 export class MiamiZone {
   /** Ticks since a player was last near, while awake. */
   private idle = 0;
   private awake = false;
+  private crossingsSet = false;
   /** Times it has woken (tests and the debug readout). */
   wakes = 0;
   private readonly lingerTicks: number;
@@ -66,6 +69,12 @@ export class MiamiZone {
 
   private wake(): void {
     if (!this.present) return;
+    if (!this.crossingsSet) {
+      // The causeways and bridges (MI4): data read into viaducts on the first wake, built and freed with the zone.
+      const crossings = miamiCrossings(CROSSINGS as unknown as CrossingsData, this.physics.lands);
+      this.physics.setZoneCrossings('miami', crossings.map((c) => c.viaduct), crossings.flatMap((c) => crossingBoxes(c, this.physics.lands)));
+      this.crossingsSet = true;
+    }
     this.physics.buildZone('miami');
     this.awake = true;
     this.wakes++;

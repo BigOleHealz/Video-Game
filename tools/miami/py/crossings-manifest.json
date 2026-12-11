@@ -1,0 +1,513 @@
+{
+  "about": "Which roads make up each Miami crossing (MI4, docs/MIAMI-ISLAND.md). crossings.py routes each carriageway through assets/miami/streets.json (OSM via Overture) from `from` to `to` (world metres) over items whose name or ref matches one of `names`, samples NOAA 2021 LiDAR along it and writes assets/miami/crossings.json. Everything not measured is an estimate and says so (`*Source` fields). Deck samples from the research packets (bridge-deck-controls.csv, islands/island-bridge-decks.csv) are re-stationed onto whichever carriageway passes within 6 m of them, as test controls.",
+  "crossings": [
+    {
+      "id": "macarthur",
+      "name": "MacArthur Causeway",
+      "kind": "causeway",
+      "detail": "hero",
+      "carriageways": [
+        {
+          "id": "macarthur-eb",
+          "name": "MacArthur Causeway eastbound",
+          "names": [
+            "MacArthur Causeway",
+            "I 395"
+          ],
+          "from": [
+            -1545,
+            2931
+          ],
+          "to": [
+            3587,
+            4138
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ]
+        },
+        {
+          "id": "macarthur-wb",
+          "name": "MacArthur Causeway westbound",
+          "names": [
+            "MacArthur Causeway",
+            "I 395"
+          ],
+          "from": [
+            3534,
+            4121
+          ],
+          "to": [
+            -1737,
+            2817
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 13.1,
+          "widthSource": "the eastbound twin's LiDAR width (the westbound barriers did not read)"
+        }
+      ],
+      "spans": {
+        "macarthur-west": {
+          "spanM": 44,
+          "spanSource": "estimate: segmental box girder, ~17 spans over the 752 m structure (FHWA length; span count from photos)",
+          "girder": "box"
+        },
+        "default": {
+          "spanM": 30,
+          "spanSource": "estimate: prestressed beam spans",
+          "girder": "beams"
+        }
+      },
+      "bridgeNames": [
+        {
+          "s": [
+            -900,
+            -150
+          ],
+          "name": "macarthur-west"
+        }
+      ]
+    },
+    {
+      "id": "brickell-ave-bridge",
+      "name": "Brickell Avenue Bridge",
+      "kind": "drawbridge",
+      "detail": "hero",
+      "carriageways": [
+        {
+          "id": "brickell-ave-bridge",
+          "name": "Brickell Avenue Bridge",
+          "names": [
+            "Brickell Avenue Bridge",
+            "Brickell Avenue"
+          ],
+          "from": [
+            -1325,
+            4824
+          ],
+          "to": [
+            -1305,
+            4553
+          ],
+          "lanes": 4,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ],
+      "bascule": {
+        "centreFrac": 0.5,
+        "leafM": 21,
+        "leafSource": "estimate: double-leaf bascule, ~42 m between trunnions (photos)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 24,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      }
+    },
+    {
+      "id": "south-miami-ave-bridge",
+      "name": "South Miami Avenue Bridge",
+      "kind": "drawbridge",
+      "detail": "medium",
+      "carriageways": [
+        {
+          "id": "s-miami-ave-nb",
+          "name": "South Miami Avenue Bridge northbound",
+          "names": [
+            "South Miami Avenue"
+          ],
+          "from": [
+            -1682,
+            4561
+          ],
+          "to": [
+            -1680,
+            4840
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        },
+        {
+          "id": "s-miami-ave-sb",
+          "name": "South Miami Avenue Bridge southbound",
+          "names": [
+            "South Miami Avenue"
+          ],
+          "from": [
+            -1662,
+            4802
+          ],
+          "to": [
+            -1670,
+            4557
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ],
+      "bascule": {
+        "centreFrac": 0.5,
+        "leafM": 18,
+        "leafSource": "estimate: double-leaf bascule (photos)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 22,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      }
+    },
+    {
+      "id": "brickell-key-bridge",
+      "name": "Brickell Key Drive Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "carriageways": [
+        {
+          "id": "brickell-key-in",
+          "name": "Brickell Key Drive eastbound",
+          "names": [
+            "Brickell Key Drive"
+          ],
+          "from": [
+            -1268,
+            5111
+          ],
+          "to": [
+            -879,
+            5108
+          ],
+          "lanes": 1,
+          "ends": [
+            "open",
+            "open"
+          ]
+        },
+        {
+          "id": "brickell-key-out",
+          "name": "Brickell Key Drive westbound",
+          "names": [
+            "Brickell Key Drive"
+          ],
+          "from": [
+            -886,
+            5091
+          ],
+          "to": [
+            -1266,
+            5101
+          ],
+          "lanes": 1,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 26,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      }
+    },
+    {
+      "id": "venetian",
+      "name": "Venetian Causeway",
+      "kind": "causeway",
+      "detail": "medium",
+      "blocked": "The islands themselves await research (docs/MIAMI-ISLAND.md 8b): the causeway's bridges and its road across the islands are built from the island packet's deck samples and OSM; the islands stay placeholder slabs",
+      "carriageways": [
+        {
+          "id": "venetian",
+          "name": "Venetian Causeway",
+          "names": [
+            "Venetian Way",
+            "South Venetian Way"
+          ],
+          "from": [
+            -879,
+            2472
+          ],
+          "to": [
+            3244,
+            2214
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "twoWay": true,
+          "widthM": 12.7,
+          "widthSource": "FHWA NBI out-to-out width 12.7 m (island packet a8a17c91)"
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "FHWA/county span counts: about 15 m (41 spans in 610 m)",
+          "girder": "beams"
+        }
+      },
+      "bascules": [
+        {
+          "axis": "874459",
+          "name": "Venetian Draw West",
+          "leafSource": "estimate: single-leaf bascule near the west end (photos)"
+        },
+        {
+          "axis": "874474",
+          "name": "Venetian Draw East",
+          "leafSource": "estimate"
+        }
+      ]
+    },
+    {
+      "id": "rickenbacker-stub",
+      "name": "Rickenbacker Causeway (stub)",
+      "kind": "stub",
+      "detail": "medium",
+      "blocked": "Virginia Key awaits research (docs/MIAMI-ISLAND.md 8b): the causeway runs to the Miami sea's south wall and stops",
+      "carriageways": [
+        {
+          "id": "rickenbacker-eb",
+          "name": "Rickenbacker Causeway eastbound",
+          "names": [
+            "Rickenbacker Causeway"
+          ],
+          "from": [
+            -2718,
+            6839
+          ],
+          "to": [
+            242,
+            7470
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "closed"
+          ]
+        },
+        {
+          "id": "rickenbacker-wb",
+          "name": "Rickenbacker Causeway westbound",
+          "names": [
+            "Rickenbacker Causeway"
+          ],
+          "from": [
+            256,
+            7456
+          ],
+          "to": [
+            -2674,
+            6865
+          ],
+          "lanes": 3,
+          "ends": [
+            "closed",
+            "open"
+          ]
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 40,
+          "spanSource": "estimate: William Powell Bridge approach spans",
+          "girder": "box"
+        }
+      }
+    },
+    {
+      "id": "port-blvd",
+      "name": "Port Boulevard Bridge",
+      "kind": "bridge",
+      "detail": "low",
+      "blocked": "PortMiami (Dodge Island) awaits research: the bridge lands on the placeholder slab",
+      "carriageways": [
+        {
+          "id": "port-blvd-eb",
+          "name": "Port Boulevard eastbound",
+          "names": [
+            "Port Boulevard",
+            "SR 886"
+          ],
+          "from": [
+            -1091,
+            3538
+          ],
+          "to": [
+            207,
+            4008
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        },
+        {
+          "id": "port-blvd-wb",
+          "name": "Port Boulevard westbound",
+          "names": [
+            "Port Boulevard",
+            "SR 886"
+          ],
+          "from": [
+            524,
+            4086
+          ],
+          "to": [
+            -1095,
+            3520
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 40,
+          "spanSource": "estimate",
+          "girder": "box"
+        }
+      }
+    },
+    {
+      "id": "i-395",
+      "name": "I-395",
+      "kind": "scenery",
+      "detail": "low",
+      "carriageways": [
+        {
+          "id": "i-395-eb",
+          "name": "I-395 eastbound",
+          "names": [
+            "I 395"
+          ],
+          "from": [
+            -2495,
+            2612
+          ],
+          "to": [
+            -1545,
+            2931
+          ],
+          "lanes": 3,
+          "ends": [
+            "closed",
+            "open"
+          ],
+          "estimateClearanceM": 7.5
+        },
+        {
+          "id": "i-395-wb",
+          "name": "I-395 westbound",
+          "names": [
+            "I 395"
+          ],
+          "from": [
+            -1737,
+            2817
+          ],
+          "to": [
+            -2504,
+            2526
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "closed"
+          ],
+          "estimateClearanceM": 7.5
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 36,
+          "spanSource": "estimate",
+          "girder": "box"
+        }
+      },
+      "note": "The 2021 LiDAR caught I-395 mid-reconstruction (the Signature Bridge project): most of its viaduct had no deck then. Those stretches are estimated 7.5 m over the ground (profile code E)."
+    },
+    {
+      "id": "i-95",
+      "name": "I-95",
+      "kind": "scenery",
+      "detail": "low",
+      "carriageways": [
+        {
+          "id": "i-95-sb",
+          "name": "I-95 southbound",
+          "names": [
+            "I 95"
+          ],
+          "from": [
+            -2898,
+            1900
+          ],
+          "to": [
+            -3321,
+            6885
+          ],
+          "lanes": 3,
+          "ends": [
+            "closed",
+            "closed"
+          ]
+        },
+        {
+          "id": "i-95-nb",
+          "name": "I-95 northbound",
+          "names": [
+            "I 95"
+          ],
+          "from": [
+            -3545,
+            6974
+          ],
+          "to": [
+            -2875,
+            1900
+          ],
+          "lanes": 3,
+          "ends": [
+            "closed",
+            "closed"
+          ]
+        }
+      ],
+      "spans": {
+        "default": {
+          "spanM": 36,
+          "spanSource": "estimate",
+          "girder": "box"
+        }
+      }
+    }
+  ]
+}

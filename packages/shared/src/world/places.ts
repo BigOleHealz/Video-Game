@@ -112,6 +112,11 @@ export const PLACES: readonly PlaceSpec[] = [
   // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
   // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
   { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
+  // Miami's crossings (MI4, world/miami/crossings.ts; spots from assets/miami/crossings.json, the decks' LiDAR heights).
+  { id: 'macarthur', name: "Miami: MacArthur Causeway's west bridge, at its crest", x: -446, z: 2744, look: { x: 400, z: 3100 } },
+  { id: 'venetian', name: 'Miami: Venetian Causeway, its west bridge', x: -577, z: 2457, look: { x: 400, z: 2400 } },
+  { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river', x: -1312, z: 4664, look: { x: -1310, z: 4400 } },
+  { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, William Powell Bridge', x: -779, z: 7270, look: { x: 200, z: 7480 } },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

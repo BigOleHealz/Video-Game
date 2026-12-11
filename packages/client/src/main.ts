@@ -7167,9 +7167,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         miamiLoading = true;
         const materials = miamiMaterials;
         void import('./miami/miami-view')
-          .then(({ MiamiView }) => {
+          .then(({ MiamiView, crossingsFor, crossingBoxesFor }) => {
+            // The causeways' and bridges' roads for the prediction world (built with its Miami zone; once per world).
+            sim.physics.setZoneCrossings('miami', crossingsFor(layout.lands).map((c) => c.viaduct), crossingBoxesFor(layout.lands));
             if (miamiWanted && !miamiView && !miamiGone) {
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea));
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), profile.tier !== 'low');
               world.scene.add(miamiView.group);
             }
           })

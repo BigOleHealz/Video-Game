@@ -49,7 +49,8 @@ import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/militar
 import { airportStatics, hasAirport } from './world/airport';
 import { edgeOf, polygonDistance, shoreEdges, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { buildViaductIndex, isleField, isleFieldAt, viaductColliders } from './viaduct-physics';
-import { ViaductIndex, type ViaductSurface } from './viaduct';
+import { ViaductIndex, type Viaduct, type ViaductSurface } from './viaduct';
+import type { CrossingBox } from './world/miami/crossings';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { ISLA_LARGA } from './world/isla-larga';
 import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
@@ -361,8 +362,15 @@ export class PhysicsWorld {
   readonly bridgeAngles: number[] = [];
   /** The stunt ramps this layout has (world/stunts.ts): wedges of ground a car drives up and leaves off the lip. */
   readonly ramps: readonly StuntRamp[];
-  /** Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one another. */
-  readonly viaducts: ViaductIndex;
+  /**
+   * Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one
+   * another; and, while their zone is built, a zone's crossings (Miami's causeways and bridges, setZoneCrossings).
+   */
+  viaducts: ViaductIndex;
+  /** The layout's own viaducts (the index without any zone's). */
+  private coreViaducts: readonly Viaduct[] = [];
+  /** A zone's crossings (setZoneCrossings): their viaducts and the boxes under them, built with the zone. */
+  private readonly zoneCrossings = new Map<string, { viaducts: readonly Viaduct[]; boxes: readonly CrossingBox[] }>();
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
@@ -505,7 +513,8 @@ export class PhysicsWorld {
     }
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
-    this.viaducts = buildViaductIndex(layout.viaducts ?? []);
+    this.coreViaducts = layout.viaducts ?? [];
+    this.viaducts = buildViaductIndex(this.coreViaducts);
     for (const c of viaductColliders(this.viaducts.viaducts)) {
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
       // The deck is ground (people stand on it, cars ride its profile: carGround); its barriers stop everything.
@@ -1206,8 +1215,52 @@ export class PhysicsWorld {
     }
     made.push(...this.addSeawalls(lands, this.lands));
     this.zoneColliders.set(zone, made);
+    this.buildZoneCrossings(zone);
     this.dirty = true;
     return true;
+  }
+
+  /**
+   * Hands a zone its crossings (world/miami/crossings.ts): roads on structure and the piers, fill and end walls under
+   * them, built with the zone and freed with it. The data is loaded lazily (the server's zone, the client's Miami chunk),
+   * so this can come after the zone is built: then they are built at once.
+   */
+  setZoneCrossings(zone: NonNullable<Land['zone']>, viaducts: readonly Viaduct[], boxes: readonly CrossingBox[]): void {
+    if (this.zoneCrossings.has(zone)) return;
+    this.zoneCrossings.set(zone, { viaducts, boxes });
+    if (this.zoneColliders.has(zone)) {
+      this.buildZoneCrossings(zone);
+      this.dirty = true;
+    }
+  }
+
+  /** The zone's crossings' colliders (into its list) and the viaduct index with their roads. */
+  private buildZoneCrossings(zone: string): void {
+    const crossings = this.zoneCrossings.get(zone);
+    const made = this.zoneColliders.get(zone);
+    if (!crossings || !made) return;
+    for (const c of viaductColliders(crossings.viaducts)) {
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
+      if (c.kind === 'deck') this.addGround(collider.handle);
+      made.push(collider);
+    }
+    for (const b of crossings.boxes) {
+      const q = { x: 0, y: Math.sin(-b.yaw / 2), z: 0, w: Math.cos(-b.yaw / 2) };
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(b.sx / 2, b.sy / 2, b.sz / 2).setTranslation(b.x, b.y, b.z).setRotation(q));
+      // Fill is ground (someone off the road's edge stands on it); piers and end walls just stop things.
+      if (b.kind === 'fill') this.addGround(collider.handle);
+      made.push(collider);
+    }
+    this.viaducts = buildViaductIndex(this.zoneViaducts());
+    // Roads came: carGround's cache may hold the water under them.
+    this.groundSand.fill(0);
+  }
+
+  /** The core viaducts and every built zone's crossings, in a fixed order (core first, so their indices never move). */
+  private zoneViaducts(): Viaduct[] {
+    const out = [...this.coreViaducts];
+    for (const [zone, c] of this.zoneCrossings) if (this.zoneColliders.has(zone)) out.push(...c.viaducts);
+    return out;
   }
 
   /** Frees everything buildZone made for the zone. True if it was built. */
@@ -1220,6 +1273,10 @@ export class PhysicsWorld {
       this.world.removeCollider(c, false);
     }
     this.zoneColliders.delete(zone);
+    if (this.zoneCrossings.has(zone)) {
+      this.viaducts = buildViaductIndex(this.zoneViaducts());
+      this.groundSand.fill(0);
+    }
     this.dirty = true;
     return true;
   }

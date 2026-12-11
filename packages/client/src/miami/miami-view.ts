@@ -2,13 +2,16 @@ import * as THREE from 'three/webgpu';
 import { MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout } from '@game/shared';
 import { buildStreets } from '../block-view';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
+import { crossingBoxesFor, crossingsFor, CrossingsView } from './crossings-view';
+
+export { crossingBoxesFor, crossingsFor };
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1): a lazy chunk, imported and built only once the camera comes
  * within MIAMI_RANGE of Miami's land, and disposed (every geometry it made) when it goes MIAMI_RANGE_SLACK further out.
  * Nothing of it is in the first download or drawn from the city.
  *
- * MI1 draws the ground's placeholder slabs (paving, the beach strip and the seawalls, through the city's own street
+ * MI4 adds the causeways and bridges (crossings-view.ts). MI1 draws the ground's placeholder slabs (paving, the beach strip and the seawalls, through the city's own street
  * builder) and the shallow bed of Biscayne Bay under the water (shared world/miami/bank.ts). The kit's materials are
  * shared with the city and not ours to free.
  */
@@ -38,7 +41,10 @@ export class MiamiView {
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.4 km south of the spawn; in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  /** The causeways and bridges (MI4, crossings-view.ts). */
+  private readonly crossings: CrossingsView;
+
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false) {
     this.group.name = 'miami';
     // The slabs as the city's ground is drawn: paving, sand sloping into the water, seawalls with their coping.
     this.streets = buildStreets({ ...layout, lands: [...MIAMI_LANDS], roads: [], buildings: [], highways: [], viaducts: [], ramps: [] }, materials, { rects: [], edges: [] });
@@ -49,6 +55,8 @@ export class MiamiView {
     bed.receiveShadow = true;
     this.geometries.push(bed.geometry);
     this.group.add(bed);
+    this.crossings = new CrossingsView(layout.lands, { asphalt: materials.asphalt, concrete: materials.concrete, grass: materials.grass, ...(materials.seawall ? { seawall: materials.seawall } : {}) }, fine);
+    this.group.add(this.crossings.group);
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_CHANNEL.north, south: MIAMI_SEA.south + m }, LOW_SEA_BOX)) : null;
   }
@@ -56,6 +64,7 @@ export class MiamiView {
   dispose(): void {
     this.group.removeFromParent();
     this.streets.dispose();
+    this.crossings.dispose();
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
