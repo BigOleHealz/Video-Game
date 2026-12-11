@@ -4698,12 +4698,12 @@
     "https://commons.wikimedia.org/wiki/File:New_World_Center_wallcast_with_Johannes_Moser_playing.jpg"
    ],
    "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony",
     "https://commons.wikimedia.org/wiki/File:Miami_New_World_Center.jpg",
     "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=1",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=2",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=5",
-    "https://www.lampartners.com/projects/new-world-center/",
-    "https://www.nws.edu/media/1769/nwc-tech-specs-101515.pdf#page=2",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
@@ -5028,6 +5028,7 @@
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/",
     "https://www.openstreetmap.org/way/297682282",
+    "https://www.usmodernist.org/AR/AR-2010-06.pdf#page=138",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
@@ -5260,6 +5261,7 @@
    "nightNotes": null,
    "visualRequirements": "Setbacks: Galleries recede from continuous canopy; stepped/terraced raised plinth; deeply shaded bay and park verandas. | Windows: Large openings and glazed links alternate with closed concrete gallery boxes; fine vertical slats at the canopy. | Glass: clear with cool reflections | Ground floor: Elevated public galleries and veranda over parking.",
    "photos": [
+    "https://commons.wikimedia.org/wiki/File:PAMM_MRD_20.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Art_Museum_Miami.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Museum,_Miami,_Florida,_USA_(51015423222).jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_museum,_Miami,_Florida,_Usa_(51015332721).jpg"
@@ -5424,7 +5426,7 @@
    "statusSources": [],
    "appearance": "existing",
    "appearanceSource": "codex-5a-proposal",
-   "measuredRoofM": 89.45,
+   "measuredRoofM": 87.5,
    "measuredRoofYear": 2021,
    "publishedHeightM": null,
    "publishedHeightType": null,
@@ -5444,6 +5446,7 @@
    ],
    "sources": [
     "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=5",
+    "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=7",
     "https://www.fisheries.noaa.gov/inport/item/71599",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
@@ -5562,11 +5565,11 @@
     "https://commons.wikimedia.org/wiki/File:The_Arsht_Center_From_Highway.JPG"
    ],
    "sources": [
+    "https://atom.library.miami.edu/downloads/arc5000.pdf#page=47",
     "https://commons.wikimedia.org/wiki/File:Knight_Concert_Hall.jpg",
     "https://pcparch.com/work/adrienne-arsht",
     "https://www.arshtcenter.org/contentassets/fbe7f4a8e6ec4ee1b1741c37acad8a79/arsht-center-volunteer-training-manual-1.23.2019.pdf#page=25",
-    "https://www.arshtcenter.org/media/em5oxlup/kch-tech-specs-7325-v2.pdf",
-    "https://www.arshtcenter.org/media/snwjez40/zboh-tech-specs-7325.pdf#page=6",
+    "https://www.arshtcenter.org/tech/",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],

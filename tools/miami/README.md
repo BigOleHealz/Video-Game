@@ -12,7 +12,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 6 | `py/coast.py` | `assets/miami/shoreline.json` (NOAA CUSP) + `landuse.json` (OSM beach and sand) | `packages/shared/src/world/miami/coast-data.ts` (the game's Miami lands, MI3) |
 | 7 | `py/blockout.py` | `assets/miami/buildings.json`, `streets.json`, `landuse.json`, `landmarks.json` + the lands in `coast-data.ts` | `packages/shared/src/world/miami/blockout-data.ts` (MI3: buildings as massing, streets, grass and sand; lazy, not in the shared index) |
 | 8 | `src/hero-footprints.ts` (`pnpm --filter @game/miami hero-footprints`) | `assets/miami/buildings.json` and `MIAMI_HEROES` | `assets/miami/hero-footprints.json` (the hero hotels' footprints the client reads; run after steps 4 or 5 or a new hero; `src/facades.test.ts` fails while it is stale) |
-| 9 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-5a`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
+| 9 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-6a`, which builds on 5a; 6a photo files are deltas and are layered over 5a, the 6a site-controls table is read as `siteControls`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -52,6 +52,8 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 | --- | --- | --- |
 | a civic | `py/codex_civic.py` | `civic.json`, civic rows in `landmarks.json`/`buildings.json` |
 | b photos, looks, transit | `py/codex_appearance.py` | `appearance.json`, `transit.json`, `photo-register.json` (references only, no images), `photo-credits.json` |
-| c water, ground, crossings | `py/codex_water.py` | `water/` (bathymetry.bin + json, seawalls, beach, grade breaks, bridges, marinas, port, sources) |
+| c water, ground, crossings | `py/codex_water.py` (+ `codex_water_bathywest.py`, `_bridges.py`, `_port.py`, `_ground.py`, one per 6c dataset, hooked in) | `water/` (bathymetry.bin + json, bathymetry-west.bin + json, seawalls with crest audit, beach, grade breaks, bridges with interstate/Venetian/Signature tables, marinas with X44 bed, port with tunnel portals, berth caps, crane rails, sources) |
 
 New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
+
+Lane c tables are packet-local metres (no world coordinates), so a `MIAMI_ORIGIN` move never touches them; only `water/bathymetry.json`'s `originWorld` is in `reframe.py`'s `FILES`. A dataset whose rows cite a county source is dropped row by row (counts in `water/sources.json`); FDOT values stay. New 7c drop: add its branch to `LANES['c']`, fetch, run `python3 codex_water.py`, then `pnpm exec vitest run tools/miami`.
