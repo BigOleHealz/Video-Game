@@ -1,0 +1,11 @@
+role,downloaded_name,url,survey_or_image_date,sha256
+2021 DEM,DEM_2021_2FT_318155O.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318155O.tif,2021,574e0678ec85b29a14a3acbc0912be63469ba72490fa83cadc78954c642b4e0b
+2021 DEM,DEM_2021_2FT_318455C.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318455C.tif,2021,ade4a1982e4c8503bd5c52c23586160a9e8710cfffd4eeada2f6022fe20ba54f
+2021 DEM,DEM_2021_2FT_318455G.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318455G.tif,2021,3319f908847a2712b3969b80be633d5567bbe491d6ab6869cc05999cf6389762
+2021 DEM,DEM_2021_2FT_318455K.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318455K.tif,2021,435d63667194bb0ab9d6a6e6ede0c9a979649583c4b786976de4178851899a83
+2021 DEM,DEM_2021_2FT_318455O.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318455O.tif,2021,8bc1522bf5c24904041875598c3f63e27967538bf359c2047123b576887deb6e
+2021 DEM,DEM_2021_2FT_318755B.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318755B.tif,2021,be41a3337323e6ca1714c18282a13b99b167274d64c93cdfdad6a81952fd29ca
+2021 DEM,DEM_2021_2FT_318755C.tif,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/FL_Miami_Dade_DEM_2021_10339/DEM_2021_2FT_318755C.tif,2021,79f7f9a02f243059ceab65815cbdfbf5ab88415351efd04084f177882efc7bda
+2021 classified returns,20210410_318455C.copc.laz,https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/10338/20210410_318455C.copc.laz,2021-04-10,0fd1acdedf2c8ed9eaea06fcb36ce3ee54588d317d47f0e7180e3deb0493ff1b
+2023 NGS imagery,585000e2853000n.tif,https://coastalimagery.blob.core.windows.net/digitalcoast/MiamiFL_RGBN_2023_9996/585000e2853000n.tif,2023-10-21,276a832aa671e32798d0dac675a5411bbe83f8675aaf2ede242c6a40b9438c95
+2025 NAIP imagery,port-naip-20251117.tif,https://naipeuwest.blob.core.windows.net/naip/v002/fl/2025/fl_030cm_2025/25080/m_2508015_se_17_030_20251117.tif,2025-11-17,2032ffdafea8bcd21662c6e408c5923251c45cebe2d1b6b191ae794a4f380d3f

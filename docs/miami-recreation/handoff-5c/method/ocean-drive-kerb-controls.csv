@@ -1,0 +1,42 @@
+profile_id,shift_x_2023_m,shift_x_2025_m,working_position_allowance_m,edge_status,notes
+sb-01,,,,intersection_withheld,Station follows the 5th Street cross section through the junction shadow and lacks a simple midblock section
+sb-02,4.5,4.75,1.5,curved_east_kerb,The kerb is east of the tapered pavement marking at the Fifth Street approach
+sb-03,,,,occluded,Tree canopy and shadows obscure the east side near the 6th Street crossing
+sb-04,,,,intersection_withheld,East junction return and park access cross the section
+sb-05,,,,occluded,Tree and building shadow cover the park side
+sb-06,0.0,-0.25,1.5,edge_visible,Park-side pavement break traced through mottled palm shadow
+sb-07,,,,intersection_withheld,Section intersects the 7th Street crossing and rounded east return
+sb-08,,,,intersection_withheld,Park plaza return at 7th Street
+sb-09,-0.5,0.25,1.5,edge_visible,Park-side road-to-walk transition continues through oblique shadows
+sb-10,0.0,0.25,1.5,edge_visible,Park-side pavement break can be followed across narrow palm shadow
+sb-11,,,,intersection_withheld,East junction return and park access at 8th Street
+sb-12,,,,intersection_withheld,Pedestrian crossing and east return at 8th Street
+sb-13,-0.5,0.25,1.5,edge_visible,Followed the path edge through the inflected shadow
+sb-14,0.5,0.25,1.25,edge_visible,Continuous color and surface break near the park path
+sb-15,,,,intersection_withheld,9th Street crossing and return
+sb-16,,,,intersection_withheld,9th Street crossing under palms
+sb-17,0.0,0.5,1.5,edge_visible,East pavement transition is continuous across local shade
+sb-18,,,,occluded,Broad tree canopy covers the path and pavement interface
+sb-19,,,,intersection_withheld,10th Street crossing and adjacent structure shadow
+sb-20,,,,intersection_withheld,10th Street access corner and structure shadow
+sb-21,0.5,0.25,1.25,edge_visible,Continuous east edge of painted bike area meets the park sidewalk
+sb-22,,,,occluded,The corridor is in dense canopy and road-side shadow
+sb-23,,,,intersection_withheld,11th Street crosswalk and park access intersect the section
+sb-24,,,,intersection_withheld,11th Street junction and east return intersect the section
+sb-25,,,,occluded,Park-side interface lies under foliage and heavy shadow
+sb-26,-0.5,0.25,1.0,edge_visible,Clean park-side break between the lanes and sidewalk
+sb-27,,,,intersection_withheld,12th Street crosswalk and kerb ramp
+sb-28,,,,intersection_withheld,Close to the 12th Street corner under palms
+sb-29,0.0,-0.25,1.0,edge_visible,Clean continuous pavement break along the park sidewalk
+sb-30,-0.25,0.25,1.5,edge_visible,Park-side break traced across localized palm shadow
+sb-31,,,,intersection_withheld,13th Street junction and pedestrian treatment
+sb-32,,,,intersection_withheld,13th Street plaza entrance crosswalk and return
+sb-33,0.25,0.25,1.5,edge_visible,Park-side seam remains visible through segmented shadow
+sb-34,0.0,-0.25,1.0,edge_visible,Continuous eastern pavement break visible in both images
+sb-35,,,,intersection_withheld,14th Street crosswalk and northern plaza transition
+sb-36,,,,intersection_withheld,14th Street east return and path merge
+sb-37,-0.5,-0.25,1.5,edge_visible,Continuous park-side seam through tree shadow
+sb-38,-0.5,-0.25,1.25,edge_visible,Park-side edge of bike pavement with continuous sidewalk
+sb-39,-0.5,0.0,1.5,edge_visible,East sidewalk edge near the northern path end
+sb-40,,,,occluded,North turn near Il Villaggio and canopy obscures the edge
+sb-41,,,,occluded,North terminus building shadow and irregular frontage
