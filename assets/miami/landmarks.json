@@ -59,7 +59,7 @@
    ],
    "site": [
     4583.59,
-    3435.38
+    -8852.62
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w688392280",
@@ -102,7 +102,7 @@
    ],
    "site": [
     4583.39,
-    3510.5
+    -8777.5
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875541",
@@ -145,7 +145,7 @@
    ],
    "site": [
     4530.91,
-    3788.39
+    -8499.61
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435587753",
@@ -188,7 +188,7 @@
    ],
    "site": [
     4657.2,
-    3087.75
+    -9200.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861944",
@@ -231,7 +231,7 @@
    ],
    "site": [
     4663.84,
-    3045.0
+    -9243.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861903",
@@ -274,7 +274,7 @@
    ],
    "site": [
     4520.22,
-    3844.97
+    -8443.03
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861898",
@@ -317,7 +317,7 @@
    ],
    "site": [
     4618.61,
-    3252.41
+    -9035.59
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w301712972",
@@ -360,7 +360,7 @@
    ],
    "site": [
     4550.88,
-    3426.02
+    -8861.98
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435747736",
@@ -403,7 +403,7 @@
    ],
    "site": [
     4623.75,
-    3283.86
+    -9004.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875533",
@@ -446,7 +446,7 @@
    ],
    "site": [
     4642.59,
-    3166.03
+    -9121.97
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435564762",
@@ -490,7 +490,7 @@
    ],
    "site": [
     4507.7,
-    3910.13
+    -8377.87
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255394411",
@@ -533,7 +533,7 @@
    ],
    "site": [
     4655.21,
-    3112.9
+    -9175.1
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861927",
@@ -577,7 +577,7 @@
    ],
    "site": [
     4763.48,
-    2164.08
+    -10123.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592326",
@@ -620,7 +620,7 @@
    ],
    "site": [
     4771.56,
-    2190.58
+    -10097.42
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592327",
@@ -663,7 +663,7 @@
    ],
    "site": [
     4780.38,
-    1987.05
+    -10300.95
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592316",
@@ -706,7 +706,7 @@
    ],
    "site": [
     4541.42,
-    3144.96
+    -9143.04
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402013",
@@ -749,7 +749,7 @@
    ],
    "site": [
     4588.49,
-    3243.24
+    -9044.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w640953799",
@@ -792,7 +792,7 @@
    ],
    "site": [
     4536.91,
-    3174.75
+    -9113.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402268",
@@ -835,7 +835,7 @@
    ],
    "site": [
     4524.68,
-    3822.77
+    -8465.23
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861901",
@@ -878,7 +878,7 @@
    ],
    "site": [
     4607.7,
-    3384.64
+    -8903.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875534",
@@ -920,7 +920,7 @@
    ],
    "site": [
     4572.47,
-    3572.23
+    -8715.77
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402204",
@@ -962,7 +962,7 @@
    ],
    "site": [
     4501.4,
-    3091.35
+    -9196.65
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111126",
@@ -1004,7 +1004,7 @@
    ],
    "site": [
     4455.64,
-    3344.75
+    -8943.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w827412345",
@@ -1046,7 +1046,7 @@
    ],
    "site": [
     4610.37,
-    3369.44
+    -8918.56
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875535",
@@ -1088,7 +1088,7 @@
    ],
    "site": [
     4590.5,
-    2756.19
+    -9531.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1130,7 +1130,7 @@
    ],
    "site": [
     4590.5,
-    2756.19
+    -9531.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1172,7 +1172,7 @@
    ],
    "site": [
     4583.59,
-    3435.38
+    -8852.62
    ],
    "siteSource": "osm-footprint",
    "hostLandmark": "clevelander",
@@ -1215,7 +1215,7 @@
    ],
    "site": [
     4532.33,
-    2936.27
+    -9351.73
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111113",
@@ -1339,7 +1339,7 @@
    ],
    "site": [
     -1477.5,
-    4400.99
+    -7887.01
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w300232867",
@@ -1385,7 +1385,7 @@
    ],
    "site": [
     -1092.86,
-    4410.87
+    -7877.13
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w398246359",
@@ -1431,7 +1431,7 @@
    ],
    "site": [
     -1271.43,
-    4509.25
+    -7778.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -1477,7 +1477,7 @@
    ],
    "site": [
     -1465.32,
-    5898.23
+    -6389.77
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w933174532",
@@ -1523,7 +1523,7 @@
    ],
    "site": [
     -1352.16,
-    5423.67
+    -6864.33
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w676817045",
@@ -1568,7 +1568,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "shafts": [
@@ -1577,7 +1577,7 @@
      "name": "Rise",
      "site": [
       -1786.96,
-      5004.67
+      -7283.33
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.28,
@@ -1588,7 +1588,7 @@
      "name": "EAST",
      "site": [
       -1602.56,
-      5027.45
+      -7260.55
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 156.06,
@@ -1599,7 +1599,7 @@
      "name": "Reach",
      "site": [
       -1569.08,
-      4889.45
+      -7398.55
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.36,
@@ -1646,7 +1646,7 @@
    ],
    "site": [
     -1601.43,
-    4808.62
+    -7479.38
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1691,7 +1691,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1738,7 +1738,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1785,7 +1785,7 @@
    ],
    "site": [
     -1610.7,
-    4947.78
+    -7340.22
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1833,7 +1833,7 @@
    ],
    "site": [
     -1513.69,
-    3276.76
+    -9011.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w992535952",
@@ -1880,7 +1880,7 @@
    ],
    "site": [
     -1677.8,
-    3587.94
+    -8700.06
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1926,7 +1926,7 @@
    ],
    "site": [
     -1156.9,
-    4577.76
+    -7710.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059087",
@@ -1972,7 +1972,7 @@
    ],
    "site": [
     -1345.02,
-    3077.51
+    -9210.49
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r9396621",
@@ -2018,7 +2018,7 @@
    ],
    "site": [
     -1612.32,
-    5318.56
+    -6969.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745204",
@@ -2064,7 +2064,7 @@
    ],
    "site": [
     -1564.43,
-    5099.62
+    -7188.38
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w995060605",
@@ -2110,7 +2110,7 @@
    ],
    "site": [
     -1298.77,
-    3513.08
+    -8774.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w290629021",
@@ -2156,7 +2156,7 @@
    ],
    "site": [
     -1610.14,
-    5100.57
+    -7187.43
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745216",
@@ -2202,7 +2202,7 @@
    ],
    "site": [
     -1552.04,
-    5969.81
+    -6318.19
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w1071017393",
@@ -2248,7 +2248,7 @@
    ],
    "site": [
     -1751.03,
-    5643.73
+    -6644.27
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w435234024",
@@ -2294,7 +2294,7 @@
    ],
    "site": [
     -1627.56,
-    5910.85
+    -6377.15
    ],
    "siteSource": "osm-footprint",
    "partId": "pt-w1105662610",
@@ -2340,7 +2340,7 @@
    ],
    "site": [
     -1267.74,
-    5725.93
+    -6562.07
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300492232",
@@ -2387,7 +2387,7 @@
    ],
    "site": [
     -1177.85,
-    4759.0
+    -7529.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968438",
@@ -2432,7 +2432,7 @@
    ],
    "site": [
     -1179.57,
-    4843.07
+    -7444.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968436",
@@ -2477,7 +2477,7 @@
    ],
    "site": [
     -1195.5,
-    4800.25
+    -7487.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300220079",
@@ -2525,7 +2525,7 @@
    ],
    "site": [
     -1724.25,
-    5748.54
+    -6539.46
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2573,7 +2573,7 @@
    ],
    "site": [
     -1219.73,
-    3825.79
+    -8462.21
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1459955388",
@@ -2619,7 +2619,7 @@
    ],
    "site": [
     -1596.56,
-    5802.73
+    -6485.27
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321192",
@@ -2665,7 +2665,7 @@
    ],
    "site": [
     -1423.97,
-    4700.36
+    -7587.64
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300491451",
@@ -2710,7 +2710,7 @@
    ],
    "site": [
     -1977.75,
-    5457.15
+    -6830.85
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2754,7 +2754,7 @@
    ],
    "site": [
     -1503.99,
-    5782.16
+    -6505.84
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w671949120",
@@ -2799,7 +2799,7 @@
    ],
    "site": [
     -1345.37,
-    2969.82
+    -9318.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w483326775",
@@ -2841,7 +2841,7 @@
    ],
    "site": [
     -1685.6,
-    3049.74
+    -9238.26
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2885,7 +2885,7 @@
    ],
    "site": [
     -1589.27,
-    3045.05
+    -9242.95
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2929,7 +2929,7 @@
    ],
    "site": [
     -1590.12,
-    3152.81
+    -9135.19
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2974,7 +2974,7 @@
    ],
    "site": [
     -1345.79,
-    3170.01
+    -9117.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427738",
@@ -3016,7 +3016,7 @@
    ],
    "site": [
     -2204.33,
-    4811.21
+    -7476.79
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w436106585",
@@ -3058,7 +3058,7 @@
    ],
    "site": [
     -1845.64,
-    4702.18
+    -7585.82
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w465518927",
@@ -3100,7 +3100,7 @@
    ],
    "site": [
     -1340.06,
-    3279.42
+    -9008.58
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427739",
@@ -3142,7 +3142,7 @@
    ],
    "site": [
     -2426.32,
-    6959.82
+    -5328.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w474905113",
@@ -3184,7 +3184,7 @@
    ],
    "site": [
     -1334.0,
-    5204.25
+    -7083.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211766",
@@ -3226,7 +3226,7 @@
    ],
    "site": [
     -1268.07,
-    4598.22
+    -7689.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059089",
@@ -3271,7 +3271,7 @@
    ],
    "site": [
     -1698.95,
-    5639.04
+    -6648.96
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745206",
@@ -3313,7 +3313,7 @@
    ],
    "site": [
     -1460.29,
-    3517.63
+    -8770.37
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w463472271",
@@ -3355,7 +3355,7 @@
    ],
    "site": [
     -1573.76,
-    3580.33
+    -8707.67
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3399,7 +3399,7 @@
    ],
    "site": [
     -1852.13,
-    4842.93
+    -7445.07
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3441,7 +3441,7 @@
    ],
    "site": [
     -1247.09,
-    3682.64
+    -8605.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486637",
@@ -3483,7 +3483,7 @@
    ],
    "site": [
     -1740.68,
-    4325.32
+    -7962.68
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1363671536",
@@ -3525,7 +3525,7 @@
    ],
    "site": [
     -1579.18,
-    3378.22
+    -8909.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1198194479",
@@ -3567,7 +3567,7 @@
    ],
    "site": [
     -1148.81,
-    4119.24
+    -8168.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w587693106",
@@ -3609,7 +3609,7 @@
    ],
    "site": [
     -1763.39,
-    5090.05
+    -7197.95
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745212",
@@ -3651,7 +3651,7 @@
    ],
    "site": [
     -1719.83,
-    5129.07
+    -7158.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3693,7 +3693,7 @@
    ],
    "site": [
     -1544.76,
-    5317.14
+    -6970.86
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321958",
@@ -3735,7 +3735,7 @@
    ],
    "site": [
     -1214.75,
-    3910.56
+    -8377.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3777,7 +3777,7 @@
    ],
    "site": [
     -1214.75,
-    3910.56
+    -8377.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3819,7 +3819,7 @@
    ],
    "site": [
     -1170.58,
-    4502.78
+    -7785.22
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486635",
@@ -3861,7 +3861,7 @@
    ],
    "site": [
     -1346.86,
-    3036.08
+    -9251.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w237435619",
@@ -3903,7 +3903,7 @@
    ],
    "site": [
     -1719.83,
-    5129.07
+    -7158.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3945,7 +3945,7 @@
    ],
    "site": [
     -1347.19,
-    5254.36
+    -7033.64
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211768",
@@ -3987,7 +3987,7 @@
    ],
    "site": [
     -1807.73,
-    6268.78
+    -6019.22
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w301776791",
@@ -4029,7 +4029,7 @@
    ],
    "site": [
     -1842.55,
-    4620.12
+    -7667.88
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w429421646",
@@ -4071,7 +4071,7 @@
    ],
    "site": [
     -1987.98,
-    4014.86
+    -8273.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r21170654",
@@ -4113,7 +4113,7 @@
    ],
    "site": [
     -1350.1,
-    5722.86
+    -6565.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w400594464",
@@ -4155,7 +4155,7 @@
    ],
    "site": [
     -1907.44,
-    3660.7
+    -8627.3
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w583609776",
@@ -4197,7 +4197,7 @@
    ],
    "site": [
     -1271.43,
-    4509.25
+    -7778.75
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -4239,7 +4239,7 @@
    ],
    "site": [
     -1737.21,
-    4596.01
+    -7691.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059976",
@@ -4281,7 +4281,7 @@
    ],
    "site": [
     -1619.16,
-    3629.81
+    -8658.19
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w954335304",
@@ -4323,7 +4323,7 @@
    ],
    "site": [
     -1662.86,
-    3628.69
+    -8659.31
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w980774149",
@@ -4365,7 +4365,7 @@
    ],
    "site": [
     -1506.21,
-    5414.31
+    -6873.69
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w283161497",
@@ -4407,7 +4407,7 @@
    ],
    "site": [
     -1418.59,
-    3461.76
+    -8826.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w376446921",
@@ -4489,7 +4489,7 @@
    ],
    "site": [
     4433.26,
-    3006.23
+    -9281.77
    ],
    "siteSource": "osm-footprint",
    "ticket": null,
@@ -4540,7 +4540,7 @@
    ],
    "site": [
     4545.27,
-    3714.96
+    -8573.04
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "The corner NEWS CAFE frontage, deep shaded open-air terrace under the awning, pale upper hotel frontage and low corner scale.",
@@ -4592,7 +4592,7 @@
    ],
    "site": [
     4342.98,
-    3239.36
+    -9048.64
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Street-facing police lettering, striped pale concrete volumes and identifiable recessed Washington Avenue entry.",
@@ -4650,7 +4650,7 @@
    ],
    "site": [
     4327.95,
-    1839.07
+    -10448.93
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "White screen of individually profiled aluminum fins that lean and flare into broad ocean-wave canopies above the east and west arrival lobbies.",
@@ -4698,17 +4698,17 @@
     "https://commons.wikimedia.org/wiki/File:New_World_Center_wallcast_with_Johannes_Moser_playing.jpg"
    ],
    "sources": [
+    "https://cdn.archmedia.eu/en/b/koncertni-sal-new-world-symphony",
     "https://commons.wikimedia.org/wiki/File:Miami_New_World_Center.jpg",
     "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=1",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=2",
     "https://www.gmsllp.com/documents/publications/pub-music-box.pdf#page=5",
-    "https://www.lampartners.com/projects/new-world-center/",
-    "https://www.nws.edu/media/1769/nwc-tech-specs-101515.pdf#page=2",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
     4334.86,
-    2216.79
+    -10071.21
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Tall east-facing transparent atrium with visible interior forms beside the blank white WALLCAST panel facing the SoundScape lawn.",
@@ -4761,7 +4761,7 @@
    ],
    "site": [
     4420.4,
-    2216.24
+    -10071.76
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Open viewing lawn, wavy pale concrete ribbons, buxom bougainvillea canopies on sculptural aluminum pergolas and backdrop of the screen.",
@@ -4816,7 +4816,7 @@
    ],
    "site": [
     4051.43,
-    1801.07
+    -10486.93
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Circular reflecting pool and memorial walk, pale stone colonnade, black granite inscriptions and sheltered tunnel leading to the central bronze sculpture.",
@@ -4872,7 +4872,7 @@
    ],
    "site": [
     4126.33,
-    1783.84
+    -10504.16
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Curved paths under palms, Great Lawn, water garden and red bridge at Japanese Garden.",
@@ -4925,7 +4925,7 @@
    ],
    "site": [
     4138.59,
-    2090.77
+    -10197.23
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Stacked pale horizontal bands, dark ribbon windows, rounded end forms and projecting eaves.",
@@ -4979,7 +4979,7 @@
    ],
    "site": [
     4421.83,
-    3218.23
+    -9069.77
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Mediterranean Revival tower, compact vertical proportions, pale masonry and a more ornate lantern-like crown with arched openings.",
@@ -5028,11 +5028,12 @@
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://www.herzogdemeuron.com/projects/279-1111-lincoln-road/",
     "https://www.openstreetmap.org/way/297682282",
+    "https://www.usmodernist.org/AR/AR-2010-06.pdf#page=138",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
     3596.02,
-    2316.96
+    -9971.04
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Alternating deck heights, angular V-shaped piers, exposed sloped plates and central sculptural stair, transparent Lincoln Road retail base, planted upper pavilion.",
@@ -5095,7 +5096,7 @@
    ],
    "site": [
     -1122.49,
-    3393.61
+    -8894.39
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Wide pale curving bowl, overhanging west entry, raised entry promenade and broad Gate 7 stair, east canopy pierced by 14 circular PV skylights.",
@@ -5159,7 +5160,7 @@
    ],
    "site": [
     -1038.93,
-    2918.46
+    -9369.54
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "White spherical planetarium, ship-bow aquarium and outdoor stacked viewing levels, with south opening to park.",
@@ -5218,7 +5219,7 @@
    ],
    "site": [
     -1032.06,
-    3094.42
+    -9193.58
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Bay-facing open lawns, palm rows and walk, broad cross-park connections from Biscayne and museum terraces.",
@@ -5260,6 +5261,7 @@
    "nightNotes": null,
    "visualRequirements": "Setbacks: Galleries recede from continuous canopy; stepped/terraced raised plinth; deeply shaded bay and park verandas. | Windows: Large openings and glazed links alternate with closed concrete gallery boxes; fine vertical slats at the canopy. | Glass: clear with cool reflections | Ground floor: Elevated public galleries and veranda over parking.",
    "photos": [
+    "https://commons.wikimedia.org/wiki/File:PAMM_MRD_20.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Art_Museum_Miami.jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_Museum,_Miami,_Florida,_USA_(51015423222).jpg",
     "https://commons.wikimedia.org/wiki/File:Perez_museum,_Miami,_Florida,_Usa_(51015332721).jpg"
@@ -5273,7 +5275,7 @@
    ],
    "site": [
     -1038.93,
-    2918.46
+    -9369.54
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Broad thin timber-slat canopy, hanging tropical cylinders, slender columns, lifted gallery volumes and stepped waterfront terrace.",
@@ -5338,7 +5340,7 @@
    ],
    "site": [
     -871.78,
-    3832.43
+    -8455.57
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Open two-tier market frontage, waterside terraces, warm-toned pitched roof accents and railings on Miamarina; distinct former Hard Rock point building.",
@@ -5401,7 +5403,7 @@
    ],
    "site": [
     -1388.04,
-    4150.55
+    -8137.45
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Tall pale Modern/Art Deco corner shaft, stone pilasters, dark base and decorated bronze/metal bank-entry panels.",
@@ -5424,7 +5426,7 @@
    "statusSources": [],
    "appearance": "existing",
    "appearanceSource": "codex-5a-proposal",
-   "measuredRoofM": 89.45,
+   "measuredRoofM": 87.5,
    "measuredRoofYear": 2021,
    "publishedHeightM": null,
    "publishedHeightType": null,
@@ -5444,13 +5446,14 @@
    ],
    "sources": [
     "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=5",
+    "https://npgallery.nps.gov/GetAsset/53544e69-c245-43d1-b0de-13982f767c9e#page=7",
     "https://www.fisheries.noaa.gov/inport/item/71599",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
     -1838.76,
-    4148.13
+    -8139.87
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Historic broad masonry base, tall ribbed central shaft, narrow setbacks and stepped pyramid crown.",
@@ -5510,7 +5513,7 @@
    ],
    "site": [
     -1370.99,
-    4201.33
+    -8086.67
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Green and gold vertical OLYMPIA blade over a projecting illuminated marquee and freestanding ticket booth; narrow ornamental tower above.",
@@ -5562,17 +5565,17 @@
     "https://commons.wikimedia.org/wiki/File:The_Arsht_Center_From_Highway.JPG"
    ],
    "sources": [
+    "https://atom.library.miami.edu/downloads/arc5000.pdf#page=47",
     "https://commons.wikimedia.org/wiki/File:Knight_Concert_Hall.jpg",
     "https://pcparch.com/work/adrienne-arsht",
     "https://www.arshtcenter.org/contentassets/fbe7f4a8e6ec4ee1b1741c37acad8a79/arsht-center-volunteer-training-manual-1.23.2019.pdf#page=25",
-    "https://www.arshtcenter.org/media/em5oxlup/kch-tech-specs-7325-v2.pdf",
-    "https://www.arshtcenter.org/media/snwjez40/zboh-tech-specs-7325.pdf#page=6",
+    "https://www.arshtcenter.org/tech/",
     "https://www.fisheries.noaa.gov/inport/item/76028",
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
     -1326.61,
-    2699.2
+    -9588.8
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Paired pale limestone theater volumes with tall glass lobbies; open pedestrian bridge; stepped 1929 Art Deco tower on Ziff side.",

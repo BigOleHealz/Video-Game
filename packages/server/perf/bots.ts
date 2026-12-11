@@ -19,6 +19,15 @@ const STAGE = 16;
  * when it hits the café.
  */
 const OFF_LINE = 8;
+/**
+ * Rams on one run in before the bot gives the crossing back: it reverses out past SWING and takes the run in again from
+ * the start, through the wait for traffic. Traffic queued at the crossing waits on the bot while the bot rams the queue
+ * from a few metres back at 7 m/s, which never wrecks anything: the soak's bot did that for its whole 120 s on #1580's
+ * first run (traffic stood at the signal by the café, eight cars at a standstill).
+ */
+const RAMS_BEFORE_RETREAT = 3;
+/** How far behind SWING the retreat goes (metres along the run in): the hold then backs off to STAGE and waits. */
+const RETREAT_TO = -6;
 
 export interface Bot {
   stop(): void;
@@ -49,6 +58,8 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   let backingSince = -1;
   /** When the bot began waiting short of the run in for traffic to clear it, or -1. */
   let waitingSince = -1;
+  /** Rams on this run in that broke nothing (each ends in a back-out). */
+  let rams = 0;
   /** Where the driver was each half second over the last 20 s, printed by describe() when a run fails. */
   const trail: string[] = [];
   let trailAt = 0;
@@ -95,8 +106,13 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
         if (leg === 1 && (backingSince >= 0 || along > GAP_AT - BACK_OUT)) {
           // Stuck near the end of the run in (a lamp, a traffic car, the café's wall): back straight out along the line and
           // go again, since nudging forward from a standstill never has the speed to break anything.
-          if (backingSince < 0 && t - movingAt > 2) backingSince = t;
-          if (backingSince >= 0 && (along < GAP_AT - BACK_OUT || t - backingSince > 5)) { backingSince = -1; movingAt = t; }
+          if (backingSince < 0 && t - movingAt > 2) { backingSince = t; rams++; }
+          const retreat = rams >= RAMS_BEFORE_RETREAT;
+          if (backingSince >= 0 && (along < (retreat ? RETREAT_TO : GAP_AT - BACK_OUT) || t - backingSince > (retreat ? 12 : 5))) {
+            backingSince = -1;
+            movingAt = t;
+            if (retreat) { rams = 0; leg = 0; }
+          }
         } else if (t - movingAt > 2) {
           // Nose to nose with traffic that is waiting on us, a driver backs off and tries again.
           reverseUntil = t + 1.2;

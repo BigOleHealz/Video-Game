@@ -18,13 +18,13 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 857 |
+| Ticketed | 863 |
 | Built | 71 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
 | Epic decision | 1 |
-| **All** | **975** |
+| **All** | **981** |
 
 Open owner decisions are listed on epic [#1207] under *Questions for the owner*. Until one is answered, the ticket builds the default named in its body.
 
@@ -1125,32 +1125,72 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 
 | Id | Requirement | Area | Tickets | Status |
 |---|---|---|---|---|
-| NORTH-1 | The north extension is a separate phase after the south part (owner, 2026-12-11): it starts only on the owner's go, and covers the land from z 1900 north to the Collins Canal and, east of Lake Pancoast, to about 24th Street, ending in an inlet; nothing of Mid-Beach is built *(NORTH.md, owner 2026-12-11)* | process | [#1584], [#1588] | Ticketed |
-| NORTH-2 | `MIAMI_NORTH` joins `MIAMI_SEA` in `MIAMI_EXTENT`; every "is this Miami" check reads it; the sea rectangles and `seaWalls()` are unchanged *(NORTH.md, owner 2026-12-11)* | world | [#1585] | Ticketed |
-| NORTH-3 | The zone's reach is re-measured with Miami land about 1.1 km from Isla Larga; idle and awake heap and tick stay within the gates *(NORTH.md, owner 2026-12-11)* | server | [#1585] | Ticketed |
-| NORTH-4 | Footprints, streets, land use, water and places north of z 1900 come from Overture with provenance and LiDAR roof heights; no footprint is clipped at z 1900 or at the new edge *(NORTH.md, owner 2026-12-11)* | data | [#1586] | Ticketed |
-| NORTH-5 | The extension follows the #1569 grid: one cell, tile and district per building; a new `collins-park` district of whole tiles; the tile row across z 1900 stays in `south-beach` *(NORTH.md, owner 2026-12-11)* | data | [#1586], [#1590] | Ticketed |
+| NORTH-1 | The north extension is a separate phase after the south part: it starts only on the owner's go. Stage A1 covers the land from the data edge (packet-local z −2200) north to the Collins Canal and, east of Lake Pancoast, to about 24th Street, ending at a plain data edge; Mid-Beach follows as stage A2 (NORTH-27) *(NORTH.md, moved north 2026-12-11)* | process | [#1584], [#1588] | Ticketed |
+| NORTH-2 | One rectangle `MIAMI_CORE_NORTH` (both shores, to about local z −5380) joins `MIAMI_SEA` in `MIAMI_EXTENT` and `SEA_BOUNDS`; every "is this Miami" check reads the extent; `seaWalls()` and the airspace follow the union with no special case *(NORTH.md, moved north 2026-12-11)* | world | [#1585] | Ticketed |
+| NORTH-3 | Nothing on the original map wakes the zone or loads Miami after the extension (every original land stays more than `MIAMI_RANGE` + slack from Miami's coast); idle and awake heap and tick stay within the gates *(NORTH.md, moved north 2026-12-11)* | server | [#1585] | Ticketed |
+| NORTH-4 | Footprints, streets, land use, water and places north of the data edge come from Overture with provenance and LiDAR roof heights; no footprint is clipped at the old data edge or at the new edge *(NORTH.md, owner 2026-12-11)* | data | [#1586] | Ticketed |
+| NORTH-5 | The extension follows the #1569 grid: one cell, tile and district per building; a new `collins-park` district of whole tiles; the tile row across the old data edge stays in `south-beach` *(NORTH.md, owner 2026-12-11)* | data | [#1586], [#1590] | Ticketed |
 | NORTH-6 | Lane counts for the extension's streets come from OSM tags (Geofabrik allowed 2026-12-11), class defaults only where untagged and flagged *(NORTH.md, owner 2026-12-11)* | data | [#1586], [#1603] | Ticketed |
 | NORTH-7 | The Codex "handoff-north" research (facades, photos, the memorial's layout, the garden, the canal's crests and bridges, the beach profile, lifeguard colours) is delivered and ingested *(NORTH.md, owner 2026-12-11)* | data | [#1587] | Ticketed |
-| NORTH-8 | The Collins Canal is the north shore with a seawall along Dade Boulevard; the bridges to Mid-Beach are left out and their approaches end in turnarounds *(NORTH.md, owner 2026-12-11)* | world | [#1588], [#1589] | Ticketed |
-| NORTH-9 | Beach, dunes, wrack line, seabed and Beachwalk continue north to the inlet with no seam at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1588], [#1602] | Ticketed |
-| NORTH-10 | Every street in the extension is driveable with sidewalks and joins the south's streets at z 1900 *(NORTH.md, owner 2026-12-11)* | world | [#1589] | Ticketed |
+| NORTH-8 | The Collins Canal has its real south bank and seawall along Dade Boulevard; until stage A2 builds the north bank the bridges' south approaches end in turnarounds *(NORTH.md, moved north 2026-12-11)* | world | [#1588], [#1589] | Ticketed |
+| NORTH-9 | Beach, dunes, wrack line, seabed and Beachwalk continue north to stage A1's data edge with no seam at the old edge (local z −2200); no inlet is invented *(NORTH.md, moved north 2026-12-11)* | world | [#1588], [#1602] | Ticketed |
+| NORTH-10 | Every street in the extension is driveable with sidewalks and joins the south's streets at the old data edge (local z −2200) *(NORTH.md, owner 2026-12-11)* | world | [#1589] | Ticketed |
 | NORTH-11 | Every building in the extension stands as massing at its real height, with map tile, POIs and `?at=` places *(NORTH.md, owner 2026-12-11)* | world | [#1590] | Ticketed |
 | NORTH-12 | The owner reviews the north blockout for scale and placement before anything is dressed *(NORTH.md, owner 2026-12-11)* | process | [#1591], [#1614] | Ticketed |
 | NORTH-13 | The extension's landmarks are hand-built: Convention Center, Holocaust Memorial, Botanical Garden, Bass Museum and Collins Park, Regional Library and Miami City Ballet, the Setai, the Shore Club, W South Beach, the 1 Hotel (brands under parody names) *(NORTH.md, owner 2026-12-11)* | buildings | [#1432], [#1592], [#1593], [#1594], [#1595], [#1596], [#1597], [#1598], [#1599] | Ticketed |
 | NORTH-14 | The Holocaust Memorial is treated with respect: not destructible, nothing placed on or in it, no decals, no parody or joke text near it, lit softly *(NORTH.md, owner 2026-12-11)* | buildings | [#1592] | Ticketed |
 | NORTH-15 | Every other footprint in the extension gets a kit facade (two fabric tiles) *(NORTH.md, owner 2026-12-11)* | buildings | [#1600], [#1601] | Ticketed |
-| NORTH-16 | Street furniture, lifeguard stations, palms and lamps north of z 1900 reuse existing models varied by scale, tint and rotation *(NORTH.md, owner 2026-12-11)* | world | [#1602], [#1632] | Ticketed |
+| NORTH-16 | Street furniture, lifeguard stations, palms and lamps north of the data edge reuse existing models varied by scale, tint and rotation *(NORTH.md, owner 2026-12-11)* | world | [#1602], [#1632] | Ticketed |
 | NORTH-17 | Traffic, pedestrians, police, parked cars, map routing, respawn, the banner plane and ambience work in the extension *(NORTH.md, owner 2026-12-11)* | gameplay | [#1603], [#1633] | Ticketed |
 | NORTH-18 | The extension holds every budget at its new perf positions and passes a realism review and the owner's sign-off *(NORTH.md, owner 2026-12-11)* | perf | [#1604], [#1634] | Ticketed |
 | NORTH-19 | The Codex brief for the north extension is written before the phase starts so the research can run early *(NORTH.md, owner 2026-12-11)* | process | [#1587] | Ticketed |
 | NORTH-20 | The mainland north's landmarks are hand-built: the Wynwood Walls, the Margulies Collection, the Museum of Graffiti, Mana Wynwood and the Bakehouse, the Shops at Midtown (parody), the Edgewater towers *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1615], [#1616], [#1617], [#1618], [#1619], [#1620] | Ticketed |
-| NORTH-21 | The world makes room for the mainland north: the Westshore far region trimmed to z 200 with an exempt seam, the four backdrop keys removed, the north bay joined to today's bay as Miami sea with no step in the bed *(NORTH.md part B, owner 2026-12-11)* | world | [#1607], [#1611] | Ticketed |
-| NORTH-22 | With Miami land about 1.3 km from spawn, nothing of Miami's detail loads at spawn on the client or the server; spawn budgets and the Medium first download are unchanged *(NORTH.md part B, owner 2026-12-11)* | perf | [#1608] | Ticketed |
+| NORTH-21 | The mainland north collides with nothing since the move: the Westshore far region and the four backdrop keys are untouched, the bay's south wall stays closed, and the north bay is plain sea inside `MIAMI_CORE_NORTH` with no step in the bed *(NORTH.md, moved north 2026-12-11)* | world | [#1607], [#1611] | Ticketed |
+| NORTH-22 | Miami streams per tile: a player at one end of Miami keeps no colliders, tiles or chunks of the other end alive on the server or the client; the original map's spawn budgets and the Medium first download are unchanged *(NORTH.md, moved north 2026-12-11)* | perf | [#1608] | Ticketed |
 | NORTH-23 | The Codex part B research (landmarks, Edgewater towers, Wynwood street character, Edgewater bay edge, edge interchanges) is delivered and ingested; mural photos never ship *(NORTH.md part B, owner 2026-12-11)* | data | [#1610] | Ticketed |
-| NORTH-24 | The mainland north from z 1900 to NE/NW 36th Street has clean data, land, driveable streets and massing at real heights, in districts `edgewater` and `wynwood` *(NORTH.md part B, owner 2026-12-11)* | world | [#1609], [#1611], [#1612], [#1613] | Ticketed |
+| NORTH-24 | The mainland north from the data edge to NE/NW 36th Street has clean data, land, driveable streets and massing at real heights, in districts `edgewater` and `wynwood` *(NORTH.md part B, owner 2026-12-11)* | world | [#1609], [#1611], [#1612], [#1613] | Ticketed |
 | NORTH-25 | No real mural or artwork is copied; Wynwood's walls use an original or CC0 street-art set *(NORTH.md part B, owner 2026-12-11)* | rights | [#1621], [#1615], [#1617] | Ticketed |
 | NORTH-26 | Every other footprint in the mainland north gets a kit facade or, west of I-95, the far shell *(NORTH.md part B, owner 2026-12-11)* | buildings | [#1622], [#1623], [#1624], [#1625], [#1626], [#1627], [#1628], [#1629], [#1630], [#1631] | Ticketed |
+| NORTH-27 | Miami Beach continues through Mid-Beach to about 47th Street (the canal's north bank, Bayshore, the Sunset Islands, the Faena district, 41st Street, the Fontainebleau and the Eden Roc) at 1:1, and the Julia Tuttle Causeway is a driveable crossing to the Design District *(NORTH.md, moved north 2026-12-11)* | world | [#1647] | Ticketed |
+| NORTH-28 | The Design District (NE 38th to about 42nd Street) is built at 1:1 with its pedestrian core, garages and museums; public art is original stand-ins, never copies (owner: "I want the Art District as well") *(NORTH.md, moved north 2026-12-11)* | world | [#1648] | Ticketed |
+| NORTH-29 | Real Miami stands north of the original map (`MIAMI_ORIGIN` (4500, −8188)); a frame move is always a whole number of 256 m tiles; no Miami world literal lives in code or tests; committed source data is packet-local and placed through the frame *(NORTH.md, moved north 2026-12-11)* | world | [#1644] | Ticketed |
+| NORTH-30 | Miami reaches Fort Lauderdale by cut segments: kept stretches exactly 1:1, each with its own tile-aligned origin, joined by 512 m invented seams; the owner picks the stretches *(NORTH.md, moved north 2026-12-11)* | world | [#1646] | Ticketed |
+| NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645] | Ticketed |
+| NORTH-32 | Standing in one segment loads and wakes nothing of another *(NORTH.md, moved north 2026-12-11)* | perf | [#1646] | Ticketed |
+
+
+## Island data pass, amendments 2026-12-11
+
+Ticket bodies #1216 to #1549 (islands, port, causeways, data) were re-read against the imported Codex water and civic data (PRs #1639, #1642, #1650, #1652), the move north and the foundation fixes. Row text above stays as the source wording; where a row changes, this list wins. Each ticket's own "Addendum 2026-12-11 (island data, move north, foundation fixes)" has the numbers.
+
+| Row or ticket | Change |
+|---|---|
+| ISL-45, DATA-ISL-key-biscayne, DATA-ISL-virginia-* (#1305, #1310, #1492, #1493) | The south extension (decision A) is impossible after the move north. Key Biscayne becomes horizon only (#1310, now unconditional) or a later cut segment (#1646). #1492 criteria 13 to 15 and #1493 criteria 6 to 8 are withdrawn. #1310 gains: the horizon group must not intersect the Northgate backdrop or the original map's far regions. |
+| ISL-50, DATA-ISL-virginia-key (#1492, #1305) | Virginia Key land is fed from the packet ring in `island-boundaries.geojson`, not `shoreline.json` (ring 28613 is split in four pieces). |
+| DATA-BR-874544 (#1310), DATA-BR-874543 (#1492) | 874544 samples change from 26 county rows to 2x30 on the OSM ways. 874543 pier deck samples need ingest via #1339 (only in `island-bridge-decks.csv`). |
+| DATA-ISL-fisher-main-marina, SPEC-8b-3, ISL-34 (#1491, #1303) | Reach and water-test point move to marinas.json (-1225, 1500) (the indexed point reads +1.03 m, a structure cell). |
+| DATA-ISL-fisher-ferry, DATA-ISL-terminal-ferry (#1491) | Add the two OSM ferry terminals to the mismatch list; the second Fisher landing (north-east) is optional. |
+| ISL-26, PKT-REQ-10 (#1489) | Ring 28611 is the Vanderbilt outer arm and belongs to #1491, not a neighbour. New tiny deliverable on #1489: Fisher heliport (SPEC-3-13). |
+| SPEC-8b-4 (#1490) | Criterion 4 was false against the data: an unnamed 43.16 m block is taller than Palazzo Del Sol (41.68 m). |
+| #1337 (footprints) | Venetians need at least 286 more footprints (584 vs county 966): +22 Biscayne, +57 San Marco, +44 San Marino, +77 Di Lido, +86 Rivo Alto, +2 Belle Isle; Star +7; Palm and Hibiscus none. |
+| #1482, #1484 | Add tower-kit decisions: Biscayne 3 towers, Belle Isle 9th tower (`ot-w192461631`). |
+| #1483 | Di Lido's north tip lies outside `MIAMI_SEA` since the move (17,157 m², 7.9%): needs #1585 or a recorded clip. |
+| #1485, #1339 | Draw-bridge clearances come from bridges.json (West 3.658 m, East 1.853 m, fixed spans 1.346 m, USCG), replacing the old FHWA 4.88 m. |
+| #1486 | Obelisk height is published-only (29.57 m, no LiDAR roof). Gatehouse candidates `ot-w602097115`, `ot-w602097116`. |
+| #1487 | Palm Island park test relaxed. |
+| #1224, #1494 | Watson has 45 footprints, not 88 (AC11 targets 45 plus #1337). AC2 ground moves to #1571/#1338. Place link `?at=watson-island`. |
+| #1467 | AC9 takes crests from seawalls.json, adds the riprap edge, and adds a tower-in-podium shaft outline for `bk-w300757099`. |
+| #1230 | AC3 and AC6 take the published NBI 876414 values (fixed, 2.438 m above MHW). |
+| #1344, #1341, #1343 | #1344 AC1, AC3 and AC8 amended (the 1 m holdout tolerance is unattainable: median 0.253 m, 100 holdouts over 1 m). #1341 AC3 coverage restated (7 non-wall reaches). #1343 Part A delivered in repo form; Part B (ingest and swap) open. |
+| #1515 | Brand test runs over 121 landmark rows. |
+| #1513 | Drops the #1335/#1336 land input: island lands already exist in `coast-data.ts`. |
+| #1315, #1310 | Out-of-zone marinas (Hurricane Cove, River Cove, River Landing, Maule Lake) are not built. |
+| #1495 | Crest tests per berth (19 lines, berths 8 to 10 have none); add a portal cap-height test (25.6 to 26.3 m NAVD88); lanes 3 per direction on the Port Boulevard bridges; non-overlap uses the new polygons; area target 2,060,270 m². Now blocked by #1571. |
+| #1496 | AA and C tests use the new polygons; Garage AA is 31 m; berth 10 is out; Garage A is 0.83 m lower than Terminal A. |
+| #1497 | Terminal G dates and stage (steel in place July 2026, operational 2027-12-01 target); F identified by its polygon; V is estimated, not published; check E against Terminal 10. |
+| #1498 | Yard envelope is the 74 ha polygon; straddle carriers become rubber-tyred gantries; no crane model exists in `assets/models`. |
+| #1227, #1233 | #1227: 4 lanes each way on the west structure only (3 on the east); published soffits (19.872 m, 10.745 m) replace the estimate. #1233: add the 18 NBI deck medians as controls; the flat 4.5 m street clearance fails real NBI values (4.1 to 4.7 m). Both now blocked by #1570. |
+| #1347 | All but the open gaps is delivered; stays open as the home for them (Terminal G floors, berths 8 to 9, I-395 as-built, channel footprints, container blocks, portal header, ship air drafts). |
 
 [#1184]: https://github.com/BigOleHealz/Video-Game/issues/1184
 [#1192]: https://github.com/BigOleHealz/Video-Game/issues/1192
@@ -1546,4 +1586,9 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 [#1632]: https://github.com/BigOleHealz/Video-Game/issues/1632
 [#1633]: https://github.com/BigOleHealz/Video-Game/issues/1633
 [#1634]: https://github.com/BigOleHealz/Video-Game/issues/1634
+[#1644]: https://github.com/BigOleHealz/Video-Game/issues/1644
+[#1645]: https://github.com/BigOleHealz/Video-Game/issues/1645
+[#1646]: https://github.com/BigOleHealz/Video-Game/issues/1646
+[#1647]: https://github.com/BigOleHealz/Video-Game/issues/1647
+[#1648]: https://github.com/BigOleHealz/Video-Game/issues/1648
 [#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637

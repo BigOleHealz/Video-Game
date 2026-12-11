@@ -208,11 +208,15 @@ class Reader:
     def rows(self, logical: str) -> list[dict[str, str]]:
         return cs.read_csv(self.src(logical), self.local)
 
-    def layered(self, logical: str, key) -> list[dict[str, str]]:
-        """Every version oldest to newest; a newer row replaces an older one with the same key."""
+    def layered(self, logical: str, key, last: int | None = None, need_col: str | None = None) -> list[dict[str, str]]:
+        """Every version oldest to newest (or the `last` n); a newer row replaces an older one with the same key.
+        `need_col` skips versions whose table lacks that column (a differently shaped newer table is read elsewhere)."""
         merged: dict = {}
         used = []
-        for s in self.versions(logical):
+        vs = self.versions(logical)
+        if need_col:
+            vs = [s for s in vs if need_col in (cs.read_csv(s, self.local) or [{}])[0]]
+        for s in (vs[-last:] if last else vs):
             for r in cs.read_csv(s, self.local):
                 merged[key(r)] = {**merged.get(key(r), {}), **r}
             used.append(f"{s.handoff} v{s.version}")
@@ -381,7 +385,9 @@ def photos(r: Reader, rej: Rejects) -> list[dict]:
             ("photos/nightlife-exterior-photo-additions.csv", "photo"), ("interiors/venue-photo-additions.csv", "photo")]
     out: dict[tuple, dict] = {}
     for logical, _ in srcs:
-        rows = r.layered(logical, lambda x: (x["landmark_id"], x["photo_url"])) if logical.startswith("interiors") else r.rows(logical)
+        key_of = lambda x: (x["landmark_id"], x["photo_url"])
+        # 6a+ photo files are deltas: the last two versions are layered (newer row wins); older v1/v2 were superseded on purpose.
+        rows = r.layered(logical, key_of) if logical.startswith("interiors") else r.layered(logical, key_of, last=3)
         for row in rows:
             key = (row["landmark_id"], row["photo_url"])
             if cs.is_county(*row.values()):
@@ -494,7 +500,7 @@ def facades(r: Reader, rej: Rejects) -> tuple[list[dict], dict[str, dict]]:
 
 # ---- site features, controls, layouts ------------------------------------------------------------------------------
 def site_features(r: Reader, rej: Rejects) -> list[dict]:
-    rows = r.layered("facades/civic-site-features-additions.csv", lambda x: x["feature_id"])
+    rows = r.layered("facades/civic-site-features-additions.csv", lambda x: x["feature_id"], need_col="feature")
     out = []
     for row in rows:
         if cs.is_county(*row.values()):   # whole feature row cites a county source
@@ -514,6 +520,63 @@ def site_features(r: Reader, rej: Rejects) -> list[dict]:
         out.append({k: v for k, v in rec.items() if v is not None and v != []})
     out.sort(key=lambda f: (f["landmark"], f["id"]))
     return out
+
+
+def site_controls(r: Reader, rej: Rejects) -> list[dict]:
+    """6a point controls (colonnade ends, Frost tank/oculus): the v4 site-features table has a different shape, so it is its own list."""
+    out = []
+    for s in r.versions("facades/civic-site-features-additions.csv"):
+        rows = cs.read_csv(s, r.local)
+        if not rows or "control" not in rows[0]:
+            continue
+        r.used["facades/civic-site-features-additions.csv (controls)"] = f"{s.handoff} v{s.version}"
+        for row in rows:
+            if cs.is_county(*row.values()):
+                rej.counts["siteFeatureRows"] += 1
+                continue
+            x, z = num(row["x_m"]), num(row["z_m"])
+            rec = {"landmark": row["landmark_id"], "feature": row["feature_id"], "control": row["control"], "kind": row["kind"],
+                   "xz": world(x, z) if x is not None and z is not None else None,
+                   "allowanceM": num(row["horizontal_allowance_m"]), "dimensionM": num(row["dimension_m"]),
+                   "dimensionKind": row["dimension_kind"] or None, "basis": row["basis"],
+                   "notes": clean_text(row["notes"], rej.counts, row["landmark_id"]) or None,
+                   "sources": strip_county_urls(row["source_url"], rej)}
+            out.append({k: v for k, v in rec.items() if v is not None and v != []})
+    return sorted(out, key=lambda c: (c["landmark"], c["feature"], c["control"]))
+
+
+def floor_intervals(r: Reader, rej: Rejects) -> list[dict]:
+    out = []
+    for row in r.rows("facades/section-floor-intervals.csv"):
+        out.append({"landmark": row["landmark_id"], "part": row["subassembly"], "interval": row["interval"],
+                    "m": num(row["metres"]), "readAllowanceM": num(row["read_allowance_m"]), "basis": row["basis"],
+                    "sources": strip_county_urls(row["source_url"], rej)})
+    return out
+
+
+def projection_controls(r: Reader, rej: Rejects) -> list[dict]:
+    out = []
+    # 6a (v4) and 7a (v5) are deltas: layered by control id, newer wins.
+    for row in r.layered("facades/convention-center-projections.csv", lambda x: x["control_id"]):
+        rec = {"landmark": row["landmark_id"], "id": row["control_id"], "facade": row["facade"], "station": row["station"],
+               "kind": row["dimension_kind"], "depthM": num(row["depth_m"]), "uncertaintyM": num(row["uncertainty_m"]),
+               "basis": row["basis"], "notes": clean_text(row["notes"], rej.counts, row["landmark_id"]),
+               "sources": strip_county_urls(row["source_url"], rej)}
+        out.append({k: v for k, v in rec.items() if v is not None and v != []})
+    return sorted(out, key=lambda x: x["id"])
+
+
+def facade_rhythm(r: Reader, rej: Rejects) -> list[dict]:
+    """7a: measured window-opening spacing (Miami Beach Police HQ), estimated from open panoramas."""
+    if "facades/police-facade-rhythm.csv" not in r.newest:
+        return []
+    out = []
+    for row in r.rows("facades/police-facade-rhythm.csv"):
+        out.append({"landmark": row["landmark_id"], "id": row["control_id"], "facade": row["facade"], "feature": row["feature"],
+                    "spacingM": num(row["spacing_m"]), "allowanceM": num(row["allowance_m"]), "intervals": num(row["sample_intervals"]),
+                    "basis": row["basis"], "notes": clean_text(row["notes"], rej.counts, row["landmark_id"]),
+                    "sources": strip_county_urls(row["source_url"], rej)})
+    return sorted(out, key=lambda x: x["id"])
 
 
 def fin_controls(r: Reader, rej: Rejects):
@@ -695,6 +758,10 @@ def build(local: Path | None = None) -> dict:
     fac, raw = facades(r, rej)
     sites = site_features(r, rej)
     fins, canopy, decks = fin_controls(r, rej)
+    controls = site_controls(r, rej)
+    intervals = floor_intervals(r, rej)
+    projections = projection_controls(r, rej)
+    rhythm = facade_rhythm(r, rej)
     layouts = venue_layouts(r, rej)
     phs = photos(r, rej)
     rows = landmark_rows(fac, raw, fps, sites, phs, r, rej)
@@ -719,13 +786,13 @@ def build(local: Path | None = None) -> dict:
     devs = [f["deviationM"] for f in fps if "deviationM" in f]
     counts = {"landmarks": len(rows), "facades": len(fac), "footprints": len(fps), "footprintsInBuildings": len(devs),
               "maxFootprintDeviationM": max(devs), "siteFeatures": len(sites), "finControls": len(fins),
-              "canopyControls": len(canopy), "deckElevations": len(decks), "venueLayouts": len(layouts),
+              "canopyControls": len(canopy), "siteControls": len(controls), "floorIntervals": len(intervals), "projectionControls": len(projections), "facadeRhythm": len(rhythm), "deckElevations": len(decks), "venueLayouts": len(layouts),
               "photoReferences": len(phs), "photoQuality": dict(sorted(quality.items()))}
     meta = {
         "description": "Civic landmark research of the Codex lane A drops (docs/miami/ROADMAP.md section 5): facade records, "
                        "site features, fin and canopy controls, venue layouts, footprint checks and a photo REFERENCE "
                        "register. World metres (local + MIAMI_ORIGIN); x east, z south. No image bytes ship.",
-        "frame": "world metres = local metres + [4500, 4100]; origin Ocean Drive and 5th Street, UTM 17N",
+        "frame": f"world metres = local metres + [{ORIGIN[0]:g}, {ORIGIN[1]:g}]; origin Ocean Drive and 5th Street, UTM 17N",
         "generator": "tools/miami/py/codex_civic.py",
         "sources": {"branch": cs.LANES["a"][-1], "tables": dict(sorted(r.used.items())),
                     "geometry": "OpenStreetMap contributors (ODbL 1.0) via Overture Maps 2026-11-18.0",
@@ -735,7 +802,7 @@ def build(local: Path | None = None) -> dict:
         "photoCoverage": [{"landmark": k, "views": dict(sorted(v.items()))} for k, v in sorted(cover.items())],
     }
     return {"meta": meta, "tickets": TICKETS, "landmarks": rows, "facades": fac, "footprints": fps, "siteFeatures": sites,
-            "finControls": fins, "canopyControls": canopy, "deckElevations": decks, "venueLayouts": layouts,
+            "finControls": fins, "canopyControls": canopy, "siteControls": controls, "floorIntervals": intervals, "projectionControls": projections, "facadeRhythm": rhythm, "deckElevations": decks, "venueLayouts": layouts,
             "photos": phs, "heightNotes": notes}
 
 

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createAccessGate } from './access-code';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { randomBytes, randomInt } from 'node:crypto';
-import { ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
+import { MIAMI_DATA_HASH, ACCESS_CODE_CLOSE, BASE_SPAWN, seesCamp, seesProtest, type DogSnapshot, CITY_WITH_BASE, withMiamiTestBlock, DAY_LENGTH_S, hourOfEpoch, wireDayClock, type DayClock, CloseCode, decode, encode, initPhysics, MessageType, PROTOCOL_VERSION, ProtocolError, SNAPSHOT_EVERY_TICKS, TICK_DT, type JoinMessage, type BankStateMessage, type CasinoStateMessage, type MarketStateMessage, type EstateStateMessage, type SpearStateMessage, type Armory, type SkateRunMessage, type SkydiveStateMessage, type ZombieStateMessage, type GearStateMessage, type GunStoreStateMessage, type DrinkStateMessage, type LooksMessage, type BirdStateMessage, type PropStateMessage, type WallStateMessage, type RebuildMessage, type ToppleMessage, type PedSnapshot, type Role, GAME_MODES, type GameMode, type BuildingFireMessage, type BountyStateMessage, type DeathMessage, type StuntEventMessage, type RaceStateMessage, type GearItem, type FishMarketStateMessage, type TruckStateMessage, type SmuggleStateMessage, type FishingStateMessage, type FishingLinesMessage, type FortGunsMessage } from '@game/shared';
 import { FixedLoop, systemClock, type Clock } from './loop';
 import { seededDecks, seededRandom } from './casino';
 import { primePhysicsStep, warmUp } from './warmup';
@@ -88,6 +88,8 @@ export interface GameServerOptions {
   carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean } | undefined;
   /** One civilian standing at a fixed post here, who doesn't walk or run (the e2e ped-kill test's target). */
   pedAt?: { x: number; z: number; yaw: number } | undefined;
+  /** Local testing only (MIAMI_TEST_BLOCK=1): rooms carry the lazy-destruction test block in Miami (world/miami/test-block.ts); the client needs VITE_MIAMI_TEST_BLOCK=1 too. */
+  miamiTestBlock?: boolean;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
   blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
   toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | undefined;
@@ -164,6 +166,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const clock = options.clock ?? systemClock;
   const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.toppleAt ? { toppleAt: options.toppleAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), warships: options.warships ?? 0, ...(options.shipHits ? { shipHits: options.shipHits } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
+  const layout = options.miamiTestBlock ? withMiamiTestBlock(CITY_WITH_BASE) : CITY_WITH_BASE;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
   const dayClockNow = (): DayClock => wireDayClock({ length: dayLength, start: options.dayStartHour ?? hourOfEpoch(Date.now(), dayLength) });
   // Before the first room: V8 compiles the tick's code (a chase, a crash, gunfire) on a room nobody is in.
@@ -178,7 +181,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
   const rooms = new RoomManager(
     // Every room plays the whole world, the military island included. Zombie Survival is the same living city
     // (pedestrians, traffic, police) with an outbreak on top.
-    (_index, mode) => new Room(CITY_WITH_BASE, { ...roomOptions, mode, day: dayClockNow(), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
+    (_index, mode) => new Room(layout, { ...roomOptions, mode, day: dayClockNow(), ...(options.casinoSeed === undefined ? {} : { casino: { makeDeck: seededDecks(options.casinoSeed), random: seededRandom(options.casinoSeed) } }) }),
     {
       capacity: options.roomCapacity ?? DEFAULT_ROOM_OPTIONS.capacity,
       maxRooms: options.maxRooms ?? DEFAULT_ROOM_OPTIONS.maxRooms,
@@ -416,7 +419,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id) }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id), miamiData: MIAMI_DATA_HASH }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.
@@ -530,6 +533,24 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     // server was given a spawn of its own (SPAWN, for tests).
     // A place link (`?at=`, world/places.ts) starts a fresh character there, if the room finds it safe (Room.startAt);
     // only here, at the join, never mid-game. An unknown place or a bad spot falls back to the room's spawn.
+    // A start in Miami waits once for its buildings' data (Room.prepareStart), then goes on as any other.
+    const waiting = message.at ? target.room.prepareStart(message.at) : null;
+    if (waiting) {
+      waiting.then(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (draining) return ws.close(CloseCode.Restarting, 'restarting');
+        if (!rooms.slots.has(target.id)) return ws.close(CloseCode.Restarting, 'room closed');
+        placeIn(ws, target, message, signedIn);
+      }, (error: unknown) => {
+        console.error('could not load Miami', error);
+        placeIn(ws, target, { ...message, at: '' }, signedIn);
+      });
+      return;
+    }
+    placeIn(ws, target, message, signedIn);
+  };
+
+  const placeIn = (ws: WebSocket, target: RoomSlot, message: Pick<JoinMessage, 'room' | 'mode' | 'at'>, signedIn: { account: string; name: string; role: Role; progress: Progress } | null): void => {
     const linked = message.at ? target.room.startAt(message.at) : null;
     const start = linked ?? (!message.room && message.mode === 'military' && !options.spawn ? BASE_SPAWN : undefined);
     const id = target.room.addPlayer(start).id;

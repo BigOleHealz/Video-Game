@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
+import { MIAMI_ORIGIN as GAME_ORIGIN } from '../../../packages/shared/src/world/miami/frame';
 
 const buildings = loadBuildings();
 const landmarks = loadLandmarks().items;
@@ -24,6 +25,8 @@ const buildingOf = (key: string): MiamiBuilding => {
 };
 /** Packet-local metres (Ocean Drive and 5th Street origin) to world metres. */
 const world = ([x, z]: Pt): Pt => [x + MIAMI_ORIGIN[0], z + MIAMI_ORIGIN[1]];
+/** The Miami sea in world metres (west, north, east, south): tools/miami/py/frame.py SEA_LOCAL, placed. */
+const SEA = [...world([-8100, -2200]), ...world([860, 3400])] as const;
 
 function centroid(ring: Pt[]): Pt {
   let a = 0;
@@ -45,6 +48,30 @@ const signedArea = (ring: Pt[]): number =>
     return s + (x0 * z1 - x1 * z0);
   }, 0) / 2;
 const dist = (a: Pt, b: Pt): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function distToSegment(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+}
+const edgeDist = (ring: Pt[], p: Pt): number =>
+  Math.min(...ring.map((a, i) => distToSegment(p, a, ring[(i + 1) % ring.length]!)));
+function inside(ring: Pt[], [x, z]: Pt): boolean {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i]!;
+    const [xj, zj] = ring[j]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+/** How far a point lies inside a ring (negative: outside). */
+const depthInside = (ring: Pt[], p: Pt): number => (inside(ring, p) ? 1 : -1) * edgeDist(ring, p);
+/** 0 inside or on the outline, else the distance to its edge. */
+const distToOutline = (ring: Pt[], p: Pt): number => (inside(ring, p) ? 0 : edgeDist(ring, p));
+/** Gap between two outlines, from their corners (enough for footprints that touch or nearly do). */
+const distOutlines = (a: Pt[], b: Pt[]): number =>
+  Math.min(...a.map((p) => distToOutline(b, p)), ...b.map((p) => distToOutline(a, p)));
 
 describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
   // Roof values the packet measured from the 2021 NOAA LiDAR (or the county model, as a bound), and the roofs we
@@ -73,6 +100,55 @@ describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
 
   it('Breakwater sits within 3 m of the packet anchor', () => {
     expect(dist(centroid(buildingOf('breakwater').outline), world([84.3, -589.34]))).toBeLessThanOrEqual(3);
+  });
+
+  it('Clevelander: the outline is redrawn from the LiDAR roof plan, as close to the packet anchor as the roof goes', () => {
+    // The anchor (a county roof-part centre) sits on the open pool deck: the nearest LiDAR roof point of any
+    // height is 4.87 m from it, so no honest outline reaches 3 m (a known spot-check miss). The hand fix moved
+    // the west wing about 3 m east onto the roof; OSM's L was 5.19 m away.
+    const b = buildingOf('clevelander');
+    expect(b.outlineSource).toBe('lidar-2021-hand');
+    expect(b.outline.length).toBeLessThanOrEqual(16);
+    expect(distToOutline(b.outline, world([98.37, -673.52]))).toBeLessThanOrEqual(5.19);
+    expect(Math.abs(b.roofM - 20.53)).toBeLessThanOrEqual(0.5);
+    // No more than a sliver over any neighbour's (OSM) footprint.
+    for (const n of buildings.items) {
+      if (n.id === b.id || dist(centroid(n.outline), centroid(b.outline)) > 80) continue;
+      for (const p of b.outline) expect(depthInside(n.outline, p), n.id).toBeLessThanOrEqual(0.5);
+      for (const p of n.outline) expect(depthInside(b.outline, p), n.id).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('gives every tower drawn inside its podium polygon its tower: a LiDAR shaft part or the neighbouring footprint', () => {
+    const towers = buildings.items.filter((b) => b.lidarFlags?.includes('tower-in-podium'));
+    expect(towers.length).toBe(13);
+    let withPart = 0;
+    for (const b of towers) {
+      const parts = buildings.parts.filter((p) => p.buildingId === b.id && p.roofM !== undefined);
+      if (parts.some((p) => Math.abs(p.roofM! - b.roofTopM!) <= 3)) {
+        withPart++;
+        continue;
+      }
+      // Otherwise the "tower" is a neighbouring OSM tower whose roof overhangs the shared edge: it touches the
+      // podium and its roof is near the podium polygon's top tier (docs/miami/approximations.md).
+      expect(b.towerIds?.length, b.id).toBeGreaterThan(0);
+      const gaps = b.towerIds!.map((id) => {
+        const t = byId.get(id);
+        expect(t, id).toBeTruthy();
+        expect(distOutlines(t!.outline, b.outline), id).toBeLessThanOrEqual(1.5);
+        return Math.abs(t!.roofM - b.roofTopM!);
+      });
+      expect(Math.min(...gaps), b.id).toBeLessThanOrEqual(Math.max(10, 0.1 * b.roofTopM!));
+    }
+    expect(withPart).toBe(2); // Freedom Tower (OSM parts) and bk-w435532183 (a LiDAR shaft)
+    for (const p of buildings.parts.filter((x) => x.id.startsWith('pt-lidar-'))) {
+      expect(p.outlineSource, p.id).toBe('lidar-2021');
+      expect(p.roofSource, p.id).toBe('lidar-2021');
+      expect(p.outline.length, p.id).toBeLessThanOrEqual(16);
+      expect(signedArea(p.outline), p.id).toBeLessThan(0);
+      const podium = byId.get(p.buildingId!)!;
+      for (const pt of p.outline) expect(depthInside(podium.outline, pt), p.id).toBeGreaterThanOrEqual(-0.05);
+    }
   });
 
   it('Brickell City Centre: three shafts, each an OSM part holding its LiDAR roof sample', () => {
@@ -108,6 +184,32 @@ describe('Miami spot-check register', () => {
   });
 });
 
+describe('the Miami frame (docs/miami/ARCHITECTURE.md section 3)', () => {
+  it('has one origin: the game, this tool, the Python pipeline and every data file agree, so a move misses nothing', () => {
+    expect([...MIAMI_ORIGIN]).toEqual([GAME_ORIGIN.x, GAME_ORIGIN.z]);
+    const py = readFileSync(join(MIAMI_DATA_DIR, '../../tools/miami/py/frame.py'), 'utf8').match(/^MIAMI_ORIGIN = \((-?[\d.]+), (-?[\d.]+)\)/m);
+    expect(py && [Number(py[1]), Number(py[2])]).toEqual([...MIAMI_ORIGIN]);
+    // Each data file records the origin its coordinates were written with (tools/miami/py/reframe.py moves them).
+    let recorded = 0;
+    for (const f of readdirSync(MIAMI_DATA_DIR).filter((n) => n.endsWith('.json'))) {
+      const m = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000).match(/"miamiOrigin":\s*\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/);
+      if (!m) continue;
+      recorded++;
+      expect([Number(m[1]), Number(m[2])], f).toEqual([...MIAMI_ORIGIN]);
+    }
+    expect(recorded).toBeGreaterThanOrEqual(6);
+    // civic.json records it in words (codex_civic.py), and its site controls stand where the frame puts them
+    // (regression: a merge of main's newer civic drop left them in the first frame, 12 km away).
+    const civic = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'civic.json'), 'utf8')) as { meta: { frame: string }; siteControls: { xz?: [number, number] }[] };
+    expect(civic.meta.frame).toContain(`local metres + [${MIAMI_ORIGIN[0]}, ${MIAMI_ORIGIN[1]}]`);
+    for (const c of civic.siteControls) {
+      if (!c.xz) continue;
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeGreaterThan(-3000);
+      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeLessThan(3400);
+    }
+  });
+});
+
 describe('Miami buildings', () => {
   it('has the two detail areas and the islands', () => {
     const count = (d: string) => buildings.items.filter((b) => b.district === d).length;
@@ -121,8 +223,8 @@ describe('Miami buildings', () => {
       expect(b.outline.length, b.id).toBeGreaterThanOrEqual(3);
       expect(signedArea(b.outline), b.id).toBeLessThan(0);
       const [cx, cz] = centroid(b.outline);
-      expect(cx > -3600 && cx < 5360 && cz > 1900 && cz < 7500, b.id).toBe(true);
-      for (const [x, z] of b.outline) expect(x > -3800 && x < 5560 && z > 1700 && z < 7700, b.id).toBe(true);
+      expect(cx > SEA[0] && cx < SEA[2] && cz > SEA[1] && cz < SEA[3], b.id).toBe(true);
+      for (const [x, z] of b.outline) expect(x > SEA[0] - 200 && x < SEA[2] + 200 && z > SEA[1] - 200 && z < SEA[3] + 200, b.id).toBe(true);
     }
   });
 

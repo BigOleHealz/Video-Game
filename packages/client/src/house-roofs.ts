@@ -110,6 +110,15 @@ export function hipRoof(b: Footprint, out: Built = { tiles: [], tileUv: [], trim
   return out;
 }
 
+/** An index over every vertex in order (a triangle list), for dropping a house's run of triangles out of the draw. */
+function withIndex(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const count = g.getAttribute('position').count;
+  const index = new Uint32Array(count);
+  for (let i = 0; i < count; i++) index[i] = i;
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
+
 function geometry(position: number[], uv?: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
@@ -119,37 +128,76 @@ function geometry(position: number[], uv?: number[]): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * Every house's hip roof, all in one mesh of tiles and one of trim (two draws, not two per house). A damaged house's roof
+ * drops out of the index until the house stands again.
+ */
 export class HouseRoofs {
   readonly group = new THREE.Group();
-  private readonly meshes = new Map<string, { tiles: THREE.Mesh; trim: THREE.Mesh }>();
+  /** Each house's triangles (start and count in the indices) in the tile and trim meshes. */
+  private readonly spans = new Map<string, { tiles: [number, number]; trim: [number, number] }>();
+  private readonly down = new Set<string>();
+  private readonly tiles: THREE.Mesh;
+  private readonly trim: THREE.Mesh;
   private readonly tileMaterial = new THREE.MeshStandardNodeMaterial({ color: TERRACOTTA, roughness: 0.78 });
   private readonly trimMaterial = new THREE.MeshStandardNodeMaterial({ color: 0xf2efe8, roughness: 0.85 });
   private readonly textures: THREE.Texture[] = [];
   private woken = false;
   private disposed = false;
 
-  constructor(private readonly houses: readonly Footprint[], private readonly assets: AssetLibrary | null, private readonly shadows: boolean) {
+  constructor(private readonly houses: readonly Footprint[], private readonly assets: AssetLibrary | null, shadows: boolean) {
     this.group.name = 'house-roofs';
     this.tileMaterial.name = 'house-roof-tiles';
     this.trimMaterial.name = 'house-roof-trim';
+    const tiles: number[] = [];
+    const tileUv: number[] = [];
+    const trim: number[] = [];
     for (const h of houses) {
       const built = hipRoof(h);
-      const tiles = new THREE.Mesh(geometry(built.tiles, built.tileUv), this.tileMaterial);
-      const trim = new THREE.Mesh(geometry(built.trim), this.trimMaterial);
-      tiles.name = `${h.id}-roof`;
-      trim.name = `${h.id}-roof-trim`;
-      tiles.castShadow = trim.castShadow = shadows;
-      tiles.receiveShadow = trim.receiveShadow = true;
-      this.group.add(tiles, trim);
-      this.meshes.set(h.id, { tiles, trim });
+      // Unindexed triangle lists: a house's triangles are its run of vertices.
+      this.spans.set(h.id, { tiles: [tiles.length / 3, built.tiles.length / 3], trim: [trim.length / 3, built.trim.length / 3] });
+      tiles.push(...built.tiles);
+      tileUv.push(...built.tileUv);
+      trim.push(...built.trim);
+    }
+    this.tiles = new THREE.Mesh(withIndex(geometry(tiles, tileUv)), this.tileMaterial);
+    this.trim = new THREE.Mesh(withIndex(geometry(trim)), this.trimMaterial);
+    this.tiles.name = 'house-roof-tiles';
+    this.trim.name = 'house-roof-trim';
+    for (const m of [this.tiles, this.trim]) {
+      m.castShadow = shadows;
+      m.receiveShadow = true;
+      this.group.add(m);
     }
   }
 
   /** Whether house `id`'s roof is on (off while the house is damaged). */
   setHeld(id: string, held: boolean): void {
-    const m = this.meshes.get(id);
-    if (!m) return;
-    m.tiles.visible = m.trim.visible = held;
+    if (!this.spans.has(id) || held === !this.down.has(id)) return;
+    if (held) this.down.delete(id);
+    else this.down.add(id);
+    this.reindex(this.tiles, 'tiles');
+    this.reindex(this.trim, 'trim');
+  }
+
+  /** Whether house `id`'s roof is drawn. */
+  held(id: string): boolean {
+    return this.spans.has(id) && !this.down.has(id);
+  }
+
+  /** Writes the index again with only the standing houses' vertices. */
+  private reindex(mesh: THREE.Mesh, part: 'tiles' | 'trim'): void {
+    const index = mesh.geometry.getIndex()!;
+    const out = index.array as Uint32Array;
+    let n = 0;
+    for (const [id, span] of this.spans) {
+      if (this.down.has(id)) continue;
+      const [start, count] = span[part];
+      for (let v = start; v < start + count; v++) out[n++] = v;
+    }
+    mesh.geometry.setDrawRange(0, n);
+    mesh.visible = n > 0;
+    index.needsUpdate = true;
   }
 
   /** Each frame: the tile textures download once the camera nears a house. */
@@ -191,10 +239,8 @@ export class HouseRoofs {
   dispose(): void {
     this.disposed = true;
     this.group.removeFromParent();
-    for (const { tiles, trim } of this.meshes.values()) {
-      tiles.geometry.dispose();
-      trim.geometry.dispose();
-    }
+    this.tiles.geometry.dispose();
+    this.trim.geometry.dispose();
     this.tileMaterial.dispose();
     this.trimMaterial.dispose();
     for (const t of this.textures) this.assets?.releaseTexture(t);

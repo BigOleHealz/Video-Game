@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MIAMI_DATA_DIR } from './data';
+import { MIAMI_DATA_DIR, MIAMI_ORIGIN } from './data';
 
 const WATER = join(MIAMI_DATA_DIR, 'water');
 const read = <T>(name: string): T => JSON.parse(readFileSync(join(WATER, name), 'utf8')) as T;
@@ -73,8 +73,8 @@ describe('Miami bathymetry grid (#1344)', () => {
     expect(header.cellM).toBe(10);
     expect(header.nodata).toBe(-32768);
     expect(header.datum).toMatch(/NAVD88/);
-    expect(header.originWorld[0] - header.originLocal[0]).toBe(4500);
-    expect(header.originWorld[1] - header.originLocal[1]).toBe(4100);
+    expect(header.originWorld[0] - header.originLocal[0]).toBe(MIAMI_ORIGIN[0]);
+    expect(header.originWorld[1] - header.originLocal[1]).toBe(MIAMI_ORIGIN[1]);
     // The source grid's north-west corner is local (-8600, -2700); any crop moves it by whole cells.
     expect((header.originLocal[0] + 8600) % 10).toBe(0);
     expect((header.originLocal[1] + 2700) % 10).toBe(0);
@@ -210,8 +210,8 @@ describe('Miami ground, bridges, marinas and port', () => {
     const p = read<{ terminalG: { assetStatus: string; stage?: string }; cargoYard: { groups: unknown[]; distinctGroups: number } }>('port.json');
     expect(p.terminalG.assetStatus).toBe('under_construction');
     expect(p.terminalG.stage).toMatch(/steel/i);
-    expect(p.cargoYard.distinctGroups).toBe(25);
-    expect(p.cargoYard.groups).toHaveLength(29);
+    expect(p.cargoYard.distinctGroups).toBe(9);
+    expect(p.cargoYard.groups).toHaveLength(9);
   });
 });
 

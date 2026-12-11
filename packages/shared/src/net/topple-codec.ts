@@ -6,8 +6,8 @@ export const TOPPLE_TYPE = 32;
 /** Most topples one message carries. */
 export const MAX_TOPPLES = 64;
 
-/** Bytes per topple: building u8, storey u8, dir u8, seed u16, start tick u32, stop u8. */
-const TOPPLE_BYTES = 10;
+/** Bytes per topple: building u16 (a lazy district's index carries its slot), storey u8, dir u8, seed u16, start tick u32, stop u8. */
+const TOPPLE_BYTES = 11;
 
 /**
  * Server → everyone in the room: these towers started to topple (or, in a joiner's baseline, toppled and haven't been
@@ -28,7 +28,7 @@ export function writeTopple(m: ToppleMessage, view: DataView, start: number): vo
   const list = m.topples.slice(0, MAX_TOPPLES);
   view.setUint8(o, list.length); o += 1;
   for (const t of list) {
-    view.setUint8(o, t.building); o += 1;
+    view.setUint16(o, t.building); o += 2;
     view.setUint8(o, t.storey); o += 1;
     view.setUint8(o, t.dir); o += 1;
     view.setUint16(o, t.seed & 0xffff); o += 2;
@@ -45,7 +45,7 @@ export function readTopple(view: DataView, start: number, need: (bytes: number) 
   if (o + count * TOPPLE_BYTES > view.byteLength) throw new ToppleCodecError('message truncated');
   const topples: Topple[] = [];
   for (let i = 0; i < count; i++) {
-    const building = view.getUint8(o); o += 1;
+    const building = view.getUint16(o); o += 2;
     const storey = view.getUint8(o); o += 1;
     const dir = view.getUint8(o); o += 1;
     if (dir > 3) throw new ToppleCodecError('bad direction');

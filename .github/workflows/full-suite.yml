@@ -193,7 +193,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A job limit, not a budget: the tests' own timeouts and the budgets inside them are unchanged. The server/low/streaming
+    # job runs the server perf, an asset and client build (~5 min) and two client tests one after another: green runs took
+    # up to 17 min, and slow runners were cancelled at 20 min mid-way through the streaming check (#1580, #1582, 2026-12-11).
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

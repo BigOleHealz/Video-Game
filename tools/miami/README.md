@@ -8,7 +8,12 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 2 | `py/lidar.py heights` | NOAA 2021 Miami-Dade LiDAR, COPC tiles on S3 (`py/lidar-tiles.json` indexes the 282 tiles) | `.cache/heights.json`, `.cache/part-heights.json` |
 | 3 | `py/landmarks.py` | the research packet's landmark and nightlife CSVs at commit `7bc65fb` | `.cache/landmarks.json` (+ `.cache/landmark-crosscheck.json`, county ids, local only) |
 | 4 | `py/build.py` | the three above + Overture places (to pick a landmark's footprint) | `assets/miami/buildings.json`, `landmarks.json`, `meta.json`, `docs/miami/approximations.md` |
-| 5 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-5a`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
+| 5 | `py/handfix.py derive`, then `apply` | NOAA 2021 LiDAR roof plan + the shipped OSM outlines | `py/handfix.json` (committed); `apply` patches `buildings.json`, `meta.json` and the register in place (build.py also applies it) |
+| 6 | `py/coast.py` | `assets/miami/shoreline.json` (NOAA CUSP) + `landuse.json` (OSM beach and sand) | `packages/shared/src/world/miami/coast-data.ts` (the game's Miami lands, MI3) |
+| 7 | `py/blockout.py` | `assets/miami/buildings.json`, `streets.json`, `landuse.json`, `landmarks.json` + the lands in `coast-data.ts` | `packages/shared/src/world/miami/blockout-data.ts` (MI3: buildings as massing, streets, grass and sand, each building's cell and each tile's district; lazy, not in the shared index) and `assets/miami/tiles/index.json` (F1: districts as tile sets, per-tile boxes and counts) |
+| 8 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-6a`, which builds on 5a; 6a photo files are deltas and are layered over 5a, the 6a site-controls table is read as `siteControls`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
+| grid | `py/grid.py` | `assets/miami/buildings.json` | stamps each building's `owner` point (area centroid, or a point inside the footprint) and 64 m `cell` (F1, #1569); build.py and `handfix.py apply` do the same. `--check` fails on stale stamps |
+| move | `py/reframe.py` | the committed data and its recorded `miamiOrigin` | shifts every world coordinate in `assets/miami/` and `py/handfix.json` to `frame.MIAMI_ORIGIN`, in place (then re-run steps 6 and 7). A move is whole 256 m tiles each way. |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
 ```
@@ -18,7 +23,12 @@ python3 overture.py                     # ~30 s cold; cached in tools/miami/.cac
 python3 lidar.py heights --footprints ../.cache/footprints.json --out ../.cache/heights.json --shift 0.25,0.75
 python3 lidar.py heights --footprints ../.cache/building-parts.json --out ../.cache/part-heights.json --shift 0.25,0.75
 python3 landmarks.py
-python3 build.py
+python3 build.py                        # applies py/handfix.json
+python3 handfix.py derive               # only to re-trace: Clevelander outline, tower shafts (~10 s, 25 tiles)
+python3 handfix.py apply                # patch the shipped files without a full rebuild
+python3 coast.py                        # Miami lands -> shared coast-data.ts; also lists buildings and streets over water; --plot out.png draws it
+python3 grid.py                         # owner points + cells into buildings.json (build.py does it too); --check to verify
+python3 blockout.py                     # MI3 blockout -> shared blockout-data.ts + tiles/index.json (run after coast.py); --check to verify
 python3 county_check.py                 # optional, local report
 python3 lidar.py spot                   # optional: the method against the packet's LiDAR controls
 cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appearance vs status, rights
@@ -26,11 +36,15 @@ cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appear
 
 The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it under `.cache/lidar/` (about 4.3 GB for the whole area; ~5 minutes cold). DuckDB's httpfs extension can't be downloaded in cloud sessions, so Overture is read with pyarrow over HTTPS range requests.
 
-**Frame:** UTM 17N, `local x = E − 587042.398`, `z = 2851015.762 − N`, world = local + (4500, 4100). The NAD83(2011) LiDAR sits about 0.25 m east and 0.75 m south of OSM footprints (measured on 390 isolated OSM buildings); `--shift 0.25,0.75` moves outlines by that only while sampling.
+**Frame:** UTM 17N, `local x = E − 587042.398`, `z = 2851015.762 − N`, world = local + `MIAMI_ORIGIN` = (4500, −8188) (north of the original map since 2026-12-11; it was (4500, 4100)). `MIAMI_ORIGIN` is repeated in `py/frame.py`, `src/data.ts` and shared `world/miami/frame.ts`, and a test ties them. The NAD83(2011) LiDAR sits about 0.25 m east and 0.75 m south of OSM footprints (measured on 390 isolated OSM buildings); `--shift 0.25,0.75` moves outlines by that only while sampling.
+
+**Hand fixes (`py/handfix.py`):** outlines OSM gets wrong are redrawn from the LiDAR roof plan (class-6 points rasterised at 0.5 m, fitted with right angles or simplified, ≤ 16 corners, clipped to the neighbours' OSM footprints; `outlineSource: 'lidar-2021-hand'`), and each `tower-in-podium` polygon gets either a shaft part traced from the LiDAR (`pt-lidar-<id>-<n>`) or `towerIds` naming the neighbouring OSM tower whose roof overhangs it.
 
 **Heights:** LiDAR class-6 P90 inside the footprint (2 m in) minus class-2 P50 in a 3–12 m ring, the packet's own method; then published/planned heights for buildings that changed after 2021, OSM tags, levels × 3.2 m, an area estimate. Every record carries `roofSource` and `roofConfidence`; every estimate is in the register.
 
 **Open:** `MSL_NAVD88` (NOAA Virginia Key 8723214 datums) couldn't be looked up: tidesandcurrents.noaa.gov is not on the cloud network allowlist. Put the datums in `py/msl.json` (`{station, epoch, MSL_m, NAVD88_m, MSL_NAVD88_m, source_url}`) and re-run `build.py`.
+
+**Blockout (`py/blockout.py`, MI3):** the buildings of the four districts and the mainland and Miami Beach `outer` ones whose centroid is on a built land (Miami Beach and its sand and north end, Downtown, Spring Garden, Brickell, Brickell Key; never the bay's islands), each as prisms (outline and holes, ground to `roofM`; with OSM parts, the base to the lowest part's roof and each part above it); streets cut at their `bridgeAt`/`tunnelAt` ranges and clipped to those lands; parks and grass clipped to them less the beach, beach and sand to them. Quantised to 0.1 m, varint steps in base64 strings (the format is in the script's docstring and `shared/world/miami/blockout.ts`, which decodes it). Deterministic. `pnpm test -- tools/miami` checks it against the sources (outlines within 0.1 m, the right buildings in, streets on land). The client loads it as its own chunk inside the lazy Miami view; the server's Miami zone imports it (`@game/shared/miami-blockout`).
 
 ## Codex research drops (ingest)
 
@@ -40,6 +54,8 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 | --- | --- | --- |
 | a civic | `py/codex_civic.py` | `civic.json`, civic rows in `landmarks.json`/`buildings.json` |
 | b photos, looks, transit | `py/codex_appearance.py` | `appearance.json`, `transit.json`, `photo-register.json` (references only, no images), `photo-credits.json` |
-| c water, ground, crossings | `py/codex_water.py` | `water/` (bathymetry.bin + json, seawalls, beach, grade breaks, bridges, marinas, port, sources) |
+| c water, ground, crossings | `py/codex_water.py` (+ `codex_water_bathywest.py`, `_bridges.py`, `_port.py`, `_ground.py`, one per 6c dataset, hooked in) | `water/` (bathymetry.bin + json, bathymetry-west.bin + json, seawalls with crest audit, beach, grade breaks, bridges with interstate/Venetian/Signature tables, marinas with X44 bed, port with tunnel portals, berth caps, crane rails, sources) |
 
 New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
+
+Lane c tables are packet-local metres (no world coordinates), so a `MIAMI_ORIGIN` move never touches them; only `water/bathymetry.json`'s `originWorld` is in `reframe.py`'s `FILES`. A dataset whose rows cite a county source is dropped row by row (counts in `water/sources.json`); FDOT values stay. New 7c drop: add its branch to `LANES['c']`, fetch, run `python3 codex_water.py`, then `pnpm exec vitest run tools/miami`.

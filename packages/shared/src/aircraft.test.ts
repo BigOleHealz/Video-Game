@@ -10,8 +10,8 @@ import { AIR_CEILING, FAR_LAND_SOFT, farLandEdge, aircraftCrashDamage, aircraftS
 import { flareLoad } from './flares';
 import { CITY_WITH_BASE, HELIPADS, RUNWAY, RUNWAY_LINEUP_Z, RUNWAY_X, THRESHOLDS } from './world/military';
 import { CITY } from './world/city';
-import { GLADE_ANNEX, SEA_BOUNDS, WATER_LEVEL } from './water';
-import { MIAMI_SEA } from './world/miami/frame';
+import { SEA_BOUNDS, WATER_LEVEL } from './water';
+import { MIAMI_CHANNEL, MIAMI_SEA, miamiToWorld } from './world/miami/frame';
 
 beforeAll(() => initPhysics());
 
@@ -312,8 +312,9 @@ describe('aircraft', () => {
   });
 
   it('the F-35B flown at the edge of the airspace is turned back along it at speed, not stopped dead to fall', () => {
-    // North over the glade annex, whose wall is the airspace's soft edge there.
-    const b = GLADE_ANNEX;
+    // North over Biscayne Bay to the Miami sea's north wall, the airspace's soft edge there (the glade annex's own north
+    // wall opens into the channel to Miami now).
+    const b = MIAMI_SEA;
     const jet = createAircraft(9, (b.west + b.east) / 2, b.north + 100, 0, VehicleModel.F35B, 200);
     Object.assign(jet, { shift: 0, siren: true, speed: 115, vy: 0, steer: 1 });
     const hold = { forward: 1, side: 0, lift: 0, heading: 0, aim: 0, stick: 0 };
@@ -354,7 +355,7 @@ describe('aircraft', () => {
     expect(closest).toBeGreaterThan(-1);
   });
 
-  it('flies freely over Miami, 2 to 7 km south: the airspace follows the sea, not one box round the lands', () => {
+  it('flies freely over Miami, 3 to 10 km north of the map: the airspace follows the sea, not one box round the lands', () => {
     // A helicopter flown west over Brickell goes as far as the same flight over the open channel: no edge holds it back.
     const fly = (x: number, z: number) => {
       const heli = createAircraft(7, x, z, Math.PI / 2, VehicleModel.Apache, 150);
@@ -362,9 +363,11 @@ describe('aircraft', () => {
       for (let i = 0; i < 30 * 5; i++) stepAircraft(heli, { forward: 1, side: 0, lift: 0, heading: 0, aim: 0 }, TICK_DT, true, undefined, undefined, SEA_BOUNDS);
       return Math.hypot(heli.x - x, heli.z - z);
     };
-    expect(fly(-1500, 5000)).toBeCloseTo(fly(3000, 1200), 3);
+    const brickell = miamiToWorld(-6000, 900);
+    // (To the centimetre: positions are 32-bit, so 5 s of steps round a little differently 7 km out than 4 km out.)
+    expect(fly(brickell.x, brickell.z)).toBeCloseTo(fly(3000, MIAMI_CHANNEL.north + 700), 2);
     // And past the Miami sea's west wall it's held back as at any other.
-    const out = createAircraft(7, MIAMI_SEA.west - 50, 5000, Math.PI / 2, VehicleModel.Apache, 150);
+    const out = createAircraft(7, MIAMI_SEA.west - 50, brickell.z, Math.PI / 2, VehicleModel.Apache, 150);
     Object.assign(out, { speed: 60, vy: 0, steer: 1 });
     let furthest = 0;
     for (let i = 0; i < 30 * 20; i++) {
@@ -377,8 +380,10 @@ describe('aircraft', () => {
   it('no playable land stands within the far lands\' soft edge, so flying over the game world is never held back by it', () => {
     for (const l of CITY_WITH_BASE.lands) {
       const pts = l.outline ?? [[l.west, l.north], [l.east, l.north], [l.east, l.south], [l.west, l.south]];
+      // (Real Miami's too: north of the original map no backdrop stands near it. Northgate's tip is 790 m south of its sea.)
       for (const p of pts) expect(farLandEdge(p[0]!, p[1]!)).toBeNull();
     }
+    for (let x = MIAMI_SEA.west; x <= MIAMI_SEA.east; x += 10) expect(farLandEdge(x, MIAMI_SEA.south)).toBeNull();
   });
 
   it('the F-35B holds its flight path with the stick centred, and noses over in a stall', () => {

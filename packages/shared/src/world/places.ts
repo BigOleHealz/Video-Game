@@ -1,10 +1,12 @@
 import { inBay } from '../water';
-import { MIAMI_BEACH_SAND } from './miami/lands';
 import { PLACE_TEXT } from '../net/session-codec';
 import { yawTowards } from '../heli';
 import type { BlockLayout } from './block';
 import { BASE_SPAWN } from './military';
 import { mapPois } from './map';
+import { fromFirstMiamiFrame, miamiToWorld as mi } from './miami/frame';
+import { MIAMI_SPOTS } from './miami/map-points';
+import { MIAMI_TEST_LOOK, MIAMI_TEST_SPOT } from './miami/test-block';
 import { AIRBOAT_BERTHS } from './city';
 import { GLADE_DOCK } from './glades';
 import { boardwalkLegs, BOARDWALK_SPANS, STATION } from './glades-station';
@@ -121,9 +123,33 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'bank', name: 'Bank', poi: 'bank', from: [12, 0] },
   { id: 'marina', name: 'East Quay Marina', poi: 'marina', from: [-1, 4], look: { x: 89, z: -451 } },
   { id: 'military', name: 'Naval Air Station (same as ?military)', x: BASE_SPAWN.x, z: BASE_SPAWN.z, yaw: BASE_SPAWN.yaw },
-  // Real Miami at 1:1, south of the map (docs/MIAMI-ISLAND.md): on Miami Beach's sand by Ocean Drive and 5th, looking
-  // north up the beach (MI1: the ground's placeholder slabs; the real coast and buildings come with MI3).
-  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', x: MIAMI_BEACH_SAND.west + 30, z: 4140, look: { x: MIAMI_BEACH_SAND.west + 10, z: 3700 } },
+  // Real Miami at 1:1, north of the map (docs/MIAMI-ISLAND.md; every spot in packet-local metres, placed by the frame's
+  // miamiToWorld): on Miami Beach's sand by Ocean Drive and 5th, looking
+  // north up the beach (on the sand east of the hotels: the MI3 blockout's buildings stand where MI1's slab was bare).
+  { id: 'miami', name: 'Miami (South Beach, Ocean Drive and 5th)', ...mi(185, 40), look: mi(200, -400) },
+  // MI3's true-scale blockout (every building as plain massing at its real height; docs/MIAMI-ISLAND.md phase MI3).
+  // Ocean Drive at 8th Street, on the Lummus Park side, looking north up the drive past the hotels.
+  { id: 'ocean-drive', name: 'Miami: Ocean Drive at 8th Street', ...MIAMI_SPOTS.oceanDrive, look: mi(103, -500) },
+  // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive (the lawn in front).
+  { id: 'lummus-park', name: 'Miami: Lummus Park lawn', ...MIAMI_SPOTS.lummusPark, look: mi(40, -555) },
+  // Washington Avenue and 5th Street, looking north up the avenue.
+  { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
+  // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
+  // water with Downtown's towers on the right bank and Brickell's on the left.
+  // MI2's lazy-destruction test block (world/miami/test-block.ts), on Flamingo Park's grass west of it, facing it. The
+  // block itself stands only on a local server and client run with MIAMI_TEST_BLOCK=1 and VITE_MIAMI_TEST_BLOCK=1;
+  // elsewhere this is open park ground.
+  { id: 'miami-test-block', name: 'Miami: lazy destruction test block, Flamingo Park (local test only)', ...MIAMI_TEST_SPOT, look: MIAMI_TEST_LOOK },
+  { id: 'miami-river', name: 'Miami: Riverwalk at the Miami River mouth', ...MIAMI_SPOTS.miamiRiver, look: mi(-6000, 510) },
+  // Brickell Key's west side, facing Brickell's towers across the water.
+  { id: 'brickell-key', name: 'Miami: Brickell Key, facing Brickell', ...mi(-5478, 811), look: mi(-5850, 830) },
+  // Brickell Avenue at SE 8th Street, looking north up the avenue towards the river.
+  { id: 'brickell-ave', name: 'Miami: Brickell Avenue at SE 8th Street', ...MIAMI_SPOTS.brickell, look: mi(-5892, 800) },
+  // Brickell Key's south-west seawall (its open south end), looking west across the water at Brickell's bayfront
+  // towers (Panorama ahead, the Four Seasons to the left).
+  { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the water from Brickell Key', ...mi(-5346, 1143), look: mi(-5830, 1230) },
+  // Out on Biscayne Bay south-east of Brickell Key, looking north-west at Brickell Key, Brickell and Downtown.
+  { id: 'bay', name: 'Miami: Biscayne Bay, the skyline from the water', ...mi(-4950, 1550), look: mi(-5750, 900), sea: true },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
@@ -163,7 +189,12 @@ export function resolvePlace(layout: BlockLayout, text: string): PlaceStart | nu
   if (parts.length < 2 || parts.length > 3) return null;
   const nums = parts.map((p) => (/^-?\d+(\.\d+)?$/.test(p) ? Number(p) : NaN));
   if (nums.some((n) => !Number.isFinite(n))) return null;
-  const [x, z, yaw = 0] = nums as [number, number, number?];
+  const [x0, z0, yaw = 0] = nums as [number, number, number?];
+  // A spot outside the world may be a link written before Miami moved north of the map (2026-12-11): hundreds of
+  // tickets and PRs hold `?at=x,z` in that first frame, and nothing else lies where it stood.
+  const moved = inBay(x0, z0, EDGE) ? null : fromFirstMiamiFrame(x0, z0);
+  const x = moved ? moved.x : x0;
+  const z = moved ? moved.z : z0;
   if (!inBay(x, z, EDGE)) return null;
   return { x, z, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), sea: false, id: '' };
 }
