@@ -16,6 +16,7 @@ import { coastGrid } from '../coast-grid';
 import { miamiAtlanticShoreX } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_SEA, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_LANDS, miamiDistance } from './lands';
+import { MIAMI_SPOTS } from './map-points';
 
 beforeAll(() => initPhysics());
 
@@ -58,7 +59,8 @@ describe('real Miami (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(buildSidewalks(layout)).toEqual(buildSidewalks(without));
     expect(dockLadders(layout.lands)).toEqual(dockLadders(without.lands));
     expect(buildingLadders(layout.lands)).toEqual(buildingLadders(without.lands));
-    expect(mapPois(layout)).toEqual(mapPois(without));
+    // The map adds Miami's own places (map.ts, MI3) and moves none of the city's.
+    expect(mapPois(layout).filter((p) => !p.id.startsWith('miami-'))).toEqual(mapPois(without));
     expect(mapRoadGraph(layout)).toEqual(mapRoadGraph(without));
   });
 
@@ -182,5 +184,42 @@ describe('real Miami: the coast as ground (docs/MIAMI-ISLAND.md, MI3)', () => {
     expect(before.colliderCount).toBe(idle);
     physics.dispose();
     before.dispose();
+  });
+});
+
+describe('real Miami on the map (docs/MIAMI-ISLAND.md, MI3)', () => {
+  const pois = mapPois(layout).filter((p) => p.id.startsWith('miami-'));
+
+  it('marks its districts, parks and islands by their real names, once each', () => {
+    const names = pois.map((p) => p.name).sort();
+    expect(names).toEqual(
+      ['Bayfront Park', 'Brickell', 'Brickell Key', 'Downtown Miami', 'Fisher Island', 'Lummus Park', 'Miami River', 'Ocean Drive', 'PortMiami', 'South Beach', 'Venetian Islands', 'Watson Island'].sort(),
+    );
+    expect(new Set(mapPois(layout).map((p) => p.id)).size).toBe(mapPois(layout).length);
+  });
+
+  it('puts every one of them on Miami land, the islands on their own', () => {
+    for (const p of pois) expect(MIAMI_LANDS.some((l) => insideLand(l, p.x, p.z)), p.id).toBe(true);
+    const on = (id: string, name: string) => expect(insideLand(MIAMI_LANDS.find((l) => l.name === name)!, pois.find((p) => p.id === id)!.x, pois.find((p) => p.id === id)!.z), id).toBe(true);
+    on('miami-port', 'Dodge Island');
+    on('miami-fisher-island', 'Fisher Island');
+    on('miami-venetian-islands', 'Di Lido Island');
+    on('miami-watson-island', 'Watson Island');
+    on('miami-brickell-key', BRICKELL_KEY.name);
+    on('miami-brickell', BRICKELL.name);
+    on('miami-downtown', DOWNTOWN_MIAMI.name);
+    on('miami-bayfront-park', DOWNTOWN_MIAMI.name);
+    on('miami-lummus-park', MIAMI_BEACH.name);
+  });
+
+  it('marks the places the ?at= starts use at the same spots', () => {
+    for (const [id, at] of [['ocean-drive', MIAMI_SPOTS.oceanDrive], ['lummus-park', MIAMI_SPOTS.lummusPark], ['south-beach', MIAMI_SPOTS.southBeach]] as const) {
+      const s = placeStart(layout, id)!;
+      expect(Math.hypot(s.x - at.x, s.z - at.z), id).toBeLessThan(2);
+    }
+  });
+
+  it('leaves Miami off a layout without it', () => {
+    expect(mapPois(without).some((p) => p.id.startsWith('miami-'))).toBe(false);
   });
 });

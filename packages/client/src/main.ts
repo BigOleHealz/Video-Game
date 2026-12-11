@@ -7202,6 +7202,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
           .then((loaded) => {
             if (miamiGone) return;
             miamiBlockout = loaded;
+            mapUi.addMiamiBlockout(loaded.data);
             miamiColliders = loaded.colliders;
           })
           .catch((e: unknown) => console.warn('Miami blockout failed to load', e))

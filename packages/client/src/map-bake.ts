@@ -1,4 +1,4 @@
-import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land } from '@game/shared';
+import { STRIP_LANDS, CAY_LANDINGS, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, NP_PIER, northPointPier, northPointWalks, walkHalf, CUL_DE_SAC_RADIUS, GLADE_BOX, GLADE_MOUND_LAND, GLADE_STEP, GLADES_LANDS, gladeField, GladeZone, landBounds, type BlockLayout, type Land, type MiamiBlockout } from '@game/shared';
 
 /** The map's palette. Water is the background, so a bay shows as the dark between the islands. */
 export const MAP_COLOURS = {
@@ -10,6 +10,8 @@ export const MAP_COLOURS = {
   road: '#c9ced4',
   building: '#2a3135',
   trail: '#e6d7a8',
+  park: '#3d5a33',
+  street: '#8e959b',
 } as const;
 
 export interface BakedMap {
@@ -189,6 +191,96 @@ export function bakeGlade(layout: BlockLayout): BakedMap {
     ctx.fill();
   }
   return { canvas, x0, z0, scale };
+}
+
+/** The longest side of Miami's map image (px): one canvas, inside every phone's canvas limits (~10 MB of pixels). */
+export const MIAMI_MAP_PX = 2048;
+
+/** The lands real Miami's map image draws (docs/MIAMI-ISLAND.md section 8): the Miami zone's, never on bakeMap's images. */
+export const miamiMapLands = (layout: Pick<BlockLayout, 'lands'>): Land[] => layout.lands.filter((l) => l.zone === 'miami');
+
+/**
+ * Real Miami's own map image (docs/MIAMI-ISLAND.md, MI3): its lands from their coast outlines, ~9 by 5.6 km at about
+ * 4.3 m a pixel, with the open water left clear (the map's background is the sea). Null for a layout without Miami.
+ * Its streets and parks come later, from the lazy blockout (drawMiamiBlockout), so its data stays out of the first download.
+ */
+export function bakeMiami(layout: Pick<BlockLayout, 'lands'>): BakedMap | null {
+  const lands = miamiMapLands(layout);
+  if (!lands.length) return null;
+  const box = landBounds(lands);
+  const x0 = box.west - PAD;
+  const z0 = box.north - PAD;
+  const scale = MIAMI_MAP_PX / Math.max(box.east - box.west + PAD * 2, box.south - box.north + PAD * 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(MIAMI_MAP_PX, Math.ceil((box.east - box.west + PAD * 2) * scale));
+  canvas.height = Math.min(MIAMI_MAP_PX, Math.ceil((box.south - box.north + PAD * 2) * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { canvas, x0, z0, scale };
+  ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -z0 * scale);
+  ctx.lineJoin = 'round';
+  const coast = (l: Land) => {
+    ctx.beginPath();
+    l.outline!.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)));
+    ctx.closePath();
+  };
+  // The shallows' band round every shore, then the land (the Atlantic beach in sand).
+  ctx.strokeStyle = MAP_COLOURS.shore;
+  ctx.lineWidth = 16;
+  for (const l of lands) {
+    coast(l);
+    ctx.stroke();
+  }
+  for (const l of lands) {
+    coast(l);
+    ctx.fillStyle = l.kind === 'sand' ? MAP_COLOURS.sand : MAP_COLOURS.land;
+    ctx.fill();
+  }
+  return { canvas, x0, z0, scale };
+}
+
+/** A street this wide (m) or more is a main road on Miami's map: drawn bolder, and over the side streets. */
+const MIAMI_MAIN_STREET = 8;
+/** Narrower than this (m) is a service lane or a driveway: left off the map. */
+const MIAMI_SIDE_STREET = 5;
+
+/**
+ * Draws Miami's blockout onto its map image once the lazy Miami chunk has it (main.ts, on loadMiamiBlockout): parks and
+ * beaches, the side streets thin, the main streets (8 m and wider) bold. Paved walks and service lanes are left off.
+ */
+export function drawMiamiBlockout(tile: BakedMap, d: Pick<MiamiBlockout, 'streetKind' | 'streetWidth' | 'streetStart' | 'streetXz' | 'useKind' | 'useRing' | 'useRingStart' | 'useXz'>): void {
+  const ctx = tile.canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(tile.scale, 0, 0, tile.scale, -tile.x0 * tile.scale, -tile.z0 * tile.scale);
+  for (let i = 0; i < d.useKind.length; i++) {
+    ctx.beginPath();
+    for (let r = d.useRing[i]!; r < d.useRing[i + 1]!; r++) {
+      for (let v = d.useRingStart[r]!; v < d.useRingStart[r + 1]!; v++) {
+        const [x, z] = [d.useXz[v * 2]!, d.useXz[v * 2 + 1]!];
+        if (v === d.useRingStart[r]) ctx.moveTo(x, z);
+        else ctx.lineTo(x, z);
+      }
+      ctx.closePath();
+    }
+    ctx.fillStyle = d.useKind[i] === 1 ? MAP_COLOURS.sand : MAP_COLOURS.park;
+    ctx.fill('evenodd');
+  }
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const px = 1 / tile.scale;
+  for (const main of [false, true]) {
+    ctx.strokeStyle = main ? MAP_COLOURS.road : MAP_COLOURS.street;
+    for (let i = 0; i < d.streetKind.length; i++) {
+      const w = d.streetWidth[i]!;
+      if (d.streetKind[i] !== 0 || w < MIAMI_SIDE_STREET || (w >= MIAMI_MAIN_STREET) !== main) continue;
+      ctx.lineWidth = Math.max(w, (main ? 1.6 : 0.8) * px);
+      ctx.beginPath();
+      for (let v = d.streetStart[i]!; v < d.streetStart[i + 1]!; v++) {
+        if (v === d.streetStart[i]) ctx.moveTo(d.streetXz[v * 2]!, d.streetXz[v * 2 + 1]!);
+        else ctx.lineTo(d.streetXz[v * 2]!, d.streetXz[v * 2 + 1]!);
+      }
+      ctx.stroke();
+    }
+  }
 }
 
 /** Frees the bitmap. */
