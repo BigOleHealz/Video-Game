@@ -333,6 +333,9 @@ for (const tier of ['low', 'medium'] as const) {
     let trafficWorst = 0;
     // Draws without cars and people: the same every run, so a PR's report compares like with like (traffic moves ±10).
     let worldDraws = 0;
+    // What the heaviest frame without traffic drew, by scene group: the world count moves ±10k run to run (what flies,
+    // swims or loads past the spawn), so a failure says what it was (CI read 633k on main where a local run reads 613k).
+    let worldGroups: Groups | undefined;
     if (tier === 'low') {
       trafficWorst = await game<number>(page, 'return g.trafficWorst()');
       await game(page, 'g.hideTraffic = true');
@@ -340,7 +343,8 @@ for (const tier of ['low', 'medium'] as const) {
         await game(page, `g.setTime(${hour})`);
         await page.waitForTimeout(300);
         await buildView();
-        const frame = await worstFrame(page);
+        const { worst: frame, groups: seen } = await worstFrameAndGroups(page);
+        if (frame.triangles > worldTriangles) worldGroups = seen;
         worldTriangles = Math.max(worldTriangles, frame.triangles);
         worldDraws = Math.max(worldDraws, frame.drawCalls);
       }
@@ -363,7 +367,7 @@ for (const tier of ['low', 'medium'] as const) {
       noon: frames[12],
       night: frames[21],
       groups: { noon: groups[12], night: groups[21] },
-      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst } : {}),
+      ...(tier === 'low' ? { worldDraws, worldTriangles, trafficWorst, worldGroups } : {}),
       textureMb: +(Math.max(frames[12]!.texturesSize, frames[21]!.texturesSize) / MB).toFixed(1),
       // Where the texture memory goes when it's over: the largest textures on the GPU (client/src/texture-ledger.ts).
       largestTextures: textures.slice(0, 12).map((t) => `${(t.bytes / MB).toFixed(1)} MB ${t.width}x${t.height} ${t.kind} ${t.label}`),
