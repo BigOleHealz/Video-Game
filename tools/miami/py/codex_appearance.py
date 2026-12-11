@@ -29,7 +29,7 @@ from codex_sources import Source, is_county, read_csv, resolve, reject_county
 from frame import ROOT
 
 OUT_DIR = ROOT / "assets" / "miami"
-LANE_FOLDERS = ("handoff-4b", "handoff-5b", "handoff-6b")
+LANE_FOLDERS = ("handoff-4b", "handoff-5b", "handoff-6b", "handoff-7b")
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 URL_FIELD = re.compile(r"url|source", re.I)
 
