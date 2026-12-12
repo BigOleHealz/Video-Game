@@ -9,7 +9,7 @@ Every requirement for the real Miami area, where it comes from, and the ticket t
 - **Writing or splitting a ticket:** move the ids with the work and update the *Tickets* cell in the same docs PR. A row may sit on several tickets; none may sit on none.
 - **A new requirement** (owner decision, new data, new spec section) gets a new row and a ticket in the same change. A row with no ticket is a bug in the plan.
 - **Standing rule** rows apply to every Miami ticket through the rules block at the bottom of each ticket body: the owner merges Miami build PRs, one fresh subagent per landmark, real-game screenshots with a `?at=` link, handoff comments, no county data, budgets never raised, no new real lights, at most 8 vertex buffers.
-- **Built** rows were delivered by MI0 (#1192, PR #1210) or MI1 (#1193, PR #1211), both merged, or MI2 (#1194, PR #1213, awaiting the owner). Their tests guard them; later tickets must not break them.
+- **Built** rows were delivered by MI0 (#1192, PR #1210) or MI1 (#1193, PR #1211), both merged, or MI2 (#1194, PR #1213, awaiting the owner), or MI4 rebuilt by F2 (#1570, awaiting the owner). Their tests guard them; later tickets must not break them.
 - The *Tickets* column is generated from the ticket bodies' *Requirements covered* sections; regenerate it rather than hand-editing when many tickets change.
 
 Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows, `DECO-*`); the research packet `docs/miami-recreation/data/` (incl. `islands/`); the shipped landmark table `assets/miami/landmarks.json` (one row per landmark: its visual, crown and night notes); Codex handoff 2, `docs/miami-recreation/handoff-2/`; and gaps found while auditing the tickets (`ticket`, `AUD-*`).
@@ -18,8 +18,8 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 863 |
-| Built | 71 |
+| Ticketed | 856 |
+| Built | 78 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
@@ -72,9 +72,9 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-3-9 | Miami Beach ends at a natural inlet at the Collins Canal (Dade Blvd), ~300 m north of 17th St, as a real beach and land tail; no Mid-Beach land in the channel. *(§3 (Where it goes))* | world | [#1193], [#1218] | Ticketed |
 | SPEC-3-10 | The mainland beyond the detail areas (Little Havana, the Roads, Edgewater) is real Land to the sea wall with low-detail solid massing (kit far shell from the same footprints) and roads ending in closed ramps or dead ends. *(§3 (Where it goes))* | world | [#1219], [#1221], [#1416], [#1417], [#1418], [#1419], [#1420] | Ticketed |
 | SPEC-3-11 | Past the west and north walls the mainland may continue as a far region meeting the Westshore backdrop (ends z 1780), with that seam exempt from farLandEdge so aircraft over playable Brickell aren't pushed back. *(§3 (Where it goes))* | world | [#1421] | Ticketed |
-| SPEC-3-12 | The MacArthur Causeway is driveable and links Downtown to South Beach via Watson Island. *(§3 (Where it goes))* | gameplay | [#1227] | Ticketed |
+| SPEC-3-12 | The MacArthur Causeway is driveable and links Downtown to South Beach via Watson Island. *(§3 (Where it goes))* | gameplay | [#1227] | Built (F2 #1570, PR awaiting the owner) |
 | SPEC-3-13 | Watson, Star, Palm, Hibiscus, Dodge (PortMiami) and Fisher are real solid Lands with real outlines and low-detail dressing: boats run aground on them and players can land. *(§3 (Where it goes))* | world | [#1193], [#1482], [#1486], [#1487], [#1488], [#1489], [#1494], [#1495] | Ticketed |
-| SPEC-3-14 | The Venetian and Rickenbacker causeways exist as short driveable stubs that end cleanly at the edge. *(§3 (Where it goes))* | gameplay | [#1231] | Ticketed |
+| SPEC-3-14 | The Venetian and Rickenbacker causeways exist as short driveable stubs that end cleanly at the edge. *(§3 (Where it goes))* | gameplay | [#1231] | Built (F2 #1570, PR awaiting the owner) |
 | SPEC-3-15 | South Pointe (south of 5th St, outside the packet) is a simplified park plus the Government Cut jetty from Overture/OSM. *(§3 (Where it goes))* | world | [#1218], [#1436] | Ticketed |
 | SPEC-4-1 | Free Roam rooms offer 'Start in Miami' next to the usual spawn (home screen and lobby), server-validated like ?at=. *(§4 (Getting there))* | gameplay | [#1311] | Ticketed |
 | SPEC-4-2 | ?at= places drop a player straight into Miami. *(§4 (Getting there))* | gameplay | [#1225], [#1515] | Ticketed |
@@ -216,13 +216,13 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-10-MI3-P6 | ?at=brickell-ave added to PLACES and drops the player at the spot. *(§10 Phases table, MI3 places)* | names | [#1225] | Ticketed |
 | SPEC-10-MI3-P7 | ?at=south-beach added to PLACES and drops the player at the spot. *(§10 Phases table, MI3 places)* | names | [#1225] | Ticketed |
 | SPEC-10-MI3-9 | MI3 gate: owner review 1 (scale and placement) approved before anything is dressed. *(§10 Phases table, MI3)* | process | [#1226] | Ticketed |
-| SPEC-10-MI4-1 | MacArthur Causeway: paired high carriageways from the LiDAR profile, 752/748 m structures, repeated thin piers, lamps. *(§10 Phases table, MI4)* | world | [#1227] | Ticketed |
+| SPEC-10-MI4-1 | MacArthur Causeway: paired high carriageways from the LiDAR profile, 752/748 m structures, repeated thin piers, lamps. *(§10 Phases table, MI4)* | world | [#1227] | Built (F2 #1570, PR awaiting the owner) |
 | SPEC-10-MI4-2 | South Miami Avenue bridge pair. *(§10 Phases table, MI4)* | world | [#1228] | Ticketed |
 | SPEC-10-MI4-3 | Brickell Avenue drawbridge on the existing drawbridge system. *(§10 Phases table, MI4)* | world | [#1229] | Ticketed |
 | SPEC-10-MI4-4 | Brickell Key Drive bridge. *(§10 Phases table, MI4)* | world | [#1230] | Ticketed |
-| SPEC-10-MI4-5 | Venetian and Rickenbacker causeway stubs. *(§10 Phases table, MI4)* | world | [#1231] | Ticketed |
+| SPEC-10-MI4-5 | Venetian and Rickenbacker causeway stubs. *(§10 Phases table, MI4)* | world | [#1231] | Built (F2 #1570, PR awaiting the owner) |
 | SPEC-10-MI4-6 | I-395/I-95 viaducts as solid scenery at the edge. *(§10 Phases table, MI4)* | world | [#1233] | Ticketed |
-| SPEC-10-MI4-7 | Place ?at=macarthur. *(§10 Phases table, MI4)* | names | [#1227] | Ticketed |
+| SPEC-10-MI4-7 | Place ?at=macarthur. *(§10 Phases table, MI4)* | names | [#1227] | Built (F2 #1570, PR awaiting the owner) |
 | SPEC-10-MI4-8 | MI4 gate: every bridge deck within 0.3 m of the LiDAR samples (test). *(§10 Phases table, MI4)* | test | [#1227], [#1228], [#1229], [#1230] | Ticketed |
 | SPEC-10-MI5-1 | New Deco kit pieces and materials built from the Deco spec list. *(§10 Phases table, MI5)* | visual | [#1234] | Ticketed |
 | SPEC-10-MI5-2 | Four hero hotels first, one subagent each: the Brooklyner (Clevelander), the Breakwaiter (Breakwater), the Coloni (Colony), the Cardoza (Cardozo); Casa Casualina moves to MI6. *(§10 Phases table, MI5)* | visual | [#1235], [#1236], [#1237], [#1238], [#1251] | Ticketed |
@@ -330,7 +330,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DATA-AT-bay-skyline | `?at=bay-skyline` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI3. *(§10 phase table)* | data | [#1225], [#1515] | Ticketed |
 | DATA-AT-brickell-ave | `?at=brickell-ave` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI3. *(§10 phase table)* | data | [#1225], [#1515] | Ticketed |
 | DATA-AT-south-beach | `?at=south-beach` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI3. *(§10 phase table)* | data | [#1225], [#1515] | Ticketed |
-| DATA-AT-macarthur | `?at=macarthur` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI4. *(§10 phase table)* | data | [#1227], [#1515] | Ticketed |
+| DATA-AT-macarthur | `?at=macarthur` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI4. *(§10 phase table)* | data | [#1227], [#1515] | Built (F2 #1570, PR awaiting the owner) |
 | DATA-AT-brooklyner | `?at=brooklyner` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI5. *(§10 phase table)* | data | [#1235], [#1515] | Ticketed |
 | DATA-AT-breakwaiter | `?at=breakwaiter` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI5. *(§10 phase table)* | data | [#1236], [#1515] | Ticketed |
 | DATA-AT-delano | `?at=delano` is in `PLACES` (shared/world/places.ts) and drops a fresh character at its spot, added in MI6. *(§10 phase table)* | data | [#1263], [#1266], [#1515] | Ticketed |
@@ -667,7 +667,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | PKT-VIS-23 | SLS Brickell (1300 S Miami Ave) and SLS Lux (801 S Miami Ave) are separate landmarks at their own addresses. *(§Brickell and Downtown)* | data | [#1461], [#1463] | Ticketed |
 | PKT-VIS-24 | Riverfront: dark water and a hard quay with a narrow palm-lined edge under lower plinths and tall shafts. *(§Brickell and Downtown)* | visual | [#1219], [#1298], [#1465], [#1466] | Ticketed |
 | PKT-VIS-25 | Brickell Avenue Bridge: pale masonry control volumes, dark green steel beneath, repeating low pale railings and fender piles. *(§Brickell and Downtown)* | visual | [#1229] | Ticketed |
-| PKT-VIS-26 | MacArthur Causeway rises much higher than the Venetian spans, on repeated thin piers. *(§Brickell and Downtown)* | visual | [#1227] | Ticketed |
+| PKT-VIS-26 | MacArthur Causeway rises much higher than the Venetian spans, on repeated thin piers. *(§Brickell and Downtown)* | visual | [#1227] | Built (F2 #1570, PR awaiting the owner) |
 | PKT-VIS-27 | At night MacArthur has evenly spaced warm-white roadway lamps whose light mirrors across the water. *(§Brickell and Downtown)* | visual | [#1227] | Ticketed |
 | PKT-VIS-28 | Waldorf Astoria completed view: the staggered stack carried through the ninth offset cube, cubes of visibly unequal overhang, reflective blue-silver glazing, per BAMO's full-exterior description. *(§Construction and finished alternatives)* | visual | [#1288] | Ticketed |
 | PKT-VIS-29 | Cipriani completed view: soft curved narrow silhouette, nearly full-height glass body with thin horizontal bands, stepped upper lines and the finished crown, no staging above the glazing. *(§Construction and finished alternatives)* | visual | [#1289] | Ticketed |

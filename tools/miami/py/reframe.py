@@ -8,6 +8,7 @@ re-serialised, so only the moved numbers change). Then the generated game module
     # 1. change MIAMI_ORIGIN in py/frame.py, shared world/miami/frame.ts and tools/miami/src/data.ts (a test ties them)
     cd tools/miami/py && python3 reframe.py      # moves the JSON
     python3 coast.py && python3 blockout.py      # rebuilds coast-data.ts, coast-lands.ts and blockout-data.ts
+    python3 crossings_bake.py                    # rebuilds crossings-data.ts (and re-bakes against the coast)
 
 Rules for a move (a test in shared world/miami/miami.test.ts holds them):
 - A translation only, never a rotation or a scale.
@@ -44,6 +45,10 @@ FILES = {
     frame.OUT / "civic.json": RINGS + ("outlineSite", "cropWorld", "xz", "start", "end"),
     frame.OUT / "water" / "bathymetry.json": ("originWorld",),
     frame.TOOL / "py" / "handfix.json": RINGS + ("osmOutline",),
+    # MI4's crossings (#1570): the carriageways' centrelines, and the manifest's routing ends. crossings_bake.py rebuilds
+    # the game's module (crossings-data.ts) from the moved JSON.
+    frame.OUT / "crossings.json": ("points",),
+    frame.TOOL / "py" / "crossings-manifest.json": ("from", "to"),
 }
 
 # 64 m cell indices (F1, #1569: grid.py stamps `cell` beside each building's `owner` point): moved by the shift in

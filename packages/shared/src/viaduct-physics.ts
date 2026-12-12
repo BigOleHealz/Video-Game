@@ -10,6 +10,12 @@ export const buildViaductIndex = (viaducts: readonly Viaduct[]): ViaductIndex =>
 /** A static box for a viaduct: its centre, half extents (x along the run, y up, z across) and its turn. */
 export interface ViaductCollider {
   kind: 'deck' | 'barrier';
+  /**
+   * A barrier piece's ends that meet the next piece's road face where the road bends (1 its start, 2 its end): a car
+   * sliding past such a joint meets the corner exactly on its path, and the hit takes the face's normal there
+   * (Physics.sweepBox), not the box end's, so it glances on instead of stopping dead. A free end (a gap) is a real end.
+   */
+  joined?: number;
   x: number;
   y: number;
   z: number;
@@ -34,13 +40,20 @@ export function runQuat(dx: number, dz: number, grade: number): { x: number; y: 
  * deep (people stand on its top; shots meet its underside), and a barrier each side where the side has one, split at
  * the gaps where ramps leave and join. A run's pieces overlap a little at the joins so nothing slips between them.
  */
-export function viaductColliders(viaducts: readonly Viaduct[]): ViaductCollider[] {
+export function viaductColliders(viaducts: readonly Viaduct[], maxTurn?: number, tolerance?: number): ViaductCollider[] {
   const out: ViaductCollider[] = [];
   for (const v of viaducts) {
-    for (const { i0, i1 } of viaductRuns(v)) {
+    const runs = viaductRuns(v, maxTurn, tolerance);
+    const dirOf = (r: number): [number, number] => {
+      const { i0, i1 } = runs[r]!;
+      const [a, b] = [v.points[i0]!, v.points[i1]!];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return [(b.x - a.x) / len, (b.z - a.z) / len];
+    };
+    runs.forEach(({ i0, i1 }, r) => {
       const [a, b] = [v.points[i0]!, v.points[i1]!];
       const len = Math.hypot(b.x - a.x, b.z - a.z);
-      if (len < 1e-6) continue;
+      if (len < 1e-6) return;
       const [dx, dz] = [(b.x - a.x) / len, (b.z - a.z) / len];
       const grade = (b.h - a.h) / len;
       const q = runQuat(dx, dz, grade);
@@ -55,14 +68,32 @@ export function viaductColliders(viaducts: readonly Viaduct[]): ViaductCollider[
       const s0 = v.s[i0]!;
       const s1 = v.s[i1]!;
       for (const side of [-1, 1] as const) {
+        // The barrier's road face, `face` right of the centreline: where this run's face line meets the one before
+        // (at its start) and after (at its end), as distance along this run. Pieces end there exactly, so where the
+        // road bends the faces meet in a clean corner, with no box end standing proud of the next face for a car
+        // sliding along it to catch on (they overlap behind the face instead).
+        const face = side * (v.width / 2 - VIADUCT_BARRIER_WIDTH);
+        const mitre = (other: number, end: 0 | 1): number | undefined => {
+          if (other < 0 || other >= runs.length) return undefined;
+          const [ox, oz] = dirOf(other);
+          // d t - o t' = (n_o - n) face, n = (-dz, dx) right of travel; t = (w x o) / (d x o).
+          const [wx, wz] = [(-oz + dz) * face, (ox - dx) * face];
+          const den = dx * oz - dz * ox;
+          const t = Math.abs(den) < 1e-6 ? 0 : Math.max(-2, Math.min(2, (wx * oz - wz * ox) / den));
+          return end === 0 ? t : len + t;
+        };
         // Split the run at its gaps: barrier pieces only where the side has one.
         const cuts = [s0, ...v.gaps.filter((g) => g.side === side).flatMap((g) => [g.s0, g.s1]).filter((c) => c > s0 && c < s1), s1].sort((p, r) => p - r);
         for (let k = 0; k + 1 < cuts.length; k++) {
           const [c0, c1] = [cuts[k]!, cuts[k + 1]!];
           if (c1 - c0 < 0.05 || !hasBarrier(v, side, (c0 + c1) / 2)) continue;
-          const f0 = (c0 - s0) / (s1 - s0);
-          const f1 = (c1 - s0) / (s1 - s0);
-          const fm = (f0 + f1) / 2;
+          // Plan distances along the run: mitred onto the neighbouring run's piece, or a little past a gap's edge.
+          const m0 = k === 0 && hasBarrier(v, side, s0 - 0.05) ? mitre(r - 1, 0) : undefined;
+          const m1 = k + 2 === cuts.length && hasBarrier(v, side, s1 + 0.05) ? mitre(r + 1, 1) : undefined;
+          const t0 = m0 ?? ((c0 - s0) / (s1 - s0)) * len - 0.1;
+          const t1 = m1 ?? ((c1 - s0) / (s1 - s0)) * len + 0.1;
+          if (t1 - t0 < 0.05) continue;
+          const fm = (t0 + t1) / 2 / len;
           // A median barrier's back reaches across the gap to its twin's (Viaduct.backing).
           const back = v.backing?.side === side ? v.backing.width : 0;
           const off = side * (v.width / 2 - VIADUCT_BARRIER_WIDTH / 2 + back / 2);
@@ -70,10 +101,11 @@ export function viaductColliders(viaducts: readonly Viaduct[]): ViaductCollider[
           const [cx, cz] = [a.x + (b.x - a.x) * fm - dz * off, a.z + (b.z - a.z) * fm + dx * off];
           const ch = a.h + (b.h - a.h) * fm;
           const bh = VIADUCT_BARRIER / 2;
-          out.push({ kind: 'barrier', x: cx + ux * bh, y: ch + uy * bh, z: cz + uz * bh, hx: ((f1 - f0) * len * slope) / 2 + 0.1, hy: bh, hz: (VIADUCT_BARRIER_WIDTH + back) / 2, q });
+          const joined = (m0 === undefined ? 0 : 1) | (m1 === undefined ? 0 : 2);
+          out.push({ kind: 'barrier', ...(joined ? { joined } : {}), x: cx + ux * bh, y: ch + uy * bh, z: cz + uz * bh, hx: ((t1 - t0) * slope) / 2, hy: bh, hz: (VIADUCT_BARRIER_WIDTH + back) / 2, q });
         }
       }
-    }
+    });
   }
   return out;
 }

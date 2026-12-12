@@ -10,7 +10,7 @@ import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
 import { withMiamiTestBlock, DISTRICT_REACH, DISTRICT_SLACK, districtDistance, type DestructibleBuilding } from '@game/shared';
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
-import { miamiDataMismatch, MIAMI_PREDICT_REACH, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_TILE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance } from '@game/shared';
+import { miamiDataMismatch, MIAMI_PREDICT_REACH, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_TILE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance, type ZoneCrossings } from '@game/shared';
 import type { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import type { MiamiBlockoutLoaded, MiamiMaterials, MiamiView } from './miami/miami-view';
 import { MiamiHold } from './miami/hold';
@@ -771,13 +771,15 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const miamiHoldTimer = new MiamiHold(15_000);
   /** Miami's buildings for the prediction world (blockout-physics.ts): ready once the blockout's data is in. */
   let miamiColliders: BlockoutColliders | null = null;
-  /** Brings in Miami's coast rings (miami/coast.ts, a lazy chunk; kept for the page once in). */
+  /** Miami's crossing colliders (world/miami/crossings-physics.ts), from the coast's chunk: the prediction world's zone opens with them. */
+  let miamiCrossings: ZoneCrossings | null = null;
+  /** Brings in Miami's coast rings and its crossings (miami/coast.ts, a lazy chunk; kept for the page once in). */
   let miamiCoastLoading = false;
   const loadMiamiCoast = (): void => {
-    if (miamiCoastLoading || miamiCoastReady()) return;
+    if (miamiCoastLoading || (miamiCoastReady() && miamiCrossings)) return;
     miamiCoastLoading = true;
     void import('./miami/coast')
-      .then(({ provideCoast }) => provideCoast())
+      .then(({ provideCoastZone }) => (miamiCrossings = provideCoastZone()))
       .catch((e: unknown) => console.warn('Miami coast failed to load', e))
       .finally(() => (miamiCoastLoading = false));
   };
@@ -4975,16 +4977,17 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       const miami = miamiDistance(predictor.state.x, predictor.state.z, MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK + 1);
       miamiPlayerNear = miami <= MIAMI_ZONE_REACH;
       // (Not before the coast's rings are in: until then its lands are stand-in hulls, miami/coast.ts.)
-      if (miamiPlayerNear && !miamiCoastReady()) loadMiamiCoast();
+      const miamiCoast = miamiCoastReady() && miamiCrossings !== null;
+      if (miamiPlayerNear && !miamiCoast) loadMiamiCoast();
       // Until its coast and buildings are in round us, the player stands (miamiHold): a place link straight into Miami.
       // A hold that outlasts 15 s (the coast or blockout failed to load, and keeps failing) gives up and says
       // so, rather than standing the player there for good.
-      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoastReady() || !miamiColliders), now);
-      if (miamiPlayerNear && miamiCoastReady()) {
-        // Its ground and seawalls, then its buildings once the data is in: a share a frame, nearest the player first
+      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoast || !miamiColliders), now);
+      if (miamiPlayerNear && miamiCoast) {
+        // Its ground, seawalls and crossings, then its buildings once the data is in: a share a frame, nearest the player first
         // (all at once within 40 m), in the tiles within MIAMI_PREDICT_REACH of the player, freed a tile's width past it
         // (residency.ts: only the player and their vehicle are predicted here; the server's zone holds more).
-        sim.physics.openZone('miami');
+        sim.physics.openZone('miami', miamiCrossings!);
         sim.physics.fillZone('miami', [predictor.state], 80, 40, MIAMI_PREDICT_REACH);
         sim.physics.trimZone('miami', [predictor.state], MIAMI_PREDICT_REACH + MIAMI_TILE_SLACK, 2);
         miamiColliders?.build(sim.physics, [predictor.state], 600, 40, MIAMI_PREDICT_REACH);
@@ -7428,7 +7431,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
               // ?groundtest (or ?groundtest=6, its height in m): Miami drawn on a test hill (world/miami/ground-mesh.ts
               // miamiTestHill; the drawing only, not the physics).
               const hill = new URLSearchParams(location.search).get('groundtest');
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id));
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), profile.tier !== 'low', hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id));
               world.scene.add(miamiView.group);
             }
           })
