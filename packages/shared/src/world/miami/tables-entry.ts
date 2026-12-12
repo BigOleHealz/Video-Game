@@ -8,3 +8,5 @@ export * from './ground-store';
 export * from './places';
 export * from './furniture';
 export * from './waterfront';
+export * from './street-lights';
+export * from './lamps-table';

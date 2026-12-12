@@ -2,9 +2,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { inflateRaw } from 'node:zlib';
-import { MiamiGroundStore, readMiamiTable, type Inflate, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
+import { MiamiGroundStore, readMiamiLamps, readMiamiTable, type Inflate, type MiamiLampRecords, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
 
-const inflate: Inflate = (bytes) => new Promise((done, fail) => inflateRaw(bytes, (error, out) => (error ? fail(error) : done(new Uint8Array(out.buffer, out.byteOffset, out.byteLength)))));
+/** zlib's raw inflate on libuv's pool (a table's sections). */
+export const inflate: Inflate = (bytes) => new Promise((done, fail) => inflateRaw(bytes, (error, out) => (error ? fail(error) : done(new Uint8Array(out.buffer, out.byteOffset, out.byteLength)))));
 
 /**
  * Real Miami's data tables on the server (#1551, docs/miami/ARCHITECTURE.md section 2 "Data tables"): one loader a
@@ -18,6 +19,7 @@ export class MiamiTables {
   private manifest: Promise<Record<string, MiamiTableEntry>> | null = null;
   private readonly files = new Map<MiamiTableId, Promise<MiamiTableFile>>();
   private ground: Promise<MiamiGroundStore> | null = null;
+  private lampRecords: Promise<MiamiLampRecords> | null = null;
   /** Tables read and decoded so far (tests: once a process, however many rooms). */
   reads = 0;
 
@@ -58,6 +60,13 @@ export class MiamiTables {
     this.ground ??= this.load('miami/ground').then((file) => new MiamiGroundStore(file, inflate));
     this.ground.catch(() => (this.ground = null));
     return this.ground;
+  }
+
+  /** The street lights (miami/lamps, #1440), decoded once a process (~14k records, a few hundred KB) and shared. */
+  lamps(): Promise<MiamiLampRecords> {
+    this.lampRecords ??= this.load('miami/lamps').then((file) => readMiamiLamps(file, inflate));
+    this.lampRecords.catch(() => (this.lampRecords = null));
+    return this.lampRecords;
   }
 }
 

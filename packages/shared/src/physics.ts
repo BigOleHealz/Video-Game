@@ -1689,9 +1689,10 @@ export class PhysicsWorld {
     }
   }
 
-  /** Frees everything the zone's pieces made, and its meshes (addZoneMesh), and closes it. True if it was open. */
+  /** Frees everything the zone's pieces made, its meshes (addZoneMesh) and posts (addZonePosts), and closes it. True if it was open. */
   freeZone(zone: NonNullable<Land['zone']>): boolean {
     this.freeZoneMeshes(zone);
+    this.freeZonePosts(zone);
     const open = this.zonesOpen.get(zone);
     if (!open) return false;
     if (this.viaducts !== this.coreViaducts) {
@@ -1748,6 +1749,63 @@ export class PhysicsWorld {
     if (!tiles) return;
     for (const c of tiles.values()) this.world.removeCollider(c, false);
     this.zoneMeshes.delete(zone);
+    this.dirty = true;
+  }
+
+  /**
+   * Static upright posts added to a zone (Miami's street lights, world/miami/lamp-physics.ts), a group a key (a 64 m
+   * cell's posts), while it's open. Plain static colliders with no body, like every other fixed collider here (Rapier
+   * treats a parentless collider as fixed to the world): a fixed body a cell would only add a body to step and free.
+   */
+  private readonly zonePosts = new Map<string, Map<number, RAPIER.Collider[]>>();
+  /** Posts held by every open zone, kept as they're added and freed (zonePostCount). */
+  private readonly zonePostTotals = new Map<string, number>();
+
+  /**
+   * Adds a group of static cylinders standing on their bases to an open zone under one key (a cell of Miami's lamp
+   * posts: solid to walkers, cars, boats, aircraft and shots; the camera slips past them, thin). freeZone frees them
+   * with the zone, removeZonePosts on their own. False if the zone isn't open, the key is in, or there are none.
+   */
+  addZonePosts(zone: NonNullable<Land['zone']>, key: number, posts: readonly { x: number; y: number; z: number; radius: number; height: number }[]): boolean {
+    if (!this.zonesOpen.has(zone) || !posts.length) return false;
+    const keys = this.zonePosts.get(zone) ?? this.zonePosts.set(zone, new Map()).get(zone)!;
+    if (keys.has(key)) return false;
+    const made: RAPIER.Collider[] = [];
+    for (const p of posts) made.push(this.world.createCollider(RAPIER.ColliderDesc.cylinder(p.height / 2, p.radius).setTranslation(p.x, p.y + p.height / 2, p.z)));
+    keys.set(key, made);
+    this.zonePostTotals.set(zone, (this.zonePostTotals.get(zone) ?? 0) + made.length);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Frees one of a zone's post groups (addZonePosts) by its key. False if it held none. */
+  removeZonePosts(zone: NonNullable<Land['zone']>, key: number): boolean {
+    const keys = this.zonePosts.get(zone);
+    const made = keys?.get(key);
+    if (!keys || !made) return false;
+    for (const c of made) this.world.removeCollider(c, false);
+    keys.delete(key);
+    this.zonePostTotals.set(zone, this.zonePostTotals.get(zone)! - made.length);
+    this.dirty = true;
+    return true;
+  }
+
+  /** Whether a zone holds a post group for this key. */
+  hasZonePosts(zone: NonNullable<Land['zone']>, key: number): boolean {
+    return this.zonePosts.get(zone)?.has(key) ?? false;
+  }
+
+  /** How many posts (colliders) a zone holds (tests and the debug readout). */
+  zonePostCount(zone: NonNullable<Land['zone']>): number {
+    return this.zonePostTotals.get(zone) ?? 0;
+  }
+
+  private freeZonePosts(zone: NonNullable<Land['zone']>): void {
+    const keys = this.zonePosts.get(zone);
+    if (!keys) return;
+    for (const made of keys.values()) for (const c of made) this.world.removeCollider(c, false);
+    this.zonePosts.delete(zone);
+    this.zonePostTotals.delete(zone);
     this.dirty = true;
   }
 
