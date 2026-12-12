@@ -2568,10 +2568,25 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   (release 2026-11-18.0, OpenStreetMap-sourced features only), https://overturemaps.org. The derived files in
   `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json, and the landmark positions and
   footprint links in landmarks.json) are databases under the ODbL.
+- Island buildings (`assets/miami/buildings.json` and `assets/miami/buildings-beyond.json`, the latter holding Key
+  Biscayne and southern Virginia Key): © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
+  Read through Overture Maps (release 2026-11-18.0, OpenStreetMap-sourced features only, ways and multipolygon
+  relations) and checked against the native OpenStreetMap extract of 2026-12-10 for Key Biscayne and southern Virginia
+  Key (our research packet); both files are databases under the ODbL. Each building's `island` tag is placed by the
+  NOAA CUSP island outlines (below); heights come from the 2021 Miami-Dade ITD Lidar (below).
 - Bus stops, bus shelters and street lamps (`assets/miami/street-furniture.json`): © OpenStreetMap contributors,
   ODbL 1.0, https://www.openstreetmap.org/copyright, read from native OpenStreetMap nodes (extract checked
   2026-12-10); the file is a database under the ODbL. Its Ocean Drive sidewalk dimensions are cited from City of
   Miami Beach design documents (2021 and 2025); its other streetscape values are our estimates.
+- Waterfront edges and structures (`assets/miami/waterfront.json`): a database under the ODbL. Its OSM parts (beaches,
+  breakwaters, walls, piers, marinas and land use read through Overture Maps 2026-11-18.0; the baywalk and riverwalk
+  paths and the island piers, groynes, breakwaters and marinas read natively from OpenStreetMap by our research
+  packet, extract 2026-12-10) are © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
+  The edges follow the NOAA CUSP shoreline (below); wall crests come from the 2021 Miami-Dade ITD Lidar and its 2 ft
+  bare-earth DEM (NOAA Office for Coastal Management, https://www.fisheries.noaa.gov/inport/item/76028 and
+  https://www.fisheries.noaa.gov/inport/item/76039, CC0 1.0); the Brickell Key hard-edge traces and island marina
+  traces were read from the NOAA 2023 orthophoto (https://www.fisheries.noaa.gov/inport/item/71599, CC0 1.0). Typed
+  seawall reaches and PortMiami berth lines are our research packet's (`assets/miami/water/`).
 - Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
   Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
