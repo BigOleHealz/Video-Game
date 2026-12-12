@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, MIAMI_LANDS, insideLand, miamiToWorld, TICK_DT, VehicleModel } from '@game/shared';
+import { Buttons, CITY_WITH_BASE, initPhysics, MAX_HEALTH, MIAMI_LANDS, insideLand, miamiToWorld, MoveMode, SWIM_REST_Y, TICK_DT, VehicleModel } from '@game/shared';
 import { DECK_TOP, marinaEntrance, marinaLayout, MIAMI_BOAT_IDS, MOORED_HULLS } from '@game/shared/miami-crossings-code';
 import { Room } from './room';
 import { RETURN_SECONDS } from './marina';
@@ -144,6 +144,33 @@ describe('Miami Beach Marina’s boats players can take (#1510 AC4)', () => {
     const into = (driven.x - empty.x) * empty.nx + (driven.z - empty.z) * empty.nz;
     // Her bow (4.25 m ahead of her middle) is at the deck's edge or short of it, not under the dock.
     expect(into).toBeGreaterThan(4.25 - 0.3);
+    room.dispose();
+  }, 120_000);
+
+  it('lets a swimmer climb out of the water by a marina ladder onto the dock (#1510 AC5)', async () => {
+    const { room, p } = await atMarina('miami-marina-boats');
+    const ladder = marinaLayout().ladders.find((l) => Math.hypot(l.x - room.sim.players.get(p.id)!.x, l.z - room.sim.players.get(p.id)!.z) < 40)!;
+    expect(ladder).toBeDefined();
+    // In the water 1.6 m off it, facing it (forward is (-sin yaw, -cos yaw)).
+    const yaw = Math.atan2(ladder.nx, ladder.nz);
+    room.sim.setPlayer(p.id, { x: ladder.x + ladder.nx * 1.6, y: SWIM_REST_Y, z: ladder.z + ladder.nz * 1.6, vx: 0, vz: 0, yaw, vehicle: 0, health: MAX_HEALTH, mode: MoveMode.Swim });
+    let seq = 1;
+    let climbed = false;
+    for (let i = 0; i < 6 * SECOND; i++) {
+      room.receiveInputs(p.id, [{ seq: seq++, moveX: 0, moveZ: -1, yaw, buttons: 0 }]);
+      room.step();
+      const q = room.sim.players.get(p.id)!;
+      if (q.mode === MoveMode.Climb) climbed = true;
+      if (climbed && !q.mode) break;
+    }
+    const q = room.sim.players.get(p.id)!;
+    expect(climbed).toBe(true);
+    expect(q.mode ?? 0).toBe(0);
+    // Standing on the deck, a step in from its edge.
+    expect(q.y).toBeCloseTo(DECK_TOP, 1);
+    expect((q.x - ladder.x) * ladder.nx + (q.z - ladder.z) * ladder.nz).toBeLessThan(0);
+    for (let i = 0; i < SECOND; i++) room.step();
+    expect(room.sim.players.get(p.id)!.y).toBeCloseTo(DECK_TOP, 1);
     room.dispose();
   }, 120_000);
 });
