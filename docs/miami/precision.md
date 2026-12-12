@@ -145,7 +145,7 @@ These are the three highest panels of the shop's street wall, broken into a 24-p
 - **Pan:** photo mode (the world frozen), with the camera moved 0.5 mm north each frame for 16 frames. Each frame's shift against the last is measured by cross-correlation, in pixels.
 - A float32 view near 20 km would move world-space geometry in 2 mm jumps. In this test that shows as frames alternating between about 0 and twice the smooth slide.
 
-Frames are in `/mnt/project-files/miami-island/precision/`: `<position>-<tier>-webgl-<view>-still0/1.png` and `-pan0..3.png`.
+Frames are in `/mnt/project-files/miami-island/precision/`: `<position>-<tier>-webgl-<view>-still0/1.png` and `-pan0..3.png`. The raw numbers are in `shimmer-low.json` and `shimmer-high.json`, with logs beside them.
 
 | Position | view | still: mean difference (grey levels) / pixels changed | pan: slide per 0.5 mm, mean / sd / smallest-largest (px) | pan, the character's body alone (px) | what the pan shows |
 | --- | --- | --- | --- | --- | --- |
@@ -160,8 +160,19 @@ Frames are in `/mnt/project-files/miami-island/precision/`: `<position>-<tier>-w
 | z −31000 | character 1.6 m | 0.855 / 1.97% | 0.17 / 0.30 / 0.00-0.69 | 0.20 / 0.35 / 0.00-0.83 | 0.8 px jump every 2 mm |
 | z −31000 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 1.31 / 0.00-3.04 | | 3.0 px jump every 2 mm |
 
+**High tier** was run at the control and at −20000 only, with fewer frames (4 still, 8 pan steps). On SwiftShader it takes about 17 s a frame.
+
+| Position | view | still: mean difference / pixels changed | pan: slide per 0.5 mm, mean / sd / smallest-largest (px) | pan, the body alone (px) | what the pan shows |
+| --- | --- | --- | --- | --- | --- |
+| control (z 0) | character 1.6 m | 5.224 / 6.02% | 0.11 / 0.01 / 0.10-0.11 | 0.07 / 0.01 / 0.05-0.07 | smooth |
+| control (z 0) | wall 0.3 m | 0.000 / 0.00% | 0.80 / 0.03 / 0.77-0.83 | | smooth |
+| z −20000 | character 1.6 m | 0.400 / 1.09% | 0.16 / 0.27 / 0.00-0.65 | 0.17 / 0.31 / 0.00-0.71 | 0.7 px jump every 2 mm |
+| z −20000 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 1.32 / 0.00-3.05 | | 3.0 px jump every 2 mm |
+
+At High the frames are about 17 s apart in real time, so the character's idle animation moves further between still frames. That is why the control's still difference is the larger one. High and Low step the same way.
+
 Reading the table:
-- Low tier, WebGL2 backend (`backend "webgl2"` reported by the game). Photo mode froze the world at every position.
+- Both tables use the WebGL2 backend (`backend "webgl2"` reported by the game). Photo mode froze the world at every position.
 - **Still (camera held):** the wall's frames are identical at every position, so nothing far away shimmers on its own. The character's frames differ only by its idle animation. Across repeated runs that difference ranges from 0.41 to 0.98 grey levels at the control too, so the far positions are no different.
 - **Pan (camera moving):** at the control, each 0.5 mm of camera travel slides the image evenly. From −20000 the image holds still for three steps and jumps on the fourth: the whole scene steps on a 2 mm grid. At −15000 it is the 1 mm grid, which Miami's core already has.
 - **The character's body** jumps about 0.85 px per 2 mm at 1.6 m. Its smooth slide at the control would add up to only 0.36 px over 2 mm, and that difference was not explained here.
@@ -205,9 +216,7 @@ Reading the table:
 - **WebGPU.** Headless Chromium offers a WebGPU adapter (SwiftShader's) only with `--enable-unsafe-webgpu`. With it the game starts on the WebGPU backend, but every WebGPU canvas reads back blank in this container, by screenshot and by `drawImage`. A minimal page that only clears to a colour reads back blank too. So the WebGPU frames could not be measured here.
   - The geometry maths is the same on both backends: a float32 model-view times float32 vertices.
   - The WebGL2 result stands for both, but that is an inference, not a measurement.
-- **High tier.** On SwiftShader at 4 cores, the High tier did not reach its first screenshot in 12 minutes, so the shimmer table is Low only.
-  - The precision effect lies in vertex positions, which do not change between tiers.
-  - What High draws on top of Low (its own shadows and post-processing) was not checked.
+- **High at every position.** At about 17 s a frame on SwiftShader, High was measured at the control and at −20000 only. −27500 and −31000 are in the same 2 mm band, and at Low they measure the same as −20000.
 - **A motorbike.** The game has none. The compact car (car class 3) stands in for the issue's parked motorbike.
 - **An aircraft at 200 m/s.** Nothing in the game flies that fast; the F-35B tops out at 125 m/s. It was measured level at 125 m/s, and from 200 m/s while slowing to 125.
 - **A real GPU.** SwiftShader does its vertex maths in IEEE float32 on the CPU. Real GPUs also use float32 there but may round differently (fused multiply-adds, reordered sums), so the stepping on hardware could differ by a step. Rerun `precision-shimmer.ts` on a real GPU to check.
