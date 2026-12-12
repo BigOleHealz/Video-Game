@@ -1154,8 +1154,8 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 | NORTH-27 | Miami Beach continues through Mid-Beach to about 47th Street (the canal's north bank, Bayshore, the Sunset Islands, the Faena district, 41st Street, the Fontainebleau and the Eden Roc) at 1:1, and the Julia Tuttle Causeway is a driveable crossing to the Design District *(NORTH.md, moved north 2026-12-11)* | world | [#1647] | Ticketed |
 | NORTH-28 | The Design District (NE 38th to about 42nd Street) is built at 1:1 with its pedestrian core, garages and museums; public art is original stand-ins, never copies (owner: "I want the Art District as well") *(NORTH.md, moved north 2026-12-11)* | world | [#1648] | Ticketed |
 | NORTH-29 | Real Miami stands north of the original map (`MIAMI_ORIGIN` (4500, −8188)); a frame move is always a whole number of 256 m tiles; no Miami world literal lives in code or tests; committed source data is packet-local and placed through the frame *(NORTH.md, moved north 2026-12-11)* | world | [#1644] | Ticketed |
-| NORTH-30 | Miami reaches Fort Lauderdale by cut segments: kept stretches exactly 1:1, each with its own tile-aligned origin, joined by 512 m invented seams; the owner picks the stretches *(NORTH.md, moved north 2026-12-11)* | world | [#1646] | Ticketed |
-| NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645] | Built (#1645 measured: fine to −16384, [precision.md](precision.md); awaiting the owner) |
+| NORTH-30 | Miami reaches Fort Lauderdale by cut segments: kept stretches exactly 1:1, each with its own tile-aligned origin, joined by 512 m invented seams; the owner picks the stretches *(NORTH.md, moved north 2026-12-11)* | world | [#1646], [#1679] | Ticketed |
+| NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645], [#1679] | Built (#1645 measured: fine to −16384, [precision.md](precision.md); awaiting the owner) |
 | NORTH-32 | Standing in one segment loads and wakes nothing of another *(NORTH.md, moved north 2026-12-11)* | perf | [#1646] | Ticketed |
 
 
@@ -1592,3 +1592,4 @@ Ticket bodies #1216 to #1549 (islands, port, causeways, data) were re-read again
 [#1647]: https://github.com/BigOleHealz/Video-Game/issues/1647
 [#1648]: https://github.com/BigOleHealz/Video-Game/issues/1648
 [#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637
+[#1679]: https://github.com/BigOleHealz/Video-Game/issues/1679
