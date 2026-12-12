@@ -3,7 +3,7 @@ import { frameToWorld, miamiBaseY, POLY_INDEX, type DestructibleBuilding, type D
 import { blockDrop, type SkinTopple } from '../kit/kit-view';
 import type { Skin } from '../destruction-view';
 import type { MiamiBlockoutView } from './miami-blockout-view';
-import { brokenEdges, polyBlock, polyMeshBuild, polyVisible, type PolyMesh } from './miami-poly-mesh';
+import { brokenEdges, padColour, polyBlock, polyMeshBuild, polyVisible, type PolyMesh } from './miami-poly-mesh';
 
 /**
  * Real Miami's buildings that are cut into chunks (docs/miami/ARCHITECTURE.md §9, F6 #1574): one merged,
@@ -56,6 +56,8 @@ interface Entry {
   shell: number;
   /** Whether only its shell is drawn (far off). */
   far: boolean;
+  /** Whether no floor or roof stands over its ground floor (its colour: padColour). */
+  open: boolean;
   block: Block | null;
 }
 
@@ -160,7 +162,7 @@ export class MiamiPolyView implements Skin {
     mesh.matrixAutoUpdate = false;
     // (Whole until the next update says how far it is.)
     mesh.updateMatrix();
-    const e: Entry = { building, data, geometry, live, mesh, down: -1, count: 0, shell: 0, far: false, block: null };
+    const e: Entry = { building, data, geometry, live, mesh, down: -1, count: 0, shell: 0, far: false, open: false, block: null };
     this.entries.set(building.poly!.b, e);
     this.write(e);
     this.group.add(mesh);
@@ -182,6 +184,20 @@ export class MiamiPolyView implements Skin {
     const { count, shell } = polyVisible(data, alive, edges, e.live.array as Uint32Array);
     e.live.needsUpdate = true;
     [e.count, e.shell] = [count, shell];
+    // The floor on the ground: in shade while a floor or roof stands over it, in the sun once none does (padColour).
+    let open = true;
+    for (let i = 0; open && i < building.count; i++) {
+      if (!alive(i)) continue;
+      const kind = d.chunk(building.first + i)?.kind;
+      if (kind === 'slab' || kind === 'roof') open = false;
+    }
+    if (open !== e.open) {
+      e.open = open;
+      const colour = e.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const c = padColour(open);
+      for (let v = 0; v < data.padVertices; v++) colour.setXYZ(v, c[0], c[1], c[2]);
+      colour.needsUpdate = true;
+    }
     this.draw(e);
   }
 

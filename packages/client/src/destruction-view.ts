@@ -112,6 +112,8 @@ export class DestructionView {
   /** Each building's paint, linear. */
   private tints = new Map<string, THREE.Color>();
   private core = linear(CORE);
+  /** The broken concrete inside a Miami polygon building's walls (its heaps' HEAP_CONCRETE), linear. */
+  private polyCore = linear(HEAP_CONCRETE);
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
@@ -492,14 +494,17 @@ export class DestructionView {
     if (this.capacity === 0) return;
     // The same lumps the server follows down (shared chunkLumps): the one that lands on someone here is the one that
     // killed them there. Low splits big panels a little coarser (three each way, not four) to spare its smaller pool.
-    const tint = this.tintOf(c).clone().lerp(this.core, PAINT_DULL).multiplyScalar(0.85);
+    // (A Miami polygon building's lumps are the darker broken concrete its heaps are, HEAP_CONCRETE: the kit's pale core
+    // on a plain pale massing in the sun read as blocks of ice.)
+    const core = polyOfChunk(c.id) >= 0 ? this.polyCore : this.core;
+    const tint = this.tintOf(c).clone().lerp(core, PAINT_DULL).multiplyScalar(0.85);
     // Slabs and roofs are concrete through; a wall's or partition's lumps show its paint, some their broken core.
     const painted = c.kind === 'wall' || c.kind === 'partition';
     let n = 0;
     for (const l of chunkLumps(c, movers, this.capacity >= 200 ? LUMP_SPLIT : 3)) {
       const coreShow = !painted || ((c.id * 7 + n++ * 13) % 10) / 10 < CORE_SHARE;
       this.add({
-        color: coreShow ? this.core : tint,
+        color: coreShow ? core : tint,
         pos: new THREE.Vector3(l.x, l.y, l.z),
         vel: new THREE.Vector3(l.vx, l.vy, l.vz),
         quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(l.rx, l.ry, l.rz)),

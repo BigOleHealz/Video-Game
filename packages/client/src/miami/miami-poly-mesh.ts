@@ -64,11 +64,21 @@ export const WALL_TINT = [1, 0.68, 0.48] as const;
 export const FLOOR_TINT = [1, 0.5, 0.28] as const;
 export const CEILING_TINT = [1, 0.72, 0.56] as const;
 /**
- * The floor on the ground, which has no corners inside the building to darken: as a floor halfway in, and concrete
- * grey, barely tinted: it is the slab left in the sun where a building fell (a floor's warm tint there read terracotta).
+ * The floor on the ground, which has no corners inside the building to darken: as a floor halfway in. Under a floor or
+ * roof that still stands it is in shade, lit by the sky alone, and takes a floor's warm tint (PAD_SHADE: barely tinted,
+ * it rendered a saturated blue there, like water). Once nothing stands over it, it is the slab left in the sun where a
+ * building fell, concrete grey and barely tinted (PAD_SUN: a floor's warm tint there read terracotta). MiamiPolyView
+ * repaints its vertices (the mesh's first `padVertices`) when the last floor over it comes down or stands again.
  */
 const PAD_LIGHT = 0.75;
-const PAD_TINT = [1, 0.9, 0.8] as const;
+const PAD_SHADE = FLOOR_TINT;
+const PAD_SUN = [1, 0.9, 0.8] as const;
+
+/** The ground floor's colour (linear): `open` to the sky, or under a floor or roof that stands. */
+export function padColour(open: boolean): [number, number, number] {
+  const tint = open ? PAD_SUN : PAD_SHADE;
+  return [PAD.r * PAD_LIGHT * ROOM_LIGHT * tint[0], PAD.g * PAD_LIGHT * ROOM_LIGHT * tint[1], PAD.b * PAD_LIGHT * ROOM_LIGHT * tint[2]];
+}
 
 export interface PolyMesh {
   position: Float32Array;
@@ -85,6 +95,8 @@ export interface PolyMesh {
   shell: number;
   /** How many of the interior's first entries are the floor on the ground (drawn whatever stands). */
   pad: number;
+  /** How many of the first vertices are that floor's (MiamiPolyView repaints them: padColour). */
+  padVertices: number;
   /**
    * Per chunk (by id - first), RUN entries, twice: where its run of the shell starts in `index`, where its broken
    * edges start there (the faces before them are drawn whenever it stands, these only beside a fallen piece) and where
@@ -453,6 +465,7 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
 
   // The floor on the ground: every prism that stands on it, as one flat face each (what a ground-floor room shows
   // where the land's paving would be).
+  const roofed = padColour(false);
   for (const p of prisms) {
     if (p.raised) continue;
     // (Drawn in from the outline, into the walls' thickness: the fracture's outline is not quite the massing's.)
@@ -461,11 +474,12 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     for (const [x, z] of cap.ring) {
       soup.pos.push(x, base + PAD_Y, z);
       soup.nrm.push(0, 1, 0);
-      soup.col.push(PAD.r * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[0], PAD.g * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[1], PAD.b * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[2]);
+      soup.col.push(...roofed);
     }
     for (let t = 0; t < cap.tris.length; t += 3) soup.inner.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!);
   }
   const pad = soup.inner.length;
+  const padVertices = soup.pos.length / 3;
   yield;
 
   /** A broken edge's colour: dark concrete, each piece its own shade. */
@@ -706,7 +720,7 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     faceLog[f * FACE] = faceLog[f * FACE]! + shell;
     faceLog[f * FACE + 1] = faceLog[f * FACE + 1]! + shell;
   });
-  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index, shell, pad, runs, outside: Uint32Array.from(soup.outside), faces: Int32Array.from(faceLog), faceRuns };
+  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index, shell, pad, padVertices, runs, outside: Uint32Array.from(soup.outside), faces: Int32Array.from(faceLog), faceRuns };
 }
 
 /** polyMeshBuild in one go (tests, and a fall that can't wait for the frames). */

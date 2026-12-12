@@ -4,7 +4,7 @@ import { decodeBlockout, Destruction, MAINLAND, miamiBaseY, POLY_INDEX, type Chu
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
 import { MiamiBlockoutView } from './miami-blockout-view';
-import { brokenEdges, CEILING, FACE, FACE_LOOSE, FLOOR, FLOOR_TINT, occlusion, PLASTERS, polyBlock, polyMesh, polyMeshBuild, polyVisible, RUN, SLICE, type PolyMesh } from './miami-poly-mesh';
+import { brokenEdges, CEILING, FACE, FACE_LOOSE, FLOOR, FLOOR_TINT, occlusion, padColour, PLASTERS, polyBlock, polyMesh, polyMeshBuild, polyVisible, RUN, SLICE, type PolyMesh } from './miami-poly-mesh';
 import { MiamiPolyView, SHELL_BAND, SHELL_FROM } from './miami-poly-view';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
@@ -519,6 +519,33 @@ describe("the cut buildings' view (F6 #1574)", () => {
     view.dispose();
     expect(disposed).toBe(2);
     expect(blockout.cutCount).toBe(0);
+    blockout.dispose();
+  });
+
+  it('paints the floor on the ground for shade while a floor or roof stands over it, and for the sun once none does', () => {
+    const { dest, blockout, view } = make();
+    const b = cut(dest, TURNED);
+    view.wake(b);
+    view.buildAll();
+    const mesh = view.meshOf(b.poly!.b)!;
+    const colour = mesh.geometry.getAttribute('color');
+    const first = (): number[] => [colour.getX(0), colour.getY(0), colour.getZ(0)];
+    const [shade, sun] = [padColour(false), padColour(true)];
+    // In shade the sky's blue light is countered by a floor's warm tint (barely tinted, it rendered blue like water).
+    expect(shade[2] / shade[0]).toBeLessThan(0.4);
+    expect(sun[2] / sun[0]).toBeGreaterThan(0.6);
+    first().forEach((v, k) => expect(v).toBeCloseTo(shade[k]!, 5));
+    // A wall down: still under its floors.
+    dest.apply([dest.chunksOf(b).find((c) => c.kind === 'wall')!.id]);
+    view.refresh();
+    first().forEach((v, k) => expect(v).toBeCloseTo(shade[k]!, 5));
+    // Every floor and roof down: the slab lies in the sun.
+    const over = dest.chunksOf(b).filter((c) => c.kind === 'slab' || c.kind === 'roof');
+    expect(over.length).toBeGreaterThan(0);
+    dest.apply(over.map((c) => c.id));
+    view.refresh();
+    first().forEach((v, k) => expect(v).toBeCloseTo(sun[k]!, 5));
+    view.dispose();
     blockout.dispose();
   });
 

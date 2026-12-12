@@ -174,6 +174,11 @@ describe("real Miami's polygon buildings (F6 #1574)", () => {
     for (let i = 0; i < view.debrisCount; i++) if (colours[i * 3 + 2]! > colours[i * 3]! * 2) painted++;
     expect(painted).toBeGreaterThan(0);
     expect(painted).toBeLessThan(view.debrisCount);
+    // The broken core is the darker concrete of its heaps, not the kit's pale core (which read as ice on a pale massing).
+    const concrete = new THREE.Color().setHex(0x8e867a, THREE.SRGBColorSpace);
+    let cores = 0;
+    for (let i = 0; i < view.debrisCount; i++) if (Math.abs(colours[i * 3]! - concrete.r) < 1e-4 && Math.abs(colours[i * 3 + 2]! - concrete.b) < 1e-4) cores++;
+    expect(cores).toBe(view.debrisCount - painted);
     // Its heap: the shared rubble box, turned by the chunk's yaw about its middle (a corner of its foot is where the
     // turn puts it, not where the world's axes would).
     const pos = rubble.geometry.getAttribute('position');
