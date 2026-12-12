@@ -132,6 +132,16 @@ async function join(page: Page, url: string, at: string): Promise<number> {
 const self = async (page: Page) => (await game(page, (g) => g.self))!;
 
 /**
+ * Waits for the page's Miami view to hold its cut buildings' layer (the lazy view chunk with the blockout's data in:
+ * `miamiPoly.meshes` is null until then). The prediction, which the walks test, is in long before it; on a busy CI
+ * runner drawing two or three software-rendered pages the view took over a minute longer than the blast (2026-12-12),
+ * so what the meshes show is asserted only once the view is there.
+ */
+async function viewReady(page: Page): Promise<void> {
+  await expect.poll(async () => (await poly(page)).meshes !== null, { timeout: 240_000, intervals: [1000] }).toBe(true);
+}
+
+/**
  * Walks `page`'s player with `keys` held at `yaw`, sampling its distance in past the wall every half second, until
  * `done(samples)` says so. Returns the samples (the keys are let go).
  */
@@ -224,7 +234,7 @@ test.describe.serial('a Miami low-rise blown open', () => {
   });
 
   test('a blast cuts the building alike on both screens; a player walks through the hole, and so does a late joiner', async () => {
-    test.setTimeout(300_000);
+    test.setTimeout(540_000);
     const { url } = server!;
     const [aId] = await Promise.all([join(a!, url, 'miami-blast-lowrise'), join(b!, url, 'miami-blast-lowrise')]);
     for (const p of [a!, b!]) expect((await poly(p)).cut).toEqual([]);
@@ -244,6 +254,7 @@ test.describe.serial('a Miami low-rise blown open', () => {
     await expect.poll(() => cutOf(b!)).toBe(blown);
     for (const p of [a!, b!]) {
       // Drawn by a mesh of its own, and let go of by the massing; every chunk collider in.
+      await viewReady(p);
       await expect.poll(async () => (await poly(p)).meshes?.pending ?? -1, { timeout: 60_000 }).toBe(0);
       const s = await poly(p);
       expect(s.list.map((m) => m.id)).toEqual(['bk-w255188229']);
@@ -267,7 +278,7 @@ test.describe.serial('a Miami low-rise blown open', () => {
   });
 
   test('once nobody is within 150 m the low-rise stands whole again on both screens, its wall solid', async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     expect(blown).not.toBe('');
     const { url } = server!;
     // A and C go to the tower's place link, 680 m off, while B still stands by the low-rise (so it can't stand up yet): they join a
@@ -284,6 +295,7 @@ test.describe.serial('a Miami low-rise blown open', () => {
     // Nobody is within 150 m now: the rebuild, on both screens. Nothing cut, the massing has every building back.
     for (const p of [a!, c!]) {
       await expect.poll(async () => (await poly(p)).cut, { timeout: 90_000 }).toEqual([]);
+      await viewReady(p);
       const s = await poly(p);
       expect(s.massingCut).toBe(0);
       expect(s.list).toEqual([]);
@@ -305,7 +317,7 @@ test.describe('a Miami tower toppled', () => {
   test.afterAll(() => server?.stop());
 
   test('a tower topples on both screens, lies where it fell, and a late joiner sees it down', async ({ browser }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(540_000);
     const { url } = server!;
     const a = await player(browser);
     const b = await player(browser);
@@ -322,7 +334,8 @@ test.describe('a Miami tower toppled', () => {
     for (const p of [a, b]) {
       await expect.poll(async () => (await tower(p))?.toppled ?? false, { timeout: 120_000 }).toBe(true);
       await expect.poll(async () => (await poly(p)).pendingTopples, { timeout: 60_000 }).toEqual([]);
-      await expect.poll(async () => (await poly(p)).meshes?.falling ?? -1, { timeout: 60_000 }).toBe(0);
+      await viewReady(p);
+      await expect.poll(async () => (await poly(p)).meshes?.falling ?? -1, { timeout: 120_000 }).toBe(0);
       await expect.poll(() => game(p, (g) => g.mounds), { timeout: 60_000 }).toBeGreaterThan(0);
     }
     const down = await cutOf(a);
