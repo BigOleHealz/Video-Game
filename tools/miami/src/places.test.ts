@@ -15,7 +15,7 @@ import { MIAMI_PLACE_FLOORS, MIAMI_STOREFRONTS } from '../../../packages/shared/
 import { writeMiamiTable } from '../../assets/src/miami/container';
 import { MIAMI_TABLES } from '../../assets/src/miami/registry';
 import { inflateRawSync } from 'node:zlib';
-import { loadBuildings, MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
+import { loadBuildings, MIAMI_DATA_DIR, MIAMI_ORIGIN, readPlaced, type Pt } from './data';
 
 interface Place {
   id: string;
@@ -165,7 +165,7 @@ describe('Miami places (#1342): the data', () => {
   });
 
   it('never puts a ground-floor storefront on a footprint without street frontage', () => {
-    const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: { class?: string; widthM?: number; points: Pt[] }[] }).items;
+    const streets = (readPlaced('streets.json') as { items: { class?: string; widthM?: number; points: Pt[] }[] }).items;
     const classes = new Set(doc.meta.rules.frontageClasses);
     const cell = 64;
     const grid = new Map<string, { a: Pt; b: Pt; reach: number }[]>();
