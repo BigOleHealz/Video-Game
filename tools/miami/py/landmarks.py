@@ -71,15 +71,47 @@ DECO_NAMES = {
     "Palace Bar & Restaurant": "The Palais",
     "Kill Your Idol": "Kill Your Idle",
     "Lost Weekend": "Lost Weakend",
-    "Clevelander Beach Club": "The Brooklyner",
+    "Clevelander Beach Club": "The Brooklyner Pool Deck",
+    # Nightlife table (#1334): chosen there, the owner may veto (docs/miami/approximations.md, "Nightlife venues").
+    "Mac's Club Deuce": "Mack's Club Douce",
+    "The Abbey Brewing Company": "The Abbot Brewing Company",
+    "Abbey Brewing Company": "The Abbot Brewing Company",                 # Overture's spelling (places.json)
+    "Bodega Taqueria y Tequila South Beach": "Botega Taqueria y Mezcal",
+    "Bodega Taqueria y Tequila": "Botega Taqueria y Mezcal",              # Overture's spelling
+    "Do Not Sit On The Furniture": "Do Not Sit On The Ottoman",
+    "Swizzle Rum Bar & Drinkery": "Fizzle Rum Bar & Drinkhouse",
+    "Serena Rooftop at Moxy South Beach": "Sirena Terrace at the Proxy",
+    "The Upside at Moxy South Beach": "The Upshot at the Proxy",
+    "The Roof at Esmé": "The Roof at Elmé",
+    "Rose Bar at Delano": "Thorn Bar at the Delayno",
+    "Medium Cool at The Shelborne": "Lukewarm at the Shellborne",
+    "Medium Cool at the Gale, former location": "Lukewarm at the Gael (former)",
+    "E11EVEN Miami": "TW3LVE Miami",
+    "Club Space": "Club Void",
+    "Floyd": "Lloyd",
+    "Floyd Miami": "Lloyd",                                               # Overture's spelling
+    "The Ground": "The Bedrock",
+    "The Ground Miami": "The Bedrock",                                      # Overture's spelling
+    "Giselle Miami": "Gazelle Miami",
+    "Sugar": "Spice",
+    "Tea Room at EAST Miami": "The Steep Room",
+    "Rosa Sky": "Blush Sky",
+    "Area 31": "Sector 31",
+    "Kiki on the River": "Fifi on the River",
+    "Jolene Sound Room": "Darlene Sound Room",
+    "MODE": "MOOD",
+    "MODE Downtown Miami": "MOOD",                                        # Overture's spelling
+    "The Corner": "The Bend",
+    "Mama Tried": "Nana Tried",
+    "Blackbird Ordinary": "Bluebird Ordinary",
+    "Better Days": "Bitter Days",
     # civic brands and naming rights (#1346); public places keep their real names
     "Kaseya Center": "Kasaya Center",
     "Bayside Marketplace": "Baysight Marketplace",
     "News Cafe": "Views Cafe",
 }
 # Packet landmarks the Deco table lacks: named in their landmark ticket.
-SB_PENDING = {"Kent Hotel": "MI6", "Mac's Club Deuce": "MI13", "The Abbey Brewing Company": "MI13",
-              "Bodega Taqueria y Tequila South Beach": "MI13"}
+SB_PENDING = {"Kent Hotel": "MI6"}   # the three MI13 venues were named by the nightlife table (#1334)
 
 # Public buildings keep their real names (spec 8 "Names").
 PUBLIC = {"Freedom Tower", "Stephen P. Clark Center"}
