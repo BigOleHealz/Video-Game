@@ -7401,7 +7401,7 @@
 {"id":"pl-8d80182c1c","buildingId":"sb-w380875535","x":125.8,"z":-719.84,"storefront":"hotel-lobby","category":"hotel","gameName":"Lazy Mangrove Hotel","confidence":0.323,"floor":"ground","tile":[1,-3]},
 {"id":"pl-6e132b59bf","buildingId":"sb-w380875535","x":134.57,"z":-728.15,"storefront":"bar","category":"bar","gameName":"Sandbar Tavern","confidence":0.086,"floor":"ground","tile":[1,-3]},
 {"id":"pl-edafa62213","buildingId":"sb-w380875536","x":135.61,"z":-621.25,"storefront":"souvenir","category":"flowers_and_gifts_store","gameName":"Cypress Trading Post","confidence":0.984,"floor":"ground","tile":[1,-3]},
-{"id":"pl-a2b623a992","buildingId":"sb-w380875536","x":144.71,"z":-627.86,"storefront":"office","category":"travel_service","gameName":"Deco Welcome Center","confidence":0.972,"floor":"ground","tile":[1,-3]},
+{"id":"pl-a2b623a992","buildingId":"sb-w380875536","x":144.71,"z":-627.86,"storefront":"office","category":"travel_service","gameName":"Sunlit Key Lime Group","confidence":0.972,"floor":"ground","tile":[1,-3]},
 {"id":"pl-47e426a354","buildingId":"sb-w380875536","x":163.23,"z":-626.2,"storefront":"service","category":"ambulance_or_ems_service","gameName":"Cormorant Services","confidence":0.907,"floor":"ground","tile":[1,-3]},
 {"id":"pl-ef74eada82","buildingId":"sb-w380875536","x":158.72,"z":-622.92,"storefront":"office","category":"car_rental_service","gameName":"Driftwood Partners","confidence":0.53,"floor":"ground","tile":[1,-3]},
 {"id":"pl-9137468218","buildingId":"sb-w380875536","x":138.77,"z":-614.53,"storefront":"gallery","category":"art_gallery","gameName":"Galería Cabana","confidence":0.432,"floor":"ground","tile":[1,-3]},
