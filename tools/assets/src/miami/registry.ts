@@ -45,7 +45,7 @@ function pick(o: Record<string, unknown>, keys: readonly string[]): Record<strin
 
 interface PlacesSource {
   meta: Record<string, unknown>;
-  places: { footprintId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] }[];
+  places: { buildingId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] }[];
 }
 
 interface GroundIndex {
@@ -116,7 +116,7 @@ export const MIAMI_TABLES: readonly MiamiTableSpec[] = [
       const enums = { storefront: [...MIAMI_STOREFRONTS], floor: [...MIAMI_PLACE_FLOORS] };
       const get = (r: unknown, c: { name: string }): unknown => {
         const p = r as PlacesSource['places'][number];
-        return c.name === 'footprint' ? (p.footprintId ?? '') : c.name === 'name' ? p.gameName : p[c.name as 'x' | 'z' | 'storefront' | 'floor'];
+        return c.name === 'footprint' ? (p.buildingId ?? '') : c.name === 'name' ? p.gameName : p[c.name as 'x' | 'z' | 'storefront' | 'floor'];
       };
       return {
         schemaVersion: this.schemaVersion,

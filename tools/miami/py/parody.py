@@ -36,10 +36,25 @@ def name_hash(s: str) -> str:
 
 
 def probes(name: str) -> list[str]:
-    """What the no-real-name check hashes for a shipped name: the whole name, every word and every word pair."""
+    """What the no-real-name check hashes for a shipped name: every run of consecutive words (the whole name, each word,
+    each pair, each three...), so a real name can't hide inside a longer one."""
     words = normalise(name).split()
-    out = [" ".join(words)] + words + [f"{a} {b}" for a, b in zip(words, words[1:])]
+    out = [" ".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, len(words) + 1)]
     return [p for p in out if len(p) >= MIN_LEN]
+
+
+ARTICLES = ("the ", "la ", "el ", "le ", "los ", "las ", "les ")
+
+
+def real_variants(real: str, categories: set[str] = frozenset()) -> list[str]:
+    """A real name as the hash list holds it: normalised, and again without a leading article ("The Orchid House" is
+    also "orchid house") when that still identifies someone, so a game name can't carry it by dropping the article."""
+    n = normalise(real)
+    out = [n]
+    for a in ARTICLES:
+        if n.startswith(a) and identifying(n[len(a):], categories):
+            out.append(n[len(a):])
+    return out
 
 
 # Words that say what a place is, never who it is. A real name made only of these (and STOP words) identifies nobody
@@ -61,7 +76,7 @@ PUBLIC_PLACES = {
     "bayfront", "riverwalk", "miami beach", "little havana", "wynwood", "edgewater", "overtown", "brickell key",
     "lincoln road", "ocean drive", "washington avenue", "biscayne bay", "miami river", "watson island", "fisher island",
 }
-STOP = {"the", "and", "of", "at", "de", "la", "el", "le", "les", "a", "y", "on", "in", "by"}
+STOP = {"the", "and", "of", "at", "de", "a", "y", "on", "in", "by"}
 
 
 def identifying(real: str, categories: set[str] = frozenset()) -> bool:
@@ -73,7 +88,7 @@ def identifying(real: str, categories: set[str] = frozenset()) -> bool:
     return len(norm) >= MIN_LEN and norm not in categories and norm not in PUBLIC_PLACES and any(w not in GENERIC and w not in STOP for w in words)
 
 
-# Miami-flavoured words, none of them a brand: birds, fish, plants, the sea, Deco and the weather.
+# Miami-flavoured words, none of them a brand ("Royal Palm" and "Compass" were dropped: both are real Miami brands): birds, fish, plants, the sea, Deco and the weather.
 ADJ = [
     "Coral", "Azure", "Salt", "Sunlit", "Tidal", "Golden", "Pastel", "Neon", "Breezy", "Balmy", "Sandy", "Bright",
     "Silver", "Turquoise", "Lazy", "Blue", "Pink", "Saltwater", "Sunset", "Moonlit", "Tropic", "Seaside", "Deco",
@@ -85,8 +100,8 @@ NOUN = [
     "Poinciana", "Sea Oat", "Jetty", "Cabana", "Veranda", "Terrazzo", "Porthole", "Lantern", "Palmetto", "Coconut",
     "Mango", "Papaya", "Starfish", "Seahorse", "Sandpiper", "Frigatebird", "Spoonbill", "Parrotfish", "Barracuda",
     "Sailfish", "Dolphin", "Stingray", "Tradewind", "Tide Pool", "Sea Turtle", "Cormorant", "Anhinga", "Gecko", "Iguana",
-    "Key Lime", "Guava", "Tamarind", "Sapodilla", "Bougainvillea", "Jasmine", "Orchid", "Cypress", "Banyan", "Royal Palm",
-    "Sea Fan", "Sand Dollar", "Moonfish", "Kingfish", "Flamingo", "Lighthouse", "Pier", "Boardwalk", "Sundial", "Compass",
+    "Key Lime", "Guava", "Tamarind", "Sapodilla", "Bougainvillea", "Jasmine", "Orchid", "Cypress", "Banyan",
+    "Sea Fan", "Sand Dollar", "Moonfish", "Kingfish", "Flamingo", "Lighthouse", "Pier", "Boardwalk", "Sundial",
 ]
 PLACE = ["Biscayne", "Brickell", "Flagler", "Lummus", "Espanola", "Bayfront", "Miami", "South Beach", "Collins", "Riverwalk"]
 
@@ -120,9 +135,9 @@ def _pick(h: bytes, i: int, seq: list[str]) -> str:
 
 
 def generated(seed: str, storefront: str, banned: set[str], used: set[str] | None = None) -> str:
-    """A deterministic parody name for a place, never matching a real name in `banned` (hashes). With `used`, a name
-    already given out is skipped for the first 48 tries (so a city of ten thousand offices isn't all "Egret Partners")
-    and the result is added to it; callers keep the order fixed so the names are stable."""
+    """A deterministic parody name for a place, never matching a real name in `banned` (hashes). With `used` (the names
+    already given out in the place's tile), a name is not repeated next door for the first 48 tries, and the result is
+    added to it; callers keep the order fixed so the names are stable."""
     pats = PATTERNS[storefront]
     for attempt in range(96):
         h = hashlib.sha256(f"{seed}/{attempt}".encode()).digest()

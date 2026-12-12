@@ -37,8 +37,8 @@ export const MIAMI_PLACE_COLUMNS: readonly MiamiColumn[] = [
 ];
 
 export interface MiamiPlace {
-  /** The buildings.json id of the footprint it occupies, or null. */
-  readonly footprintId: string | null;
+  /** The id of the building footprint it occupies (the blockout's and buildings.json's), or null. */
+  readonly buildingId: string | null;
   /** Packet-local metres (x east, z south of Ocean Drive and 5th Street); world = this + MIAMI_ORIGIN. */
   readonly x: number;
   readonly z: number;
@@ -127,7 +127,7 @@ export class MiamiPlacesTable {
     for (let i = r[0]; i < r[1]; i++) {
       const footprint = this.strings[fp[i]!] ?? '';
       out.push({
-        footprintId: footprint === '' ? null : footprint,
+        buildingId: footprint === '' ? null : footprint,
         x: x[i]!,
         z: z[i]!,
         storefront: MIAMI_STOREFRONTS[store[i]!]!,
@@ -152,18 +152,25 @@ export class MiamiPlaces {
     this.dropTile(key);
     this.tiles.set(key, places);
     for (const p of places) {
-      if (p.footprintId === null) continue;
-      let list = this.byFootprint.get(p.footprintId);
-      if (!list) this.byFootprint.set(p.footprintId, (list = []));
+      if (p.buildingId === null) continue;
+      let list = this.byFootprint.get(p.buildingId);
+      if (!list) this.byFootprint.set(p.buildingId, (list = []));
       list.push(p);
     }
   }
 
+  /** Forgets a tile's places (only its own: a footprint's places are all filed in its owner tile, but don't rely on it). */
   dropTile(key: number): void {
     const held = this.tiles.get(key);
     if (!held) return;
     this.tiles.delete(key);
-    for (const p of held) if (p.footprintId !== null) this.byFootprint.delete(p.footprintId);
+    const gone = new Set(held);
+    for (const p of held) {
+      if (p.buildingId === null) continue;
+      const left = (this.byFootprint.get(p.buildingId) ?? []).filter((q) => !gone.has(q));
+      if (left.length) this.byFootprint.set(p.buildingId, left);
+      else this.byFootprint.delete(p.buildingId);
+    }
   }
 
   get tileCount(): number {
@@ -177,7 +184,8 @@ export class MiamiPlaces {
 
   /**
    * What a footprint's street front is: its most confident ground-floor place; else, for a tower whose places are all
-   * upstairs, the lobby of the first of them (a hotel's or an office block's); else null (homes, or no data).
+   * upstairs, the lobby of the first of them (a hotel's or an office block's); else null (homes, no data, or a building
+   * with no street frontage: its places are all `unknown`).
    */
   groundFloorType(id: string): MiamiStorefront | null {
     const list = this.placesForFootprint(id);

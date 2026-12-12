@@ -17,9 +17,9 @@ Rules (the ticket's acceptance criteria):
     counted by reason and left out.
   - footprint: the footprint containing the place; else the nearest one within MATCH_M whose outline faces a street;
     else none. At most MAX_PER_FOOTPRINT places a footprint (the most confident kept, the rest counted).
-  - floor: 'upper' for hotels and offices in towers (roof >= TOWER_M); 'ground' for a place on a footprint that faces
-    a street; 'unknown' otherwise (no footprint, or a footprint with no street frontage), so no ground-floor storefront
-    sits on a building nobody can walk up to.
+  - floor: 'unknown' with no footprint or a footprint with no street frontage (nothing is drawn on a building nobody can
+    walk up to); else 'upper' for hotels and offices in towers (roof >= TOWER_M); else 'ground'.
+  - district: the district of the place's tile (grid.py's tile districts), 'outer' off them.
   - names: landmarks.DECO_NAMES for curated venues and the landmark hotels, else parody.generated, never the real name.
 """
 from __future__ import annotations
@@ -66,14 +66,6 @@ def to_local(x: float, z: float) -> tuple[float, float]:
     return x - frame.MIAMI_ORIGIN[0], z - frame.MIAMI_ORIGIN[1]
 
 
-def area_of(x: float, z: float) -> str:
-    """The detail area a local point falls in (for places with no footprint), else 'outer'."""
-    for name, (x0, z0, x1, z1) in frame.AREAS.items():
-        if x0 <= x <= x1 and z0 <= z <= z1:
-            return name
-    return "outer"
-
-
 TILE_M = 256.0
 CELLS_PER_TILE = 4
 ORIGIN_TILE = (math.floor(frame.MIAMI_ORIGIN[0] / TILE_M), math.floor(frame.MIAMI_ORIGIN[1] / TILE_M))
@@ -88,6 +80,12 @@ def packet_tile(b, x: float, z: float) -> list[int]:
         return [cx // CELLS_PER_TILE - ORIGIN_TILE[0], cz // CELLS_PER_TILE - ORIGIN_TILE[1]]
     wx, wz = frame.local_to_world(x, z)
     return [math.floor(wx / TILE_M) - ORIGIN_TILE[0], math.floor(wz / TILE_M) - ORIGIN_TILE[1]]
+
+
+def load_tile_districts() -> dict[tuple[int, int], str]:
+    """Packet-local tile -> district id, from grid.py's tile districts (assets/miami/tiles/index.json, world tiles)."""
+    index = json.loads((frame.OUT / "tiles" / "index.json").read_text())
+    return {(tx - ORIGIN_TILE[0], tz - ORIGIN_TILE[1]): d["id"] for d in index["districts"] for tx, tz in d["tiles"]}
 
 
 def place_id(overture_id: str) -> str:
@@ -147,12 +145,13 @@ def build():
     for r in rows:
         for real in ((r["names"] or {}).get("primary"), ((r["brand"] or {}).get("names") or {}).get("primary")):
             if real and parody.identifying(real, categories):
-                banned.add(parody.name_hash(real))
+                banned.update(parody.name_hash(v) for v in parody.real_variants(real, categories))
 
     counts = Counter()
     dropped = Counter()
     not_store = Counter()
     defaulted = Counter()
+    by_root = Counter()
     kept = []
     for r in rows:
         counts["read"] += 1
@@ -170,12 +169,14 @@ def build():
             continue
         tax = r["taxonomy"] or {}
         hier = tax.get("hierarchy") or []
-        store, reason, fell = storefront_of(r["basic_category"], tax.get("primary"), hier[0] if hier else None)
+        store, reason, route = storefront_of(r["basic_category"], tax.get("primary"), hier[0] if hier else None)
         if reason:
             not_store[reason] += 1
             continue
-        if fell or r["basic_category"] is None:
+        if route == "default":
             defaulted[r["basic_category"] or "(none)"] += 1
+        elif route == "root" and store == "service":
+            by_root[r["basic_category"]] += 1
         kept.append({
             "overture": r["id"], "x": float(lx), "z": float(lz), "storefront": store,
             "category": tax.get("primary") or r["basic_category"] or "unknown",
@@ -183,7 +184,7 @@ def build():
             "real": (r["names"] or {}).get("primary"),
         })
 
-    # Footprint match: containing footprint, else the nearest with street frontage within MATCH_M.
+    # Footprint match: containing footprint, else the nearest with street frontage within MATCH_M, else ADDRESS_M.
     pts = shapely.points([(p["x"], p["z"]) for p in kept])
     inside = tree.query(pts, predicate="within")
     owner = np.full(len(kept), -1)
@@ -196,29 +197,16 @@ def build():
         if owner[pi] >= 0 or not faces[bi]:
             continue
         d = polys[bi].distance(pts[pi])
-        if pi not in best or d < best[pi][0]:
+        if pi not in best or d < best[pi][0] or (d == best[pi][0] and items[bi]["id"] < items[best[pi][1]]["id"]):
             best[pi] = (d, bi)
     for pi, (d, bi) in best.items():
         owner[pi] = bi
         kept[pi]["near"] = "near" if d <= MATCH_M else "address"
 
-    # Cap per footprint: the most confident MAX_PER_FOOTPRINT stay.
-    by_fp = defaultdict(list)
-    for i, p in enumerate(kept):
-        if owner[i] >= 0:
-            by_fp[int(owner[i])].append(i)
-    over = set()
-    for bi, idx in by_fp.items():
-        if len(idx) > MAX_PER_FOOTPRINT:
-            idx.sort(key=lambda i: (-kept[i]["confidence"], place_id(kept[i]["overture"])))
-            over.update(idx[MAX_PER_FOOTPRINT:])
-    dropped["overflow"] = len(over)
-
-    # Landmark names: a hotel on a landmark hotel's footprint takes the decided parody.
+    # Landmark names: only the hotel itself takes a landmark hotel's name; other tenants of the building (and of a
+    # nightlife landmark's building) get their own, unless their real name is a curated venue.
     lm = json.loads((frame.OUT / "landmarks.json").read_text())["items"]
     lm_name = {l["buildingId"]: l for l in lm if l.get("buildingId") and l.get("gameName")}
-    # Only the hotel itself takes a landmark hotel's name; other tenants of the building (and of a nightlife
-    # landmark's building) get their own, unless their real name is a curated venue.
     lm_kind = {"hotel": {"hotel-lobby"}}
 
     def fixed_name(i: int) -> str | None:
@@ -231,54 +219,70 @@ def build():
                 name = l["gameName"]
         return name
 
-    # Overture often lists one venue twice (two sources): a decided name keeps its most confident record a footprint.
-    best_curated = {}
-    for i, p in enumerate(kept):
-        cur = fixed_name(i)
-        if cur and i not in over:
-            key = (int(owner[i]), cur) if owner[i] >= 0 else (i, cur)
-            if key not in best_curated or p["confidence"] > kept[best_curated[key]]["confidence"]:
-                best_curated[key] = i
-    dupes = {i for i in range(len(kept)) if i not in over and fixed_name(i)} - set(best_curated.values())
+    # Overture often lists one venue twice (two sources), sometimes on two parts of one building: a decided name keeps
+    # its most confident record within ADDRESS_M (before the cap, so a duplicate never takes a real tenant's slot).
+    fixed = {i: n for i in range(len(kept)) if (n := fixed_name(i))}
+    dupes = set()
+    for i, n in fixed.items():
+        for j, m in fixed.items():
+            if j != i and m == n and math.hypot(kept[i]["x"] - kept[j]["x"], kept[i]["z"] - kept[j]["z"]) <= ADDRESS_M:
+                if (kept[j]["confidence"], place_id(kept[i]["overture"])) > (kept[i]["confidence"], place_id(kept[j]["overture"])):
+                    dupes.add(i)
+                    break
     dropped["duplicate"] = len(dupes)
 
+    # Cap per footprint: the most confident MAX_PER_FOOTPRINT stay.
+    by_fp = defaultdict(list)
+    for i, p in enumerate(kept):
+        if owner[i] >= 0 and i not in dupes:
+            by_fp[int(owner[i])].append(i)
+    over = set()
+    for bi, idx in by_fp.items():
+        if len(idx) > MAX_PER_FOOTPRINT:
+            idx.sort(key=lambda i: (-kept[i]["confidence"], place_id(kept[i]["overture"])))
+            over.update(idx[MAX_PER_FOOTPRINT:])
+    dropped["overflow"] = len(over)
+
+    tile_district = load_tile_districts()
     out = []
-    used: set[str] = set()
+    used: dict[tuple[int, int], set[str]] = defaultdict(set)
     per_district = defaultdict(Counter)
     for i in sorted(range(len(kept)), key=lambda i: place_id(kept[i]["overture"])):
         p = kept[i]
         bi = int(owner[i])
         b = items[bi] if bi >= 0 else None
-        district = area_of(p["x"], p["z"]) if b is None or b["district"] == "outer" else b["district"]
-        per_district[district]["places"] += 1
-        per_district[district]["matched" if b else "unmatched"] += 1
-        per_district[district][p.get("near") or ("inside" if b else "none")] += 1
-        if i in over or i in dupes:
-            per_district[district]["overflow" if i in over else "duplicate"] += 1
+        tile = packet_tile(b, p["x"], p["z"])
+        district = tile_district.get(tuple(tile), "outer")
+        if i in dupes:
+            continue
+        c = per_district[district]
+        c["places"] += 1
+        c["matched" if b else "unmatched"] += 1
+        c[p.get("near") or ("inside" if b else "none")] += 1
+        if i in over:
+            c["overflow"] += 1
             continue
         pid = place_id(p["overture"])
-        name = fixed_name(i)
-        if not name:
-            name = parody.generated(pid, p["storefront"], banned, used)
-        if b is None:
-            floor = "unknown"
+        name = fixed[i] if i in fixed else parody.generated(pid, p["storefront"], banned, used[tuple(tile)])
+        if b is None or not faces[bi]:
+            floor = "unknown"       # no footprint, or one nobody can walk up to from a street
         elif p["storefront"] in UPPER_TYPES and max(b["roofM"], b.get("roofTopM") or 0) >= TOWER_M:
             floor = "upper"
-        elif faces[bi]:
-            floor = "ground"
         else:
-            floor = "unknown"
+            floor = "ground"
         out.append({
-            "id": pid, "footprintId": b["id"] if b else None, "x": round(p["x"], 2), "z": round(p["z"], 2),
+            "id": pid, "buildingId": b["id"] if b else None, "x": round(p["x"], 2), "z": round(p["z"], 2),
             "storefront": p["storefront"], "category": p["category"], "gameName": name,
-            "confidence": p["confidence"], "floor": floor, "tile": packet_tile(b, p["x"], p["z"]),
+            "confidence": p["confidence"], "floor": floor, "tile": tile,
         })
-        per_district[district]["shipped"] += 1
+        c["shipped"] += 1
+        c["shippedMatched"] += 1 if b else 0
     if len({o["id"] for o in out}) != len(out):
         raise SystemExit("places: two Overture ids hash to one place id")
-    out.sort(key=lambda o: (o["footprintId"] or "~", -o["confidence"], o["id"]))
+    out.sort(key=lambda o: (o["buildingId"] or "~", -o["confidence"], o["id"]))
 
-    matched = sum(1 for o in out if o["footprintId"])
+    matched = sum(1 for o in out if o["buildingId"])
+    fr = meta_b["frame"]
     meta = {
         "source": "Overture Maps Foundation places",
         "release": RELEASE,
@@ -287,18 +291,21 @@ def build():
         "extracted": EXTRACTED,
         "generator": "tools/miami/py/places.py",
         "names": "generated parodies (tools/miami/py/parody.py); no real business or brand name is stored",
-        "coordinates": "packet-local metres (x east, z south from Ocean Drive and 5th Street); world = local + miamiOrigin",
-        "frame": meta_b["frame"],
+        # Packet-local, so a move of the frame touches nothing here (ARCHITECTURE.md section 3): no world origin.
+        "frame": {"origin": fr["origin"], "originLonLat": fr["originLonLat"], "originUtm17n": fr["originUtm17n"],
+                  "coordinates": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south)",
+                  "tiles": "packet-local 256 m tiles: world tile minus the tile holding the Miami origin"},
         "storefronts": list(STOREFRONTS),
-        "rules": {"matchM": MATCH_M, "addressM": ADDRESS_M, "maxPerFootprint": MAX_PER_FOOTPRINT, "towerM": TOWER_M, "frontageM": FRONTAGE_M,
-                  "frontageClasses": sorted(FRONTAGE_CLASSES), "licences": sorted(LICENCES)},
+        "rules": {"matchM": MATCH_M, "addressM": ADDRESS_M, "maxPerFootprint": MAX_PER_FOOTPRINT, "towerM": TOWER_M,
+                  "frontageM": FRONTAGE_M, "frontageClasses": sorted(FRONTAGE_CLASSES), "licences": sorted(LICENCES)},
         "counts": {
             "read": counts["read"], "outsideSea": counts["outsideSea"],
             "total": len(out), "matched": matched, "unmatched": len(out) - matched,
-            "matchedBy": dict(sorted(Counter(p.get("near") or ("inside" if owner[i] >= 0 else "none")
-                                             for i, p in enumerate(kept) if i not in over).items())),
+            "matchedBy": dict(sorted(Counter(o["by"] for o in [{"by": kept[i].get("near") or ("inside" if owner[i] >= 0 else "none")}
+                                                                    for i in range(len(kept)) if i not in over and i not in dupes]).items())),
             "dropped": dict(sorted(dropped.items())), "notStorefront": dict(sorted(not_store.items())),
             "defaultedToService": dict(sorted(defaulted.items())),
+            "serviceByRoot": dict(sorted(by_root.items())),
             "perStorefront": dict(sorted(Counter(o["storefront"] for o in out).items())),
             "perFloor": dict(sorted(Counter(o["floor"] for o in out).items())),
             "perDistrict": {d: dict(sorted(c.items())) for d, c in sorted(per_district.items())},

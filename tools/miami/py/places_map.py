@@ -1,14 +1,16 @@
 """Overture place categories -> our storefront types (#1342, docs/MIAMI-ISLAND.md section 8).
 
 `storefront_of(basic, primary, root)` reads, in order:
-  1. PRIMARY: the release's specific `taxonomy.primary` (jewelry_store, swimwear_store, bank...), where it picks a
-     better type than the broad category;
-  2. NOT_STOREFRONT: places that are not a business in a building (beaches, parks, ATMs, parking, bridges), civic and
+  1. NOT_STOREFRONT: places that are not a business in a building (beaches, parks, ATMs, parking, bridges), civic and
      public places (they keep real names and come from civic.json/landmarks.json, #1346), and homes. These never
      become a storefront: the build counts them by reason in meta.counts.notStorefront;
+  2. PRIMARY: the release's specific `taxonomy.primary` (jewelry_store, swimwear_store, bank...), where it picks a
+     better type than the broad category;
   3. BASIC: Overture's `basic_category` (the release's 241 broad categories);
   4. ROOT: the first word of `taxonomy.hierarchy`, for a basic category this table doesn't list;
-  5. otherwise 'service' (the build lists every category that fell through, and the test reads that list).
+  5. otherwise 'service'.
+The build lists, in meta.counts, every category that reached 'service' through ROOT or the default (serviceByRoot,
+defaultedToService), so the broad mappings are visible.
 
 Generic non-food retail (electronics, hardware, books, malls) has no type of its own in the ticket's list and maps to
 'service'; #1356 can split it when the storefront pieces want a 'shop' look.
@@ -133,14 +135,15 @@ ROOT = {
 }
 
 
-def storefront_of(basic: str | None, primary: str | None, root: str | None) -> tuple[str | None, str | None, bool]:
-    """(storefront, notStorefront reason, fell through to the default). Exactly one of the first two is set."""
+def storefront_of(basic: str | None, primary: str | None, root: str | None) -> tuple[str | None, str | None, str]:
+    """(storefront, notStorefront reason, route: 'primary' | 'basic' | 'root' | 'default' | 'not'). Exactly one of the
+    first two is set."""
     if basic in NOT_STOREFRONT:
-        return None, NOT_STOREFRONT[basic], False
+        return None, NOT_STOREFRONT[basic], "not"
     if primary in PRIMARY:
-        return PRIMARY[primary], None, False
+        return PRIMARY[primary], None, "primary"
     if basic in BASIC:
-        return BASIC[basic], None, False
+        return BASIC[basic], None, "basic"
     if root in ROOT:
-        return ROOT[root], None, False
-    return "service", None, basic is not None and basic not in ROOT
+        return ROOT[root], None, "root"
+    return "service", None, "default"

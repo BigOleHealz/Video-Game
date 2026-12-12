@@ -130,7 +130,7 @@ describe('Miami tables (#1551)', () => {
   });
 
   it('miami/places round-trips every tile, and the lookup answers by footprint (#1342)', async () => {
-    type Src = { footprintId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] };
+    type Src = { buildingId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] };
     const src = (JSON.parse(readFileSync(join(repo, 'assets/miami/places.json'), 'utf8')) as { places: Src[] }).places;
     const file = built.get('miami/places')!;
     const meta = placesMeta(file);
@@ -145,7 +145,7 @@ describe('Miami tables (#1551)', () => {
       expect(got.length).toBe(want.length);
       got.forEach((p, i) => {
         const w = want[i]!;
-        expect([p.footprintId, p.storefront, p.floor, p.gameName]).toEqual([w.footprintId, w.storefront, w.floor, w.gameName]);
+        expect([p.buildingId, p.storefront, p.floor, p.gameName]).toEqual([w.buildingId, w.storefront, w.floor, w.gameName]);
         expect(Math.abs(p.x - w.x)).toBeLessThan(0.001);
         expect(Math.abs(p.z - w.z)).toBeLessThan(0.001);
       });
@@ -155,8 +155,8 @@ describe('Miami tables (#1551)', () => {
     // A packet-local tile index plus the origin's tile is the world tile the footprint's owner point is in.
     const b = (JSON.parse(readFileSync(join(repo, 'assets/miami/buildings.json'), 'utf8')) as { items: { id: string; owner: [number, number] }[] }).items;
     const owner = new Map(b.map((x) => [x.id, x.owner]));
-    for (const p of src.slice(0, 200).filter((q) => q.footprintId)) {
-      const o = owner.get(p.footprintId!)!;
+    for (const p of src.slice(0, 200).filter((q) => q.buildingId)) {
+      const o = owner.get(p.buildingId!)!;
       const t = tileAt(o[0], o[1]);
       expect(placesTileKey(p.tile[0], p.tile[1])).toBe(tileKey(t.tx, t.tz));
     }
@@ -169,7 +169,7 @@ describe('Miami tables (#1551)', () => {
       ['bk-w301824363', 'restaurant'], // Brickell Avenue
     ];
     for (const [id, type] of five) {
-      const want = src.filter((p) => p.footprintId === id);
+      const want = src.filter((p) => p.buildingId === id);
       expect(want.length, id).toBeGreaterThan(2);
       expect(lookup.placesForFootprint(id).map((p) => p.gameName)).toEqual(want.map((p) => p.gameName));
       expect(lookup.groundFloorType(id), id).toBe(type);
@@ -177,7 +177,7 @@ describe('Miami tables (#1551)', () => {
     expect(lookup.placesForFootprint('sb-w301712972').find((p) => p.storefront === 'hotel-lobby')?.gameName).toBe('Hotel Vector');
     expect(lookup.groundFloorType('no-such-footprint')).toBeNull();
     // Dropping a tile forgets its footprints.
-    const t = src.find((p) => p.footprintId === 'bk-w301824363')!.tile;
+    const t = src.find((p) => p.buildingId === 'bk-w301824363')!.tile;
     lookup.dropTile(placesTileKey(t[0], t[1]));
     expect(lookup.placesForFootprint('bk-w301824363')).toEqual([]);
     expect(lookup.tileCount).toBe(meta.tiles.length - 1);

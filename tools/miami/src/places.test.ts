@@ -19,7 +19,7 @@ import { loadBuildings, MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
 
 interface Place {
   id: string;
-  footprintId: string | null;
+  buildingId: string | null;
   x: number;
   z: number;
   storefront: string;
@@ -46,7 +46,8 @@ interface PlacesDoc {
       dropped: Record<string, number>;
       notStorefront: Record<string, number>;
       defaultedToService: Record<string, number>;
-      perDistrict: Record<string, { places: number; matched: number; shipped: number }>;
+      serviceByRoot: Record<string, number>;
+      perDistrict: Record<string, { places: number; matched: number; shipped: number; shippedMatched: number }>;
     };
   };
   places: Place[];
@@ -69,17 +70,23 @@ const normalise = (s: string): string =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 const nameHash = (s: string): string => createHash('sha256').update(normalise(s), 'utf8').digest('hex').slice(0, 16);
+/** Every run of consecutive words of a name (parody.probes). */
 const probes = (name: string): string[] => {
   const w = normalise(name).split(' ').filter(Boolean);
-  return [w.join(' '), ...w, ...w.slice(1).map((b, i) => `${w[i]} ${b}`)].filter((p) => p.length >= 4);
+  const out: string[] = [];
+  for (let i = 0; i < w.length; i++) for (let j = i + 1; j <= w.length; j++) out.push(w.slice(i, j).join(' '));
+  return out.filter((p) => p.length >= 4);
 };
+const PROBES_FROM_PYTHON = ['sand', 'sand dollar', 'sand dollar and', 'sand dollar and royal', 'sand dollar and royal palm', 'dollar', 'dollar and', 'dollar and royal', 'dollar and royal palm', 'and royal', 'and royal palm', 'royal', 'royal palm', 'palm'];
 const realHits = (name: string): string[] => probes(name).filter((p) => hashes.has(nameHash(p)));
 
 describe('Miami places (#1342): the data', () => {
   it('names its source, release, licence and frame, in packet-local metres', () => {
     expect(doc.meta).toMatchObject({ source: 'Overture Maps Foundation places', release: '2026-11-18.0', licence: 'CDLA-Permissive-2.0', generator: 'tools/miami/py/places.py' });
     expect(doc.meta.licenceUrl).toMatch(/^https:\/\//);
-    expect(doc.meta.frame).toMatchObject({ miamiOrigin: [...MIAMI_ORIGIN] });
+    // Packet-local: the frame names the packet origin and no world origin, so a move of Miami changes nothing here.
+    expect(doc.meta.frame).toMatchObject({ origin: 'Ocean Drive and 5th Street' });
+    expect(doc.meta.frame).not.toHaveProperty('miamiOrigin');
     expect(doc.meta.counts.total).toBe(places.length);
     expect(doc.meta.counts.matched + doc.meta.counts.unmatched).toBe(places.length);
     expect(places.length).toBeGreaterThan(5000);
@@ -92,7 +99,7 @@ describe('Miami places (#1342): the data', () => {
   });
 
   it('stores no name, brand, address, phone, website or Overture id: only the whitelisted keys', () => {
-    const keys = ['category', 'confidence', 'floor', 'footprintId', 'gameName', 'id', 'storefront', 'tile', 'x', 'z'];
+    const keys = ['buildingId', 'category', 'confidence', 'floor', 'gameName', 'id', 'storefront', 'tile', 'x', 'z'];
     const ids = new Set<string>();
     for (const p of places) {
       expect(Object.keys(p).sort()).toEqual(keys);
@@ -105,22 +112,29 @@ describe('Miami places (#1342): the data', () => {
     expect(ids.size).toBe(places.length);
   });
 
-  it('matches at least 85% of South Beach and Brickell/Downtown places to a footprint', () => {
+  it('matches at least 85% of South Beach and Brickell/Downtown places to a footprint, before and after the cap', () => {
     const d = doc.meta.counts.perDistrict;
-    const rate = (...keys: string[]) => keys.reduce((s, k) => s + (d[k]?.matched ?? 0), 0) / keys.reduce((s, k) => s + (d[k]?.places ?? 0), 0);
-    expect(rate('south-beach')).toBeGreaterThanOrEqual(0.85);
-    expect(rate('brickell', 'downtown', 'brickell-downtown')).toBeGreaterThanOrEqual(0.85);
-    for (const k of Object.keys(d)) expect(rate(k), k).toBeGreaterThan(0);
+    const sum = (keys: string[], f: 'places' | 'matched' | 'shipped' | 'shippedMatched') => keys.reduce((s, k) => s + (d[k]?.[f] ?? 0), 0);
+    // Every place Overture lists, matched or not (the cap then drops matched ones: law firms stacked in towers).
+    const listed = (...keys: string[]) => sum(keys, 'matched') / sum(keys, 'places');
+    // The places that ship.
+    const shipped = (...keys: string[]) => sum(keys, 'shippedMatched') / sum(keys, 'shipped');
+    for (const area of [['south-beach'], ['brickell', 'downtown']]) {
+      expect(listed(...area), area.join('+')).toBeGreaterThanOrEqual(0.85);
+      expect(shipped(...area), area.join('+')).toBeGreaterThanOrEqual(0.85);
+    }
+    for (const k of ['south-beach', 'brickell', 'downtown']) expect(listed(k), k).toBeGreaterThanOrEqual(0.85);
+    expect(sum(Object.keys(d), 'shipped')).toBe(places.length);
   });
 
   it('puts every matched place on a real footprint, at most 12 a footprint, near it, filed under its owner tile', () => {
     const per = new Map<string, number>();
     const originTile = [Math.floor(MIAMI_ORIGIN[0] / 256), Math.floor(MIAMI_ORIGIN[1] / 256)];
     for (const p of places) {
-      if (!p.footprintId) continue;
-      const b = byId.get(p.footprintId);
-      expect(b, p.footprintId).toBeDefined();
-      per.set(p.footprintId, (per.get(p.footprintId) ?? 0) + 1);
+      if (!p.buildingId) continue;
+      const b = byId.get(p.buildingId);
+      expect(b, p.buildingId).toBeDefined();
+      per.set(p.buildingId, (per.get(p.buildingId) ?? 0) + 1);
       const [cx, cz] = b!.cell as [number, number];
       expect(p.tile).toEqual([(cx >> 2) - originTile[0]!, (cz >> 2) - originTile[1]!]);
       const local = b!.outline.map(([x, z]) => [x - MIAMI_ORIGIN[0], z - MIAMI_ORIGIN[1]] as Pt);
@@ -130,10 +144,14 @@ describe('Miami places (#1342): the data', () => {
     expect(doc.meta.counts.dropped.overflow).toBeGreaterThan(0);
   });
 
-  it('maps every place to one of the storefront types (only uncategorised places fall back to service)', () => {
+  it('maps every place to one of the storefront types and lists the broad mappings to service', () => {
     for (const p of places) expect(MIAMI_STOREFRONTS).toContain(p.storefront);
     for (const p of places) expect(MIAMI_PLACE_FLOORS).toContain(p.floor);
+    // Only places with no category at all reach the default; categories that reach `service` through their top-level
+    // group (clinics, hardware, malls...) are listed by name.
     expect(Object.keys(doc.meta.counts.defaultedToService)).toEqual(['(none)']);
+    expect(Object.keys(doc.meta.counts.serviceByRoot).length).toBeGreaterThan(10);
+    expect(doc.meta.counts.serviceByRoot).toHaveProperty('hardware_home_and_garden_store');
     const kinds = new Set(places.map((p) => p.storefront));
     for (const k of ['cafe', 'restaurant', 'bar', 'club', 'bank', 'hotel-lobby', 'office', 'fashion', 'beach-shop']) expect(kinds).toContain(k);
   });
@@ -141,7 +159,7 @@ describe('Miami places (#1342): the data', () => {
   it('puts only hotels and offices upstairs, and only in towers', () => {
     for (const p of places.filter((q) => q.floor === 'upper')) {
       expect(['hotel-lobby', 'office']).toContain(p.storefront);
-      const b = byId.get(p.footprintId!)!;
+      const b = byId.get(p.buildingId!)!;
       expect(Math.max(b.roofM, b.roofTopM ?? 0)).toBeGreaterThanOrEqual(doc.meta.rules.towerM);
     }
   });
@@ -168,26 +186,27 @@ describe('Miami places (#1342): the data', () => {
       }
     }
     const faces = (outline: Pt[]): boolean => {
-      for (const v of outline) for (const s of grid.get(`${Math.floor(v[0] / cell)},${Math.floor(v[1] / cell)}`) ?? []) if (segDist(v, s.a, s.b) <= s.reach + 0.05) return true;
-      // An outline edge can pass a street between its corners: sample the edges every 4 m.
       for (let i = 0; i < outline.length; i++) {
         const a = outline[i]!;
         const b = outline[(i + 1) % outline.length]!;
-        const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
-        for (let j = 1; j < n; j++) {
-          const v: Pt = [a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n];
-          for (const s of grid.get(`${Math.floor(v[0] / cell)},${Math.floor(v[1] / cell)}`) ?? []) if (segDist(v, s.a, s.b) <= s.reach + 0.05) return true;
-        }
+        const seen = new Set<{ a: Pt; b: Pt; reach: number }>();
+        for (let gx = Math.floor(Math.min(a[0], b[0]) / cell); gx <= Math.floor(Math.max(a[0], b[0]) / cell); gx++)
+          for (let gz = Math.floor(Math.min(a[1], b[1]) / cell); gz <= Math.floor(Math.max(a[1], b[1]) / cell); gz++)
+            for (const st of grid.get(`${gx},${gz}`) ?? []) {
+              if (seen.has(st)) continue;
+              seen.add(st);
+              if (segSegDist(a, b, st.a, st.b) <= st.reach + 0.01) return true;
+            }
       }
       return false;
     };
-    const ground = new Set(places.filter((p) => p.floor === 'ground').map((p) => p.footprintId!));
+    const ground = new Set(places.filter((p) => p.floor === 'ground').map((p) => p.buildingId!));
     expect(ground.size).toBeGreaterThan(1000);
-    const without = [...ground].filter((id) => !faces(byId.get(id)!.outline));
-    // The Python side buffers the street polygon (shapely), this samples the outline every 4 m: allow the odd
-    // footprint whose only contact is a corner sliver between samples.
-    expect(without.length / ground.size).toBeLessThan(0.002);
-    for (const p of places) if (!p.footprintId) expect(p.floor).toBe('unknown');
+    // Exact segment distances; the Python buffers each street with flat end caps, which only ever reaches less far.
+    const outlines = (id: string) => [byId.get(id)!.outline, ...(byId.get(id)!.holes ?? [])];
+    const without = [...ground, ...places.filter((p) => p.floor === 'upper').map((p) => p.buildingId!)].filter((id) => !outlines(id).some(faces));
+    expect(without).toEqual([]);
+    for (const p of places) if (!p.buildingId) expect(p.floor).toBe('unknown');
   });
 });
 
@@ -207,7 +226,7 @@ describe('Miami places (#1342): no real business or brand name ships', () => {
       expect(normalise(s)).toBe(n);
       expect(nameHash(s)).toBe(h);
     }
-    expect(probes('Sand Dollar & Royal Palm')).toEqual(['sand dollar and royal palm', 'sand', 'dollar', 'royal', 'palm', 'sand dollar', 'dollar and', 'and royal', 'royal palm']);
+    expect(probes('Sand Dollar & Royal Palm')).toEqual(PROBES_FROM_PYTHON);
   });
 
   it('has a real-name list to check against', () => {
@@ -215,7 +234,7 @@ describe('Miami places (#1342): no real business or brand name ships', () => {
     for (const h of [...hashes].slice(0, 50)) expect(h).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it('no game name, nor any word or word pair in one, is a real business or brand name', () => {
+  it('no game name, nor any run of words in one, is a real business or brand name (with or without "the")', () => {
     const bad = places.filter((p) => realHits(p.gameName).length).map((p) => `${p.gameName}: ${realHits(p.gameName).join(', ')}`);
     expect(bad).toEqual([]);
   });
@@ -244,6 +263,16 @@ describe('Miami places (#1342): no real business or brand name ships', () => {
     expect(JSON.stringify(file.meta)).not.toMatch(/category|confidence|"id"/);
   });
 });
+
+function segSegDist(a: Pt, b: Pt, c: Pt, d: Pt): number {
+  const cross = (o: Pt, p: Pt, q: Pt) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(segDist(a, c, d), segDist(b, c, d), segDist(c, a, b), segDist(d, a, b));
+}
 
 function segDist([px, pz]: Pt, [ax, az]: Pt, [bx, bz]: Pt): number {
   const dx = bx - ax;
