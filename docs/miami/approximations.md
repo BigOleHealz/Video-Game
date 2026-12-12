@@ -1050,3 +1050,22 @@ Every building whose height is not measured or published.
 - **PortMiami** (`port.json`): 45+ footprints/berth lines are imagery estimates (+-20-26 m ends); berth 4-6 crests are 2021 apron proxies; Terminal G is the Nov 2025 construction envelope with its December 2026 stage unverified; cargo groups are a Nov 2025 count before yard phase II.
 
 <!-- codex-water:end -->
+
+### Businesses (#1342, `assets/miami/places.json`)
+
+- **Business mix is Overture Maps places, release 2026-11-18.0** (read 2026-12-12), not a survey: what Overture lists as open in November 2026, from CDLA-Permissive-2.0 and CC0 sources only (1673 places with an Apache-2.0 source dropped, 1448 closed ones dropped, 8 duplicate listings of a curated venue dropped). Overture lists many businesses with no shopfront (law firms, agents, consultants in towers); they become `office` places upstairs.
+- **Every name is generated** (`tools/miami/py/parody.py`, seeded by the place id, never repeated within a 256 m tile) except curated venues and the landmark hotels, which take their decided parody from `landmarks.DECO_NAMES`. No real business or brand name is stored: `places.test.ts` hashes every run of words of every shipped name against the 29,302 identifying real names in the extract (each also without a leading "the"/"la"/"el"). Names that are only a category ("Car Wash") or a public place ("Brickell") identify nobody and aren't in the list. A re-fetch of Overture can rename places in a tile that changed.
+- **Not storefronts:** 859 outdoor places (beaches, parks, monuments, historic-site pins), 389 infrastructure (ATMs, parking, stations), 1107 civic and public places (they keep real names and come from `civic.json`/`landmarks.json`, #1346) and 167 homes (condominium and holiday-let listings).
+- **Categories to storefront types** (`tools/miami/py/places_map.py`): the ticket's list has no generic shop, so non-food retail (electronics, hardware, books, malls, car dealers), clinics and doctors, cinemas and casinos are `service` (every such category is listed with its count in `meta.counts.serviceByRoot`); 1287 places with no category at all are `service` too. Spas and tattoo studios are `salon`; boat, bike and jet-ski rentals `beach-shop`.
+- **Footprint match:** inside a footprint, else the nearest footprint with street frontage within 10 m (the ticket's rule), else within 20 m: Overture puts many places on their street address point, on the pavement a median 13 to 18 m from the building (measured 2026-12-12), and such a place can occasionally land on the building next door (663 shipped places matched this way). A footprint keeps at most 12 places (the most confident); 12,986 more, nearly all offices in Brickell and Downtown towers, are dropped.
+- **Street frontage** = the outline comes within half the carriageway plus 20 m of a primary, secondary, tertiary, residential, unclassified, trunk, living-street or pedestrian street centreline (footways and service alleys don't count; 91% of the footprints holding a business pass). A place with no footprint, or on one without frontage, is `floor: unknown` and never drawn as a shopfront.
+- **Upstairs:** hotels and offices in buildings with a roof of 30 m or more (and frontage) are `floor: upper`. Rooftop clubs aren't flagged: the nightlife table (#1334) will say which.
+- **Districts** are those of the place's tile (grid.py's tile districts, so South Pointe counts in South Beach).
+
+| Area | Listed places | Matched | Over the cap | Shipped | Shipped and matched |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| South Beach (incl. South Pointe) | 6358 | 6119 (96%) | 2275 | 4083 | 3844 (94%) |
+| Brickell | 8552 | 8064 (94%) | 5498 | 3054 | 2566 (84%) |
+| Downtown | 8589 | 8193 (95%) | 5207 | 3382 | 2986 (88%) |
+| Brickell and Downtown together | 17141 | 16257 (95%) | 10705 | 6436 | 5552 (86%) |
+| Off the district tiles | 408 | 186 (46%) | 6 | 402 | 180 (45%) |

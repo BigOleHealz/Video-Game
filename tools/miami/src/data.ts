@@ -36,6 +36,9 @@ export interface MiamiBuilding {
   name?: string;
   levels?: number;
   landmark?: string;
+  /** Owner point (world metres) and its 64 m cell (#1569, tools/miami/py/grid.py). */
+  owner?: Pt;
+  cell?: Pt;
 }
 
 export interface MiamiBuildingPart {

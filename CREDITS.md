@@ -2573,6 +2573,9 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
   https://www.fisheries.noaa.gov/inport/item/60812, no access or use constraints.
 - Landmark locator only (not shipped as geometry): Overture Maps places, CDLA Permissive 2.0.
+- Shops, bars and restaurants (`assets/miami/places.json`): Overture Maps Foundation places, release 2026-11-18.0,
+  CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/ (categories and positions only; names generated). Places
+  from sources under any other licence are left out.
 - Landmark facts (heights, years, styles, status): public sources listed per landmark in `assets/miami/landmarks.json`.
 
 No Miami-Dade County GIS geometry or county-derived values are used in these files.
