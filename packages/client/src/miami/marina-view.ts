@@ -5,8 +5,8 @@ import { WATER_LEVEL } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 
 /**
- * Miami Beach Marina's client view (#1510, shared world/miami/marina.ts): its concrete docks, fingers and gangways merged
- * into one mesh, the piles under them into another, and the moored boats instanced from the reused speedboat and RIB
+ * Miami Beach Marina's client view (#1510, shared world/miami/marina.ts): its concrete docks, fingers, gangways and the
+ * piles under them merged into one mesh, the lamps, pumps and fuel sign into another, and the moored boats instanced from the reused speedboat and RIB
  * (each model's parts merged into one vertex-coloured mesh, so a model is one draw), tinted per boat and heaving on the
  * water in the vertex shader. Near boats draw the model's LOD 1, the rest its far LOD; past the tier's reach none.
  * Built with the Miami view (a lazy chunk) and freed with it.
@@ -118,7 +118,13 @@ function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** The fuel sign's canvas (its left quarter plain white, for the fixtures' other parts): the price board, no brand. */
-function fuelSignTexture(): THREE.CanvasTexture {
+function fuelSignTexture(): THREE.Texture {
+  // No page (unit tests): a white texel.
+  if (typeof document === 'undefined') {
+    const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  }
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
@@ -239,21 +245,18 @@ export class MarinaView {
   /** Boats drawn near and far at the last pick (tests, the debug readout). */
   counts = { near: 0, far: 0, boats: 0, slips: 0 };
 
-  constructor(assets: AssetLibrary | null, concrete: THREE.Material, piles: THREE.Material, tier: string) {
+  constructor(assets: AssetLibrary | null, concrete: THREE.Material, tier: string) {
     this.group.name = 'miami-marina';
     this.layout = marinaLayout();
     this.reach = REACH[tier] ?? REACH.medium!;
-    const deck = deckGeometry(this.layout);
+    // The decks and the piles under them in one concrete mesh: one draw.
+    const deck = mergeAll([deckGeometry(this.layout), pileGeometry(this.layout, DECK_TOP - DECK_THICK)]);
     this.geometries.push(deck);
     const deckMesh = new THREE.Mesh(deck, concrete);
     deckMesh.name = 'miami-marina-docks';
     deckMesh.receiveShadow = true;
     deckMesh.castShadow = tier !== 'low';
-    const pile = pileGeometry(this.layout, Math.min(...this.layout.slabs.map((s) => s.top)) - DECK_THICK);
-    this.geometries.push(pile);
-    const pileMesh = new THREE.Mesh(pile, piles);
-    pileMesh.name = 'miami-marina-piles';
-    this.group.add(deckMesh, pileMesh);
+    this.group.add(deckMesh);
     // The lamps, pumps and fuel sign: one draw. Emissive only (no lights join the scene: lightKeyChanges stays 0).
     const fixtures = fixturesGeometry(this.layout);
     this.geometries.push(fixtures);

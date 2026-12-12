@@ -195,7 +195,7 @@ export class MiamiView {
     // The docks' concrete a shade darker and warmer than the kit's (weathered, wet at the edges): bright white read as plastic.
     const deck = this.own(this.kit.concrete.clone() as THREE.MeshStandardMaterial);
     deck.color.multiply(new THREE.Color(0.78, 0.76, 0.72));
-    this.marina = new MarinaView(assets, deck, this.kit.seawall ?? this.kit.concrete, tier);
+    this.marina = new MarinaView(assets, deck, tier);
     this.group.add(this.marina.group);
   }
 
