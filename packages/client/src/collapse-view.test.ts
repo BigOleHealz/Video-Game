@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, Destruction } from '@game/shared';
+import { CITY_WITH_BASE, decodeBlockout, Destruction, frameToWorld, POLY_INDEX } from '@game/shared';
+import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { polySource } from '@game/shared/miami-poly';
 import { CollapseView, moundGeometry, SMOULDER_SECONDS, smoulderStrength, smoulderVents } from './collapse-view';
 
 describe('collapsed heaps smoulder', () => {
@@ -73,5 +75,68 @@ describe('the drawn heap', () => {
     expect(blue).toBeGreaterThan(cells * 0.1);
     expect(blue).toBeLessThan(cells * 0.6);
     g.dispose();
+  });
+});
+
+describe("a Miami polygon building's heap (F6 #1574)", () => {
+  const miami = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  const source = polySource(miami, null);
+  const TURNED = 'bk-w640369108'; // a rectangle 22.8 x 14.3 m, two storeys, standing 37 degrees to the axes
+  const index = POLY_INDEX + miami.ids.indexOf(TURNED);
+
+  it('lies turned with the building, in its massing\'s tone, with its dust over where it stood, and goes at the rebuild', () => {
+    const destruction = new Destruction(CITY_WITH_BASE);
+    destruction.setPolySource(source);
+    const dust: number[][] = [];
+    const vents: number[][] = [];
+    const view = new CollapseView(destruction, new THREE.MeshBasicMaterial(), { dust: (...box) => dust.push(box), smoulder: (_key, x, y, z, strength) => strength > 0 && vents.push([x, y, z]) });
+    const tints: string[] = [];
+    view.polyTint = (b) => {
+      tints.push(b.id);
+      return 0x8090a0;
+    };
+    const b = destruction.ensureBuilding(index)!;
+    const ids = Array.from({ length: b.count }, (_, i) => b.first + i);
+    destruction.apply(ids);
+    view.fell(ids, true);
+    const m = destruction.mound(b)!;
+    expect(m.yaw).toBeCloseTo(b.poly!.frame.yaw, 9);
+    expect(Math.abs(Math.sin(2 * m.yaw!))).toBeGreaterThan(0.5);
+    const mesh = view.group.children.find((c) => c.name === `mound:${TURNED}`) as THREE.Mesh;
+    // Made about its own middle, put where the mound is and turned by its yaw: its foot's corners are the turned hull's.
+    expect(mesh.position.toArray()).toEqual([m.x, m.y, m.z]);
+    expect(mesh.rotation.y).toBe(m.yaw);
+    mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
+    expect(box.max.x).toBeCloseTo(m.hx + m.spread, 0);
+    expect(box.max.z).toBeCloseTo(m.hz + m.spread, 0);
+    expect(tints).toEqual([TURNED]);
+    // Its dust is over the building's box in the world (wider than its own turned box either way), not its frame's.
+    const f = b.footprint;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([su, sv]) => frameToWorld(b.poly!.frame, f.x + (su! * f.w) / 2, f.z + (sv! * f.d) / 2));
+    const [x0, x1, z0, z1] = dust[0]!;
+    expect(x0!).toBeLessThan(Math.min(...corners.map((c) => c.x)) + 0.5);
+    expect(x1!).toBeGreaterThan(Math.max(...corners.map((c) => c.x)) - 0.5);
+    expect(z0!).toBeLessThan(Math.min(...corners.map((c) => c.z)) + 0.5);
+    expect(z1!).toBeGreaterThan(Math.max(...corners.map((c) => c.z)) - 0.5);
+    // Its smoke rises from inside the turned heap.
+    view.update(1 / 60);
+    expect(vents.length).toBeGreaterThan(0);
+    for (const [x, , z] of vents) {
+      const [dx, dz] = [x! - m.x, z! - m.z];
+      const [lx, lz] = [dx * Math.cos(m.yaw!) - dz * Math.sin(m.yaw!), dx * Math.sin(m.yaw!) + dz * Math.cos(m.yaw!)];
+      expect(Math.abs(lx)).toBeLessThanOrEqual(m.hx);
+      expect(Math.abs(lz)).toBeLessThanOrEqual(m.hz);
+    }
+    // The rebuild frees the building: its mound and its smoke go though the building is no longer there to ask.
+    let disposed = 0;
+    mesh.geometry.addEventListener('dispose', () => disposed++);
+    destruction.restore(index);
+    destruction.freePoly(index);
+    view.restore(index);
+    expect(view.count).toBe(0);
+    expect(view.smouldering).toBe(0);
+    expect(disposed).toBe(1);
+    view.dispose();
   });
 });

@@ -4898,6 +4898,25 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
     /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
+    /**
+     * Miami's polygon buildings here (F6 #1574): whether the room allows their destruction, whether the prediction has
+     * their source (`on`), each building cut into chunks (its id, chunks and how many are down), what the simulation
+     * holds for them, and their meshes (drawn, still to build, triangles, build times in ms).
+     */
+    get miamiPoly() {
+      return {
+        destruction: miamiDestruction,
+        source: miamiPoly !== null,
+        on: sim.miamiPolyOn,
+        cut: sim.destruction.polyBuilt().map((b) => ({ id: b.id, index: b.index, chunks: b.count, down: sim.destruction.downIn(b), handingOver: sim.polyHandingOver(b.index), toppled: sim.destruction.topples.has(b.index) })),
+        held: { ...sim.destruction.polyCounts, colliderWait: sim.polyPending, excluded: miamiColliders?.excludedCount ?? 0 },
+        pendingTopples: [...polySession.pending.keys()],
+        meshes: miamiView?.poly?.counts ?? null,
+        list: miamiView?.poly?.list() ?? [],
+        timing: miamiView?.poly ? { ...miamiView.poly.timing } : null,
+        massingCut: miamiView?.blockout?.cutCount ?? 0,
+      };
+    },
     get miami() { return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, holdGaveUp: miamiHoldTimer.gaveUp, tiles: sim.physics.zoneTiles('miami'), buildingTilesLoaded: miamiColliders?.tileCounts ?? null, blockoutLoaded: miamiView?.blockout?.loaded ?? 0, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, tables: miamiView?.tables?.counts ?? null }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */

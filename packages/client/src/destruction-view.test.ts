@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, Destruction } from '@game/shared';
+import { CITY_WITH_BASE, decodeBlockout, Destruction, POLY_INDEX, rubbleBox } from '@game/shared';
+import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { polySource } from '@game/shared/miami-poly';
 import { brokenBlock, DestructionView } from './destruction-view';
 
 describe('debris', () => {
@@ -137,6 +139,111 @@ describe('settled debris', () => {
       expect(Math.abs(axis.y)).toBeGreaterThan(0.95);
     }
     expect(thin).toBeGreaterThan(5);
+    view.dispose();
+  });
+});
+
+describe("real Miami's polygon buildings (F6 #1574)", () => {
+  const miami = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  const source = polySource(miami, null);
+  const TURNED = 'bk-w640369108'; // a rectangle 22.8 x 14.3 m, two storeys, standing 37 degrees to the axes
+  const index = POLY_INDEX + miami.ids.indexOf(TURNED);
+  const make = () => {
+    const d = new Destruction(CITY_WITH_BASE);
+    d.setPolySource(source);
+    const view = new DestructionView(d, 64);
+    const [, debris, rubble] = view.group.children as [THREE.InstancedMesh, THREE.InstancedMesh, THREE.Mesh];
+    return { d, view, debris, rubble };
+  };
+
+  it('throws their debris in the massing\'s tone and lays their heaps turned with their chunks, with no plain box of its own', () => {
+    const { d, view, debris, rubble } = make();
+    view.polyTint = (b) => (b.id === TURNED ? 0x2040ff : 0xffffff);
+    view.update(1 / 30, []);
+    const b = d.ensureBuilding(index)!;
+    const wall = d.chunksOf(b).find((c) => c.kind === 'wall' && c.storey === 0)!;
+    expect(Math.abs(Math.sin(wall.yaw! * 2))).toBeGreaterThan(0.5);
+    expect(view.drawsBox(wall.id)).toBe(false);
+    d.apply([wall.id]);
+    view.update(1 / 30, []);
+    expect(view.drawsBox(wall.id)).toBe(false);
+    expect(view.debrisCount).toBeGreaterThan(0);
+    // Some lumps are the wall's paint (the tone given, dulled), the rest the broken core: blue ones here.
+    const colours = debris.instanceColor!.array;
+    let painted = 0;
+    for (let i = 0; i < view.debrisCount; i++) if (colours[i * 3 + 2]! > colours[i * 3]! * 2) painted++;
+    expect(painted).toBeGreaterThan(0);
+    expect(painted).toBeLessThan(view.debrisCount);
+    // Its heap: the shared rubble box, turned by the chunk's yaw about its middle (a corner of its foot is where the
+    // turn puts it, not where the world's axes would).
+    const pos = rubble.geometry.getAttribute('position');
+    const box = rubbleBox(wall);
+    const [cos, sin] = [Math.cos(wall.yaw!), Math.sin(wall.yaw!)];
+    const corner = [box.x - box.hx * cos - box.hz * sin, box.z + box.hx * sin - box.hz * cos];
+    let near = Infinity;
+    let onAxes = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0.01) continue;
+      near = Math.min(near, Math.hypot(pos.getX(i) - corner[0]!, pos.getZ(i) - corner[1]!));
+      onAxes = Math.min(onAxes, Math.hypot(pos.getX(i) - (box.x - box.hx), pos.getZ(i) - (box.z - box.hz)));
+    }
+    expect(near).toBeLessThan(1e-3);
+    expect(onAxes).toBeGreaterThan(0.2);
+    view.dispose();
+  });
+
+  it('clears a rebuilt polygon building away though its chunks are gone, and sees the next blast', () => {
+    const { d, view, rubble } = make();
+    view.update(1 / 30, []);
+    const b = d.ensureBuilding(index)!;
+    const walls = d.chunksOf(b).filter((c) => c.kind === 'wall');
+    d.apply([walls[0]!.id, walls[1]!.id]);
+    view.update(1 / 30, []);
+    // The rebuild: stood up, then freed (Simulation.restoreBuilding does both).
+    const { ids, remap } = d.restore(index);
+    expect(d.freePoly(index)).toBe(b);
+    expect(() => view.restore(b.id, ids, remap)).not.toThrow();
+    view.update(1 / 30, []);
+    expect(view.debrisCount).toBe(0);
+    expect(rubble.visible).toBe(false);
+    const core = d.chunks.find((c) => c.kind === 'wall')!;
+    d.apply([core.id]);
+    view.update(1 / 30, []);
+    expect(view.debrisCount).toBeGreaterThan(0);
+    view.dispose();
+  });
+
+  it('forgets them when they are taken out of the destruction state, keeps its place in the log, and takes them back as old damage', () => {
+    const { d, view, rubble } = make();
+    view.update(1 / 30, []);
+    const b = d.ensureBuilding(index)!;
+    const wall = d.chunksOf(b).find((c) => c.kind === 'wall' && c.storey === 0)!;
+    const core = d.chunks.filter((c) => c.kind === 'wall');
+    // A core wall, the polygon wall, another core wall: the polygon one is in the middle of the log.
+    d.apply([core[0]!.id, wall.id, core[1]!.id]);
+    view.update(1 / 30, []);
+    const heaps = rubble.geometry.getAttribute('position').count;
+    const before = d.order.slice();
+    d.setPolySource(null);
+    expect(d.order.length).toBe(before.length - 1);
+    view.forgetPoly(before);
+    view.update(1 / 30, []);
+    // Its heap is gone, the core's two stay; a core chunk that falls next is seen (the cursor moved back by one).
+    expect(rubble.geometry.getAttribute('position').count).toBe(heaps - 5 * 6);
+    const pieces = view.debrisCount;
+    d.apply([core[2]!.id]);
+    view.update(1 / 30, []);
+    expect(view.debrisCount).toBeGreaterThan(pieces);
+    // The source back: its chunk is down again, taken in as old damage: its heap, nothing thrown, nothing told.
+    let told = 0;
+    view.onFall = () => told++;
+    const count = view.debrisCount;
+    expect(d.setPolySource(source)).toEqual([wall.id]);
+    view.absorb();
+    view.update(1 / 30, []);
+    expect(told).toBe(0);
+    expect(view.debrisCount).toBeLessThanOrEqual(count);
+    expect(rubble.geometry.getAttribute('position').count).toBe(heaps + 5 * 6);
     view.dispose();
   });
 });
