@@ -405,6 +405,11 @@ function freshSource(pieces: KitPieces, layout: BlockLayout, destruction: Destru
   };
 }
 
+/** Adds every object in `children` to `to`, if there are any. (Object3D.add() with nothing to add logs an error, and most cells have no fixed dressing.) */
+export function addAll(to: THREE.Object3D, children: readonly THREE.Object3D[]): void {
+  if (children.length) to.add(...children);
+}
+
 export class ChunkSkin {
   readonly group = new THREE.Group();
   private parts: SkinPart[] = [];
@@ -458,7 +463,7 @@ export class ChunkSkin {
       this.geometries.push(proxy.geometry);
       dressing.add(proxy);
     }
-    this.group.add(...dressing.children);
+    addAll(this.group, dressing.children);
     // Furniture and floors (everything but the plaster walls and ceilings) cast shadows only on Medium and up: on Low the
     // sun's shadow pass would draw every room's furniture a second time, for shadows that only fall through windows.
     for (const [name, part] of mergeByMaterial(buildings.map((b) => source.interiors(b)))) {
