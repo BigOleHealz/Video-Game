@@ -240,7 +240,7 @@ The owner (2026-12-11): Miami keeps going north into Fort Lauderdale, with the f
 
 ## C3. What has to be true first
 
-1. **The precision gate (#1645).** 32-bit positions step by 2 mm between 16 and 32 km from the world origin. S1's north half and all of S2 are in that band. Nothing is built north of world z −16384 until the gate has measured parked and driven cars, stairs, stacked debris and camera shimmer there. If it fails, the fix is a rebase design (camera-relative rendering and zone-local physics), which is a project of its own, or shorter stretches.
+1. **The precision gate (#1645).** 32-bit positions step by 2 mm between 16 and 32 km from the world origin. S1's north half and all of S2 are in that band. Nothing is built north of world z −16384 until the gate has measured parked and driven cars, stairs, stacked debris and camera shimmer there. If it fails, the fix is a rebase design (camera-relative rendering and zone-local physics), which is a project of its own, or shorter stretches. **Measured 2026-12-12 ([precision.md](precision.md)): fine to −16384; the 2 mm band is "fine with named fixes"** (slow walking and slow stair climbs lose up to one 2 mm step a tick, near-camera geometry steps 2 mm; vehicles, boats, aircraft, debris and parked cars unaffected). The owner accepts those numbers or the rebase (#1679) comes first.
 2. **Source data in packet-local metres (#1644)**, so a segment's origin is one table row, not a data rewrite.
 3. **The segment table in the frame** (#1646): `miamiToWorld` and `miamiToLocal` by local z band, tools dropping points inside a cut, per-segment districts.
 4. **Streaming per tile (#1608)**, proven on the core first.
