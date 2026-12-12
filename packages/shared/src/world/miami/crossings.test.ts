@@ -420,7 +420,17 @@ describe("Miami's seawall at the crossings' landings (F2 #1570)", () => {
     );
 
   it('leaves no invisible rail across any road: wherever a deck passes a walled edge, it clears the rail or the edge has none', () => {
-    const segs = segments();
+    // The segments by the 50 m squares their box (grown by the reach) touches, so each wall checks only its own.
+    const CELL = 50;
+    const bins = new Map<string, ReturnType<typeof segments>>();
+    for (const s of segments()) {
+      const r = s.c.viaduct.width / 2 + 0.5;
+      for (let cx = Math.floor((Math.min(s.a.x, s.b.x) - r) / CELL); cx <= Math.floor((Math.max(s.a.x, s.b.x) + r) / CELL); cx++)
+        for (let cz = Math.floor((Math.min(s.a.z, s.b.z) - r) / CELL); cz <= Math.floor((Math.max(s.a.z, s.b.z) + r) / CELL); cz++) {
+          const k = `${cx},${cz}`;
+          (bins.get(k) ?? bins.set(k, []).get(k)!).push(s);
+        }
+    }
     let gaps = 0;
     for (const l of MIAMI_LANDS) {
       if (!l.outline || l.kind === 'sand') continue;
@@ -429,7 +439,11 @@ describe("Miami's seawall at the crossings' landings (F2 #1570)", () => {
       for (let i = 0; i < walls.length; i++) {
         if (l.seawallGaps?.has(i)) gaps++;
         if (walls[i] !== 1) continue;
-        for (const s of segs) {
+        const near = new Set<ReturnType<typeof segments>[number]>();
+        for (let cx = Math.floor(Math.min(g.ax[i]!, g.bx[i]!) / CELL); cx <= Math.floor(Math.max(g.ax[i]!, g.bx[i]!) / CELL); cx++)
+          for (let cz = Math.floor(Math.min(g.az[i]!, g.bz[i]!) / CELL); cz <= Math.floor(Math.max(g.az[i]!, g.bz[i]!) / CELL); cz++)
+            for (const s of bins.get(`${cx},${cz}`) ?? []) near.add(s);
+        for (const s of near) {
           const reach = s.c.viaduct.width / 2 + 0.5;
           if (segDistance(s.a.x, s.a.z, s.b.x, s.b.z, g.bx[i]!, g.bz[i]!, g.ax[i]!, g.az[i]!) > reach) continue;
           // The rail stands 20 m over the parapet: the deck's underside must be over it.
