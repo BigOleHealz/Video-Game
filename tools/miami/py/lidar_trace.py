@@ -1533,7 +1533,9 @@ def register(res: dict, doc: dict) -> str:
              f"): Douglas-Peucker {OBLIQUE_DP_M:.0f} m, near-axis edges squared. Outlines are set in {EDGE_INSET_M} m "
              "from the 1 m cells (a cell any return falls in reaches half a cell past the wall) and lie on average "
              f"{mv[len(mv) // 2]:.2f} m (median; 95th percentile {mv[int(0.95 * (len(mv) - 1))]:.2f} m) from them "
-             f"(symmetric difference over perimeter); nowhere does one leave its cells in a band wider than {RECT_MOVE_M:.0f} m.")
+             f"(symmetric difference over perimeter, the 0.5 m set-in included). No rectilinear outline leaves its cells in a "
+             f"band wider than {RECT_MOVE_M:.0f} m, and no rectangle of a roof over {RECT_M2:.0f} m² strays more than "
+             f"{RECT_MOVE_M:.0f} m from them; rectangles of smaller roofs and oblique outlines have no such bound.")
     L.append(f"- **One height per trace:** a roof whose levels step by {STEP_M} m or more is split into one trace per "
              f"level ({res['splits']} roofs split; levels under {MIN_LEVEL_M2:.0f} m², such as stair and lift housings, "
              "stay with their deck), each with its own P90 over the whole roof's ground ring (round an upper deck the "
