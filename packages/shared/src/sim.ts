@@ -27,7 +27,7 @@ import { nearestShore, onLandOrWall, SEA_BOUNDS, WATER_LEVEL } from './water';
 import { tunnelDryAt } from './world/mudshark-tunnel';
 import { poolSurfaceAt } from './pools';
 import { onLand } from './world/block';
-import { dockLadders } from './world/dock-ladders';
+import { dockLadders, type DockLadder } from './world/dock-ladders';
 import { buildingLadders, type BuildingLadder } from './world/building-ladders';
 import { snapPlayerToWire } from './net/codec';
 import { KNOCKBACK_DECEL } from './combat';
@@ -291,6 +291,11 @@ export class Simulation {
   readonly spawns = new Map<number, Pose & { model?: number; runway?: boolean }>();
   /** The ladders up buildings' walls (world/building-ladders.ts). */
   private buildingLadders: readonly BuildingLadder[] = [];
+  /** Every dock ladder a swimmer can climb now: the layout's, and an open zone's (the client draws a climber on one). */
+  get dockLadders(): readonly DockLadder[] {
+    return this.water.ladders;
+  }
+
   /** What a swimmer meets: the seawalls (through physics) and the hulls of boats afloat. */
   private water: SwimWorld = {
     physics: undefined as unknown as PhysicsWorld,
@@ -325,7 +330,23 @@ export class Simulation {
     }
     this.walls = new WallField(houseWalls(housesIn(layout.buildings)));
     for (const p of this.walls.panels) this.physics.addWallPanel(p.id, p);
-    this.water = { physics: this.physics, lands: layout.lands, ladders: dockLadders(layout.lands), hulls: () => this.hulls() };
+    const physics = this.physics;
+    const base = dockLadders(layout.lands);
+    let zone: readonly DockLadder[] = [];
+    let all = base;
+    this.water = {
+      physics,
+      lands: layout.lands,
+      // The layout's dock ladders, and an open zone's while it's open (Miami's marina: Physics.zoneLadders).
+      get ladders() {
+        if (physics.zoneLadders !== zone) {
+          zone = physics.zoneLadders;
+          all = zone.length ? [...base, ...zone] : base;
+        }
+        return all;
+      },
+      hulls: () => this.hulls(),
+    };
     this.buildingLadders = buildingLadders(layout.lands);
   }
 

@@ -18,7 +18,7 @@ import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH,
 import { GLADE_BOX } from '@game/shared';
 import { BANK_SITES, bankPersonOf, bankSitesIn, nearestBankSite, protesterOf, type BankSite } from '@game/shared';
 import { type MannedGun } from '@game/shared';
-import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, dockLadders, type DockLadder, LADDER_STEP_IN } from '@game/shared';
+import { isSwimming, swimDepth, UNDERWATER, type CritterKind, type JellyKind, type RayKind, cellOf, toppleBlock, toppleLandTicks, toppleObstacles, toppleStop, TOPPLE_SOFT, towerWalkIn, climbingLadder, climbProgress, DivePhase, type DockLadder, LADDER_STEP_IN } from '@game/shared';
 import { gladeInland } from '@game/shared';
 import { PoiKind, DEFAULT_LOOK, lookToHex, normalizeLook, type Look, atBeachClub, beachGround } from '@game/shared';
 import { hasTunnel, TUNNEL_CUTS, TUNNEL_HEADROOM, tunnelCutAt, tunnelRoadAt } from '@game/shared';
@@ -1772,8 +1772,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** The military aircraft drawn this frame (ours where prediction puts it). */
   const aircraftPoses: AircraftPose[] = [];
   /** The docks' boarding ladders, and the one a person climbing out of the water is going up (they're drawn climbing it, not swimming). */
-  const ladders = dockLadders(layout.lands);
-  const onDockLadder = (p: { x: number; z: number; mode?: number }): DockLadder | null => (p.mode === MoveMode.Climb ? climbingLadder(p, ladders) : null);
+  const onDockLadder = (p: { x: number; z: number; mode?: number }): DockLadder | null => (p.mode === MoveMode.Climb ? climbingLadder(p, sim.dockLadders) : null);
   // Ladders up buildings' walls (shared world/building-ladders.ts): walking into one climbs it.
   const wallLadders = buildingLadders(layout.lands);
   const laddersView = wallLadders.length ? new BuildingLaddersView(wallLadders, profile.drawDistance) : null;

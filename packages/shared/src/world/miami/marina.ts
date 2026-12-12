@@ -1,6 +1,8 @@
-import { CROSSING_BOX, type ZonePiece } from '../../physics';
+import type { ZonePiece } from '../../physics';
 import { insideLand, polygonInside } from '../block';
 import { WATER_LEVEL } from '../../water';
+import { VehicleModel } from '../../boat';
+import type { DockLadder } from '../dock-ladders';
 import { miamiToWorld } from './frame';
 import { tileAt, tileKey } from './grid';
 import { MIAMI_BEACH, MIAMI_LANDS } from './lands';
@@ -52,10 +54,13 @@ export const MARINA_SLIPS_MAX = 400;
 /** The reused hulls (assets/models): bow -Z, keel at y 0, at their real length. */
 export const MOORED_MODELS = ['boat-speedboat', 'boat-rib'] as const;
 export type MooredModel = (typeof MOORED_MODELS)[number];
-/** Each model's hull as built (m): half-length, half-beam, and its keel under the waterline (shared/boat.ts SPEEDBOAT, RIB). */
-export const MOORED_HULLS: Readonly<Record<MooredModel, { halfLength: number; halfBeam: number; draft: number }>> = {
-  'boat-speedboat': { halfLength: 4.25, halfBeam: 1.35, draft: 0.6 },
-  'boat-rib': { halfLength: 4, halfBeam: 0.76, draft: 0.5 },
+/**
+ * Each model's hull as built (m): half-length, half-beam, its keel under the waterline and its gunwale over it
+ * (shared/boat.ts SPEEDBOAT, RIB: their collision boxes).
+ */
+export const MOORED_HULLS: Readonly<Record<MooredModel, { halfLength: number; halfBeam: number; draft: number; freeboard: number }>> = {
+  'boat-speedboat': { halfLength: 4.25, halfBeam: 1.35, draft: 0.6, freeboard: 1 },
+  'boat-rib': { halfLength: 4, halfBeam: 0.76, draft: 0.5, freeboard: 0.85 },
 };
 /** Hull paints the tints pick from (multiplied over the model's own colours: whites, creams, pale blues and greys). */
 export const HULL_TINTS: readonly number[] = [0xffffff, 0xffffff, 0xf4efe2, 0xe6eef5, 0xdfe4e6, 0xf2e6d0, 0xd8e6ee];
@@ -94,6 +99,26 @@ export interface MarinaSlip {
   dock: string;
   cls: SlipClass;
   boat: MarinaBoat | null;
+  /** The middle of the slip's mouth at the dock's edge, and out from the dock across it (unit), world. */
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+  /** One of the two boats players can take lies here (MarinaLayout.berths): no instanced boat, the server's vehicle instead. */
+  berth?: true;
+}
+
+/**
+ * A boat players can take (#1510 AC4): the server's vehicle at a slip (server/miami-boats.ts), stern to the dock and
+ * bow out to the fairway so she can be driven straight out. `id` is its vehicle id (MIAMI_BOAT_IDS), fixed.
+ */
+export interface MarinaBerth {
+  id: number;
+  slip: string;
+  model: number;
+  x: number;
+  z: number;
+  yaw: number;
 }
 
 /** Where a dock meets the seawall: the land edge (Miami Beach's ring numbering) and the point. */
@@ -115,7 +140,32 @@ export interface MarinaLayout {
   lamps: readonly { x: number; z: number }[];
   /** The fuel dock: a T-head across the end of the dock nearest the basin's entrance, its pumps on it (world; yaw turns the head's long side along x). */
   fuel: { x: number; z: number; yaw: number; dock: string } | null;
+  /** Boarding ladders out of the water: at the docks' open ends, the fuel head's face and every FINGER_LADDER_EVERY-th finger's tip. */
+  ladders: readonly DockLadder[];
+  /** The two boats players can take, at their slips. */
+  berths: readonly MarinaBerth[];
 }
+
+/**
+ * The two boats players can take: their vehicle ids (a block of their own, clear of the smuggling buyer's 0xef80 and the
+ * banks' staff from 0xefe0; never reuse or change one: they're the boats' wire ids), and their models, the cruiser (the
+ * SS Minnow III model, Paloma, the stand-in for a cabin cruiser) first.
+ */
+export const MIAMI_BOAT_IDS = [0xef90, 0xef91] as const;
+export const MIAMI_BOAT_MODELS = [VehicleModel.Paloma, VehicleModel.Speedboat] as const;
+/** Half-length and half-beam (m) of the hulls the berths are sized for (boat.ts PALOMA, SPEEDBOAT). */
+const BERTH_HULLS: Readonly<Record<number, { halfLength: number; halfBeam: number }>> = {
+  [VehicleModel.Paloma]: { halfLength: 5.79, halfBeam: 1.58 },
+  [VehicleModel.Speedboat]: { halfLength: 4.25, halfBeam: 1.35 },
+};
+/** A berthed boat's stern this far (m) off the dock's edge. */
+const BERTH_OFF = 1.2;
+/** The berths' slips are on the basin's inner docks: the outer dock's west face opens on the bay, not the basin. */
+const OUTER_DOCK = 'w258423155';
+/** A berth's way out to the entrance stays this far (m) from every deck's edge and moored hull. */
+const BERTH_CLEAR = 7;
+/** A ladder at every this-many-th finger's tip (counted along each dock side). */
+export const FINGER_LADDER_EVERY = 8;
 
 /** Dock lamps' spacing along a main dock (m). */
 export const LAMP_STEP = 24;
@@ -366,6 +416,8 @@ function buildLayout(ring: readonly (readonly [number, number])[]): MarinaLayout
   }
   // The fingers and their slips, along the main docks' straight segments, each side.
   const slips: MarinaSlip[] = [];
+  /** Finger tips that carry a ladder. */
+  const tips: DockLadder[] = [];
   const mains = runs.filter((r) => r.length >= MAIN_DOCK_MIN);
   const clear = (x: number, z: number, own: Run): boolean => {
     if (!nearMarina(x, z, outline) || onLand(x, z)) return false;
@@ -398,6 +450,7 @@ function buildLayout(ring: readonly (readonly [number, number])[]): MarinaLayout
           return true;
         };
         let prev: number | null = null;
+        let fingers = 0;
         for (let s = 4; s <= len - 3; s += pitch) {
           if (!fingerAt(s)) {
             prev = null;
@@ -419,9 +472,10 @@ function buildLayout(ring: readonly (readonly [number, number])[]): MarinaLayout
               const [bx, bz] = [a[0] + ux * mid + nx * out, a[1] + uz * mid + nz * out];
               boat = { ...k, x: bx, z: bz, yaw: Math.atan2(nx, nz) };
             }
-            slips.push({ id, dock: r.dock, cls, boat });
+            slips.push({ id, dock: r.dock, cls, boat, x: a[0] + ux * mid + nx * edge, z: a[1] + uz * mid + nz * edge, nx, nz });
           }
           prev = s;
+          if (fingers++ % FINGER_LADDER_EVERY === FINGER_LADDER_EVERY / 2) tips.push({ x: fx + nx * (c.finger / 2), z: fz + nz * (c.finger / 2), nx, nz, top: DECK_TOP });
         }
       }
     }
@@ -432,9 +486,90 @@ function buildLayout(ring: readonly (readonly [number, number])[]): MarinaLayout
     const keep = new Set([...slips].sort((a, b) => hashId(a.id, 31) - hashId(b.id, 31)).slice(0, MARINA_SLIPS_MAX));
     for (let i = slips.length - 1; i >= 0; i--) if (!keep.has(slips[i]!)) slips.splice(i, 1);
   }
+  const berths = pickBerths(slips, slabs, entrance);
   const boats = slips.flatMap((s) => (s.boat ? [s.boat] : []));
   boats.push(...southPointeBoats());
-  return { slabs, slips, boats, landings, piles, lamps, fuel };
+  const ladders = [...endLadders(runs, slabs, landings, fuel), ...tips];
+  return { slabs, slips, boats, landings, piles, lamps, fuel, ladders, berths };
+}
+
+/** Distance (m) from (x, z) to a slab's footprint, a rectangle (0 inside it). */
+export function slabDistance(s: Pick<MarinaSlab, 'x0' | 'z0' | 'x1' | 'z1' | 'width'>, x: number, z: number): number {
+  const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1e-9;
+  const [ux, uz] = [(s.x1 - s.x0) / len, (s.z1 - s.z0) / len];
+  const along = (x - s.x0) * ux + (z - s.z0) * uz;
+  const across = Math.abs(-(x - s.x0) * uz + (z - s.z0) * ux);
+  return Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - s.width / 2));
+}
+
+/**
+ * The two boats players can take: the cruiser and the speedboat in the large slips on the basin's inner docks with the
+ * shortest clear run out to the entrance (a straight line from the slip's mouth, BERTH_CLEAR from every deck and moored
+ * hull, over water). Those slips lose their instanced boat. Deterministic: the layout's own geometry, nothing else.
+ */
+function pickBerths(slips: MarinaSlip[], slabs: readonly MarinaSlab[], entrance: { x: number; z: number }): MarinaBerth[] {
+  const decks = slabs.filter((s) => s.kind !== 'gangway');
+  const hulls = slips.flatMap((s) => (s.boat ? [s.boat] : []));
+  const reach = DOCK_WIDTH / 2 + SLIP_CLASSES.large.finger + 4;
+  const mouth = (slip: MarinaSlip): [number, number] => [slip.x + slip.nx * reach, slip.z + slip.nz * reach];
+  const runOf = (slip: MarinaSlip): number => {
+    const [mx, mz] = mouth(slip);
+    return Math.hypot(entrance.x - mx, entrance.z - mz);
+  };
+  // Nearest first (ties by id), checked until two are clear.
+  const order = slips
+    .filter((slip) => slip.cls === 'large' && slip.dock !== OUTER_DOCK)
+    .map((slip) => ({ slip, run: runOf(slip) }))
+    .sort((a, b) => a.run - b.run || (a.slip.id < b.slip.id ? -1 : 1));
+  const candidates: { slip: MarinaSlip; run: number }[] = [];
+  for (const c of order) {
+    if (candidates.length === MIAMI_BOAT_IDS.length) break;
+    const [mx, mz] = mouth(c.slip);
+    let clear = true;
+    // (From BERTH_CLEAR out of the mouth: the neighbours' sterns stand a little past the fingers' tips.)
+    for (let d = BERTH_CLEAR; d <= c.run && clear; d += 2) {
+      const [x, z] = [mx + ((entrance.x - mx) * d) / c.run, mz + ((entrance.z - mz) * d) / c.run];
+      if (onLand(x, z) || decks.some((s) => slabDistance(s, x, z) < BERTH_CLEAR)) clear = false;
+      else if (hulls.some((b) => Math.hypot(b.x - x, b.z - z) - MOORED_HULLS[b.model].halfLength * b.scale < BERTH_CLEAR)) clear = false;
+    }
+    if (clear) candidates.push(c);
+  }
+  return candidates.slice(0, MIAMI_BOAT_IDS.length).map(({ slip }, i) => {
+    const model = MIAMI_BOAT_MODELS[i]!;
+    const out = BERTH_OFF + BERTH_HULLS[model]!.halfLength;
+    slip.boat = null;
+    slip.berth = true;
+    // Bow out along the slip (the vehicle's forward is (-sin yaw, -cos yaw)).
+    return { id: MIAMI_BOAT_IDS[i]!, slip: slip.id, model, x: slip.x + slip.nx * out, z: slip.z + slip.nz * out, yaw: Math.atan2(-slip.nx, -slip.nz) };
+  });
+}
+
+/**
+ * A ladder at each dock run's open end (not where it meets the wall, another deck or the land), and one on the fuel
+ * head's outer face: the deck's edge there, facing the water.
+ */
+function endLadders(runs: readonly Run[], slabs: readonly MarinaSlab[], landings: readonly MarinaLanding[], fuel: MarinaLayout['fuel']): DockLadder[] {
+  const out: DockLadder[] = [];
+  const decks = slabs.filter((s) => s.kind !== 'gangway');
+  const open = (x: number, z: number, own: MarinaSlab | null): boolean => !onLand(x, z) && !decks.some((s) => s !== own && slabDistance(s, x, z) < 1.2);
+  for (const r of runs) {
+    for (const [end, prev] of [[r.pts[0]!, r.pts[1]!], [r.pts[r.pts.length - 1]!, r.pts[r.pts.length - 2]!]] as const) {
+      if (landings.some((l) => Math.hypot(l.x - end[0], l.z - end[1]) < GANGWAY_OUT + 1)) continue;
+      const len = Math.hypot(end[0] - prev[0], end[1] - prev[1]) || 1;
+      const [nx, nz] = [(end[0] - prev[0]) / len, (end[1] - prev[1]) / len];
+      // The slab this end is on: its own; anything else within reach of the water off it is another deck.
+      const at = (x: number, z: number, p: readonly [number, number]) => x === p[0] && z === p[1];
+      const own = decks.find((s) => s.kind === 'dock' && ((at(s.x0, s.z0, end) && at(s.x1, s.z1, prev)) || (at(s.x1, s.z1, end) && at(s.x0, s.z0, prev)))) ?? null;
+      if (!open(end[0] + nx * 1.5, end[1] + nz * 1.5, own) || !open(end[0] + nx * 0.4, end[1] + nz * 0.4, own)) continue;
+      out.push({ x: end[0], z: end[1], nx, nz, top: DECK_TOP });
+    }
+  }
+  if (fuel) {
+    // The head's face away from its dock (the dock's own direction).
+    const [nx, nz] = [Math.sin(fuel.yaw), Math.cos(fuel.yaw)];
+    out.push({ x: fuel.x + nx * (FUEL_HEAD.depth / 2), z: fuel.z + nz * (FUEL_HEAD.depth / 2), nx, nz, top: DECK_TOP });
+  }
+  return out;
 }
 
 /**
@@ -467,12 +602,25 @@ export function southPointeBoats(): MarinaBoat[] {
   return out;
 }
 
+/** A boat's or a deck's keel-to-top box under the water: its bottom (game y), deep enough for any hull's keel. */
+const BLOCK_FOOT = WATER_LEVEL - 1.6;
+
 /**
  * The marina's colliders as zone boxes (CROSSING_BOX numbers each), grouped by the Miami tile they stand in: every deck,
- * finger and gangway a ground box (stood on), its top on the slab's top.
+ * finger and gangway a ground box (stood on), its top on the slab's top; under each deck, finger and the fuel head a box
+ * solid to vehicles only, from below a keel up to the deck (a driven boat stops at a dock's edge, where a swimmer passes
+ * under it); and each moored boat's hull, keel to gunwale (solid: a driven boat, a swimmer and a shot meet it).
  */
 export function marinaPieces(layout = marinaLayout()): readonly ZonePiece[] {
-  const byTile = new Map<number, { nums: number[]; west: number; east: number; north: number; south: number }>();
+  /** Each collider: its CROSSING_BOX numbers, whether it's solid to vehicles only, its box's centre and reach. */
+  const byTile = new Map<number, { nums: number[]; vehicle: boolean; x: number; z: number; r: number }[]>();
+  const add = (nums: number[], vehicle: boolean, x: number, z: number, r: number) => {
+    const { tx, tz } = tileAt(x, z);
+    const key = tileKey(tx, tz);
+    let list = byTile.get(key);
+    if (!list) byTile.set(key, (list = []));
+    list.push({ nums, vehicle, x, z, r });
+  };
   for (const s of layout.slabs) {
     const [cx, cz] = [(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2];
     const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
@@ -484,16 +632,39 @@ export function marinaPieces(layout = marinaLayout()): readonly ZonePiece[] {
     const [cy, sy, cp, sp] = [Math.cos(hy), Math.sin(hy), Math.cos(hp), Math.sin(hp)];
     const midTop = s.top - s.rise / 2;
     const half = Math.hypot(len, s.rise) / 2;
-    const { tx, tz } = tileAt(cx, cz);
-    const key = tileKey(tx, tz);
-    let t = byTile.get(key);
-    if (!t) byTile.set(key, (t = { nums: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
-    t.nums.push(cx, midTop - DECK_THICK / 2, cz, s.width / 2, DECK_THICK / 2, half, cy * sp, sy * cp, -sy * sp, cy * cp, 1);
-    const r = half + s.width;
-    t.west = Math.min(t.west, cx - r);
-    t.east = Math.max(t.east, cx + r);
-    t.north = Math.min(t.north, cz - r);
-    t.south = Math.max(t.south, cz + r);
+    add([cx, midTop - DECK_THICK / 2, cz, s.width / 2, DECK_THICK / 2, half, cy * sp, sy * cp, -sy * sp, cy * cp, 1], false, cx, cz, half + s.width);
+    if (s.kind === 'gangway') continue;
+    // Under the deck, to the slab's bottom: boats stop at its edge.
+    const bottom = s.top - DECK_THICK;
+    add([cx, (BLOCK_FOOT + bottom) / 2, cz, s.width / 2, (bottom - BLOCK_FOOT) / 2, half, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 0], true, cx, cz, half + s.width);
   }
-  return [...byTile].map(([tile, t]) => ({ west: t.west, east: t.east, north: t.north, south: t.south, cost: t.nums.length / CROSSING_BOX, boxes: Float32Array.from(t.nums), tile }));
+  for (const b of layout.boats) {
+    const h = MOORED_HULLS[b.model];
+    const [hl, hb] = [h.halfLength * b.scale, h.halfBeam * b.scale];
+    const top = WATER_LEVEL + h.freeboard * b.scale;
+    add([b.x, (b.y + top) / 2, b.z, hb, (top - b.y) / 2, hl, 0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2), 0], false, b.x, b.z, hl + hb);
+  }
+  // A tile's colliders in pieces of at most PIECE_BOXES (in the order made: a dock's deck, its blocker and its fingers
+  // together), so a fill call's budget is never overrun by much.
+  const pieces: ZonePiece[] = [];
+  for (const [tile, list] of byTile) {
+    for (let i = 0; i < list.length; i += PIECE_BOXES) {
+      const part = list.slice(i, i + PIECE_BOXES);
+      const [ground, vehicle] = [part.filter((c) => !c.vehicle), part.filter((c) => c.vehicle)];
+      pieces.push({
+        west: Math.min(...part.map((c) => c.x - c.r)),
+        east: Math.max(...part.map((c) => c.x + c.r)),
+        north: Math.min(...part.map((c) => c.z - c.r)),
+        south: Math.max(...part.map((c) => c.z + c.r)),
+        cost: part.length,
+        ...(ground.length ? { boxes: Float32Array.from(ground.flatMap((c) => c.nums)) } : {}),
+        ...(vehicle.length ? { vehicleBoxes: Float32Array.from(vehicle.flatMap((c) => c.nums)) } : {}),
+        tile,
+      });
+    }
+  }
+  return pieces;
 }
+
+/** Colliders a marina piece holds at most (fillZone's budget counts a piece whole). */
+export const PIECE_BOXES = 40;

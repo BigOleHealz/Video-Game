@@ -1892,7 +1892,8 @@ export class Traffic {
   /** Clears traffic wrecks after the usual wreck time, and cars players took and left far behind. */
   private clearUp(tick: number): void {
     for (const v of [...this.sim.vehicles.values()]) {
-      if (!this.isTraffic(v.id) || this.drivers.has(v.id) || this.owned.has(v.id) || this.isParked(v.id)) continue;
+      // (A vehicle with a home spot, Miami Beach Marina's boats for one, is put back there by the marina's return.)
+      if (!this.isTraffic(v.id) || this.drivers.has(v.id) || this.owned.has(v.id) || this.isParked(v.id) || this.sim.spawns.has(v.id)) continue;
       const wreckedAt = this.wrecks.get(v.id);
       if (wreckedAt !== undefined) {
         if (tick - wreckedAt >= WRECK_RESPAWN_TICKS) this.remove(v.id);

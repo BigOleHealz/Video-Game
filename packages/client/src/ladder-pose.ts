@@ -154,7 +154,8 @@ export function poseDockLadder(avatar: THREE.Object3D, ladder: DockLadder, t: nu
   const limbs = dockLadderLimbs(t);
   if (limbs.every((l) => l.weight <= 0.01)) return;
   limbs.forEach((l, i) => {
-    goals[i]!.set(ladder.x + ladder.nx * l.out + ladder.nz * l.across, l.y, ladder.z + ladder.nz * l.out - ladder.nx * l.across);
+    // (A deck higher than the street's, Miami's marina: the whole climb shifted up by its top, as the body is.)
+    goals[i]!.set(ladder.x + ladder.nx * l.out + ladder.nz * l.across, l.y + (ladder.top ?? 0), ladder.z + ladder.nz * l.out - ladder.nx * l.across);
     weights[i] = l.weight;
   });
   reach(avatar, -ladder.nx, -ladder.nz);
