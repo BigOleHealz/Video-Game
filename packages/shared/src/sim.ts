@@ -311,9 +311,10 @@ export class Simulation {
   /**
    * Whether real Miami's polygon buildings can be destroyed in this world (docs/miami/ARCHITECTURE.md §9): the room's
    * option on the server (the Hello carries it), the Hello's word on a client. False: setMiamiPoly does nothing, so
-   * every Miami building stays the solid prism it is.
+   * every Miami building stays the solid prism it is. A client's world is made before its room's Hello comes: it sets
+   * this from the Hello, before it gives a source (and takes the source away first if the word turns to false).
    */
-  readonly miamiDestruction: boolean;
+  miamiDestruction: boolean;
 
   /**
    * `deferIsles`: the client's prediction world builds far isles' ground on approach (PhysicsWorld). `miamiDestruction`

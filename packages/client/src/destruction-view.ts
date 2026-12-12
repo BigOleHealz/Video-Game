@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { blockDrop, type SkinTopple } from './kit/kit-view';
-import { TICK_HZ, toppleAngle, toppleBlock, toppleLandTicks, toppleMove, type ToppleBlock, buildingTint, chunkLumps, createRng, ownDrawn, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type Destruction, type RubbleBox } from '@game/shared';
+import { TICK_HZ, toppleAngle, toppleBlockOf, toppleHinge, toppleLandTicks, toppleMoveOf, type ToppleBlock, buildingTint, chunkLumps, createRng, ownDrawn, polyOfChunk, LUMP_GRAVITY, LUMP_SPLIT, WATER_LEVEL, rubbleBox, rubbleHull, RUBBLE_HEIGHT, type Chunk, type DestructibleBuilding, type Destruction, type RubbleBox } from '@game/shared';
 
 /** The server's, so a lump is where the server has it when it lands on someone. */
 const GRAVITY = LUMP_GRAVITY;
@@ -63,6 +63,8 @@ interface Piece {
   born: number;
   /** The building it broke off (its rebuild clears it away). */
   building: string;
+  /** Broke off one of Miami's polygon buildings (cleared away when they are taken out: forgetPoly). */
+  poly?: true;
   /** Linear: its building's paint, or the concrete inside. */
   color: THREE.Color;
 }
@@ -113,7 +115,7 @@ export class DestructionView {
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
-  private heaps: (RubbleBox & { building: string })[] = [];
+  private heaps: (RubbleBox & { building: string; poly?: true })[] = [];
   private heapKeys = new Set<string>();
   private heapsDirty = false;
   private cursor = 0;
@@ -127,7 +129,12 @@ export class DestructionView {
   /** Falling blocks' pieces still to break up at their foot, lowest first, and when each block started down. */
   private sinking: { start: number; chunks: Chunk[] }[] = [];
   /** Toppling blocks (topple.ts): the pieces to burst along the strip where each lands, and the tick it lands. */
-  private toppling: { index: number; block: ToppleBlock; stop: number; lands: number; chunks: Chunk[] }[] = [];
+  private toppling: { index: number; building: DestructibleBuilding; block: ToppleBlock; stop: number; lands: number; chunks: Chunk[] }[] = [];
+  /**
+   * Set by the owner: a Miami polygon building's wall tone (sRGB hex), its massing's (miami-blockout-view.ts, in the
+   * lazy Miami chunk): what its debris is painted, where a kit building's comes from the kit's paint table.
+   */
+  polyTint: ((building: DestructibleBuilding) => number) | null = null;
   /** The room's tick now (fractional), for a toppling block's angle; without it, the view's own clock. */
   tickNow: (() => number) | null = null;
   /** Set by the owner: a toppling block came down (its dust). */
@@ -222,7 +229,8 @@ export class DestructionView {
     const pieces = this.pieces.length;
     this.pieces = this.pieces.filter((p) => p.building !== building);
     for (const sink of this.sinking) sink.chunks = sink.chunks.filter((c) => c.building !== building);
-    this.toppling = this.toppling.filter((t) => this.destruction.building(t.index)!.id !== building);
+    this.toppling = this.toppling.filter((t) => t.building.id !== building);
+    this.tipping.delete(building);
     if (this.pieces.length !== pieces) {
       this.debris.count = this.pieces.length;
       this.placeDebris();
@@ -235,8 +243,9 @@ export class DestructionView {
     });
     if (this.heaps.length !== before) this.heapsDirty = true;
     for (const id of ids) {
-      const c = this.destruction.chunk(id)!;
-      this.placeIntact(c);
+      // (A Miami polygon building is freed as it is stood up: its chunks are gone, and they never had a box.)
+      const c = this.destruction.chunk(id);
+      if (c) this.placeIntact(c);
     }
     // Whole again: back to one box.
     const w = this.wholes.get(building);
@@ -252,6 +261,53 @@ export class DestructionView {
 
   get debrisCount(): number {
     return this.pieces.length;
+  }
+
+  /**
+   * Takes in everything that fell since the last frame as old damage: its rubble heaps laid, no debris thrown, no
+   * falling block and nothing told to `onFall`. For chunks that were down all along and are only now known here (Miami's
+   * polygon buildings kept aside while the client had no blockout: Simulation.setMiamiPoly's return).
+   */
+  absorb(): void {
+    const order = this.destruction.order;
+    if (this.cursor >= order.length) return;
+    for (; this.cursor < order.length; this.cursor++) {
+      const c = this.destruction.chunk(order[this.cursor]!)!;
+      this.open(c.building);
+      // (A toppled block's pieces lie in its field, not where they stood.)
+      if (this.destruction.toppled(c.id)) this.setIntact(c.id, new THREE.Vector3(c.x, c.y, c.z), this.q.identity(), this.zero);
+      else this.heap(c);
+    }
+    this.intact.instanceMatrix.needsUpdate = true;
+    for (const skin of this.skins) skin.refresh();
+  }
+
+  /**
+   * Miami's polygon buildings were taken out of the destruction state (Simulation.setMiamiPoly(null): the client left
+   * Miami, what was down kept aside): their fallen ids left the destruction log, so the read cursor moves to its place
+   * in the shortened one, and their debris, heaps and falling blocks go. `before`: the log as it was (a copy).
+   */
+  forgetPoly(before: readonly number[]): void {
+    let kept = 0;
+    for (let i = 0; i < Math.min(this.cursor, before.length); i++) if (polyOfChunk(before[i]!) < 0) kept++;
+    this.cursor = kept;
+    const pieces = this.pieces.length;
+    this.pieces = this.pieces.filter((p) => !p.poly);
+    for (const sink of this.sinking) sink.chunks = sink.chunks.filter((c) => polyOfChunk(c.id) < 0);
+    for (const t of this.toppling) if (t.building.poly) this.tipping.delete(t.building.id);
+    this.toppling = this.toppling.filter((t) => !t.building.poly);
+    if (this.pieces.length !== pieces) {
+      this.debris.count = this.pieces.length;
+      this.placeDebris();
+    }
+    const before2 = this.heaps.length;
+    this.heaps = this.heaps.filter((h) => {
+      if (!h.poly) return true;
+      this.heapKeys.delete(`${h.x},${h.y},${h.z},${h.hx},${h.hz}`);
+      return false;
+    });
+    if (this.heaps.length !== before2) this.heapsDirty = true;
+    for (const skin of this.skins) skin.refresh();
   }
 
   /** Picks up chunks that fell since the last frame (predicted or from the server) and moves the debris. */
@@ -316,10 +372,10 @@ export class DestructionView {
         // Down: its pieces burst along the strip it came down on, at street level or on what it hit.
         const theta = (t.stop * Math.PI) / 180;
         for (const c of t.chunks) {
-          const at = toppleMove(t.block, theta, c.x, c.y, c.z);
+          const at = toppleMoveOf(t.building, t.block, theta, c.x, c.y, c.z);
           this.shatter({ ...c, x: at.x, y: Math.max(at.y, Math.min(c.hx, c.hy, c.hz) + 0.2), z: at.z }, movers, false);
         }
-        this.tipping.delete(this.destruction.building(t.index)!.id);
+        this.tipping.delete(t.building.id);
         this.onToppleLand?.(t.index);
         return false;
       });
@@ -364,16 +420,19 @@ export class DestructionView {
   private topple(index: number, ids: ReadonlySet<number>): void {
     const t = this.destruction.topples.get(index)!;
     const b = this.destruction.building(index)!;
-    const block = toppleBlock(b.footprint, b.plan.storeys, t.storey, t.dir);
+    // (In the building's own frame for a Miami polygon building: its hinge and the way it falls are turned into the world.)
+    const block = toppleBlockOf(b, t.storey, t.dir);
+    const hinge = toppleHinge(b, block);
     // Its start in the view's ticks: the room's when known, else now.
     const start = this.tickNow ? t.start : this.now();
     const lands = start + toppleLandTicks(block.height, t.stop);
-    const centre = (block.v0 + block.v1) / 2;
     const motion: SkinTopple = {
-      x: t.dir < 2 ? block.hinge : centre,
-      y: block.y0,
-      z: t.dir < 2 ? centre : block.hinge,
+      x: hinge.x,
+      y: hinge.y,
+      z: hinge.z,
       dir: t.dir,
+      ax: hinge.ax,
+      az: hinge.az,
       angle: () => toppleAngle(block.height, this.now() - start, t.stop),
       done: () => this.now() >= lands,
     };
@@ -382,7 +441,7 @@ export class DestructionView {
     if (taken) this.tipping.add(b.id);
     const pieces = [...ids].map((id) => this.destruction.chunk(id)!).filter((c) => this.destruction.toppled(c.id));
     const every = Math.max(1, Math.ceil(pieces.length / Math.max(8, this.capacity / 2)));
-    this.toppling.push({ index, block, stop: t.stop, lands, chunks: pieces.filter((_, i) => i % every === 0) });
+    this.toppling.push({ index, building: b, block, stop: t.stop, lands, chunks: pieces.filter((_, i) => i % every === 0) });
   }
 
   /** A chunk's building's paint (a lazy district's building's worked out on its first debris). */
@@ -390,7 +449,8 @@ export class DestructionView {
     let t = this.tints.get(c.building);
     if (!t) {
       const b = this.destruction.chunk(c.id) === c ? this.destruction.buildingOf(c.id) : undefined;
-      t = b ? linear(buildingTint(b.footprint)) : this.core;
+      // (A Miami polygon building has no kit paint: its massing's tone, or the bare core until the Miami chunk gives it.)
+      t = !b ? this.core : b.poly ? (this.polyTint ? linear(this.polyTint(b)) : this.core) : linear(buildingTint(b.footprint));
       this.tints.set(c.building, t);
     }
     return t;
@@ -403,7 +463,7 @@ export class DestructionView {
     const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
     if (!this.heapKeys.has(key)) {
       this.heapKeys.add(key);
-      this.heaps.push({ ...heap, building: c.building });
+      this.heaps.push({ ...heap, building: c.building, ...(polyOfChunk(c.id) >= 0 && { poly: true as const }) });
       this.heapsDirty = true;
     }
   }
@@ -430,6 +490,7 @@ export class DestructionView {
         asleep: false,
         born: this.clock,
         building: c.building,
+        ...(polyOfChunk(c.id) >= 0 && { poly: true as const }),
       });
     }
   }
@@ -507,7 +568,10 @@ export class DestructionView {
     let top = 0;
     for (const r of this.heaps) {
       if (y < r.y - 0.4) continue;
-      const inset = Math.min(r.hx - Math.abs(x - r.x), r.hz - Math.abs(z - r.z));
+      // (A Miami polygon building's heap is turned with its chunk: the point in the heap's own turn.)
+      let [lx, lz] = [x - r.x, z - r.z];
+      if (r.yaw) [lx, lz] = [lx * Math.cos(r.yaw) - lz * Math.sin(r.yaw), lx * Math.sin(r.yaw) + lz * Math.cos(r.yaw)];
+      const inset = Math.min(r.hx - Math.abs(lx), r.hz - Math.abs(lz));
       if (inset > 0) top = Math.max(top, r.y + Math.min(RUBBLE_HEIGHT, (RUBBLE_HEIGHT * inset) / (r.hx - rubbleHull(r)[18]!)));
     }
     return top;
@@ -521,7 +585,9 @@ export class DestructionView {
     const positions: number[] = [];
     for (const r of this.heaps) {
       const v = rubbleHull(r);
-      const at = (i: number): number[] => [v[i * 3]! + r.x, v[i * 3 + 1]! + r.y, v[i * 3 + 2]! + r.z];
+      // Turned with its chunk (RubbleBox.yaw, a three.js turn about +Y): local +x is world (cos, 0, -sin).
+      const [cos, sin] = r.yaw ? [Math.cos(r.yaw), Math.sin(r.yaw)] : [1, 0];
+      const at = (i: number): number[] => [v[i * 3]! * cos + v[i * 3 + 2]! * sin + r.x, v[i * 3 + 1]! + r.y, -v[i * 3]! * sin + v[i * 3 + 2]! * cos + r.z];
       for (const [a, b, c, d] of faces) positions.push(...at(a!), ...at(c!), ...at(b!), ...at(a!), ...at(d!), ...at(c!));
     }
     const geometry = new THREE.BufferGeometry();

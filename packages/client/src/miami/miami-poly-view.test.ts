@@ -1,0 +1,384 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { decodeBlockout, Destruction, MAINLAND, miamiBaseY, POLY_INDEX, type Chunk, type DestructibleBuilding } from '@game/shared';
+import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { polySource } from '@game/shared/miami-poly';
+import { MiamiBlockoutView } from './miami-blockout-view';
+import { brokenEdges, polyBlock, polyMesh, polyVisible, type PolyMesh } from './miami-poly-mesh';
+import { MiamiPolyView } from './miami-poly-view';
+
+const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+const source = polySource(d, null);
+const material = () => new THREE.MeshBasicNodeMaterial();
+const materials = () => ({ asphalt: material(), paving: material(), grass: material(), sand: material(), massing: material() });
+
+/** Real buildings of different shapes (ids are OSM's; the same ones shared/poly-destruction.test.ts cuts). */
+const TURNED = 'bk-w640369108'; // a rectangle 22.8 x 14.3 m, two storeys, standing 37 degrees to the axes
+const ELL = 'bk-w640367989'; // an L, two storeys, 37 degrees
+const YARD = 'sb-r6458674'; // a square round a courtyard, two storeys
+const DIAGONAL = 'ot-w435807518'; // seven corners, two diagonal walls
+const TOWER = 'bk-w294683622'; // 11.4 x 25.5 m, 30 m tall (nine bands), 37 degrees
+const PODIUM = 'dt-w648127394'; // two towers to 108.7 m on a podium to 36.7 m (three prisms)
+
+const at = (id: string): number => {
+  const b = d.ids.indexOf(id);
+  if (b < 0) throw new Error(`no building ${id}`);
+  return b;
+};
+const fresh = (): Destruction => {
+  const dest = new Destruction(MAINLAND);
+  dest.setPolySource(source);
+  return dest;
+};
+const cut = (dest: Destruction, id: string): DestructibleBuilding => dest.ensureBuilding(POLY_INDEX + at(id))!;
+const meshOf = (dest: Destruction, b: DestructibleBuilding): PolyMesh => polyMesh(d, b, dest.chunksOf(b), miamiBaseY(d, b.poly!.b, null));
+
+/** A triangle of a mesh: corners, colours and its normal. */
+interface Tri {
+  p: THREE.Vector3[];
+  c: THREE.Color[];
+  n: THREE.Vector3;
+}
+function tri(pos: ArrayLike<number>, col: ArrayLike<number>, index: ArrayLike<number>, at: number): Tri {
+  const p = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(pos, index[at + k]! * 3));
+  const c = [0, 1, 2].map((k) => new THREE.Color().fromArray(col, index[at + k]! * 3));
+  const n = new THREE.Vector3().subVectors(p[1]!, p[0]!).cross(new THREE.Vector3().subVectors(p[2]!, p[0]!));
+  return { p, c, n: n.lengthSq() > 0 ? n.normalize() : n };
+}
+
+/** The massing's triangles of one building: its tile built, its run of the tile's index read. */
+function massingOf(view: MiamiBlockoutView, b: number): Tri[] {
+  const key = [...view.massingTiles.entries()].find(([, list]) => list.includes(b))![0];
+  const mesh = view.group.children.find((m) => m.name === 'miami-massing' && (m as THREE.Mesh).userData.tile === key) as THREE.Mesh;
+  const run = view.massingRun(b)!;
+  const g = mesh.geometry;
+  const out: Tri[] = [];
+  for (let i = run[0]; i < run[0] + run[1]; i += 3) out.push(tri(g.getAttribute('position').array, g.getAttribute('color').array, g.index!.array, i));
+  return out;
+}
+
+/** The massing's colour at a point on (or within `slack` of) one of its triangles facing `n`, or null if no triangle is there. */
+function massingAt(tris: readonly Tri[], q: THREE.Vector3, n: THREE.Vector3, slack: number): THREE.Color | null {
+  let best: THREE.Color | null = null;
+  let bestOff = Infinity;
+  const bary = new THREE.Vector3();
+  const on = new THREE.Vector3();
+  for (const t of tris) {
+    if (t.n.dot(n) < 0.999) continue;
+    const off = Math.abs(new THREE.Vector3().subVectors(q, t.p[0]!).dot(t.n));
+    if (off > slack) continue;
+    // Its place in the triangle: inside, or within `slack` of an edge.
+    on.copy(q).addScaledVector(t.n, -new THREE.Vector3().subVectors(q, t.p[0]!).dot(t.n));
+    new THREE.Triangle(t.p[0]!, t.p[1]!, t.p[2]!).getBarycoord(on, bary);
+    const near = new THREE.Triangle(t.p[0]!, t.p[1]!, t.p[2]!).closestPointToPoint(on, new THREE.Vector3());
+    const away = near.distanceTo(on);
+    if (away > slack || away + off >= bestOff) continue;
+    bestOff = away + off;
+    new THREE.Triangle(t.p[0]!, t.p[1]!, t.p[2]!).getBarycoord(near, bary);
+    best = new THREE.Color(0, 0, 0);
+    for (let k = 0; k < 3; k++) {
+      const w = k === 0 ? bary.x : k === 1 ? bary.y : bary.z;
+      best.r += t.c[k]!.r * w;
+      best.g += t.c[k]!.g * w;
+      best.b += t.c[k]!.b * w;
+    }
+  }
+  return best;
+}
+
+const area = (t: Tri): number => new THREE.Triangle(t.p[0]!, t.p[1]!, t.p[2]!).getArea();
+
+describe("a cut Miami building's mesh (F6 #1574)", () => {
+  // The fracture moves an outline by up to 0.1 m each way onto straight lines (poly-fracture.ts SNAP), and the chunks'
+  // boxes are to the millimetre: a cut building's outside is its massing's to within that.
+  const SLACK = 0.16;
+
+  it.each([[TURNED], [ELL], [YARD], [DIAGONAL], [TOWER], [PODIUM]])('%s: its outside faces lie on its massing\'s walls and roofs, in the same colours', (id) => {
+    const dest = fresh();
+    const b = cut(dest, id);
+    const mesh = meshOf(dest, b);
+    const view = new MiamiBlockoutView(d, materials(), null);
+    view.buildAll();
+    const massing = massingOf(view, b.poly!.b);
+    let [outside, off, tucked, worst] = [0, 0, 0, 0];
+    for (const start of mesh.outside) {
+      const t = tri(mesh.position, mesh.color, mesh.index, start);
+      outside += area(t);
+      for (let k = 0; k < 3; k++) {
+        let want = massingAt(massing, t.p[k]!, t.n, SLACK);
+        if (!want) {
+          // At an inside corner a wall piece runs on by its thickness into the wall it meets (poly-fracture.ts: the
+          // corner post), and its outer face with it: in the massing's plane still, inside the building, behind the
+          // other wall's face.
+          want = massingAt(massing, t.p[k]!, t.n, 0.3 + SLACK);
+          if (want && source.distance(b.poly!.b, t.p[k]!.x, t.p[k]!.z) < SLACK) tucked++;
+          else off++;
+          continue;
+        }
+        worst = Math.max(worst, Math.abs(want.r - t.c[k]!.r), Math.abs(want.g - t.c[k]!.g), Math.abs(want.b - t.c[k]!.b));
+      }
+    }
+    // Every corner of every outside face is on a massing face that looks the same way (a few tucked into an inside corner)...
+    expect(off, `${off} of ${mesh.outside.length * 3} corners off the massing`).toBe(0);
+    expect(tucked).toBeLessThan(mesh.outside.length * 3 * 0.12);
+    // ...in its colour there (the wall's shade by height, the roof's shade): to a shade no eye tells apart.
+    expect(worst).toBeLessThan(0.004);
+    // And they cover it: the same area, but for what the fracture's straightening and its inside corners add or drop.
+    const whole = massing.reduce((n, t) => n + area(t), 0);
+    expect(outside / whole).toBeGreaterThan(0.97);
+    expect(outside / whole).toBeLessThan(1.06);
+    // Three vertex buffers, well inside WebGPU's eight.
+    expect(mesh.position.length).toBe(mesh.normal.length);
+    expect(mesh.position.length).toBe(mesh.color.length);
+    view.dispose();
+  });
+
+  it('gives every chunk a run of triangles, and hiding one leaves out exactly its own', () => {
+    const dest = fresh();
+    const b = cut(dest, TURNED);
+    const mesh = meshOf(dest, b);
+    const n = b.count;
+    expect(mesh.runs.length).toBe(n * 3);
+    let end = mesh.pad;
+    for (let i = 0; i < n; i++) {
+      // One after the other, each with faces that always draw and broken edges that draw beside a hole.
+      expect(mesh.runs[i * 3]).toBe(end);
+      expect(mesh.runs[i * 3 + 1]!).toBeGreaterThan(mesh.runs[i * 3]!);
+      expect(mesh.runs[i * 3 + 2]!).toBeGreaterThan(mesh.runs[i * 3 + 1]!);
+      end = mesh.runs[i * 3 + 2]!;
+    }
+    expect(end).toBe(mesh.index.length);
+    const none = new Uint8Array(n);
+    const out = new Uint32Array(mesh.index.length);
+    const all = polyVisible(mesh, () => true, none, out);
+    // Whole: the floor on the ground and every chunk's standing faces, no broken edge.
+    let standing = mesh.pad;
+    for (let i = 0; i < n; i++) standing += mesh.runs[i * 3 + 1]! - mesh.runs[i * 3]!;
+    expect(all).toBe(standing);
+    for (const gone of [0, 7, n - 1]) {
+      const drawn = polyVisible(mesh, (i) => i !== gone, none, out);
+      const own = mesh.index.subarray(mesh.runs[gone * 3]!, mesh.runs[gone * 3 + 2]!);
+      expect(drawn).toBe(all - (mesh.runs[gone * 3 + 1]! - mesh.runs[gone * 3]!));
+      // Its vertices are its own (no face shares one with another chunk's), and none of them is drawn.
+      const mine = new Set(own);
+      expect(out.subarray(0, drawn).some((v) => mine.has(v))).toBe(false);
+      const others = new Set(out.subarray(0, drawn));
+      expect([...others].length).toBeGreaterThan(0);
+    }
+    // A falling block is every face of its chunks, edges included.
+    const block = polyBlock(mesh, (i) => i < 10, out);
+    expect(block).toBe(mesh.runs[9 * 3 + 2]! - mesh.runs[0]!);
+  });
+
+  it('shows broken edges only on the pieces beside a fallen one', () => {
+    const dest = fresh();
+    const b = cut(dest, TURNED);
+    const chunks = dest.chunksOf(b);
+    const wall = chunks.find((c) => c.kind === 'wall' && c.storey === 0)!;
+    dest.apply([wall.id]);
+    const alive = (i: number): boolean => dest.isAlive(b.first + i);
+    const edges = brokenEdges(b.poly!.rule, alive, b.poly!.cell, b.plan.storeys.floorHeight);
+    const far = (c: Chunk): number => Math.hypot(c.x - wall.x, c.y - wall.y, c.z - wall.z);
+    const shown = chunks.filter((c, i) => edges[i]);
+    expect(shown.length).toBeGreaterThan(2);
+    expect(shown.length).toBeLessThan(chunks.length / 3);
+    // The pieces touching the hole are among them, the fallen one isn't, and nothing across the building is.
+    for (const c of chunks) {
+      const i = c.id - b.first;
+      if (c.id === wall.id) expect(edges[i]).toBe(0);
+      else if (far(c) < 2) expect(edges[i], `${c.kind} ${far(c).toFixed(2)} m from the hole`).toBe(1);
+      else if (far(c) > 12) expect(edges[i]).toBe(0);
+    }
+    // Nothing down: no edges at all.
+    const whole = fresh();
+    const w = cut(whole, TURNED);
+    expect(brokenEdges(w.poly!.rule, () => true, w.poly!.cell, w.plan.storeys.floorHeight).some((v) => v)).toBe(false);
+  });
+
+  it('keeps a wall\'s inner face inside the outline at a corner sharper than a right angle', () => {
+    const dest = fresh();
+    const b = cut(dest, DIAGONAL);
+    const mesh = meshOf(dest, b);
+    // Every vertex of every face that always draws is within the building's footprint (a hair of slack for the
+    // straightening), below its roof: nothing pokes out through a wall.
+    const seen = new Set<number>();
+    for (let i = 0; i < b.count; i++) for (let k = mesh.runs[i * 3]!; k < mesh.runs[i * 3 + 1]!; k++) seen.add(mesh.index[k]!);
+    let out = 0;
+    for (const v of seen) if (source.distance(b.poly!.b, mesh.position[v * 3]!, mesh.position[v * 3 + 2]!) > SLACK) out++;
+    expect(out).toBe(0);
+  });
+});
+
+describe('the tile massing and a cut building (F6 #1574)', () => {
+  it('leaves a cut building out of its tile and takes it back, without rebuilding the tile', () => {
+    const view = new MiamiBlockoutView(d, materials(), null);
+    view.buildAll();
+    const b = at(TURNED);
+    const neighbour = at(ELL);
+    const whole = view.massingTriangles(b);
+    expect(whole).toBeGreaterThanOrEqual(10);
+    const tiles = view.counts.tiles;
+    const meshes = [...view.group.children];
+    const key = [...view.massingTiles.entries()].find(([, list]) => list.includes(b))![0];
+    const mesh = meshes.find((m) => m.name === 'miami-massing' && m.userData.tile === key) as THREE.Mesh;
+    const geometry = mesh.geometry;
+    const version = geometry.index!.version;
+    view.setCut(b, true);
+    expect(view.isCut(b)).toBe(true);
+    expect(view.massingTriangles(b)).toBe(0);
+    // The same mesh, geometry and index buffer (uploaded again, not rebuilt), the neighbours untouched.
+    expect(mesh.geometry).toBe(geometry);
+    expect(geometry.index!.version).toBeGreaterThan(version);
+    expect(view.counts.tiles).toBe(tiles);
+    expect(view.massingTriangles(neighbour)).toBeGreaterThan(0);
+    view.setCut(b, false);
+    expect(view.massingTriangles(b)).toBe(whole);
+    expect(view.cutCount).toBe(0);
+    view.dispose();
+  });
+
+  it('builds a tile that comes into range without the buildings cut while it was out', () => {
+    const view = new MiamiBlockoutView(d, materials(), null);
+    const b = at(TOWER);
+    const xz = [d.xz[d.ringStart[d.prismRing[d.buildingPrism[b]!]!]! * 2]!, d.xz[d.ringStart[d.prismRing[d.buildingPrism[b]!]!]! * 2 + 1]!] as const;
+    // Cut before its tile was ever built, then its tile built: it isn't drawn in it.
+    view.setCut(b, true);
+    const near = (x: number, z: number): void => {
+      view.update(x, z, Infinity, 400);
+      while (view.pending) view.update(x, z, Infinity, 400);
+    };
+    near(xz[0], xz[1]);
+    expect(view.massingTriangles(b)).toBe(0);
+    // The camera goes 6 km off (the tile freed) and comes back: still out. Rebuilt: back in.
+    near(xz[0] + 6000, xz[1]);
+    near(xz[0], xz[1]);
+    expect(view.massingTriangles(b)).toBe(0);
+    view.setCut(b, false);
+    expect(view.massingTriangles(b)).toBeGreaterThanOrEqual(10);
+    view.dispose();
+  });
+});
+
+describe("the cut buildings' view (F6 #1574)", () => {
+  const make = () => {
+    const dest = fresh();
+    const blockout = new MiamiBlockoutView(d, materials(), null);
+    blockout.buildAll();
+    const view = new MiamiPolyView(d, material(), dest, blockout, null);
+    return { dest, blockout, view };
+  };
+
+  it('builds a mesh over frames, swaps it for the massing in one step, hides fallen chunks and frees everything at the rebuild', () => {
+    const { dest, blockout, view } = make();
+    const b = cut(dest, TOWER);
+    const whole = blockout.massingTriangles(b.poly!.b);
+    view.wake(b);
+    // Queued: the massing still draws it.
+    expect(view.counts).toMatchObject({ meshes: 0, pending: 1 });
+    expect(blockout.massingTriangles(b.poly!.b)).toBe(whole);
+    // A frame's budget at a time: several steps for a tower of 621 chunks, the massing whole until the last.
+    let steps = 0;
+    while (view.counts.pending) {
+      expect(blockout.massingTriangles(b.poly!.b)).toBe(whole);
+      view.update(0, 0, 0);
+      steps++;
+    }
+    expect(steps).toBeGreaterThan(3);
+    expect(view.counts.meshes).toBe(1);
+    expect(blockout.massingTriangles(b.poly!.b)).toBe(0);
+    const mesh = view.meshOf(b.poly!.b)!;
+    expect(mesh.parent).toBe(view.group);
+    expect(Object.keys(mesh.geometry.attributes).length).toBeLessThanOrEqual(8);
+    expect(mesh.castShadow).toBe(true);
+    const standing = mesh.geometry.drawRange.count;
+    // A wall piece falls: fewer triangles of the walls, more of the broken edges round the hole.
+    const wall = dest.chunksOf(b).find((c) => c.kind === 'wall' && c.storey === 2)!;
+    dest.apply([wall.id]);
+    view.refresh();
+    const holed = mesh.geometry.drawRange.count;
+    expect(holed).not.toBe(standing);
+    expect(view.list()[0]).toMatchObject({ id: TOWER, falling: false });
+    // The rebuild (the simulation frees it): the mesh and its geometry go and the massing is back.
+    let disposed = 0;
+    mesh.geometry.addEventListener('dispose', () => disposed++);
+    view.free(b);
+    expect(disposed).toBe(1);
+    expect(view.counts).toMatchObject({ meshes: 0, pending: 0, triangles: 0 });
+    expect(view.group.children.length).toBe(0);
+    expect(blockout.massingTriangles(b.poly!.b)).toBe(whole);
+    view.dispose();
+    blockout.dispose();
+  });
+
+  it('draws a failed storey\'s block and a topple\'s from the mesh\'s own buffers, and ends them', () => {
+    const { dest, blockout, view } = make();
+    const b = cut(dest, TOWER);
+    view.wake(b);
+    // (Not built yet: a fall builds it at once rather than lose the block.)
+    const upper = new Set(dest.chunksOf(b).filter((c) => c.storey >= 4).map((c) => c.id));
+    dest.apply([...upper]);
+    expect(view.fall(b.index + 1, upper, 7)).toBe(false);
+    expect(view.fall(b.index, upper, 7)).toBe(true);
+    expect(view.counts).toMatchObject({ meshes: 1, pending: 0, falling: 1 });
+    view.refresh();
+    const mesh = view.meshOf(b.poly!.b)!;
+    const pivot = view.group.children.find((c) => c !== mesh)!;
+    const block = pivot.children[0]!.children[0] as THREE.Mesh;
+    // The same vertex buffers under an index of its own: nothing copied or uploaded but the index.
+    for (const name of ['position', 'normal', 'color']) expect(block.geometry.getAttribute(name)).toBe(mesh.geometry.getAttribute(name));
+    expect(block.geometry.index).not.toBe(mesh.geometry.index);
+    expect(block.material).toBe(mesh.material);
+    expect(block.geometry.drawRange.count).toBeGreaterThan(0);
+    // Standing and falling together are every standing face once: the block took what the mesh left out.
+    expect(mesh.geometry.drawRange.count).toBeLessThan(mesh.geometry.index!.count);
+    // It drops under gravity and is gone once it is in the ground.
+    view.step(0.5);
+    expect(pivot.position.y).toBeLessThan(0);
+    for (let i = 0; i < 40; i++) view.step(0.25);
+    expect(view.counts.falling).toBe(0);
+    expect(pivot.visible).toBe(false);
+    // A topple: about the hinge the debris view gives, round the level axis at right angles to the fall.
+    let angle = 0.4;
+    let done = false;
+    expect(view.fall(b.index, upper, 7, { x: 10, y: 3, z: -4, dir: 0, ax: 0.8, az: -0.6, angle: () => angle, done: () => done })).toBe(true);
+    view.step(0.1);
+    expect(pivot.position.toArray()).toEqual([10, 3, -4]);
+    const top = new THREE.Vector3(0, 10, 0).applyQuaternion(pivot.quaternion);
+    // Its top goes the way it falls, (0.8, -0.6), and down.
+    expect(top.x).toBeCloseTo(10 * Math.sin(0.4) * 0.8, 5);
+    expect(top.z).toBeCloseTo(10 * Math.sin(0.4) * -0.6, 5);
+    expect(top.y).toBeCloseTo(10 * Math.cos(0.4), 5);
+    angle = 1.2;
+    done = true;
+    view.step(0.1);
+    expect(view.counts.falling).toBe(0);
+    // Freed with its building: both geometries.
+    let disposed = 0;
+    mesh.geometry.addEventListener('dispose', () => disposed++);
+    block.geometry.addEventListener('dispose', () => disposed++);
+    view.dispose();
+    expect(disposed).toBe(2);
+    expect(blockout.cutCount).toBe(0);
+    blockout.dispose();
+  });
+
+  it('builds a joiner\'s many cut buildings nearest first, within its budget a frame', () => {
+    const { dest, blockout, view } = make();
+    const ids = [TURNED, ELL, YARD, DIAGONAL, TOWER];
+    const buildings = ids.map((id) => cut(dest, id));
+    for (const b of buildings) view.wake(b);
+    expect(view.counts.pending).toBe(ids.length);
+    // From beside the tower: its mesh first.
+    const f = buildings[4]!.poly!.frame;
+    while (view.counts.meshes === 0) view.update(0, f.ox, f.oz);
+    expect(view.list().map((e) => e.id)).toEqual([TOWER]);
+    view.buildAll();
+    expect(view.counts).toMatchObject({ meshes: ids.length, pending: 0 });
+    expect(blockout.cutCount).toBe(ids.length);
+    // No step of a build is long: a slice of chunks at a time (a generous bound; measured about 0.3 ms).
+    expect(view.timing.step).toBeLessThan(25);
+    view.dispose();
+    expect(blockout.cutCount).toBe(0);
+    blockout.dispose();
+  });
+});

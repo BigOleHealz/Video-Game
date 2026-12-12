@@ -124,6 +124,18 @@ export class MiamiBlockoutView {
   readonly massingTiles: ReadonlyMap<number, readonly number[]>;
   /** What's drawn now (tests and the debug readout). */
   readonly counts = { buildings: 0, heroesSkipped: 0, streets: 0, grass: 0, sand: 0, tiles: 0, triangles: 0 };
+  /**
+   * Buildings left out of their tile's massing (setCut): cut into chunks and drawn by their own mesh
+   * (miami-poly-view.ts, F6 #1574). Kept apart from the tiles' residency: a tile built later is built without them.
+   */
+  private readonly cut = new Set<number>();
+  /** Each building's tile (the key of massingTiles). */
+  private readonly tileOf: Float64Array;
+  /**
+   * Each built tile's massing: its mesh, each building's run in its index ([start, count], recorded as the tile is
+   * merged), and a copy of the whole index made at its first cut-out, to put a building's triangles back from.
+   */
+  private readonly massed = new Map<number, { mesh: THREE.Mesh; runs: Map<number, readonly [number, number]>; whole: ArrayLike<number> | null }>();
 
   constructor(
     private readonly d: MiamiBlockout,
@@ -135,8 +147,11 @@ export class MiamiBlockoutView {
     const boxes = new Map<number, TileBox>();
     // Buildings, by their tile (the same grouping and boxes as their colliders: blockout-physics.ts).
     this.massingTiles = blockoutTiles(d);
+    // (Tile keys run past 32 bits: grid.ts tileKey.)
+    this.tileOf = new Float64Array(d.ids.length).fill(-1);
     const tileBoxes = blockoutTileBoxes(d);
     for (const [key, buildings] of this.massingTiles) {
+      for (const b of buildings) this.tileOf[b] = key;
       boxes.set(key, tileBoxes.get(key)!);
       this.units.set(key, { box: tileBoxes.get(key)!, build: () => this.massing(buildings) });
     }
@@ -249,6 +264,54 @@ export class MiamiBlockoutView {
     this.counts.heroesSkipped -= this.unitHeroes.get(key) ?? 0;
     this.unitHeroes.delete(key);
     this.built.delete(key);
+    this.massed.delete(key);
+  }
+
+  /**
+   * Leaves building `b` (its blockout index) out of its tile's massing, or puts it back: a building cut into chunks is
+   * drawn by its own mesh until its rebuild. The tile's geometry is not rebuilt: the building's triangles in the
+   * tile's index become empty ones (three equal indices, which draw nothing) and come back from a copy, in the frame
+   * of the call. A tile that isn't built is built without the buildings left out.
+   */
+  setCut(b: number, cut: boolean): void {
+    if (cut === this.cut.has(b)) return;
+    if (cut) this.cut.add(b);
+    else this.cut.delete(b);
+    const tile = this.massed.get(this.tileOf[b] ?? -1);
+    const run = tile?.runs.get(b);
+    if (!tile || !run) return;
+    const index = tile.mesh.geometry.index!;
+    const live = index.array as Uint16Array | Uint32Array;
+    tile.whole ??= live.slice();
+    if (cut) live.fill(0, run[0], run[0] + run[1]);
+    else for (let i = run[0]; i < run[0] + run[1]; i++) live[i] = tile.whole[i]!;
+    index.needsUpdate = true;
+  }
+
+  /** Building `b`'s run in its tile's index ([start, count]) while its tile is built (tests). */
+  massingRun(b: number): readonly [number, number] | undefined {
+    return this.massed.get(this.tileOf[b] ?? -1)?.runs.get(b);
+  }
+
+  /** Whether building `b` is left out of the massing (setCut). */
+  isCut(b: number): boolean {
+    return this.cut.has(b);
+  }
+
+  /** How many buildings are left out of the massing (tests and the debug readout). */
+  get cutCount(): number {
+    return this.cut.size;
+  }
+
+  /** Building `b`'s triangles drawn in its tile's massing now (tests): 0 when it is left out or its tile isn't built. */
+  massingTriangles(b: number): number {
+    const tile = this.massed.get(this.tileOf[b] ?? -1);
+    const run = tile?.runs.get(b);
+    if (!tile || !run) return 0;
+    const live = tile.mesh.geometry.index!.array;
+    let n = 0;
+    for (let i = run[0]; i < run[0] + run[1]; i += 3) if (live[i] !== live[i + 1] || live[i + 1] !== live[i + 2]) n++;
+    return n;
   }
 
   private add(g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): THREE.Mesh | null {
@@ -275,6 +338,7 @@ export class MiamiBlockoutView {
     const a = new Arrays();
     const colour = new THREE.Color();
     let [massed, heroes] = [0, 0];
+    const runs = new Map<number, readonly [number, number]>();
     for (const b of buildings) {
       const id = d.ids[b]!;
       if (isMiamiHero(id)) {
@@ -282,6 +346,7 @@ export class MiamiBlockoutView {
         continue;
       }
       massed++;
+      const first = a.idx.length;
       let tallest = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
       const tone = massingTone(id, tallest);
@@ -331,6 +396,7 @@ export class MiamiBlockoutView {
           }
         }
       }
+      runs.set(b, [first, a.idx.length - first]);
     }
     // (The tile's counts are kept by unit, so freeing it takes them off: free.)
     const mesh = this.add(a.geometry('color'), this.materials.massing, 'miami-massing', true);
@@ -339,6 +405,17 @@ export class MiamiBlockoutView {
     if (mesh) {
       this.counts.buildings += massed;
       mesh.userData.buildings = massed;
+      mesh.userData.tile = this.building;
+      const tile = { mesh, runs, whole: null as ArrayLike<number> | null };
+      this.massed.set(this.building, tile);
+      // The buildings cut into chunks while this tile was out (or before it was first built) stay out of it.
+      const index = mesh.geometry.index!.array as Uint16Array | Uint32Array;
+      for (const b of buildings) {
+        const run = this.cut.has(b) ? runs.get(b) : undefined;
+        if (!run) continue;
+        tile.whole ??= index.slice();
+        index.fill(0, run[0], run[0] + run[1]);
+      }
     }
   }
 
@@ -448,6 +525,8 @@ export class MiamiBlockoutView {
     this.group.removeFromParent();
     for (const meshes of this.built.values()) for (const m of meshes) m.geometry.dispose();
     this.built.clear();
+    this.massed.clear();
+    this.cut.clear();
     this.unitHeroes.clear();
     this.queue.length = 0;
     this.residency.clear();
