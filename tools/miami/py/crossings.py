@@ -49,6 +49,11 @@ OUT_STEP = 10.0
 ALONG = 2.5
 LANE_M = 3.6
 SHOULDER_M = 1.2
+# Low-bridge profile (F7 #1575): on a bridge, ground-classed points count as its deck only within this of the deck's
+# run (m), and a run of empty bridge stations is an estimate ('L') unless the deck reads somewhere on that bridge.
+LOW_STEP = 0.35
+LOW_GAP = 30.0
+LOW_REACH = 15.0
 
 
 # ---------------------------------------------------------------- plan
@@ -102,15 +107,20 @@ def cut(points, s0, s1):
     return out
 
 
-def matches(item, names):
+def matches(item, names, ways=()):
+    """Whether the item is one of the carriageway's roads: its name or a ref listed, or (unnamed ramps and slips) one of
+    its OSM ways listed in `ways` (stable while OSM keeps the way; docs/miami/ARCHITECTURE.md §5)."""
     n, r = item.get("name") or "", item.get("ref") or ""
-    return any(x == n or x in r.split(";") for x in names)
+    if any(x == n or x in r.split(";") for x in names):
+        return True
+    return bool(ways) and any(w[0] in ways for w in item.get("osmWays") or [[item.get("osm")]])
 
 
 def route(items, cw):
     """Chain items (end connector to start connector, one-way respected) from cw.from to cw.to."""
-    names = cw["names"]
-    cand = [i for i, it in enumerate(items) if matches(it, names)]
+    names = cw.get("names", [])
+    ways = set(cw.get("ways", []))
+    cand = [i for i, it in enumerate(items) if matches(it, names, ways)]
 
     def ends(i, rev):
         c = items[i]["connectors"]
@@ -201,7 +211,7 @@ def route(items, cw):
                 merged.append(list(r))
         widths = [items[i]["widthM"] for i, _ in chain]
         return line, merged, osm, widths
-    raise SystemExit(f"no route for {cw['id']} from {cw['from']} to {cw['to']} over {names}")
+    raise SystemExit(f"no route for {cw['id']} from {cw['from']} to {cw['to']} over {names} {sorted(ways)}")
 
 
 def simplify(points, tol=0.2):
@@ -315,8 +325,15 @@ def clusters(h, gap=1.2):
     return np.split(h, cuts + 1)
 
 
-def sample_profile(line, bridges, half_width):
-    """[(s, navd88 or None, code)], and deck widths/offsets measured on bridges."""
+def sample_profile(line, bridges, half_width, low=False):
+    """
+    [(s, navd88 or None, code)], deck widths/offsets measured on bridges, and the raw deck samples [(s, navd88)] (each
+    station's class-17 median before the profile's median filter: what a low bridge is held to).
+
+    `low` (the low-bridge profile, F7 #1575: short river and canal bridges a metre or three over their banks): on a
+    bridge only the deck (class 17) is read, never the ground under it (a bank or a seawall's top would pass the 2.5 m
+    continuity test and dip the deck), so where the deck doesn't read the station stays empty for low_decks().
+    """
     st = stations(line, SAMPLE_STEP)
     xs = [p[0] for p in line]; zs = [p[1] for p in line]
     pad = 25.0
@@ -339,7 +356,7 @@ def sample_profile(line, bridges, half_width):
         return np.concatenate(out) if out else np.empty(0, np.int64)
 
     on_bridge = lambda s: any(a - 8 <= s <= b + 8 for a, b in bridges)  # noqa: E731
-    prof, widths, offsets = [], [], []
+    prof, widths, offsets, samples = [], [], [], []
     prev = None
     grade = 0.0
     for s, px, pz, dx, dz in st:
@@ -351,22 +368,30 @@ def sample_profile(line, bridges, half_width):
         want = 17 if on_bridge(s) else 2
         got = None
         code = None
-        for cls in (want, 2 if want == 17 else 17):
+        # The low profile reads the ground only off its bridges (never an overpass's deck over the approach) and, on them,
+        # the deck first, then ground only where it continues the deck within LOW_STEP (a deck the survey classed as
+        # ground: SW 1st Street's), never a bank or a seawall's top under it.
+        tries = ((17, 2) if want == 17 else (2,)) if low else (want, 2 if want == 17 else 17)
+        for cls in tries:
             h = y[idx][core & (c[idx] == cls)]
             if h.size < 6:
                 continue
             groups = [g for g in clusters(h) if g.size >= 4]
             if not groups:
                 continue
-            if prev is None:
+            if prev is None or (low and want == 2 and s - prev[0] > LOW_GAP):
+                # (The low profile, past a long gap: an approach found again on the far side of a bridge or an overpass's
+                # shadow starts afresh rather than from the deck's grade carried on.)
                 g = max(groups, key=lambda g: g.size) if cls == 17 else min(groups, key=lambda g: g[0])
             else:
                 guess = prev[1] + grade * (s - prev[0])
                 g = min(groups, key=lambda g: abs(float(np.median(g)) - guess))
-                if abs(float(np.median(g)) - guess) > 2.5:
+                if abs(float(np.median(g)) - guess) > (LOW_STEP if low and want == 17 and cls == 2 else 2.5):
                     continue
             got = float(np.median(g))
             code = "D" if cls == 17 else "G"
+            if on_bridge(s) and (cls == 17 or low):
+                samples.append([round(s, 2), round(got, 3)])
             if cls == 17:
                 # The deck's edges: its barriers stand 0.45-1.4 m over the road as class-17 lines either side; the
                 # nearest each side of the centreline (a twin's median barrier included) bound this carriageway.
@@ -384,7 +409,41 @@ def sample_profile(line, bridges, half_width):
                 grade = 0.6 * grade + 0.4 * (got - prev[1]) / (s - prev[0])
             prev = (s, got)
         prof.append([s, got, code or "I"])
-    return prof, widths, offsets
+    return prof, widths, offsets, samples
+
+
+def low_decks(prof, bridges):
+    """
+    The low-bridge profile's estimate (F7 #1575): where a bridge's deck doesn't read at all (no class-17 point on it: a
+    steel grid leaf, a bascule caught open, a deck the 2021 survey classed as ground in places) its empty stations get
+    a flat deck at the height of the highest reading within LOW_REACH either side (its approach, or the deck where part
+    of it reads: never a sag over the water), marked 'L' (estimate, docs/miami/approximations.md). Gaps in a deck that reads
+    stay 'I', interpolated between its samples. Returns the number of stations estimated.
+    """
+    flagged = 0
+    for a, b in bridges:
+        inside = [k for k, p in enumerate(prof) if a <= p[0] <= b]
+        if not inside or any(prof[k][2] == "D" for k in inside):
+            continue
+        k = inside[0]
+        while k <= inside[-1]:
+            if prof[k][1] is not None:
+                k += 1
+                continue
+            j = k
+            while j + 1 < len(prof) and prof[j + 1][1] is None:
+                j += 1
+            # The readings within LOW_REACH either side of the gap (a deck classed as ground in places reads up to its
+            # crest before a bascule's open leaves: SW 1st Street's).
+            s0, s1 = prof[k][0] - LOW_REACH, prof[j][0] + LOW_REACH
+            ends = [p[1] for p in prof if p[1] is not None and s0 <= p[0] <= s1]
+            if ends:
+                for i in range(k, min(j, inside[-1]) + 1):
+                    prof[i][1] = max(ends)
+                    prof[i][2] = "L"
+                    flagged += 1
+            k = j + 1
+    return flagged
 
 
 def estimate_decks(prof, bridges, clearance, ease=40.0):
@@ -403,8 +462,11 @@ def estimate_decks(prof, bridges, clearance, ease=40.0):
             p[2] = "E"
 
 
-def finish_profile(prof):
-    """Gaps interpolated, a 5-sample median filter, then every OUT_STEP metres (and the end)."""
+def finish_profile(prof, low=False):
+    """
+    Gaps interpolated, a 5-sample median filter, then every OUT_STEP metres (and the end). The low profile (F7 #1575)
+    keeps every 5 m station and takes a 3-sample median: its bridges are short, and a bascule's 20 m crown is the deck.
+    """
     s = np.array([p[0] for p in prof])
     h = np.array([np.nan if p[1] is None else p[1] for p in prof])
     ok = ~np.isnan(h)
@@ -412,11 +474,12 @@ def finish_profile(prof):
         raise SystemExit("no LiDAR along a carriageway")
     h = np.interp(s, s[ok], h[ok])
     hm = h.copy()
+    half = 1 if low else 2
     for i in range(len(h)):
-        hm[i] = np.median(h[max(0, i - 2): i + 3])
+        hm[i] = np.median(h[max(0, i - half): i + half + 1])
     codes = [p[2] for p in prof]
     out = []
-    step = max(1, int(round(OUT_STEP / SAMPLE_STEP)))
+    step = 1 if low else max(1, int(round(OUT_STEP / SAMPLE_STEP)))
     for i in list(range(0, len(s), step)) + ([len(s) - 1] if (len(s) - 1) % step else []):
         out.append([round(float(s[i]), 2), round(float(hm[i]), 2), codes[i]])
     return out
@@ -435,9 +498,11 @@ DECK_SAMPLES = [
     # (commit, path, x column, z column, NAVD88 column); packet local x/z
     (frame.PACKET_COMMIT, f"{frame.PACKET_DIR}/bridge-deck-controls.csv", "x_m", "z_m", "deck_top_m_navd88"),
     ("a8a17c91", f"{frame.PACKET_DIR}/islands/island-bridge-decks.csv", "x_m", "z_m", "deck_top_m_navd88"),
-    # handoff 2 (branch codex/miami-specs-2): class-17 medians placed on OSM, and each approach's nearest deck sample
-    ("03aca5e0", "docs/miami-recreation/handoff-2/crossings/bridge-deck-samples.csv", "x_m", "z_m", "deck_m_navd88"),
-    ("03aca5e0", "docs/miami-recreation/handoff-2/crossings/bridge-approaches.csv", "nearest_deck_x_m", "nearest_deck_z_m", "nearest_deck_m_navd88"),
+    # handoff 2 (branch codex/miami-specs-2, `git fetch origin codex/miami-specs-2`): class-17 medians placed on OSM, and
+    # each approach's nearest deck sample. (MI4 read them at 03aca5e0, which the branch no longer holds; def0896 has the
+    # same files: every carriageway's controls come out identical, checked by F7 #1575.)
+    ("def0896", "docs/miami-recreation/handoff-2/crossings/bridge-deck-samples.csv", "x_m", "z_m", "deck_m_navd88"),
+    ("def0896", "docs/miami-recreation/handoff-2/crossings/bridge-approaches.csv", "nearest_deck_x_m", "nearest_deck_z_m", "nearest_deck_m_navd88"),
 ]
 
 
@@ -523,16 +588,20 @@ def main():
             line, bridges, osm, widths = route(streets, cw)
             line = simplify(line, 0.2)
             default_w = cw["lanes"] * LANE_M + 2 * SHOULDER_M
-            prof, deck_w, offs = sample_profile(line, bridges, max(default_w, float(np.median(widths))) / 2)
+            low = cw.get("deckProfile", cr.get("deckProfile")) == "low"
+            prof, deck_w, offs, samples = sample_profile(line, bridges, max(default_w, float(np.median(widths))) / 2, low)
+            if low:
+                low_decks(prof, bridges)
             if cw.get("estimateClearanceM"):
                 estimate_decks(prof, bridges, cw["estimateClearanceM"])
-            profile = finish_profile(prof)
-            if deck_w:
-                width = round(float(np.median(deck_w)), 1)
-                wsrc = f"lidar: class-17 barrier lines either side, median of {len(deck_w)} stations"
-            elif "widthM" in cw:
+            profile = finish_profile(prof, low)
+            if "widthM" in cw:
+                # The manifest's own (a twin's, a deck measured edge to edge across both directions and split): it says why.
                 width = cw["widthM"]
                 wsrc = cw["widthSource"]
+            elif deck_w:
+                width = round(float(np.median(deck_w)), 1)
+                wsrc = f"lidar: class-17 barrier lines either side, median of {len(deck_w)} stations"
             else:
                 width = round(default_w, 1)
                 wsrc = f"estimate: {cw['lanes']} lanes x {LANE_M} m + {SHOULDER_M} m shoulders"
@@ -559,8 +628,17 @@ def main():
                 "profile": profile,
                 "controls": controls,
             }
+            if low:
+                rec["deckProfile"] = "low"
+            if "twoWay" in cw:
+                # Whether it carries both directions (its paint and its tender house; a crossing of one carriageway is two-way
+                # unless it says not: West Flagler and SW 1st Street are one-way bridges).
+                rec["twoWay"] = cw["twoWay"]
             if offs:
                 rec["deckOffsetM"] = round(float(np.median(offs)), 2)
+            if low:
+                # Record only (the runtime copy drops it): the LiDAR deck samples the low bridge's profile is held to.
+                rec["deckSamples"] = samples
             out_c["carriageways"].append(rec)
             report.append(f"{cw['id']:18s} {seg_len(line):7.0f} m  pts {len(line):4d}  bridges {len(bridges)}  width {width:5.1f} ({'lidar' if deck_w else 'est'})  profile {dict(codes)}  controls {len(controls)} max err {err:.3f} m  [{time.time() - t:.0f} s]")
             print(report[-1], file=sys.stderr)
@@ -577,10 +655,10 @@ def main():
             "plan": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0 (assets/miami/streets.json)",
             "profile": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0): class 17 bridge deck, class 2 ground, 5 m stations, 5-sample median",
             "width": "LiDAR class-17 barrier lines either side of the centreline (inner faces + 2 x 0.45 m) where measured, else lanes x 3.6 m + shoulders",
-            "controls": "research packets 7bc65fb bridge-deck-controls.csv, a8a17c91 islands/island-bridge-decks.csv and 03aca5e0 handoff-2 crossings (bridge-deck-samples.csv, bridge-approaches.csv nearest deck) NOAA LiDAR deck samples, re-stationed onto the OSM line (county x/z not kept)",
+            "controls": "research packets 7bc65fb bridge-deck-controls.csv, a8a17c91 islands/island-bridge-decks.csv and def0896 (codex/miami-specs-2) handoff-2 crossings (bridge-deck-samples.csv, bridge-approaches.csv nearest deck) NOAA LiDAR deck samples, re-stationed onto the OSM line (county x/z not kept)",
             "approaches": a.approaches or None,
         },
-        "profileCodes": {"D": "LiDAR bridge deck (class 17)", "G": "LiDAR ground (class 2)", "I": "interpolated across a gap", "E": "estimate: a deck the 2021 LiDAR lacks, set a clearance over the ground", "A": "approaches CSV"},
+        "profileCodes": {"D": "LiDAR bridge deck (class 17)", "G": "LiDAR ground (class 2)", "I": "interpolated across a gap", "E": "estimate: a deck the 2021 LiDAR lacks, set a clearance over the ground", "A": "approaches CSV", "L": "estimate (low-bridge profile): a short bridge the 2021 LiDAR has no deck on, laid flat at its approaches' height"},
         "schema": "packages/shared/src/world/miami/crossings.ts CrossingsData",
     }
     assign_controls(crossings, deck_rows)

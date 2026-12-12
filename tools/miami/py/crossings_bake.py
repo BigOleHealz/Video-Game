@@ -408,7 +408,7 @@ def joints(entries):
     return out
 
 
-def twin_shifts(entries, joined):
+def twin_shifts(entries, joined, fixed=None):
     """
     Per carriageway, its sideways shift (m, right of travel) at each station: where two carriageways run closer than
     their half widths (OSM draws a twin's centreline where its lanes are, not where its barriers stand, and the barrier
@@ -416,18 +416,24 @@ def twin_shifts(entries, joined):
     two decks meet barrier to barrier on the divider between them instead of overlapping, the shift tapering on and off at
     1 m per TAPER m. Decks TWIN_DY apart in height pass over each other and stay; a joint (two carriageways end to end)
     isn't a twin.
+
+    `fixed` ({index: shift} for some entries) holds those where they are: the others take the whole shortfall against them
+    (F7 #1575: the low bridges are fitted round MI4's carriageways, which keep their baked places).
     """
     import numpy as np
 
+    fixed = fixed or {}
     base = [np.array([(x, z) for x, z, _ in path]) for _, _, path in entries]
     ss = [np.array([s for _, _, s in path]) for _, _, path in entries]
     nrm = [np.array(normals(path)) for _, _, path in entries]
     hs = [np.array([game_y(interp([(s, h) for s, h, *_ in cw["profile"]], p[2])) for p in path]) for _, cw, path in entries]
-    shift = [np.zeros(len(p)) for p in base]
+    shift = [np.array(fixed[k], dtype=float) if k in fixed else np.zeros(len(p)) for k, p in enumerate(base)]
     for _ in range(16):
         cur = [p + n * d[:, None] for p, n, d in zip(base, nrm, shift)]
         worst = 0.0
         for a, (_, ca, _) in enumerate(entries):
+            if a in fixed:
+                continue
             qa, sa = cur[a], ss[a]
             want = np.zeros(len(qa))
             for b, (_, cb, _) in enumerate(entries):
@@ -458,7 +464,7 @@ def twin_shifts(entries, joined):
                     if abs(hs[a][i] - hb) >= TWIN_DY:
                         continue
                     side = float(((Q[k] - x) * nrm[a][i]).sum())
-                    push = (need - d[k]) / 2 * (-1 if side > 0 else 1)
+                    push = (need - d[k]) / (1 if b in fixed else 2) * (-1 if side > 0 else 1)
                     worst = max(worst, need - d[k])
                     if abs(push) > abs(want[i]):
                         want[i] = push
@@ -487,7 +493,10 @@ def shift_runs(path, shift):
 
 
 def k_of(crossing):
-    return K_CITY if crossing["kind"] in CITY or crossing["id"] in CITY_IDS else K_FAST
+    """The crossing's vertical-curve K: city speed for the drawbridges, the Venetian, Brickell Key and every low bridge
+    (F7 #1575: the river's and the canals' street bridges), highway speed for the rest."""
+    city = crossing["kind"] in CITY or crossing["id"] in CITY_IDS or crossing.get("deckProfile") == "low"
+    return K_CITY if city else K_FAST
 
 
 def code_at(cw, s):
@@ -520,7 +529,7 @@ def design(crossing, cw, path, ys, land, ends):
     w = np.empty(n)
     for i in range(n):
         code = code_at(cw, s[i])
-        w[i] = 1.0 if code in ("D", "A") else 0.3 if code == "E" else 0.1
+        w[i] = 1.0 if code in ("D", "A") else 0.3 if code in ("E", "L") else 0.1
     # On the street: a station on land laid on it, or an open end brought down to it.
     street = np.array([(land[i] or i in (0, n - 1)) and ys[i] <= STREET_LIFT + 1e-3 for i in range(n)])
     w[street] = 1e4
@@ -648,7 +657,7 @@ def span_of(crossing):
 
 # ---------------------------------------------------------------- main
 
-RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM")
+RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSamples")
 
 
 def main() -> int:
@@ -666,7 +675,11 @@ def main() -> int:
                 cw["laneRuns"] = mf["laneRuns"]
     entries = [(c, cw, resample(cw["points"])) for c in doc["crossings"] for cw in c["carriageways"]]
     joined = joints(entries)
-    shifts = twin_shifts(entries, joined)
+    # MI4's carriageways first, among themselves (as #1570 baked them), then the low bridges (F7 #1575) round them.
+    low = [k for k, (c, cw, _) in enumerate(entries) if cw.get("deckProfile", c.get("deckProfile")) == "low"]
+    old = [k for k in range(len(entries)) if k not in low]
+    first = twin_shifts([entries[k] for k in old], joined)
+    shifts = twin_shifts(entries, joined, fixed={k: first[i] for i, k in enumerate(old)}) if low else first
     heights = {}
     staged = []
     for (c, cw, path0), shift in zip(entries, shifts):

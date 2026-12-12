@@ -116,6 +116,30 @@
             "open",
             "open"
           ]
+        },
+        {
+          "id": "brickell-ave-bridge-sb",
+          "name": "Brickell Avenue Bridge southbound",
+          "names": [
+            "Avenue of the Americas",
+            "Brickell Avenue"
+          ],
+          "from": [
+            -1334.8,
+            -7758.6
+          ],
+          "to": [
+            -1338.0,
+            -7474.7
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 12.0,
+          "widthSource": "lidar: the bridge's class-17 deck is 30 m edge to edge across both directions (F7 #1575); less the northbound carriageway's 16.8 m (an estimate), and set to meet the deck's measured west edge with the northbound one kept where MI4 put it",
+          "deckProfile": "low"
         }
       ],
       "bascule": {
@@ -526,6 +550,479 @@
           "girder": "box"
         }
       }
+    },
+    {
+      "id": "sw-2nd-ave-bridge",
+      "name": "SW 2nd Avenue Bridge",
+      "kind": "drawbridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
+      "bascule": {
+        "centreFrac": 0.5,
+        "leafM": 15,
+        "leafSource": "estimate: double-leaf bascule (photos)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 22,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "sw-2nd-ave-nb",
+          "name": "SW 2nd Avenue Bridge northbound",
+          "names": [
+            "Southwest 2nd Avenue"
+          ],
+          "from": [
+            -2066.2,
+            -7369.3
+          ],
+          "to": [
+            -2077.8,
+            -7644.0
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 12.0,
+          "widthSource": "lidar: one deck 23.5 m edge to edge across both directions (F7 #1575), split at the median"
+        },
+        {
+          "id": "sw-2nd-ave-sb",
+          "name": "SW 2nd Avenue Bridge southbound",
+          "names": [
+            "Southwest 2nd Avenue"
+          ],
+          "from": [
+            -2087.4,
+            -7643.4
+          ],
+          "to": [
+            -2075.8,
+            -7368.6
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 11.5,
+          "widthSource": "lidar: one deck 23.5 m edge to edge across both directions (F7 #1575), split at the median"
+        }
+      ]
+    },
+    {
+      "id": "sw-1st-st-bridge",
+      "name": "SW 1st Street Bridge",
+      "kind": "drawbridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
+      "bascule": {
+        "centreFrac": 0.55,
+        "leafM": 18,
+        "leafSource": "estimate: double-leaf bascule (photos); centred on the river (F7 #1575)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 22,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "sw-1st-st",
+          "name": "SW 1st Street Bridge eastbound",
+          "names": [
+            "Southwest 1st Street"
+          ],
+          "from": [
+            -2566.4,
+            -7947.9
+          ],
+          "to": [
+            -2213.1,
+            -7981.2
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "twoWay": false,
+          "widthM": 16.5,
+          "widthSource": "estimate: West Flagler Street's LiDAR deck (16.5 m edge to edge), its sister bridge; this deck reads at its west end only"
+        }
+      ]
+    },
+    {
+      "id": "flagler-st-bridge",
+      "name": "West Flagler Street Bridge",
+      "kind": "drawbridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
+      "bascule": {
+        "centreFrac": 0.4,
+        "leafM": 18,
+        "leafSource": "estimate: double-leaf bascule (photos); centred on the river (F7 #1575)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 22,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "w-flagler",
+          "name": "West Flagler Street Bridge westbound",
+          "names": [
+            "West Flagler Street"
+          ],
+          "from": [
+            -2269.6,
+            -8131.2
+          ],
+          "to": [
+            -2682.5,
+            -8063.2
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "twoWay": false,
+          "widthM": 16.5,
+          "widthSource": "lidar: class-17 deck edge to edge (16 to 17 m at five stations; no barrier lines read, F7 #1575)"
+        }
+      ]
+    },
+    {
+      "id": "nw-5th-st-bridge",
+      "name": "NW 5th Street Bridge",
+      "kind": "drawbridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). OSM names its roads Northwest 7th Avenue (US 441).",
+      "bascule": {
+        "centreFrac": 0.5,
+        "leafM": 14,
+        "leafSource": "estimate: double-leaf bascule (photos)"
+      },
+      "spans": {
+        "default": {
+          "spanM": 20,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "nw-7th-ave-nb",
+          "name": "NW 5th Street Bridge northbound",
+          "names": [
+            "Northwest 7th Avenue"
+          ],
+          "from": [
+            -3086.5,
+            -8482.7
+          ],
+          "to": [
+            -2982.3,
+            -8661.8
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 13.0,
+          "widthSource": "lidar: one deck 25 to 26 m edge to edge across both directions (F7 #1575), split at the median"
+        },
+        {
+          "id": "nw-7th-ave-sb",
+          "name": "NW 5th Street Bridge southbound",
+          "names": [
+            "Northwest 7th Avenue"
+          ],
+          "from": [
+            -2992.1,
+            -8660.5
+          ],
+          "to": [
+            -3092.2,
+            -8489.6
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 12.0,
+          "widthSource": "lidar: one deck 25 to 26 m edge to edge across both directions (F7 #1575), split at the median"
+        }
+      ]
+    },
+    {
+      "id": "nw-7th-st-bridge",
+      "name": "NW 7th Street Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "nw-7th-st",
+          "name": "NW 7th Street Bridge",
+          "names": [
+            "Northwest 7th Street"
+          ],
+          "from": [
+            -2946.9,
+            -8791.3
+          ],
+          "to": [
+            -3165.4,
+            -8781.5
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 11.0,
+          "widthSource": "lidar: class-17 deck edge to edge (11 m at five stations, F7 #1575)"
+        }
+      ]
+    },
+    {
+      "id": "nw-11th-st-bridge",
+      "name": "NW 11th Street Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "nw-11th-st",
+          "name": "NW 11th Street Bridge",
+          "names": [
+            "Northwest 11th Street"
+          ],
+          "from": [
+            -3285.4,
+            -9184.9
+          ],
+          "to": [
+            -3428.3,
+            -9178.4
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "17th-st-bridge",
+      "name": "17th Street Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). Over the Collins Canal.",
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "17th-st",
+          "name": "17th Street Bridge",
+          "names": [
+            "17th Street"
+          ],
+          "from": [
+            3417.6,
+            -10103.0
+          ],
+          "to": [
+            3302.9,
+            -10106.0
+          ],
+          "lanes": 4,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "widthM": 19.0,
+          "widthSource": "lidar: class-17 deck edge to edge (19 m, F7 #1575)"
+        }
+      ]
+    },
+    {
+      "id": "west-ave-bridge",
+      "name": "West Avenue Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). Over the Collins Canal.",
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "west-ave",
+          "name": "West Avenue Bridge",
+          "names": [
+            "West Avenue"
+          ],
+          "from": [
+            3427.4,
+            -10112.9
+          ],
+          "to": [
+            3423.1,
+            -10226.0
+          ],
+          "lanes": 2,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "alton-rd-bridge",
+      "name": "Alton Road Bridge",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). Over the Collins Canal.",
+      "spans": {
+        "default": {
+          "spanM": 15,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "alton-rd-sb",
+          "name": "Alton Road Bridge southbound",
+          "names": [
+            "Alton Road"
+          ],
+          "from": [
+            3534.5,
+            -10317.6
+          ],
+          "to": [
+            3542.0,
+            -10160.3
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ]
+        },
+        {
+          "id": "alton-rd-nb",
+          "name": "Alton Road Bridge northbound",
+          "names": [
+            "Alton Road"
+          ],
+          "from": [
+            3555.5,
+            -10167.9
+          ],
+          "to": [
+            3545.4,
+            -10325.8
+          ],
+          "lanes": 3,
+          "ends": [
+            "open",
+            "open"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "alton-flyover",
+      "name": "MacArthur Causeway to Alton Road flyover",
+      "kind": "bridge",
+      "detail": "medium",
+      "deckProfile": "low",
+      "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). The unnamed one-way ramp from the MacArthur's east end over 5th Street to Alton Road northbound.",
+      "spans": {
+        "default": {
+          "spanM": 25,
+          "spanSource": "estimate",
+          "girder": "beams"
+        }
+      },
+      "carriageways": [
+        {
+          "id": "alton-flyover",
+          "name": "MacArthur Causeway to Alton Road flyover",
+          "ways": [
+            "w47471626",
+            "w38843008",
+            "w38843014"
+          ],
+          "from": [
+            3549.4,
+            -8156.3
+          ],
+          "to": [
+            3611.1,
+            -8398.0
+          ],
+          "lanes": 1,
+          "ends": [
+            "open",
+            "open"
+          ],
+          "twoWay": false,
+          "widthM": 6.5,
+          "widthSource": "lidar: class-17 deck edge to edge (6 to 7 m, F7 #1575)"
+        }
+      ]
     }
   ]
 }
