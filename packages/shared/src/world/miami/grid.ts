@@ -82,7 +82,8 @@ export interface MiamiDistrict {
 
 /**
  * The canonical districts by slot (docs/miami/ARCHITECTURE.md §4), eager: kit destruction ids need a district's slot
- * before the blockout loads. Tests hold it equal to the blockout's table and tiles/index.json.
+ * before the blockout loads. `shared/src/world/miami/grid.test.ts` holds it equal to the blockout's table (`districts` in
+ * blockout-data.ts), and `tools/miami/src/grid.test.ts` to assets/miami/tiles/index.json.
  */
 export const MIAMI_DISTRICTS: readonly MiamiDistrict[] = ['south-beach', 'brickell', 'downtown', 'islands', 'crossings'].map((id, i) => ({ id, slot: i + 1, chunk: `miami-${id}` }));
 /** A canonical district's slot by its id. */
