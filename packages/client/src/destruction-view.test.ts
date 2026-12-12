@@ -175,7 +175,7 @@ describe("real Miami's polygon buildings (F6 #1574)", () => {
     expect(painted).toBeGreaterThan(0);
     expect(painted).toBeLessThan(view.debrisCount);
     // The broken core is the darker concrete of its heaps, not the kit's pale core (which read as ice on a pale massing).
-    const concrete = new THREE.Color().setHex(0x8e867a, THREE.SRGBColorSpace);
+    const concrete = new THREE.Color().setHex(0x8e7a68, THREE.SRGBColorSpace);
     let cores = 0;
     for (let i = 0; i < view.debrisCount; i++) if (Math.abs(colours[i * 3]! - concrete.r) < 1e-4 && Math.abs(colours[i * 3 + 2]! - concrete.b) < 1e-4) cores++;
     expect(cores).toBe(view.debrisCount - painted);

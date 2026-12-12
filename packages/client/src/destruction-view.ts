@@ -15,6 +15,8 @@ const CORE = 0xb3aa9b;
 const CORE_SHARE = 0.55;
 /** A wall's painted lumps are its paint dulled toward the core by this much: dust and the broken edges (pale paint read as ice). */
 const PAINT_DULL = 0.35;
+/** A Miami polygon building's painted lumps and heap faces are duller still: its massing's pale cool tone, lit by the sky alone in a hole's shade, read as ice. */
+const POLY_PAINT_DULL = 0.6;
 
 function linear(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
@@ -497,7 +499,7 @@ export class DestructionView {
     // (A Miami polygon building's lumps are the darker broken concrete its heaps are, HEAP_CONCRETE: the kit's pale core
     // on a plain pale massing in the sun read as blocks of ice.)
     const core = polyOfChunk(c.id) >= 0 ? this.polyCore : this.core;
-    const tint = this.tintOf(c).clone().lerp(core, PAINT_DULL).multiplyScalar(0.85);
+    const tint = this.tintOf(c).clone().lerp(core, polyOfChunk(c.id) >= 0 ? POLY_PAINT_DULL : PAINT_DULL).multiplyScalar(0.85);
     // Slabs and roofs are concrete through; a wall's or partition's lumps show its paint, some their broken core.
     const painted = c.kind === 'wall' || c.kind === 'partition';
     let n = 0;
@@ -798,8 +800,8 @@ export function plainHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: nu
 
 /** How far a polygon building's drawn heap wanders above and below its collision's flat top (m). */
 const HEAP_LUMPS = 0.1;
-/** Broken concrete (sRGB): what most of such a heap is; the rest is the building's own tone. */
-const HEAP_CONCRETE = 0x8e867a;
+/** Broken concrete (sRGB), warm: what most of such a heap is, the rest the building's own tone. (A neutral grey, lit by the sky alone in shade, rendered blue.) */
+const HEAP_CONCRETE = 0x8e7a68;
 /** The heap's grid is about this fine (m), so its faces are rubble-sized, not four ramps. */
 const HEAP_STEP = 0.42;
 
@@ -817,7 +819,7 @@ export function lumpyHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: nu
   /** A point of the heap's own turn in the world. */
   const world = (x: number, y: number, z: number): number[] => [x * cos + z * sin + r.x, y + r.y, -x * sin + z * cos + r.z];
   const concrete = new THREE.Color().setHex(HEAP_CONCRETE, THREE.SRGBColorSpace);
-  const paint = tint.clone().lerp(concrete, 0.3);
+  const paint = tint.clone().lerp(concrete, POLY_PAINT_DULL);
   const shade = (painted: number): number[] => {
     const k = 0.5 + rng.next() * 0.45;
     const warm = rng.next() < 0.25 ? 1.1 : 1;
