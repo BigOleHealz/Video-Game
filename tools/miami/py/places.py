@@ -306,7 +306,8 @@ def build():
         "generator": "tools/miami/py/places.py",
         "names": "generated parodies (tools/miami/py/parody.py); no real business or brand name is stored",
         # Packet-local, so a move of the frame touches nothing here (ARCHITECTURE.md section 3): no world origin.
-        "frame": {"origin": fr["origin"], "originLonLat": fr["originLonLat"], "originUtm17n": fr["originUtm17n"],
+        "frame": frame.FRAME,
+        "packetFrame": {"origin": fr["origin"], "originLonLat": fr["originLonLat"], "originUtm17n": fr["originUtm17n"],
                   "coordinates": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south)",
                   "tiles": "packet-local 256 m tiles: world tile minus the tile holding the Miami origin"},
         "storefronts": list(STOREFRONTS),

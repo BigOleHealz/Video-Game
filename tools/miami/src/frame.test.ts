@@ -28,10 +28,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const FRAME_PY = readFileSync(join(ROOT, 'tools/miami/py/frame.py'), 'utf8');
 // Generated, not data: blockout.py writes the tile index in world metres beside the blockout module it indexes.
 const GENERATED = ['assets/miami/tiles/index.json'];
-// Shipped bytes the Miami data hash (#1578) and the built tables' source hashes cover: labelled in a commit of their own,
-// which changes that hash (docs/miami/ARCHITECTURE.md section 3). They hold no world position either way.
-const HASHED_UNLABELLED = ['assets/miami/ground/ground.json', 'assets/miami/places.json', 'assets/miami/water/bathymetry.json'];
-
 /** frame.py SEGMENTS, read from its source (one row per line: id, north, south, origin). */
 function pySegments(): MiamiSegment[] {
   const block = FRAME_PY.match(/^SEGMENTS = \(\n([\s\S]*?)\n\)/m)![1]!;
@@ -76,7 +72,7 @@ describe('the Miami data files: packet-local, and say so (#1644)', () => {
 
   it('labels every committed data file `"frame": "packet-local"`', () => {
     expect(files.length).toBeGreaterThan(25);
-    expect(miamiFilesOffFrame(files)).toEqual(HASHED_UNLABELLED);
+    expect(miamiFilesOffFrame(files)).toEqual([]);
   });
 
   it('fails on a file without the label (or with a pre-#1644 frame object)', () => {

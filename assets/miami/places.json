@@ -6,7 +6,8 @@
  "extracted": "2026-12-12",
  "generator": "tools/miami/py/places.py",
  "names": "generated parodies (tools/miami/py/parody.py); no real business or brand name is stored",
- "frame": {
+ "frame": "packet-local",
+ "packetFrame": {
   "origin": "Ocean Drive and 5th Street",
   "originLonLat": [
    -80.1319218209989,

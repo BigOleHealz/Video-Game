@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 
 import codex_sources as cs
-from frame import DOCS, FRAME, MIAMI_ORIGIN, ORIGIN_E, ORIGIN_N, OUT, ROOT
+from frame import DOCS, FRAME, ORIGIN_E, ORIGIN_N, OUT, ROOT
 
 OUT_DIR = OUT / "water"
 FDOT_HOST = re.compile(r"https?://(www\.)?fdotmiamidade\.com\S*", re.IGNORECASE)
@@ -166,10 +166,8 @@ def older(src: cs.Source, handoff: str, v: int) -> cs.Source:
 def write_json(name: str, obj) -> Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / name
-    # Every water table is packet-local metres and says so (`"frame": "packet-local"`, #1644). bathymetry.json is a
-    # shipped table source (the data hash and the table header cover its bytes): it keeps its layout.
-    if name != "bathymetry.json":
-        obj = {**obj, "frame": FRAME}
+    # Every water table is packet-local metres and says so (`"frame": "packet-local"`, #1644).
+    obj = {**obj, "frame": FRAME}
     path.write_text(json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n")
     return path
 
@@ -285,7 +283,6 @@ def build_bathymetry(S, local, screen, gen):
         "sha256": hashlib.sha256(q.tobytes()).hexdigest(),
         "cols": int(c1 - c0), "rows": int(r1 - r0), "cellM": cell,
         "originLocal": [round(x0, 3), round(z0, 3)],
-        "originWorld": [round(x0 + MIAMI_ORIGIN[0], 3), round(z0 + MIAMI_ORIGIN[1], 3)],
         "originNote": "outer north-west corner of cell (0,0); cell (c,r) centre = origin + ((c+0.5)*cellM, (r+0.5)*cellM)",
         "nodata": I16_NODATA, "nodataMeaning": "land under the NOAA CUSP shoreline mask (cell centre on land)",
         "datum": "NAVD88 (GEOID18) metres x 100; Virginia Key 8723214: MLLW -0.614, MSL -0.272, MHW +0.047 m NAVD88",

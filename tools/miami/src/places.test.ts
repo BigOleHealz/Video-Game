@@ -37,7 +37,8 @@ interface PlacesDoc {
     licenceUrl: string;
     extracted: string;
     generator: string;
-    frame: Record<string, unknown>;
+    frame: string;
+    packetFrame: Record<string, unknown>;
     rules: { matchM: number; addressM: number; maxPerFootprint: number; towerM: number; frontageM: number; frontageClasses: string[]; licences: string[] };
     counts: {
       total: number;
@@ -85,8 +86,9 @@ describe('Miami places (#1342): the data', () => {
     expect(doc.meta).toMatchObject({ source: 'Overture Maps Foundation places', release: '2026-11-18.0', licence: 'CDLA-Permissive-2.0', generator: 'tools/miami/py/places.py' });
     expect(doc.meta.licenceUrl).toMatch(/^https:\/\//);
     // Packet-local: the frame names the packet origin and no world origin, so a move of Miami changes nothing here.
-    expect(doc.meta.frame).toMatchObject({ origin: 'Ocean Drive and 5th Street' });
-    expect(doc.meta.frame).not.toHaveProperty('miamiOrigin');
+    expect(doc.meta.frame).toBe('packet-local');
+    expect(doc.meta.packetFrame).toMatchObject({ origin: 'Ocean Drive and 5th Street' });
+    expect(doc.meta.packetFrame).not.toHaveProperty('miamiOrigin');
     expect(doc.meta.counts.total).toBe(places.length);
     expect(doc.meta.counts.matched + doc.meta.counts.unmatched).toBe(places.length);
     expect(places.length).toBeGreaterThan(5000);
