@@ -156,6 +156,16 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'venetian', name: 'Miami: Venetian Causeway, its west bridge', ...mi(-5077, -1643), look: mi(-4100, -1700) },
   { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river, from its south end', ...mi(-5820, 701), look: mi(-5817, 564) },
   { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, at the foot of the William Powell Bridge', ...mi(-5869, 3178), look: mi(-5279, 3164) },
+  // Real Miami's destructible buildings (F6 #1574, docs/DESTRUCTION.md "Miami's polygon buildings"): each 22 m out in
+  // the open, facing a wall to blow open (the screenshots' buildings; BLAST_AT and TOPPLE_AT set them off locally).
+  // A Brickell low-rise of two storeys standing turned 21 degrees to the axes (bk-w255188229), facing its 30 m side.
+  { id: 'miami-blast-lowrise', name: 'Miami: a turned two-storey low-rise in Brickell to blow open', ...mi(-6204.6, 1776.2), look: mi(-6225.1, 1768.3) },
+  // A South Pointe low-rise with diagonal walls (sp-w433295688), facing its 14 m diagonal wall.
+  { id: 'miami-blast-diagonal', name: 'Miami: a South Pointe low-rise with diagonal walls to blow open', ...mi(-190.9, 434.4), look: mi(-209.7, 445.9) },
+  // A 20 m South Beach mid-rise (sb-w828252891), facing its 40 m west front.
+  { id: 'miami-blast-midrise', name: 'Miami: a South Beach mid-rise to blow open', ...mi(-193.1, -166.5), look: mi(-215.1, -165.6) },
+  // The 30 m Brickell tower the topple and storey-drop screenshots bring down (bk-w294683622), from 45 m off its long side.
+  { id: 'miami-blast-tower', name: 'Miami: a 30 m Brickell tower to topple', ...mi(-6871.5, 1640.4), look: mi(-6907.5, 1667.4) },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
