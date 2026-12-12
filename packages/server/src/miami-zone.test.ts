@@ -106,6 +106,30 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     room.dispose();
   }, 180_000);
 
+  it('never drops a player through a pier: from each marina link they walk straight out along it from the first tick (#1510)', async () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    for (const id of ['miami-marina']) {
+      await room.prepareStart(id);
+      const start = room.startAt(id)!;
+      expect(start.sea, id).toBe(false);
+      const p = room.addPlayer(start);
+      // Walk (no sprint) toward the place's look from the very first tick: up the gangway, over the parapet, onto the deck.
+      let low = Infinity;
+      for (let i = 1; i <= Math.round(6 / TICK_DT); i++) {
+        room.sim.applyInput(p.id, { seq: i, moveX: 0, moveZ: -1, yaw: start.yaw, buttons: 0 }, TICK_DT);
+        room.step();
+        low = Math.min(low, room.sim.players.get(p.id)!.y);
+      }
+      const s = room.sim.players.get(p.id)!;
+      expect(Math.hypot(s.x - start.x, s.z - start.z), id).toBeGreaterThan(10);
+      expect(low, id).toBeGreaterThan(-0.05);
+      // Out over the water, on the deck (0.45 above the street).
+      expect(s.y, id).toBeCloseTo(0.45, 1);
+      room.removePlayer(p.id);
+    }
+    room.dispose();
+  }, 180_000);
+
   it('loads the tiles round each player as they move, frees those nobody is near, and keeps those round a vehicle left in Miami (F4 #1572)', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
     const ocean = resolvePlace(CITY_WITH_BASE, 'ocean-drive')!;
