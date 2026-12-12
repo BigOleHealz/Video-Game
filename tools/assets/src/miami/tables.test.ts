@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { columnView, findSection, MIAMI_TABLE_IDS, readMiamiTable, readStrings, sectionData, STRINGS_COLUMN, WHOLE_TABLE, type Inflate, type MiamiColumn } from '../../../../packages/shared/src/world/miami/tables';
 import { decodeGroundTile } from '../../../../packages/shared/src/world/miami/ground-pack';
 import { MiamiGroundStore } from '../../../../packages/shared/src/world/miami/ground-store';
+import { MiamiPlaces, MiamiPlacesTable, placesMeta, placesTileKey } from '../../../../packages/shared/src/world/miami/places';
+import { tileAt, tileKey } from '../../../../packages/shared/src/world/miami/grid';
 import { EXTRA_SHIPPED_DATA } from '../../../miami/src/data-hash';
 import { encodeColumns, sourcesSha256, writeMiamiTable } from './container';
 import { MIAMI_TABLES } from './registry';
@@ -125,5 +127,59 @@ describe('Miami tables (#1551)', () => {
     // Open water: no section, nothing to wait for.
     await store.want(a, [123456789]);
     expect(store.size).toBe(0);
+  });
+
+  it('miami/places round-trips every tile, and the lookup answers by footprint (#1342)', async () => {
+    type Src = { footprintId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] };
+    const src = (JSON.parse(readFileSync(join(repo, 'assets/miami/places.json'), 'utf8')) as { places: Src[] }).places;
+    const file = built.get('miami/places')!;
+    const meta = placesMeta(file);
+    expect(file.records).toBe(src.length);
+    expect(meta.tiles.reduce((s, t) => s + t[2], 0)).toBe(src.length);
+    const table = await MiamiPlacesTable.read(file, inflate);
+    expect([...table.tileKeys()].length).toBe(meta.tiles.length);
+    const lookup = new MiamiPlaces();
+    for (const [tx, tz] of meta.tiles) {
+      const got = table.tile(placesTileKey(tx, tz));
+      const want = src.filter((p) => p.tile[0] === tx && p.tile[1] === tz);
+      expect(got.length).toBe(want.length);
+      got.forEach((p, i) => {
+        const w = want[i]!;
+        expect([p.footprintId, p.storefront, p.floor, p.gameName]).toEqual([w.footprintId, w.storefront, w.floor, w.gameName]);
+        expect(Math.abs(p.x - w.x)).toBeLessThan(0.001);
+        expect(Math.abs(p.z - w.z)).toBeLessThan(0.001);
+      });
+      lookup.addTile(placesTileKey(tx, tz), got);
+    }
+    expect(table.tile(placesTileKey(9999, 9999))).toEqual([]);
+    // A packet-local tile index plus the origin's tile is the world tile the footprint's owner point is in.
+    const b = (JSON.parse(readFileSync(join(repo, 'assets/miami/buildings.json'), 'utf8')) as { items: { id: string; owner: [number, number] }[] }).items;
+    const owner = new Map(b.map((x) => [x.id, x.owner]));
+    for (const p of src.slice(0, 200).filter((q) => q.footprintId)) {
+      const o = owner.get(p.footprintId!)!;
+      const t = tileAt(o[0], o[1]);
+      expect(placesTileKey(p.tile[0], p.tile[1])).toBe(tileKey(t.tx, t.tz));
+    }
+    // Five footprints: Ocean Drive, Washington Avenue, Lincoln Road, Mary Brickell Village and Brickell Avenue.
+    const five: [string, string][] = [
+      ['sb-w301712972', 'restaurant'], // Ocean Drive at 12th Street: Hotel Vector's tower, a restaurant at street level
+      ['sp-w436122991', 'service'], // Washington Avenue south of 5th
+      ['sb-w589648563', 'restaurant'], // Lincoln Road mall
+      ['bk-w1178752231', 'restaurant'], // Mary Brickell Village
+      ['bk-w301824363', 'restaurant'], // Brickell Avenue
+    ];
+    for (const [id, type] of five) {
+      const want = src.filter((p) => p.footprintId === id);
+      expect(want.length, id).toBeGreaterThan(2);
+      expect(lookup.placesForFootprint(id).map((p) => p.gameName)).toEqual(want.map((p) => p.gameName));
+      expect(lookup.groundFloorType(id), id).toBe(type);
+    }
+    expect(lookup.placesForFootprint('sb-w301712972').find((p) => p.storefront === 'hotel-lobby')?.gameName).toBe('Hotel Vector');
+    expect(lookup.groundFloorType('no-such-footprint')).toBeNull();
+    // Dropping a tile forgets its footprints.
+    const t = src.find((p) => p.footprintId === 'bk-w301824363')!.tile;
+    lookup.dropTile(placesTileKey(t[0], t[1]));
+    expect(lookup.placesForFootprint('bk-w301824363')).toEqual([]);
+    expect(lookup.tileCount).toBe(meta.tiles.length - 1);
   });
 });

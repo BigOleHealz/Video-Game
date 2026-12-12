@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WHOLE_TABLE, type MiamiTableId } from '../../../../packages/shared/src/world/miami/tables';
-import { sourcesSha256, type TableIn } from './container';
+import { MIAMI_PLACE_COLUMNS, MIAMI_PLACE_FLOORS, MIAMI_STOREFRONTS } from '../../../../packages/shared/src/world/miami/places';
+import { encodeColumns, sourcesSha256, type TableIn } from './container';
 
 /**
  * Miami's data tables (#1551; docs/miami/ARCHITECTURE.md section 2 "Data tables", the how-to in tools/miami/README.md):
@@ -40,6 +41,11 @@ function pick(o: Record<string, unknown>, keys: readonly string[]): Record<strin
     out[k] = o[k];
   }
   return out;
+}
+
+interface PlacesSource {
+  meta: Record<string, unknown>;
+  places: { footprintId: string | null; x: number; z: number; storefront: string; floor: string; gameName: string; tile: [number, number] }[];
 }
 
 interface GroundIndex {
@@ -85,6 +91,39 @@ export const MIAMI_TABLES: readonly MiamiTableSpec[] = [
         sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
         meta: pick(index, this.shipped),
         sections: [{ tx: WHOLE_TABLE, tz: WHOLE_TABLE, column: 0, bytes: new Uint8Array(bin.buffer, bin.byteOffset, bin.byteLength), deflate: true }],
+      };
+    },
+  },
+  {
+    // Miami's businesses (#1342, tools/miami/py/places.py): one table, records grouped by packet-local tile (the owner
+    // tile of each place's footprint, its `tile` column) and listed per tile in the meta, so a reader can hand out one
+    // tile at a time. One table rather than sections per tile: 11k small records split 393 ways cost more in section
+    // entries and lost deflate context than the whole table weighs. Ships the footprint, position, storefront type,
+    // floor and parody name; the Overture category, confidence and place id stay in assets/miami/places.json.
+    id: 'miami/places',
+    sources: ['assets/miami/places.json'],
+    schemaVersion: 1,
+    shipped: ['release', 'columns', 'enums', 'tiles'],
+    build(repo) {
+      const src = json(repo, this.sources[0]!) as unknown as PlacesSource;
+      const order = src.places.map((p, i) => ({ p, i })).sort((a, b) => a.p.tile[0] - b.p.tile[0] || a.p.tile[1] - b.p.tile[1] || a.i - b.i).map(({ p }) => p);
+      const tiles: [number, number, number][] = [];
+      for (const p of order) {
+        const last = tiles[tiles.length - 1];
+        if (last && last[0] === p.tile[0] && last[1] === p.tile[1]) last[2]++;
+        else tiles.push([p.tile[0], p.tile[1], 1]);
+      }
+      const enums = { storefront: [...MIAMI_STOREFRONTS], floor: [...MIAMI_PLACE_FLOORS] };
+      const get = (r: unknown, c: { name: string }): unknown => {
+        const p = r as PlacesSource['places'][number];
+        return c.name === 'footprint' ? (p.footprintId ?? '') : c.name === 'name' ? p.gameName : p[c.name as 'x' | 'z' | 'storefront' | 'floor'];
+      };
+      return {
+        schemaVersion: this.schemaVersion,
+        records: order.length,
+        sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
+        meta: { ...pick(src.meta, ['release']), columns: MIAMI_PLACE_COLUMNS, enums, tiles },
+        sections: encodeColumns(order, MIAMI_PLACE_COLUMNS, get, enums).sections,
       };
     },
   },

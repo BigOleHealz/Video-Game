@@ -3370,6 +3370,12 @@
      "author": "NOAA National Geodetic Survey",
      "license": "Public domain",
      "url": "https://www.fisheries.noaa.gov/inport/item/60812"
+    },
+    {
+     "title": "Miami shops, bars and restaurants (categories and positions only; names generated)",
+     "author": "Overture Maps Foundation places, release 2026-11-18.0",
+     "license": "CDLA Permissive 2.0",
+     "url": "https://cdla.dev/permissive-2-0/"
     }
    ]
   },
