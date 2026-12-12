@@ -214,10 +214,18 @@ def main(argv=None):
         fi = None
         how = None
         pre = lm.pop("civicBuildingId", None)   # civic rows name their footprint (codex_civic.py)
+        preset = lm.pop("presetBuildingId", None)   # so do the South Beach additions (codex_sb_landmarks.py, #1333)
+        pre = pre or preset
+        preset_site = lm.pop("presetSite", None)    # ...or a point: lifeguard stations, Ocean Rescue HQ, Española Way
         part_pre = lm.pop("civicPartId", None)
         lm.pop("outlineSite", None)
+        if preset_site and not pre:
+            lm["buildingId"], lm["locatedBy"] = None, preset_site["locatedBy"]
+            lm["site"], lm["siteSource"] = preset_site["xz"], preset_site["source"]
+            continue
         if pre and pre in by_id:
-            fi, how = by_id[pre], "Codex civic research (OSM footprint named by the 5a footprint packet)"
+            fi, how = by_id[pre], (lm.pop("locatedByPreset", None)
+                                   or "Codex civic research (OSM footprint named by the 5a footprint packet)")
             if part_pre:
                 lm["partId"] = part_pre
         elif lm.get("site"):
@@ -446,6 +454,9 @@ SPOTS = [
     ("Miami Tower roof", "miami-tower", "roofM", 184.10, 0.5, "county model roof part (bound); architectural top 190.5"),
     ("Four Seasons upper roof", "four-seasons", "roofTopM", 236.735, 0.5, "polygon holds the podium too: top level"),
     ("Panorama roof", "panorama-tower", "roofM", 252.04, 0.5, "packet LiDAR"),
+    ("Park Central roof", "park-central", "roofM", 22.23, 0.5, "handoff-2 supplement, way 255394411 (#1240 builds to it)"),
+    ("Delano main mass roof", "delano", "roofM", 46.01, 0.5, "handoff-2 supplement, way 263592326 (#1263 builds to it)"),
+    ("Congress roof", "congress", "roofM", 12.00, 0.5, "handoff-2 supplement, way 380875534 (#1250 builds to it)"),
     ("Brickell City Centre Rise", "brickell-city-centre-rise", "part", 158.28, 0.5, "OSM part P90 vs packet 6x6 m window"),
     ("Brickell City Centre EAST", "brickell-city-centre-east", "part", 156.06, 0.5, "OSM part P90 vs packet 6x6 m window"),
     ("Brickell City Centre Reach", "brickell-city-centre-reach", "part", 158.36, 0.5, "OSM part P90 vs packet 6x6 m window"),

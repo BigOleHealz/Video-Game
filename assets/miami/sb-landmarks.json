@@ -1,0 +1,1860 @@
+{
+ "meta": {
+  "description": "The 28 South Beach landmark additions of Codex handoff 2 (#1333): rows in landmark shape, the 16 packet outlines against ours, the lifeguard and address cross-checks.",
+  "frame": "packet-local metres: x = E - 587042.3982486561, z = 2851015.7623790684 - N (UTM 17N); world = local + MIAMI_ORIGIN (landmarks.json holds the world copy)",
+  "packetFrame": {
+   "utmOriginE": 587042.3982486561,
+   "utmOriginN": 2851015.7623790684,
+   "checked": "landmark-footprints.geojson"
+  },
+  "sources": {
+   "rows": "docs/miami-recreation/handoff-2/landmarks/landmarks-southbeach-additions.csv (codex/miami-specs-2 def0896)",
+   "keys": "docs/miami-recreation/handoff-2/facades/landmark-facades-v3.csv",
+   "newer": "docs/miami-recreation/handoff-3/landmarks/landmarks-southbeach-additions.csv and south-beach/lifeguard-towers.csv (codex/miami-specs-3 b338ae4): cross-checks and a locator only",
+   "footprints": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
+   "heights": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0): our buildings.json roofs",
+   "locator": "Overture Maps places 2026-11-18.0 (CDLA-Permissive-2.0), used only to pick a footprint"
+  },
+  "dropped": {
+   "genericCategoryUrls": 13
+  },
+  "generator": "tools/miami/py/codex_sb_landmarks.py"
+ },
+ "rows": [
+  {
+   "key": "crescent",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Crescent Hotel",
+   "realAddress": "1420 Ocean Drive",
+   "gameName": "The Cressent",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 14.95,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Convex center bay, layered eyebrows and raised lettering above the entry",
+   "colors": "#F1E8D4 #87B7B0",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/380861934",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    190.41,
+    -1258.48
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380861934",
+   "locatedBy": "OSM way w380861934 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 14.95
+  },
+  {
+   "key": "waldorf-towers",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Waldorf Towers Hotel",
+   "realAddress": "860 Ocean Drive",
+   "gameName": "Wallsdorf Towers",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 13.14,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco / Streamline Moderne",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Round corner turret with lantern-like cap, rounded eyebrow bands and corner porch",
+   "colors": "#F3DEB4 #D79656",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/Category:caf%C3%A9_and_hotel_lobby",
+    "https://www.openstreetmap.org/way/380861939",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    65.07,
+    -491.69
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380861939",
+   "locatedBy": "OSM way w380861939 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 13.14
+  },
+  {
+   "key": "edison",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Edison Hotel",
+   "realAddress": "960 Ocean Drive",
+   "gameName": "The Addison",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 18.07,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Mediterranean Revival influences",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Arcaded street porch, repeated arch openings and raised central parapet",
+   "colors": "#F4E9CF #9CA880",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Edison_Hotel.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Edison_Hotel_1.jpg",
+    "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Hotel_Edison_01.jpg"
+   ],
+   "sources": [
+    "https://www.openstreetmap.org/way/380875540",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    91.25,
+    -625.9
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380875540",
+   "locatedBy": "OSM way w380875540 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 18.07
+  },
+  {
+   "key": "netherland",
+   "kind": "residential",
+   "district": "south-beach",
+   "realName": "Netherland Condominium",
+   "realAddress": "1330 Ocean Drive",
+   "gameName": "Netherland Condominium",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 33.75,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": 1935,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Tall narrow mass with a center vertical ornament band and a carved entrance surround",
+   "colors": "#E7D8BA #90765D",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    171.14,
+    -1106.54
+   ],
+   "siteSource": "osm-footprint",
+   "realNameKept": true,
+   "realNameReason": "residential",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380861921",
+   "locatedBy": "Overture place 'netherland condominium' at no. 1330, inside the footprint",
+   "packetRoofM": 33.75
+  },
+  {
+   "key": "shelborne",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Shelborne South Beach",
+   "realAddress": "1801 Collins Avenue",
+   "gameName": "The Shellborne",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 48.68,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco / Miami Modern",
+   "yearBuilt": 1940,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Separate the street entrance canopy from the tall oceanfront slab and its balcony rhythm",
+   "colors": "#F0EEE3 #80989C",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/917311823",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    290.48,
+    -2162.08
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w917311823",
+   "locatedBy": "OSM way w917311823 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 48.68
+  },
+  {
+   "key": "sagamore",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Sagamore Hotel",
+   "realAddress": "1671 Collins Avenue",
+   "gameName": "The Sagamoor",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 22.9,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco / early Miami Modern",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Low street entrance and horizontal canopies against the tall rear hotel fabric",
+   "colors": "#EDEAE2 #A8BFC4",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/263592328",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    274.32,
+    -1878.01
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w263592328",
+   "locatedBy": "OSM way w263592328 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 22.9
+  },
+  {
+   "key": "wolfsonian",
+   "kind": "museum",
+   "district": "south-beach",
+   "realName": "The Wolfsonian–FIU",
+   "realAddress": "1001 Washington Avenue",
+   "gameName": "The Wolfsonia",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 30.35,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Mediterranean Revival",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Pale vertical former storage building and deeply worked ornamental street portal",
+   "colors": "#D5C5A8 #9F896E",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/449002308",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -58.86,
+    -692.86
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w449002308",
+   "locatedBy": "OSM way w449002308 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 30.35
+  },
+  {
+   "key": "lincoln-theatre",
+   "kind": "theatre",
+   "district": "south-beach",
+   "realName": "Lincoln Theatre",
+   "realAddress": "541 Lincoln Road",
+   "gameName": "Lincoln Theatre",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 18.87,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Tall pierced facade panel, stepped parapet and former cinema entrance facing Lincoln Road",
+   "colors": "#EEE8D9 #8B9B9C",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/120105957",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -222.12,
+    -1796.92
+   ],
+   "siteSource": "osm-footprint",
+   "realNameKept": true,
+   "realNameReason": "historic-name",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w120105957",
+   "locatedBy": "OSM way w120105957 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 18.87
+  },
+  {
+   "key": "fillmore",
+   "kind": "theatre",
+   "district": "south-beach",
+   "realName": "Fillmore Miami Beach at the Jackie Gleason Theater",
+   "realAddress": "1700 Washington Avenue",
+   "gameName": "The Fillmoor at the Jackie Gleason Theater",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 24.74,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Mid-century civic theatre",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Broad low entrance canopy and marquee in front of a substantially taller fly tower",
+   "colors": "#E8DABD #3D3935",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -138.19,
+    -2023.48
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w590186837",
+   "locatedBy": "Overture place 'the fillmore miami beach' at no. 1700, inside the footprint",
+   "packetRoofM": 24.74
+  },
+  {
+   "key": "espanola-way",
+   "kind": "street",
+   "district": "south-beach",
+   "realName": "Española Way east block ensemble",
+   "realAddress": "Española Way between Washington Avenue and Drexel Avenue",
+   "gameName": "Española Way",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Mediterranean Revival",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Low stucco walls, shade at sidewalk cafés, tiled roof accents, lanterns and suspended string lights",
+   "colors": "#E8AB9C #E9D2AC #9F563E",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/Category:caf%C3%A9_and_retail_frontage",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -27.38,
+    -1347.08
+   ],
+   "siteSource": "osm-footprints",
+   "realNameKept": true,
+   "realNameReason": "street",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "buildingIds": [
+    "sb-w435736930",
+    "sb-w435738067",
+    "sb-w640953833",
+    "sb-w827412350",
+    "sb-w827412351",
+    "sb-w827412352"
+   ],
+   "locatedBy": "the 6 OSM footprints within 8 m of the pedestrian Española Way centreline (OSM w1017291502), Washington Avenue to Drexel Avenue, both sides",
+   "roofRangeM": [
+    4.56,
+    12.2
+   ]
+  },
+  {
+   "key": "hispaniola",
+   "kind": "residential",
+   "district": "south-beach",
+   "realName": "Hispaniola Apartments",
+   "realAddress": "1440 Pennsylvania Avenue",
+   "gameName": "Hispaniola Apartments",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 7.46,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Mediterranean Revival",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Low courtyard apartment mass at the west end of the Española Way area",
+   "colors": "#EBCDBC #BE7363",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/435740177",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -254.11,
+    -1369.07
+   ],
+   "siteSource": "osm-footprint",
+   "realNameKept": true,
+   "realNameReason": "residential",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w435740177",
+   "locatedBy": "OSM way w435740177 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 7.46
+  },
+  {
+   "key": "majestic",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Majestic Hotel",
+   "realAddress": "660 Ocean Drive",
+   "gameName": "The Majestique",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 12.12,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised center fin over horizontal window shading and an occupied porch",
+   "colors": "#F2E8D7 #739B9B",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/Category:caf%C3%A9_and_hotel_lobby",
+    "https://www.openstreetmap.org/way/255394287",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    13.81,
+    -222.36
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w255394287",
+   "locatedBy": "OSM way w255394287 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 12.12
+  },
+  {
+   "key": "pelican",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Pelican Hotel",
+   "realAddress": "826 Ocean Drive",
+   "gameName": "The Pelicano",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 15.42,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Short hotel street wall with vertical entrance emphasis and a cafe porch",
+   "colors": "#F1EBDF #A1AA86",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/Category:caf%C3%A9_and_hotel_lobby",
+    "https://www.openstreetmap.org/way/380861917",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    53.88,
+    -431.05
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380861917",
+   "locatedBy": "OSM way w380861917 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 15.42
+  },
+  {
+   "key": "tiffany",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Tiffany Hotel",
+   "realAddress": "801 Collins Avenue",
+   "gameName": "The Tiffeny",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 15.43,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Vertical corner sign spire and stepped parapet above a low hotel frontage",
+   "colors": "#EDE6D4 #548AA0",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/435578344",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -0.22,
+    -404.49
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w435578344",
+   "locatedBy": "OSM way w435578344 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 15.43
+  },
+  {
+   "key": "winter-haven",
+   "kind": "hotel",
+   "district": "south-beach",
+   "realName": "Winter Haven Hotel",
+   "realAddress": "1400 Ocean Drive",
+   "gameName": "Winter Heaven",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 21.32,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Tall central sign fin and banded windows above a recessed porch",
+   "colors": "#F2E9D7 #92A9A9",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://commons.wikimedia.org/wiki/Category:caf%C3%A9_and_hotel_lobby",
+    "https://www.openstreetmap.org/way/380861954",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    180.21,
+    -1182.29
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380861954",
+   "locatedBy": "OSM way w380861954 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 21.32
+  },
+  {
+   "key": "deco-welcome-center",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Art Deco Welcome Center",
+   "realAddress": "1001 Ocean Drive, Lummus Park",
+   "gameName": "Deco Welcome Center",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 7.5,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Streamline-style pavilion",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Low park-side pavilion with a curved street-facing end and broad glazing",
+   "colors": "#EDEAE1 #5D9FAD",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.openstreetmap.org/way/380875536",
+    "https://www.fisheries.noaa.gov/inport/item/76028",
+    "https://github.com/BigOleHealz/Video-Game/blob/c464fb5140e3b56ce3b576eb839830fa041bf35b/assets/miami/buildings.json",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    155.4,
+    -622.93
+   ],
+   "siteSource": "osm-footprint",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w380875536",
+   "locatedBy": "OSM way w380875536 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours)",
+   "packetRoofM": 7.5
+  },
+  {
+   "key": "miami-beach-post-office",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Main Post Office",
+   "realAddress": "1300 Washington Avenue",
+   "gameName": "Miami Beach Main Post Office",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 11.14,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Art Deco / Classical Moderne",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Rotunda and broad shallow entry steps, with lower wings behind",
+   "colors": "#EBE4D1 #81785F",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    -66.74,
+    -1093.77
+   ],
+   "siteSource": "osm-footprint",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": "sb-w316984493",
+   "locatedBy": "Overture place 'united states postal service' at no. 1300, inside the footprint",
+   "packetRoofM": 11.14
+  },
+  {
+   "key": "ocean-rescue-hq",
+   "kind": "public",
+   "district": "south-beach",
+   "realName": "Miami Beach Ocean Rescue Headquarters",
+   "realAddress": "1001 Ocean Drive, 10th Street beach access",
+   "gameName": "Miami Beach Ocean Rescue Headquarters",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": 6.19,
+   "measuredRoofYear": 2021,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Streamline Moderne",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Pale rounded seaward pavilion, dark lettering and waterfront-facing openings",
+   "colors": "#F2ECE0 #343E43",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:Miamibeachrescue.jpg"
+   ],
+   "sources": [
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    183.53,
+    -622.95
+   ],
+   "siteSource": "lidar-roof-point",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "positionUncertaintyM": 5.0,
+   "locatedBy": "NOAA 2021 LiDAR roof (215 m², 9608 class-6 returns) that no OSM footprint holds, its centre 10.69 m east of sb-w380875536 (deco-welcome-center), the footprint the 1001 Ocean Drive places fall in",
+   "lidarRoof": {
+    "areaM2": 215.4,
+    "points": 9608,
+    "roofM": 6.19,
+    "groundNavd88": 2.2,
+    "nearestFootprintM": 10.69
+   }
+  },
+  {
+   "key": "lifeguard-5th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "5th Street Lifeguard Tower",
+   "realAddress": "5th Street beach access",
+   "gameName": "5th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    207.75,
+    13.79
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439892",
+   "positionUncertaintyM": 8.0,
+   "locatedBy": "OSM way w567439892 (14 m² stand), 7.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-6th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "6th Street Lifeguard Tower",
+   "realAddress": "6th Street beach access",
+   "gameName": "6th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    259.65,
+    -161.3
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439894",
+   "positionUncertaintyM": 11.0,
+   "locatedBy": "OSM way w567439894 (14 m² stand), 10.6 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-8th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "8th Street Lifeguard Tower",
+   "realAddress": "8th Street beach access",
+   "gameName": "8th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Star-form roof and red-white-blue anniversary treatment documented in 2026. Confirm whether wrap is still present",
+   "colors": "#BD2934 #F2EFE6 #204578",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [
+    "https://commons.wikimedia.org/wiki/File:20130820_Miami_Beach_3373_lifeguard_stand_(8th_Street).jpg"
+   ],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    316.5,
+    -369.39
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439897",
+   "positionUncertaintyM": 13.0,
+   "locatedBy": "OSM way w567439897 (14 m² stand), 12.3 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-10th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "10th Street Lifeguard Tower",
+   "realAddress": "10th Street beach access",
+   "gameName": "10th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Round futuristic cabin with pink, green and orange accents",
+   "colors": "#E85D9F #75C45D #F29F34",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    356.21,
+    -610.78
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w795003997",
+   "positionUncertaintyM": 5.0,
+   "locatedBy": "OSM way w795003997 (28 m² stand), 3.8 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-12th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "12th Street Lifeguard Tower",
+   "realAddress": "12th Street beach access",
+   "gameName": "12th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Rainbow treatment is the identifying cue. Current cabin and roof details need a dated source",
+   "colors": "#DB3145 #ED8C31 #E8D43D #5EAD5A #4481C0 #8A53A0",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    378.46,
+    -843.41
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439899",
+   "positionUncertaintyM": 10.0,
+   "locatedBy": "OSM way w567439899 (14 m² stand), 9.6 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-13th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "13th Street Lifeguard Tower",
+   "realAddress": "13th Street beach access",
+   "gameName": "13th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    398.81,
+    -1018.35
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439901",
+   "positionUncertaintyM": 7.0,
+   "locatedBy": "OSM way w567439901 (14 m² stand, named 'Candy Colored Lifeguard Tower'), 6.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-14th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "14th Street Lifeguard Tower",
+   "realAddress": "14th Street beach access",
+   "gameName": "14th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    429.14,
+    -1215.01
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439904",
+   "positionUncertaintyM": 7.0,
+   "locatedBy": "OSM way w567439904 (14 m² stand), 7.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-15th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "15th Street Lifeguard Tower",
+   "realAddress": "15th Street beach access",
+   "gameName": "15th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Yellow-green platform beam visible in state-hosted 2022 city audit cover. Current overall palette and roof profile unverified",
+   "colors": "#BED34D",
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    447.62,
+    -1445.97
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439906",
+   "positionUncertaintyM": 9.0,
+   "locatedBy": "OSM way w567439906 (14 m² stand), 8.5 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-lincoln",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "Lincoln Road Lifeguard Tower",
+   "realAddress": "Lincoln Road beach access",
+   "gameName": "Lincoln Road Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    505.68,
+    -1785.98
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439907",
+   "positionUncertaintyM": 8.0,
+   "locatedBy": "OSM way w567439907 (14 m² stand), 7.7 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  },
+  {
+   "key": "lifeguard-17th",
+   "kind": "lifeguard-station",
+   "district": "south-beach",
+   "realName": "17th Street Lifeguard Tower",
+   "realAddress": "17th Street beach access",
+   "gameName": "17th Street Lifeguard Tower",
+   "gameNamePending": null,
+   "status2026": null,
+   "statusEvidenceDate": null,
+   "statusSources": [],
+   "appearance": null,
+   "appearanceSource": null,
+   "measuredRoofM": null,
+   "measuredRoofYear": null,
+   "publishedHeightM": null,
+   "publishedHeightType": null,
+   "plannedHeightM": null,
+   "style": "Ocean Rescue tower",
+   "yearBuilt": null,
+   "yearForecast": null,
+   "floors": null,
+   "features": "Raised beach patrol cabin. Current paint scheme and roof profile unverified",
+   "colors": null,
+   "crownNotes": null,
+   "nightNotes": null,
+   "visualRequirements": null,
+   "photos": [],
+   "sources": [
+    "https://www.miamibeachfl.gov/city-hall/fire/ocean-rescue/lifeguard-towers/",
+    "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
+   ],
+   "site": [
+    527.32,
+    -1967.61
+   ],
+   "siteSource": "osm-way",
+   "realNameKept": true,
+   "realNameReason": "public",
+   "origin": "codex-sb-additions",
+   "buildingId": null,
+   "designNote": "own design (the real towers are recent artworks under copyright)",
+   "markerBuildingId": "sb-w567439910",
+   "positionUncertaintyM": 9.0,
+   "locatedBy": "OSM way w567439910 (14 m² stand), 8.8 m from the stand in the 2023 imagery (Codex handoff-3, locator only)"
+  }
+ ],
+ "supplements": [
+  {
+   "key": "park-central",
+   "buildingId": "sb-w255394411",
+   "measuredRoofM": 22.23,
+   "measuredRoofYear": 2021,
+   "packetRoofM": 22.23,
+   "roofSource": "lidar-2021",
+   "sources": [
+    "https://www.openstreetmap.org/way/255394411",
+    "https://www.fisheries.noaa.gov/inport/item/76028"
+   ]
+  },
+  {
+   "key": "delano",
+   "buildingId": "sb-w263592326",
+   "measuredRoofM": 46.01,
+   "measuredRoofYear": 2021,
+   "packetRoofM": 46.01,
+   "roofSource": "lidar-2021",
+   "sources": [
+    "https://www.openstreetmap.org/way/263592326",
+    "https://www.fisheries.noaa.gov/inport/item/76028"
+   ]
+  },
+  {
+   "key": "congress",
+   "buildingId": "sb-w380875534",
+   "measuredRoofM": 12.0,
+   "measuredRoofYear": 2021,
+   "packetRoofM": 12.0,
+   "roofSource": "lidar-2021",
+   "sources": [
+    "https://www.openstreetmap.org/way/380875534",
+    "https://www.fisheries.noaa.gov/inport/item/76028"
+   ]
+  }
+ ],
+ "footprints": [
+  {
+   "key": "park-central",
+   "osm": "w255394411",
+   "buildingId": "sb-w255394411",
+   "packetCentroid": [
+    7.7,
+    -189.87
+   ],
+   "packetAreaM2": 552.3,
+   "areaM2": 552.3,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 22.23,
+   "roofM": 22.23,
+   "groundNavd88": 1.64
+  },
+  {
+   "key": "delano",
+   "osm": "w263592326",
+   "buildingId": "sb-w263592326",
+   "packetCentroid": [
+    263.48,
+    -1935.92
+   ],
+   "packetAreaM2": 1718.1,
+   "areaM2": 1718.1,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 46.01,
+   "roofM": 46.01,
+   "groundNavd88": 1.27
+  },
+  {
+   "key": "congress",
+   "osm": "w380875534",
+   "buildingId": "sb-w380875534",
+   "packetCentroid": [
+    107.7,
+    -715.36
+   ],
+   "packetAreaM2": 460.6,
+   "areaM2": 460.6,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 12.0,
+   "roofM": 12.0,
+   "groundNavd88": 1.6
+  },
+  {
+   "key": "crescent",
+   "osm": "w380861934",
+   "buildingId": "sb-w380861934",
+   "packetCentroid": [
+    190.41,
+    -1258.48
+   ],
+   "packetAreaM2": 489.3,
+   "areaM2": 489.3,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 14.95,
+   "roofM": 14.95,
+   "groundNavd88": 1.79
+  },
+  {
+   "key": "waldorf-towers",
+   "osm": "w380861939",
+   "buildingId": "sb-w380861939",
+   "packetCentroid": [
+    65.07,
+    -491.69
+   ],
+   "packetAreaM2": 518.7,
+   "areaM2": 518.7,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 13.14,
+   "roofM": 13.14,
+   "groundNavd88": 1.61
+  },
+  {
+   "key": "edison",
+   "osm": "w380875540",
+   "buildingId": "sb-w380875540",
+   "packetCentroid": [
+    91.25,
+    -625.9
+   ],
+   "packetAreaM2": 520.9,
+   "areaM2": 520.9,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 18.07,
+   "roofM": 18.07,
+   "groundNavd88": 1.54
+  },
+  {
+   "key": "shelborne",
+   "osm": "w917311823",
+   "buildingId": "sb-w917311823",
+   "packetCentroid": [
+    290.48,
+    -2162.08
+   ],
+   "packetAreaM2": 1966.9,
+   "areaM2": 1966.9,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 48.68,
+   "roofM": 48.68,
+   "groundNavd88": 1.42
+  },
+  {
+   "key": "sagamore",
+   "osm": "w263592328",
+   "buildingId": "sb-w263592328",
+   "packetCentroid": [
+    274.32,
+    -1878.01
+   ],
+   "packetAreaM2": 1842.1,
+   "areaM2": 1842.1,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 22.9,
+   "roofM": 22.9,
+   "groundNavd88": 2.46
+  },
+  {
+   "key": "wolfsonian",
+   "osm": "w449002308",
+   "buildingId": "sb-w449002308",
+   "packetCentroid": [
+    -58.86,
+    -692.86
+   ],
+   "packetAreaM2": 903.6,
+   "areaM2": 903.6,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 30.35,
+   "roofM": 30.35,
+   "groundNavd88": 1.19
+  },
+  {
+   "key": "lincoln-theatre",
+   "osm": "w120105957",
+   "buildingId": "sb-w120105957",
+   "packetCentroid": [
+    -222.12,
+    -1796.92
+   ],
+   "packetAreaM2": 1552.0,
+   "areaM2": 1552.0,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 18.87,
+   "roofM": 18.87,
+   "groundNavd88": 0.89
+  },
+  {
+   "key": "hispaniola",
+   "osm": "w435740177",
+   "buildingId": "sb-w435740177",
+   "packetCentroid": [
+    -254.11,
+    -1369.07
+   ],
+   "packetAreaM2": 285.6,
+   "areaM2": 285.6,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 7.46,
+   "roofM": 7.46,
+   "groundNavd88": 0.48
+  },
+  {
+   "key": "majestic",
+   "osm": "w255394287",
+   "buildingId": "sb-w255394287",
+   "packetCentroid": [
+    13.81,
+    -222.36
+   ],
+   "packetAreaM2": 486.5,
+   "areaM2": 486.5,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 12.12,
+   "roofM": 12.12,
+   "groundNavd88": 1.57
+  },
+  {
+   "key": "pelican",
+   "osm": "w380861917",
+   "buildingId": "sb-w380861917",
+   "packetCentroid": [
+    53.88,
+    -431.05
+   ],
+   "packetAreaM2": 508.7,
+   "areaM2": 508.7,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 15.42,
+   "roofM": 15.42,
+   "groundNavd88": 1.58
+  },
+  {
+   "key": "tiffany",
+   "osm": "w435578344",
+   "buildingId": "sb-w435578344",
+   "packetCentroid": [
+    -0.22,
+    -404.49
+   ],
+   "packetAreaM2": 785.0,
+   "areaM2": 785.0,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 15.43,
+   "roofM": 15.43,
+   "groundNavd88": 1.49
+  },
+  {
+   "key": "winter-haven",
+   "osm": "w380861954",
+   "buildingId": "sb-w380861954",
+   "packetCentroid": [
+    180.21,
+    -1182.29
+   ],
+   "packetAreaM2": 515.4,
+   "areaM2": 515.4,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 21.32,
+   "roofM": 21.32,
+   "groundNavd88": 1.75
+  },
+  {
+   "key": "deco-welcome-center",
+   "osm": "w380875536",
+   "buildingId": "sb-w380875536",
+   "packetCentroid": [
+    155.4,
+    -622.93
+   ],
+   "packetAreaM2": 905.2,
+   "areaM2": 905.2,
+   "centroidOffsetM": 0.0,
+   "packetRoofM": 7.5,
+   "roofM": 7.5,
+   "groundNavd88": 2.44
+  }
+ ],
+ "checks": [
+  {
+   "key": "netherland",
+   "place": "netherland condominium",
+   "number": "1330",
+   "placeToFootprintM": 0.0,
+   "handoff3": "w380861921"
+  },
+  {
+   "key": "fillmore",
+   "place": "the fillmore miami beach",
+   "number": "1700",
+   "placeToFootprintM": 0.0,
+   "handoff3": "w590186837"
+  },
+  {
+   "key": "espanola-way",
+   "handoff3": [
+    "w435529493",
+    "w436126161"
+   ],
+   "handoff3OnBlock": []
+  },
+  {
+   "key": "miami-beach-post-office",
+   "place": "united states postal service",
+   "number": "1300",
+   "placeToFootprintM": 0.0,
+   "handoff3": "w316984493"
+  },
+  {
+   "key": "ocean-rescue-hq",
+   "place": "miami beach ocean rescue headquarters",
+   "number": "1001",
+   "placeToFootprintM": 0.0,
+   "sharesFootprintWith": "deco-welcome-center",
+   "buildingId": "sb-w380875536"
+  },
+  {
+   "key": "lifeguard-5th",
+   "street": "5th Street",
+   "estimate": {
+    "site": [
+     197.73,
+     -20.74
+    ],
+    "streetEnd": [
+     81.28,
+     -10.75
+    ],
+    "duneM": 64.5,
+    "waterlineM": 169.2
+   },
+   "handoff3": [
+    202.6,
+    18.6
+   ],
+   "siteToEstimateM": 36.0,
+   "siteToHandoff3M": 7.0
+  },
+  {
+   "key": "lifeguard-6th",
+   "street": "6th Street",
+   "estimate": {
+    "site": [
+     207.01,
+     -74.8
+    ],
+    "streetEnd": [
+     21.38,
+     -96.01
+    ],
+    "duneM": 133.7,
+    "waterlineM": 240.0
+   },
+   "handoff3": [
+    254.6,
+    -170.6
+   ],
+   "siteToEstimateM": 101.3,
+   "siteToHandoff3M": 10.6
+  },
+  {
+   "key": "lifeguard-8th",
+   "street": "8th Street",
+   "estimate": {
+    "site": [
+     275.56,
+     -358.99
+    ],
+    "streetEnd": [
+     73.69,
+     -378.52
+    ],
+    "duneM": 133.3,
+    "waterlineM": 272.4
+   },
+   "handoff3": [
+    310.2,
+    -358.8
+   ],
+   "siteToEstimateM": 42.2,
+   "siteToHandoff3M": 12.3
+  },
+  {
+   "key": "lifeguard-10th",
+   "street": "10th Street",
+   "estimate": {
+    "site": [
+     325.1,
+     -653.48
+    ],
+    "streetEnd": [
+     124.27,
+     -658.57
+    ],
+    "duneM": 134.5,
+    "waterlineM": 267.3
+   },
+   "handoff3": [
+    358.2,
+    -614.0
+   ],
+   "siteToEstimateM": 52.8,
+   "siteToHandoff3M": 3.8
+  },
+  {
+   "key": "lifeguard-12th",
+   "street": "12th Street",
+   "estimate": {
+    "site": [
+     357.89,
+     -908.19
+    ],
+    "streetEnd": [
+     172.69,
+     -909.68
+    ],
+    "duneM": 131.6,
+    "waterlineM": 238.8
+   },
+   "handoff3": [
+    385.4,
+    -850.0
+   ],
+   "siteToEstimateM": 68.0,
+   "siteToHandoff3M": 9.6
+  },
+  {
+   "key": "lifeguard-13th",
+   "street": "13th Street",
+   "estimate": {
+    "site": [
+     374.08,
+     -1042.08
+    ],
+    "streetEnd": [
+     191.13,
+     -1044.41
+    ],
+    "duneM": 129.3,
+    "waterlineM": 236.6
+   },
+   "handoff3": [
+    403.0,
+    -1014.0
+   ],
+   "siteToEstimateM": 34.3,
+   "siteToHandoff3M": 6.0
+  },
+  {
+   "key": "lifeguard-14th",
+   "street": "14th Street",
+   "estimate": {
+    "site": [
+     393.78,
+     -1180.6
+    ],
+    "streetEnd": [
+     209.47,
+     -1182.05
+    ],
+    "duneM": 124.9,
+    "waterlineM": 243.8
+   },
+   "handoff3": [
+    428.8,
+    -1222.0
+   ],
+   "siteToEstimateM": 49.3,
+   "siteToHandoff3M": 7.0
+  },
+  {
+   "key": "lifeguard-15th",
+   "street": "15th Street",
+   "estimate": {
+    "site": [
+     425.71,
+     -1446.49
+    ],
+    "streetEnd": [
+     263.97,
+     -1440.65
+    ],
+    "duneM": 105.0,
+    "waterlineM": 218.7
+   },
+   "handoff3": [
+    454.6,
+    -1441.2
+   ],
+   "siteToEstimateM": 21.9,
+   "siteToHandoff3M": 8.5
+  },
+  {
+   "key": "lifeguard-lincoln",
+   "street": "Lincoln Road",
+   "estimate": {
+    "site": [
+     468.95,
+     -1788.93
+    ],
+    "streetEnd": [
+     283.71,
+     -1783.68
+    ],
+    "duneM": 126.1,
+    "waterlineM": 244.5
+   },
+   "handoff3": [
+    498.0,
+    -1785.6
+   ],
+   "siteToEstimateM": 36.8,
+   "siteToHandoff3M": 7.7
+  },
+  {
+   "key": "lifeguard-17th",
+   "street": "17th Street",
+   "estimate": {
+    "site": [
+     497.23,
+     -1970.19
+    ],
+    "streetEnd": [
+     370.53,
+     -1965.76
+    ],
+    "duneM": 66.6,
+    "waterlineM": 187.0
+   },
+   "handoff3": [
+    520.0,
+    -1962.8
+   ],
+   "siteToEstimateM": 30.2,
+   "siteToHandoff3M": 8.8
+  },
+  {
+   "key": "kill-your-idol",
+   "place": "kill your idol",
+   "number": "222",
+   "buildingId": "sb-w381111127",
+   "placeToFootprintM": 1.07,
+   "landmarkBuildingId": "sb-w381111127"
+  },
+  {
+   "key": "lost-weekend",
+   "place": "lost weekend",
+   "number": "218",
+   "buildingId": "sb-w381111127",
+   "placeToFootprintM": 0.9,
+   "landmarkBuildingId": "sb-w381111127"
+  }
+ ]
+}

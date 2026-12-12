@@ -217,6 +217,10 @@ def build():
             l = lm_name[items[bi]["id"]]
             if p["storefront"] in lm_kind.get(l["kind"], set()):
                 name = l["gameName"]
+        if name and any(parody.name_hash(q) in banned for q in parody.probes(name)):
+            # A decided landmark name can still hold a word some real business is called (Deco Welcome Center:
+            # "Deco"): the storefront takes a generated name instead, so the no-real-name rule holds (#1333).
+            return None
         return name
 
     # Overture often lists one venue twice (two sources), sometimes on two parts of one building: a decided name keeps
