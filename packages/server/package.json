@@ -13,6 +13,7 @@
     "perf:first-hit": "node --expose-gc --import tsx perf/miami-first-hit.ts",
     "perf:bombard": "node --expose-gc --import tsx perf/miami-bombard.ts",
     "perf:districts": "node --expose-gc --import tsx perf/districts.ts",
+    "perf:precision": "node --import tsx perf/precision.ts",
     "perf:render": "bash perf/render-load.sh"
   },
   "dependencies": {

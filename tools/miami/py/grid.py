@@ -12,15 +12,15 @@ division) and a test in tools/miami/src/blockout.test.ts checks the shipped data
   hole) the footprint's pole of inaccessibility. Rounded to 0.1 m and always inside the footprint. Worked out once
   here and shipped per building (`owner`, `cell`, `destructible` in buildings.json); no runtime code recomputes it.
 
-A move of MIAMI_ORIGIN is whole tiles (reframe.py), so every building keeps its cell and tile relative to its
-neighbours; reframe.py shifts `owner` as a point and `cell` by the move in cells.
+Worked out in world metres on the data placed through the frame (frame.load_placed) and written back packet-local
+(#1644): `owner` as a packet-local point, `cell` as the world cell less the one holding the segment's origin
+(frame.origin_cell). A move of MIAMI_ORIGIN is whole tiles (reframe.py), so neither changes.
 
     cd tools/miami/py && python3 grid.py            # stamps owner + cell + destructible into the committed buildings.json
     python3 grid.py --check                         # fails if the committed stamps are stale (nothing written)
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 import sys
@@ -157,8 +157,7 @@ def main(argv: list[str]) -> int:
 
     check = "--check" in argv
     path = frame.OUT / "buildings.json"
-    text = path.read_text("utf-8")
-    doc = json.loads(text)
+    doc = frame.load_placed(path)
     changed = stamp(doc["items"])
     moved = sum(1 for b in doc["items"] if list(cell_of(*b["owner"])) != b["cell"])
     assert moved == 0
@@ -168,7 +167,7 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"buildings.json: all {len(doc['items'])} owner/cell/destructible stamps current")
         return 0
-    build.write(path, doc)
+    build.write(path, frame.unplace(doc, path))
     print(f"buildings.json: {changed} of {len(doc['items'])} stamped; now run blockout.py")
     return 0
 

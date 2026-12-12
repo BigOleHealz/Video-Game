@@ -25,7 +25,7 @@ Inputs (git blobs, never a checked-out raw folder; game code never reads them):
 
 Output `assets/miami/sb-landmarks.json`, PACKET-LOCAL metres (x = E - ORIGIN_E, z = ORIGIN_N - N; a MIAMI_ORIGIN move
 never touches it): the rows in landmark shape (`site` local), the 16 packet outlines' centroids and areas against ours,
-the lifeguard cross-checks and the Española Way ensemble. landmarks.json gets the rows with `site` in world metres.
+the lifeguard cross-checks and the Española Way ensemble. landmarks.json gets the rows, packet-local too (#1644).
 
 Rules kept here (docs/MIAMI-ISLAND.md sections 5, 6 and 8):
   - footprints are OSM's (via Overture, ODbL), never moved or scaled; `site` is the footprint's centroid;
@@ -163,13 +163,9 @@ def packet_url(r: Reader) -> str:
 
 
 def local(pts):
-    ox, oz = frame.MIAMI_ORIGIN
-    return [(x - ox, z - oz) for x, z in pts]
-
-
-def world_pt(p):
-    ox, oz = frame.MIAMI_ORIGIN
-    return [round(p[0] + ox, 2), round(p[1] + oz, 2)]
+    """Points of a data file read placed (frame.load_placed) back in packet-local metres: the arithmetic sb-landmarks.json
+    was built with before the data went packet-local (#1644), so it stays byte for byte."""
+    return [frame.world_to_local(x, z) for x, z in pts]
 
 
 def site_of(poly):
@@ -351,14 +347,14 @@ def build(local_dir: Path | None = None, places=None, hq=None) -> dict:
             newer[m.group(1)] = row
     towers3 = {t["landmark_id"]: t for t in r.rows("towers3")}
 
-    bdoc = json.loads(BUILDINGS_FILE.read_text("utf-8"))
+    bdoc = frame.load_placed(BUILDINGS_FILE)
     by_id = {b["id"]: b for b in bdoc["items"]}
     polys = {b["id"]: Polygon(local(b["outline"]), [local(h) for h in b.get("holes") or []]) for b in bdoc["items"]
              if b["district"] == "south-beach"}
-    streets = json.loads((frame.OUT / "streets.json").read_text("utf-8"))["items"]
-    land = json.loads((frame.OUT / "landuse.json").read_text("utf-8"))["items"]
+    streets = frame.load_placed(frame.OUT / "streets.json")["items"]
+    land = frame.load_placed(frame.OUT / "landuse.json")["items"]
     beaches = [Polygon(local(x["outline"])) for x in land if x["class"] == "beach" and "outline" in x]
-    shores = [LineString(local(x["points"])) for x in json.loads((frame.OUT / "shoreline.json").read_text("utf-8"))["items"]]
+    shores = [LineString(local(x["points"])) for x in frame.load_placed(frame.OUT / "shoreline.json")["items"]]
     lm_now = {e["key"]: e for e in json.loads(LANDMARKS_FILE.read_text("utf-8"))["items"]}
     claimed = {e["buildingId"]: e["key"] for e in lm_now.values() if e.get("buildingId") and e.get("origin") != ORIGIN_TAG}
 
@@ -538,8 +534,7 @@ def build(local_dir: Path | None = None, places=None, hq=None) -> dict:
     meta = {
         "description": "The 28 South Beach landmark additions of Codex handoff 2 (#1333): rows in landmark shape, "
                        "the 16 packet outlines against ours, the lifeguard and address cross-checks.",
-        "frame": f"packet-local metres: x = E - {frame.ORIGIN_E}, z = {frame.ORIGIN_N} - N (UTM 17N); world = local + "
-                 "MIAMI_ORIGIN (landmarks.json holds the world copy)",
+        "frame": frame.FRAME,
         "packetFrame": {"utmOriginE": frame.ORIGIN_E, "utmOriginN": frame.ORIGIN_N, "checked": "landmark-footprints.geojson"},
         "sources": {
             "rows": f"{H2}/landmarks/landmarks-southbeach-additions.csv ({H2_BRANCH} {r.commits.get(H2_BRANCH, 'local')[:7]})",
@@ -577,8 +572,8 @@ def _fill(old: dict, new: dict) -> None:
     old["realNameKept"], old["realNameReason"] = new.get("realNameKept"), new.get("realNameReason")
 
 
-def apply_items(items: list[dict], doc: dict | None = None, frame_world: bool = False) -> list[dict]:
-    """The rows into a landmark list (landmarks.py's packet-local cache, or, with frame_world, the shipped file).
+def apply_items(items: list[dict], doc: dict | None = None, shipped: bool = False) -> list[dict]:
+    """The rows into a landmark list (landmarks.py's cache, or, with `shipped`, landmarks.json; both packet-local).
     The supplements update their rows; an existing row of the same key is filled; the rest are appended."""
     doc = doc or json.loads(OUT_FILE.read_text("utf-8"))
     items = [e for e in items if e.get("origin") != ORIGIN_TAG]
@@ -589,9 +584,7 @@ def apply_items(items: list[dict], doc: dict | None = None, frame_world: bool = 
         e["sources"] = list(dict.fromkeys((e.get("sources") or []) + s["sources"]))
     for src in doc["rows"]:
         e = json.loads(json.dumps(src))
-        if frame_world:
-            e["site"] = world_pt(e["site"])
-        else:   # landmarks.py: build.py takes the footprint or point as given (presetBuildingId / presetSite)
+        if not shipped:   # landmarks.py: build.py takes the footprint or point as given (presetBuildingId / presetSite)
             e["presetBuildingId"] = e.pop("buildingId", None)
             e["presetSite"] = {"xz": e.pop("site"), "source": e.pop("siteSource"), "locatedBy": e.pop("locatedBy")}
             if e["presetBuildingId"]:
@@ -606,7 +599,7 @@ def apply_items(items: list[dict], doc: dict | None = None, frame_world: bool = 
 
 def merge(doc: dict) -> dict:
     lm_doc = json.loads(LANDMARKS_FILE.read_text("utf-8"))
-    lm_doc["items"] = apply_items(lm_doc["items"], doc, frame_world=True)
+    lm_doc["items"] = apply_items(lm_doc["items"], doc, shipped=True)
     lm_doc["meta"]["sources"]["southBeachAdditions"] = (
         "Codex handoff-2 South Beach additions (#1333, assets/miami/sb-landmarks.json): OSM footprints via Overture "
         "(ODbL), our NOAA 2021 LiDAR roofs, Overture places and the handoff-3 stand positions as locators only")
@@ -710,8 +703,8 @@ def write_register(doc: dict) -> None:
         anchor = "<!-- codex-water:begin"
         text = text.replace(anchor, block + "\n" + anchor, 1)
     # The Spot checks table from the shipped data (build.SPOTS holds the three supplements' rows).
-    b = json.loads(BUILDINGS_FILE.read_text("utf-8"))
-    lms = json.loads(LANDMARKS_FILE.read_text("utf-8"))["items"]
+    b = frame.load_placed(BUILDINGS_FILE)              # build.spot_checks works in world metres
+    lms = frame.load_placed(LANDMARKS_FILE)["items"]
     spots = build.spot_checks(b["items"], b["parts"], lms)
     before, rest = text.split("## Spot checks", 1)
     text = before + "\n".join(build.spot_lines(spots)) + "\n## Frame and datum" + rest.split("## Frame and datum", 1)[1]
@@ -730,12 +723,12 @@ def plot(doc: dict, out_dir: Path) -> Path:
     from matplotlib.patches import Polygon as MPoly
     from matplotlib.text import Text
 
-    bdoc = json.loads(BUILDINGS_FILE.read_text("utf-8"))
+    bdoc = frame.load_placed(BUILDINGS_FILE)               # placed, and back to local by local() as in build()
     by_id = {b["id"]: b for b in bdoc["items"]}
-    lms = json.loads(LANDMARKS_FILE.read_text("utf-8"))["items"]
-    streets = json.loads((frame.OUT / "streets.json").read_text("utf-8"))["items"]
-    land = json.loads((frame.OUT / "landuse.json").read_text("utf-8"))["items"]
-    shore = json.loads((frame.OUT / "shoreline.json").read_text("utf-8"))["items"]
+    lms = frame.load_placed(LANDMARKS_FILE)["items"]
+    streets = frame.load_placed(frame.OUT / "streets.json")["items"]
+    land = frame.load_placed(frame.OUT / "landuse.json")["items"]
+    shore = frame.load_placed(frame.OUT / "shoreline.json")["items"]
     x0, x1, z0, z1 = -420, 640, -2230, 60
     inbox = lambda pts: any(x0 - 50 < x < x1 + 50 and z0 - 50 < z < z1 + 50 for x, z in pts)
     fig, ax = plt.subplots(figsize=(13, 26))

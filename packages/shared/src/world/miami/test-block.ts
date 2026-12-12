@@ -4,7 +4,7 @@ import { miamiToWorld } from './frame';
 /**
  * A development-only test block for lazy destruction (docs/MIAMI-ISLAND.md MI2): copies of eight of Isla Larga town's
  * walk-in buildings (a tower among them) set down on open ground in Miami Beach's Flamingo Park, clear of MI3's
- * massing, in their tiles' canonical district (a kit district in Miami is never a name of its own; a test holds it).
+ * massing, in their tiles' canonical district (never a district name of its own; a test holds it).
  * Never in the shipped layout: the unit tests use it, and a local server and client both
  * opt in (MIAMI_TEST_BLOCK=1 on the server, VITE_MIAMI_TEST_BLOCK=1 for the client) to try it in the real game, at the
  * place link `?at=miami-test-block`. MI14 puts Miami's real buildings in their own districts.

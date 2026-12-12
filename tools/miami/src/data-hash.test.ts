@@ -1,5 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_DATA_HASH, miamiDataMismatch, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_REACH } from '../../../packages/shared/src';
 import { computeMiamiDataHash, shippedDataFiles } from './data-hash';
@@ -28,18 +27,5 @@ describe('MIAMI_DATA_HASH (F10 guards)', () => {
       const text = readFileSync(new URL(`../../../${doc}`, import.meta.url), 'utf8');
       expect(text, doc).not.toMatch(/MIAMI_RANGE`?\s*(\(|=|is|:)?\s*(about\s*)?2,?000/);
     }
-  });
-
-  // The world move (reframe.py, ARCHITECTURE section 3) only shifts files in its FILES map, so a world-metre data file
-  // that records its miamiOrigin and isn't listed there would silently stay on the old frame. Skipped until reframe.py lands.
-  it.skipIf(!existsSync(new URL('./../py/reframe.py', import.meta.url)))('lists every data file that records miamiOrigin in reframe.py FILES', () => {
-    const reframe = readFileSync(new URL('./../py/reframe.py', import.meta.url), 'utf8');
-    const dir = new URL('../../../assets/miami/', import.meta.url).pathname;
-    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : n.endsWith('.json') ? [join(d, n)] : []));
-    const unlisted = walk(dir)
-      .filter((f) => readFileSync(f, 'utf8').includes('"miamiOrigin"'))
-      .map((f) => f.slice(dir.length))
-      .filter((rel) => !reframe.includes(rel.includes('/') ? rel.split('/').pop()! : rel));
-    expect(unlisted).toEqual([]);
   });
 });

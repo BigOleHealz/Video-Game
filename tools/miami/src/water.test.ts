@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN } from './data';
+import { MIAMI_DATA_DIR } from './data';
 
 const WATER = join(MIAMI_DATA_DIR, 'water');
 const read = <T>(name: string): T => JSON.parse(readFileSync(join(WATER, name), 'utf8')) as T;
@@ -22,7 +22,7 @@ interface BathyHeader {
   rows: number;
   cellM: number;
   originLocal: Pt;
-  originWorld: Pt;
+  frame: string;
   nodata: number;
   datum: string;
   tidal: { mhwNavd88: number; mslNavd88: number; mllwNavd88: number };
@@ -73,8 +73,9 @@ describe('Miami bathymetry grid (#1344)', () => {
     expect(header.cellM).toBe(10);
     expect(header.nodata).toBe(-32768);
     expect(header.datum).toMatch(/NAVD88/);
-    expect(header.originWorld[0] - header.originLocal[0]).toBe(MIAMI_ORIGIN[0]);
-    expect(header.originWorld[1] - header.originLocal[1]).toBe(MIAMI_ORIGIN[1]);
+    // Packet-local only (#1644): no world origin, so a move of the frame changes nothing here.
+    expect(header.frame).toBe('packet-local');
+    expect(header).not.toHaveProperty('originWorld');
     // The source grid's north-west corner is local (-8600, -2700); any crop moves it by whole cells.
     expect((header.originLocal[0] + 8600) % 10).toBe(0);
     expect((header.originLocal[1] + 2700) % 10).toBe(0);

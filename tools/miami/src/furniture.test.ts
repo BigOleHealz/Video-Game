@@ -17,7 +17,7 @@ import {
   type MiamiRange,
   type MiamiStreetFurnitureTable,
 } from '../../../packages/shared/src/world/miami/furniture';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN } from './data';
+import { MIAMI_DATA_DIR, readLocal } from './data';
 
 interface StreetItem {
   id: string;
@@ -27,13 +27,13 @@ interface StreetItem {
 }
 
 const table = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'street-furniture.json'), 'utf8')) as MiamiStreetFurnitureTable;
-const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: StreetItem[] }).items;
+const streets = readLocal<{ items: StreetItem[] }>('streets.json').items;
 const byId = new Map(streets.map((s) => [s.id, s]));
 const index = new MiamiFurnitureIndex(table);
 const POSITIONS_SHA256 = '8eeab9ce8492ba993c23191e6b43e46e21e9a466d7c7bf085eac606cb2381550';
 const section = (id: string) => table.sections.find((s) => s.id === id)!;
-// Packet-local points of a street (streets.json is in world metres).
-const local = (s: StreetItem): [number, number][] => s.points.map(([x, z]) => [x - MIAMI_ORIGIN[0], z - MIAMI_ORIGIN[1]]);
+// Packet-local points of a street (streets.json is packet-local, like the table).
+const local = (s: StreetItem): [number, number][] => s.points;
 
 function segDist(px: number, pz: number, [ax, az]: [number, number], [bx, bz]: [number, number]): number {
   const dx = bx - ax;

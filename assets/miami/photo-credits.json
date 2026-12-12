@@ -4888,6 +4888,7 @@
   }
  },
  "meta": {
+  "frame": "packet-local",
   "generated": "2026-12-11",
   "note": "Author, licence and source per photo id used by photo-register.json / transit.json. Attribution is required for CC-BY*."
  }

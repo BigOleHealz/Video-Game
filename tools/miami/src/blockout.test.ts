@@ -5,14 +5,13 @@
  * each outline within 0.1 m of its source vertex for vertex, heights as built, and every street point on the lands.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/blockout-data';
 import { decodeBlockout, prismRings } from '../../../packages/shared/src/world/miami/blockout';
 import { MIAMI_HERO_IDS } from '../../../packages/shared/src/world/miami/heroes';
 import { MIAMI_LANDS } from '../../../packages/shared/src/world/miami/lands';
 import { insideLand } from '../../../packages/shared/src/world/block';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
+import { MIAMI_ORIGIN, readPlaced, type Pt } from './data';
 
 /** Packet-local metres (Ocean Drive and 5th Street origin) to world metres. */
 const world = ([x, z]: readonly [number, number]): Pt => [x + MIAMI_ORIGIN[0], z + MIAMI_ORIGIN[1]];
@@ -32,11 +31,11 @@ interface Part {
   roofM: number;
   minHeightM?: number | null;
 }
-const source = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'buildings.json'), 'utf8')) as { items: Building[]; parts: Part[] };
+const source = readPlaced('buildings.json') as { items: Building[]; parts: Part[] };
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 /** Landmarks' LiDAR roof windows (py/blockout.py builds the prism a window names to it): building id -> [part id or null (the tallest prism), roof]. */
 const windows = new Map<string, [string | null, number][]>();
-for (const m of (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landmarks.json'), 'utf8')) as { items: { buildingId: string | null; partId?: string; measuredRoofM: number | null }[] }).items) {
+for (const m of (readPlaced('landmarks.json') as { items: { buildingId: string | null; partId?: string; measuredRoofM: number | null }[] }).items) {
   if (m.buildingId && m.measuredRoofM !== null) (windows.get(m.buildingId) ?? windows.set(m.buildingId, []).get(m.buildingId)!).push([m.partId ?? null, m.measuredRoofM]);
 }
 
@@ -151,7 +150,7 @@ describe("Miami's blockout data (MI3) against its sources", () => {
  * the open pool deck, about 5 m from any roof: docs/miami/approximations.md, Known spot-check misses).
  */
 describe("Miami's blockout massing against the spec's spot checks (MI3)", () => {
-  const marks = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landmarks.json'), 'utf8')) as { items: { key: string; buildingId: string | null; site: Pt | null; shafts?: { key: string; site: Pt; measuredRoofM: number }[] }[] };
+  const marks = readPlaced('landmarks.json') as { items: { key: string; buildingId: string | null; site: Pt | null; shafts?: { key: string; site: Pt; measuredRoofM: number }[] }[] };
   const mark = (key: string) => marks.items.find((m) => m.key === key)!;
   const index = new Map(d.ids.map((id, i) => [id, i]));
   const inRing = (ring: readonly Pt[], [x, z]: Pt) => {

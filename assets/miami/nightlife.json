@@ -1,7 +1,8 @@
 {
  "meta": {
   "description": "Miami nightlife venues (#1334): real address, 2026 status with its dated sources, level, setting, signage notes, footprint and parody name. Closed venues are history, never built open; an unverified one is a street front only. Read by the MI13 nightlife tickets, the crowd anchors, the music bleed and the map POIs.",
-  "frame": {
+  "frame": "packet-local",
+  "packetFrame": {
    "origin": "Ocean Drive and 5th Street",
    "originLonLat": [
     -80.1319218209989,
@@ -11,7 +12,7 @@
     587042.3982486561,
     2851015.7623790684
    ],
-   "coordinates": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south); world = local + MIAMI_ORIGIN"
+   "rule": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south), UTM 17N; world = local + its segment's origin (tools/miami/py/frame.py SEGMENTS, shared world/miami/frame.ts)"
   },
   "sources": {
    "pinned": "docs/miami-recreation/data/nightlife-southbeach.csv @ 7bc65fbefd09a31fcc61c169542a20e946df730a",

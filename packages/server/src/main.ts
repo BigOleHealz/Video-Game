@@ -1,4 +1,4 @@
-import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh, prepareCayScrub } from '@game/shared';
+import { ARCH_COLLISION_CELL, archMesh, ARMORIES, FROZEN_DAY_HOUR, GEAR, TICK_HZ, type GearItem, CAVE_COLLISION_CELL, caveMesh, prepareCayScrub, parsePrecisionIslands } from '@game/shared';
 import { startGameServer } from './game-server';
 import { TRAFFIC_COUNT } from './traffic';
 import { PED_COUNT } from './pedestrians';
@@ -84,6 +84,9 @@ const miamiDestruction = process.env.MIAMI_DESTRUCTION !== '0';
 // REBUILD_AFTER=seconds: a destroyed building stands up again that long after its last damage (local testing and
 // screenshots; default ten minutes, BUILDING_REBUILD_TICKS). Nobody may be within 150 m of it, as ever.
 const rebuildAfter = Number(process.env.REBUILD_AFTER) > 0 ? Math.round(Number(process.env.REBUILD_AFTER) * TICK_HZ) : undefined;
+// PRECISION_ISLAND=-15000,-20000 (world z, or "all"): rooms carry the precision gate's throwaway test islands there
+// (#1645, docs/miami/precision.md; local testing only, the client needs VITE_PRECISION_ISLAND set the same).
+const precisionIslands = parsePrecisionIslands(process.env.PRECISION_ISLAND);
 // TRUCK_FIRST=seconds: how soon each room's first cash truck leaves the bank (local testing; default 3 minutes).
 const truckFirstSeconds = process.env.TRUCK_FIRST ? Number(process.env.TRUCK_FIRST) : undefined;
 // TRUCK_OPEN=1: each truck stops with its doors open as it leaves (the e2e grab test).
@@ -131,7 +134,7 @@ prepareCayScrub();
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, miamiDestruction, rebuildAfter, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, miamiDestruction, rebuildAfter, precisionIslands, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,
