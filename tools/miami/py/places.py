@@ -208,11 +208,19 @@ def build():
     lm = json.loads((frame.OUT / "landmarks.json").read_text())["items"]
     lm_name = {l["buildingId"]: l for l in lm if l.get("buildingId") and l.get("gameName")}
     lm_kind = {"hotel": {"hotel-lobby"}}
+    # A nightlife venue's name goes only on its own footprint (nightlife.json, #1334): Overture puts some venues' points
+    # on the building next door (Rose Bar at Delano falls in the Gale's), and a closed venue's old place keeps a
+    # generated name.
+    nl_path = frame.OUT / "nightlife.json"
+    nl_home = ({e["gameName"]: e["buildingId"] for e in json.loads(nl_path.read_text())["items"]}
+               if nl_path.exists() else {})
 
     def fixed_name(i: int) -> str | None:
         """A decided name: a curated venue's, or a landmark hotel's for the hotel itself."""
         p, bi = kept[i], int(owner[i])
         name = parody.curated(p["real"])
+        if name in nl_home and (bi < 0 or items[bi]["id"] != nl_home[name]):
+            name = None
         if not name and bi >= 0 and items[bi]["id"] in lm_name:
             l = lm_name[items[bi]["id"]]
             if p["storefront"] in lm_kind.get(l["kind"], set()):

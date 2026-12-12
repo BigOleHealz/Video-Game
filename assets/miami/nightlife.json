@@ -1,0 +1,1442 @@
+{
+ "meta": {
+  "description": "Miami nightlife venues (#1334): real address, 2026 status with its dated sources, level, setting, signage notes, footprint and parody name. Closed venues are history, never built open; an unverified one is a street front only. Read by the MI13 nightlife tickets, the crowd anchors, the music bleed and the map POIs.",
+  "frame": {
+   "origin": "Ocean Drive and 5th Street",
+   "originLonLat": [
+    -80.1319218209989,
+    25.7746580174803
+   ],
+   "originUtm17n": [
+    587042.3982486561,
+    2851015.7623790684
+   ],
+   "coordinates": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south); world = local + MIAMI_ORIGIN"
+  },
+  "sources": {
+   "pinned": "docs/miami-recreation/data/nightlife-southbeach.csv @ 7bc65fbefd09a31fcc61c169542a20e946df730a",
+   "additions": "docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv @ def08960cf98597108df51dc5e6b8f9cfb865a74 (codex/miami-specs-2)",
+   "brickell": "docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv @ def08960cf98597108df51dc5e6b8f9cfb865a74 (codex/miami-specs-2)",
+   "footprints": "assets/miami/buildings.json (ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0)",
+   "locator": "Overture Maps places 2026-11-18.0 (CDLA-Permissive-2.0), locator only"
+  },
+  "licence": "Venue facts (names, addresses, status, levels) are cited from operator and state records per row (statusSources), for facts only: no image, logo or marketing text is copied. Footprint links (buildingId, site) are part of the ODbL database (ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0). Overture places (CDLA-Permissive-2.0) only located footprints.",
+  "generated": "2026-12-12",
+  "generator": "tools/miami/py/nightlife.py",
+  "fields": {
+   "level": "street | basement | upper-floor | rooftop (a hotel podium terrace is upper-floor)",
+   "floor": "published floor number, or null",
+   "roofTerrace": "the venue also has a roof terrace besides its main level (Space's Terrace, Palace's roof bar)",
+   "setting": "indoor | outdoor | both; settingBasis estimated where the CSV has no such column",
+   "placement": "build | street-front-only (unverified status) | not-built (closed)",
+   "siteSource": "osm-footprint (the footprint the venue's Overture place or landmark row is in) | host-landmark (the host hotel's footprint)",
+   "site": "the footprint's centroid, packet-local",
+   "dataArea": "the MI0 detail area holding the site (outsideDataAreaM when none)",
+   "formerOf / movedTo / movedFrom": "the closed old location names the open venue; the open venue names its old location",
+   "gameName": "parody (one table: tools/miami/py/landmarks.py DECO_NAMES); the owner can veto"
+  }
+ },
+ "items": [
+  {
+   "key": "mangos",
+   "realName": "Mango's Tropical Cafe",
+   "realAddress": "900 Ocean Drive",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "club",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://miami.mangos.com/faqs"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "published",
+   "signageNotes": "Bright street-level show frontage and sidewalk presence.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w255402204",
+   "siteSource": "osm-footprint",
+   "site": [
+    72.47,
+    -527.77
+   ],
+   "locatedBy": "Overture place 'mango's tropical' at no. 900, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Mangle's Tropical Café",
+   "confidence": "med",
+   "notes": "Nightly dinner/show and dance venue; open-air Ocean Drive dining. Venue advertises current service; state restaurant license active with October 2026 inspection. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "m2",
+   "realName": "M2 Miami",
+   "realAddress": "1235 Washington Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "club",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.m2miami.com/about"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Reuse the old theater entrance and marquee massing.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w381111126",
+   "siteSource": "osm-footprint",
+   "site": [
+    1.4,
+    -1008.65
+   ],
+   "locatedBy": "Overture place 'club m2' at no. 1235, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "M3",
+   "confidence": "med",
+   "notes": "Multi-room nightclub in 1934 theater; operator lists current Friday/Saturday/Monday and special-event programming. Do not confuse historic Mansion name with current M2 branding. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "twist",
+   "realName": "Twist South Beach",
+   "realAddress": "1057 Washington Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "club",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.twistsobe.com/contact/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "published",
+   "signageNotes": "Narrow Washington Avenue entry before the multiroom interior.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w827412345",
+   "siteSource": "osm-footprint",
+   "site": [
+    -44.36,
+    -755.25
+   ],
+   "locatedBy": "Overture place 'twist' at no. 1057, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Twirl",
+   "confidence": "med",
+   "notes": "Multiple bars/rooms; operator advertises daily service. Outdoor component/extent should be verified before geometry placement. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "palace",
+   "realName": "Palace Bar & Restaurant",
+   "realAddress": "1052 Ocean Drive",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://palacesouthbeach.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": true,
+   "setting": "both",
+   "settingBasis": "published",
+   "signageNotes": "Street-level show frontage at 1052 Ocean Drive. Keep its entrance separate from the original 1036 Congress hotel address.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w380875535",
+   "siteSource": "osm-footprint",
+   "site": [
+    110.37,
+    -730.56
+   ],
+   "locatedBy": "Overture place 'palace bar' at no. 1052, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Palais",
+   "confidence": "med",
+   "notes": "Drag shows and dining on Ocean Drive; operator lists main bar and rooftop pool bar. Model street-facing performance space and roof separately only after building survey. Operator lists a main bar and a rooftop pool bar: street-level show frontage, with a separate roof bar (roofTerrace). Model the roof part only after a building survey. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "kill-your-idol",
+   "realName": "Kill Your Idol",
+   "realAddress": "222 Española Way",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://sub-culture.org/kill-your-idol/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Compact Española Way storefront beside Lost Weekend.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w381111127",
+   "siteSource": "osm-footprint",
+   "site": [
+    90.5,
+    -1343.81
+   ],
+   "locatedBy": "Overture place 'kill your idol' at no. 222, 1.1 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Kill Your Idle",
+   "confidence": "med",
+   "notes": "Live music and alternative bar; operator lists daily hours. Street-facing entrance is the reliable exterior control. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "lost-weekend",
+   "realName": "Lost Weekend",
+   "realAddress": "218 Española Way",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://sub-culture.org/lw-miami/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Narrow side-by-side frontage beside Kill Your Idol. Pool tables are an interior cue.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w381111127",
+   "siteSource": "osm-footprint",
+   "site": [
+    90.5,
+    -1343.81
+   ],
+   "locatedBy": "Overture place 'lost weekend' at no. 218, 0.9 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Lost Weakend",
+   "confidence": "med",
+   "notes": "Dive/sports bar with billiards and vintage games; operator lists daily hours. Interior details are descriptive only. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "clevelander-beach-club",
+   "realName": "Clevelander Beach Club",
+   "realAddress": "1020 Ocean Drive",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "pool bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.clevelander.com/clevelander-beach-club.htm"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "published",
+   "signageNotes": "Open patio and pool deck at street level. Separate upper-floor hospitality from the pool-deck use.",
+   "signageBasis": "estimated",
+   "hostLandmark": "clevelander",
+   "buildingId": "sb-w688392280",
+   "siteSource": "host-landmark",
+   "site": [
+    88.07,
+    -672.6
+   ],
+   "locatedBy": "host landmark clevelander (sb-w688392280)",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Brooklyner Pool Deck",
+   "confidence": "med",
+   "notes": "Hotel pool bar and outdoor entertainment directly across from Lummus Park; operator lists current hours. Historic redevelopment proposals are not a closure. The pool deck is at street level (an open courtyard on Ocean Drive), not a roof. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv",
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "club-deuce",
+   "realName": "Mac's Club Deuce",
+   "realAddress": "222 14th Street",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.macsclubdeuce.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": null,
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w381111113",
+   "siteSource": "osm-footprint",
+   "site": [
+    32.33,
+    -1163.73
+   ],
+   "locatedBy": "Overture place 'club deuce' at no. 222, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Mack's Club Douce",
+   "confidence": null,
+   "notes": "Long-running neon-lit dive bar; venue site celebrated its September 2026 centennial. Keep it on 14th Street rather than Ocean Drive. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv"
+   ]
+  },
+  {
+   "key": "abbey-brewing",
+   "realName": "The Abbey Brewing Company",
+   "realAddress": "1115-1117 16th Street",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://sofl.beer/breweries/abbey-brewing-company"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "published",
+   "signageNotes": null,
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w264127000",
+   "siteSource": "osm-footprint",
+   "site": [
+    -847.67,
+    -1593.32
+   ],
+   "locatedBy": "Overture place 'abbey brewing company' at 1115-1117 16th st, 3.4 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Abbot Brewing Company",
+   "confidence": null,
+   "notes": "Small brewpub/bar; 2026 state alcohol-fee record and an October 2026 locally maintained listing support current operation. Outdoor seating extent unmeasured. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv"
+   ]
+  },
+  {
+   "key": "bodega-south-beach",
+   "realName": "Bodega Taqueria y Tequila South Beach",
+   "realAddress": "1220 16th Street",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.bodegataqueria.com/location/southbeach/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "published",
+   "signageNotes": null,
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w564777526",
+   "siteSource": "osm-footprint",
+   "site": [
+    -986.63,
+    -1545.31
+   ],
+   "locatedBy": "Overture place 'bodega taqueria y tequila' at 1220 16th st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Botega Taqueria y Mezcal",
+   "confidence": null,
+   "notes": "Flagship taqueria and bar; operator confirms address on West Avenue side. Interior/nightlife configuration requires a current venue image. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "pinned:docs/miami-recreation/data/nightlife-southbeach.csv"
+   ]
+  },
+  {
+   "key": "do-not-sit-on-the-furniture",
+   "realName": "Do Not Sit On The Furniture",
+   "realAddress": "423 16th Street",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "electronic music nightclub",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://donotsitonthefurniture.com/contacts/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Compact low-key club frontage.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w1178292587",
+   "siteSource": "osm-footprint",
+   "site": [
+    -47.77,
+    -1622.35
+   ],
+   "locatedBy": "Overture place 'do not sit on the furniture' at 423 16th st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Do Not Sit On The Ottoman",
+   "confidence": "med",
+   "notes": "Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "swizzle",
+   "realName": "Swizzle Rum Bar & Drinkery",
+   "realAddress": "1120 Collins Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "rum cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.swizzlerumbardrinkery.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Small speakeasy entrance. Exterior sign placement unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w435847493",
+   "siteSource": "osm-footprint",
+   "site": [
+    18.29,
+    -835.96
+   ],
+   "locatedBy": "Overture place 'swizzle rum bar & drinkery' at 1120 collins ave, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Fizzle Rum Bar & Drinkhouse",
+   "confidence": "med",
+   "notes": "Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "serena-moxy",
+   "realName": "Serena Rooftop at Moxy South Beach",
+   "realAddress": "915 Washington Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "terrace restaurant and bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.serenamiami.com/"
+   ],
+   "statusBasis": "published",
+   "level": "upper-floor",
+   "floor": 2,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "published",
+   "signageNotes": "Planted second-floor podium terrace. Distinguish it from The Upside on the eighth floor.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w919072632",
+   "siteSource": "osm-footprint",
+   "site": [
+    -85.16,
+    -568.62
+   ],
+   "locatedBy": "Overture place 'moxy miami south beach' at 915 washington avenue, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Sirena Terrace at the Proxy",
+   "confidence": "med",
+   "notes": "A planted second-floor podium terrace: an upper floor, not the roof (The Upside is on the roof). Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "upside-moxy",
+   "realName": "The Upside at Moxy South Beach",
+   "realAddress": "915 Washington Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "rooftop lounge and seasonal events",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.marriott.com/en-us/hotels/miaox-moxy-miami-south-beach/overview/"
+   ],
+   "statusBasis": "published",
+   "level": "rooftop",
+   "floor": 8,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "published",
+   "signageNotes": "Eighth-floor terrace with shallow lounge pool. Access and schedules vary.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w929419758",
+   "siteSource": "osm-footprint",
+   "site": [
+    -75.35,
+    -586.17
+   ],
+   "locatedBy": "Overture place 'moxy miami south beach' at 915 washington avenue, 4.7 m from the footprint (the nearest footprint whose LiDAR roof reaches floor 8; the place itself falls in sb-w919072632)",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Upshot at the Proxy",
+   "confidence": "med",
+   "notes": "Eighth-floor roof terrace with a shallow lounge pool; Serena is the hotel's second-floor podium terrace. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "roof-at-esme",
+   "realName": "The Roof at Esmé",
+   "realAddress": "1438 Washington Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "rooftop pool lounge and cocktail venue",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.esmehotel.com/"
+   ],
+   "statusBasis": "published",
+   "level": "rooftop",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "published",
+   "signageNotes": "Rooftop on Española Way hotel complex. Daytime pool access is hotel guest use.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w827412350",
+   "siteSource": "osm-footprint",
+   "site": [
+    -24.35,
+    -1343.11
+   ],
+   "locatedBy": "Overture place 'esmé miami beach' at 1438 washington ave, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Roof at Elmé",
+   "confidence": "med",
+   "notes": "Rooftop pool lounge of the Española Way hotel complex; daytime pool access is for hotel guests. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "rose-bar-delano",
+   "realName": "Rose Bar at Delano",
+   "realAddress": "1685 Collins Avenue",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "hotel lobby cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://ennismore.com/wp-content/uploads/sites/9/2026/06/Delano-Miami-Beach-Opening-Press-Release.pdf"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Lobby lounge restored with reopened Delano. Interior cue. Independent street signage unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": "delano",
+   "buildingId": "sb-w263592326",
+   "siteSource": "host-landmark",
+   "site": [
+    263.48,
+    -1935.92
+   ],
+   "locatedBy": "host landmark delano (sb-w263592326)",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Thorn Bar at the Delayno",
+   "confidence": "med",
+   "notes": "Lobby bar of the reopened Delano. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "medium-cool-shelborne",
+   "realName": "Medium Cool at The Shelborne",
+   "realAddress": "1801 Collins Avenue, 18th Street entrance",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "downstairs music lounge",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.mediumcool.miami/home"
+   ],
+   "statusBasis": "published",
+   "level": "basement",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Outlet moved from Gale, 1690 Collins. Current address is north of the pilot.",
+   "signageBasis": "estimated",
+   "hostLandmark": "shelborne",
+   "buildingId": "sb-w917311823",
+   "siteSource": "host-landmark",
+   "site": [
+    290.48,
+    -2162.08
+   ],
+   "locatedBy": "host landmark shelborne (sb-w917311823)",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": "medium-cool-gale",
+   "gameName": "Lukewarm at the Shellborne",
+   "confidence": "med",
+   "notes": "Downstairs lounge with its own 18th Street entrance; moved here from the Gale (1690 Collins). Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "medium-cool-gale",
+   "realName": "Medium Cool at the Gale, former location",
+   "realAddress": "1690 Collins Avenue, Suite 2",
+   "district": "south-beach",
+   "area": "South Beach",
+   "type": "former basement music lounge",
+   "status2026": "closed",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://leviathanhospitality.com/briefing/bulletins/medium-cool-closes-at-the-gale-south-beach"
+   ],
+   "statusBasis": "published",
+   "level": "basement",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "published",
+   "signageNotes": "Former location closed August 2026. Current venue at The Shelborne has its own entry.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "sb-w207940948",
+   "siteSource": "osm-footprint",
+   "site": [
+    152.64,
+    -1936.9
+   ],
+   "locatedBy": "Overture place 'medium cool cocktail lounge' at 1690 collins ave #2, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "south-beach",
+   "placement": "not-built",
+   "formerOf": "medium-cool-shelborne",
+   "movedTo": "medium-cool-shelborne",
+   "movedFrom": null,
+   "gameName": "Lukewarm at the Gael (former)",
+   "confidence": "med",
+   "notes": "Closed August 2026; kept as history. The venue moved to the Shelborne (movedTo). Overture still lists the old place as open, so places.json may show a bar storefront here: not this venue. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "additions:docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv"
+   ]
+  },
+  {
+   "key": "e11even-miami",
+   "realName": "E11EVEN Miami",
+   "realAddress": "29 NE 11th Street",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "nightclub and performance venue",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.11miami.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Large branded entry over a low nightclub façade. Street queue reference. Separate venue from both E11EVEN-branded towers.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w435587983",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6185.41,
+    -1098.83
+   ],
+   "locatedBy": "Overture place 'e11even miami' at 29 ne 11th st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "TW3LVE Miami",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "club-space",
+   "realName": "Club Space",
+   "realAddress": "34 NE 11th Street",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "electronic music nightclub and covered upper terrace",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.clubspace.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": true,
+   "setting": "both",
+   "settingBasis": "estimated",
+   "signageNotes": "Large industrial warehouse frontage. The Terrace brings in daylight through a roof canopy. The sign artwork and exact mounting need an open-license image.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w960715591",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6146.47,
+    -1054.29
+   ],
+   "locatedBy": "Overture place 'club space' at 34 ne 11th st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Club Void",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Main room plus the covered Terrace on the roof (roofTerrace); Floyd and The Ground are rooms of the same complex at the same address. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "floyd",
+   "realName": "Floyd",
+   "realAddress": "34 NE 11th Street",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "small electronic music room and cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.clubspace.com/basel"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Smaller room in the Space complex. Operator shows a neon interior wordmark against dark curtains. Street sign placement unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w960715591",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6146.47,
+    -1054.29
+   ],
+   "locatedBy": "same building as club-space (shared address)",
+   "sharesBuildingWith": "club-space",
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Lloyd",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Small room inside the Space complex; which floor it is on is unverified (street assumed). Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "the-ground",
+   "realName": "The Ground",
+   "realAddress": "34 NE 11th Street",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "ground-level live music and dance venue",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.clubspace.com/basel"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "A separately programmed room at the same street address. No separate exterior mass was confirmed.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w960715591",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6146.47,
+    -1054.29
+   ],
+   "locatedBy": "same building as club-space (shared address)",
+   "sharesBuildingWith": "club-space",
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Bedrock",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Ground-level room of the Space complex; no separate exterior was confirmed. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "giselle",
+   "realName": "Giselle Miami",
+   "realAddress": "15 NE 11th Street",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "rooftop lounge and restaurant",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://gisellemiami.com/"
+   ],
+   "statusBasis": "published",
+   "level": "rooftop",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "estimated",
+   "signageNotes": "Rooftop above E11EVEN. Venue publishes separate arrival address. Warm decorative interior and terrace are stronger cues than a street sign.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w435587983",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6185.41,
+    -1098.83
+   ],
+   "locatedBy": "same building as e11even-miami (shared address)",
+   "sharesBuildingWith": "e11even-miami",
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Gazelle Miami",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Rooftop above E11EVEN (separate arrival address, 15 NE 11th St): it shares the E11EVEN building; its floor count is unverified. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "sugar-east",
+   "realName": "Sugar",
+   "realAddress": "788 Brickell Plaza, 40th floor",
+   "district": "brickell",
+   "area": "Brickell",
+   "type": "roof garden cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.easthotels.com/en/miami/restaurants-and-bars/sugar/"
+   ],
+   "statusBasis": "published",
+   "level": "rooftop",
+   "floor": 40,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "estimated",
+   "signageNotes": "EAST Miami elevator arrival. Dense planting, carved bar and perimeter skyline views. Independent street sign unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": "brickell-city-centre-east",
+   "buildingId": "bk-w813418718",
+   "siteSource": "host-landmark",
+   "site": [
+    -6110.7,
+    847.79
+   ],
+   "locatedBy": "host landmark brickell-city-centre-east (bk-w813418718)",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Spice",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Roof garden of the EAST hotel, reached by the hotel lifts. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "tea-room-east",
+   "realName": "Tea Room at EAST Miami",
+   "realAddress": "788 Brickell Plaza, 40th floor",
+   "district": "brickell",
+   "area": "Brickell",
+   "type": "indoor cocktail lounge",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.easthotels.com/en/miami/restaurants-and-bars/tea-room/"
+   ],
+   "statusBasis": "published",
+   "level": "upper-floor",
+   "floor": 40,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "An upper-floor indoor lounge near the roof garden. Discreet dark door is the published visual cue.",
+   "signageBasis": "estimated",
+   "hostLandmark": "brickell-city-centre-east",
+   "buildingId": "bk-w813418718",
+   "siteSource": "host-landmark",
+   "site": [
+    -6110.7,
+    847.79
+   ],
+   "locatedBy": "host landmark brickell-city-centre-east (bk-w813418718)",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Steep Room",
+   "confidence": "med",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Indoor lounge on the 40th floor next to the roof garden (Sugar). Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "rosa-sky",
+   "realName": "Rosa Sky",
+   "realAddress": "115 SW 8th Street, 22nd floor",
+   "district": "brickell",
+   "area": "Brickell",
+   "type": "rooftop cocktail bar and DJ lounge",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://rosaskyrooftop.com/"
+   ],
+   "statusBasis": "published",
+   "level": "rooftop",
+   "floor": 22,
+   "roofTerrace": false,
+   "setting": "outdoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Open skyline-facing lounge with strong pink accents. Interior color impression only. Independent street sign unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "bk-w812641424",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6419.78,
+    907.88
+   ],
+   "locatedBy": "Overture place 'rosa sky' at 115 sw 8th st, 19.6 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Blush Sky",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "area-31",
+   "realName": "Area 31",
+   "realAddress": "270 Biscayne Boulevard Way, 16th floor",
+   "district": "downtown",
+   "area": "Downtown waterfront",
+   "type": "elevated outdoor terrace bar and restaurant",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.area31restaurant.com/hours-location"
+   ],
+   "statusBasis": "published",
+   "level": "upper-floor",
+   "floor": 16,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "estimated",
+   "signageNotes": "Rooftop-style podium terrace below tower crown. Preserve river views and hotel elevator arrival.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w995059089",
+   "siteSource": "osm-footprint",
+   "site": [
+    -5768.07,
+    498.22
+   ],
+   "locatedBy": "Overture place 'area 31' at 270 biscayne blvd way, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Sector 31",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Podium terrace below the tower crown, reached by the hotel lifts; river views. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "kiki-on-the-river",
+   "realName": "Kiki on the River",
+   "realAddress": "450 NW North River Drive",
+   "district": "downtown",
+   "area": "Miami River north bank / western fringe",
+   "type": "waterfront restaurant, party lounge and terrace",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.kikiontheriver.com/welcome/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "both",
+   "settingBasis": "estimated",
+   "signageNotes": "Low riverside frontage with outdoor dining. Address is operator venue location. Licence records can refer to an adjacent 445 address.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w435810201",
+   "siteSource": "osm-footprint",
+   "site": [
+    -7336.35,
+    -300.73
+   ],
+   "locatedBy": "Overture place 'kiki on the river' at 450 nw north river dr, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Fifi on the River",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Licence records can refer to the adjacent 445 address; the operator's venue address is used. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "jolene-sound-room",
+   "realName": "Jolene Sound Room",
+   "realAddress": "200 E Flagler Street",
+   "district": "downtown",
+   "area": "Downtown",
+   "type": "basement music room and cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.jolenesoundroom.com/miami/"
+   ],
+   "statusBasis": "published",
+   "level": "basement",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Basement in the Julia & Henry building. Use discreet arrival at the old department-store frontage.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w467891280",
+   "siteSource": "osm-footprint",
+   "site": [
+    -5817.33,
+    100.16
+   ],
+   "locatedBy": "Overture place 'jolene sound room' at 200 e flagler st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Darlene Sound Room",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "mode",
+   "realName": "MODE",
+   "realAddress": "2 S Miami Avenue",
+   "district": "downtown",
+   "area": "Downtown / Flagler",
+   "type": "two-level cocktail bar and electronic music club",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://mode.miami/about/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Separate upper bar and lower music room. Black-and-white identity is published, exterior sign mounting unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w467891277",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6205.22,
+    141.71
+   ],
+   "locatedBy": "Overture place 'mode downtown miami' at 2 s miami ave, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "MOOD",
+   "confidence": "med",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Two levels: an upper bar and a lower music room. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "the-corner",
+   "realName": "The Corner",
+   "realAddress": "1035 N Miami Avenue, Suite 101",
+   "district": "downtown",
+   "area": "Downtown / Park West",
+   "type": "late-night neighborhood cocktail bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.thecornermiami.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Street-facing corner venue. Keep corner entrance readable. Sign color and mounting unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w435578526",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6214.21,
+    -1052.4
+   ],
+   "locatedBy": "Overture place 'the corner' at 1035 n miami ave, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "The Bend",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "mama-tried",
+   "realName": "Mama Tried",
+   "realAddress": "207 NE 1st Street",
+   "district": "downtown",
+   "area": "Downtown",
+   "type": "late-night bar",
+   "status2026": "open",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.mamatriedmiami.com/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Small late-night street frontage. Exterior sign and current finish unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "dt-w994074736",
+   "siteSource": "osm-footprint",
+   "site": [
+    -5831.99,
+    -41.4
+   ],
+   "locatedBy": "Overture place 'mama tried' at 207 ne 1st st, 1.7 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "build",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Nana Tried",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "blackbird-ordinary",
+   "realName": "Blackbird Ordinary",
+   "realAddress": "729 SW 1st Avenue",
+   "district": "brickell",
+   "area": "Brickell",
+   "type": "former cocktail bar and nightclub",
+   "status2026": "closed",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www.nbcmiami.com/news/local/blackbird-ordinary-shuts-its-doors-after-15-years-in-brickell/3897084/"
+   ],
+   "statusBasis": "published",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "Operator announced closure December 6, 2026. Preserve this as a historical location. Current signage and replacement tenant are unverified.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "bk-w436124777",
+   "siteSource": "osm-footprint",
+   "site": [
+    -6328.84,
+    930.71
+   ],
+   "locatedBy": "Overture place 'blackbird ordinary' at 729 sw 1st ave, 0.2 m from the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "not-built",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Bluebird Ordinary",
+   "confidence": "high",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Closure announced 2026-12-06; kept as history. Current tenant and signage unverified. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  },
+  {
+   "key": "better-days",
+   "realName": "Better Days",
+   "realAddress": "75 SE 6th Street, Suite 103",
+   "district": "brickell",
+   "area": "Brickell",
+   "type": "cocktail bar",
+   "status2026": "unverified",
+   "statusEvidenceDate": "2026-12-10",
+   "statusSources": [
+    "https://www2.myfloridalicense.com/abt/documents/CityFeeDistribution3rdQtr2025-2026.pdf#page=1165"
+   ],
+   "statusBasis": "licence-record-only",
+   "level": "street",
+   "floor": null,
+   "roofTerrace": false,
+   "setting": "indoor",
+   "settingBasis": "estimated",
+   "signageNotes": "State records confirm the 2026 license and address. Confirm current operation and exterior before using an active frontage.",
+   "signageBasis": "estimated",
+   "hostLandmark": null,
+   "buildingId": "bk-w300221115",
+   "siteSource": "osm-footprint",
+   "site": [
+    -5922.44,
+    734.28
+   ],
+   "locatedBy": "Overture place 'better days' at 75 se 6th st, inside the footprint",
+   "sharesBuildingWith": null,
+   "dataArea": "brickell-downtown",
+   "placement": "street-front-only",
+   "formerOf": null,
+   "movedTo": null,
+   "movedFrom": null,
+   "gameName": "Bitter Days",
+   "confidence": "med",
+   "notes": "Source is published factual venue information. Signage notes describe visual cues or open checks. Only the 2026 state licence record confirms it; build the street front only until operation is confirmed. Status, hours and outdoor operation change: re-check the dated sources before building.",
+   "sources": [
+    "brickell:docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv"
+   ]
+  }
+ ]
+}

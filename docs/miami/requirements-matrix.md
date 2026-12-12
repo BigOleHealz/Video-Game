@@ -18,8 +18,8 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 848 |
-| Built | 86 |
+| Ticketed | 845 |
+| Built | 89 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
@@ -499,7 +499,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | PKT-README-11 | Wells Fargo Center keeps both published heights (operator 647 ft / 197.2 m, CVU 199.5 m architectural); crown/ornament may exceed a roof sample but not the architectural top. *(§Verification and remaining gaps)* | visual | [#1459] | Ticketed |
 | PKT-README-12 | Remaining packet gaps stay flagged until researched: continuous terrain and water surfaces, surveyed dry-sand and dune boundaries, seawall geometry, bridge approach/underside detail, rail and platform profiles, distinct shaft footprints for newer buildings. *(§Verification and remaining gaps)* | process | [#1343], [#1344], every ticket (rules block) | Ticketed + standing rule |
 | PKT-README-13 | The proposed North Squared row is omitted in game (appearance omit, status kept); the Raleigh is built from OSM because it is outside the footprint pilot. *(§File register)* | data | [#1192], [#1264] | Ticketed |
-| PKT-README-14 | Nightlife venue names, addresses and 2026 status come from operator and state records; outdoor operation and schedules are treated as changeable. *(§File register)* | data | [#1334] | Ticketed |
+| PKT-README-14 | Nightlife venue names, addresses and 2026 status come from operator and state records; outdoor operation and schedules are treated as changeable. *(§File register)* | data | [#1334] | Built (#1334: every `nightlife.json` row keeps its operator/state `statusSources`, `statusEvidenceDate` and `statusBasis`; outdoor operation and hours are noted as changeable; `nightlife.test.ts`) |
 
 ## `docs/miami-recreation/data/measurement-notes.md`
 
@@ -942,7 +942,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | H2-2 | Brickell Key and Watson Island use features-v2.geojson (and notes-v2); the six other island groups use features.geojson. *(§Files and sources)* | data | [#1335], [#1467], [#1494] | Ticketed (#1335: Brickell Key and Watson read from features-v2.geojson) |
 | H2-3 | Handoff-2 README's z formula omits "− N"; the baseline z = 2851015.7623790684 − N governs, and handoff-2 GeoTIFFs use EPSG:26917 on a 4 m lattice aligned to the origin. *(§Frame and provenance)* | data | [#1335], [#1338] | Ticketed (#1335: z = 2851015.7623790684 − N tested against the packet controls) |
 | H2-4 | Every row keeps its basis (measured/published/estimated) and confidence (high/med/low); an empty value is a gap, not a zero. *(§Frame and provenance)* | data | [#1332], [#1335], [#1339], [#1340], [#1341] | Ticketed (#1341: every waterfront edge and structure keeps basis and confidence; unknown crests and decks are null with their basis; #1335: island buildings keep source and confidence; a missing ground is null (test)) |
-| H2-5 | OSM-derived handoff-2 geometry is ODbL 1.0 credited to © OpenStreetMap contributors: each new derived file in assets/miami (islands, landmark footprints, nightlife, crossings, street furniture, seawalls) is listed in CREDITS.md as an ODbL database, native-OSM extracts (Key Biscayne, south Virginia Key) are credited with their extract date, and `pnpm assets:credits` is re-run. *(§Frame and provenance)* | rights | [#1333], [#1334], [#1335], [#1336], [#1339], [#1340], [#1341], [#1558] | Ticketed (#1341: waterfront.json listed in CREDITS.md as an ODbL database, native-OSM extract dated; NOAA 2023 orthophoto in the in-game credits; #1335: buildings.json and buildings-beyond.json in CREDITS.md and the in-game map credits, native extract dated) (#1333: the landmark footprint links of `landmarks.json` and `sb-landmarks.json` in CREDITS.md and the in-game map credits) |
+| H2-5 | OSM-derived handoff-2 geometry is ODbL 1.0 credited to © OpenStreetMap contributors: each new derived file in assets/miami (islands, landmark footprints, nightlife, crossings, street furniture, seawalls) is listed in CREDITS.md as an ODbL database, native-OSM extracts (Key Biscayne, south Virginia Key) are credited with their extract date, and `pnpm assets:credits` is re-run. *(§Frame and provenance)* | rights | [#1333], [#1334], [#1335], [#1336], [#1339], [#1340], [#1341], [#1558] | Ticketed (#1341: waterfront.json listed in CREDITS.md as an ODbL database, native-OSM extract dated; NOAA 2023 orthophoto in the in-game credits; #1335: buildings.json and buildings-beyond.json in CREDITS.md and the in-game map credits, native extract dated) (#1333: the landmark footprint links of `landmarks.json` and `sb-landmarks.json` in CREDITS.md and the in-game map credits; #1334: nightlife.json listed in CREDITS.md and the in-game map-data credits as part of the ODbL database) |
 | H2-6 | Rows marked county_reference_only (origin evidence, context links, the 20 fallback deck observations) keep that flag; only their NOAA elevations and OSM-span positions are used, never a county position. *(§Frame and provenance)* | rights | [#1332], [#1339] | Ticketed |
 | H2-7 | Landmark ids match MI0 where a baseline entry exists (no orphan facade or photo rows). *(§Files and sources)* | test | [#1332] | Ticketed |
 | H2-8 | Facade colours are illustrative swatches, gross floor pitches (height ÷ floors, all 94) and the 9 podium heights are estimates: flagged and in the register. *(§Files and sources)* | data | [#1332] | Ticketed |
@@ -1081,7 +1081,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DATA-NL-mode | MODE at 2 S Miami Avenue is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1323], [#1334], [#1522] | Ticketed |
 | DATA-NL-the-corner | The Corner at 1035 N Miami Avenue, Suite 101 is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1323], [#1334], [#1522] | Ticketed |
 | DATA-NL-mama-tried | Mama Tried at 207 NE 1st Street is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1323], [#1334], [#1522] | Ticketed |
-| DATA-NL-blackbird-ordinary | Blackbird Ordinary at 729 SW 1st Avenue is closed in 2026: kept in the nightlife table with status closed and not built or placed as open. | data | [#1334] | Ticketed |
+| DATA-NL-blackbird-ordinary | Blackbird Ordinary at 729 SW 1st Avenue is closed in 2026: kept in the nightlife table with status closed and not built or placed as open. | data | [#1334] | Built (#1334: `nightlife.json` `blackbird-ordinary`, status closed, placement not-built; `nightlife.test.ts`) |
 | DATA-NL-better-days | Better Days at 75 SE 6th Street, Suite 103 (status unverified) gets a street front only, per its nightlife row. | data | [#1323], [#1334], [#1524] | Ticketed |
 
 ## `handoff-2/nightlife/nightlife-southbeach-additions.csv`
@@ -1095,7 +1095,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | DATA-NL-the-roof-at-esme | The Roof at Esmé at 1438 Washington Avenue is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1334], [#1526] | Ticketed |
 | DATA-NL-rose-bar-at-delano | Rose Bar at Delano at 1685 Collins Avenue is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1263], [#1334], [#1528], [#1529] | Ticketed |
 | DATA-NL-medium-cool-at-the-shelborne | Medium Cool at The Shelborne at 1801 Collins Avenue, 18th Street entrance is built as a lit venue front/space per its nightlife row (type, floor, indoor/outdoor, signage). | data | [#1334], [#1427], [#1529] | Ticketed |
-| DATA-NL-medium-cool-at-the-gale-former-location | Medium Cool at the Gale, former location at 1690 Collins Avenue, Suite 2 is closed in 2026: kept in the nightlife table with status closed and not built or placed as open. | data | [#1334] | Ticketed |
+| DATA-NL-medium-cool-at-the-gale-former-location | Medium Cool at the Gale, former location at 1690 Collins Avenue, Suite 2 is closed in 2026: kept in the nightlife table with status closed and not built or placed as open. | data | [#1334] | Built (#1334: `nightlife.json` `medium-cool-gale`, status closed, placement not-built, movedTo `medium-cool-shelborne`; `nightlife.test.ts`) |
 
 ## `ticket`
 
