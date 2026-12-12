@@ -240,11 +240,14 @@ def placement_checks(islands: Islands, frame_ok: list[str], breakwater_m: float 
     """The five placement checks of islands/requirements.md, each (n, check, result, evidence)."""
     rows = []
     ok1 = len(frame_ok) == len(COLLECTIONS) + 1 and breakwater_m is not None and breakwater_m <= 3.0
+    realm = frame.OUT / "islands.json"
+    mouths = realm.exists() and json.loads(realm.read_text("utf-8"))["meta"].get("simplifyM") == 0
     rows.append((1, "Shared frame; cuts and marina mouths open",
-                 "pass (frame); pending #1336 (cuts, mouths)" if ok1 else "**fail**",
+                 ("pass" if mouths else "pass (frame); pending #1336 (cuts, mouths)") if ok1 else "**fail**",
                  f"{len(frame_ok)} packet collections carry frame.py's UTM origin (ingest refuses any other); "
-                 f"Breakwater control {fmt(breakwater_m)} m from our footprint; the land outlines, cuts and marina "
-                 "mouths are #1336's"))
+                 f"Breakwater control {fmt(breakwater_m)} m from our footprint; "
+                 + ("`islands.json` (#1336) keeps the 17 CUSP rings unsimplified, so every hole, cut and marina mouth "
+                    "is the source's (tested)" if mouths else "the land outlines, cuts and marina mouths are #1336's")))
     ts = terrain_summary()
     want = {"palm-island": 1.07, "hibiscus-island": 1.41, "star-island": 1.57, "fisher-island": 1.92,
             "portmiami": 2.61, "key-biscayne": 1.11}
