@@ -48,8 +48,8 @@ describe('Miami data tables on the server (#1551)', () => {
       a.miami.wakeFor(at.x, at.z);
       b.miami.wakeFor(at.x, at.z);
       await Promise.all([a.miami.ready(), b.miami.ready()]);
-      // The ground and the street lights (#1440), each once for both rooms.
-      expect(tables.reads).toBe(2);
+      // The ground, the street lights (#1440) and the trees (#1445), each once for both rooms.
+      expect(tables.reads).toBe(3);
       expect(await tables.lamps()).toBe(await tables.lamps());
       expect(a.miami.tiles.lamps.total).toBeGreaterThan(100);
       // A tick later each zone holds the tiles round its player.

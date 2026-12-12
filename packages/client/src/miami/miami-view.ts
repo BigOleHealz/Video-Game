@@ -12,8 +12,9 @@ import { MiamiFar } from './miami-far';
 import { CrossingsView } from './crossings-view';
 import { browserInflate, MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 import { MiamiLampsView } from './miami-lamps-view';
-import { readMiamiLamps, type MiamiLampRecords } from '@game/shared/miami-tables';
-import { LampColliders } from '@game/shared/miami-lamp-physics';
+import { readMiamiLamps, readMiamiTrees, type MiamiLampRecords } from '@game/shared/miami-tables';
+import { LampColliders, TreeColliders } from '@game/shared/miami-lamp-physics';
+import { MiamiTreesView, type MiamiTreesOptions } from './miami-trees-view';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -115,6 +116,9 @@ export class MiamiView {
   lampRecords: MiamiLampRecords | null = null;
   /** The posts for the prediction world (lamp-physics.ts), as the server's zone makes them: made here, in the lazy chunk. */
   lampColliders: LampColliders | null = null;
+  /** The street trees and palms (#1445, miami-trees-view.ts), once the `miami/trees` table is in, and their solid trunks for the prediction world. */
+  trees: MiamiTreesView | null = null;
+  treeColliders: TreeColliders | null = null;
   private disposed = false;
 
   /**
@@ -125,7 +129,7 @@ export class MiamiView {
   private readonly field: MiamiGroundField | null;
 
   /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). `tables`: Miami's data tables by manifest id. */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup, lampNear = fine ? 300 : 150) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup, lampNear = fine ? 300 : 150, trees?: MiamiTreesOptions) {
     this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
     this.tables = tables ? new MiamiTablesClient(tables) : null;
@@ -142,6 +146,19 @@ export class MiamiView {
         this.group.add(this.lamps.group);
       })
       .catch((error: unknown) => console.warn('Miami lamps', error));
+    // The street trees and palms: their table, then the existing palm and oak models (a build without either has none).
+    if (trees) {
+      this.tables
+        ?.load('miami/trees')
+        .then((file) => readMiamiTrees(file, browserInflate))
+        .then((records) => {
+          if (this.disposed) return;
+          this.treeColliders = new TreeColliders(records, groundFieldOf(MIAMI_LANDS));
+          this.trees = new MiamiTreesView(records, this.field, trees);
+          this.group.add(this.trees.group);
+        })
+        .catch((error: unknown) => console.warn('Miami trees', error));
+    }
     this.kit = materials;
     // The coast's rings and the crossings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     const crossings = provideCoast();
@@ -231,6 +248,7 @@ export class MiamiView {
     this.far?.update(camera);
     this.tables?.update(camera.position.x, camera.position.z);
     this.lamps?.update(camera.position.x, camera.position.z);
+    this.trees?.update(camera);
   }
 
   private night = 0;
@@ -247,6 +265,9 @@ export class MiamiView {
     this.group.removeFromParent();
     this.lamps?.dispose();
     this.lamps = null;
+    this.trees?.dispose();
+    this.trees = null;
+    this.treeColliders = null;
     this.lampRecords = null;
     this.tables?.dispose();
     this.blockout?.dispose();

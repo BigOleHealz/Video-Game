@@ -4,6 +4,8 @@ import { WHOLE_TABLE, type MiamiTableId } from '../../../../packages/shared/src/
 import { MIAMI_PLACE_COLUMNS, MIAMI_PLACE_FLOORS, MIAMI_STOREFRONTS } from '../../../../packages/shared/src/world/miami/places';
 import { MIAMI_LAMP_COLUMNS, MIAMI_LAMP_SOURCES } from '../../../../packages/shared/src/world/miami/lamps-table';
 import { MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES } from '../../../../packages/shared/src/world/miami/street-lights';
+import { MIAMI_TREE_COLUMNS, MIAMI_TREE_SOLID } from '../../../../packages/shared/src/world/miami/trees-table';
+import { MIAMI_TREE_SOURCES, MIAMI_TREE_SPECIES } from '../../../../packages/shared/src/world/miami/street-trees';
 import { tileAt } from '../../../../packages/shared/src/world/miami/grid';
 import { groundOriginTile } from '../../../../packages/shared/src/world/miami/ground-pack';
 import { MIAMI_ORIGIN } from '../../../../packages/shared/src/world/miami/frame';
@@ -170,6 +172,46 @@ export const MIAMI_TABLES: readonly MiamiTableSpec[] = [
         sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
         meta: { columns: MIAMI_LAMP_COLUMNS, enums, tiles },
         sections: encodeColumns(order, MIAMI_LAMP_COLUMNS, get, enums).sections,
+      };
+    },
+  },
+  {
+    // Miami's street trees and palms (#1445, tools/miami/src/street-trees.ts: the shared miamiTreePoses run offline): one
+    // table, records grouped by packet-local tile (listed in the meta, as miami/lamps). Ships position, turn, species,
+    // height, lean, where it came from and whether its trunk is solid.
+    id: 'miami/trees',
+    sources: ['assets/miami/street-trees.json'],
+    schemaVersion: 1,
+    shipped: ['columns', 'enums', 'tiles'],
+    build(repo) {
+      const src = json(repo, this.sources[0]!) as unknown as { trees: number[][] };
+      const o = groundOriginTile();
+      const tileOf = (r: readonly number[]): [number, number] => {
+        const t = tileAt(r[0]! + MIAMI_ORIGIN.x, r[1]! + MIAMI_ORIGIN.z);
+        return [t.tx - o.tx, t.tz - o.tz];
+      };
+      const order = src.trees.map((r, i) => ({ r, i, t: tileOf(r) })).sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1] || a.i - b.i);
+      const tiles: [number, number, number][] = [];
+      for (const { t } of order) {
+        const last = tiles[tiles.length - 1];
+        if (last && last[0] === t[0] && last[1] === t[1]) last[2]++;
+        else tiles.push([t[0], t[1], 1]);
+      }
+      const enums = { species: [...MIAMI_TREE_SPECIES], source: [...MIAMI_TREE_SOURCES], solid: [...MIAMI_TREE_SOLID] };
+      const at = { x: 0, z: 1, yaw: 2, height: 4, lean: 5, leanYaw: 6 } as const;
+      const get = (o: unknown, c: { name: string }): unknown => {
+        const r = (o as { r: number[] }).r;
+        if (c.name === 'species') return MIAMI_TREE_SPECIES[r[3]!];
+        if (c.name === 'source') return MIAMI_TREE_SOURCES[r[7]!];
+        if (c.name === 'solid') return MIAMI_TREE_SOLID[r[8]!];
+        return r[at[c.name as keyof typeof at]];
+      };
+      return {
+        schemaVersion: this.schemaVersion,
+        records: order.length,
+        sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
+        meta: { columns: MIAMI_TREE_COLUMNS, enums, tiles },
+        sections: encodeColumns(order, MIAMI_TREE_COLUMNS, get, enums).sections,
       };
     },
   },

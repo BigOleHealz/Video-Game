@@ -3,6 +3,8 @@ import { miamiGroundY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './groun
 import type { MiamiLampRecords } from './lamps-table';
 import { boxDistance2, TileResidency, type TileBox } from './residency';
 import { MIAMI_LAMP_SPECS, MIAMI_LAMP_TYPES } from './street-lights';
+import { MIAMI_TRUNK_RADIUS } from './street-trees';
+import type { MiamiTreeRecords } from './trees-table';
 
 /**
  * Real Miami's lamp posts as colliders (#1440): every street light with a post (MIAMI_LAMP_SPECS radius > 0; wall
@@ -53,10 +55,33 @@ interface PostCells {
 const RADII = MIAMI_LAMP_TYPES.map((t) => MIAMI_LAMP_SPECS[t].radius);
 const HEIGHTS = MIAMI_LAMP_TYPES.map((t) => MIAMI_LAMP_SPECS[t].height);
 
-const CELLS = new WeakMap<MiamiLampRecords, PostCells>();
+/**
+ * What a PostColliders makes posts from: positions, and each one's radius (0: no post) and height. The lamps' records
+ * (lampPostSource) and the street trees' trunks (tree-physics.ts) are two.
+ */
+export interface PostSource {
+  readonly count: number;
+  readonly x: Float32Array;
+  readonly z: Float32Array;
+  radius(i: number): number;
+  height(i: number): number;
+}
 
-/** The records' posts grouped by cell and tile, and each tile's box (worked out once per records: rooms and wakes share it). */
-function cellsOf(r: MiamiLampRecords): PostCells {
+const CELLS = new WeakMap<PostSource, PostCells>();
+const LAMP_SOURCES = new WeakMap<MiamiLampRecords, PostSource>();
+
+/** The lamps' posts as a source (one per records, so rooms and wakes share its cells). */
+export function lampPostSource(r: MiamiLampRecords): PostSource {
+  let s = LAMP_SOURCES.get(r);
+  if (!s) {
+    s = { count: r.count, x: r.x, z: r.z, radius: (i) => RADII[r.type[i]!] ?? 0, height: (i) => HEIGHTS[r.type[i]!]! };
+    LAMP_SOURCES.set(r, s);
+  }
+  return s;
+}
+
+/** The source's posts grouped by cell and tile, and each tile's box (worked out once per source: rooms and wakes share it). */
+function cellsOf(r: PostSource): PostCells {
   const known = CELLS.get(r);
   if (known) return known;
   const byKey = new Map<number, PostCell>();
@@ -64,7 +89,7 @@ function cellsOf(r: MiamiLampRecords): PostCells {
   const boxes = new Map<number, TileBox>();
   let posts = 0;
   for (let i = 0; i < r.count; i++) {
-    const radius = RADII[r.type[i]!] ?? 0;
+    const radius = r.radius(i);
     if (!(radius > 0)) continue;
     const x = r.x[i]!;
     const z = r.z[i]!;
@@ -107,7 +132,7 @@ function cellsOf(r: MiamiLampRecords): PostCells {
  * physics world does, and its freeZone frees them; when the zone is opened again this starts over (zoneEpoch). Owned
  * by the room's Miami zone.
  */
-export class LampColliders {
+export class PostColliders {
   private readonly cells: readonly PostCell[];
   private readonly tiles: ReadonlyMap<number, readonly PostCell[]>;
   private readonly residency: TileResidency;
@@ -122,10 +147,15 @@ export class LampColliders {
   private readonly posts: ZonePost[] = [];
   private readonly pool: ZonePost[] = [];
 
-  /** `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the posts stand on. */
+  /**
+   * `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the posts stand on. `keyShift`:
+   * added to each cell's key in the physics world, so two kinds of post in one cell keep separate groups (the lamps 0,
+   * the trunks a half).
+   */
   constructor(
-    private readonly r: MiamiLampRecords,
+    private readonly r: PostSource,
     private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
+    private readonly keyShift = 0,
   ) {
     const c = cellsOf(r);
     this.cells = c.cells;
@@ -205,7 +235,7 @@ export class LampColliders {
       if (d[k]! >= now2 ? spent + size > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
       taken++;
-      if (physics.addZonePosts('miami', cell.key, this.postsOf(cell))) spent += size;
+      if (physics.addZonePosts('miami', cell.key + this.keyShift, this.postsOf(cell))) spent += size;
     }
     if (taken) {
       let kept = 0;
@@ -228,8 +258,8 @@ export class LampColliders {
       p.x = x;
       p.z = z;
       p.y = miamiGroundY(x, z, this.field);
-      p.radius = RADII[r.type[l]!]!;
-      p.height = HEIGHTS[r.type[l]!]!;
+      p.radius = r.radius(l);
+      p.height = r.height(l);
     }
     return out;
   }
@@ -244,7 +274,7 @@ export class LampColliders {
     for (const tile of this.residency.drop(points, reach)) {
       if (freed >= tiles) break;
       this.residency.remove(tile);
-      for (const c of this.tiles.get(tile)!) physics.removeZonePosts('miami', c.key);
+      for (const c of this.tiles.get(tile)!) physics.removeZonePosts('miami', c.key + this.keyShift);
       if (this.waiting.length) {
         let kept = 0;
         for (const c of this.waiting) if (c.tile !== tile) this.waiting[kept++] = c;
@@ -253,5 +283,36 @@ export class LampColliders {
       freed++;
     }
     return freed;
+  }
+}
+
+/** Miami's lamp posts (#1440): the PostColliders over the lamps' records. */
+export class LampColliders extends PostColliders {
+  constructor(r: MiamiLampRecords, field: MiamiGroundField | null = MIAMI_GROUND_FIELD) {
+    super(lampPostSource(r), field, 0);
+  }
+}
+
+const TREE_SOURCES = new WeakMap<MiamiTreeRecords, PostSource>();
+
+/** The street trees' solid trunks as a source (#1445: only trees flagged solid, those by a carriageway). */
+export function trunkPostSource(r: MiamiTreeRecords): PostSource {
+  let s = TREE_SOURCES.get(r);
+  if (!s) {
+    s = { count: r.count, x: r.x, z: r.z, radius: (i) => (r.solid[i] ? MIAMI_TRUNK_RADIUS : 0), height: (i) => Math.max(2, r.height[i]! * 0.85) };
+    TREE_SOURCES.set(r, s);
+  }
+  return s;
+}
+
+/**
+ * Miami's solid tree trunks (#1445 acceptance 10): a static upright cylinder (radius MIAMI_TRUNK_RADIUS) for each palm
+ * or tree within MIAMI_TREE_SOLID_REACH of a carriageway, a 64 m cell's under one physics key (the cell's key plus a
+ * half, so they never meet the lamps' group of that cell), built on the Miami zone's wake and freed with it. Park and
+ * yard trees are walk-through (docs/miami/approximations.md).
+ */
+export class TreeColliders extends PostColliders {
+  constructor(r: MiamiTreeRecords, field: MiamiGroundField | null = MIAMI_GROUND_FIELD) {
+    super(trunkPostSource(r), field, 0.5);
   }
 }
