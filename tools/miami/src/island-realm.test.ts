@@ -201,6 +201,17 @@ describe('#1336 islands.json', () => {
     }
     expect(island('key-biscayne').beyondSea).toBe(true);
     expect(island('virginia-key').beyondSea).toBe('partial');
+    // A partial island is also cut at the wall, with a boolean flag per piece that adds up to the island.
+    for (const i of islands.items.filter((x) => x.beyondSea === 'partial')) {
+      const parts = i.seaParts!;
+      expect(new Set(parts.map((q) => q.beyondSea)), i.id).toEqual(new Set([false, true]));
+      expect(Math.abs(parts.reduce((s, q) => s + q.areaM2, 0) - i.areaM2), i.id).toBeLessThan(5);
+      for (const q of parts) {
+        const inSea = q.outline.every(([x, z]) => x >= SEA.x0 - 0.01 && x <= SEA.x1 + 0.01 && z >= SEA.z0 - 0.01 && z <= SEA.z1 + 0.01);
+        expect(inSea, `${i.id} piece`).toBe(!q.beyondSea);
+      }
+    }
+    for (const i of islands.items.filter((x) => x.beyondSea !== 'partial')) expect(i.seaParts, i.id).toBeUndefined();
     for (const i of islands.items) {
       const inSea = i.outline.every(([x, z]) => x >= SEA.x0 && x <= SEA.x1 && z >= SEA.z0 && z <= SEA.z1);
       if (i.beyondSea === false) expect(inSea, i.id).toBe(true);
@@ -237,15 +248,26 @@ describe('#1336 island streets', () => {
     }
   });
 
-  it('takes widths from OSM only: width tag, lanes x 3.3 m, or the class default', () => {
+  it('takes widths from OSM only: width tag, lanes x 3.3 m, or the class default, and every street says which', () => {
     const ok = new Set(['osm-width', 'osm-lanes', 'class-default']);
+    const defaults = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as {
+      meta: { classDefaultsM: Record<string, { twoWay: number; oneWay: number }> };
+    }).meta.classDefaultsM;
+    const classDefault = (cls: string, oneway: boolean): number => {
+      const d = cls.endsWith('_link') ? defaults['*_link']! : (defaults[cls] ?? defaults.unknown!);
+      return oneway ? d.oneWay : d.twoWay;
+    };
     for (const it of streetsDoc.items) {
-      const ws = it.street ? (streetById.get(it.street)!.widthSource ?? 'class-default') : it.widthSource;
-      expect(ok.has(ws!), it.street ?? it.id).toBe(true);
-      if (it.widthSource === 'osm-lanes') expect(it.widthM).toBeCloseTo(it.lanes! * 3.3, 5);
+      expect(ok.has(it.widthSource!), it.street ?? it.id).toBe(true);
+      if (it.street) {
+        const s = streetById.get(it.street)!;
+        expect(it.widthSource, it.street).toBe(s.widthSource ?? 'class-default');
+        continue;
+      }
+      if (it.widthSource === 'osm-lanes') expect(it.widthM, it.id).toBeCloseTo(it.lanes! * 3.3, 5);
+      else if (it.widthSource === 'class-default') expect(it.widthM, it.id).toBe(classDefault(it.class!, !!it.oneway));
     }
-    const text = JSON.stringify(streetsDoc.items);
-    expect(text).not.toMatch(/county|pavement|edge_of|"widthM":[\d.]*3\.25,/i);
+    expect(JSON.stringify(streetsDoc.items)).not.toMatch(/county|pavement|edge_of/i);
   });
 
   it('carries OSM access: Fisher Island Drive and Star Island Drive are private', () => {
@@ -369,7 +391,7 @@ describe('#1336 island streets', () => {
       const mine = drive.filter((s) => islandOf.get(s.id) === i.id);
       if (i.id === 'fisher-island' || i.beyondSea !== false || !mine.length) continue;
       const share = mine.filter((s) => comp.get(s.id) === main).length / mine.length;
-      expect(share, i.id).toBeGreaterThan(0.9);
+      expect(share, i.id).toBeGreaterThan(0.97);
     }
   });
 
@@ -401,17 +423,31 @@ describe('#1336 island streets', () => {
 
 describe('#1336 public realm, controls and vegetation', () => {
   it('ships OSM public realm only (no county marina points, parks or paths)', () => {
-    const kinds = new Set(['park', 'golf_course', 'garden', 'theme_park', 'marina', 'pier', 'dock', 'breakwater', 'groyne', 'ferry_terminal', 'beach', 'boatyard', 'grass', 'pitch']);
+    const kinds = new Set(['park', 'golf_course', 'garden', 'theme_park', 'marina', 'pier', 'dock', 'breakwater', 'groyne', 'ferry_terminal', 'beach', 'boatyard', 'grass', 'pitch', 'recreation_ground', 'playground', 'stadium', 'protected_area']);
     const landuse = new Set((JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landuse.json'), 'utf8')) as { items: { id: string }[] }).items.map((i) => i.id));
     for (const f of features.items) {
       expect(f.osm, f.id).toMatch(/^[wnr]\d+$/);
       expect(kinds.has(f.kind), f.kind).toBe(true);
-      if (f.landuse) expect(landuse.has(f.landuse), f.landuse).toBe(true);
+      if (f.landuse) for (const id of f.landuse) expect(landuse.has(id), id).toBe(true);
       else expect(f.point ?? f.points ?? f.outline ?? f.parts ?? f.lines, f.id).toBeTruthy();
     }
-    const realm = readGeo(join(PACKET, 'island-public-realm.geojson'));
-    const countyNames = new Set(realm.features.filter((f) => f.properties.kind !== 'trees').map((f) => String(f.properties.name)));
-    for (const f of features.items) if (f.name) expect(countyNames.has(f.name) && !f.osm, f.name).toBe(false);
+    // One record per OSM element and kind; a landuse.json reference names pieces of that same element and class.
+    const lu = new Map((JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landuse.json'), 'utf8')) as { items: { id: string; osm: string; class: string }[] }).items.map((i) => [i.id, i]));
+    expect(new Set(features.items.map((f) => f.id)).size).toBe(features.items.length);
+    for (const f of features.items) {
+      for (const id of f.landuse ?? []) {
+        expect(lu.get(id)!.osm, f.id).toBe(f.osm);
+        expect(lu.get(id)!.class, f.id).toBe(f.kind);
+      }
+    }
+    expect(features.items.find((f) => f.id === 'golf_course-r1625893')?.landuse?.length).toBe(2);
+    // Past the sea wall (no landuse.json there) the parks come with their own geometry.
+    for (const name of ['Crandon Park', 'Bill Baggs Cape Florida State Park', 'Crandon Park Golf Course', 'Historic Virginia Key Beach Park']) {
+      const f = features.items.find((x) => x.name === name);
+      expect(f, name).toBeTruthy();
+      expect(f!.source, name).toBe('overture-2026-11-18.0');
+      expect(f!.outline ?? f!.parts, name).toBeTruthy();
+    }
     const text = NEW_FILES.map((n) => readFileSync(join(MIAMI_DATA_DIR, n), 'utf8')).join('\n');
     expect(text).not.toMatch(/marinas-\d+|parks-\d+|paths-\d+|source_objectid|wet_slips|Marina_gdb|MunicipalParkBoundary|PavedPath/);
     expect(features.items.some((f) => f.kind === 'golf_course' && f.island === 'fisher-island')).toBe(true);
@@ -438,6 +474,9 @@ describe('#1336 public realm, controls and vegetation', () => {
     // Flagler's packet site was a county footprint centre: re-sited on the OSM footprint, within its uncertainty.
     expect(lm('flagler-memorial').source).toBe('osm');
     expect(lm('flagler-memorial').siteShiftM!).toBeLessThan(lm('flagler-memorial').positionUncertaintyM);
+    // Belle Isle's control cited the county park layer: re-sited inside OSM's Belle Isle Park.
+    expect(lm('belle-park-reference').source).toBe('osm');
+    expect(features.items.find((f) => f.osm === lm('belle-park-reference').osm)?.name).toBe('Belle Isle Park');
   });
 
   it('ships vegetation as a 0..1 density per world 64 m cell and trees only as a count per cell', () => {

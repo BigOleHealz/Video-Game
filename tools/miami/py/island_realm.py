@@ -83,7 +83,7 @@ FOOT = {"footway", "path", "steps", "cycleway", "pedestrian", "track", "bridlewa
 # The handoff-2 public-realm kinds this ticket ships (OSM geometry only).
 REALM_KINDS = ["park", "golf_course", "garden", "theme_park", "marina", "pier", "dock", "breakwater", "groyne",
                "ferry_terminal", "beach", "boatyard"]
-LANDUSE_KINDS = ["park", "grass", "garden", "pitch", "beach"]
+LANDUSE_KINDS = ["park", "grass", "garden", "pitch", "beach", "golf_course"]
 # Shipped source URLs never name a county service (the rights test bans these hosts).
 COUNTY_URL = re.compile(r"arcgis\.com|gisweb\.miamidade", re.I)
 
@@ -193,9 +193,10 @@ def overture_access(fetch: bool) -> dict:
     import overture_fetch as of
 
     bbox = islands_lonlat_bbox()
-    out_dir = frame.CACHE / "overture-islands" / OVERTURE_RELEASE / "theme=transportation" / "type=segment"
-    if fetch or not out_dir.exists():
-        of.fetch("transportation", "segment", bbox, cache="overture-islands")
+    for theme, typ in (("transportation", "segment"), ("base", "land_use"), ("base", "land")):
+        d = frame.CACHE / "overture-islands" / OVERTURE_RELEASE / f"theme={theme}" / f"type={typ}"
+        if fetch or not d.exists():
+            of.fetch(theme, typ, bbox, cache="overture-islands")
     rows = of.load("transportation", "segment", cache="overture-islands").to_pylist()
     seg, ways = {}, {}
     roads = [r for r in rows if r.get("subtype") == "road"]
@@ -310,6 +311,8 @@ def build_islands(inp: Inputs, access: dict[str, str]) -> dict:
             "outline": ring_out(rings[0], True),
             "holes": [ring_out(h, False) for h in rings[1:]],
         }
+        if beyond == "partial":
+            item["seaParts"] = sea_parts(poly)
         if rec in lands:
             item["gameLand"] = lands[rec][0]
         items.append(item)
@@ -331,7 +334,9 @@ def build_islands(inp: Inputs, access: dict[str, str]) -> dict:
                                  "cut and marina mouth stays as the source draws it",
                 "sourceRings": "[CUSP record, ring (0 outer, 1.. holes), clip part (0: the whole ring, unclipped)]",
                 "beyondSea": "false inside the Miami sea (frame.SEA_LOCAL), true wholly outside, 'partial' across "
-                             "its wall; seaShare = share of the area inside",
+                             "its wall (a truthy string: test === true for 'wholly beyond'); seaShare = share of the "
+                             "area inside; seaParts (partial islands only) = the outline cut at the wall, each piece "
+                             "with its own boolean beyondSea",
                 "access": "bridge: its roads reach the mainland network; ferry-only: no road link, a ferry "
                           "terminal; boat-only: no road and no ferry",
                 "gameLand": "the MI3 land (coast-data.ts) drawn from the same CUSP record, if any",
@@ -339,6 +344,20 @@ def build_islands(inp: Inputs, access: dict[str, str]) -> dict:
         },
         "items": items,
     }
+
+
+def sea_parts(poly) -> list[dict]:
+    """The outline cut at the sea wall: each piece with its own beyondSea flag (AC2: a flag per polygon part)."""
+    out = []
+    for inside, g in ((False, poly.intersection(SEA)), (True, poly.difference(SEA))):
+        for q in sorted(shapely.get_parts(g), key=lambda q: -q.area):
+            if q.geom_type != "Polygon" or q.area < 1:
+                continue
+            rec = {"beyondSea": inside, "areaM2": round(q.area), "outline": ring_out(q.exterior.coords, True)}
+            if q.interiors:
+                rec["holes"] = [ring_out(h.coords, False) for h in q.interiors]
+            out.append(rec)
+    return out
 
 
 def frame_meta() -> dict:
@@ -395,15 +414,22 @@ def build_streets(inp: Inputs):
     seg_acc = inp.overture["segments"]
     way_acc = inp.overture["ways"]
     items = []
+    widths = {r["id"]: r for r in inp.overture["rows"]}
     for sid in sorted(matched):
         s = by_id[sid]
         isl = sorted(matched[sid].items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
         it = {"street": sid, "island": isl}
+        # streets.json leaves widthSource out when it is the class default: say it here, checked against Overture.
+        it["widthSource"] = s.get("widthSource") or inp.street_defaults["widthSource"]
+        row = widths.get(sid.split("#")[0])
+        tagged = bool(row and any(not w.get("between") for w in (row.get("width_rules") or [])))
+        if tagged and it["widthSource"] != "osm-width":
+            it["widthSource"] = "osm-width"
         acc = seg_acc.get(sid.split("#")[0])
         if acc:
             it["access"] = acc["access"]
-            if "at" in acc:
-                it["accessAt"] = acc["at"]
+            if "at" in acc and not s.get("clipped"):
+                it["accessAt"] = acc["at"]     # fractions of the whole Overture segment: meaningless once clipped
         items.append(it)
     defaults = inp.street_meta["classDefaultsM"]
     for way, p, geom in sorted(native, key=lambda t: (t[1]["island_id"], int(t[0][1:]))):
@@ -449,11 +475,14 @@ def build_streets(inp: Inputs):
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
             "frame": frame_meta(),
-            "widthRule": "OSM width tag, else OSM lanes x 3.3 m (carriageway), else the class default of "
-                         "streets.json classDefaultsM; never a measured pavement width",
+            "widthRule": "OSM width tag (Overture width_rules), else OSM lanes x 3.3 m (carriageway only, no parking "
+                         "or sidewalk allowance, like streets.json), else the class default of streets.json "
+                         "classDefaultsM; never a measured pavement width. Every item says which (widthSource); the "
+                         "native extract carries no width tags, so its ways are lanes or class defaults",
             "access": "OSM access for motor traffic via Overture access_restrictions: private (access=private), "
                       "destination, customers, no; missing = public. accessAt: the 0..1 ranges along the full "
-                      "Overture segment it holds for, when not the whole segment",
+                      "Overture segment it holds for, when not the whole segment (left out on segments streets.json "
+                      "clipped at the sea wall, where those fractions no longer fit the geometry)",
             "fields": {
                 "street": "a streets.json item id: its geometry, class, oneway and width (widthSource) are there",
                 "id/osm/points": "an added way with its own geometry: a native-OSM way (source osm-extract-2026-12-10) "
@@ -669,10 +698,10 @@ def landuse_shape(it: dict, origin) -> object:
 
 def build_features(inp: Inputs) -> dict:
     items, osm_seen = [], set()
-    lu_by_osm = {}
+    lu_by_osm = defaultdict(list)                # (OSM id, class) -> every landuse.json piece of that element
     for it in inp.landuse:
         if it.get("osm"):
-            lu_by_osm.setdefault(it["osm"], it)
+            lu_by_osm[(it["osm"], it["class"])].append(it)
     for group, doc in inp.collections.items():
         for f in doc["features"]:
             p = f["properties"]
@@ -690,29 +719,33 @@ def build_features(inp: Inputs) -> dict:
             if p.get("name"):
                 rec["name"] = p["name"]
             rec["beyondSea"] = beyond
-            lu = lu_by_osm.get(osm)
-            if lu is not None:
-                rec["landuse"] = lu["id"]            # the geometry is landuse.json's (same OSM element)
+            lus = lu_by_osm.get((osm, p["kind"]))
+            if lus:
+                rec["landuse"] = sorted(lu["id"] for lu in lus)   # the geometry is landuse.json's (same element)
             else:
                 rec.update(geometry_out(f["geometry"]))
             items.append(rec)
-    # landuse.json parks, grass, gardens, pitches and beaches standing on an island (by reference).
+    # landuse.json parks, grass, gardens, pitches and beaches standing on an island (by reference, every piece).
     tree = shapely.STRtree(list(inp.outline.values()))
     names = list(inp.outline)
     have = {(i["osm"], i["kind"]) for i in items}
-    for it in inp.landuse:
-        if it["class"] not in LANDUSE_KINDS or (it.get("osm"), it["class"]) in have:
+    for (osm, cls), lus in sorted(lu_by_osm.items()):
+        if cls not in LANDUSE_KINDS or (osm, cls) in have:
             continue
-        g = landuse_shape(it, inp.landuse_origin)
+        g = shapely.union_all([landuse_shape(it, inp.landuse_origin) for it in lus])
         pt = g.representative_point() if g.area > 0 else g.interpolate(0.5, normalized=True) if g.length > 0 else g
         hits = [names[i] for i in tree.query(pt, predicate="intersects")]
         if not hits:
             continue
-        rec = {"id": f"{it['class']}-{it['osm'] or it['id']}", "kind": it["class"], "osm": it["osm"],
-               "island": sorted(hits)[0], "beyondSea": False, "landuse": it["id"]}
-        if it.get("name"):
-            rec["name"] = it["name"]
+        rec = {"id": f"{cls}-{osm}", "kind": cls, "osm": osm, "island": sorted(hits)[0], "beyondSea": False,
+               "landuse": sorted(it["id"] for it in lus)}
+        name = next((it["name"] for it in lus if it.get("name")), None)
+        if name:
+            rec["name"] = name
         items.append(rec)
+    # Past the sea wall landuse.json has nothing: OSM parks, golf, pitches, grass, beaches and reserves on Key Biscayne
+    # and southern Virginia Key come from Overture (OSM only) with their own geometry.
+    items += beyond_realm(inp, have | {(i["osm"], i["kind"]) for i in items})
     items.sort(key=lambda r: (r["island"], r["kind"], r["id"]))
     return {
         "meta": {
@@ -723,9 +756,12 @@ def build_features(inp: Inputs) -> dict:
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
             "frame": frame_meta(),
-            "kinds": REALM_KINDS + [k for k in LANDUSE_KINDS if k not in REALM_KINDS],
+            "kinds": sorted(set(REALM_KINDS) | set(LANDUSE_KINDS) | set(BEYOND_KINDS.values())),
             "fields": {
-                "landuse": "the same OSM element in landuse.json: read its geometry there (world frame)",
+                "landuse": "every piece of the same OSM element (same class) in landuse.json: read the geometry "
+                           "there (world frame)",
+                "source": f"overture-{OVERTURE_RELEASE}: a feature past the sea wall read from Overture (OSM only), "
+                          "geometry here, simplified 0.3 m",
                 "point/points/outline/holes/parts/lines": "the geometry when landuse.json lacks it (packet-local)",
                 "beyondSea": "false inside the Miami sea, true outside, 'partial' across its wall",
             },
@@ -735,6 +771,63 @@ def build_features(inp: Inputs) -> dict:
         },
         "items": items,
     }
+
+
+# Overture classes kept past the sea wall (subtype/class of base land_use and land) and the kind each ships as.
+BEYOND_KINDS = {"park": "park", "dog_park": "park", "golf_course": "golf_course", "pitch": "pitch", "grass": "grass",
+                "garden": "garden", "recreation_ground": "recreation_ground", "playground": "playground",
+                "marina": "marina", "stadium": "stadium", "national_park": "protected_area",
+                "state_park": "protected_area", "nature_reserve": "protected_area", "protected_area": "protected_area",
+                "beach": "beach"}
+
+
+def beyond_realm(inp: Inputs, have: set) -> list[dict]:
+    import overture as ov
+    import overture_fetch as of
+
+    tree = shapely.STRtree(list(inp.outline.values()))
+    names = list(inp.outline)
+    out = []
+    for theme, typ in (("base", "land_use"), ("base", "land")):
+        rows = of.load(theme, typ, cache="overture-islands").to_pylist()
+        for r in rows:
+            kind = BEYOND_KINDS.get(r.get("class") or "")
+            if kind is None or not ov.is_osm_geometry(r):
+                continue
+            g = ov.to_local(shapely.from_wkb(r["geometry"]))
+            if g.is_empty or g.area <= 0:
+                continue
+            if not g.is_valid:
+                g = shapely.make_valid(g)
+            pt = g.representative_point()
+            if SEA.covers(pt):
+                continue                                   # inside the sea: landuse.json's (above)
+            hits = [names[i] for i in tree.query(pt, predicate="intersects")]
+            if not hits:
+                continue
+            osm = ov.osm_id(ov.geom_sources(r)[0]["record_id"])
+            if (osm, kind) in have:
+                continue
+            have.add((osm, kind))
+            beyond, _ = sea_position(g)
+            rec = {"id": f"{kind}-{osm}", "kind": kind, "osm": osm, "island": sorted(hits)[0]}
+            name = ov.primary_name(r)
+            if name:
+                rec["name"] = name
+            rec["beyondSea"] = beyond
+            rec["source"] = f"overture-{OVERTURE_RELEASE}"
+            gs = g.simplify(0.3)
+            parts = [q for q in shapely.get_parts(gs) if q.geom_type == "Polygon" and q.area > 1]
+            geo = [{"outline": ring_out(q.exterior.coords, True),
+                    **({"holes": [ring_out(h.coords, False) for h in q.interiors]} if q.interiors else {})} for q in parts]
+            if not geo:
+                continue
+            if len(geo) == 1:
+                rec.update(geo[0])
+            else:
+                rec["parts"] = geo
+            out.append(rec)
+    return out
 
 
 # ---------------------------------------------------------------- island-landmarks.json
@@ -761,6 +854,10 @@ def clean_notes(text: str) -> str:
 
 # Controls whose packet position came from a county footprint: re-sited on the OSM footprint of the same object.
 OSM_SITE = {"flagler-memorial": "ot-w640956099"}
+# Controls that cite the county park layer for the park's identity: re-sited inside the OSM park of that name (its
+# pole of inaccessibility). Palm Island Park has no named OSM park, so its control keeps the orthophoto position (the
+# county layer is cited for the name only and its URL is not shipped).
+OSM_PARK_SITE = {"belle-park-reference": "w76692181"}
 
 
 def build_landmarks(inp: Inputs) -> dict:
@@ -781,6 +878,15 @@ def build_landmarks(inp: Inputs) -> dict:
             rec["siteShiftM"] = round(math.dist(site, osite), 2)
             site, src, year = osite, "osm", None
             rec["osm"] = b["osm"]
+        elif lid in OSM_PARK_SITE:
+            from shapely.ops import polylabel
+
+            lu = next(it for it in inp.landuse if it.get("osm") == OSM_PARK_SITE[lid] and "outline" in it)
+            pc = polylabel(landuse_shape(lu, inp.landuse_origin), 0.1)
+            osite = [r2(pc.x), r2(pc.y)]
+            rec["siteShiftM"] = round(math.dist(site, osite), 2)
+            site, src, year = osite, "osm", None
+            rec["osm"] = lu["osm"]
         rec["site"] = site
         rec["positionUncertaintyM"] = float(row["position_uncertainty_m"])
         rec["source"] = src
@@ -919,6 +1025,35 @@ def hausdorff_to_land(inp: Inputs, iid: str, lands: dict) -> tuple[str, float | 
     return name, src.exterior.hausdorff_distance(land.exterior)
 
 
+def ground_check(inp: Inputs) -> dict[str, tuple[float, float, int]]:
+    """AC11: each island's ground median recomputed from the packet's 4 m DEM cells whose centres lie inside its CUSP
+    outline: {id: (our P50, the packet's P50, cells)}. Stops if one is off by more than 5 cm."""
+    import rasterio
+    from shapely import contains_xy
+
+    out = {}
+    for iid, t in sorted(inp.terrain.items()):
+        with rasterio.open(ISL / t["terrain_file"]) as ds:
+            a = ds.read(1)
+            tr = ds.transform
+            nd = ds.nodata
+        cx = tr.c + tr.a * (np.arange(a.shape[1]) + 0.5) - frame.ORIGIN_E
+        cz = frame.ORIGIN_N - (tr.f + tr.e * (np.arange(a.shape[0]) + 0.5))
+        X, Z = np.meshgrid(cx, cz)
+        poly = inp.outline[iid]
+        x0, z0, x1, z1 = poly.bounds
+        win = (X >= x0) & (X <= x1) & (Z >= z0) & (Z <= z1) & (a != nd)
+        ins = np.zeros_like(win)
+        ins[win] = contains_xy(poly, X[win], Z[win])
+        vals = a[ins]
+        ours = float(np.percentile(vals, 50)) if vals.size else float("nan")
+        theirs = float(t["p50_m_navd88"])
+        if not abs(ours - theirs) <= 0.05:
+            raise SystemExit(f"{iid}: DEM median inside the outline {ours:.3f} m is not the packet's {theirs} m")
+        out[iid] = (round(ours, 3), theirs, int(vals.size))
+    return out
+
+
 def register(inp: Inputs, docs: dict, reach: dict) -> str:
     lands = coast_lands()
     isl = {i["id"]: i for i in docs["islands"]["items"]}
@@ -949,6 +1084,19 @@ def register(inp: Inputs, docs: dict, reach: dict) -> str:
         lines.append(f"| {iid} | {it['sourceShpRecord']} | {it['areaM2']:,} | {name} | "
                      f"{'' if d is None else f'{d:.2f}'} | {sea} | {it['access']} | {dec} |")
     lines.append("")
+    gc = ground_check(inp)
+    lines.append("**Ground summary (AC11).** Each island's `groundNavd88` is the packet's summary of the 2021 DEM inside "
+                 "its CUSP outline; recomputed here from the 4 m cells whose centres lie inside the outline, the "
+                 "medians agree within 5 cm (largest difference "
+                 f"{max(abs(a - b) for a, b, _ in gc.values()):.3f} m over {sum(n for *_, n in gc.values()):,} cells). "
+                 "The built heightfield is #1338's.")
+    lines.append("")
+    lines.append("**Sea position and access.** Key Biscayne lies wholly beyond the sea; Virginia Key (46% inside) and, "
+                 "unforeseen by the ticket, Di Lido (its north tip crosses the sea's north wall, 92% inside) are "
+                 "`partial`: `seaParts` cuts both at the wall with a boolean flag per piece. `access` has a third "
+                 "value besides `bridge` and `ferry-only`: `boat-only` for Monument Island (Flagler Memorial), which "
+                 "has neither a road nor a ferry.")
+    lines.append("")
     st = docs["streets"]["meta"]["counts"]
     acc = Counter((i["island"], i.get("access", "public")) for i in docs["streets"]["items"])
     wsrc = Counter(i.get("widthSource") for i in docs["streets"]["items"] if "points" in i)
@@ -961,13 +1109,29 @@ def register(inp: Inputs, docs: dict, reach: dict) -> str:
                  + ". OSM's golf-cart rules (Fisher Island) are not in Overture's access model, so they are not "
                  "carried; Star Island's gatehouse is a node (barrier) and is not in the segment data either: its "
                  "drive carries `private` from the OSM way.")
-    lines.append(f"Seams joining clipped streets.json segments to native ways at the sea's south wall: "
-                 f"{len(reach['seams'])}.")
+    by_id = {x["id"]: x for x in inp.streets}
+    fisher_pub = sum(1 for i in docs["streets"]["items"] if i["island"] == "fisher-island" and not i.get("access")
+                     and (by_id[i["street"]]["class"] if "street" in i else i["class"]) not in FOOT)
+    lines.append(f"{fisher_pub} drivable Fisher Island segments carry no access tag in OSM (service ways, the garage "
+                 "and ferry-landing approaches); the island has no road link, so they are private in effect. "
+                 f"{st['continued']} segments that streets.json clips at the sea wall continue past it from Overture "
+                 f"(OSM only), joined at {len(reach['seams'])} seams, so Key Biscayne and southern Virginia Key reach the "
+                 "Rickenbacker Causeway; the native extract starts about 300 m south of the wall.")
+    lines.append("")
+    feats = docs["features"]["items"]
+    lines.append(f"**Public realm.** {len(feats)} OSM features; past the sea wall, where landuse.json has nothing, "
+                 f"{sum(1 for f in feats if f.get('source'))} come from Overture (OSM only) with geometry: "
+                 + ", ".join(sorted({f['name'] for f in feats if f.get('source') and f.get('name') and f['kind'] in
+                                     ('park', 'golf_course', 'beach', 'protected_area')}))
+                 + ". The packet's county parks, paths and marina points are not read.")
     lines.append("")
     lines.append("**Waterfront and landmark controls.** The 34 rows ship as observations with the packet's stated "
-                 "uncertainty; OSM geometry wins where both exist. Re-sited: "
-                 + "; ".join(f"`{i['id']}` on OSM `{i['osm']}` ({i['siteShiftM']:.2f} m from the packet's county-"
-                             "footprint centre)" for i in docs["landmarks"]["items"] if "siteShiftM" in i)
+                 "uncertainty; OSM geometry wins where both exist. Re-sited on OSM (their packet position came from, "
+                 "or cited, a county layer): "
+                 + "; ".join(f"`{i['id']}` on OSM `{i['osm']}` ({i['siteShiftM']:.2f} m)"
+                             for i in docs["landmarks"]["items"] if "siteShiftM" in i)
+                 + ". `palm-park-reference` keeps its orthophoto position: OSM has no park named for it, and the county "
+                 "layer was cited for the name only"
                  + ". Beyond the sea (kept for #1310, #1492, #1493): "
                  + ", ".join(f"`{i['id']}`" for i in docs["landmarks"]["items"] if i["beyondSea"] is True) + ".")
     lines.append("")
@@ -1033,9 +1197,11 @@ def plot(inp: Inputs, docs: dict, out_dir: Path) -> None:
             if it["island"] not in ids:
                 continue
             if "landuse" in it:
-                gsh = landuse_shape(lu[it["landuse"]], inp.landuse_origin)
+                gsh = shapely.union_all([landuse_shape(lu[k], inp.landuse_origin) for k in it["landuse"]])
             elif "outline" in it:
                 gsh = Polygon(it["outline"])
+            elif "parts" in it:
+                gsh = shapely.union_all([Polygon(q["outline"]) for q in it["parts"]])
             elif "points" in it:
                 gsh = LineString(it["points"])
             elif "point" in it:
@@ -1044,10 +1210,11 @@ def plot(inp: Inputs, docs: dict, out_dir: Path) -> None:
                 continue
             col = {"park": "#98df8a", "grass": "#c7e9c0", "golf_course": "#74c476", "garden": "#a1d99b", "pitch": "#bcbd22",
                    "beach": "#f7e7a1", "marina": "#9ecae1", "pier": "#6b6ecf", "breakwater": "#525252", "groyne": "#525252",
-                   "dock": "#6b6ecf", "ferry_terminal": "#e377c2", "theme_park": "#ff9896", "boatyard": "#c49c94"}.get(it["kind"], "#999")
-            if gsh.geom_type == "Polygon":
-                xy = np.array(gsh.exterior.coords)
-                ax.fill(xy[:, 0], xy[:, 1], color=col, alpha=0.6, lw=0)
+                   "dock": "#6b6ecf", "ferry_terminal": "#e377c2", "protected_area": "#2ca02c", "theme_park": "#ff9896", "boatyard": "#c49c94"}.get(it["kind"], "#999")
+            if gsh.geom_type in ("Polygon", "MultiPolygon"):
+                for q in shapely.get_parts(gsh):
+                    xy = np.array(q.exterior.coords)
+                    ax.fill(xy[:, 0], xy[:, 1], color=col, alpha=0.6, lw=0)
             elif gsh.geom_type == "LineString":
                 xy = np.array(gsh.coords)
                 ax.plot(xy[:, 0], xy[:, 1], color=col, lw=2)

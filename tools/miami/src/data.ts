@@ -278,6 +278,8 @@ export interface MiamiIsland {
   gameLand?: string;
   outline: Pt[];
   holes: Pt[][];
+  /** Partial islands only: the outline cut at the sea wall, a boolean flag per piece. */
+  seaParts?: { beyondSea: boolean; areaM2: number; outline: Pt[]; holes?: Pt[][] }[];
 }
 export interface MiamiIslandStreet {
   /** A streets.json item id (geometry, class, oneway and width are there). */
@@ -307,8 +309,10 @@ export interface MiamiIslandFeature {
   island: MiamiIslandId;
   name?: string;
   beyondSea: BeyondSea;
-  /** The same OSM element in landuse.json (world frame): its geometry is there. */
-  landuse?: string;
+  /** Every piece of the same OSM element (same class) in landuse.json (world frame): the geometry is there. */
+  landuse?: string[];
+  /** `overture-2026-11-18.0`: past the sea wall, geometry here. */
+  source?: string;
   point?: Pt;
   points?: Pt[];
   outline?: Pt[];
