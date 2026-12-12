@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, materialColor, positionLocal, sin, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import { DECK_THICK, DECK_TOP, FUEL_HEAD, marinaLayout, MOORED_MODELS, type MarinaBoat, type MarinaLayout, type MooredModel } from '@game/shared/miami-crossings-code';
-import { WATER_LEVEL } from '@game/shared';
+import { DOCK_LADDER_OUT, DOCK_LADDER_RAIL_HALF, DOCK_LADDER_RAIL_Y, DOCK_LADDER_TREADS, WATER_LEVEL } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 
 /**
@@ -117,6 +117,9 @@ function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return mergeParts(parts, ['position', 'normal', 'uv']);
 }
 
+/** The ladders' galvanised steel. */
+const LADDER_STEEL = 0x9aa3a8;
+
 /** The fuel sign's canvas (its left quarter plain white, for the fixtures' other parts): the price board, no brand. */
 function fuelSignTexture(): THREE.Texture {
   // No page or no 2D canvas (unit tests, a DOM without canvas): a white texel.
@@ -185,6 +188,28 @@ export function fixturesGeometry(layout: MarinaLayout): THREE.BufferGeometry {
     const [sx, sz] = [f.x - Math.sin(f.yaw) * back, f.z - Math.cos(f.yaw) * back];
     for (const k of [-1, 1]) add(0.12, 2.6, 0.12, sx + nx * k * 1.7, DECK_TOP + 1.3, sz + nz * k * 1.7, f.yaw, 0x3b4146, 0);
     add(4, 1, 0.12, sx, DECK_TOP + 2.3, sz, f.yaw, 0xffffff, 0.85, true);
+  }
+  // The boarding ladders (galvanised steel, code-built like the buildings' ladders: no extra draw): two rails standing
+  // DOCK_LADDER_OUT off the deck's edge, looping over it at DOCK_LADDER_RAIL_Y, with treads at DOCK_LADDER_TREADS under
+  // the deck and on down into the water, where the climber's hands and feet go (ladder-gait.ts, shifted up by the top).
+  for (const l of layout.ladders) {
+    const top = l.top ?? 0;
+    const yaw = Math.atan2(l.nx, l.nz);
+    const at = (across: number, out: number): [number, number] => [l.x + l.nx * out + l.nz * across, l.z + l.nz * out - l.nx * across];
+    const foot = WATER_LEVEL - 0.45;
+    const railTop = top + DOCK_LADDER_RAIL_Y;
+    for (const k of [-1, 1]) {
+      const across = k * DOCK_LADDER_RAIL_HALF;
+      const [x, z] = at(across, DOCK_LADDER_OUT);
+      add(0.045, railTop - foot, 0.045, x, (railTop + foot) / 2, z, yaw, LADDER_STEEL, 0);
+      // Over the edge and down onto the deck a stride in.
+      const [hx, hz] = at(across, (DOCK_LADDER_OUT - 0.3) / 2);
+      add(0.045, 0.045, DOCK_LADDER_OUT + 0.3, hx, railTop, hz, yaw, LADDER_STEEL, 0);
+      const [dx, dz] = at(across, -0.3);
+      add(0.045, DOCK_LADDER_RAIL_Y, 0.045, dx, top + DOCK_LADDER_RAIL_Y / 2, dz, yaw, LADDER_STEEL, 0);
+    }
+    const [tx, tz] = at(0, DOCK_LADDER_OUT);
+    for (let y = top + DOCK_LADDER_TREADS[1]; y > foot + 0.1; y -= DOCK_LADDER_TREADS[1] - DOCK_LADDER_TREADS[0]) add(DOCK_LADDER_RAIL_HALF * 2, 0.035, 0.07, tx, y, tz, yaw, LADDER_STEEL, 0);
   }
   if (!parts.length) return new THREE.BufferGeometry();
   return mergeParts(parts, ['position', 'normal', 'uv', 'color', 'glow']);

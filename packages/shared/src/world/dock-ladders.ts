@@ -12,6 +12,8 @@ export interface DockLadder {
   /** Out from the deck, toward the water (a unit vector along x or z). */
   nx: number;
   nz: number;
+  /** The deck's top it climbs to (game y; left out, the street's 0, as the city's timber docks). */
+  top?: number;
 }
 
 /** A fixture on an open dock edge: the point on the land's edge, the edge's axis, and which way the water is. */

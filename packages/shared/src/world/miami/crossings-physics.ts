@@ -1,7 +1,7 @@
 import { CROSSING_BOX, type ZonePiece, type ZoneCrossings } from '../../physics';
 import { runQuat, viaductColliders } from '../../viaduct-physics';
 import { crossingBoxes, type MiamiCrossing } from './crossings';
-import { marinaPieces } from './marina';
+import { marinaLayout, marinaPieces } from './marina';
 
 /**
  * Miami's crossings as the physics takes them (Physics.openZone): their collider pieces and roads. Its own module, with
@@ -62,6 +62,7 @@ const ZONE_CROSSINGS = new WeakMap<readonly MiamiCrossing[], ZoneCrossings>();
 export function zoneCrossings(crossings: readonly MiamiCrossing[]): ZoneCrossings {
   let z = ZONE_CROSSINGS.get(crossings);
   // With them Miami Beach Marina's docks, fingers and gangways (marina.ts): ground boxes, loaded and freed per tile.
-  if (!z) ZONE_CROSSINGS.set(crossings, (z = { pieces: [...crossingPieces(crossings), ...marinaPieces()], viaducts: crossings.map((m) => m.viaduct) }));
+  // And its ladders out of the water, which swimmers climb while the zone is open.
+  if (!z) ZONE_CROSSINGS.set(crossings, (z = { pieces: [...crossingPieces(crossings), ...marinaPieces()], viaducts: crossings.map((m) => m.viaduct), ladders: marinaLayout().ladders }));
   return z;
 }

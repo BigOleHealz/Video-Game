@@ -4,6 +4,7 @@ import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS } from '@game/shared/miami-crossings';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
+import { MiamiBoats } from './miami-boats';
 import type { MiamiTables } from './miami-tables';
 import { Districts } from './districts';
 import { ShopClerks } from './shop-clerks';
@@ -354,6 +355,8 @@ export class Room {
   tick = 0;
   /** Real Miami's lazy zone (docs/MIAMI-ISLAND.md): built near a player, freed when none is. */
   readonly miami: MiamiZone;
+  /** Miami Beach Marina's two boats players can take: there while the zone is awake (miami-boats.ts). */
+  readonly miamiBoats: MiamiBoats;
   /** Lazy destruction districts (districts.ts): built near a player or on a hit, freed when nobody is near. */
   readonly districts: Districts;
   /** The room's time of day (every client reads the hour from this and the tick). */
@@ -380,6 +383,7 @@ export class Room {
     provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
     this.sim = new Simulation(layout);
     this.miami = new MiamiZone(this.sim.physics, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), tables: options.miamiTables ?? null });
+    this.miamiBoats = new MiamiBoats(this.sim);
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
     warmRocks(layout.lands);
     this.sim.clock = () => this.tick;
@@ -1056,6 +1060,7 @@ export class Room {
     this.smuggling.dispose();
     this.fishing.dispose();
     this.ejections.dispose();
+    this.miamiBoats.dispose();
     this.miami.dispose();
     this.districts.dispose();
     this.sim.dispose();
@@ -1115,6 +1120,7 @@ export class Room {
     this.tick++;
     // Real Miami's colliders (and later its streets and people) exist only while a player is near it (miami-zone.ts).
     this.miami.update(this.zoneWatchers(), this.zoneHolders());
+    this.miamiBoats.step(this.miami.active);
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.

@@ -68,6 +68,7 @@ import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
 import { stripDressing } from './world/strip-dressing';
 import { HIGHWAY_EB, noseColliders } from './world/airport-interchange';
 import { BRIDGE_PARAPET, BRIDGE_RISE, bridgesOf, DECK_DEPTH, deckAt, deckHeight, deckSlabs, deckStations, frameTurn, leafOf, localFootprints, nearestTip, overBridge, PARAPET_HEIGHT, toLocal, toWorld, type Bridge } from './bridge';
+import type { DockLadder } from './world/dock-ladders';
 import { rampsIn, rampSurface, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH, type StuntRamp } from './world/stunts';
 import { coastWalls, seaWalls, BEACH_REACH, BEACH_SLOPE, DEEP_DEPTH, POCKET_ZONE, beachGround, carGround, type CarGround, FLOOR_DEPTH, SEAWALL_THICKNESS, seabedY, SEAWALL_TOP, WATER_LEVEL } from './water';
 
@@ -1493,8 +1494,12 @@ export class PhysicsWorld {
       this.groundSand.fill(0);
     }
     this.zonesOpen.set(zone, openZoneState(pieces, ++this.zoneOpens));
+    this.zoneLadders = crossings?.ladders ?? [];
     return true;
   }
+
+  /** The open zone's dock ladders (ZoneCrossings.ladders; Miami's marina): none while it's closed. */
+  zoneLadders: readonly DockLadder[] = [];
 
   /** Whether the zone is open (its pieces made or coming, and its buildings' meshes taken). */
   zoneOpen(zone: NonNullable<Land['zone']>): boolean {
@@ -1621,6 +1626,8 @@ export class PhysicsWorld {
     this.ground.delete(c.handle);
     this.rails.delete(c.handle);
     this.joinedWalls.delete(c.handle);
+    this.vehicleWalls.delete(c.handle);
+    this.carBlocks.delete(c.handle);
     this.world.removeCollider(c, false);
   }
 
@@ -1677,6 +1684,22 @@ export class PhysicsWorld {
         made.push(collider);
       }
     }
+    if (piece.vehicleBoxes) {
+      // Solid to vehicles only: CAR_ONLY keeps them out of the walkers' sweeps, vehicleWalls out of the swimmers' and
+      // the shots', and carBlocks keeps them in the road vehicles' (a boat's sweep meets every vehicle wall).
+      const b = piece.vehicleBoxes;
+      for (let k = 0; k < b.length; k += CROSSING_BOX) {
+        const collider = this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(b[k + 3]!, b[k + 4]!, b[k + 5]!)
+            .setTranslation(b[k]!, b[k + 1]!, b[k + 2]!)
+            .setRotation({ x: b[k + 6]!, y: b[k + 7]!, z: b[k + 8]!, w: b[k + 9]! }),
+        );
+        collider.setCollisionGroups(CAR_ONLY);
+        this.vehicleWalls.add(collider.handle);
+        this.carBlocks.add(collider.handle);
+        made.push(collider);
+      }
+    }
     if (piece.slabs) {
       // A zone's plain rectangles (none of Miami's today): a slab each, and the seawalls round them.
       for (const l of piece.slabs) {
@@ -1701,6 +1724,7 @@ export class PhysicsWorld {
     }
     for (const list of open.made.values()) for (const c of list) this.removeZoneCollider(c);
     this.zonesOpen.delete(zone);
+    this.zoneLadders = [];
     this.dirty = true;
     return true;
   }
@@ -3246,6 +3270,11 @@ export interface ZonePiece {
   walls?: Float32Array;
   /** Boxes (a crossing's stretch, crossings-physics.ts crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, flags (1 ground, ViaductCollider.joined << 1). */
   boxes?: Float32Array;
+  /**
+   * Boxes solid to vehicles only (CROSSING_BOX numbers each, flags unread): what stops a driven boat at a dock's edge
+   * or a finger (world/miami/marina.ts), where walkers and swimmers pass (under the deck) and shots fly on.
+   */
+  vehicleBoxes?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
   /**
@@ -3528,6 +3557,8 @@ export const CROSSING_BOX = 11;
 export interface ZoneCrossings {
   pieces: readonly ZonePiece[];
   viaducts: readonly Viaduct[];
+  /** The zone's dock ladders (world/miami/marina.ts): swimmers climb them while the zone is open (Physics.zoneLadders). */
+  ladders?: readonly DockLadder[];
 }
 
 const INDEXES = new WeakMap<readonly Viaduct[], WeakMap<ZoneCrossings, ViaductIndex>>();

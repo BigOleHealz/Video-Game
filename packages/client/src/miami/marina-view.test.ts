@@ -12,10 +12,11 @@ describe('Miami Beach Marina view (#1510)', () => {
     const view = new MarinaView(null, material, 'low');
     const meshes = view.group.children.filter((o) => (o as THREE.Mesh).isMesh) as THREE.Mesh[];
     expect(meshes.map((m) => m.name).sort()).toEqual(['miami-marina-docks', 'miami-marina-fixtures']);
-    // A bounded number of triangles for 500-odd slabs and 1,100-odd piles.
+    // A bounded number of triangles for 500-odd slabs, 1,100-odd piles and 90-odd ladders (~12k of it; the ticket's
+    // Low cap for the whole marina is 150k).
     const tris = meshes.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
     expect(tris).toBeGreaterThan(5_000);
-    expect(tris).toBeLessThan(40_000);
+    expect(tris).toBeLessThan(55_000);
     const geometries = meshes.map((m) => m.geometry);
     let freed = 0;
     for (const g of geometries) g.addEventListener('dispose', () => freed++);

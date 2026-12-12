@@ -357,14 +357,15 @@ function stepLadder(pid: number, p: PlayerState, ladder: DockLadder, world: Swim
   p.vz = (z - p.z) / dt;
   p.x = x;
   p.z = z;
-  p.y = Math.fround(SWIM_REST_Y + (0 - SWIM_REST_Y) * smooth(t / LADDER_UP));
+  const top = ladder.top ?? 0;
+  p.y = Math.fround(SWIM_REST_Y + (top - SWIM_REST_Y) * smooth(t / LADDER_UP));
   p.yaw = Math.atan2(nx, nz);
   p.move = left - 1;
   if (p.move <= 0) {
     const air = p.air;
     resetSwim(p);
     if (air !== undefined && air < BREATH) p.air = air;
-    p.y = 0;
+    p.y = Math.fround(top);
     p.vx = p.vz = 0;
   }
   world.physics.placeCharacter(pid, p.x, p.y, p.z);
