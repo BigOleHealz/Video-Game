@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, materialColor, positionLocal, sin, texture, time, uniform, uv, vec3 } from 'three/tsl';
-import { DECK_THICK, DECK_TOP, FUEL_HEAD, marinaLayout, MOORED_MODELS, type MarinaBoat, type MarinaLayout, type MooredModel } from '@game/shared/miami-crossings-code';
+import { DECK_THICK, DECK_TOP, deckTriangles, FUEL_HEAD, miamiMoorings, MOORED_MODELS, type MarinaBoat, type MarinaLayout, type MooredModel } from '@game/shared/miami-crossings-code';
 import { WATER_LEVEL } from '@game/shared';
 import type { AssetLibrary } from '../assets';
 
@@ -100,6 +100,68 @@ export function deckGeometry(layout: MarinaLayout): THREE.BufferGeometry {
     parts.push(box);
   }
   return mergeAll(parts);
+}
+
+/**
+ * The pier polygons (Miamarina's, the river's: harbour.ts) as one geometry: each a flat top at DECK_TOP over its water
+ * triangles (deckTriangles) and a DECK_THICK fascia round every face over the water. Uvs in metres, as the slabs'.
+ */
+export function deckPolygonGeometry(layout: MarinaLayout): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const uvs: number[] = [];
+  const bottom = DECK_TOP - DECK_THICK;
+  const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): void => {
+    pos.push(x, y, z);
+    nrm.push(nx, ny, nz);
+    uvs.push(u, v);
+  };
+  for (const d of layout.decks) {
+    const ring = d.ring;
+    const tri = deckTriangles(ring);
+    for (let k = 0; k < tri.length; k += 3) {
+      let [a, b, c] = [ring[tri[k]!]!, ring[tri[k + 1]!]!, ring[tri[k + 2]!]!];
+      // Face up (+Y): counter-clockwise seen from above is (b - a) x (c - a) with a negative z-x cross in three's axes.
+      if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0) [b, c] = [c, b];
+      for (const p of [a, b, c]) vert(p[0], DECK_TOP, p[1], 0, 1, 0, p[0] / 2, p[1] / 2);
+    }
+    // The ring's winding: its signed area says which side of each edge is outside.
+    let area = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [p, q] = [ring[i]!, ring[(i + 1) % ring.length]!];
+      area += p[0] * q[1] - q[0] * p[1];
+    }
+    const sign = area > 0 ? 1 : -1;
+    let along = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [p, q] = [ring[i]!, ring[(i + 1) % ring.length]!];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 0.01) continue;
+      const [nx, nz] = [(sign * (q[1] - p[1])) / len, (-sign * (q[0] - p[0])) / len];
+      const [u0, u1] = [along / 2, (along + len) / 2];
+      along += len;
+      const quad: [number, number, number, number][] = [
+        [p[0], DECK_TOP, p[1], u0],
+        [q[0], DECK_TOP, q[1], u1],
+        [q[0], bottom, q[1], u1],
+        [p[0], bottom, p[1], u0],
+      ];
+      // Outward normal (nx, 0, nz): order the two triangles so their cross product points along it.
+      const [e1x, e1z] = [q[0] - p[0], q[1] - p[1]];
+      // (q - p) x (down) = (e1x, 0, e1z) x (0, -1, 0) = (e1z, 0, -e1x)
+      const order = e1z * nx - e1x * nz > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+      for (const o of order) {
+        const [x, y, z, u] = quad[o]!;
+        vert(x, y, z, nx, 0, nz, u, (y - bottom) / 2);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(Array.from({ length: pos.length / 3 }, (_, i) => i));
+  return g;
 }
 
 /** The piles as one geometry: open cylinders from under the water to the deck's underside. */
@@ -247,10 +309,10 @@ export class MarinaView {
 
   constructor(assets: AssetLibrary | null, concrete: THREE.Material, tier: string) {
     this.group.name = 'miami-marina';
-    this.layout = marinaLayout();
+    this.layout = miamiMoorings();
     this.reach = REACH[tier] ?? REACH.medium!;
     // The decks and the piles under them in one concrete mesh: one draw.
-    const deck = mergeAll([deckGeometry(this.layout), pileGeometry(this.layout, DECK_TOP - DECK_THICK)]);
+    const deck = mergeAll([deckGeometry(this.layout), deckPolygonGeometry(this.layout), pileGeometry(this.layout, DECK_TOP - DECK_THICK)]);
     this.geometries.push(deck);
     const deckMesh = new THREE.Mesh(deck, concrete);
     deckMesh.name = 'miami-marina-docks';
