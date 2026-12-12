@@ -119,16 +119,16 @@ function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /** The fuel sign's canvas (its left quarter plain white, for the fixtures' other parts): the price board, no brand. */
 function fuelSignTexture(): THREE.Texture {
-  // No page (unit tests): a white texel.
-  if (typeof document === 'undefined') {
+  // No page or no 2D canvas (unit tests, a DOM without canvas): a white texel.
+  const c = typeof document === 'undefined' ? null : document.createElement('canvas');
+  const g = (c?.getContext as ((id: '2d') => CanvasRenderingContext2D | null) | undefined)?.call(c, '2d') ?? null;
+  if (!c || !g) {
     const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     t.needsUpdate = true;
     return t;
   }
-  const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
-  const g = c.getContext('2d')!;
   g.fillStyle = '#ffffff';
   g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#0d3f5c';
