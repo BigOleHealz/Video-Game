@@ -227,7 +227,8 @@ export class MiamiPolyView implements Skin {
     // Turned about its foot's middle (a drop, with a seeded lean), or about its hinge (a topple).
     const f = building.footprint;
     const mid = frameToWorld(building.poly!.frame, f.x, f.z);
-    const [px, py, pz] = topple ? [topple.x, topple.y, topple.z] : [mid.x, 0, mid.z];
+    const foot = miamiBaseY(this.d, building.poly!.b, this.field);
+    const [px, py, pz] = topple ? [topple.x, topple.y, topple.z] : [mid.x, foot, mid.z];
     block.pivot.position.set(px, py, pz);
     block.inner.position.set(-px, -py, -pz);
     block.topple = topple ?? null;

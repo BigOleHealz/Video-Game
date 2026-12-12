@@ -136,34 +136,47 @@ function wallDistance(p: Prism, x: number, z: number, nx: number, nz: number): n
   return best;
 }
 
-/** Which of a building's chunks hold a point: their boxes (each in its own turn), found through a grid over the ground. */
+/** Which of a building's chunks hold a point: their boxes (each in its own turn), found through bins over the building's own bounds. */
 class Finder {
-  private readonly cells = new Map<number, number[]>();
-  private static readonly CELL = 4;
+  /** A bin's side (m). */
+  private static readonly BIN = 4;
+  private readonly bins: number[][] = [];
+  private readonly x0: number;
+  private readonly z0: number;
+  private readonly nx: number;
+  private readonly nz: number;
 
-  constructor(private readonly chunks: readonly Chunk[], private readonly ox: number, private readonly oz: number) {
-    chunks.forEach((c, i) => {
+  constructor(private readonly chunks: readonly Chunk[]) {
+    const reach = chunks.map((c) => {
       const [cos, sin] = [Math.abs(Math.cos(c.yaw ?? 0)), Math.abs(Math.sin(c.yaw ?? 0))];
-      const [ex, ez] = [c.hx * cos + c.hz * sin + 0.01, c.hx * sin + c.hz * cos + 0.01];
-      for (let ix = this.cell(c.x - ex - ox); ix <= this.cell(c.x + ex - ox); ix++) {
-        for (let iz = this.cell(c.z - ez - oz); iz <= this.cell(c.z + ez - oz); iz++) {
-          const key = ix * 65536 + iz;
-          const list = this.cells.get(key);
-          if (list) list.push(i);
-          else this.cells.set(key, [i]);
-        }
+      return [c.hx * cos + c.hz * sin + 0.01, c.hx * sin + c.hz * cos + 0.01] as const;
+    });
+    let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+    chunks.forEach((c, i) => {
+      [x0, x1] = [Math.min(x0, c.x - reach[i]![0]), Math.max(x1, c.x + reach[i]![0])];
+      [z0, z1] = [Math.min(z0, c.z - reach[i]![1]), Math.max(z1, c.z + reach[i]![1])];
+    });
+    [this.x0, this.z0] = [chunks.length ? x0 : 0, chunks.length ? z0 : 0];
+    this.nx = chunks.length ? this.bin(x1 - x0) + 1 : 0;
+    this.nz = chunks.length ? this.bin(z1 - z0) + 1 : 0;
+    for (let i = 0; i < this.nx * this.nz; i++) this.bins.push([]);
+    chunks.forEach((c, i) => {
+      const [ex, ez] = reach[i]!;
+      for (let ix = this.bin(c.x - ex - x0); ix <= this.bin(c.x + ex - x0); ix++) {
+        for (let iz = this.bin(c.z - ez - z0); iz <= this.bin(c.z + ez - z0); iz++) this.bins[ix * this.nz + iz]!.push(i);
       }
     });
   }
 
-  private cell(v: number): number {
-    return Math.floor(v / Finder.CELL) + 16384;
+  private bin(v: number): number {
+    return Math.floor(v / Finder.BIN);
   }
 
   /** Adds to `out` every chunk but `self` that holds (x, y, z) and isn't in it yet. */
   at(x: number, y: number, z: number, self: number, out: number[]): void {
-    const list = this.cells.get(this.cell(x - this.ox) * 65536 + this.cell(z - this.oz));
-    if (!list) return;
+    const [ix, iz] = [this.bin(x - this.x0), this.bin(z - this.z0)];
+    if (ix < 0 || iz < 0 || ix >= this.nx || iz >= this.nz) return;
+    const list = this.bins[ix * this.nz + iz]!;
     for (const i of list) {
       if (i === self || out.includes(i)) continue;
       const c = this.chunks[i]!;
@@ -306,8 +319,11 @@ class Soup {
   }
 }
 
+/** A weld cell's key: three whole numbers within `WELD_HALF` of zero, each in its own 17 bits. */
+const WELD_HALF = 2 ** 16;
+const WELD_SPAN = 2 ** 17;
 function cellKey(ix: number, iy: number, iz: number): number {
-  return (ix + 65536) * 17179869184 + (iy + 65536) * 131072 + (iz + 65536);
+  return (ix + WELD_HALF) * WELD_SPAN * WELD_SPAN + (iy + WELD_HALF) * WELD_SPAN + (iz + WELD_HALF);
 }
 
 /** A building's prisms as the massing draws them (heights over its base). */
@@ -379,7 +395,7 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     return [BROKEN.r * s, BROKEN.g * s, BROKEN.b * s];
   };
 
-  const finder = new Finder(chunks, frame.ox, frame.oz);
+  const finder = new Finder(chunks);
   const faceLog: number[] = [];
   const faceRuns = new Uint32Array(chunks.length + 1);
   /**
