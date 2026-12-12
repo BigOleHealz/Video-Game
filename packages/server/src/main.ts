@@ -47,8 +47,13 @@ const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ?
 // BLAST_AT=x,y,z,seconds sets off one explosion there that long after each room opens (the e2e tower test's breach).
 // At a point in real Miami the seconds count from a player's arrival there instead (its buildings can't be hit while
 // the zone sleeps): join with ?at=x,z and the blast goes off that long after (Room.scheduled).
-const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
-const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
+// Several, separated by semicolons (BLAST_AT=x,y,z,s;x,y,z,s): each goes off once, by the same rule.
+const blasts = (process.env.BLAST_AT ?? '')
+  .split(';')
+  .map((one) => one.split(',').map(Number))
+  .filter((v) => v.length === 4 && v.every(Number.isFinite))
+  .map(([bx, by, bz, bs]) => ({ x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) }));
+const blastAt = blasts.length ? blasts : undefined;
 // GLASS_AT=x,y,z,r shoots out every window within r m of a point as each room opens (screenshots of climbing through).
 const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
 // FIRE_AT=x,y,z,seconds sets the building room nearest that point alight that long after each room opens (screenshots).

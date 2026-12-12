@@ -359,8 +359,8 @@ export class Room {
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
-  private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** An e2e server's scheduled blasts still to go off (BLAST_AT), each at a tick. */
+  private blastAt: { x: number; y: number; z: number; tick: number }[];
   /** An e2e or screenshot server's one scheduled topple (TOPPLE_AT): half a tower's street floor knocked out, at a tick. */
   private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
   /** The tick Miami's polygon buildings were given to the simulation in this wake of its zone, or -1 (scheduled). */
@@ -372,7 +372,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number; miamiTables?: MiamiTables | null } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number } | readonly { x: number; y: number; z: number; tick: number }[]; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number; miamiTables?: MiamiTables | null } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     // Real Miami's coast rings (25 KB, kept out of the client's first download: world/miami/lands.ts). The server holds
     // them from its first room on, before anything works out a ground, wall or distance from them. Idempotent.
@@ -414,7 +414,7 @@ export class Room {
     this.peds.populate();
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
-    this.blastAt = options.blastAt ?? null;
+    this.blastAt = options.blastAt ? ('x' in options.blastAt ? [options.blastAt] : [...options.blastAt]) : [];
     this.toppleAt = options.toppleAt ?? null;
     this.shipHits = options.shipHits ?? null;
     this.fireAt = options.fireAt ?? null;
@@ -1116,7 +1116,7 @@ export class Room {
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
-    if (this.blastAt || this.toppleAt) this.scheduled();
+    if (this.blastAt.length || this.toppleAt) this.scheduled();
     if (this.shipHits && this.tick === this.shipHits.tick) {
       // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
       const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
@@ -1423,7 +1423,7 @@ export class Room {
   }
 
   /**
-   * The e2e server's scheduled blast and topple (BLAST_AT, TOPPLE_AT), each once: at its tick of the room's life.
+   * The e2e server's scheduled blasts and topple (BLAST_AT, TOPPLE_AT), each once: at its tick of the room's life.
    *
    * In real Miami nothing can be hit while the zone sleeps, so there the time counts from the tick a player's arrival
    * gave the simulation Miami's buildings (`sim.miamiPolyOn`), not from the room's opening: a headless client that
@@ -1434,9 +1434,10 @@ export class Room {
     if (!this.sim.miamiPolyOn) this.polyOnAt = -1;
     else if (this.polyOnAt < 0) this.polyOnAt = this.tick;
     const due = (tick: number, miami: boolean): boolean => (miami && this.sim.miamiDestruction ? this.polyOnAt >= 0 && this.tick >= this.polyOnAt + tick : this.tick >= tick);
-    const blast = this.blastAt;
-    if (blast && due(blast.tick, miamiDistance(blast.x, blast.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH)) {
-      this.blastAt = null;
+    for (let i = 0; i < this.blastAt.length; i++) {
+      const blast = this.blastAt[i]!;
+      if (!due(blast.tick, miamiDistance(blast.x, blast.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH)) continue;
+      this.blastAt.splice(i--, 1);
       this.combat.blast(blast.x, blast.y, blast.z, this.tick);
     }
     const topple = this.toppleAt;

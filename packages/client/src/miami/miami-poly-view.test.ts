@@ -4,7 +4,7 @@ import { decodeBlockout, Destruction, MAINLAND, miamiBaseY, POLY_INDEX, type Chu
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
 import { MiamiBlockoutView } from './miami-blockout-view';
-import { brokenEdges, polyBlock, polyMesh, polyVisible, type PolyMesh } from './miami-poly-mesh';
+import { brokenEdges, FACE, FACE_LOOSE, polyBlock, polyMesh, polyVisible, type PolyMesh } from './miami-poly-mesh';
 import { MiamiPolyView } from './miami-poly-view';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
@@ -158,7 +158,14 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
     for (const gone of [0, 7, n - 1]) {
       const drawn = polyVisible(mesh, (i) => i !== gone, none, out);
       const own = mesh.index.subarray(mesh.runs[gone * 3]!, mesh.runs[gone * 3 + 2]!);
-      expect(drawn).toBe(all - (mesh.runs[gone * 3 + 1]! - mesh.runs[gone * 3]!));
+      // Gone: its own faces, every one. Come: the broken edges of the chunks that lay against it, and only those.
+      let uncovered = 0;
+      for (let f = 0; f < mesh.faces.length; f += FACE) {
+        const against = [...mesh.faces.subarray(f + 2, f + FACE)];
+        if (against.includes(gone) && !(mesh.faces[f]! >= mesh.runs[gone * 3]! && mesh.faces[f]! < mesh.runs[gone * 3 + 2]!)) uncovered += mesh.faces[f + 1]! - mesh.faces[f]!;
+      }
+      expect(uncovered).toBeGreaterThan(0);
+      expect(drawn).toBe(all - (mesh.runs[gone * 3 + 1]! - mesh.runs[gone * 3]!) + uncovered);
       // Its vertices are its own (no face shares one with another chunk's), and none of them is drawn.
       const mine = new Set(own);
       expect(out.subarray(0, drawn).some((v) => mine.has(v))).toBe(false);
@@ -189,10 +196,91 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
       else if (far(c) < 2) expect(edges[i], `${c.kind} ${far(c).toFixed(2)} m from the hole`).toBe(1);
       else if (far(c) > 12) expect(edges[i]).toBe(0);
     }
+    // Face by face: a standing piece shows a broken edge only where the piece it lay against is the one that fell.
+    // The wall beside the hole shows the end that faced it and keeps its other end, its top and its foot hidden.
+    const mesh = meshOf(dest, b);
+    const out = new Uint32Array(mesh.index.length);
+    const drawn = new Set<number>();
+    const n = polyVisible(mesh, alive, edges, out);
+    for (let k = 0; k < n; k += 3) drawn.add(out[k]! * 4294967296 + out[k + 1]! * 65536 + out[k + 2]!);
+    const shownFace = (f: number): boolean => drawn.has(mesh.index[mesh.faces[f]!]! * 4294967296 + mesh.index[mesh.faces[f]! + 1]! * 65536 + mesh.index[mesh.faces[f]! + 2]!);
+    const gone = wall.id - b.first;
+    let [uncovered, hidden, loose] = [0, 0, 0];
+    for (let i = 0; i < b.count; i++) {
+      if (i === gone) continue;
+      for (let f = mesh.faceRuns[i]! * FACE; f < mesh.faceRuns[i + 1]! * FACE; f += FACE) {
+        const against = [...mesh.faces.subarray(f + 2, f + FACE)];
+        if (against[0] === FACE_LOOSE) {
+          loose++;
+          expect(shownFace(f)).toBe(edges[i] === 1);
+        } else if (against.includes(gone)) {
+          uncovered++;
+          expect(shownFace(f)).toBe(true);
+        } else {
+          hidden++;
+          expect(shownFace(f)).toBe(false);
+        }
+      }
+    }
+    // The walls either side of it, the one over it and the floor it stood on (or thereabouts), of some hundreds.
+    expect(uncovered).toBeGreaterThanOrEqual(3);
+    expect(uncovered).toBeLessThan(12);
+    expect(hidden).toBeGreaterThan(300);
+    // Few faces lie against nothing (a panel's free end).
+    expect(loose).toBeLessThan(hidden / 5);
     // Nothing down: no edges at all.
     const whole = fresh();
     const w = cut(whole, TURNED);
     expect(brokenEdges(w.poly!.rule, () => true, w.poly!.cell, w.plan.storeys.floorHeight).some((v) => v)).toBe(false);
+  });
+
+  it.each([[TURNED], [TOWER]])('%s: nothing inside it lies in, or in front of, the plane of an outside face', (id) => {
+    // What went wrong in the first screenshots: a plaster face ending in the next wall's outer face at a corner, a
+    // ceiling running 4 mm out through the wall, a broken edge's rim in the wall's plane. Each showed through the
+    // outside as a dotted line. Both buildings are convex boxes, so every inside vertex must be behind every outside
+    // plane, by a few millimetres at least.
+    const dest = fresh();
+    const b = cut(dest, id);
+    const mesh = meshOf(dest, b);
+    // (Each outside triangle's own plane, tested against what lies within a few metres of it: the mesh is in float32
+    // at world coordinates, so a plane carried across the whole building is millimetres out.)
+    const planes: { n: THREE.Vector3; d: number; mid: THREE.Vector3 }[] = [];
+    const isOutside = new Set<number>();
+    for (const start of mesh.outside) {
+      isOutside.add(start);
+      const t = tri(mesh.position, mesh.color, mesh.index, start);
+      if (area(t) < 0.5) continue;
+      planes.push({ n: t.n, d: t.n.dot(t.p[0]!), mid: new THREE.Vector3().add(t.p[0]!).add(t.p[1]!).add(t.p[2]!).divideScalar(3) });
+    }
+    expect(planes.length).toBeGreaterThan(mesh.outside.length * 0.8);
+    let [checked, bad, nearest] = [0, 0, -Infinity];
+    const v = new THREE.Vector3();
+    const chunks = dest.chunksOf(b);
+    /** Which piece a triangle is of: the floor on the ground, or a chunk's kind and whether it is a broken edge. */
+    const what = (i: number): string => {
+      if (i < mesh.pad) return 'ground floor';
+      for (let c = 0; c < b.count; c++) if (i >= mesh.runs[c * 3]! && i < mesh.runs[c * 3 + 2]!) return `${chunks[c]!.kind}${i >= mesh.runs[c * 3 + 1]! ? ' edge' : ''}`;
+      return '?';
+    };
+    const kinds = new Map<string, number>();
+    for (let i = 0; i < mesh.index.length; i += 3) {
+      if (isOutside.has(i)) continue;
+      for (let k = 0; k < 3; k++) {
+        v.fromArray(mesh.position, mesh.index[i + k]! * 3);
+        checked++;
+        for (const q of planes) {
+          if (q.mid.distanceToSquared(v) > 9) continue;
+          const off = q.n.dot(v) - q.d;
+          nearest = Math.max(nearest, off);
+          if (off > -0.003) {
+            bad++;
+            kinds.set(what(i), Math.max(kinds.get(what(i)) ?? -Infinity, off));
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(mesh.outside.length * 3);
+    expect(bad, `${bad} inside corners within 3 mm of an outside plane or past it (the nearest ${nearest.toFixed(4)} m): ${[...kinds].map(([k, o]) => `${k} ${o.toFixed(4)}`).join(', ')}`).toBe(0);
   });
 
   it('keeps a wall\'s inner face inside the outline at a corner sharper than a right angle', () => {

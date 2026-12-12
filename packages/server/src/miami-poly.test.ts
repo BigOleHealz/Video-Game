@@ -262,6 +262,32 @@ describe("an e2e server's scheduled blast and topple (BLAST_AT, TOPPLE_AT) in Mi
     room.dispose();
   }, 120_000);
 
+  it('several blasts each go off once, at their own time after the arrival', async () => {
+    const [first, second] = [outside(polyAt(TURNED), 0.3, 1.5), outside(polyAt(TOWER), 0.3, 1.5)];
+    const room = new Room(CITY_WITH_BASE, { ...quiet, blastAt: [{ ...first, tick: 30 }, { ...second, tick: 60 }] });
+    const d = room.sim.destruction;
+    room.addPlayer();
+    for (let i = 0; i < 100; i++) room.step();
+    expect(d.order.length).toBe(0);
+    await wakeAt(room, polyAt(TURNED));
+    const given = room.tick;
+    while (room.tick < given + 32) room.step();
+    const downIn = (id: string): number => d.order.filter((c) => polyOfChunk(c) === polyAt(id)).length;
+    // The first: a hole in the low building, the tower untouched until its own time.
+    expect(downIn(TURNED)).toBeGreaterThan(0);
+    // (The clock started when the zone got its buildings, a few ticks before wakeAt returned.)
+    while (room.tick < given + 45) room.step();
+    expect(downIn(TOWER)).toBe(0);
+    while (room.tick < given + 62) room.step();
+    expect(downIn(TOWER)).toBeGreaterThan(0);
+    // Neither goes off again: once what they broke has come down, nothing more falls.
+    for (let i = 0; i < 150; i++) room.step();
+    const settled = [downIn(TURNED), downIn(TOWER)];
+    for (let i = 0; i < 150; i++) room.step();
+    expect([downIn(TURNED), downIn(TOWER)]).toEqual(settled);
+    room.dispose();
+  }, 120_000);
+
   it('at a kit building go off at their tick of the room, as before', () => {
     const room = new Room(CITY_WITH_BASE, { ...quiet, blastAt: { x: 8, y: 13.4, z: 42, tick: 20 } });
     for (let i = 0; i < 19; i++) room.step();

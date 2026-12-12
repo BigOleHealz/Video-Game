@@ -96,7 +96,7 @@ export interface GameServerOptions {
   /** Where the built Miami data tables are (tests); by default STATIC_DIR's game-assets/, else dist-assets/ (miami-tables.ts). null: none. */
   miamiTablesDir?: string | null;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
-  blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
+  blastAt?: { x: number; y: number; z: number; tick: number } | readonly { x: number; y: number; z: number; tick: number }[] | undefined;
   toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | undefined;
   glassAt?: { x: number; y: number; z: number; r: number } | undefined;
   fireAt?: { x: number; y: number; z: number; tick: number } | undefined;

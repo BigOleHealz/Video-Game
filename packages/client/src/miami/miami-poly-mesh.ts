@@ -30,6 +30,10 @@ const WELD = 0.004;
 const WELD_CELL = 0.008;
 /** How far (m) a wall's inner face is drawn back from an end that would stand outside the outline (a corner sharper than a right angle), a step at a time. */
 const TRIM_STEP = 0.05;
+/** The floor on the ground stops this far inside the massing's outline (m): inside the walls' thickness wherever the fracture's straightened outline lies (up to 0.1 m either side of the massing's). */
+const PAD_INSET = 0.17;
+/** A point this far in front of an outer face's plane or nearer (m) is taken to be the building's, wrongly outside; further out it is another part's. */
+const OUTER_REACH = 0.08;
 const TRIM_MOST = 1.2;
 
 /** Interior tones (sRGB), in the family of the kit's rooms (kit/interior.ts) and the debris' core (destruction-view.ts). */
@@ -54,7 +58,21 @@ export interface PolyMesh {
   runs: Uint32Array;
   /** Where each of the outside faces' triangles starts in `index` (the faces that are the massing's: tests and the debug readout). */
   outside: Uint32Array;
+  /**
+   * The broken edges, face by face, FACE entries each: where it starts and ends in `index`, then up to FACE - 2 of the
+   * chunks it lies against (by id - first; -1 pads). It is drawn while its own chunk stands and one of those is down.
+   * A first neighbour of FACE_LOOSE: it lies against none (a panel's free end), and is drawn when anything beside its
+   * chunk is down (brokenEdges).
+   */
+  faces: Int32Array;
+  /** Per chunk, and one past the last: where its faces start in `faces` (in faces, not entries). */
+  faceRuns: Uint32Array;
 }
+
+/** Entries per face in PolyMesh.faces. */
+export const FACE = 8;
+/** PolyMesh.faces: a face that lies against no other chunk. */
+export const FACE_LOOSE = -2;
 
 function hash(id: string): number {
   let h = 2166136261;
@@ -115,6 +133,112 @@ function wallDistance(p: Prism, x: number, z: number, nx: number, nz: number): n
     }
   }
   return best;
+}
+
+/** Which of a building's chunks hold a point: their boxes (each in its own turn), found through a grid over the ground. */
+class Finder {
+  private readonly cells = new Map<number, number[]>();
+  private static readonly CELL = 4;
+
+  constructor(private readonly chunks: readonly Chunk[], private readonly ox: number, private readonly oz: number) {
+    chunks.forEach((c, i) => {
+      const [cos, sin] = [Math.abs(Math.cos(c.yaw ?? 0)), Math.abs(Math.sin(c.yaw ?? 0))];
+      const [ex, ez] = [c.hx * cos + c.hz * sin + 0.01, c.hx * sin + c.hz * cos + 0.01];
+      for (let ix = this.cell(c.x - ex - ox); ix <= this.cell(c.x + ex - ox); ix++) {
+        for (let iz = this.cell(c.z - ez - oz); iz <= this.cell(c.z + ez - oz); iz++) {
+          const key = ix * 65536 + iz;
+          const list = this.cells.get(key);
+          if (list) list.push(i);
+          else this.cells.set(key, [i]);
+        }
+      }
+    });
+  }
+
+  private cell(v: number): number {
+    return Math.floor(v / Finder.CELL) + 16384;
+  }
+
+  /** Adds to `out` every chunk but `self` that holds (x, y, z) and isn't in it yet. */
+  at(x: number, y: number, z: number, self: number, out: number[]): void {
+    const list = this.cells.get(this.cell(x - this.ox) * 65536 + this.cell(z - this.oz));
+    if (!list) return;
+    for (const i of list) {
+      if (i === self || out.includes(i)) continue;
+      const c = this.chunks[i]!;
+      if (Math.abs(y - c.y) > c.hy + 0.001) continue;
+      const [dx, dz] = [x - c.x, z - c.z];
+      if (c.yaw === undefined) {
+        if (Math.abs(dx) <= c.hx + 0.001 && Math.abs(dz) <= c.hz + 0.001) out.push(i);
+        continue;
+      }
+      const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
+      if (Math.abs(dx * cos - dz * sin) <= c.hx + 0.001 && Math.abs(dx * sin + dz * cos) <= c.hz + 0.001) out.push(i);
+    }
+  }
+}
+
+/** How far past a broken edge's face (m), and how far short of it, a chunk must reach to count as lying against it. */
+const PROBE_OUT = 0.1;
+const PROBE_IN = 0.05;
+
+/**
+ * The outer faces of a cut building's wall pieces, as the mesh draws them (the fracture's own outline, not the
+ * massing's): what keeps everything else behind them. A face of another colour that ends in an outer face's plane,
+ * or a hair in front of it, shows through it as a dotted line.
+ */
+class Outer {
+  /** Per wall piece: one end (x, z), the way along it (unit), its length, its outward normal, its bottom and top. */
+  private readonly segs: number[] = [];
+
+  add(x: number, z: number, ux: number, uz: number, length: number, nx: number, nz: number, y0: number, y1: number): void {
+    this.segs.push(x, z, ux, uz, length, nx, nz, y0, y1);
+  }
+
+  /**
+   * (x, z), between heights y0 and y1, moved back until it is at least `margin` behind every outer face it stood in
+   * the plane of (or within OUTER_REACH in front of). Most points come back unmoved.
+   */
+  settle(x: number, z: number, y0: number, y1: number, margin: number): [number, number] {
+    const s = this.segs;
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (let i = 0; i < s.length; i += 9) {
+        if (s[i + 8]! <= y0 + 0.01 || s[i + 7]! >= y1 - 0.01) continue;
+        const [dx, dz] = [x - s[i]!, z - s[i + 1]!];
+        const t = dx * s[i + 2]! + dz * s[i + 3]!;
+        if (t < -0.02 || t > s[i + 4]! + 0.02) continue;
+        const off = dx * s[i + 5]! + dz * s[i + 6]!;
+        if (off <= -margin || off > OUTER_REACH) continue;
+        x -= s[i + 5]! * (off + margin);
+        z -= s[i + 6]! * (off + margin);
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    return [x, z];
+  }
+
+  /** Whether (x, z) is already there: `margin` behind every outer face near it. */
+  clear(x: number, z: number, y0: number, y1: number, margin: number): boolean {
+    const [sx, sz] = this.settle(x, z, y0, y1, margin);
+    return sx === x && sz === z;
+  }
+}
+
+/** A ring drawn in by `by` m (each corner along its mitre, no further than three times that): `sign` as Prism.signs. */
+function inset(ring: Ring, sign: number, by: number): Ring {
+  const n = ring.length;
+  const out: Ring = [];
+  for (let i = 0; i < n; i++) {
+    const [a, b, c] = [ring[(i + n - 1) % n]!, ring[i]!, ring[(i + 1) % n]!];
+    const [l1, l2] = [Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, Math.hypot(c[0] - b[0], c[1] - b[1]) || 1];
+    // Each edge's inward normal (the massing's outward one, turned round).
+    const [n1x, n1z, n2x, n2z] = [(-sign * (b[1] - a[1])) / l1, (sign * (b[0] - a[0])) / l1, (-sign * (c[1] - b[1])) / l2, (sign * (c[0] - b[0])) / l2];
+    const k = Math.min(3, 1 / Math.max(0.05, 1 + n1x * n2x + n1z * n2z));
+    out.push([b[0] + (n1x + n2x) * k * by, b[1] + (n1z + n2z) * k * by]);
+  }
+  return out;
 }
 
 /** Grows the mesh's arrays. */
@@ -235,7 +359,8 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
   // where the land's paving would be).
   for (const p of prisms) {
     if (p.raised) continue;
-    const cap = prismCap(p.rings);
+    // (Drawn in from the outline, into the walls' thickness: the fracture's outline is not quite the massing's.)
+    const cap = prismCap(p.rings.map((ring, r) => inset(ring, p.signs[r]!, PAD_INSET)));
     const v0 = soup.pos.length / 3;
     for (const [x, z] of cap.ring) {
       soup.pos.push(x, base + PAD_Y, z);
@@ -253,10 +378,35 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     return [BROKEN.r * s, BROKEN.g * s, BROKEN.b * s];
   };
 
+  const finder = new Finder(chunks, frame.ox, frame.oz);
+  const faceLog: number[] = [];
+  const faceRuns = new Uint32Array(chunks.length + 1);
+  /**
+   * One broken edge of chunk `i`: `draw` adds its face, `probes` (flat xyz) are points just past it and just short of
+   * it, and the chunks that hold one are the ones it lies against. `loose`: what it is when it lies against none
+   * (true: drawn beside any fall; false: never, a face nothing can uncover).
+   */
+  const edge = (i: number, probes: readonly number[], draw: () => void, loose = true): void => {
+    const against: number[] = [];
+    for (let k = 0; k < probes.length; k += 3) finder.at(probes[k]!, probes[k + 1]!, probes[k + 2]!, i, against);
+    if (!against.length && !loose) return;
+    const start = soup.idx.length;
+    draw();
+    faceLog.push(start, soup.idx.length);
+    for (let k = 0; k < FACE - 2; k++) faceLog.push(against.length ? (against[k] ?? -1) : k === 0 ? FACE_LOOSE : -1);
+  };
+  const outer = new Outer();
+  for (const c of chunks) {
+    if (c.kind !== 'wall') continue;
+    const [cos, sin] = [Math.cos(c.yaw ?? 0), Math.sin(c.yaw ?? 0)];
+    outer.add(c.x - c.hx * cos + c.hz * sin, c.z + c.hx * sin + c.hz * cos, cos, -sin, 2 * c.hx, sin, cos, c.y - c.hy, c.y + c.hy);
+  }
+
   for (let i = 0; i < chunks.length; i++) {
     if (i > 0 && i % SLICE === 0) yield;
     const c = chunks[i]!;
     runs[i * 3] = soup.idx.length;
+    faceRuns[i] = faceLog.length / FACE;
     const yaw = c.yaw ?? 0;
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
     /** A point of the chunk's own turn (lx along it, lz across) in the world. */
@@ -294,29 +444,47 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
       soup.face([...a0, ...a1, ...a2, ...a3], sin, 0, cos, [tone.r * sl, tone.g * sl, tone.b * sl, tone.r * sl, tone.g * sl, tone.b * sl, tone.r * sh, tone.g * sh, tone.b * sh, tone.r * sh, tone.g * sh, tone.b * sh], true);
       // The inner face (plaster), drawn back from an end that would stand outside the outline.
       const inner = -c.hz + INSET;
+      // (A step short of the next wall's outer face at a corner, not in it: its last millimetres would show through.)
       const trim = (end: -1 | 1): number => {
         let h = c.hx;
         for (let t = 0; t < TRIM_MOST && h > 0.1; t += TRIM_STEP, h -= TRIM_STEP) {
-          const [px, pz] = at(end * h, inner);
-          if (inSolid(prism, px, pz)) break;
+          const [px, pz] = at(end * (h + TRIM_STEP), inner);
+          const [qx, qz] = at(end * h, inner);
+          if (outer.clear(px, pz, y0, y1, 0.02) && inSolid(prism, qx, qz)) break;
         }
         return end * h;
       };
       const [e0, e1] = [trim(-1), trim(1)];
       const [i0x, i0z] = at(e0 - LAP, inner);
       const [i1x, i1z] = at(e1 + LAP, inner);
-      soup.face([i0x, y0 - LAP, i0z, i1x, y0 - LAP, i1z, i1x, y1 + LAP, i1z, i0x, y1 + LAP, i0z], -sin, 0, -cos, plaster);
+      // (It laps over the rows above and below, but never through the roof or a raised part's underside.)
+      const j1 = y1 - base >= prism.top - 0.02 ? y1 - INSET : y1 + LAP;
+      const j0 = prism.raised && y0 - base <= prism.bottom + 0.02 ? y0 + INSET : y0 - LAP;
+      soup.face([i0x, j0, i0z, i1x, j0, i1z, i1x, j1, i1z, i0x, j1, i0z], -sin, 0, -cos, plaster);
       runs[i * 3 + 1] = soup.idx.length;
       // Its broken edges: top, bottom and both ends, between the outer face and the inner one.
-      const [q0x, q0z] = at(-c.hx + WALL_INSET, c.hz);
-      const [q1x, q1z] = at(c.hx - WALL_INSET, c.hz);
-      const [r0x, r0z] = at(e0 + WALL_INSET, inner);
-      const [r1x, r1z] = at(e1 - WALL_INSET, inner);
+      // (Every edge of them a hair inside the wall's two faces and its top: an edge lying in a face's plane shows
+      // through it as a dotted line, on a standing wall's seams as much as round a hole.)
+      const [q0x, q0z] = at(-c.hx + WALL_INSET, c.hz - INSET);
+      const [q1x, q1z] = at(c.hx - WALL_INSET, c.hz - INSET);
+      const [r0x, r0z] = at(e0 + WALL_INSET, inner + INSET);
+      const [r1x, r1z] = at(e1 - WALL_INSET, inner + INSET);
       const [t0, t1] = [y0 + WALL_INSET, y1 - WALL_INSET];
-      soup.face([q0x, t1, q0z, q1x, t1, q1z, r1x, t1, r1z, r0x, t1, r0z], 0, 1, 0, broken(c.id, 0));
-      if (!grounded) soup.face([q0x, t0, q0z, q1x, t0, q1z, r1x, t0, r1z, r0x, t0, r0z], 0, -1, 0, broken(c.id, 1));
-      soup.face([q0x, lo, q0z, r0x, lo, r0z, r0x, y1, r0z, q0x, y1, q0z], -cos, 0, sin, broken(c.id, 2));
-      soup.face([q1x, lo, q1z, r1x, lo, r1z, r1x, y1, r1z, q1x, y1, q1z], cos, 0, -sin, broken(c.id, 3));
+      const [s0, s1] = [grounded ? lo : y0 + INSET, y1 - INSET];
+      // (What each lies against: the wall over it or the roof it carries, the wall or the floor under it, the next
+      // wall along or the one round the corner.)
+      const [h0x, h0z] = at(-c.hx / 2, 0);
+      const [h1x, h1z] = at(c.hx / 2, 0);
+      const over = (y: number): number[] => [h0x, y, h0z, h1x, y, h1z];
+      edge(i, [...over(y1 + PROBE_OUT), ...over(y1 - PROBE_IN)], () => soup.face([q0x, t1, q0z, q1x, t1, q1z, r1x, t1, r1z, r0x, t1, r0z], 0, 1, 0, broken(c.id, 0)));
+      if (!grounded) edge(i, [...over(y0 - PROBE_OUT), ...over(y0 + PROBE_IN)], () => soup.face([q0x, t0, q0z, q1x, t0, q1z, r1x, t0, r1z, r0x, t0, r0z], 0, -1, 0, broken(c.id, 1)));
+      const beside = (end: -1 | 1): number[] => {
+        const [ox, oz] = at(end * (c.hx + PROBE_OUT), 0);
+        const [ix, iz] = at(end * (c.hx - PROBE_IN), 0);
+        return [ox, c.y, oz, ix, c.y, iz];
+      };
+      edge(i, beside(-1), () => soup.face([q0x, s0, q0z, r0x, s0, r0z, r0x, s1, r0z, q0x, s1, q0z], -cos, 0, sin, broken(c.id, 2)));
+      edge(i, beside(1), () => soup.face([q1x, s0, q1z, r1x, s0, r1z, r1x, s1, r1z, q1x, s1, q1z], cos, 0, -sin, broken(c.id, 3)));
     } else if (c.kind === 'partition') {
       // Its two broad faces (plaster), then its edges.
       const along = c.hx >= c.hz;
@@ -325,22 +493,29 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
       const pt = (l: number, t: number): [number, number] => (along ? at(l, t) : at(t, l));
       const [nx, nz] = along ? [sin, cos] : [cos, -sin];
       for (const side of [1, -1]) {
-        const [p0x, p0z] = pt(-hl - LAP, side * (ht - INSET));
-        const [p1x, p1z] = pt(hl + LAP, side * (ht - INSET));
+        // (A panel runs out to the outline through the wall's thickness: its faces stop a hair inside the outer face.)
+        const [p0x, p0z] = outer.settle(...pt(-hl - LAP, side * (ht - INSET)), y0, y1, INSET);
+        const [p1x, p1z] = outer.settle(...pt(hl + LAP, side * (ht - INSET)), y0, y1, INSET);
         soup.face([p0x, y0 - PANEL_LAP, p0z, p1x, y0 - PANEL_LAP, p1z, p1x, y1 + PANEL_LAP, p1z, p0x, y1 + PANEL_LAP, p0z], side * nx, 0, side * nz, panel);
       }
       runs[i * 3 + 1] = soup.idx.length;
       const [lx, lz] = along ? [cos, -sin] : [sin, cos];
+      // (Inside its two broad faces by a hair, like a wall's.)
+      const hw = Math.max(0.01, ht - 2 * INSET);
       for (const end of [1, -1]) {
-        const [p0x, p0z] = pt(end * (hl - INSET), -ht);
-        const [p1x, p1z] = pt(end * (hl - INSET), ht);
-        soup.face([p0x, y0, p0z, p1x, y0, p1z, p1x, y1, p1z, p0x, y1, p0z], end * lx, 0, end * lz, broken(c.id, end + 1));
+        const [p0x, p0z] = pt(end * (hl - 2 * INSET), -hw);
+        const [p1x, p1z] = pt(end * (hl - 2 * INSET), hw);
+        const [ox, oz] = pt(end * (hl + PROBE_OUT), 0);
+        const [nx2, nz2] = pt(end * (hl - PROBE_IN), 0);
+        edge(i, [ox, c.y, oz, nx2, c.y, nz2], () => soup.face([p0x, y0, p0z, p1x, y0, p1z, p1x, y1, p1z, p0x, y1, p0z], end * lx, 0, end * lz, broken(c.id, end + 1)));
       }
-      const [p0x, p0z] = pt(-hl, -ht);
-      const [p1x, p1z] = pt(hl, -ht);
-      const [p2x, p2z] = pt(hl, ht);
-      const [p3x, p3z] = pt(-hl, ht);
-      soup.face([p0x, y1 - INSET, p0z, p1x, y1 - INSET, p1z, p2x, y1 - INSET, p2z, p3x, y1 - INSET, p3z], 0, 1, 0, broken(c.id, 4));
+      const [p0x, p0z] = pt(-hl + 2 * INSET, -hw);
+      const [p1x, p1z] = pt(hl - 2 * INSET, -hw);
+      const [p2x, p2z] = pt(hl - 2 * INSET, hw);
+      const [p3x, p3z] = pt(-hl + 2 * INSET, hw);
+      const [m0x, m0z] = pt(-hl / 2, 0);
+      const [m1x, m1z] = pt(hl / 2, 0);
+      edge(i, [m0x, y1 + PROBE_OUT, m0z, m1x, y1 + PROBE_OUT, m1z], () => soup.face([p0x, y1 - INSET, p0z, p1x, y1 - INSET, p1z, p2x, y1 - INSET, p2z, p3x, y1 - INSET, p3z], 0, 1, 0, broken(c.id, 4)));
     } else {
       // A floor or roof tile: its exact shape (its box, or its convex pieces), top and underside, then its sides.
       const shapes: (readonly (readonly [number, number])[])[] = c.pieces ? [...c.pieces] : [[at(-c.hx, -c.hz), at(c.hx, -c.hz), at(c.hx, c.hz), at(-c.hx, c.hz)]];
@@ -355,17 +530,14 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
         let [mx, mz] = [0, 0];
         for (const [x, z] of shape) [mx, mz] = [mx + x / shape.length, mz + z / shape.length];
         for (const [x, z] of shape) {
+          // (A floor's top and a ceiling run a hair past their edges, away from the piece's middle, to lap over the
+          // next piece; a corner on the outline is drawn in behind the wall's outer face instead.)
+          const far = Math.hypot(x - mx, z - mz) || 1;
+          const [lx, lz] = isRoof && under ? [x, z] : outer.settle(x + ((x - mx) / far) * LAP, z + ((z - mz) / far) * LAP, y0, y1, INSET);
           if (isRoof) top.push(...soup.weld(x, y1, z));
-          else {
-            // (A floor's top runs a hair past its edges, away from its middle.)
-            const far = Math.hypot(x - mx, z - mz) || 1;
-            top.push(x + ((x - mx) / far) * LAP, y1 - INSET, z + ((z - mz) / far) * LAP);
-          }
+          else top.push(lx, y1 - INSET, lz);
           if (under) bottom.push(...soup.weld(x, y0, z));
-          else {
-            const far = Math.hypot(x - mx, z - mz) || 1;
-            bottom.push(x + ((x - mx) / far) * LAP, y0 + INSET, z + ((z - mz) / far) * LAP);
-          }
+          else bottom.push(lx, y0 + INSET, lz);
         }
         soup.face(top, 0, 1, 0, isRoof ? roof : floor, isRoof);
         soup.face(bottom, 0, -1, 0, under ? roof : ceiling, under);
@@ -383,14 +555,26 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
           // Facing away from the piece's middle, a hair inside it.
           let [nx, nz] = [(bz - az) / len, -(bx - ax) / len];
           if (nx * ((ax + bx) / 2 - mx) + nz * ((az + bz) / 2 - mz) < 0) [nx, nz] = [-nx, -nz];
-          const [ix, iz] = [-nx * INSET, -nz * INSET];
-          soup.face([ax + ix, y0, az + iz, bx + ix, y0, bz + iz, bx + ix, y1, bz + iz, ax + ix, y1, az + iz], nx, 0, nz, broken(c.id, k++));
+          // (From its underside's face to its top's, and behind the walls' outer faces at its ends.)
+          const [b0, b1] = [y0 + INSET, y1 - INSET];
+          const [sax, saz] = outer.settle(ax - nx * INSET, az - nz * INSET, y0, y1, INSET);
+          const [sbx, sbz] = outer.settle(bx - nx * INSET, bz - nz * INSET, y0, y1, INSET);
+          // What it lies against: the tile beside it, or the wall it runs under. (None: an edge between two pieces of
+          // the one tile, which nothing uncovers.)
+          const probes: number[] = [];
+          for (const f of [0.25, 0.75]) {
+            const [px, pz] = [ax + (bx - ax) * f, az + (bz - az) * f];
+            probes.push(px + nx * PROBE_OUT, c.y, pz + nz * PROBE_OUT, px - nx * PROBE_IN, c.y, pz - nz * PROBE_IN);
+          }
+          const shade = broken(c.id, k++);
+          edge(i, probes, () => soup.face([sax, b0, saz, sbx, b0, sbz, sbx, b1, sbz, sax, b1, saz], nx, 0, nz, shade), shapes.length === 1);
         }
       }
     }
     runs[i * 3 + 2] = soup.idx.length;
   }
-  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index: Uint32Array.from(soup.idx), pad, runs, outside: Uint32Array.from(soup.outside) };
+  faceRuns[chunks.length] = faceLog.length / FACE;
+  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index: Uint32Array.from(soup.idx), pad, runs, outside: Uint32Array.from(soup.outside), faces: Int32Array.from(faceLog), faceRuns };
 }
 
 /** polyMeshBuild in one go (tests, and a fall that can't wait for the frames). */
@@ -438,7 +622,8 @@ export function brokenEdges(rule: readonly Chunk[], alive: (i: number) => boolea
 
 /**
  * Writes what is drawn of a cut building to the front of `out`: the floor on the ground, each standing chunk's faces,
- * and its broken edges where `edges` says so. Returns how many indices to draw.
+ * and each of its broken edges that a fallen chunk has uncovered (PolyMesh.faces; `edges`, from brokenEdges, decides
+ * the few that lie against nothing). Returns how many indices to draw.
  */
 export function polyVisible(mesh: PolyMesh, alive: (i: number) => boolean, edges: Uint8Array, out: Uint32Array): number {
   out.set(mesh.index.subarray(0, mesh.pad));
@@ -446,10 +631,22 @@ export function polyVisible(mesh: PolyMesh, alive: (i: number) => boolean, edges
   const n = mesh.runs.length / 3;
   for (let i = 0; i < n; i++) {
     if (!alive(i)) continue;
-    const start = mesh.runs[i * 3]!;
-    const end = edges[i] ? mesh.runs[i * 3 + 2]! : mesh.runs[i * 3 + 1]!;
+    const [start, end] = [mesh.runs[i * 3]!, mesh.runs[i * 3 + 1]!];
     out.set(mesh.index.subarray(start, end), o);
     o += end - start;
+    // Its broken edges: each where a chunk it lies against is down.
+    for (let f = mesh.faceRuns[i]! * FACE; f < mesh.faceRuns[i + 1]! * FACE; f += FACE) {
+      let show = mesh.faces[f + 2] === FACE_LOOSE && edges[i] === 1;
+      for (let k = 2; k < FACE && !show; k++) {
+        const against = mesh.faces[f + k]!;
+        if (against < 0) break;
+        show = !alive(against);
+      }
+      if (!show) continue;
+      const [a, b] = [mesh.faces[f]!, mesh.faces[f + 1]!];
+      out.set(mesh.index.subarray(a, b), o);
+      o += b - a;
+    }
   }
   return o;
 }

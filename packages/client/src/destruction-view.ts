@@ -115,7 +115,12 @@ export class DestructionView {
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
-  private heaps: (RubbleBox & { building: string; poly?: true })[] = [];
+  private heaps: (RubbleBox & { building: string; poly?: true; tint?: THREE.Color })[] = [];
+  /**
+   * The heaps of Miami's polygon buildings, once the owner gives a vertex-coloured material (usePolyRubble): low lumpy
+   * heaps of broken concrete in the building's own tone, turned with it, not the kit's pale tiled slab.
+   */
+  private polyRubble: THREE.Mesh | null = null;
   private heapKeys = new Set<string>();
   private heapsDirty = false;
   private cursor = 0;
@@ -208,6 +213,20 @@ export class DestructionView {
     this.shells.visible = false;
     this.debris.material = debris;
     this.rubble.material = rubble;
+  }
+
+  /**
+   * Draws the heaps of Miami's polygon buildings in a mesh of their own on `material` (white, vertex-coloured: the
+   * mounds' debris stucco), one draw while any lies. The material stays its owner's.
+   */
+  usePolyRubble(material: THREE.Material): void {
+    if (this.polyRubble) return;
+    this.polyRubble = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    this.polyRubble.name = 'poly-rubble';
+    this.polyRubble.receiveShadow = true;
+    this.polyRubble.visible = false;
+    this.group.add(this.polyRubble);
+    this.heapsDirty = true;
   }
 
   addSkin(skin: Skin): void {
@@ -463,7 +482,7 @@ export class DestructionView {
     const key = `${heap.x},${heap.y},${heap.z},${heap.hx},${heap.hz}`;
     if (!this.heapKeys.has(key)) {
       this.heapKeys.add(key);
-      this.heaps.push({ ...heap, building: c.building, ...(polyOfChunk(c.id) >= 0 && { poly: true as const }) });
+      this.heaps.push({ ...heap, building: c.building, ...(polyOfChunk(c.id) >= 0 && { poly: true as const, tint: this.tintOf(c) }) });
       this.heapsDirty = true;
     }
   }
@@ -583,7 +602,9 @@ export class DestructionView {
     // Faces of the eight-corner heap: four sloped sides and the top (the base is never seen).
     const faces = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]];
     const positions: number[] = [];
+    const lumpy = this.polyRubble !== null;
     for (const r of this.heaps) {
+      if (lumpy && r.poly) continue;
       const v = rubbleHull(r);
       // Turned with its chunk (RubbleBox.yaw, a three.js turn about +Y): local +x is world (cos, 0, -sin).
       const [cos, sin] = r.yaw ? [Math.cos(r.yaw), Math.sin(r.yaw)] : [1, 0];
@@ -597,7 +618,20 @@ export class DestructionView {
     geometry.computeVertexNormals();
     this.rubble.geometry.dispose();
     this.rubble.geometry = geometry;
-    this.rubble.visible = this.heaps.length > 0;
+    this.rubble.visible = positions.length > 0;
+    if (!this.polyRubble) return;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const col: number[] = [];
+    for (const r of this.heaps) if (r.poly) lumpyHeap(r, r.tint ?? this.core, pos, uv, col);
+    const heaps = new THREE.BufferGeometry();
+    heaps.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    heaps.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    heaps.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    heaps.computeVertexNormals();
+    this.polyRubble.geometry.dispose();
+    this.polyRubble.geometry = heaps;
+    this.polyRubble.visible = pos.length > 0;
   }
 
   private placeDebris(): void {
@@ -648,6 +682,67 @@ export class DestructionView {
     this.intact.dispose();
     this.shells.dispose();
     this.debris.dispose();
+    this.polyRubble?.geometry.dispose();
     this.rubble.geometry.dispose();
+  }
+}
+
+/** How far a polygon building's drawn heap wanders above and below its collision's flat top (m). */
+const HEAP_LUMPS = 0.09;
+/** Broken concrete (sRGB): what most of such a heap is; the rest is the building's own tone. */
+const HEAP_CONCRETE = 0x8e867a;
+
+/**
+ * A Miami polygon building's rubble heap as a low lumpy grid over its collision shape (rubbleHull: sloped sides, a flat
+ * top), turned with it, each face its own shade of broken concrete or of the building's tone (linear `tint`). Seeded by
+ * where it lies, so every client draws the same heap. Appends to flat position, uv and colour lists.
+ */
+export function lumpyHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: number[], col: number[]): void {
+  const rng = createRng((Math.round(r.x * 8) * 73856093) ^ (Math.round(r.z * 8) * 19349663) ^ Math.round(r.hx * 100));
+  const hull = rubbleHull(r);
+  const slope = r.hx - hull[15]!;
+  const [cos, sin] = r.yaw ? [Math.cos(r.yaw), Math.sin(r.yaw)] : [1, 0];
+  const concrete = new THREE.Color().setHex(HEAP_CONCRETE, THREE.SRGBColorSpace);
+  const paint = tint.clone().lerp(concrete, 0.3);
+  const nx = Math.max(2, Math.min(8, Math.round(r.hx * 2.2)));
+  const nz = Math.max(2, Math.min(8, Math.round(r.hz * 2.2)));
+  const grid: number[][][] = [];
+  for (let i = 0; i <= nx; i++) {
+    const row: number[][] = [];
+    for (let k = 0; k <= nz; k++) {
+      let x = -r.hx + (2 * r.hx * i) / nx;
+      let z = -r.hz + (2 * r.hz * k) / nz;
+      const rim = i === 0 || k === 0 || i === nx || k === nz;
+      let y = -0.04;
+      if (rim) {
+        // The foot wanders in and out a little (its corners pulled in), so it isn't ruler-straight.
+        const wob = rng.next() * 0.22;
+        const corner = (i === 0 || i === nx) && (k === 0 || k === nz);
+        if (i === 0 || i === nx) x += (i === 0 ? 1 : -1) * (corner ? 0.18 : wob);
+        if (k === 0 || k === nz) z += (k === 0 ? 1 : -1) * (corner ? 0.18 : wob);
+      } else {
+        const inset = Math.min(r.hx - Math.abs(x), r.hz - Math.abs(z));
+        y = Math.max(0.03, RUBBLE_HEIGHT * Math.min(1, inset / slope) + (rng.next() - 0.4) * 2 * HEAP_LUMPS);
+      }
+      row.push([x * cos + z * sin + r.x, y + r.y, -x * sin + z * cos + r.z]);
+    }
+    grid.push(row);
+  }
+  const tri = (a: number[], b: number[], c: number[]): void => {
+    const k = 0.5 + rng.next() * 0.45;
+    const warm = rng.next() < 0.25 ? 1.1 : 1;
+    const base = rng.next() < 0.4 ? paint : concrete;
+    for (const p of [a, b, c]) {
+      pos.push(p[0]!, p[1]!, p[2]!);
+      uv.push((p[0]! + p[1]! * 0.7) / 2.5, (p[2]! + p[1]! * 0.7) / 2.5);
+      col.push(base.r * k * warm, base.g * k, (base.b * k) / warm);
+    }
+  };
+  for (let i = 0; i < nx; i++) {
+    for (let k = 0; k < nz; k++) {
+      const [a, b, c, d] = [grid[i]![k]!, grid[i]![k + 1]!, grid[i + 1]![k + 1]!, grid[i + 1]![k]!];
+      tri(a, b, c);
+      tri(a, c, d);
+    }
   }
 }

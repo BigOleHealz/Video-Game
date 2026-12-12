@@ -2620,6 +2620,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const moundMaterial = kit ? kit.debrisMaterial(0xffffff) : new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1 });
   // Each face of the heap its own shade (collapse-view.ts moundGeometry).
   moundMaterial.vertexColors = true;
+  // (Miami's polygon buildings' rubble heaps take it too: destruction-view.ts lumpyHeap.)
+  destructionView.usePolyRubble(moundMaterial);
   collapseView = new CollapseView(sim.destruction, moundMaterial, {
     dust: (x0, x1, z0, z1, top, floor) => {
       fx.collapseDust(x0, x1, z0, z1, top, floor > 0 ? floor : sim.physics.carGround((x0 + x1) / 2, (z0 + z1) / 2).y);
@@ -4916,6 +4918,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         timing: miamiView?.poly ? { ...miamiView.poly.timing } : null,
         massingCut: miamiView?.blockout?.cutCount ?? 0,
       };
+    },
+    /** Measuring: hides (or shows again) the cut buildings' meshes, so a frame's draws and triangles can be read with and without them. */
+    showMiamiPoly(on: boolean): void {
+      if (miamiView?.poly) miamiView.poly.group.visible = on;
     },
     get miami() { return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, holdGaveUp: miamiHoldTimer.gaveUp, tiles: sim.physics.zoneTiles('miami'), buildingTilesLoaded: miamiColliders?.tileCounts ?? null, blockoutLoaded: miamiView?.blockout?.loaded ?? 0, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, tables: miamiView?.tables?.counts ?? null }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
