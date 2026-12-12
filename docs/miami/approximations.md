@@ -1328,7 +1328,7 @@ Landmark height controls (`landmark-height-controls.csv`): Cape Florida Light = 
 
 #### Beyond the Miami sea (`assets/miami/buildings-beyond.json`, AC10)
 
-- 1858 buildings whose footprint centre is south of `MIAMI_SEA` (the complement of `buildings.json`'s rule, so a footprint on the line is in exactly one file): key-biscayne 1745, virginia-key 113. Same schema plus `beyondSea: true`; world metres with `meta.frame.miamiOrigin` (moved by `reframe.py`). Kept for the horizon (#1310) and Virginia Key (#1492) decisions; nothing reads it in game yet.
+- 1858 buildings whose footprint centre is south of `MIAMI_SEA` (the complement of `buildings.json`'s rule, so a footprint on the line is in exactly one file): key-biscayne 1745, virginia-key 113. Same schema plus `beyondSea: true`; packet-local metres like every data file (a move of the frame never touches it). Kept for the horizon (#1310) and Virginia Key (#1492) decisions; nothing reads it in game yet.
 - Footprints: 1858 from Overture 2026-11-18.0 (OSM geometry, 11 of them OSM multipolygon relations, which the native extract lacks), 0 from the native OSM extract of 2026-12-10 (ways Overture's snapshot lacks). 96 OSM ids already in `buildings.json` were skipped; 0 centred inside the sea and missing from `buildings.json` were left out (MI0 dropped them; see its counts).
 - Heights: lidar-2021 1786, estimate 46, osm-height 26. Every estimated roof is listed below.
 

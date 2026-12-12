@@ -1,7 +1,7 @@
 {
  "meta": {
   "description": "Miami landmark facts (docs/MIAMI-ISLAND.md section 6). status2026 is fact; appearance is the game choice.",
-  "frame": "world metres (local + MIAMI_ORIGIN), x east, z south",
+  "frame": "packet-local",
   "sources": {
    "packet": "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data",
    "packetCommit": "7bc65fbefd09a31fcc61c169542a20e946df730a",
@@ -60,8 +60,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4583.59,
-    -8852.62
+    83.59,
+    -664.62
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w688392280",
@@ -103,8 +103,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4583.39,
-    -8777.5
+    83.39,
+    -589.5
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875541",
@@ -146,8 +146,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4530.91,
-    -8499.61
+    30.91,
+    -311.61
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435587753",
@@ -189,8 +189,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4657.2,
-    -9200.25
+    157.2,
+    -1012.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861944",
@@ -232,8 +232,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4663.84,
-    -9243.0
+    163.84,
+    -1055.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861903",
@@ -275,8 +275,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4520.22,
-    -8443.03
+    20.22,
+    -255.03
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861898",
@@ -318,8 +318,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4618.61,
-    -9035.59
+    118.61,
+    -847.59
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w301712972",
@@ -361,8 +361,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4550.88,
-    -8861.98
+    50.88,
+    -673.98
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435747736",
@@ -404,8 +404,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4623.75,
-    -9004.14
+    123.75,
+    -816.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875533",
@@ -447,8 +447,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4642.59,
-    -9121.97
+    142.59,
+    -933.97
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w435564762",
@@ -493,8 +493,8 @@
     "https://www.fisheries.noaa.gov/inport/item/76028"
    ],
    "site": [
-    4507.7,
-    -8377.87
+    7.7,
+    -189.87
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255394411",
@@ -536,8 +536,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4655.21,
-    -9175.1
+    155.21,
+    -987.1
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861927",
@@ -582,8 +582,8 @@
     "https://www.fisheries.noaa.gov/inport/item/76028"
    ],
    "site": [
-    4763.48,
-    -10123.92
+    263.48,
+    -1935.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592326",
@@ -625,8 +625,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4771.56,
-    -10097.42
+    271.56,
+    -1909.42
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592327",
@@ -668,8 +668,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4780.38,
-    -10300.95
+    280.38,
+    -2112.95
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w263592316",
@@ -711,8 +711,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4541.42,
-    -9143.04
+    41.42,
+    -955.04
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402013",
@@ -754,8 +754,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4588.49,
-    -9044.76
+    88.49,
+    -856.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w640953799",
@@ -797,8 +797,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4536.91,
-    -9113.25
+    36.91,
+    -925.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402268",
@@ -840,8 +840,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4524.68,
-    -8465.23
+    24.68,
+    -277.23
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380861901",
@@ -885,8 +885,8 @@
     "https://www.fisheries.noaa.gov/inport/item/76028"
    ],
    "site": [
-    4607.7,
-    -8903.36
+    107.7,
+    -715.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875534",
@@ -927,8 +927,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4572.47,
-    -8715.77
+    72.47,
+    -527.77
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w255402204",
@@ -969,8 +969,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4501.4,
-    -9196.65
+    1.4,
+    -1008.65
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111126",
@@ -1011,8 +1011,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4455.64,
-    -8943.25
+    -44.36,
+    -755.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w827412345",
@@ -1053,8 +1053,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4610.37,
-    -8918.56
+    110.37,
+    -730.56
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w380875535",
@@ -1095,8 +1095,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4590.5,
-    -9531.81
+    90.5,
+    -1343.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1137,8 +1137,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4590.5,
-    -9531.81
+    90.5,
+    -1343.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111127",
@@ -1179,8 +1179,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4583.59,
-    -8852.62
+    83.59,
+    -664.62
    ],
    "siteSource": "osm-footprint",
    "hostLandmark": "clevelander",
@@ -1222,8 +1222,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    4532.33,
-    -9351.73
+    32.33,
+    -1163.73
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w381111113",
@@ -1264,8 +1264,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    3652.33,
-    -9781.32
+    -847.67,
+    -1593.32
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w264127000",
@@ -1306,8 +1306,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    3513.37,
-    -9733.31
+    -986.63,
+    -1545.31
    ],
    "siteSource": "osm-footprint",
    "buildingId": "sb-w564777526",
@@ -1352,8 +1352,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1477.5,
-    -7887.01
+    -5977.5,
+    300.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w300232867",
@@ -1398,8 +1398,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1092.86,
-    -7877.13
+    -5592.86,
+    310.87
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w398246359",
@@ -1444,8 +1444,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1271.43,
-    -7778.75
+    -5771.43,
+    409.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -1490,8 +1490,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1465.32,
-    -6389.77
+    -5965.32,
+    1798.23
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w933174532",
@@ -1536,8 +1536,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1352.16,
-    -6864.33
+    -5852.16,
+    1323.67
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w676817045",
@@ -1581,8 +1581,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.7,
-    -7340.22
+    -6110.7,
+    847.78
    ],
    "siteSource": "osm-footprint",
    "shafts": [
@@ -1590,8 +1590,8 @@
      "key": "brickell-city-centre-rise",
      "name": "Rise",
      "site": [
-      -1786.96,
-      -7283.33
+      -6286.96,
+      904.67
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.28,
@@ -1601,8 +1601,8 @@
      "key": "brickell-city-centre-east",
      "name": "EAST",
      "site": [
-      -1602.56,
-      -7260.55
+      -6102.56,
+      927.45
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 156.06,
@@ -1612,8 +1612,8 @@
      "key": "brickell-city-centre-reach",
      "name": "Reach",
      "site": [
-      -1569.08,
-      -7398.55
+      -6069.08,
+      789.45
      ],
      "siteSource": "lidar-roof-sample",
      "measuredRoofM": 158.36,
@@ -1659,8 +1659,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1601.43,
-    -7479.38
+    -6101.43,
+    708.62
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1704,8 +1704,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.7,
-    -7340.22
+    -6110.7,
+    847.78
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1751,8 +1751,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.7,
-    -7340.22
+    -6110.7,
+    847.78
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1798,8 +1798,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.7,
-    -7340.22
+    -6110.7,
+    847.78
    ],
    "siteSource": "osm-footprint",
    "complex": "brickell-city-centre",
@@ -1846,8 +1846,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1513.69,
-    -9011.24
+    -6013.69,
+    -823.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w992535952",
@@ -1893,8 +1893,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1677.8,
-    -8700.06
+    -6177.8,
+    -512.06
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -1939,8 +1939,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1156.9,
-    -7710.24
+    -5656.9,
+    477.76
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059087",
@@ -1985,8 +1985,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1345.02,
-    -9210.49
+    -5845.02,
+    -1022.49
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r9396621",
@@ -2031,8 +2031,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1612.32,
-    -6969.44
+    -6112.32,
+    1218.56
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745204",
@@ -2077,8 +2077,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1564.43,
-    -7188.38
+    -6064.43,
+    999.62
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w995060605",
@@ -2123,8 +2123,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1298.77,
-    -8774.92
+    -5798.77,
+    -586.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w290629021",
@@ -2169,8 +2169,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1610.14,
-    -7187.43
+    -6110.14,
+    1000.57
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745216",
@@ -2215,8 +2215,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1552.04,
-    -6318.19
+    -6052.04,
+    1869.81
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w1071017393",
@@ -2261,8 +2261,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1751.03,
-    -6644.27
+    -6251.03,
+    1543.73
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w435234024",
@@ -2307,8 +2307,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1627.56,
-    -6377.15
+    -6127.56,
+    1810.85
    ],
    "siteSource": "osm-footprint",
    "partId": "pt-w1105662610",
@@ -2353,8 +2353,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1267.74,
-    -6562.07
+    -5767.74,
+    1625.93
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300492232",
@@ -2400,8 +2400,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1177.85,
-    -7529.0
+    -5677.85,
+    659.0
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968438",
@@ -2445,8 +2445,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1179.57,
-    -7444.93
+    -5679.57,
+    743.07
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w296968436",
@@ -2490,8 +2490,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1195.5,
-    -7487.75
+    -5695.5,
+    700.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300220079",
@@ -2538,8 +2538,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1724.25,
-    -6539.46
+    -6224.25,
+    1648.54
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2586,8 +2586,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1219.73,
-    -8462.21
+    -5719.73,
+    -274.21
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1459955388",
@@ -2632,8 +2632,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1596.56,
-    -6485.27
+    -6096.56,
+    1702.73
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321192",
@@ -2678,8 +2678,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1423.97,
-    -7587.64
+    -5923.97,
+    600.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300491451",
@@ -2723,8 +2723,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1977.75,
-    -6830.85
+    -6477.75,
+    1357.15
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2767,8 +2767,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1503.99,
-    -6505.84
+    -6003.99,
+    1682.16
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w671949120",
@@ -2812,8 +2812,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1345.37,
-    -9318.18
+    -5845.37,
+    -1130.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w483326775",
@@ -2854,8 +2854,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1685.6,
-    -9238.26
+    -6185.6,
+    -1050.26
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2898,8 +2898,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1589.27,
-    -9242.95
+    -6089.27,
+    -1054.95
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2942,8 +2942,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1590.12,
-    -9135.19
+    -6090.12,
+    -947.19
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -2987,8 +2987,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1345.79,
-    -9117.99
+    -5845.79,
+    -929.99
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427738",
@@ -3029,8 +3029,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -2204.33,
-    -7476.79
+    -6704.33,
+    711.21
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w436106585",
@@ -3071,8 +3071,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1845.64,
-    -7585.82
+    -6345.64,
+    602.18
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w465518927",
@@ -3113,8 +3113,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1340.06,
-    -9008.58
+    -5840.06,
+    -820.58
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w319427739",
@@ -3155,8 +3155,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -2426.32,
-    -5328.18
+    -6926.32,
+    2859.82
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w474905113",
@@ -3197,8 +3197,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1334.0,
-    -7083.75
+    -5834.0,
+    1104.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211766",
@@ -3239,8 +3239,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1268.07,
-    -7689.78
+    -5768.07,
+    498.22
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059089",
@@ -3284,8 +3284,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1698.95,
-    -6648.96
+    -6198.95,
+    1539.04
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745206",
@@ -3326,8 +3326,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1460.29,
-    -8770.37
+    -5960.29,
+    -582.37
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w463472271",
@@ -3368,8 +3368,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1573.76,
-    -8707.67
+    -6073.76,
+    -519.67
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3412,8 +3412,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1852.13,
-    -7445.07
+    -6352.13,
+    742.93
    ],
    "siteSource": "cvu-point",
    "buildingId": null,
@@ -3454,8 +3454,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1247.09,
-    -8605.36
+    -5747.09,
+    -417.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486637",
@@ -3496,8 +3496,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1740.68,
-    -7962.68
+    -6240.68,
+    225.32
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1363671536",
@@ -3538,8 +3538,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1579.18,
-    -8909.78
+    -6079.18,
+    -721.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1198194479",
@@ -3580,8 +3580,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1148.81,
-    -8168.76
+    -5648.81,
+    19.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w587693106",
@@ -3622,8 +3622,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1763.39,
-    -7197.95
+    -6263.39,
+    990.05
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745212",
@@ -3664,8 +3664,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1719.83,
-    -7158.93
+    -6219.83,
+    1029.07
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3706,8 +3706,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1544.76,
-    -6970.86
+    -6044.76,
+    1217.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w483321958",
@@ -3748,8 +3748,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1214.75,
-    -8377.44
+    -5714.75,
+    -189.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3790,8 +3790,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1214.75,
-    -8377.44
+    -5714.75,
+    -189.44
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w1105389913",
@@ -3832,8 +3832,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1170.58,
-    -7785.22
+    -5670.58,
+    402.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w952486635",
@@ -3874,8 +3874,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1346.86,
-    -9251.92
+    -5846.86,
+    -1063.92
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w237435619",
@@ -3916,8 +3916,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1719.83,
-    -7158.93
+    -6219.83,
+    1029.07
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w954745215",
@@ -3958,8 +3958,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1347.19,
-    -7033.64
+    -5847.19,
+    1154.36
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w300211768",
@@ -4000,8 +4000,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1807.73,
-    -6019.22
+    -6307.73,
+    2168.78
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w301776791",
@@ -4042,8 +4042,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1842.55,
-    -7667.88
+    -6342.55,
+    520.12
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w429421646",
@@ -4084,8 +4084,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1987.98,
-    -8273.14
+    -6487.98,
+    -85.14
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-r21170654",
@@ -4126,8 +4126,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1350.1,
-    -6565.14
+    -5850.1,
+    1622.86
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w400594464",
@@ -4168,8 +4168,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1907.44,
-    -8627.3
+    -6407.44,
+    -439.3
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w583609776",
@@ -4210,8 +4210,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1271.43,
-    -7778.75
+    -5771.43,
+    409.25
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w919062007",
@@ -4252,8 +4252,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1737.21,
-    -7691.99
+    -6237.21,
+    496.01
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w995059976",
@@ -4294,8 +4294,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1619.16,
-    -8658.19
+    -6119.16,
+    -470.19
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w954335304",
@@ -4336,8 +4336,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1662.86,
-    -8659.31
+    -6162.86,
+    -471.31
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w980774149",
@@ -4378,8 +4378,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1506.21,
-    -6873.69
+    -6006.21,
+    1314.31
    ],
    "siteSource": "osm-footprint",
    "buildingId": "bk-w283161497",
@@ -4420,8 +4420,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
    "site": [
-    -1418.59,
-    -8826.24
+    -5918.59,
+    -638.24
    ],
    "siteSource": "osm-footprint",
    "buildingId": "dt-w376446921",
@@ -4503,8 +4503,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4433.26,
-    -9281.77
+    -66.74,
+    -1093.77
    ],
    "siteSource": "osm-footprint",
    "ticket": null,
@@ -4557,8 +4557,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4545.27,
-    -8573.04
+    45.27,
+    -385.04
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "The corner NEWS CAFE frontage, deep shaded open-air terrace under the awning, pale upper hotel frontage and low corner scale.",
@@ -4609,8 +4609,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4342.98,
-    -9048.64
+    -157.02,
+    -860.64
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Street-facing police lettering, striped pale concrete volumes and identifiable recessed Washington Avenue entry.",
@@ -4667,8 +4667,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4327.95,
-    -10448.93
+    -172.05,
+    -2260.93
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "White screen of individually profiled aluminum fins that lean and flare into broad ocean-wave canopies above the east and west arrival lobbies.",
@@ -4725,8 +4725,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4334.86,
-    -10071.21
+    -165.14,
+    -1883.21
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Tall east-facing transparent atrium with visible interior forms beside the blank white WALLCAST panel facing the SoundScape lawn.",
@@ -4778,8 +4778,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4420.4,
-    -10071.76
+    -79.6,
+    -1883.76
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Open viewing lawn, wavy pale concrete ribbons, buxom bougainvillea canopies on sculptural aluminum pergolas and backdrop of the screen.",
@@ -4833,8 +4833,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4051.43,
-    -10486.93
+    -448.57,
+    -2298.93
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Circular reflecting pool and memorial walk, pale stone colonnade, black granite inscriptions and sheltered tunnel leading to the central bronze sculpture.",
@@ -4889,8 +4889,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4126.33,
-    -10504.16
+    -373.67,
+    -2316.16
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Curved paths under palms, Great Lawn, water garden and red bridge at Japanese Garden.",
@@ -4942,8 +4942,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4138.59,
-    -10197.23
+    -361.41,
+    -2009.23
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Stacked pale horizontal bands, dark ribbon windows, rounded end forms and projecting eaves.",
@@ -4996,8 +4996,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    4421.83,
-    -9069.77
+    -78.17,
+    -881.77
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Mediterranean Revival tower, compact vertical proportions, pale masonry and a more ornate lantern-like crown with arched openings.",
@@ -5050,8 +5050,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    3596.02,
-    -9971.04
+    -903.98,
+    -1783.04
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Alternating deck heights, angular V-shaped piers, exposed sloped plates and central sculptural stair, transparent Lincoln Road retail base, planted upper pavilion.",
@@ -5113,8 +5113,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1122.49,
-    -8894.39
+    -5622.49,
+    -706.39
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Wide pale curving bowl, overhanging west entry, raised entry promenade and broad Gate 7 stair, east canopy pierced by 14 circular PV skylights.",
@@ -5177,8 +5177,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1038.93,
-    -9369.54
+    -5538.93,
+    -1181.54
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "White spherical planetarium, ship-bow aquarium and outdoor stacked viewing levels, with south opening to park.",
@@ -5236,8 +5236,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1032.06,
-    -9193.58
+    -5532.06,
+    -1005.58
    ],
    "siteSource": "osm-outline",
    "signatureFeatures": "Bay-facing open lawns, palm rows and walk, broad cross-park connections from Biscayne and museum terraces.",
@@ -5292,8 +5292,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1038.93,
-    -9369.54
+    -5538.93,
+    -1181.54
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Broad thin timber-slat canopy, hanging tropical cylinders, slender columns, lifted gallery volumes and stepped waterfront terrace.",
@@ -5357,8 +5357,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -871.78,
-    -8455.57
+    -5371.78,
+    -267.57
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Open two-tier market frontage, waterside terraces, warm-toned pitched roof accents and railings on Miamarina; distinct former Hard Rock point building.",
@@ -5420,8 +5420,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1388.04,
-    -8137.45
+    -5888.04,
+    50.55
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Tall pale Modern/Art Deco corner shaft, stone pilasters, dark base and decorated bronze/metal bank-entry panels.",
@@ -5470,8 +5470,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1838.76,
-    -8139.87
+    -6338.76,
+    48.13
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Historic broad masonry base, tall ribbed central shaft, narrow setbacks and stepped pyramid crown.",
@@ -5530,8 +5530,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1370.99,
-    -8086.67
+    -5870.99,
+    101.33
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Green and gold vertical OLYMPIA blade over a projecting illuminated marquee and freestanding ticket booth; narrow ornamental tower above.",
@@ -5592,8 +5592,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/codex/miami-specs-5a/docs/miami-recreation"
    ],
    "site": [
-    -1326.61,
-    -9588.8
+    -5826.61,
+    -1400.8
    ],
    "siteSource": "osm-footprint",
    "signatureFeatures": "Paired pale limestone theater volumes with tall glass lobbies; open pedestrian bridge; stepped 1929 Art Deco tower on Ziff side.",
@@ -5646,8 +5646,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4690.41,
-    -9446.48
+    190.41,
+    -1258.48
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5691,8 +5691,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4565.07,
-    -8679.69
+    65.07,
+    -491.69
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5739,8 +5739,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4591.25,
-    -8813.9
+    91.25,
+    -625.9
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5780,8 +5780,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4671.14,
-    -9294.54
+    171.14,
+    -1106.54
    ],
    "siteSource": "osm-footprint",
    "realNameKept": true,
@@ -5826,8 +5826,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4790.48,
-    -10350.08
+    290.48,
+    -2162.08
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5870,8 +5870,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4774.32,
-    -10066.01
+    274.32,
+    -1878.01
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5914,8 +5914,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4441.14,
-    -8880.86
+    -58.86,
+    -692.86
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -5958,8 +5958,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4277.88,
-    -9984.92
+    -222.12,
+    -1796.92
    ],
    "siteSource": "osm-footprint",
    "realNameKept": true,
@@ -6001,8 +6001,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4361.81,
-    -10211.48
+    -138.19,
+    -2023.48
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6043,8 +6043,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4472.62,
-    -9535.08
+    -27.38,
+    -1347.08
    ],
    "siteSource": "osm-footprints",
    "realNameKept": true,
@@ -6100,8 +6100,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4245.89,
-    -9557.07
+    -254.11,
+    -1369.07
    ],
    "siteSource": "osm-footprint",
    "realNameKept": true,
@@ -6147,8 +6147,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4513.81,
-    -8410.36
+    13.81,
+    -222.36
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6192,8 +6192,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4553.88,
-    -8619.05
+    53.88,
+    -431.05
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6236,8 +6236,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4499.78,
-    -8592.49
+    -0.22,
+    -404.49
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6281,8 +6281,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4680.21,
-    -9370.29
+    180.21,
+    -1182.29
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6325,8 +6325,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4655.4,
-    -8810.93
+    155.4,
+    -622.93
    ],
    "siteSource": "osm-footprint",
    "origin": "codex-sb-additions",
@@ -6368,8 +6368,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4683.53,
-    -8810.95
+    183.53,
+    -622.95
    ],
    "siteSource": "lidar-roof-point",
    "realNameKept": true,
@@ -6419,8 +6419,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4707.75,
-    -8174.21
+    207.75,
+    13.79
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6465,8 +6465,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4759.65,
-    -8349.3
+    259.65,
+    -161.3
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6513,8 +6513,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4816.5,
-    -8557.39
+    316.5,
+    -369.39
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6559,8 +6559,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4856.21,
-    -8798.78
+    356.21,
+    -610.78
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6605,8 +6605,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4878.46,
-    -9031.41
+    378.46,
+    -843.41
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6651,8 +6651,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4898.81,
-    -9206.35
+    398.81,
+    -1018.35
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6697,8 +6697,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4929.14,
-    -9403.01
+    429.14,
+    -1215.01
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6743,8 +6743,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    4947.62,
-    -9633.97
+    447.62,
+    -1445.97
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6789,8 +6789,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    5005.68,
-    -9973.98
+    505.68,
+    -1785.98
    ],
    "siteSource": "osm-way",
    "realNameKept": true,
@@ -6835,8 +6835,8 @@
     "https://github.com/BigOleHealz/Video-Game/tree/def08960cf98597108df51dc5e6b8f9cfb865a74/docs/miami-recreation/handoff-2"
    ],
    "site": [
-    5027.32,
-    -10155.61
+    527.32,
+    -1967.61
    ],
    "siteSource": "osm-way",
    "realNameKept": true,

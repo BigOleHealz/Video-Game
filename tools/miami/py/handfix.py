@@ -264,7 +264,7 @@ def measure_full(outline: Polygon, tiles):
 # ---------------------------------------------------------------- derive
 
 def load_buildings():
-    return json.loads((frame.OUT / "buildings.json").read_text())
+    return frame.load_placed(frame.OUT / "buildings.json")    # handfix works in world metres
 
 
 def derive_outline(bid, rec, items, osm_outline):
@@ -379,7 +379,7 @@ def cmd_derive():
     d = load_buildings()
     items = d["items"]
     by = {b["id"]: b for b in items}
-    old = json.loads(HANDFIX_FILE.read_text()) if HANDFIX_FILE.exists() else {}
+    old = frame.load_placed(HANDFIX_FILE) if HANDFIX_FILE.exists() else {}
     outlines = {}
     for bid in OUTLINE_FIXES:
         rec = by[bid]
@@ -414,6 +414,7 @@ def cmd_derive():
               b["roofTopM"], [(t["id"], t["roofM"], t["spillM2"]) for t in neigh_towers], file=sys.stderr)
     doc = {
         "meta": {
+            "frame": frame.FRAME,
             "source": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), classes 2 and 6; OSM outlines "
                       "(ODbL-1.0, © OpenStreetMap contributors, via Overture Maps) for the podiums and neighbours",
             "lidarShift": list(SHIFT),
@@ -425,13 +426,15 @@ def cmd_derive():
         "towers": towers,
         "skipped": skipped,
     }
-    HANDFIX_FILE.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    # Traced in world metres, written packet-local like every data file (#1644).
+    HANDFIX_FILE.write_text(json.dumps(frame.unplace(doc, HANDFIX_FILE), indent=1, ensure_ascii=False) + "\n")
 
 
 # ---------------------------------------------------------------- apply
 
 def load_handfix():
-    return json.loads(HANDFIX_FILE.read_text()) if HANDFIX_FILE.exists() else None
+    """py/handfix.json placed in the world (it is packet-local; build.py and `apply` patch world records with it)."""
+    return frame.load_placed(HANDFIX_FILE) if HANDFIX_FILE.exists() else None
 
 
 def apply_overrides(items, parts, hf=None):
@@ -520,13 +523,13 @@ def cmd_apply():
 
     hf = load_handfix()
     path = frame.OUT / "buildings.json"
-    d = json.loads(path.read_text())
+    d = frame.load_placed(path)
     n = apply_overrides(d["items"], d["parts"], hf)
     import grid
 
     grid.stamp(d["items"])  # F1 (#1569): owner points follow redrawn outlines
     d["meta"]["sources"]["handFixes"] = HANDFIX_SOURCE
-    build.write(path, d)
+    build.write(path, frame.unplace(json.loads(json.dumps(d)), path))
     mpath = frame.OUT / "meta.json"
     meta = json.loads(mpath.read_text())
     meta["counts"]["parts"] = len(d["parts"])
@@ -534,7 +537,7 @@ def cmd_apply():
     build.write(mpath, meta, pretty=True)
     rpath = frame.DOCS / "approximations.md"
     text = rpath.read_text()
-    lms = json.loads((frame.OUT / "landmarks.json").read_text())["items"]
+    lms = frame.load_placed(frame.OUT / "landmarks.json")["items"]
     spots = build.spot_checks(d["items"], d["parts"], lms)
     before, rest = text.split("## Spot checks", 1)
     text = before + "\n".join(build.spot_lines(spots)) + "\n## Frame and datum" + rest.split("## Frame and datum", 1)[1]

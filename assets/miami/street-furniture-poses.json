@@ -1,14 +1,14 @@
 {
   "meta": {
     "generator": "tools/miami/src/street-furniture.ts (packages/shared/src/world/miami/street-furniture.ts miamiFurniturePoses)",
-    "frame": "packet-local metres (world = local + MIAMI_ORIGIN)",
+    "frame": "packet-local",
     "sources": [
       "assets/miami/streets.json",
       "assets/miami/street-furniture.json",
       "packages/shared/src/world/miami/blockout-data.ts",
       "packages/shared/src/world/miami/coast-data.ts"
     ],
-    "note": "Placement by rule (#1442): the 114 mapped OpenStreetMap bus stops and shelters at their places, benches, bins, newspaper boxes, bike racks, pay stations, meters and hydrants by class defaults. Estimates: docs/miami/approximations.md, Small street furniture.",
+    "note": "Packet-local metres (world = local + MIAMI_ORIGIN). Placement by rule (#1442): the 114 mapped OpenStreetMap bus stops and shelters at their places, benches, bins, newspaper boxes, bike racks, pay stations, meters and hydrants by class defaults. Estimates: docs/miami/approximations.md, Small street furniture.",
     "columns": [
       "x",
       "z",

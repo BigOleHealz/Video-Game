@@ -31,11 +31,10 @@ def main():
     ap.add_argument("--out", default="/mnt/project-files/miami-island/mi0/county-crosscheck.md")
     a = ap.parse_args()
 
-    bld = json.load(open(frame.OUT / "buildings.json"))
-    ox, oz = frame.MIAMI_ORIGIN
+    bld = json.load(open(frame.OUT / "buildings.json"))       # packet-local, like the packet's county footprints
     osm = []
     for b in bld["items"]:
-        p = Polygon([(x - ox, z - oz) for x, z in b["outline"]])
+        p = Polygon(b["outline"])
         if p.is_valid and p.area > 0:
             osm.append((b, p))
     tree = STRtree([p for _, p in osm])
@@ -141,7 +140,6 @@ def island_controls(items, islands):
 
     base = frame.ROOT / "docs" / "miami-recreation" / "data" / "islands"
     doc = frame.read_packet_collection(base / "island-buildings.geojson")
-    ox, oz = frame.MIAMI_ORIGIN
     county = {}
     for f in doc["features"]:
         try:
@@ -152,7 +150,7 @@ def island_controls(items, islands):
             county.setdefault(f["properties"].get("island_id"), []).append((f["properties"], g))
     areas = []
     for label, isl in CONTROL_AREAS:
-        ours = [(b, Polygon([(x - ox, z - oz) for x, z in b["outline"]])) for b in items if b.get("island") == isl]
+        ours = [(b, Polygon([frame.world_to_local(x, z) for x, z in b["outline"]])) for b in items if b.get("island") == isl]
         if isl == "fisher-island":
             edge = islands.outline[isl].exterior
             ours = [(b, p) for b, p in ours if p.distance(edge) <= FISHER_EDGE_M]
@@ -192,7 +190,7 @@ def island_controls(items, islands):
     with open(base / "landmark-height-controls.csv", newline="") as f:
         for r in csv.DictReader(f):
             pt = Point(float(r["x_m"]), float(r["z_m"]))
-            near = [(b, Polygon([(x - ox, z - oz) for x, z in b["outline"]])) for b in items if b.get("island")]
+            near = [(b, Polygon([frame.world_to_local(x, z) for x, z in b["outline"]])) for b in items if b.get("island")]
             near = [(b, p.distance(pt)) for b, p in near if p.distance(pt) <= 5.0]
             if not near:
                 landmarks.append(f"{r['name']}: no footprint of ours within 5 m")

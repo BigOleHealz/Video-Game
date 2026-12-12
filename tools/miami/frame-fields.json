@@ -1,0 +1,17 @@
+{
+ "about": "Which keys of each Miami data file hold positions ([x, z] packet-local metres, or rings and lists of them; the same keys in dicts under them too), and which files hold 64 m cells (packet-local: world cell minus the cell holding the segment's origin). The generators read these files placed in the world (tools/miami/py/frame.py load_placed, tools/miami/src/data.ts readPlaced). A new data file with positions adds its keys here; docs/miami/ARCHITECTURE.md section 3, #1644.",
+ "pairs": {
+  "assets/miami/buildings.json": ["outline", "holes", "points", "point", "site", "owner"],
+  "assets/miami/buildings-beyond.json": ["outline", "holes", "points", "point", "site", "owner"],
+  "assets/miami/landmarks.json": ["outline", "holes", "points", "point", "site"],
+  "assets/miami/landuse.json": ["outline", "holes", "points", "point", "site"],
+  "assets/miami/rail.json": ["outline", "holes", "points", "point", "site"],
+  "assets/miami/shoreline.json": ["outline", "holes", "points", "point", "site"],
+  "assets/miami/streets.json": ["outline", "holes", "points", "point", "site"],
+  "assets/miami/civic.json": ["outline", "holes", "points", "point", "site", "outlineSite", "crop", "xz", "start", "end"],
+  "assets/miami/crossings.json": ["points"],
+  "tools/miami/py/handfix.json": ["outline", "holes", "points", "point", "site", "osmOutline"],
+  "tools/miami/py/crossings-manifest.json": ["from", "to"]
+ },
+ "cells": ["assets/miami/buildings.json", "assets/miami/buildings-beyond.json"]
+}
