@@ -50,6 +50,11 @@ crestNavd88 null, crestBasis 'none'):
   8. the median of the trusted crests on the same CUSP ring (else of all): 'estimated' (rule).
 Every estimate is listed in docs/miami/approximations.md ("Waterfront edges") and is #1343's to survey.
 
+EDGE IDS: a Codex reach's edge is `sw-<seawalls.json id>` (`.k` when the CUSP splits it), a PortMiami berth's
+`port-...`, a Brickell Key trace's `trace-<name>`; those stay put across rebuilds. Every other edge is
+`c<CUSP record>-<rule>.<n>`, numbered along its ring: a change to the inputs or rules can renumber them, so #1343 should
+key its survey on Codex reaches (or re-match by position).
+
 Inputs on main only (no Codex refs needed): assets/miami/{shoreline,landuse,buildings,streets}.json,
 assets/miami/water/{seawalls,port,marinas,beach}.json, assets/miami/ground/ground.{json,bin}, and the raw handoff-2
 GeoJSON under docs/miami-recreation/handoff-2 (ground/seawalls.geojson, islands/*/features[-v2].geojson). Each GeoJSON
