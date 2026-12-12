@@ -1463,3 +1463,13 @@ The 34 venues of the pinned packet and Codex handoff 2. Status is the CSVs' 2026
 | `better-days` | Bitter Days *(proposed)* | unverified | street-front-only | street | indoor | bk-w300221115 | Overture place 'better days' at 75 se 6th st, inside the footprint |
 
 <!-- nightlife:end -->
+
+### Street lights (#1440, `pnpm miami:lamps` -> `assets/miami/street-lights.json`, table `miami/lamps`)
+
+13,971 lamps placed by rule (`packages/shared/src/world/miami/street-lights.ts`). Only the 22 OpenStreetMap lamps of the street furniture table are mapped; every other lamp is ours:
+
+- **Types by section, then class.** The 15 streetscape sections pick a type from their words: Ocean Drive's west sidewalk Deco lanterns; its east side, Lummus Park and the Beachwalk park lanterns; Collins and West Avenue cobras; Washington Avenue, Biscayne Boulevard and NE 11th Street twin-arm masts; Brickell Avenue and the Brickell City Centre blocks masts with a pedestrian pole midway; Española Way wall lanterns and strings of lights across the block; Lincoln Road, the Riverwalk and Brickell Key's edge pedestrian poles. Elsewhere by class: motorways and trunks a 13.7 m highway mast, primary a 12 m mast with one arm over the road, secondary down to service a 9.1 m cobra head, living streets and pedestrian ways a 4 m pole. Driveways and footpaths outside a section get none.
+- **Heights, arm lengths, spacings and colours are estimates** (US/FDOT-typical, not surveyed): Deco lantern 4.5 m every 18 m, park lantern 3.6 m / 20 m, cobra 9.1 m / 30 m, mast 12 m / 35 m, pedestrian pole 4 m / 15 m, wall lantern 3.2 m / 6 m, highway 13.7 m / 45 m. Tints: warm (2700 K-ish, Deco and parks), neutral (LED, cobras, masts, highways), amber (Española Way). Posts stand 0.6 m from the kerb.
+- **Layouts:** masts opposite each other on boulevards, cobras staggered or on one side (a seeded pick per street), even stations along each straight run. Junctions (8 m plus half the widest street), crossings (3 m), bus stops (4 m), mapped lamps (10 m) and footprints are kept clear; the corner rule of a real lighting plan is only approximated.
+- **Not lit:** the bridge decks of the crossings (their own lights are in the crossing models), the islands without streets, and under 3% of streets (short ones) where no clear spot was found.
+- **Light:** no lamp is a real light. Heads glow (emissive), the pavement under the big lamps gets a painted pool, and far heads are small glowing quads to 2.2 km at night. Tree pits (#1445) weren't there to avoid; a lamp may stand where a palm later goes.

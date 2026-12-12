@@ -517,6 +517,7 @@ export function miamiLampPoses(input: MiamiLampInput): MiamiLamp[] {
     const lit = layout === 'one' && sides.length === 2 ? [sides[rng.int(0, 2)]!] : sides;
     const sectionOf = (id: string | null) => (id ? furniture.sections.find((x) => x.id === id) ?? null : null);
 
+    let placedFor = 0;
     lit.forEach((side, k) => {
       const spec = MIAMI_LAMP_SPECS[side.type];
       const spacing = (() => {
@@ -531,40 +532,48 @@ export function miamiLampPoses(input: MiamiLampInput): MiamiLamp[] {
       const stagger = layout === 'staggered' && k === 1 ? spacing / 2 : 0;
       for (const [a, b] of runs) {
         const len = b - a;
-        // Opposite pairs stand at both ends of a run (the junction corners) and evenly between; the rest are centred.
+        // Evenly spaced and centred in the run, so its ends (the junctions) get a lamp within half a spacing of their
+        // clearance; a run shorter than a spacing gets one in its middle.
         const stations: number[] = [];
-        if (layout === 'opposite' && len >= spacing * 0.75) {
-          const n = Math.max(1, Math.round(len / spacing));
-          for (let i = 0; i <= n; i++) stations.push(a + (len * i) / n);
-        } else {
-          const n = Math.floor(len / spacing) + 1;
-          const first = a + (len - (n - 1) * spacing) / 2 + stagger;
-          for (let i = 0; i < n; i++) {
-            const t = first + i * spacing;
-            if (t >= a - 1e-6 && t <= b + 1e-6) stations.push(t);
-          }
-          if (!stations.length) stations.push(a + len / 2);
+        const n = Math.floor(len / spacing) + 1;
+        const first = a + (len - (n - 1) * spacing) / 2 + stagger;
+        for (let i = 0; i < n; i++) {
+          const t = first + i * spacing;
+          if (t >= a - 1e-6 && t <= b + 1e-6) stations.push(t);
         }
+        if (!stations.length) stations.push(a + len / 2);
         const extra: { t: number; type: MiamiLampType }[] = stations.map((t) => ({ t, type: side.type }));
         if (side.section && PED_BETWEEN.has(side.section)) for (let i = 0; i + 1 < stations.length; i++) extra.push({ t: (stations[i]! + stations[i + 1]!) / 2, type: 'ped-pole' });
-        for (const { t, type } of extra) {
-          const q = line.at(t);
-          const nx = -q.dz * side.sign;
-          const nz = q.dx * side.sign;
-          const x = q.x + nx * offset;
-          const z = q.z + nz * offset;
-          const typeSpec = MIAMI_LAMP_SPECS[type];
-          if (mappedGrid.any(x, z, MIAMI_LAMP_MAPPED_CLEAR)) continue;
-          if (typeSpec.radius > 0 && placed.any(x, z, DEDUPE)) continue;
-          if (stops.any(x, z, MIAMI_LAMP_STOP_CLEAR)) continue;
-          if (landings.any(x, z, MIAMI_LAMP_CROSSWALK_CLEAR)) continue;
-          if (inCarriageway(x, z)) continue;
-          if (type !== 'wall-lantern' && footprints.inside(x, z)) continue;
-          out.push({ x, z, yaw: lampYaw(-nx, -nz), type, tint: side.type === 'wall-lantern' ? 'amber' : side.type === 'highway' ? 'neutral' : tintAt(d, x, z), span: 0, mapped: false, streetId: s.id });
-          placed.add(x, z);
-        }
+        for (const { t, type } of extra) tryPlace(t, type, side.sign, offset, side.type);
       }
     });
+    // A street none of whose stations could take a post (a stop, a crosswalk, a footprint or a bigger street's lamp on
+    // each): the first free spot from its middle out, either side, so every street is lit (AUD-13).
+    if (!placedFor && MIAMI_DRIVABLE.has(s.class) && lit.length) {
+      const side = lit[0]!;
+      const offset = paved ? Math.max(0, half - 0.8) : half + MIAMI_LAMP_KERB_SETBACK;
+      const [a, b] = runs.reduce((best, r) => (r[1] - r[0] > best[1] - best[0] ? r : best));
+      const m = (a + b) / 2;
+      for (let k = 0; k <= (b - a) / 2 && !placedFor; k += 2) {
+        for (const t of k ? [m - k, m + k] : [m]) for (const sign of [side.sign, side.sign === 1 ? -1 : 1] as const) if (!placedFor) tryPlace(t, side.type, sign, offset, side.type);
+      }
+    }
+    function tryPlace(t: number, type: MiamiLampType, sign: 1 | -1, offset: number, sideType: MiamiLampType): void {
+      const q = line.at(t);
+      const nx = -q.dz * sign;
+      const nz = q.dx * sign;
+      const x = q.x + nx * offset;
+      const z = q.z + nz * offset;
+      if (mappedGrid.any(x, z, MIAMI_LAMP_MAPPED_CLEAR)) return;
+      if (MIAMI_LAMP_SPECS[type].radius > 0 && placed.any(x, z, DEDUPE)) return;
+      if (stops.any(x, z, MIAMI_LAMP_STOP_CLEAR)) return;
+      if (landings.any(x, z, MIAMI_LAMP_CROSSWALK_CLEAR)) return;
+      if (inCarriageway(x, z)) return;
+      if (type !== 'wall-lantern' && footprints.inside(x, z)) return;
+      out.push({ x, z, yaw: lampYaw(-nx, -nz), type, tint: sideType === 'wall-lantern' ? 'amber' : sideType === 'highway' ? 'neutral' : tintAt(d, x, z), span: 0, mapped: false, streetId: s.id });
+      placed.add(x, z);
+      placedFor++;
+    }
 
     // Española Way: strings of lights across the street every STRING spacing, at the facades' height.
     if (lit.some((x) => x.type === 'wall-lantern')) {
