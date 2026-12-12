@@ -2597,5 +2597,9 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/ (categories and positions only; names generated). Places
   from sources under any other licence are left out.
 - Landmark facts (heights, years, styles, status): public sources listed per landmark in `assets/miami/landmarks.json`.
+- Nightlife venues (`assets/miami/nightlife.json`): venue names, addresses, 2026 status and levels are facts cited per
+  venue from operator and state records (`statusSources`); no image, logo or marketing text is used. Each venue's
+  footprint link and position are part of the ODbL database (© OpenStreetMap contributors, via Overture Maps
+  2026-11-18.0, https://www.openstreetmap.org/copyright); Overture Maps places (CDLA Permissive 2.0) only located them.
 
 No Miami-Dade County GIS geometry or county-derived values are used in these files.

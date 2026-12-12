@@ -365,7 +365,8 @@ describe('Miami landmarks', () => {
       const seen = new Map<string, string>();
       for (const l of rows) {
         const prev = seen.get(norm(l.gameName!));
-        if (prev && l.hostLandmark !== prev) expect(`${l.key} reuses ${prev}'s name ${l.gameName}`).toBe('');
+        // The pinned venues are one row in both tables (same key): that is the same venue, not a reuse.
+        if (prev && prev !== l.key && l.hostLandmark !== prev) expect(`${l.key} reuses ${prev}'s name ${l.gameName}`).toBe('');
         if (!prev) seen.set(norm(l.gameName!), l.key);
       }
     });

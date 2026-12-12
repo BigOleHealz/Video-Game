@@ -143,6 +143,48 @@ export interface MiamiSbLandmarks {
   checks: ({ key: string } & Record<string, unknown>)[];
 }
 
+/** assets/miami/nightlife.json (#1334, tools/miami/py/nightlife.py): one row per venue, packet-local metres. */
+export interface MiamiNightlifeVenue {
+  key: string;
+  realName: string;
+  realAddress: string;
+  district: 'south-beach' | 'brickell' | 'downtown';
+  area: string;
+  type: string;
+  status2026: 'open' | 'closed' | 'unverified';
+  statusEvidenceDate: string;
+  statusSources: string[];
+  statusBasis: string;
+  level: 'street' | 'basement' | 'upper-floor' | 'rooftop';
+  floor: number | null;
+  roofTerrace: boolean;
+  setting: 'indoor' | 'outdoor' | 'both';
+  settingBasis: 'published' | 'estimated';
+  signageNotes: string | null;
+  signageBasis: string;
+  hostLandmark: string | null;
+  buildingId: string;
+  siteSource: 'osm-footprint' | 'host-landmark' | 'address-point';
+  site: Pt;
+  locatedBy: string;
+  sharesBuildingWith: string | null;
+  dataArea: string | null;
+  outsideDataAreaM?: number;
+  placement: 'build' | 'street-front-only' | 'not-built';
+  formerOf: string | null;
+  movedTo: string | null;
+  movedFrom: string | null;
+  gameName: string;
+  confidence: string | null;
+  notes: string;
+  sources: string[];
+}
+
+export interface MiamiNightlife {
+  meta: { description: string; frame: Record<string, unknown>; sources: Record<string, string>; licence: string; generated: string; generator: string; fields: Record<string, string> };
+  items: MiamiNightlifeVenue[];
+}
+
 export interface CivicFootprint {
   landmark: string;
   osm: string;
@@ -216,3 +258,4 @@ export const loadBuildingsBeyond = (): Doc<MiamiBuilding> & { parts: MiamiBuildi
 export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');
 export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
 export const loadSbLandmarks = (): MiamiSbLandmarks => read<MiamiSbLandmarks>('sb-landmarks.json');
+export const loadNightlife = (): MiamiNightlife => read<MiamiNightlife>('nightlife.json');

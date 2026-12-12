@@ -1414,3 +1414,54 @@ CUSP land rings in `shoreline.json` that are neither one of the 17 island record
 | ot-w828515641 | virginia-key |  | 10.0 | estimate |
 
 <!-- islands.py: end -->
+
+<!-- nightlife:begin (tools/miami/py/nightlife.py rewrites this block) -->
+### Nightlife venues (#1334, `tools/miami/py/nightlife.py` -> `assets/miami/nightlife.json`)
+
+The 34 venues of the pinned packet and Codex handoff 2. Status is the CSVs' 2026-12-10 check, copied with its sources: every build ticket re-checks it before building. Closed venues are kept as history and never built open; Better Days (state licence only) gets a street front only. Footprints are OSM's (via Overture), found through the Overture place at the venue's address (a locator only) or the host hotel. What is ours:
+
+- **Parody names** for the 27 venues the Deco table didn't name (marked *proposed*; the owner can veto). The seven decided ones are verbatim; the Clevelander's pool deck is now *The Brooklyner Pool Deck* (it was *The Brooklyner*, the hotel's name).
+- **Setting** (indoor/outdoor/both) for the 16 Brickell/Downtown rows: that CSV has no such column; ours reads the venue type (`settingBasis: estimated`).
+- **Signage notes** are the CSVs' descriptions; every one is an estimate except where `signageBasis` says published. No sign artwork, logo or slogan is copied.
+- **Levels without a floor number:** Floyd (a room of the Space complex, floor unverified, street assumed), Giselle (rooftop above E11EVEN, floor count unverified), The Roof at Esmé (roof, floor unpublished), Medium Cool's basements, Jolene (basement), MODE (two levels, street entrance).
+- **Shared buildings:** Space, Floyd and The Ground share 34 NE 11th St's footprint; Sugar and Tea Room the EAST hotel's; Giselle sits on E11EVEN's building; Kill Your Idol and Lost Weekend share one Española Way footprint (as in landmarks.json). The Moxy's place point falls in its low front block: Serena (second-floor podium terrace) stays there, and The Upside (eighth-floor roof) takes the nearest Moxy footprint whose LiDAR roof reaches eight storeys (a venue on floor N needs a roof of at least 2.9 m x (N - 1)). Rosa Sky's place is 19.6 m from the 77 m tower it is given (the nearest that reaches 22 floors).
+- **Medium Cool at the Gale (closed):** Overture still lists the old lounge as open, so `places.json` may draw a bar storefront at 1690 Collins Avenue. That storefront is a generated tenant, not this venue.
+
+| Key | Game name | Status | Placement | Level (floor) | Setting | Footprint | Located by |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `mangos` | Mangle's Tropical Café | open | build | street | both | sb-w255402204 | Overture place 'mango's tropical' at no. 900, inside the footprint |
+| `m2` | M3 | open | build | street | indoor | sb-w381111126 | Overture place 'club m2' at no. 1235, inside the footprint |
+| `twist` | Twirl | open | build | street | both | sb-w827412345 | Overture place 'twist' at no. 1057, inside the footprint |
+| `palace` | The Palais | open | build | street | both | sb-w380875535 | Overture place 'palace bar' at no. 1052, inside the footprint |
+| `kill-your-idol` | Kill Your Idle | open | build | street | indoor | sb-w381111127 | Overture place 'kill your idol' at no. 222, 1.1 m from the footprint |
+| `lost-weekend` | Lost Weakend | open | build | street | indoor | sb-w381111127 | Overture place 'lost weekend' at no. 218, 0.9 m from the footprint |
+| `clevelander-beach-club` | The Brooklyner Pool Deck *(proposed)* | open | build | street | outdoor | sb-w688392280 | host landmark clevelander (sb-w688392280) |
+| `club-deuce` | Mack's Club Douce *(proposed)* | open | build | street | indoor | sb-w381111113 | Overture place 'club deuce' at no. 222, inside the footprint |
+| `abbey-brewing` | The Abbot Brewing Company *(proposed)* | open | build | street | both | sb-w264127000 | Overture place 'abbey brewing company' at 1115-1117 16th st, 3.4 m from the footprint |
+| `bodega-south-beach` | Botega Taqueria y Mezcal *(proposed)* | open | build | street | both | sb-w564777526 | Overture place 'bodega taqueria y tequila' at 1220 16th st, inside the footprint |
+| `do-not-sit-on-the-furniture` | Do Not Sit On The Ottoman *(proposed)* | open | build | street | indoor | sb-w1178292587 | Overture place 'do not sit on the furniture' at 423 16th st, inside the footprint |
+| `swizzle` | Fizzle Rum Bar & Drinkhouse *(proposed)* | open | build | street | indoor | sb-w435847493 | Overture place 'swizzle rum bar & drinkery' at 1120 collins ave, inside the footprint |
+| `serena-moxy` | Sirena Terrace at the Proxy *(proposed)* | open | build | upper-floor (2) | outdoor | sb-w919072632 | Overture place 'moxy miami south beach' at 915 washington avenue, inside the footprint |
+| `upside-moxy` | The Upshot at the Proxy *(proposed)* | open | build | rooftop (8) | outdoor | sb-w929419758 | Overture place 'moxy miami south beach' at 915 washington avenue, 4.7 m from the footprint (the nearest footprint whose LiDAR roof reaches floor 8; the place itself falls in sb-w919072632) |
+| `roof-at-esme` | The Roof at Elmé *(proposed)* | open | build | rooftop | outdoor | sb-w827412350 | Overture place 'esmé miami beach' at 1438 washington ave, inside the footprint |
+| `rose-bar-delano` | Thorn Bar at the Delayno *(proposed)* | open | build | street | indoor | sb-w263592326 | host landmark delano (sb-w263592326) |
+| `medium-cool-shelborne` | Lukewarm at the Shellborne *(proposed)* | open | build | basement | indoor | sb-w917311823 | host landmark shelborne (sb-w917311823) |
+| `medium-cool-gale` | Lukewarm at the Gael (former) *(proposed)* | closed | not-built | basement | indoor | sb-w207940948 | Overture place 'medium cool cocktail lounge' at 1690 collins ave #2, inside the footprint |
+| `e11even-miami` | TW3LVE Miami *(proposed)* | open | build | street | indoor | dt-w435587983 | Overture place 'e11even miami' at 29 ne 11th st, inside the footprint |
+| `club-space` | Club Void *(proposed)* | open | build | street | both | dt-w960715591 | Overture place 'club space' at 34 ne 11th st, inside the footprint |
+| `floyd` | Lloyd *(proposed)* | open | build | street | indoor | dt-w960715591 | same building as club-space (shared address) |
+| `the-ground` | The Bedrock *(proposed)* | open | build | street | indoor | dt-w960715591 | same building as club-space (shared address) |
+| `giselle` | Gazelle Miami *(proposed)* | open | build | rooftop | both | dt-w435587983 | same building as e11even-miami (shared address) |
+| `sugar-east` | Spice *(proposed)* | open | build | rooftop (40) | outdoor | bk-w813418718 | host landmark brickell-city-centre-east (bk-w813418718) |
+| `tea-room-east` | The Steep Room *(proposed)* | open | build | upper-floor (40) | indoor | bk-w813418718 | host landmark brickell-city-centre-east (bk-w813418718) |
+| `rosa-sky` | Blush Sky *(proposed)* | open | build | rooftop (22) | outdoor | bk-w812641424 | Overture place 'rosa sky' at 115 sw 8th st, 19.6 m from the footprint |
+| `area-31` | Sector 31 *(proposed)* | open | build | upper-floor (16) | both | dt-w995059089 | Overture place 'area 31' at 270 biscayne blvd way, inside the footprint |
+| `kiki-on-the-river` | Fifi on the River *(proposed)* | open | build | street | both | dt-w435810201 | Overture place 'kiki on the river' at 450 nw north river dr, inside the footprint |
+| `jolene-sound-room` | Darlene Sound Room *(proposed)* | open | build | basement | indoor | dt-w467891280 | Overture place 'jolene sound room' at 200 e flagler st, inside the footprint |
+| `mode` | MOOD *(proposed)* | open | build | street | indoor | dt-w467891277 | Overture place 'mode downtown miami' at 2 s miami ave, inside the footprint |
+| `the-corner` | The Bend *(proposed)* | open | build | street | indoor | dt-w435578526 | Overture place 'the corner' at 1035 n miami ave, inside the footprint |
+| `mama-tried` | Nana Tried *(proposed)* | open | build | street | indoor | dt-w994074736 | Overture place 'mama tried' at 207 ne 1st st, 1.7 m from the footprint |
+| `blackbird-ordinary` | Bluebird Ordinary *(proposed)* | closed | not-built | street | indoor | bk-w436124777 | Overture place 'blackbird ordinary' at 729 sw 1st ave, 0.2 m from the footprint |
+| `better-days` | Bitter Days *(proposed)* | unverified | street-front-only | street | indoor | bk-w300221115 | Overture place 'better days' at 75 se 6th st, inside the footprint |
+
+<!-- nightlife:end -->
