@@ -3,7 +3,7 @@ import { attribute, texture, uniform, uv } from 'three/tsl';
 import { miamiCellKey, miamiCellOf, miamiGroundY, type MiamiGroundField } from '@game/shared';
 import { MIAMI_FURNITURE_KINDS, MIAMI_NEWS_COLOURS, type MiamiFurnitureKind, type MiamiFurnitureRecords } from '@game/shared/miami-tables';
 import type { AssetLibrary } from '../assets';
-import { KIT_BUILDERS, shelterGlass } from './furniture-kit';
+import { KIT_BUILDERS, LOW_KIT_BUILDERS, shelterGlass } from './furniture-kit';
 import { furnitureAtlas } from './furniture-atlas';
 
 /**
@@ -18,7 +18,8 @@ import { furnitureAtlas } from './furniture-atlas';
  *
  * Ranges: the tier's furnitureRange (Low 50, Medium 120; High's unlimited range capped at HIGH_RANGE here: the city's
  * few hundred items can all draw, Miami's tens of thousands can't), the shelters 150 on Low and 300 up (they're big),
- * and the meters 30 on Low (one every 6.7 m along Downtown's commercial blocks: the most numerous small item).
+ * and the meters 30 on Low (one every 6.7 m along Downtown's commercial blocks: the most numerous small item). Low draws
+ * its meters from the kit (about 50 triangles) in place of the model's 600: Downtown's corners show 30 at once.
  *
  * Everything it makes (instanced meshes, the kit's geometries, its material, the atlas) is freed by dispose(); the
  * models' geometries and materials are the asset library's.
@@ -31,12 +32,12 @@ const MODELS: Partial<Record<MiamiFurnitureKind, string>> = {
   hydrant: 'props/street/hydrant',
   'parking-meter': 'props/street/parking-meter',
 };
-/** Turns the models need so their front (the bench's seat) faces the record's local -z (the street). */
-const MODEL_TURN: Partial<Record<MiamiFurnitureKind, number>> = { bench: 0 };
+/** Turns the models need so their front (the bench's seat, the model's +z) faces the record's local -z (the street). */
+const MODEL_TURN: Partial<Record<MiamiFurnitureKind, number>> = { bench: Math.PI };
 
 /** A shelter draws this far (m): Low, then Medium and up (the ticket's). */
 const SHELTER_RANGE = { low: 150, other: 300 } as const;
-/** Meters on Low draw only this near (m). */
+/** Meters on Low (kit-built there) draw only this near (m). */
 const LOW_METER_RANGE = 30;
 /** High's furniture range here (m): its own is unlimited. */
 const HIGH_RANGE = 250;
@@ -99,7 +100,7 @@ export class MiamiFurnitureView {
     for (const kind of MIAMI_FURNITURE_KINDS) {
       const k: KindMesh = { kind, meshes: [], range: rangeOf(kind), capacity: 0 };
       this.kinds.set(kind, k);
-      const build = KIT_BUILDERS[kind];
+      const build = KIT_BUILDERS[kind] ?? (low ? LOW_KIT_BUILDERS[kind] : undefined);
       if (build) {
         const g = build();
         this.geometries.push(g);
@@ -117,7 +118,7 @@ export class MiamiFurnitureView {
     }
     // The reused models, fetched now (they're small and the city has them cached when it has drawn its own).
     for (const [kind, id] of Object.entries(MODELS) as [MiamiFurnitureKind, string][]) {
-      if (!assets?.has(id)) continue;
+      if (!assets?.has(id) || (low && LOW_KIT_BUILDERS[kind])) continue;
       this.pending++;
       void assets
         .gltf(id, low ? 1 : 0)

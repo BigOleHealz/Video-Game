@@ -129,6 +129,13 @@ export const MIAMI_KERB_PARKING_CLASSES = new Set(['secondary', 'tertiary', 'res
 /** Classes whose connectors count as junction arms (driveways don't). */
 const JUNCTION_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'unknown', 'service', 'living_street', 'pedestrian']);
 
+/** A park side's kinds (Ocean Drive's park side, and footpaths with no buildings along them). */
+const PARK_KINDS: ReadonlySet<MiamiFurnitureKind> = new Set<MiamiFurnitureKind>(['bin', 'bench']);
+/** A footpath is fronted by buildings when one stands within these distances (m) past its edge at FRONTAGE_SHARE of its stations, FRONTAGE_STEP apart. */
+const FRONTAGE_PROBES = [2, 6, 12, 20] as const;
+const FRONTAGE_STEP = 10;
+const FRONTAGE_SHARE = 0.25;
+
 /** The design sections: Ocean Drive's west (building-side) sidewalk is the clear path and café band (#1449); its east is the park side. */
 export const OCEAN_DRIVE_WEST = 'streetscape-01';
 export const OCEAN_DRIVE_EAST = 'streetscape-02';
@@ -728,6 +735,15 @@ export function miamiFurniturePoses(input: MiamiFurnitureInput): MiamiFurnitureL
       boarding.push({ ...area, stop: p.id });
       placed.add(area, 'boarding');
     }
+    if (kind === 'bus-shelter') {
+      // Its open front: the walk between the shelter and the kerb stays clear (no meter or pay station in the doorway).
+      const front = (w.x - kerb.x) * deepX + (w.z - kerb.z) * deepZ - spec.halfZ;
+      if (front > 0.05) {
+        const mid = front / 2;
+        const r = furnitureRect(kerb.x + along.x * kerbS + deepX * mid, kerb.z + along.z * kerbS + deepZ * mid, yaw, spec.halfX, mid);
+        placed.add(r, 'boarding');
+      }
+    }
     if (kind === 'bus-stop-sign') {
       const walk = sidewalkWidth(kerb.x, kerb.z, deepX, deepZ);
       const section = street ? index.furnitureFor(street, compassOf(-ax, -az)) : null;
@@ -761,6 +777,19 @@ export function miamiFurniturePoses(input: MiamiFurnitureInput): MiamiFurnitureL
     only: ReadonlySet<MiamiFurnitureKind> | null;
   }
   const sideCache = new Map<string, Side[]>();
+  /** True when buildings line a street's side: a footprint within 20 m of the edge at a quarter or more of 10 m stations. */
+  const fronted = (s: MiamiFurnitureStreet, line: Line, sign: 1 | -1): boolean => {
+    let stations = 0;
+    let hits = 0;
+    for (let t = 0; t <= line.length; t += FRONTAGE_STEP) {
+      const q = line.at(t);
+      const nx = -q.dz * sign;
+      const nz = q.dx * sign;
+      stations++;
+      if (FRONTAGE_PROBES.some((o) => footprints.inside(q.x + nx * (s.widthM / 2 + o), q.z + nz * (s.widthM / 2 + o)))) hits++;
+    }
+    return hits >= stations * FRONTAGE_SHARE;
+  };
   const sidesOf = (s: MiamiFurnitureStreet, line: Line): Side[] => {
     const known = sideCache.get(s.id);
     if (known) return known;
@@ -782,8 +811,13 @@ export function miamiFurniturePoses(input: MiamiFurnitureInput): MiamiFurnitureL
       const section = f.source === 'section' && (f.section.side === null || f.section.side === compass) ? f.section : null;
       // Ocean Drive's building side: the clear path and the café band (#1449) take the whole sidewalk.
       if (section?.id === OCEAN_DRIVE_WEST) continue;
-      const only = section?.id === OCEAN_DRIVE_EAST ? new Set<MiamiFurnitureKind>(['bin', 'bench']) : null;
-      const commercial = uses ? uses.commercial(s.id, compass) : MIAMI_COMMERCIAL_CLASSES.has(s.class);
+      let only: ReadonlySet<MiamiFurnitureKind> | null = section?.id === OCEAN_DRIVE_EAST ? PARK_KINDS : null;
+      let commercial = uses ? uses.commercial(s.id, compass) : MIAMI_COMMERCIAL_CLASSES.has(s.class);
+      // A footpath with no buildings along it (a park's paths): a park's bins and benches, not a shopping street's.
+      if (!uses && s.class === 'pedestrian' && !fronted(s, line, sign)) {
+        commercial = false;
+        only = PARK_KINDS;
+      }
       out.push({ sign, commercial, section, only });
     }
     sideCache.set(s.id, out);

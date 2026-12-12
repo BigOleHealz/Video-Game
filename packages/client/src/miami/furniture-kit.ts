@@ -202,6 +202,22 @@ function bikeRack(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** Low's parking meter (about 50 triangles against the model's 600 at its LOD 1): a post and a two-faced head. */
+function parkingMeter(): THREE.BufferGeometry {
+  const parts: Part[] = [];
+  post(parts, 0.04, 0, 1.02, 0, 0, 0x6d747a, 6);
+  box(parts, 0.2, 0.3, 0.15, 0, 1.17, 0, 0x34495c);
+  box(parts, 0.16, 0.06, 0.12, 0, 1.35, 0, 0x8c9399);
+  quad(parts, 'pay', 0.12, 0.14, 0, 1.2, 0.077, '+z');
+  quad(parts, 'pay', 0.12, 0.14, 0, 1.2, -0.077, '-z');
+  return merge(parts);
+}
+
+/** Kinds kit-built on Low only, in place of their model. */
+export const LOW_KIT_BUILDERS: Partial<Record<MiamiFurnitureKind, () => THREE.BufferGeometry>> = {
+  'parking-meter': parkingMeter,
+};
+
 /** The kit-built kinds and their geometry builders. */
 export const KIT_BUILDERS: Partial<Record<MiamiFurnitureKind, () => THREE.BufferGeometry>> = {
   'bus-shelter': shelter,
@@ -215,7 +231,7 @@ export { shelterGlass };
 
 /** Triangles of a kit kind's geometry (tests: the budget). */
 export function kitTriangles(kind: MiamiFurnitureKind): number {
-  const build = kind === 'bus-shelter' ? () => mergeGeometries([shelter(), shelterGlass()])! : KIT_BUILDERS[kind];
+  const build = kind === 'bus-shelter' ? () => mergeGeometries([shelter(), shelterGlass()])! : (KIT_BUILDERS[kind] ?? LOW_KIT_BUILDERS[kind]);
   if (!build) return 0;
   const g = build();
   const t = g.attributes.position!.count / 3;
