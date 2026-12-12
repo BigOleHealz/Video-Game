@@ -38,9 +38,9 @@ const TRIM_MOST = 1.2;
 
 /** Interior tones (sRGB), in the family of the kit's rooms (kit/interior.ts) and the debris' core (destruction-view.ts). */
 const PLASTERS = [0xe1d6c2, 0xd9cab0, 0xd6d7c6, 0xddc8b9, 0xe2dccf, 0xd8cdb2].map((c) => new THREE.Color(c));
-// (Pale: a dark floor in shadow takes the sky's blue and reads as water on Medium.)
-const FLOOR = new THREE.Color(0xa8a49c);
-const PAD = new THREE.Color(0xa29e96);
+// (Pale and warm: a floor under its ceiling is lit by the sky alone, and a dark or grey one reads as water on Medium.)
+const FLOOR = new THREE.Color(0xcdbfa6);
+const PAD = new THREE.Color(0xc2b59e);
 const CEILING = new THREE.Color(0xcfcabf);
 const BROKEN = new THREE.Color(0x6f695f);
 
