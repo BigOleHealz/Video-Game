@@ -48,7 +48,10 @@ describe('Miami data tables on the server (#1551)', () => {
       a.miami.wakeFor(at.x, at.z);
       b.miami.wakeFor(at.x, at.z);
       await Promise.all([a.miami.ready(), b.miami.ready()]);
-      expect(tables.reads).toBe(1);
+      // Two tables, each read once for both rooms: the ground and the street furniture (#1442).
+      expect(tables.reads).toBe(2);
+      expect(a.miami.tiles.furniture.total).toBeGreaterThan(0);
+      expect(b.miami.tiles.furniture.total).toBe(a.miami.tiles.furniture.total);
       // A tick later each zone holds the tiles round its player.
       a.miami.wakeFor(at.x, at.z);
       b.miami.wakeFor(at.x, at.z);

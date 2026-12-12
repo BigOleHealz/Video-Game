@@ -8,7 +8,9 @@ import { decodeGroundTile } from '../../../../packages/shared/src/world/miami/gr
 import { MiamiGroundStore } from '../../../../packages/shared/src/world/miami/ground-store';
 import { MiamiPlaces, MiamiPlacesTable, placesMeta, placesTileKey } from '../../../../packages/shared/src/world/miami/places';
 import { tileAt, tileKey } from '../../../../packages/shared/src/world/miami/grid';
-import { miamiToWorld } from '../../../../packages/shared/src/world/miami/frame';
+import { readMiamiFurniture } from '../../../../packages/shared/src/world/miami/furniture-table';
+import { MIAMI_FURNITURE_KINDS } from '../../../../packages/shared/src/world/miami/street-furniture';
+import { MIAMI_ORIGIN, miamiToWorld } from '../../../../packages/shared/src/world/miami/frame';
 import { EXTRA_SHIPPED_DATA } from '../../../miami/src/data-hash';
 import { encodeColumns, sourcesSha256, writeMiamiTable } from './container';
 import { MIAMI_TABLES } from './registry';
@@ -184,5 +186,35 @@ describe('Miami tables (#1551)', () => {
     lookup.dropTile(placesTileKey(t[0], t[1]));
     expect(lookup.placesForFootprint('bk-w301824363')).toEqual([]);
     expect(lookup.tileCount).toBe(meta.tiles.length - 1);
+  });
+
+  it('miami/furniture round-trips every item, filed by tile and 64 m cell (#1442)', async () => {
+    const src = (JSON.parse(readFileSync(join(repo, 'assets/miami/street-furniture-poses.json'), 'utf8')) as { items: [number, number, number, number, number, number][] }).items;
+    const file = built.get('miami/furniture')!;
+    expect(file.records).toBe(src.length);
+    const r = await readMiamiFurniture(file, inflate);
+    expect(r.count).toBe(src.length);
+    // Every source row is in the records (world = local + origin), with its kind, variant and source.
+    const key = (x: number, z: number, k: number) => `${Math.round(x * 100)},${Math.round(z * 100)},${k}`;
+    const have = new Map<string, number>();
+    for (let i = 0; i < r.count; i++) have.set(key(r.x[i]! - MIAMI_ORIGIN.x, r.z[i]! - MIAMI_ORIGIN.z, r.kind[i]!), i);
+    for (const row of src) {
+      const i = have.get(key(row[0], row[1], row[3]));
+      expect(i, JSON.stringify(row)).toBeDefined();
+      expect([r.variant[i!], r.mapped[i!]]).toEqual([row[4], row[5]]);
+      expect(Math.abs(r.yaw[i!]! - row[2])).toBeLessThan(1e-4);
+    }
+    expect(MIAMI_FURNITURE_KINDS[r.kind[0]!]).toBeDefined();
+    // The tile and cell ranges cover the records once each, and every record lies in its cell.
+    let inTiles = 0;
+    for (const [a, b] of r.tiles.values()) inTiles += b - a;
+    let inCells = 0;
+    for (const [k, [a, b]] of r.cells) {
+      inCells += b - a;
+      for (let i = a; i < b; i++) expect(tileKey(Math.floor(r.x[i]! / 64), Math.floor(r.z[i]! / 64))).toBe(k);
+    }
+    expect([inTiles, inCells]).toEqual([r.count, r.count]);
+    const t = tileAt(r.x[0]!, r.z[0]!);
+    expect(r.tiles.get(tileKey(t.tx, t.tz))![0]).toBe(0);
   });
 });

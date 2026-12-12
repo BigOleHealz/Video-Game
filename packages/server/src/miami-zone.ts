@@ -1,5 +1,6 @@
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
-import { tilesWithin, type MiamiGroundStore } from '@game/shared/miami-tables';
+import { FurnitureColliders } from '@game/shared/miami-furniture-physics';
+import { tilesWithin, type MiamiFurnitureRecords, type MiamiGroundStore } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
 import { tileAt, decodeBlockout, groundFieldOf, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
 import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
@@ -47,6 +48,12 @@ const BUILD_NOW = 40;
 const NOW_CAP_GROUND = GROUND_A_TICK * 2;
 const NOW_CAP_TRIANGLES = BUILDING_TRIANGLES_A_TICK * 2;
 /**
+ * The street furniture's solid items (#1442, world/miami/furniture-physics.ts: one small triangle mesh a 64 m cell,
+ * ~16 triangles an item) made a tick at most, in triangles: a cell or two a tick, a small share of the buildings'.
+ */
+const FURNITURE_TRIANGLES_A_TICK = 200;
+const NOW_CAP_FURNITURE = FURNITURE_TRIANGLES_A_TICK * 2;
+/**
  * A vehicle in Miami nobody is in keeps the tiles within this (m): the ground under it and what it could roll into, not
  * a driver's look-ahead (its driver's own reach covers that).
  */
@@ -82,8 +89,11 @@ const GROUND_TILE_REACH = 600;
  * a tick; the zone still wakes and sleeps whole. A player's fill is ~95 ticks of ~26 ground and ~22 building tiles,
  * not 539 of all of Miami (docs/miami/ARCHITECTURE.md section 6 has the production-limit numbers). MI4's crossings
  * (#1570) ride the same fill and residency: openZone gets the baked decks (miamiZoneCrossings, decoded once per
- * process), swaps in a viaduct index with them, and their pieces load and free with their tiles. Later phases hang
- * their Miami-only systems (streets, people, destruction tables) on wake and sleep.
+ * process), swaps in a viaduct index with them, and their pieces load and free with their tiles. The street
+ * furniture's solid items (#1442: shelters, hydrants, sign posts, pay stations and meters, world/miami/furniture-physics.ts,
+ * a mesh a 64 m cell) ride the same fill and residency at FURNITURE_TRIANGLES_A_TICK, from the `miami/furniture` table
+ * loaded at the first wake (MiamiTables.furniture; none without it). Later phases hang their Miami-only systems
+ * (streets, people, destruction tables) on wake and sleep.
  */
 export class MiamiZone {
   /** Adds the buildings' colliders while awake (made once the blockout has loaded: loadMiamiBlockout). */
@@ -106,14 +116,42 @@ export class MiamiZone {
   private groundLoad: Promise<void> | null = null;
   /** The tiles the players stood in when the held set was last worked out (it changes only when one crosses a tile). */
   private groundAt = '';
+  /** Brings in the street furniture's records (MiamiTables.furniture, or a test's), or null for none (tests, warm-up). */
+  private readonly furnitureSource: (() => Promise<MiamiFurnitureRecords>) | null;
+  /** The solid furniture's colliders while awake (made once the records have loaded, from the first wake). */
+  private furniture: FurnitureColliders | null = null;
+  private furnitureLoad: Promise<void> | null = null;
+  /** Whether a failed furniture load has been logged (once: a build without the table has no solid furniture). */
+  private furnitureLogged = false;
 
   constructor(
     private readonly physics: PhysicsWorld,
-    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout> } = {},
+    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout>; furniture?: () => Promise<MiamiFurnitureRecords> } = {},
   ) {
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
     this.tables = options.tables ?? null;
     this.load = options.load ?? loadMiamiBlockout;
+    const tables = this.tables;
+    this.furnitureSource = options.furniture ?? (tables ? () => tables.furniture() : null);
+  }
+
+  /**
+   * Loads the street furniture's records (once a process through the tables, between ticks) the first time this zone
+   * wakes, and makes their colliders' builder. A build without the table has none (logged once); a later wake tries again.
+   */
+  private loadFurniture(): void {
+    if (!this.furnitureSource || this.furnitureLoad || this.furniture) return;
+    this.furnitureLoad = this.furnitureSource().then(
+      (records) => {
+        if (!this.disposed) this.furniture = new FurnitureColliders(records, groundFieldOf(this.physics.lands));
+        this.furnitureLoad = null;
+      },
+      (error: unknown) => {
+        if (!this.furnitureLogged) console.error('Miami furniture table (no solid street furniture)', error);
+        this.furnitureLogged = true;
+        this.furnitureLoad = null;
+      },
+    );
   }
 
   /**
@@ -178,7 +216,7 @@ export class MiamiZone {
       this.idle = 0;
       if (!this.awake) this.wake();
       for (const h of holders) near.push({ x: h.x, z: h.z, reach: HOLDER_REACH, free: HOLDER_REACH + MIAMI_TILE_SLACK });
-      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
+      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, FURNITURE_TRIANGLES_A_TICK, BUILD_NOW);
       this.trim(near);
       return;
     }
@@ -196,29 +234,34 @@ export class MiamiZone {
     if (!this.awake) this.wake();
     // The ground, seawalls and buildings round the start, so the spot is checked against them (uncapped: it runs
     // in the join, not the tick).
-    this.fill([{ x, z }], 0, 0, START_REACH, false);
+    this.fill([{ x, z }], 0, 0, 0, START_REACH, false);
   }
 
-  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number, capped = true): void {
+  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, furniture: number, now: number, capped = true): void {
     if (!this.awake) return;
     this.physics.fillZone('miami', points, ground, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_GROUND : Infinity);
     this.colliders?.build(this.physics, points, triangles, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_TRIANGLES : Infinity);
+    this.furniture?.build(this.physics, points, furniture, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_FURNITURE : Infinity);
     this.holdGround(points);
   }
 
   private trim(points: readonly ZoneWatcher[]): void {
     this.physics.trimZone('miami', points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
     this.colliders?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
+    this.furniture?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
   }
 
-  /** Whether everything round the players is in: the ground, seawalls and buildings of every tile in reach (tests). */
+  /**
+   * Whether everything round the players is in: the ground, seawalls, buildings and solid street furniture of every
+   * tile in reach (tests). Without a furniture source (or after a failed load) there is no furniture to wait for.
+   */
   get filled(): boolean {
-    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false);
+    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false) && (this.furniture ? this.furniture.done(this.physics) : !this.furnitureLoad);
   }
 
-  /** Tiles loaded now (ground and seawalls; buildings), and how many each has (tests, perf and the debug readout). */
-  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number } } {
-    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 } };
+  /** Tiles loaded now (ground and seawalls; buildings; furniture), and how many each has (tests, perf and the debug readout). */
+  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number }; furniture: { loaded: number; total: number } } {
+    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 }, furniture: this.furniture?.tileCounts ?? { loaded: 0, total: 0 } };
   }
 
   private wake(): void {
@@ -226,6 +269,7 @@ export class MiamiZone {
     this.physics.openZone('miami', miamiZoneCrossings());
     void this.ready();
     this.loadGround();
+    this.loadFurniture();
     this.awake = true;
     this.wakes++;
   }
@@ -246,9 +290,12 @@ export class MiamiZone {
         throw error;
       },
     );
-    // And the real ground's table, where the process has one (it never fails a join: without it, the datum).
+    // And the real ground's table and the street furniture, where the process has them (neither ever fails a join:
+    // without them, the datum ground and no solid furniture).
     this.loadGround();
-    return this.groundLoad ? Promise.all([this.loading, this.groundLoad]).then(() => undefined) : this.loading;
+    this.loadFurniture();
+    const extra = [this.groundLoad, this.furnitureLoad].filter((p) => p !== null);
+    return extra.length ? Promise.all([this.loading, ...extra]).then(() => undefined) : this.loading;
   }
 
   /** Whether a place link's start at (x, z) needs ready() first: it's in reach and the buildings aren't loaded. */
@@ -282,5 +329,6 @@ export class MiamiZone {
     if (this.awake) this.sleep();
     this.ground?.release(this);
     this.ground = null;
+    this.furniture = null;
   }
 }

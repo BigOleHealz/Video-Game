@@ -9,6 +9,7 @@
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  *   PERF_LAYOUT=rooms pnpm --filter @game/server perf:miami     # two rooms filling at once, then a drive (F4 #1572)
  *   PERF_LAYOUT=rooms PERF_HOLD=60 ...                          # and both rooms held in Miami 60 s (full GCs in steady state)
+ *   PERF_FURNITURE=1 ...                                        # with the solid street furniture (#1442; `pnpm assets` first)
  *
  * On the production box's budget, with the Dockerfile's node flags (F4's gate: two rooms filling, fill p99 under 8 ms,
  * worst under 25 ms; run it 10 times, a full GC lands in the fill only sometimes, #1663):
@@ -18,6 +19,7 @@
 import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
 import { Room } from '../src/room';
+import { MiamiTables, miamiTablesDir } from '../src/miami-tables';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
 
@@ -43,8 +45,13 @@ const run = (room: Room, ticks: number) => {
   return { mean: times.reduce((s, t) => s + t, 0) / times.length, p99: times[Math.floor(times.length * 0.99)]! };
 };
 const fmt = (m: { heap: number; rss: number; buffers: number }) => `heap ${m.heap.toFixed(1)} MB, wasm/buffers ${m.buffers.toFixed(1)} MB, rss ${m.rss.toFixed(0)} MB`;
+// The street furniture's table (#1442), one a process as the server holds it, only with PERF_FURNITURE=1 (the zone waits
+// for it at a join, so only the rooms run, which joins by place link, measures it).
+const tablesDir = process.env.PERF_FURNITURE === '1' ? miamiTablesDir(undefined) : null;
+if (process.env.PERF_FURNITURE === '1' && !tablesDir) throw new Error('PERF_FURNITURE=1 needs the built tables (pnpm assets)');
+const tables = tablesDir ? new MiamiTables(tablesDir) : null;
 const make = (layout: BlockLayout) => {
-  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5 });
+  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5, ...(tables ? { miamiFurniture: () => tables.furniture() } : {}) });
   room.addPlayer();
   room.addPlayer();
   return room;
@@ -128,7 +135,7 @@ if (process.env.PERF_LAYOUT === 'rooms') {
   fill.sort((a, b) => a - b);
   const p99 = fill[Math.floor(fill.length * 0.99)]!;
   const mean = fill.reduce((s, t) => s + t, 0) / fill.length;
-  console.log(`Two rooms filling at once (${TRAFFIC_COUNT} cars and ${PED_COUNT} people each): joins ${joins.map((j) => j.ms.toFixed(1)).join(' and ')} ms; ${ticks} ticks a room to fill; a room's tick mean ${mean.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, worst ${worst.toFixed(2)} ms (tick ${worstAt}, ${gcInWorst.toFixed(0)} ms of it a full GC; ${gcs.length} GC pauses over 10 ms in the fill); tiles ${rooms.map((r) => `${r.miami.tiles.ground.loaded}/${r.miami.tiles.ground.total} ground, ${r.miami.tiles.buildings.loaded}/${r.miami.tiles.buildings.total} buildings`).join('; ')}`);
+  console.log(`Two rooms filling at once (${TRAFFIC_COUNT} cars and ${PED_COUNT} people each): joins ${joins.map((j) => j.ms.toFixed(1)).join(' and ')} ms; ${ticks} ticks a room to fill; a room's tick mean ${mean.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, worst ${worst.toFixed(2)} ms (tick ${worstAt}, ${gcInWorst.toFixed(0)} ms of it a full GC; ${gcs.length} GC pauses over 10 ms in the fill); tiles ${rooms.map((r) => `${r.miami.tiles.ground.loaded}/${r.miami.tiles.ground.total} ground, ${r.miami.tiles.buildings.loaded}/${r.miami.tiles.buildings.total} buildings, ${r.miami.tiles.furniture.loaded}/${r.miami.tiles.furniture.total} furniture`).join('; ')}; ${fmt(mem())}`);
   if (process.env.PERF_HOLD) {
     // Both players stay in Miami and both rooms keep ticking, paced, for PERF_HOLD seconds: the full GCs a busy process
     // runs in steady state (how often, how long) and what they do to its ticks.

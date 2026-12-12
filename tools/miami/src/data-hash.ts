@@ -22,6 +22,7 @@ export const EXTRA_SHIPPED_DATA: readonly string[] = [
   'assets/miami/water/bathymetry.json',
   'assets/miami/water/bathymetry.bin',
   'assets/miami/places.json',
+  'assets/miami/street-furniture-poses.json',
 ];
 
 function collect(dir: string, out: string[]): void {

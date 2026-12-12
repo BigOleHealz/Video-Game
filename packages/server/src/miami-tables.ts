@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { inflateRaw } from 'node:zlib';
-import { MiamiGroundStore, readMiamiTable, type Inflate, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
+import { MiamiGroundStore, readMiamiFurniture, readMiamiTable, type Inflate, type MiamiFurnitureRecords, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
 
 const inflate: Inflate = (bytes) => new Promise((done, fail) => inflateRaw(bytes, (error, out) => (error ? fail(error) : done(new Uint8Array(out.buffer, out.byteOffset, out.byteLength)))));
 
@@ -18,6 +18,7 @@ export class MiamiTables {
   private manifest: Promise<Record<string, MiamiTableEntry>> | null = null;
   private readonly files = new Map<MiamiTableId, Promise<MiamiTableFile>>();
   private ground: Promise<MiamiGroundStore> | null = null;
+  private furnitureRecords: Promise<MiamiFurnitureRecords> | null = null;
   /** Tables read and decoded so far (tests: once a process, however many rooms). */
   reads = 0;
 
@@ -58,6 +59,13 @@ export class MiamiTables {
     this.ground ??= this.load('miami/ground').then((file) => new MiamiGroundStore(file, inflate));
     this.ground.catch(() => (this.ground = null));
     return this.ground;
+  }
+
+  /** The small street furniture (miami/furniture, #1442), decoded once a process (~37k records, ~0.8 MB) and shared. */
+  furniture(): Promise<MiamiFurnitureRecords> {
+    this.furnitureRecords ??= this.load('miami/furniture').then((file) => readMiamiFurniture(file, inflate));
+    this.furnitureRecords.catch(() => (this.furnitureRecords = null));
+    return this.furnitureRecords;
   }
 }
 
