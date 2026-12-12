@@ -100,7 +100,7 @@ Miami Beach City Hall (17th Street) is south of the data edge and stays in MI7 o
 - **Miami is now too long to treat as one piece.** With the core north it runs about 8.8 km north to south. `MIAMI_ZONE_REACH` and `MIAMI_RANGE` are distances to *any* Miami coast, so a player in Brickell would keep Mid-Beach's colliders and tiles alive. Per-tile residency (#1572) and per-district lazy chunks (#1361) are required before any A or B content lands; #1608 is the gate that proves them (server memory and fill time with a player at each end, client download per district).
 - **The grid (#1569)** needs no change: cells and tiles are world `floor(x/64)`, and the move kept every existing building in its cell and tile. New districts are sets of whole tiles: `collins-park` (A1; the tile row that straddles the data edge stays in `south-beach`), `mid-beach` (A2), `edgewater` and `wynwood` (B1), `design-district` (B2), each with its own slot and lazy chunk.
 - **Data hash and range:** the data hash (#1578) bumps.
-- **New data is committed in packet-local metres** ([ARCHITECTURE.md](ARCHITECTURE.md) §3, #1644); a world-frame file must be listed in `tools/miami/py/reframe.py`.
+- **New data is committed in packet-local metres** ([ARCHITECTURE.md](ARCHITECTURE.md) §3, #1644); every data file says `"frame": "packet-local"` and names its position keys in `tools/miami/frame-fields.json`.
 
 ## 6. Tickets (#1583 to #1604, plus #1432)
 
@@ -240,7 +240,7 @@ The owner (2026-12-11): Miami keeps going north into Fort Lauderdale, with the f
 
 ## C3. What has to be true first
 
-1. **The precision gate (#1645).** 32-bit positions step by 2 mm between 16 and 32 km from the world origin. S1's north half and all of S2 are in that band. Nothing is built north of world z −16384 until the gate has measured parked and driven cars, stairs, stacked debris and camera shimmer there. If it fails, the fix is a rebase design (camera-relative rendering and zone-local physics), which is a project of its own, or shorter stretches.
+1. **The precision gate (#1645).** 32-bit positions step by 2 mm between 16 and 32 km from the world origin. S1's north half and all of S2 are in that band. Nothing is built north of world z −16384 until the gate has measured parked and driven cars, stairs, stacked debris and camera shimmer there. If it fails, the fix is a rebase design (camera-relative rendering and zone-local physics), which is a project of its own, or shorter stretches. **Measured 2026-12-12 ([precision.md](precision.md)): fine to −16384; the 2 mm band is "fine with named fixes"** (slow walking and slow stair climbs lose up to one 2 mm step a tick, near-camera geometry steps 2 mm; vehicles, boats, aircraft, debris and parked cars unaffected). The owner accepts those numbers or the rebase (#1679) comes first.
 2. **Source data in packet-local metres (#1644)**, so a segment's origin is one table row, not a data rewrite.
 3. **The segment table in the frame** (#1646): `miamiToWorld` and `miamiToLocal` by local z band, tools dropping points inside a cut, per-segment districts.
 4. **Streaming per tile (#1608)**, proven on the core first.

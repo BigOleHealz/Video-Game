@@ -9,7 +9,7 @@ Inputs (all clean sources):
     .cache/landmarks.json         facts from the packet CSVs, packet-local metres (landmarks.py)
     py/msl.json                   NOAA Virginia Key datums, when they could be looked up
 Outputs:
-    assets/miami/buildings.json   every building with outline (world metres), roof height and its provenance
+    assets/miami/buildings.json   every building with outline (packet-local metres), roof height and its provenance
     assets/miami/landmarks.json   the same file with the matched footprint and position filled in
     assets/miami/meta.json        frame, sources, counts
     docs/miami/approximations.md  the approximations register
@@ -396,13 +396,6 @@ def main(argv=None):
     islands.post_2021(out)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    frame_meta = {
-        "origin": "Ocean Drive and 5th Street",
-        "originLonLat": list(frame.ORIGIN_LON_LAT),
-        "originUtm17n": [frame.ORIGIN_E, frame.ORIGIN_N],
-        "miamiOrigin": list(frame.MIAMI_ORIGIN),
-        "rule": "world = (UTM_E - originE, originN - UTM_N) + miamiOrigin; x east, z south, metres",
-    }
     sources = {
         "footprints": OSM_LICENSE,
         "heights": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0), class-6 roof P90 minus class-2 ground P50",
@@ -412,22 +405,25 @@ def main(argv=None):
     if handfix.load_handfix():
         sources["handFixes"] = handfix.HANDFIX_SOURCE
     counts = dict(Counter(b["roofSource"] for b in out).most_common())    # after post_2021's re-sourced roofs
-    write(OUT / "buildings.json", {"meta": {"generated": now, "frame": frame_meta, "sources": sources,
-                                             "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts},
-                                   "items": out, "parts": part_out})
+    # Worked out in world metres (handfix, grid's owner points and cells, islands all are), written packet-local (#1644).
+    bdoc = {"meta": {"generated": now, "frame": frame.FRAME, "packetFrame": frame.packet_frame(), "sources": sources,
+                     "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts},
+            "items": out, "parts": part_out}
+    write(OUT / "buildings.json", frame.unplace(json.loads(json.dumps(bdoc)), OUT / "buildings.json"))
     lm_doc["meta"]["matched"] = now
-    lm_doc["meta"]["frame"] = "world metres (local + MIAMI_ORIGIN), x east, z south"
+    lm_doc["meta"]["frame"] = frame.FRAME                 # its sites are packet-local here already
     ship = json.loads(json.dumps(lm_doc))
     for lm in ship["items"]:
         if lm.get("site"):
-            lm["site"] = world([lm["site"]])[0]
+            lm["site"] = [round(v, 2) for v in lm["site"]]
         for sh in lm.get("shafts") or []:
             if sh.get("site"):
-                sh["site"] = world([sh["site"]])[0]
+                sh["site"] = [round(v, 2) for v in sh["site"]]
     write(OUT / "landmarks.json", ship, pretty=True)
     meta = {
         "generated": now,
-        "frame": frame_meta,
+        "frame": frame.FRAME,
+        "packetFrame": frame.packet_frame(),
         "mslNavd88": msl,
         "sources": {
             **sources,

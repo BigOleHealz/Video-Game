@@ -5,8 +5,8 @@
 
 Every metre of NOAA CUSP shoreline (assets/miami/shoreline.json) inside the Miami sea gets a type and, where it is a
 hard edge, a crest height in metres NAVD88 (never game y: `navd88ToGameY` applies at runtime). Output is packet-local
-metres (x east, z south, origin Ocean Drive and 5th Street; world = local + MIAMI_ORIGIN), so a move of the origin
-never touches it.
+metres (x east, z south, origin Ocean Drive and 5th Street; `"frame": "packet-local"` like every data file), so a move
+of the origin never touches it.
 
 edges       The CUSP rings cut into typed edges. Each ring is walked in PIECE_M pieces and each piece is typed by the
             first rule that holds (TYPE ORDER below); runs of equal pieces become one edge (estimated runs are split
@@ -183,14 +183,15 @@ def read_geojson(path) -> tuple[dict, dict]:
     return doc, {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()[:16], "frame": fr}
 
 
-def world_to_local(pts):
-    ox, oz = frame.MIAMI_ORIGIN
-    return [(x - ox, z - oz) for x, z in pts]
+def local_pts(pts):
+    """Points of a data file read placed (load_placed), back in packet-local metres: the arithmetic waterfront.json was
+    built with before the data itself went packet-local (#1644). Reading the local numbers straight moves 117 of its
+    points by 0.01 m (float rounding), so this keeps the committed file byte for byte."""
+    return [frame.world_to_local(x, z) for x, z in pts]
 
 
 def require_frame(doc: dict, name: str) -> None:
-    if doc["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
-        raise SystemExit(f"{name} is in another frame: run reframe.py first")
+    frame.require_local(doc, name)
 
 
 def osm_way(url: str | None) -> str | None:
@@ -325,7 +326,7 @@ def shore_runs(shore: dict):
     rings = []
     seg_count = Counter()
     for it in shore["items"]:
-        p = world_to_local(it["points"])
+        p = local_pts(it["points"])
         rings.append(p)
         for k in range(len(p)):
             a, b = p[k], p[(k + 1) % len(p)]
@@ -390,12 +391,12 @@ def pieces_of(run_pts: list) -> list:
 # ---------------------------------------------------------------- build
 
 def build() -> dict:
-    shore = load(frame.OUT / "shoreline.json")
-    landuse = load(frame.OUT / "landuse.json")
-    buildings = load(frame.OUT / "buildings.json")
-    streets = load(frame.OUT / "streets.json")
-    for doc, name in ((shore, "shoreline.json"), (landuse, "landuse.json"), (buildings, "buildings.json"), (streets, "streets.json")):
-        require_frame(doc, name)
+    for name in ("shoreline.json", "landuse.json", "buildings.json", "streets.json"):
+        require_frame(load(frame.OUT / name), name)
+    shore = frame.load_placed(frame.OUT / "shoreline.json")
+    landuse = frame.load_placed(frame.OUT / "landuse.json")
+    buildings = frame.load_placed(frame.OUT / "buildings.json")
+    streets = frame.load_placed(frame.OUT / "streets.json")
     sea_doc = load(frame.OUT / "water" / "seawalls.json")
     port = load(frame.OUT / "water" / "port.json")
     marinas = load(frame.OUT / "water" / "marinas.json")
@@ -445,9 +446,9 @@ def build() -> dict:
         out = []
         for it in landuse["items"]:
             if it.get("class") in classes and "points" in it:
-                out.append((it["osm"], it.get("class"), LineString(world_to_local(it["points"]))))
+                out.append((it["osm"], it.get("class"), LineString(local_pts(it["points"]))))
             elif it.get("class") in classes and "outline" in it:
-                out.append((it["osm"], it.get("class"), LineString(world_to_local(it["outline"] + it["outline"][:1]))))
+                out.append((it["osm"], it.get("class"), LineString(local_pts(it["outline"] + it["outline"][:1]))))
         return out
 
     breakwater_lines = lu_lines({"breakwater"})
@@ -469,28 +470,28 @@ def build() -> dict:
     beach_polys = []
     for it in landuse["items"]:
         if it.get("class") == "beach" and "outline" in it:
-            beach_polys.append((it["osm"], Polygon(world_to_local(it["outline"])).buffer(0)))
+            beach_polys.append((it["osm"], Polygon(local_pts(it["outline"])).buffer(0)))
     for name, doc in islands:
         for f in doc["features"]:
             if f["properties"].get("kind") == "beach" and f["geometry"]["type"] == "Polygon":
                 beach_polys.append((osm_way(f["properties"].get("geometry_source_url")), Polygon(f["geometry"]["coordinates"][0]).buffer(0)))
     beach_tree = STRtree([g for _, g in beach_polys])
     waterline = next(LineString(l["pts"]) for l in beach["lines"] if l["kind"] == "as_imaged_waterline")
-    wet = [Polygon(world_to_local(it["outline"])).buffer(0) for it in landuse["items"] if it.get("class") == "wetland" and "outline" in it]
+    wet = [Polygon(local_pts(it["outline"])).buffer(0) for it in landuse["items"] if it.get("class") == "wetland" and "outline" in it]
     wet_u = unary_union(wet) if wet else None
 
-    bridges = [LineString(world_to_local(st["points"])) for st in streets["items"] if st.get("bridge")]
+    bridges = [LineString(local_pts(st["points"])) for st in streets["items"] if st.get("bridge")]
     bridge_tree = STRtree(bridges)
     pier_rings = set()
     for ri, poly in enumerate(ring_polys):
         if poly.area < BRIDGE_PIER_M2 and any(bridges[int(k)].distance(poly) <= BRIDGE_NEAR_M for k in bridge_tree.query(poly.buffer(BRIDGE_NEAR_M))):
             pier_rings.add(ri)
-    areas = [Polygon(world_to_local(it["outline"])).buffer(0) for it in landuse["items"] if it.get("type") == "land_use" and "outline" in it]
+    areas = [Polygon(local_pts(it["outline"])).buffer(0) for it in landuse["items"] if it.get("type") == "land_use" and "outline" in it]
     area_tree = STRtree(areas)
     urban = {ring_short.index(r) for r in URBAN_RINGS}
     natural_rings = {ring_short.index(r) for r in NATURAL_RINGS}
-    hard_geoms = [Polygon(world_to_local(b["outline"])).buffer(0) for b in buildings["items"]]
-    hard_geoms += [LineString(world_to_local(s["points"])) for s in streets["items"] if not s.get("bridge")]
+    hard_geoms = [Polygon(local_pts(b["outline"])).buffer(0) for b in buildings["items"]]
+    hard_geoms += [LineString(local_pts(s["points"])) for s in streets["items"] if not s.get("bridge")]
     hard_tree = STRtree(hard_geoms)
     dodge = ring_short.index("28699-1-1")
 
@@ -886,9 +887,8 @@ def build() -> dict:
             "generator": "tools/miami/py/waterfront.py",
             "sources": SOURCES,
             "inputs": inputs,
-            "frame": {"units": "metres", "coords": "packet-local (world = local + MIAMI_ORIGIN); x east, z south",
-                      "local": "x = E - ORIGIN_E, z = ORIGIN_N - N, UTM 17N (EPSG:26917)",
-                      "originLonLat": list(frame.ORIGIN_LON_LAT), "originE": frame.ORIGIN_E, "originN": frame.ORIGIN_N},
+            "frame": frame.FRAME,
+            "packetFrame": frame.packet_frame(units="metres"),
             "heights": "metres NAVD88 (GEOID18); game y = navd88ToGameY(value) at runtime, never stored. null = no crest "
                        "(crestBasis 'none': riprap, beach, natural, mangrove, breakwater) or not known.",
             "rules": {
@@ -989,11 +989,11 @@ def build_structures(landuse, islands, port, marinas, sea_box, rings, ring_place
         if not kind:
             continue
         if "outline" in it:
-            g = Polygon(world_to_local(it["outline"])).buffer(0)
+            g = Polygon(local_pts(it["outline"])).buffer(0)
             if g.geom_type != "Polygon":
                 continue
         elif "points" in it:
-            g = LineString(world_to_local(it["points"]))
+            g = LineString(local_pts(it["points"]))
         else:
             continue
         seen.add(it["osm"])

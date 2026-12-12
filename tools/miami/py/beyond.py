@@ -205,8 +205,7 @@ def main(argv: list[str]) -> int:
 
     islands = isl_mod.Islands()
     shipped = json.loads((frame.OUT / "buildings.json").read_text())
-    if shipped["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
-        raise SystemExit("buildings.json is in another frame: run reframe.py first")
+    frame.require_local(shipped, "buildings.json")
     shipped_osm = {b["osm"] for b in shipped["items"]}
     sea = box(*frame.SEA_LOCAL)
     bbox = area_box(islands)
@@ -303,11 +302,8 @@ def main(argv: list[str]) -> int:
         "generated": now,
         "description": "Island buildings centred south of MIAMI_SEA (Key Biscayne, southern Virginia Key): the same "
                        "schema as buildings.json plus beyondSea. Not read by the game yet (#1310, #1492).",
-        "frame": {
-            "origin": "Ocean Drive and 5th Street", "originLonLat": list(frame.ORIGIN_LON_LAT),
-            "originUtm17n": [frame.ORIGIN_E, frame.ORIGIN_N], "miamiOrigin": list(frame.MIAMI_ORIGIN),
-            "rule": "world = (UTM_E - originE, originN - UTM_N) + miamiOrigin; x east, z south, metres",
-        },
+        "frame": frame.FRAME,
+        "packetFrame": frame.packet_frame(),
         "footprints": source.meta(),
         "overtureRelease": of.RELEASE,
         "sources": {
@@ -324,7 +320,8 @@ def main(argv: list[str]) -> int:
     }
     if source.name != "osm":
         meta["sources"]["footprints"] = f"county footprints under written permission {source.clearance}"
-    build.write(OUT, {"meta": meta, "items": out, "parts": []})
+    # Worked out in world metres (grid.py's owner points and cells are), written packet-local (#1644).
+    build.write(OUT, frame.unplace({"meta": meta, "items": out, "parts": []}, OUT))
     print(json.dumps(meta["counts"], indent=1))
     print(f"wrote {OUT.relative_to(frame.ROOT)} ({OUT.stat().st_size / 1e6:.2f} MB); now run islands.py")
     return 0

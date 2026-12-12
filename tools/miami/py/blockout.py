@@ -46,7 +46,6 @@ and collider triangles. `--check` writes nothing and fails if either output woul
 from __future__ import annotations
 
 import base64
-import json
 import math
 import re
 import sys
@@ -171,8 +170,8 @@ def main(check: bool = False) -> int:
     lawn_ground = unary_union([land[n][1] for n in LANDS if n not in SAND_LANDS])
     prepared_built = shapely.prepared.prep(built)
 
-    data = json.loads(BUILDINGS.read_text())
-    marks = json.loads(LANDMARKS.read_text())["items"]
+    data = frame.load_placed(BUILDINGS)
+    marks = frame.load_placed(LANDMARKS)["items"]
     appear = {it["key"]: it.get("appearance") for it in marks}
     # Roof windows: building id -> [(part id or None for the tallest prism, roof m)].
     windows = {}
@@ -263,7 +262,7 @@ def main(check: bool = False) -> int:
             prisms += 1
 
     # Streets.
-    items = json.loads(STREETS.read_text())["items"]
+    items = frame.load_placed(STREETS)["items"]
     ss = Stream()
     kept = []
     cut = {"bridge": 0, "tunnel": 0, "level": 0, "water": 0}
@@ -313,7 +312,7 @@ def main(check: bool = False) -> int:
         ss.points(q)
 
     # Land use.
-    uses = json.loads(LANDUSE.read_text())["items"]
+    uses = frame.load_placed(LANDUSE)["items"]
     ls = Stream()
     shapes = []
     for it in uses:
@@ -397,8 +396,9 @@ def main(check: bool = False) -> int:
 def tile_index(tiles, district) -> str:
     """assets/miami/tiles/index.json (docs/miami/ARCHITECTURE.md section 4): the districts as sets of tiles, and per tile
     its district, the box round its buildings' prisms ([x0, z0, x1, z1, top], world metres), its building count and its
-    collider triangles. Generated with blockout-data.ts (a move re-runs this, so reframe.py doesn't list it); records
-    the origin it was written at. One tile a line, so a diff reads."""
+    collider triangles. Generated with blockout-data.ts, in world tiles and metres like it (a move re-runs this:
+    reframe.py); records the origin it was written at (`worldOrigin`, which reframe.py checks a move against). One
+    tile a line, so a diff reads."""
     def num(v):
         return repr(round(v / 10, 1)) if v % 10 else str(v // 10)
     rows = []
@@ -410,7 +410,7 @@ def tile_index(tiles, district) -> str:
         ts = sorted((t for t in tiles if district[t] == i), key=lambda t: (t[1], t[0]))
         ds.append(f'{{"id":"{d["id"]}","slot":{d["slot"]},"chunk":"{d["chunk"]}","tiles":[{",".join(f"[{x},{z}]" for x, z in ts)}]}}')
     return (
-        f'{{"version":1,"cell":{grid.CELL},"tile":{grid.TILE},"miamiOrigin":[{frame.MIAMI_ORIGIN[0]!r},{frame.MIAMI_ORIGIN[1]!r}],\n'
+        f'{{"version":1,"cell":{grid.CELL},"tile":{grid.TILE},"worldOrigin":[{frame.MIAMI_ORIGIN[0]!r},{frame.MIAMI_ORIGIN[1]!r}],\n'
         '"districts":[\n' + ",\n".join(ds) + '\n],\n"tiles":[\n' + ",\n".join(rows) + "\n]}\n"
     )
 

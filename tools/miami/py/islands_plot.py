@@ -5,7 +5,6 @@ the island id, plus the histogram of our footprints' offsets from the county con
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -27,8 +26,8 @@ def main(argv: list[str]) -> int:
     out = Path(argv[0] if argv else "/mnt/project-files/miami-island/data/d2a-island-buildings/")
     out.mkdir(parents=True, exist_ok=True)
     islands = isl.Islands()
-    items = json.loads((frame.OUT / "buildings.json").read_text())["items"]
-    items += json.loads(isl.BEYOND.read_text())["items"]
+    items = frame.load_placed(frame.OUT / "buildings.json")["items"]       # county_check.island_controls reads world
+    items += frame.load_placed(isl.BEYOND)["items"]
     ox, oz = frame.MIAMI_ORIGIN
     groups: dict[str, list[str]] = {}
     for i, g in isl.GROUP_OF.items():

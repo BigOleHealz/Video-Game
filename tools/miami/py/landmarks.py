@@ -5,7 +5,7 @@
 Reads landmarks-southbeach.csv, landmarks-brickell.csv, nightlife-southbeach.csv and tower-roof-controls.csv from
 the pinned packet commit and writes:
   .cache/landmarks.json                           facts in packet-local metres (no county ids or county positions);
-                                                  build.py adds footprints, converts to world metres and writes assets/miami/landmarks.json
+                                                  build.py adds footprints and writes assets/miami/landmarks.json (packet-local)
   tools/miami/.cache/landmark-crosscheck.json     county footprint ids, match kinds, county centroids, row notes
                                                   (local cross-check only, never shipped)
 
