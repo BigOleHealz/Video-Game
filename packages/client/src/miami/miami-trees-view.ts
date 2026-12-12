@@ -107,6 +107,18 @@ function oakMaterial(src: THREE.MeshStandardMaterial, far: boolean): THREE.Mater
 }
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Whether a 2D canvas can be painted here (a browser; not Node, nor a test DOM without canvas support). */
+function canPaint(): boolean {
+  if (typeof document === 'undefined') return false;
+  const canvas = document.createElement('canvas') as Partial<HTMLCanvasElement>;
+  if (typeof canvas.getContext !== 'function') return false;
+  try {
+    return canvas.getContext('2d') !== null;
+  } catch {
+    return false;
+  }
+}
+
 export class MiamiTreesView {
   readonly group = new THREE.Group();
   /** What is drawn now (tests and the debug readout): instances per band, draws and triangles. */
@@ -205,8 +217,8 @@ export class MiamiTreesView {
     // The painted card past the models (Low's and Medium's far palms): two triangles a palm.
     const cardHeight = this.native.palm;
     const cardGeometry = palmCardGeometry(cardHeight * 0.5, cardHeight);
-    // (No canvas outside a browser: the tests' cards are blank.)
-    const map = typeof document === 'undefined' ? new THREE.Texture() : paintPalmCard();
+    // (No 2D canvas outside a browser, or in a test DOM without one: the cards are blank there.)
+    const map = canPaint() ? paintPalmCard() : new THREE.Texture();
     const cardMaterial = new THREE.MeshStandardNodeMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
     cardMaterial.name = 'miami-palm-cards';
     this.owned.push(cardGeometry, map, cardMaterial);
