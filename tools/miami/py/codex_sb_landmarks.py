@@ -726,6 +726,7 @@ def plot(doc: dict, out_dir: Path) -> Path:
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle
     from matplotlib.patches import Polygon as MPoly
+    from matplotlib.text import Text
 
     bdoc = json.loads(BUILDINGS_FILE.read_text("utf-8"))
     by_id = {b["id"]: b for b in bdoc["items"]}
@@ -754,6 +755,7 @@ def plot(doc: dict, out_dir: Path) -> Path:
         if b["district"] == "south-beach" and inbox(p):
             ax.add_patch(MPoly(p, closed=True, fc="#d6d2cb", ec="#bdb7ad", lw=0.3, zorder=2))
     new = {e["key"] for e in doc["rows"]} | {s["key"] for s in doc["supplements"]}
+    labels = []   # (x, z, text, colour, bold, point site)
     for e in lms:
         if e["district"] != "south-beach" or not e.get("site"):
             continue
@@ -767,24 +769,43 @@ def plot(doc: dict, out_dir: Path) -> Path:
         if not (x0 < sx < x1 and z0 < sz < z1):
             continue
         label = e.get("gameName") or e["realName"]
-        if e.get("siteSource") in ("osm-way", "beach-access-estimate", "lidar-roof-sample", "address-point"):
+        point = e.get("siteSource") in ("osm-way", "beach-access-estimate", "lidar-roof-sample", "address-point")
+        if point:
             r = e.get("positionUncertaintyM") or 15
             ax.add_patch(Circle((sx, sz), r, fc="none", ec=col, lw=1.1, ls="--", zorder=4))
-            ax.plot(sx, sz, "o", color=col, ms=4, zorder=5)
-            label = label.replace(" Lifeguard Tower", " stand")
-            ax.annotate(label, (sx, sz), xytext=(10, 0), textcoords="offset points", fontsize=7.5, color=col,
-                        va="center", zorder=6, bbox=dict(fc="white", ec="none", alpha=0.7, pad=0.6))
+            ax.plot(sx, sz, "o", color=col, ms=3.5, zorder=5)
+            label = label.replace(" Lifeguard Tower", " stand").replace("Miami Beach Ocean Rescue Headquarters", "Ocean Rescue HQ")
+        if any(lb[2] == label and math.dist(lb[:2], (sx, sz)) < 40 for lb in labels):
+            continue          # a venue inside its host hotel, same name (The Brooklyner)
+        labels.append((sx, sz, label, col, is_new, point))
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(z1, z0)          # z grows south: north up
+    ax.set_aspect("equal")
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    placed = []
+    # Greedy placement: the label on its site if free, else the nearest free offset, with a leader line.
+    offsets = [(0, 0)] + [(dx, dy) for r in (11, 22, 33, 44) for dx, dy in ((0, -r), (0, r), (5 * r, 0), (-5 * r, 0),
+                                                                          (4 * r, -r), (-4 * r, r), (4 * r, r), (-4 * r, -r))]
+    for sx, sz, label, col, is_new, point in sorted(labels, key=lambda t: (not t[4], t[1])):
+        for dx, dy in ([(12, 0)] + offsets[1:] if point else offsets):
+            t = ax.annotate(label, (sx, sz), xytext=(dx, dy), textcoords="offset points", fontsize=7.5 if is_new else 7,
+                            color=col, ha="left" if point and dx > 0 else "center", va="center", zorder=6,
+                            fontweight="bold" if is_new else "normal",
+                            bbox=dict(fc="white", ec="none", alpha=0.75, pad=0.5),
+                            arrowprops=None if (dx, dy) in ((0, 0), (12, 0)) else dict(arrowstyle="-", color=col, lw=0.6))
+            t.update_positions(renderer)
+            bb = Text.get_window_extent(t, renderer).expanded(1.04, 1.15)   # the text alone, not its leader line
+            if not any(bb.overlaps(o) for o in placed):
+                placed.append(bb)
+                break
+            t.remove()
         else:
-            ax.annotate(label, (sx, sz), xytext=(0, 0), textcoords="offset points", fontsize=7 if not is_new else 7.5,
-                        color=col, ha="center", va="center", zorder=6, fontweight="bold" if is_new else "normal",
-                        bbox=dict(fc="white", ec="none", alpha=0.65, pad=0.5))
+            ax.annotate(label, (sx, sz), fontsize=7, color=col, ha="center", va="center", zorder=6)
     for c in doc["checks"]:
         if c.get("estimate"):
             ex, ez = c["estimate"]["site"]
             ax.plot(ex, ez, "x", color="#7f8c8d", ms=5, zorder=4)
-    ax.set_xlim(x0, x1)
-    ax.set_ylim(z1, z0)          # z grows south: north up
-    ax.set_aspect("equal")
     ax.set_xlabel("x east (m, packet-local: Ocean Drive and 5th Street)")
     ax.set_ylabel("z south (m)")
     ax.set_title("South Beach 5th-18th Street: landmark footprints by game name (#1333)\n"
