@@ -134,9 +134,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'lummus-park', name: 'Miami: Lummus Park lawn', ...MIAMI_SPOTS.lummusPark, look: mi(40, -555) },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
-  // Washington Avenue at Española Way, on the avenue's east pavement, looking north up its shops and bars (#1342's
+  // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's
   // businesses; their signs come with #1356).
-  { id: 'washington-ave', name: 'Miami: Washington Avenue at Española Way', ...mi(-330, -1345), look: mi(-300, -1650) },
+  { id: 'washington-ave', name: 'Miami: Washington Avenue at Española Way', ...mi(20, -1345), look: mi(10, -1650) },
   // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
   // water with Downtown's towers on the right bank and Brickell's on the left.
   // MI2's lazy-destruction test block (world/miami/test-block.ts), on Flamingo Park's grass west of it, facing it. The
