@@ -36,25 +36,55 @@ const PAD_INSET = 0.17;
 const OUTER_REACH = 0.08;
 const TRIM_MOST = 1.2;
 
-/** Interior tones (sRGB), in the family of the kit's rooms (kit/interior.ts) and the debris' core (destruction-view.ts). */
-const PLASTERS = [0xe1d6c2, 0xd9cab0, 0xd6d7c6, 0xddc8b9, 0xe2dccf, 0xd8cdb2].map((c) => new THREE.Color(c));
-// (Pale and warm: a floor under its ceiling is lit by the sky alone, and a dark or grey one reads as water on Medium.)
-const FLOOR = new THREE.Color(0xcdbfa6);
-const PAD = new THREE.Color(0xc2b59e);
-const CEILING = new THREE.Color(0xcfcabf);
-const BROKEN = new THREE.Color(0x6f695f);
+/**
+ * Interior tones (sRGB): a room's own albedo, about 40% for its walls, 34% for its floors and 31% for its ceilings
+ * (linear), warm, so a hole reads as a dim room behind a sunlit wall and not as a pale box lit from within (the first
+ * screenshots' plasters were 70 to 75%). Each is darkened further where it lies deep in the building (`occlusion`).
+ */
+export const PLASTERS = [0xb4a894, 0xb0a690, 0xaeaa9c, 0xb3a39a, 0xb2ab9e, 0xaca28c].map((c) => new THREE.Color(c));
+export const FLOOR = new THREE.Color(0xa89c88);
+const PAD = new THREE.Color(0xa09581);
+export const CEILING = new THREE.Color(0x9b968d);
+/** Broken concrete: the edges of a hole, seen from outside in the sun. */
+const BROKEN = new THREE.Color(0x9c8b78);
+/**
+ * The light a room gets, baked into its faces' colours (`occlusion`). The material lights every face with the whole open
+ * sky (its image light, blue), as it lights a facade; a room sees the sky only through its openings, and what light it
+ * has is bounced off its own floor and walls, warmer and dimmer. So an interior face takes ROOM_LIGHT of it at the
+ * outline, less deeper in (down to DEEP_LIGHT of that, from DEEP_FROM to DEEP_AT m in), tinted warm by which way it
+ * faces (a floor sees most of the sky), and its walls darker toward their tops (HEAD_DARK). Measured on Low and Medium
+ * screenshots: without it a blown-open room rendered paler and bluer than the shaded facade round it.
+ */
+const ROOM_LIGHT = 0.55;
+const DEEP_LIGHT = 0.5;
+const DEEP_FROM = 0.6;
+const DEEP_AT = 10;
+const HEAD_DARK = 0.16;
+export const WALL_TINT = [1, 0.68, 0.48] as const;
+export const FLOOR_TINT = [1, 0.5, 0.28] as const;
+export const CEILING_TINT = [1, 0.72, 0.56] as const;
+/** The floor on the ground, which has no corners inside the building to darken: as a floor halfway in. */
+const PAD_LIGHT = 0.75;
 
 export interface PolyMesh {
   position: Float32Array;
   normal: Float32Array;
   color: Float32Array;
-  /** Every triangle: the floor on the ground first (`pad`), then chunk by chunk. */
+  /**
+   * Every triangle, the outer shell first: chunk by chunk, what can be seen from outside (the outer faces, the roof,
+   * the walls' inner faces behind a hole, and the walls', roofs' and floors' broken edges), up to `shell`; then the
+   * interior: the floor on the ground (`pad` entries) and chunk by chunk the floors' tops, the ceilings, the partitions
+   * and their edges. Far off only the shell is drawn (MiamiPolyView: SHELL_FROM).
+   */
   index: Uint32Array;
-  /** How many of `index`'s entries are the floor on the ground (drawn whatever stands). */
+  /** Where the interior starts in `index`. */
+  shell: number;
+  /** How many of the interior's first entries are the floor on the ground (drawn whatever stands). */
   pad: number;
   /**
-   * Per chunk (by id - first), three entries: where its run starts in `index`, where its broken edges start (the
-   * faces before them are drawn whenever it stands, these only beside a fallen piece), and where its run ends.
+   * Per chunk (by id - first), RUN entries, twice: where its run of the shell starts in `index`, where its broken
+   * edges start there (the faces before them are drawn whenever it stands, these only beside a fallen piece) and where
+   * the run ends; then the same for its run of the interior.
    */
   runs: Uint32Array;
   /** Where each of the outside faces' triangles starts in `index` (the faces that are the massing's: tests and the debug readout). */
@@ -72,6 +102,8 @@ export interface PolyMesh {
 
 /** Entries per face in PolyMesh.faces. */
 export const FACE = 8;
+/** Entries per chunk in PolyMesh.runs. */
+export const RUN = 6;
 /** PolyMesh.faces: a face that lies against no other chunk. */
 export const FACE_LOOSE = -2;
 
@@ -260,7 +292,11 @@ class Soup {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
   readonly col: number[] = [];
+  /** The shell's triangles, and the interior's (PolyMesh.index). */
   readonly idx: number[] = [];
+  readonly inner: number[] = [];
+  /** Where `face` puts its triangles. */
+  into: number[] = this.idx;
   /** Where each outside triangle starts in `idx`. */
   readonly outside: number[] = [];
   /** Outside faces' corners, by cell, for the weld. */
@@ -311,10 +347,11 @@ class Soup {
       az += (x0 - x1) * (y0 + y1);
     }
     const ccw = ax * nx + ay * ny + az * nz >= 0;
+    const into = this.into;
     for (let i = 1; i + 1 < n; i++) {
-      if (outside) this.outside.push(this.idx.length);
-      if (ccw) this.idx.push(v0, v0 + i, v0 + i + 1);
-      else this.idx.push(v0, v0 + i + 1, v0 + i);
+      if (outside) this.outside.push(into.length);
+      if (ccw) into.push(v0, v0 + i, v0 + i + 1);
+      else into.push(v0, v0 + i + 1, v0 + i);
     }
   }
 }
@@ -341,6 +378,43 @@ function prismsOf(d: MiamiBlockout, b: number): Prism[] {
     out.push({ above, bottom: Math.max(0, d.prismBottom[p]!), top: d.prismTop[p]!, raised, rings, signs, foot: wallShade(above), head: wallShade(d.prismTop[p]!) });
   }
   return out;
+}
+
+/**
+ * The light an interior face takes at a point, baked into its colour (no light, texture or shader of its own; see
+ * ROOM_LIGHT): a room's light comes in through its outer walls, so a point deep in the building (by its distance from
+ * the nearest wall of its prism's outline) has less; a wall's inner face darkens toward its top (`head`, 0 at the foot
+ * to 1 at the top); `tint` by which way the face looks. Returns `colour` (flat rgb) so lit.
+ */
+export function occlusion(prisms: readonly { bottom: number; top: number; rings: readonly (readonly (readonly [number, number])[])[] }[], base: number): (colour: readonly number[], x: number, y: number, z: number, head: number, tint?: readonly number[]) => number[] {
+  // Every outline edge: its ends, and the heights over the base it stands between.
+  const segs: number[] = [];
+  for (const p of prisms) {
+    for (const ring of p.rings) {
+      for (let i = 0; i < ring.length; i++) {
+        const [a, b] = [ring[i]!, ring[(i + 1) % ring.length]!];
+        segs.push(a[0], a[1], b[0], b[1], p.bottom, p.top);
+      }
+    }
+  }
+  const depth = (x: number, h: number, z: number, any: boolean): number => {
+    let best = Infinity;
+    for (let i = 0; i < segs.length; i += 6) {
+      if (!any && (h < segs[i + 4]! - 0.5 || h > segs[i + 5]! + 0.5)) continue;
+      const [ax, az, dx, dz] = [segs[i]!, segs[i + 1]!, segs[i + 2]! - segs[i]!, segs[i + 3]! - segs[i + 1]!];
+      const l2 = dx * dx + dz * dz;
+      const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return best;
+  };
+  return (colour, x, y, z, head, tint = WALL_TINT) => {
+    let d = depth(x, y - base, z, false);
+    if (d === Infinity) d = depth(x, y - base, z, true);
+    const t = Math.max(0, Math.min(1, (d - DEEP_FROM) / (DEEP_AT - DEEP_FROM)));
+    const k = ROOM_LIGHT * (1 - (1 - DEEP_LIGHT) * t * t * (3 - 2 * t)) * (1 - HEAD_DARK * head);
+    return [colour[0]! * k * tint[0]!, colour[1]! * k * tint[1]!, colour[2]! * k * tint[2]!];
+  };
 }
 
 /** A building's wall tone, as its massing has it. */
@@ -370,7 +444,8 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
   const floor = FLOOR.toArray();
   const ceiling = CEILING.toArray();
   const soup = new Soup(frame.ox, base, frame.oz);
-  const runs = new Uint32Array(chunks.length * 3);
+  const runs = new Uint32Array(chunks.length * RUN);
+  const lit = occlusion(prisms, base);
 
   // The floor on the ground: every prism that stands on it, as one flat face each (what a ground-floor room shows
   // where the land's paving would be).
@@ -382,11 +457,11 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     for (const [x, z] of cap.ring) {
       soup.pos.push(x, base + PAD_Y, z);
       soup.nrm.push(0, 1, 0);
-      soup.col.push(PAD.r, PAD.g, PAD.b);
+      soup.col.push(PAD.r * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[0], PAD.g * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[1], PAD.b * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[2]);
     }
-    for (let t = 0; t < cap.tris.length; t += 3) soup.idx.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!);
+    for (let t = 0; t < cap.tris.length; t += 3) soup.inner.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!);
   }
-  const pad = soup.idx.length;
+  const pad = soup.inner.length;
   yield;
 
   /** A broken edge's colour: dark concrete, each piece its own shade. */
@@ -397,6 +472,8 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
 
   const finder = new Finder(chunks);
   const faceLog: number[] = [];
+  /** Which of faceLog's faces are the interior's (their places are moved past the shell at the end). */
+  const faceInner: boolean[] = [];
   const faceRuns = new Uint32Array(chunks.length + 1);
   /**
    * One broken edge of chunk `i`: `draw` adds its face, `probes` (flat xyz) are points just past it and just short of
@@ -407,9 +484,10 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     const against: number[] = [];
     for (let k = 0; k < probes.length; k += 3) finder.at(probes[k]!, probes[k + 1]!, probes[k + 2]!, i, against);
     if (!against.length && !loose) return;
-    const start = soup.idx.length;
+    const start = soup.into.length;
     draw();
-    faceLog.push(start, soup.idx.length);
+    faceInner.push(soup.into === soup.inner);
+    faceLog.push(start, soup.into.length);
     for (let k = 0; k < FACE - 2; k++) faceLog.push(against.length ? (against[k] ?? -1) : k === 0 ? FACE_LOOSE : -1);
   };
   const outer = new Outer();
@@ -422,8 +500,11 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
   for (let i = 0; i < chunks.length; i++) {
     if (i > 0 && i % SLICE === 0) yield;
     const c = chunks[i]!;
-    runs[i * 3] = soup.idx.length;
+    const r = i * RUN;
+    runs[r] = soup.idx.length;
+    runs[r + 3] = soup.inner.length;
     faceRuns[i] = faceLog.length / FACE;
+    soup.into = soup.idx;
     const yaw = c.yaw ?? 0;
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
     /** A point of the chunk's own turn (lx along it, lz across) in the world. */
@@ -477,8 +558,9 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
       // (It laps over the rows above and below, but never through the roof or a raised part's underside.)
       const j1 = y1 - base >= prism.top - 0.02 ? y1 - INSET : y1 + LAP;
       const j0 = prism.raised && y0 - base <= prism.bottom + 0.02 ? y0 + INSET : y0 - LAP;
-      soup.face([i0x, j0, i0z, i1x, j0, i1z, i1x, j1, i1z, i0x, j1, i0z], -sin, 0, -cos, plaster);
-      runs[i * 3 + 1] = soup.idx.length;
+      // (In the shell: it is what a hole shows from afar, a dim wall behind, not the sky through the building.)
+      soup.face([i0x, j0, i0z, i1x, j0, i1z, i1x, j1, i1z, i0x, j1, i0z], -sin, 0, -cos, [...lit(plaster, i0x, j0, i0z, 0), ...lit(plaster, i1x, j0, i1z, 0), ...lit(plaster, i1x, j1, i1z, 1), ...lit(plaster, i0x, j1, i0z, 1)]);
+      runs[r + 1] = soup.idx.length;
       // Its broken edges: top, bottom and both ends, between the outer face and the inner one.
       // (Every edge of them a hair inside the wall's two faces and its top: an edge lying in a face's plane shows
       // through it as a dotted line, on a standing wall's seams as much as round a hole.)
@@ -509,13 +591,17 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
       /** A point `l` along the panel and `t` across it. */
       const pt = (l: number, t: number): [number, number] => (along ? at(l, t) : at(t, l));
       const [nx, nz] = along ? [sin, cos] : [cos, -sin];
+      // All of it the interior's.
+      runs[r + 1] = soup.idx.length;
+      soup.into = soup.inner;
       for (const side of [1, -1]) {
         // (A panel runs out to the outline through the wall's thickness: its faces stop a hair inside the outer face.)
         const [p0x, p0z] = outer.settle(...pt(-hl - LAP, side * (ht - INSET)), y0, y1, INSET);
         const [p1x, p1z] = outer.settle(...pt(hl + LAP, side * (ht - INSET)), y0, y1, INSET);
-        soup.face([p0x, y0 - PANEL_LAP, p0z, p1x, y0 - PANEL_LAP, p1z, p1x, y1 + PANEL_LAP, p1z, p0x, y1 + PANEL_LAP, p0z], side * nx, 0, side * nz, panel);
+        const [b0, b1] = [y0 - PANEL_LAP, y1 + PANEL_LAP];
+        soup.face([p0x, b0, p0z, p1x, b0, p1z, p1x, b1, p1z, p0x, b1, p0z], side * nx, 0, side * nz, [...lit(panel, p0x, b0, p0z, 0), ...lit(panel, p1x, b0, p1z, 0), ...lit(panel, p1x, b1, p1z, 1), ...lit(panel, p0x, b1, p0z, 1)]);
       }
-      runs[i * 3 + 1] = soup.idx.length;
+      runs[r + 4] = soup.inner.length;
       const [lx, lz] = along ? [cos, -sin] : [sin, cos];
       // (Inside its two broad faces by a hair, like a wall's.)
       const hw = Math.max(0.01, ht - 2 * INSET);
@@ -541,9 +627,15 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
       let [ux, uz] = [0, 0];
       for (const [x, z] of shapes[0]!) [ux, uz] = [ux + x / shapes[0]!.length, uz + z / shapes[0]!.length];
       const under = prisms.some((p) => p.raised && Math.abs(p.bottom - (y0 - base)) < 0.005 && inSolid(p, ux, uz));
+      // (Its top and underside: a roof's top and a raised part's underside are the shell, a floor's top and a ceiling the interior's.)
+      const topInto = isRoof ? soup.idx : soup.inner;
+      const bottomInto = under ? soup.idx : soup.inner;
+      const topCol: number[] = [];
+      const bottomCol: number[] = [];
       for (const shape of shapes) {
         const top: number[] = [];
         const bottom: number[] = [];
+        topCol.length = bottomCol.length = 0;
         let [mx, mz] = [0, 0];
         for (const [x, z] of shape) [mx, mz] = [mx + x / shape.length, mz + z / shape.length];
         for (const [x, z] of shape) {
@@ -555,11 +647,17 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
           else top.push(lx, y1 - INSET, lz);
           if (under) bottom.push(...soup.weld(x, y0, z));
           else bottom.push(lx, y0 + INSET, lz);
+          topCol.push(...(isRoof ? roof : lit(floor, lx, y1, lz, 0, FLOOR_TINT)));
+          bottomCol.push(...(under ? roof : lit(ceiling, lx, y0, lz, 0, CEILING_TINT)));
         }
-        soup.face(top, 0, 1, 0, isRoof ? roof : floor, isRoof);
-        soup.face(bottom, 0, -1, 0, under ? roof : ceiling, under);
+        soup.into = topInto;
+        soup.face(top, 0, 1, 0, topCol, isRoof);
+        soup.into = bottomInto;
+        soup.face(bottom, 0, -1, 0, bottomCol, under);
       }
-      runs[i * 3 + 1] = soup.idx.length;
+      soup.into = soup.idx;
+      runs[r + 1] = soup.idx.length;
+      runs[r + 4] = soup.inner.length;
       let k = 0;
       for (const shape of shapes) {
         let [mx, mz] = [0, 0];
@@ -588,10 +686,23 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
         }
       }
     }
-    runs[i * 3 + 2] = soup.idx.length;
+    if (c.kind === 'wall') runs[r + 4] = soup.inner.length;
+    runs[r + 2] = soup.idx.length;
+    runs[r + 5] = soup.inner.length;
   }
   faceRuns[chunks.length] = faceLog.length / FACE;
-  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index: Uint32Array.from(soup.idx), pad, runs, outside: Uint32Array.from(soup.outside), faces: Int32Array.from(faceLog), faceRuns };
+  // The interior goes after the shell.
+  const shell = soup.idx.length;
+  const index = new Uint32Array(shell + soup.inner.length);
+  index.set(soup.idx);
+  index.set(soup.inner, shell);
+  for (let i = 0; i < chunks.length; i++) for (let k = 3; k < RUN; k++) runs[i * RUN + k] = runs[i * RUN + k]! + shell;
+  faceInner.forEach((inner, f) => {
+    if (!inner) return;
+    faceLog[f * FACE] = faceLog[f * FACE]! + shell;
+    faceLog[f * FACE + 1] = faceLog[f * FACE + 1]! + shell;
+  });
+  return { position: Float32Array.from(soup.pos), normal: Float32Array.from(soup.nrm), color: Float32Array.from(soup.col), index, shell, pad, runs, outside: Uint32Array.from(soup.outside), faces: Int32Array.from(faceLog), faceRuns };
 }
 
 /** polyMeshBuild in one go (tests, and a fall that can't wait for the frames). */
@@ -638,21 +749,23 @@ export function brokenEdges(rule: readonly Chunk[], alive: (i: number) => boolea
 }
 
 /**
- * Writes what is drawn of a cut building to the front of `out`: the floor on the ground, each standing chunk's faces,
- * and each of its broken edges that a fallen chunk has uncovered (PolyMesh.faces; `edges`, from brokenEdges, decides
- * the few that lie against nothing). Returns how many indices to draw.
+ * Writes what is drawn of a cut building to the front of `out`, the shell first: each standing chunk's shell faces
+ * and its shell's broken edges that a fallen chunk has uncovered (PolyMesh.faces; `edges`, from brokenEdges, decides
+ * the few that lie against nothing); then the interior: the floor on the ground and each standing chunk's interior
+ * faces and uncovered edges. Returns how many indices to draw in all (`count`) and how many of them are the shell
+ * (the prefix drawn from afar).
  */
-export function polyVisible(mesh: PolyMesh, alive: (i: number) => boolean, edges: Uint8Array, out: Uint32Array): number {
-  out.set(mesh.index.subarray(0, mesh.pad));
-  let o = mesh.pad;
-  const n = mesh.runs.length / 3;
-  for (let i = 0; i < n; i++) {
-    if (!alive(i)) continue;
-    const [start, end] = [mesh.runs[i * 3]!, mesh.runs[i * 3 + 1]!];
-    out.set(mesh.index.subarray(start, end), o);
-    o += end - start;
-    // Its broken edges: each where a chunk it lies against is down.
+export function polyVisible(mesh: PolyMesh, alive: (i: number) => boolean, edges: Uint8Array, out: Uint32Array): { count: number; shell: number } {
+  const n = mesh.runs.length / RUN;
+  let o = 0;
+  const part = (i: number, r: number): void => {
+    const [start, mid, end] = [mesh.runs[i * RUN + r]!, mesh.runs[i * RUN + r + 1]!, mesh.runs[i * RUN + r + 2]!];
+    out.set(mesh.index.subarray(start, mid), o);
+    o += mid - start;
+    // Its broken edges in this part: each where a chunk it lies against is down.
     for (let f = mesh.faceRuns[i]! * FACE; f < mesh.faceRuns[i + 1]! * FACE; f += FACE) {
+      const [a, b] = [mesh.faces[f]!, mesh.faces[f + 1]!];
+      if (a < mid || a >= end) continue;
       let show = mesh.faces[f + 2] === FACE_LOOSE && edges[i] === 1;
       for (let k = 2; k < FACE && !show; k++) {
         const against = mesh.faces[f + k]!;
@@ -660,23 +773,29 @@ export function polyVisible(mesh: PolyMesh, alive: (i: number) => boolean, edges
         show = !alive(against);
       }
       if (!show) continue;
-      const [a, b] = [mesh.faces[f]!, mesh.faces[f + 1]!];
       out.set(mesh.index.subarray(a, b), o);
       o += b - a;
     }
-  }
-  return o;
+  };
+  for (let i = 0; i < n; i++) if (alive(i)) part(i, 0);
+  const shell = o;
+  out.set(mesh.index.subarray(mesh.shell, mesh.shell + mesh.pad), o);
+  o += mesh.pad;
+  for (let i = 0; i < n; i++) if (alive(i)) part(i, 3);
+  return { count: o, shell };
 }
 
 /** Writes every face of the chunks `has` names (by id - first) to the front of `out`: a falling block. Returns how many indices. */
 export function polyBlock(mesh: PolyMesh, has: (i: number) => boolean, out: Uint32Array): number {
   let o = 0;
-  const n = mesh.runs.length / 3;
+  const n = mesh.runs.length / RUN;
   for (let i = 0; i < n; i++) {
     if (!has(i)) continue;
-    const [start, end] = [mesh.runs[i * 3]!, mesh.runs[i * 3 + 2]!];
-    out.set(mesh.index.subarray(start, end), o);
-    o += end - start;
+    for (const r of [0, 3]) {
+      const [start, end] = [mesh.runs[i * RUN + r]!, mesh.runs[i * RUN + r + 2]!];
+      out.set(mesh.index.subarray(start, end), o);
+      o += end - start;
+    }
   }
   return o;
 }

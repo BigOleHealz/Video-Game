@@ -4,8 +4,8 @@ import { decodeBlockout, Destruction, MAINLAND, miamiBaseY, POLY_INDEX, type Chu
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
 import { MiamiBlockoutView } from './miami-blockout-view';
-import { brokenEdges, FACE, FACE_LOOSE, polyBlock, polyMesh, polyMeshBuild, polyVisible, SLICE, type PolyMesh } from './miami-poly-mesh';
-import { MiamiPolyView } from './miami-poly-view';
+import { brokenEdges, CEILING, FACE, FACE_LOOSE, FLOOR, FLOOR_TINT, occlusion, PLASTERS, polyBlock, polyMesh, polyMeshBuild, polyVisible, RUN, SLICE, type PolyMesh } from './miami-poly-mesh';
+import { MiamiPolyView, SHELL_BAND, SHELL_FROM } from './miami-poly-view';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 const source = polySource(d, null);
@@ -133,48 +133,117 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
     view.dispose();
   });
 
-  it('gives every chunk a run of triangles, and hiding one leaves out exactly its own', () => {
+  it('gives every chunk a run of the shell and one of the interior, and hiding one leaves out exactly its own', () => {
     const dest = fresh();
     const b = cut(dest, TURNED);
     const mesh = meshOf(dest, b);
     const n = b.count;
-    expect(mesh.runs.length).toBe(n * 3);
-    let end = mesh.pad;
+    expect(mesh.runs.length).toBe(n * RUN);
+    // The shell first, chunk by chunk; then the floor on the ground and the interior, chunk by chunk.
+    let [shellEnd, innerEnd] = [0, mesh.shell + mesh.pad];
     for (let i = 0; i < n; i++) {
-      // One after the other, each with faces that always draw and broken edges that draw beside a hole.
-      expect(mesh.runs[i * 3]).toBe(end);
-      expect(mesh.runs[i * 3 + 1]!).toBeGreaterThan(mesh.runs[i * 3]!);
-      expect(mesh.runs[i * 3 + 2]!).toBeGreaterThan(mesh.runs[i * 3 + 1]!);
-      end = mesh.runs[i * 3 + 2]!;
+      const r = i * RUN;
+      expect(mesh.runs[r]).toBe(shellEnd);
+      expect(mesh.runs[r + 3]).toBe(innerEnd);
+      for (const k of [0, 1, 3, 4]) expect(mesh.runs[r + k + 1]!).toBeGreaterThanOrEqual(mesh.runs[r + k]!);
+      // Every chunk has faces that always draw, in one part or the other.
+      expect(mesh.runs[r + 1]! - mesh.runs[r]! + mesh.runs[r + 4]! - mesh.runs[r + 3]!).toBeGreaterThan(0);
+      [shellEnd, innerEnd] = [mesh.runs[r + 2]!, mesh.runs[r + 5]!];
     }
-    expect(end).toBe(mesh.index.length);
+    expect(shellEnd).toBe(mesh.shell);
+    expect(innerEnd).toBe(mesh.index.length);
     const none = new Uint8Array(n);
     const out = new Uint32Array(mesh.index.length);
-    const all = polyVisible(mesh, () => true, none, out);
+    const all = polyVisible(mesh, () => true, none, out).count;
     // Whole: the floor on the ground and every chunk's standing faces, no broken edge.
+    const own = (i: number): number => mesh.runs[i * RUN + 1]! - mesh.runs[i * RUN]! + mesh.runs[i * RUN + 4]! - mesh.runs[i * RUN + 3]!;
     let standing = mesh.pad;
-    for (let i = 0; i < n; i++) standing += mesh.runs[i * 3 + 1]! - mesh.runs[i * 3]!;
+    for (let i = 0; i < n; i++) standing += own(i);
     expect(all).toBe(standing);
+    const ofChunk = (i: number, at: number): boolean => (at >= mesh.runs[i * RUN]! && at < mesh.runs[i * RUN + 2]!) || (at >= mesh.runs[i * RUN + 3]! && at < mesh.runs[i * RUN + 5]!);
     for (const gone of [0, 7, n - 1]) {
-      const drawn = polyVisible(mesh, (i) => i !== gone, none, out);
-      const own = mesh.index.subarray(mesh.runs[gone * 3]!, mesh.runs[gone * 3 + 2]!);
+      const drawn = polyVisible(mesh, (i) => i !== gone, none, out).count;
       // Gone: its own faces, every one. Come: the broken edges of the chunks that lay against it, and only those.
       let uncovered = 0;
       for (let f = 0; f < mesh.faces.length; f += FACE) {
         const against = [...mesh.faces.subarray(f + 2, f + FACE)];
-        if (against.includes(gone) && !(mesh.faces[f]! >= mesh.runs[gone * 3]! && mesh.faces[f]! < mesh.runs[gone * 3 + 2]!)) uncovered += mesh.faces[f + 1]! - mesh.faces[f]!;
+        if (against.includes(gone) && !ofChunk(gone, mesh.faces[f]!)) uncovered += mesh.faces[f + 1]! - mesh.faces[f]!;
       }
       expect(uncovered).toBeGreaterThan(0);
-      expect(drawn).toBe(all - (mesh.runs[gone * 3 + 1]! - mesh.runs[gone * 3]!) + uncovered);
+      expect(drawn).toBe(all - own(gone) + uncovered);
       // Its vertices are its own (no face shares one with another chunk's), and none of them is drawn.
-      const mine = new Set(own);
+      const mine = new Set([...mesh.index.subarray(mesh.runs[gone * RUN]!, mesh.runs[gone * RUN + 2]!), ...mesh.index.subarray(mesh.runs[gone * RUN + 3]!, mesh.runs[gone * RUN + 5]!)]);
       expect(out.subarray(0, drawn).some((v) => mine.has(v))).toBe(false);
       const others = new Set(out.subarray(0, drawn));
       expect([...others].length).toBeGreaterThan(0);
     }
     // A falling block is every face of its chunks, edges included.
     const block = polyBlock(mesh, (i) => i < 10, out);
-    expect(block).toBe(mesh.runs[9 * 3 + 2]! - mesh.runs[0]!);
+    let want = 0;
+    for (let i = 0; i < 10; i++) want += mesh.runs[i * RUN + 2]! - mesh.runs[i * RUN]! + mesh.runs[i * RUN + 5]! - mesh.runs[i * RUN + 3]!;
+    expect(block).toBe(want);
+  });
+
+  it.each([[TURNED], [DIAGONAL], [TOWER], [PODIUM]])('%s: draws its shell as the prefix of what stands, and the shell is what is seen from outside', (id) => {
+    const dest = fresh();
+    const b = cut(dest, id);
+    const chunks = dest.chunksOf(b);
+    const mesh = meshOf(dest, b);
+    // A hole in the ground storey's wall and a piece of the floor over it.
+    const wall = chunks.find((c) => c.kind === 'wall' && c.storey === 0)!;
+    const floor = chunks.filter((c) => c.kind === 'slab').sort((p, q) => Math.hypot(p.x - wall.x, p.z - wall.z) - Math.hypot(q.x - wall.x, q.z - wall.z))[0]!;
+    dest.apply([wall.id, floor.id]);
+    const alive = (i: number): boolean => dest.isAlive(b.first + i);
+    const edges = brokenEdges(b.poly!.rule, alive, b.poly!.cell, b.plan.storeys.floorHeight);
+    const out = new Uint32Array(mesh.index.length);
+    const { count, shell } = polyVisible(mesh, alive, edges, out);
+    expect(shell).toBeGreaterThan(0);
+    expect(shell).toBeLessThan(count);
+    // Which part of the index each triangle is from, by its first three entries.
+    const key = (a: ArrayLike<number>, k: number): number => a[k]! * 4294967296 + a[k + 1]! * 65536 + a[k + 2]!;
+    const part = new Map<number, 'shell' | 'inner'>();
+    for (let k = 0; k < mesh.index.length; k += 3) part.set(key(mesh.index, k), k < mesh.shell ? 'shell' : 'inner');
+    for (let k = 0; k < count; k += 3) expect(part.get(key(out, k)), `triangle ${k / 3} of ${count / 3}`).toBe(k < shell ? 'shell' : 'inner');
+    // Every outside face of what stands is in the shell, and the shell has no floor top, ceiling or partition.
+    const prefix = new Set<number>();
+    for (let k = 0; k < shell; k += 3) prefix.add(key(out, k));
+    for (let i = 0; i < b.count; i++) {
+      if (!alive(i)) continue;
+      for (const start of mesh.outside) if (start >= mesh.runs[i * RUN]! && start < mesh.runs[i * RUN + 1]!) expect(prefix.has(key(mesh.index, start))).toBe(true);
+    }
+    for (let i = 0; i < b.count; i++) {
+      const c = chunks[i]!;
+      if (c.kind !== 'partition' && c.kind !== 'slab') continue;
+      // A partition is all interior. A floor's top and ceiling are; its broken edges (the slab's rim in a hole) are the
+      // shell's, and so is the underside of a part raised over the street (a podium's overhang: the massing draws it).
+      if (c.kind === 'partition') expect(mesh.runs[i * RUN + 2]).toBe(mesh.runs[i * RUN]);
+      for (let k = mesh.runs[i * RUN]!; k < mesh.runs[i * RUN + 1]!; k++) expect(mesh.normal[mesh.index[k]! * 3 + 1]).toBe(-1);
+    }
+    // Far off it is much less: the floors, ceilings and partitions are most of a building's standing faces.
+    expect(shell / count).toBeLessThan(0.75);
+  });
+
+  it('bakes a dim, warm interior: walls lighter than floors, ceilings darkest, darker deep inside and toward the top', () => {
+    const lum = (c: readonly number[]): number => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    for (const p of PLASTERS) {
+      expect(lum(p.toArray())).toBeGreaterThan(0.35);
+      expect(lum(p.toArray())).toBeLessThan(0.45);
+    }
+    expect(lum(FLOOR.toArray())).toBeLessThan(Math.min(...PLASTERS.map((p) => lum(p.toArray()))));
+    expect(lum(CEILING.toArray())).toBeLessThan(lum(FLOOR.toArray()));
+    // Warm: more red than blue, so a floor lit by the blue sky alone doesn't read as water.
+    for (const c of [...PLASTERS, FLOOR, CEILING]) expect(c.r).toBeGreaterThan(c.b);
+    // A 20 m square: by a wall, its middle, and a wall's head.
+    const lit = occlusion([{ bottom: 0, top: 6, rings: [[[0, 0], [20, 0], [20, 20], [0, 20]]] }], 0);
+    const white = [1, 1, 1];
+    const edge = lit(white, 0.1, 1, 10, 0);
+    const middle = lit(white, 10, 1, 10, 0);
+    // Half the open sky's light at the walls, warm (the sky's blue cut most), half that again in the middle.
+    expect(edge[0]).toBeCloseTo(0.55, 5);
+    expect(edge[2]).toBeLessThan(edge[0]! * 0.7);
+    expect(middle[0]! / edge[0]!).toBeCloseTo(0.5, 2);
+    expect(lit(white, 0.1, 3, 10, 1)[0]).toBeLessThan(edge[0]!);
+    expect(lit(white, 0.1, 1, 10, 0, FLOOR_TINT)[2]).toBeLessThan(edge[2]!);
   });
 
   it('shows broken edges only on the pieces beside a fallen one', () => {
@@ -201,7 +270,7 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
     const mesh = meshOf(dest, b);
     const out = new Uint32Array(mesh.index.length);
     const drawn = new Set<number>();
-    const n = polyVisible(mesh, alive, edges, out);
+    const n = polyVisible(mesh, alive, edges, out).count;
     for (let k = 0; k < n; k += 3) drawn.add(out[k]! * 4294967296 + out[k + 1]! * 65536 + out[k + 2]!);
     const shownFace = (f: number): boolean => drawn.has(mesh.index[mesh.faces[f]!]! * 4294967296 + mesh.index[mesh.faces[f]! + 1]! * 65536 + mesh.index[mesh.faces[f]! + 2]!);
     const gone = wall.id - b.first;
@@ -258,8 +327,10 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
     const chunks = dest.chunksOf(b);
     /** Which piece a triangle is of: the floor on the ground, or a chunk's kind and whether it is a broken edge. */
     const what = (i: number): string => {
-      if (i < mesh.pad) return 'ground floor';
-      for (let c = 0; c < b.count; c++) if (i >= mesh.runs[c * 3]! && i < mesh.runs[c * 3 + 2]!) return `${chunks[c]!.kind}${i >= mesh.runs[c * 3 + 1]! ? ' edge' : ''}`;
+      if (i >= mesh.shell && i < mesh.shell + mesh.pad) return 'ground floor';
+      for (let c = 0; c < b.count; c++) {
+        for (const r of [c * RUN, c * RUN + 3]) if (i >= mesh.runs[r]! && i < mesh.runs[r + 2]!) return `${chunks[c]!.kind}${i >= mesh.runs[r + 1]! ? ' edge' : ''}`;
+      }
       return '?';
     };
     const kinds = new Map<string, number>();
@@ -290,7 +361,7 @@ describe("a cut Miami building's mesh (F6 #1574)", () => {
     // Every vertex of every face that always draws is within the building's footprint (a hair of slack for the
     // straightening), below its roof: nothing pokes out through a wall.
     const seen = new Set<number>();
-    for (let i = 0; i < b.count; i++) for (let k = mesh.runs[i * 3]!; k < mesh.runs[i * 3 + 1]!; k++) seen.add(mesh.index[k]!);
+    for (let i = 0; i < b.count; i++) for (const r of [i * RUN, i * RUN + 3]) for (let k = mesh.runs[r]!; k < mesh.runs[r + 1]!; k++) seen.add(mesh.index[k]!);
     let out = 0;
     for (const v of seen) if (source.distance(b.poly!.b, mesh.position[v * 3]!, mesh.position[v * 3 + 2]!) > SLACK) out++;
     expect(out).toBe(0);
@@ -366,9 +437,10 @@ describe("the cut buildings' view (F6 #1574)", () => {
     expect(blockout.massingTriangles(b.poly!.b)).toBe(whole);
     // A frame's budget at a time: several steps for a tower of 621 chunks, the massing whole until the last.
     let steps = 0;
+    const { ox, oz } = b.poly!.frame;
     while (view.counts.pending) {
       expect(blockout.massingTriangles(b.poly!.b)).toBe(whole);
-      view.update(0, 0, 0);
+      view.update(0, ox, oz);
       steps++;
     }
     expect(steps).toBeGreaterThan(3);
@@ -447,6 +519,47 @@ describe("the cut buildings' view (F6 #1574)", () => {
     view.dispose();
     expect(disposed).toBe(2);
     expect(blockout.cutCount).toBe(0);
+    blockout.dispose();
+  });
+
+  it('draws only the shell of a cut building far off, without its shadow, with a band of hysteresis', () => {
+    const { dest, blockout, view } = make();
+    const b = cut(dest, TOWER);
+    view.wake(b);
+    view.buildAll();
+    const mesh = view.meshOf(b.poly!.b)!;
+    const s = mesh.geometry.boundingSphere!;
+    /** The camera `d` m out from the bounding sphere's surface, level with its middle. */
+    const at = (d: number): void => view.update(0, s.center.x + s.radius + d, s.center.z, s.center.y);
+    at(10);
+    const whole = mesh.geometry.drawRange.count;
+    expect(whole).toBe(mesh.geometry.index!.count > 0 ? whole : 0);
+    expect(mesh.castShadow).toBe(true);
+    expect(view.counts.far).toBe(0);
+    // Past SHELL_FROM: the shell, a prefix of the same live index, and no shadow.
+    at(SHELL_FROM + 5);
+    const shell = mesh.geometry.drawRange.count;
+    expect(mesh.geometry.drawRange.start).toBe(0);
+    expect(shell).toBeGreaterThan(0);
+    expect(shell).toBeLessThan(whole * 0.75);
+    expect(mesh.castShadow).toBe(false);
+    expect(view.list()[0]).toMatchObject({ far: true, triangles: shell / 3 });
+    // Back inside it but within the band: still the shell. Inside the band: whole again.
+    at(SHELL_FROM - SHELL_BAND / 2);
+    expect(mesh.geometry.drawRange.count).toBe(shell);
+    at(SHELL_FROM - SHELL_BAND - 5);
+    expect(mesh.geometry.drawRange.count).toBe(whole);
+    expect(mesh.castShadow).toBe(true);
+    // Far off, a piece falls: the shell it draws is written again (still a prefix, and less the piece's outer face).
+    at(SHELL_FROM + 50);
+    const wall = dest.chunksOf(b).find((c) => c.kind === 'wall' && c.storey === 3)!;
+    dest.apply([wall.id]);
+    view.refresh();
+    expect(mesh.geometry.drawRange.count).not.toBe(shell);
+    expect(mesh.castShadow).toBe(false);
+    at(0);
+    expect(mesh.geometry.drawRange.count).toBeGreaterThan(whole * 0.9);
+    view.dispose();
     blockout.dispose();
   });
 

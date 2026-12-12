@@ -19,6 +19,15 @@ import { brokenEdges, polyBlock, polyMeshBuild, polyVisible, type PolyMesh } fro
  *   upload of vertices), and `step` drops or tips it.
  */
 
+/**
+ * Past this distance (m, from the camera to the nearest point of a cut building's bounding sphere) only its shell is
+ * drawn (PolyMesh.index: the outer faces, the roof, the walls' inner faces and the broken edges), not its floors,
+ * ceilings and partitions, and it casts no shadow; it is drawn whole again inside SHELL_FROM - SHELL_BAND. At 150 m a
+ * storey's 3 m opening is a few pixels high, where a floor's edge and a dim wall behind read the same as the room.
+ */
+export const SHELL_FROM = 150;
+export const SHELL_BAND = 20;
+
 /** How far the falling block leans by the time it is well down (rad), as the kit's (kit-view.ts). */
 const BLOCK_LEAN = 0.035;
 
@@ -42,6 +51,11 @@ interface Entry {
   mesh: THREE.Mesh;
   /** How many of its chunks were down when its draw was last written (-1: never written). */
   down: number;
+  /** How many of the live index's entries are drawn in all, and how many of them are its shell. */
+  count: number;
+  shell: number;
+  /** Whether only its shell is drawn (far off). */
+  far: boolean;
   block: Block | null;
 }
 
@@ -98,9 +112,13 @@ export class MiamiPolyView implements Skin {
     e.geometry.dispose();
   }
 
-  /** Builds queued meshes for up to `budget` ms (a step at least), the buildings nearest (x, z) first. */
-  update(budget: number, x: number, z: number): void {
-    if (!this.jobs.length) return;
+  /** Builds queued meshes for up to `budget` ms (a step at least), the buildings nearest (x, y, z) first, and draws each whole or its shell by its distance. */
+  update(budget: number, x: number, z: number, y = 0): void {
+    if (this.jobs.length) this.build(budget, x, z);
+    this.range(x, y, z);
+  }
+
+  private build(budget: number, x: number, z: number): void {
     const start = performance.now();
     if (this.jobs.length > 1) {
       const far = (j: Job): number => (j.building.poly!.frame.ox - x) ** 2 + (j.building.poly!.frame.oz - z) ** 2;
@@ -122,7 +140,7 @@ export class MiamiPolyView implements Skin {
 
   /** Builds every queued mesh now (tests, and the draw gate's views). */
   buildAll(): void {
-    while (this.jobs.length) this.update(Infinity, 0, 0);
+    while (this.jobs.length) this.build(Infinity, 0, 0);
   }
 
   /** A built mesh joins the scene and its building leaves the massing, in one frame. */
@@ -140,8 +158,9 @@ export class MiamiPolyView implements Skin {
     mesh.userData.building = building.id;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
+    // (Whole until the next update says how far it is.)
     mesh.updateMatrix();
-    const e: Entry = { building, data, geometry, live, mesh, down: -1, block: null };
+    const e: Entry = { building, data, geometry, live, mesh, down: -1, count: 0, shell: 0, far: false, block: null };
     this.entries.set(building.poly!.b, e);
     this.write(e);
     this.group.add(mesh);
@@ -160,10 +179,31 @@ export class MiamiPolyView implements Skin {
     e.down = d.downIn(building);
     const poly = building.poly!;
     const edges = e.down > 0 ? brokenEdges(poly.rule, alive, poly.cell, building.plan.storeys.floorHeight) : new Uint8Array(building.count);
-    const n = polyVisible(data, alive, edges, e.live.array as Uint32Array);
+    const { count, shell } = polyVisible(data, alive, edges, e.live.array as Uint32Array);
     e.live.needsUpdate = true;
+    [e.count, e.shell] = [count, shell];
+    this.draw(e);
+  }
+
+  /** Sets a building's draw: the whole of what stands near, its shell far off (the shell is the live index's prefix). */
+  private draw(e: Entry): void {
+    const n = e.far ? e.shell : e.count;
     e.geometry.setDrawRange(0, n);
     e.mesh.visible = n > 0;
+    e.mesh.castShadow = !e.far;
+  }
+
+  /** Whole near the camera at (x, y, z), its shell far off, with SHELL_BAND of hysteresis between. */
+  range(x: number, y: number, z: number): void {
+    for (const e of this.entries.values()) {
+      const s = e.geometry.boundingSphere;
+      if (!s) continue;
+      const d = Math.max(0, Math.hypot(s.center.x - x, s.center.y - y, s.center.z - z) - s.radius);
+      const far = e.far ? d > SHELL_FROM - SHELL_BAND : d > SHELL_FROM;
+      if (far === e.far) continue;
+      e.far = far;
+      this.draw(e);
+    }
   }
 
   /** Chunks fell or stood up again (the debris view's skin): each building whose count changed is written again. */
@@ -275,18 +315,19 @@ export class MiamiPolyView implements Skin {
   }
 
   /** What is held and drawn (tests and the debug readout). */
-  get counts(): { meshes: number; pending: number; triangles: number; falling: number } {
-    let [triangles, falling] = [0, 0];
+  get counts(): { meshes: number; pending: number; triangles: number; falling: number; far: number } {
+    let [triangles, falling, far] = [0, 0, 0];
     for (const e of this.entries.values()) {
       triangles += e.geometry.drawRange.count / 3;
       if (e.block?.pivot.visible) falling++;
+      if (e.far) far++;
     }
-    return { meshes: this.entries.size, pending: this.jobs.length, triangles, falling };
+    return { meshes: this.entries.size, pending: this.jobs.length, triangles, falling, far };
   }
 
   /** Each cut building's mesh (tests and the debug readout): its id, triangles drawn and in all, and whether its block is falling. */
-  list(): { id: string; b: number; triangles: number; all: number; outside: number; falling: boolean }[] {
-    return [...this.entries.values()].map((e) => ({ id: e.building.id, b: e.building.poly!.b, triangles: e.geometry.drawRange.count / 3, all: e.data.index.length / 3, outside: e.data.outside.length, falling: !!e.block?.pivot.visible }));
+  list(): { id: string; b: number; triangles: number; all: number; shell: number; outside: number; falling: boolean; far: boolean }[] {
+    return [...this.entries.values()].map((e) => ({ id: e.building.id, b: e.building.poly!.b, triangles: e.geometry.drawRange.count / 3, all: e.data.index.length / 3, shell: e.data.shell / 3, outside: e.data.outside.length, falling: !!e.block?.pivot.visible, far: e.far }));
   }
 
   /** A cut building's mesh (tests). */

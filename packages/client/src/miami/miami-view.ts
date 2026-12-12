@@ -227,7 +227,7 @@ export class MiamiView {
    */
   update(camera: THREE.PerspectiveCamera): void {
     // Cut buildings' meshes first, on their own budget: a hole that is there on the server should show.
-    this.poly?.update(POLY_MS, camera.position.x, camera.position.z);
+    this.poly?.update(POLY_MS, camera.position.x, camera.position.z, camera.position.y);
     const start = performance.now();
     if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
     const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
