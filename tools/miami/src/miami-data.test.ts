@@ -2,7 +2,7 @@
  * MI0 checks on the shipping Miami data (docs/MIAMI-ISLAND.md section 6): spot checks against the research
  * packet's controls, traceability of every estimate, appearance kept apart from status, and no county data.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
@@ -84,6 +84,19 @@ describe('Miami spot checks (packet controls, roofs within 0.5 m)', () => {
   ])('%s main roof', (key, roof) => {
     expect(Math.abs(buildingOf(key).roofM - roof)).toBeLessThanOrEqual(0.5);
     expect(buildingOf(key).roofSource).toBe('lidar-2021');
+  });
+
+  // The handoff-2 height supplements (#1333): the values the hero tickets #1240, #1263 and #1250 build to.
+  it.each([
+    ['park-central', 'w255394411', 22.23],
+    ['delano', 'w263592326', 46.01],
+    ['congress', 'w380875534', 12.0],
+  ])('%s roof on OSM way %s', (key, osm, roof) => {
+    const b = buildingOf(key);
+    expect(b.osm).toBe(osm);
+    expect(Math.abs(b.roofM - roof)).toBeLessThanOrEqual(0.5);
+    expect(b.roofSource).toBe('lidar-2021');
+    expect(Math.abs(lm(key).measuredRoofM! - roof)).toBeLessThanOrEqual(0.5);
   });
 
   it('Miami Tower: the county model roof part (184.10 m) within 0.5 m, under the 190.5 m architectural top', () => {
@@ -309,6 +322,72 @@ describe('Miami landmarks', () => {
   it('uses the decided Deco parody names', () => {
     expect(lm('clevelander').gameName).toBe('The Brooklyner');
     expect(lm('breakwater').gameName).toBe('The Breakwaiter');
+    // docs/PLAN.md's Deco table, verbatim (#1333).
+    const decided: Record<string, string> = {
+      majestic: 'The Majestique', pelican: 'The Pelicano', 'waldorf-towers': 'Wallsdorf Towers', edison: 'The Addison',
+      'deco-welcome-center': 'Deco Welcome Center', 'winter-haven': 'Winter Heaven', tiffany: 'The Tiffeny',
+      wolfsonian: 'The Wolfsonia', 'park-central': 'Park Centrale', delano: 'The Delayno', congress: 'The Congrats',
+    };
+    for (const [key, name] of Object.entries(decided)) expect(lm(key).gameName, key).toBe(name);
+  });
+
+  describe('South Beach names (every landmark, #1333)', () => {
+    const southBeach = landmarks.filter((l) => l.district === 'south-beach');
+    // nightlife.json (#1334) joins the table when it lands.
+    const nightlifePath = join(MIAMI_DATA_DIR, 'nightlife.json');
+    const nightlife: { key: string; gameName?: string | null; hostLandmark?: string }[] = existsSync(nightlifePath)
+      ? ((JSON.parse(readFileSync(nightlifePath, 'utf8')) as { items: { key: string; gameName?: string | null }[] }).items ?? [])
+      : [];
+    const norm = (s: string): string =>
+      s
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\b(the|hotel|south beach|miami)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    it('gives every row a game name, and a reason wherever the real name is kept', () => {
+      for (const l of southBeach) {
+        if (l.gameName === null) {
+          expect(l.gameNamePending, l.key).toBeTruthy();
+          continue;
+        }
+        if (l.realNameKept) expect(['public', 'residential', 'historic-name', 'street'], l.key).toContain(l.realNameReason);
+      }
+      for (const l of landmarks.filter((x) => x.origin === 'codex-sb-additions' || x.key === 'miami-beach-post-office')) {
+        expect(l.gameName || l.realNameKept, l.key).toBeTruthy();
+      }
+    });
+
+    it('keeps names unique across landmarks.json and nightlife.json (a venue inside its host hotel may share it)', () => {
+      const rows = [...landmarks, ...nightlife].filter((l) => l.gameName);
+      const seen = new Map<string, string>();
+      for (const l of rows) {
+        const prev = seen.get(norm(l.gameName!));
+        if (prev && l.hostLandmark !== prev) expect(`${l.key} reuses ${prev}'s name ${l.gameName}`).toBe('');
+        if (!prev) seen.set(norm(l.gameName!), l.key);
+      }
+    });
+
+    it("never lets a parody spell its real name (once The, Hotel, South Beach and Miami are dropped) or the brand", () => {
+      for (const l of southBeach) {
+        if (!l.gameName || l.realNameKept || l.kind === 'public' || l.gameName === l.realName) continue;
+        expect(norm(l.gameName), l.key).not.toBe(norm(l.realName));
+      }
+      const banned: Record<string, RegExp> = {
+        crescent: /crescent/i, shelborne: /shelborne/i, sagamore: /sagamore/i, fillmore: /fillmore/i,
+        'waldorf-towers': /waldorf/i, tiffany: /tiffany/i, wolfsonian: /wolfsonian/i, edison: /edison/i,
+      };
+      for (const [key, re] of Object.entries(banned)) expect(lm(key).gameName, key).not.toMatch(re);
+      // The new parodies (proposed by #1333, the owner may veto: docs/miami/approximations.md).
+      expect(lm('crescent').gameName).toBe('The Cressent');
+      expect(lm('shelborne').gameName).toBe('The Shellborne');
+      expect(lm('sagamore').gameName).toBe('The Sagamoor');
+      expect(lm('fillmore').gameName).toMatch(/^The Fillmoor\b.*Jackie Gleason Theater$/); // the city's theatre keeps its name
+      // Wallsdorf is Ocean Drive's: the Brickell Waldorf Astoria's parody (still pending) may not reuse it.
+      expect(lm('waldorf-astoria').gameName ?? '').not.toMatch(/wallsdorf/i);
+    });
   });
 });
 

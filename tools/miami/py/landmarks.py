@@ -50,6 +50,20 @@ DECO_NAMES = {
     "Marlin Hotel": "The Marlon",
     "Beacon Hotel": "The Deacon",
     "Congress Hotel": "The Congrats",
+    # Codex handoff-2 South Beach additions (#1333). Decided in docs/PLAN.md's Deco table, except the four marked
+    # "proposed" (chosen by #1333, the owner may veto; docs/miami/approximations.md).
+    "Majestic Hotel": "The Majestique",
+    "Pelican Hotel": "The Pelicano",
+    "Waldorf Towers Hotel": "Wallsdorf Towers",
+    "Edison Hotel": "The Addison",
+    "Art Deco Welcome Center": "Deco Welcome Center",
+    "Winter Haven Hotel": "Winter Heaven",
+    "Tiffany Hotel": "The Tiffeny",
+    "The Wolfsonian–FIU": "The Wolfsonia",
+    "Crescent Hotel": "The Cressent",                                      # proposed
+    "Shelborne South Beach": "The Shellborne",                             # proposed
+    "Sagamore Hotel": "The Sagamoor",                                      # proposed
+    "Fillmore Miami Beach at the Jackie Gleason Theater": "The Fillmoor at the Jackie Gleason Theater",  # proposed
     # nightlife table
     "Mango's Tropical Cafe": "Mangle's Tropical Café",
     "M2 Miami": "M3",
@@ -336,6 +350,13 @@ def main() -> int:
         import codex_civic
 
         items += codex_civic.landmark_items()
+
+    # The South Beach additions of Codex handoff 2 (#1333): assets/miami/sb-landmarks.json (codex_sb_landmarks.py) adds
+    # its rows (each with its footprint or point preset for build.py) and the three height supplements.
+    if (frame.OUT / "sb-landmarks.json").exists():
+        import codex_sb_landmarks
+
+        items = codex_sb_landmarks.apply_items(items)
 
     for e in items:
         if e["key"] == "brickell-city-centre":
