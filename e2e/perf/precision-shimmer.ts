@@ -16,6 +16,7 @@
  *
  *   packages/server/node_modules/.bin/tsx e2e/perf/precision-shimmer.ts
  *   PRECISION_POSITIONS=0,-20000 PRECISION_TIERS=low PRECISION_BACKENDS=webgl ... (a subset)
+ *   PRECISION_STILL=4 PRECISION_PAN=8 ... (fewer frames: High takes about 17 s a frame on SwiftShader)
  *
  * It starts and stops its own servers (game server on 8787, Vite on 5173): nothing else may hold those ports. Not part
  * of any CI gate (not a spec: Playwright never runs it).
@@ -37,8 +38,8 @@ const TIERS = (process.env.PRECISION_TIERS ?? 'low,high').split(',');
  */
 const BACKENDS = (process.env.PRECISION_BACKENDS ?? 'webgl').split(',');
 const ISLANDS = ['0', ...PRECISION_DISTANCES.map(String)].join(',');
-const STILL = 10;
-const PAN = 16;
+const STILL = Number(process.env.PRECISION_STILL ?? 10);
+const PAN = Number(process.env.PRECISION_PAN ?? 16);
 /** The camera's step north each pan frame (m): half the float32 step from 8 to 16 km, a quarter of it from 16 to 32. */
 const STEP = 0.0005;
 const W = 960;

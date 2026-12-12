@@ -20,7 +20,9 @@ Ticket #1645 (requirement NORTH-31). Measured 2026-12-12 in the cloud container:
   - no visible jitter with the camera 1.6 m away;
   - a slow walk moves every tick;
   - a driven car's lateral noise within 2× the control.
-- Taken one by one, the 2 mm band meets the first three. On the driven car:
+- The 2 mm band meets the parked-drift and slow-walk tolerances.
+- **Jitter at 1.6 m:** with the camera still, the far frames are as steady as the control's. With the camera creeping, the character 1.6 m away jumps about 0.9 px every 2 mm of camera travel, where the control slides smoothly. That is borderline; under a pixel at normal camera speeds.
+- **The driven car:**
   - the server's lateral noise is 0 everywhere;
   - the reconcile corrections reach up to 2.2× the control's (rms 1.97 mm against 0.89 mm at 80 m/s);
   - the f32 rounding of the position the server sends is 0.57 mm rms, against 0 at the control.
@@ -28,7 +30,7 @@ Ticket #1645 (requirement NORTH-31). Measured 2026-12-12 in the cloud container:
   - a slow walk is 18% slower;
   - one tick in nine of a slow stair climb makes no forward step;
   - a slow kerb climb takes 14% longer;
-  - a wall 0.3 m from the camera jumps in 2 mm steps (see the shimmer table).
+  - a wall 0.3 m from the camera jumps 3 px at a time as the camera creeps (see the shimmer table).
 
 **Named fixes for −20000 to −31000.** The rebase design is #1679: int32-millimetre wire positions, zone-local physics and camera-relative rendering. Building the cut segments in that band is the owner's call. There are two options:
 
@@ -145,7 +147,26 @@ These are the three highest panels of the shop's street wall, broken into a 24-p
 
 Frames are in `/mnt/project-files/miami-island/precision/`: `<position>-<tier>-webgl-<view>-still0/1.png` and `-pan0..3.png`.
 
-SHIMMER_TABLE
+| Position | view | still: mean difference (grey levels) / pixels changed | pan: slide per 0.5 mm, mean / sd / smallest-largest (px) | pan, the character's body alone (px) | what the pan shows |
+| --- | --- | --- | --- | --- | --- |
+| control (z 0) | character 1.6 m | 0.412 / 0.91% | 0.10 / 0.01 / 0.07-0.11 | 0.09 / 0.02 / 0.06-0.13 | smooth |
+| control (z 0) | wall 0.3 m | 0.000 / 0.00% | 0.83 / 0.03 / 0.80-0.87 | | smooth |
+| z −15000 | character 1.6 m | 0.981 / 2.25% | 0.11 / 0.12 / 0.00-0.26 | 0.13 / 0.14 / 0.00-0.37 | a jump every 1 mm |
+| z −15000 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 0.77 / 0.00-1.59 | | 1.5 px jump every 1 mm |
+| z −20000 | character 1.6 m | 0.403 / 0.89% | 0.19 / 0.33 / 0.00-0.77 | 0.21 / 0.38 / 0.00-0.90 | 0.8-0.9 px jump every 2 mm |
+| z −20000 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 1.31 / 0.00-3.04 | | 3.0 px jump every 2 mm |
+| z −27500 | character 1.6 m | 0.638 / 1.60% | 0.18 / 0.32 / 0.00-0.76 | 0.20 / 0.35 / 0.00-0.84 | 0.8 px jump every 2 mm |
+| z −27500 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 1.31 / 0.00-3.04 | | 3.0 px jump every 2 mm |
+| z −31000 | character 1.6 m | 0.855 / 1.97% | 0.17 / 0.30 / 0.00-0.69 | 0.20 / 0.35 / 0.00-0.83 | 0.8 px jump every 2 mm |
+| z −31000 | wall 0.3 m | 0.000 / 0.00% | 0.76 / 1.31 / 0.00-3.04 | | 3.0 px jump every 2 mm |
+
+Reading the table:
+- Low tier, WebGL2 backend (`backend "webgl2"` reported by the game). Photo mode froze the world at every position.
+- **Still (camera held):** the wall's frames are identical at every position, so nothing far away shimmers on its own. The character's frames differ only by its idle animation. Across repeated runs that difference ranges from 0.41 to 0.98 grey levels at the control too, so the far positions are no different.
+- **Pan (camera moving):** at the control, each 0.5 mm of camera travel slides the image evenly. From −20000 the image holds still for three steps and jumps on the fourth: the whole scene steps on a 2 mm grid. At −15000 it is the 1 mm grid, which Miami's core already has.
+- **The character's body** jumps about 0.85 px per 2 mm at 1.6 m. Its smooth slide at the control would add up to only 0.36 px over 2 mm, and that difference was not explained here.
+- The minimap, a second canvas, stays visible in a corner. It does not move with the camera, so it pulls the whole-frame slides slightly towards 0. The body column leaves it out.
+- **What a player would see:** a camera following a walking player moves about 57 mm a frame, so a 2 mm grid is an unevenness under a pixel at 1.6 m. Close to a wall with the camera creeping (a slow walk, the camera settling), the wall moves in 3 px steps.
 
 ## Why: the mechanisms
 
@@ -170,11 +191,14 @@ SHIMMER_TABLE
   - The client's debris integrates in doubles. Only its drawing is float32, off by at most half a step (0.97 mm).
   - Server rubble is static colliders, and standing on it is still.
 - **Aircraft and boats.** They move centimetres to metres a tick. Their noise is the same at every position.
-- **Drawing.** three.js computes each mesh's model-view matrix in doubles on the CPU, so a mesh drawn from local vertices at a far `position` (the character, the debris instances) is as precise as at the spawn. The kit, the ground and the roads are different:
-  - they bake world-space vertices;
-  - the GPU then subtracts two large float32 numbers per vertex;
-  - so their vertices land on the 2 mm grid as the camera moves.
-  - At 0.3 m that grid is about 3 px on a 960 px frame; at 1.6 m it is about half a pixel.
+- **Drawing.**
+  - three r187's node materials build each object's model-view matrix in the vertex shader, as `cameraViewMatrix × modelWorldMatrix`, in float32 (`mediumpModelViewMatrix` in `nodes/accessors/ModelNode.js`). The WebGPURenderer uses them on both of its backends.
+  - So every vertex the game draws goes through world space in float32, near ±20000. The view matrix's translation and the vertex's world position are both rounded to the float32 grid (1 mm, then 2 mm) before they cancel.
+  - The shimmer table shows the result. As the camera moves, the wall and the character's body alike stay put, then jump a whole grid step together.
+  - At 0.3 m a 2 mm jump is 3.0 px on a 960 px frame. At 1.6 m the body jumps about 0.9 px.
+  - With the camera held still nothing moves. The wall's still frames are identical at every position, and the character's still frames differ no more than at the control (only its idle animation moves).
+  - The kit, the ground and the roads also bake world-space vertices, and instanced batches carry world positions in float32 instance matrices. Those keep the rounding even once the matrix is computed on the CPU.
+  - three offers `renderer.highPrecision` (the model-view matrix computed in doubles on the CPU). The game does not set it, and it was not tried here. It fixes only meshes whose vertices are local to a nearby origin; the rebase (#1679) lists the rest.
 
 ## Limits: what could not be measured here
 
@@ -184,7 +208,7 @@ SHIMMER_TABLE
 - **High tier.** On SwiftShader at 4 cores, the High tier did not reach its first screenshot in 12 minutes, so the shimmer table is Low only.
   - The precision effect lies in vertex positions, which do not change between tiers.
   - What High draws on top of Low (its own shadows and post-processing) was not checked.
-- **A motorbike.** The game has none. The compact car (car class 3, the lightest) stands in for the issue's parked motorbike.
+- **A motorbike.** The game has none. The compact car (car class 3) stands in for the issue's parked motorbike.
 - **An aircraft at 200 m/s.** Nothing in the game flies that fast; the F-35B tops out at 125 m/s. It was measured level at 125 m/s, and from 200 m/s while slowing to 125.
 - **A real GPU.** SwiftShader does its vertex maths in IEEE float32 on the CPU. Real GPUs also use float32 there but may round differently (fused multiply-adds, reordered sums), so the stepping on hardware could differ by a step. Rerun `precision-shimmer.ts` on a real GPU to check.
 - **Camera at 25 km.** The positions −20000 and −27500 bracket it, and both are in the same 2 mm band.
