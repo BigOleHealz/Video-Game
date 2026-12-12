@@ -8,10 +8,11 @@
  * - "character": 1.6 m west of the player, looking east at them (the wall 1 m behind them);
  * - "wall": 0.3 m from the wall, looking east at it, beside the player.
  *
- * Each view is held still for 6 frames (the scene's own motion: the idle animation, foliage), then moved 1 mm north a
- * frame for 16 frames, which slides the image sideways along z, the far coordinate. Measured: how much consecutive still
- * frames differ, and how evenly the image slides (each step's shift in pixels, by cross-correlation; a float32 view
- * matrix 20 km out moves the drawn wall in 2 mm jumps). Frames go to /mnt/project-files/miami-island/precision/.
+ * Each view is first held still for 10 frames with the game running (the idle animation, the shadow map): how much
+ * consecutive frames differ. Then, in photo mode (every animation frozen) with the camera pinned, it is moved 0.5 mm
+ * north a frame for 16 frames, which slides the image sideways along z, the far coordinate: how evenly it slides (each
+ * step's shift in pixels, by cross-correlation; a float32 view matrix 20 km out could move the drawn wall in 2 mm jumps).
+ * Frames go to /mnt/project-files/miami-island/precision/.
  *
  *   packages/server/node_modules/.bin/tsx e2e/perf/precision-shimmer.ts
  *   PRECISION_POSITIONS=0,-20000 PRECISION_TIERS=low PRECISION_BACKENDS=webgl ... (a subset)
@@ -29,10 +30,17 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const OUT = process.env.PRECISION_OUT ?? '/mnt/project-files/miami-island/precision/';
 const POSITIONS = (process.env.PRECISION_POSITIONS ?? ['0', ...PRECISION_DISTANCES.map(String)].join(',')).split(',').map(Number);
 const TIERS = (process.env.PRECISION_TIERS ?? 'low,high').split(',');
-const BACKENDS = (process.env.PRECISION_BACKENDS ?? 'webgpu,webgl').split(',');
+/**
+ * WebGL2 by default. PRECISION_BACKENDS=webgpu,webgl tries WebGPU too: headless Chromium offers SwiftShader's adapter
+ * with --enable-unsafe-webgpu and the game runs on it, but here every WebGPU canvas reads back blank (screenshots and
+ * drawImage alike), so its frames measure nothing.
+ */
+const BACKENDS = (process.env.PRECISION_BACKENDS ?? 'webgl').split(',');
 const ISLANDS = ['0', ...PRECISION_DISTANCES.map(String)].join(',');
-const STILL = 6;
+const STILL = 10;
 const PAN = 16;
+/** The camera's step north each pan frame (m): half the float32 step from 8 to 16 km, a quarter of it from 16 to 32. */
+const STEP = 0.0005;
 const W = 960;
 const H = 540;
 
@@ -95,13 +103,13 @@ const changed = (a: Float32Array, b: Float32Array, over = 8) => {
  * How far (px, + right) image b is slid sideways from a: the cross-correlation of the two images' horizontal gradients
  * over the middle half of the rows, best integer lag within ±40 px, refined by a parabola through its neighbours.
  */
-function shift(a: Float32Array, b: Float32Array): number {
+function shift(a: Float32Array, b: Float32Array, x0 = 60, x1 = W - 60, y0 = 0.25, y1 = 0.75): number {
   const rows: number[] = [];
-  for (let y = Math.floor(H * 0.25); y < Math.floor(H * 0.75); y += 2) rows.push(y);
+  for (let y = Math.floor(H * y0); y < Math.floor(H * y1); y += 2) rows.push(y);
   const gx = (img: Float32Array, y: number, x: number) => img[y * W + x + 1]! - img[y * W + x - 1]!;
   const score = (lag: number) => {
     let s = 0;
-    for (const y of rows) for (let x = 60; x < W - 60; x++) s += gx(a, y, x) * gx(b, y, x + lag);
+    for (const y of rows) for (let x = Math.max(x0, 41 - Math.min(0, lag)); x < Math.min(x1, W - 42 - Math.max(0, lag)); x++) s += gx(a, y, x) * gx(b, y, x + lag);
     return s;
   };
   let best = 0;
@@ -120,7 +128,7 @@ function shift(a: Float32Array, b: Float32Array): number {
 const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / Math.max(1, v.length);
 const sd = (v: number[]) => Math.sqrt(mean(v.map((x) => (x - mean(v)) ** 2)));
 
-interface Row { position: number; tier: string; backend: string; view: string; stillDiff: number; stillChanged: number; steps: number[] }
+interface Row { position: number; tier: string; backend: string; view: string; stillDiff: number; stillChanged: number; steps: number[]; body?: number[] }
 const rows: Row[] = [];
 const notes: string[] = [];
 
@@ -155,10 +163,13 @@ try {
           notes.push(`${label}: kit ${info.kit}, assets ${info.assets}, backend ${JSON.stringify(info.backend)}, WebGPU ${gpu}`);
           // The HUD off (its crosshair would hold the measured slide at 0): only the 3D canvas is seen.
           await page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
+          // [x, y, z, targetX, targetY, targetZ]: both look east, so z (the far coordinate) runs across the screen.
           const views: Record<string, number[]> = {
             character: [stand.x - 1.6, 1.5, stand.z, stand.x, 1.1, stand.z],
             wall: [b.x - b.w / 2 - 0.3, 1.5, stand.z + 2.5, b.x - b.w / 2 + 1, 1.5, stand.z + 2.5],
           };
+          const still: Record<string, { diff: number[]; changed: number[] }> = {};
+          // Live: the game running as it does (the player's idle animation, the sun's shadow map), the camera held.
           for (const [view, at] of Object.entries(views)) {
             await game(page, `g.view = ${JSON.stringify(at)}; return 0`);
             // Streaming and the shadow map catch up with the camera.
@@ -171,22 +182,34 @@ try {
               if (i < 2) writeFileSync(`${OUT}${label}-${view}-still${i}.png`, png);
               shots.push(await grey(decoder, png));
             }
+            still[view] = { diff: shots.slice(1).map((s, i) => meanDiff(shots[i]!, s)), changed: shots.slice(1).map((s, i) => changed(shots[i]!, s)) };
+          }
+          // Frozen (photo mode: every animation held), the camera pinned and moved 0.5 mm north a step: only the camera
+          // moves, so the image should slide the same few pixels every step.
+          await game(page, 'g.view = null; return 0');
+          await page.keyboard.press('KeyI');
+          await frames(page, 4);
+          const frozen = await game<boolean>(page, 'return g.photo.active');
+          notes.push(`${label}: photo mode (frozen world) ${frozen ? 'on' : 'DID NOT OPEN: the slides include the idle animation'}`);
+          for (const [view, at] of Object.entries(views)) {
+            const yaw = Math.atan2(-(at[3]! - at[0]!), -(at[5]! - at[2]!));
+            const pitch = Math.atan2(at[4]! - at[1]!, Math.hypot(at[3]! - at[0]!, at[5]! - at[2]!));
             const pans: Float32Array[] = [];
             for (let i = 0; i <= PAN; i++) {
-              const v = [...at];
-              v[2]! -= i * 0.001;
-              v[5]! -= i * 0.001;
-              await game(page, `g.view = ${JSON.stringify(v)}; return 0`);
+              await game(page, `g.pinCamera(${JSON.stringify({ x: at[0], y: at[1], z: at[2]! - i * STEP, yaw, pitch })}); return 0`);
+              if (i === 0) await page.waitForTimeout(3000);
               await frames(page, 2);
               const png = await page.screenshot();
               if (i < 4) writeFileSync(`${OUT}${label}-${view}-pan${i}.png`, png);
               pans.push(await grey(decoder, png));
             }
-            const stillDiffs = shots.slice(1).map((s, i) => meanDiff(shots[i]!, s));
-            const stillChanged = shots.slice(1).map((s, i) => changed(shots[i]!, s));
             const steps = pans.slice(1).map((p, i) => shift(pans[i]!, p));
-            rows.push({ position: z0, tier, backend, view, stillDiff: mean(stillDiffs), stillChanged: mean(stillChanged), steps });
-            console.log(`${label} ${view}: still frames differ ${mean(stillDiffs).toFixed(3)} grey levels (${(mean(stillChanged) * 100).toFixed(2)}% of pixels by over 8); 1 mm steps slide ${steps.map((s) => s.toFixed(2)).join(' ')} px`);
+            // The character's body alone (the middle of the frame: torso and legs), which has a transform of its own.
+            const body = view === 'character' ? pans.slice(1).map((p, i) => shift(pans[i]!, p, Math.floor(W * 0.44), Math.floor(W * 0.54), 0.3, 0.75)) : undefined;
+            const st = still[view]!;
+            rows.push({ position: z0, tier, backend, view, stillDiff: mean(st.diff), stillChanged: mean(st.changed), steps, ...(body ? { body } : {}) });
+            if (body) console.log(`${label} ${view} body alone: ${body.map((s) => s.toFixed(2)).join(' ')} px`);
+            console.log(`${label} ${view}: still frames differ ${mean(st.diff).toFixed(3)} grey levels (${(mean(st.changed) * 100).toFixed(2)}% of pixels by over 8); 0.5 mm steps slide ${steps.map((s) => s.toFixed(2)).join(' ')} px`);
           }
           await browser.close();
           browser = null;
@@ -203,7 +226,8 @@ try {
 }
 
 console.log(notes.join('\n'));
-console.log('| Position | tier | backend | view | still frames, mean difference (grey levels) / pixels changed | 1 mm steps: mean slide (px), spread (sd, px), smallest-largest |');
+console.log('| Position | tier | backend | view | still frames, mean difference (grey levels) / pixels changed | 0.5 mm steps: mean slide (px), spread (sd, px), smallest-largest |');
 console.log('| --- | --- | --- | --- | --- | --- |');
-for (const r of rows) console.log(`| ${r.position === 0 ? 'control' : `z ${r.position}`} | ${r.tier} | ${r.backend} | ${r.view} | ${r.stillDiff.toFixed(3)} / ${(r.stillChanged * 100).toFixed(2)}% | ${mean(r.steps).toFixed(2)}, ${sd(r.steps).toFixed(2)}, ${Math.min(...r.steps).toFixed(2)}-${Math.max(...r.steps).toFixed(2)} |`);
+const slide = (v: number[]) => `${mean(v).toFixed(2)}, ${sd(v).toFixed(2)}, ${Math.min(...v).toFixed(2)}-${Math.max(...v).toFixed(2)}`;
+for (const r of rows) console.log(`| ${r.position === 0 ? 'control' : `z ${r.position}`} | ${r.tier} | ${r.backend} | ${r.view} | ${r.stillDiff.toFixed(3)} / ${(r.stillChanged * 100).toFixed(2)}% | ${slide(r.steps)}${r.body ? `; the body alone ${slide(r.body)}` : ''} |`);
 writeFileSync(`${OUT}shimmer.json`, JSON.stringify({ rows, notes }, null, 1));
