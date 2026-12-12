@@ -44,7 +44,7 @@ export function heroFootprints(buildings: readonly MiamiBuilding[] = loadBuildin
   const items = MIAMI_HEROES.map((h) => {
     const b = byId.get(h.buildingId);
     if (!b) throw new Error(`hero ${h.key}: footprint ${h.buildingId} is not in buildings.json`);
-    return { id: b.id, outline: b.outline.map(local), roofM: b.roofM, ...(b.groundNavd88 !== undefined ? { groundNavd88: b.groundNavd88 } : {}) };
+    return { id: b.id, outline: b.outline.map(local), roofM: b.roofM, ...(typeof b.groundNavd88 === 'number' ? { groundNavd88: b.groundNavd88 } : {}) };
   });
   return { meta: { source: 'assets/miami/buildings.json, MIAMI_HEROES ids (OpenStreetMap outlines via Overture, NOAA 2021 LiDAR roofs)', frame: 'packet-local metres (world = local + MIAMI_ORIGIN)', command: HERO_FOOTPRINTS_COMMAND }, items };
 }
