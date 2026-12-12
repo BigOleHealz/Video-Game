@@ -16,7 +16,8 @@
    "positions": "the matched OSM footprint (build.py); CVU points, Overture places and NOAA LiDAR roof samples only locate it. An unmatched landmark keeps its CVU point, listed in the register.",
    "names": "South Beach parodies from docs/PLAN.md Slice 3 (Deco District); public buildings real",
    "civic": "Codex lane A civic research (assets/miami/civic.json); OSM outlines, NOAA 2021 LiDAR, venue and architect pages. No county data.",
-   "southBeachAdditions": "Codex handoff-2 South Beach additions (#1333, assets/miami/sb-landmarks.json): OSM footprints via Overture (ODbL), our NOAA 2021 LiDAR roofs, Overture places and the handoff-3 stand positions as locators only"
+   "southBeachAdditions": "Codex handoff-2 South Beach additions (#1333, assets/miami/sb-landmarks.json): OSM footprints via Overture (ODbL), our NOAA 2021 LiDAR roofs, Overture places and the handoff-3 stand positions as locators only",
+   "nightlife": "Nightlife names and the two venue footprints MI0 left pending come from assets/miami/nightlife.json (#1334, tools/miami/py/nightlife.py)"
   },
   "generated": "2026-12-11T01:09:13+00:00",
   "generator": "tools/miami/py/landmarks.py",
@@ -1149,7 +1150,7 @@
    "district": "south-beach",
    "realName": "Clevelander Beach Club",
    "realAddress": "1020 Ocean Drive",
-   "gameName": "The Brooklyner",
+   "gameName": "The Brooklyner Pool Deck",
    "gameNamePending": null,
    "status2026": "open",
    "statusEvidenceDate": "2026-12-10",
@@ -1192,8 +1193,8 @@
    "district": "south-beach",
    "realName": "Mac's Club Deuce",
    "realAddress": "222 14th Street",
-   "gameName": null,
-   "gameNamePending": "MI13",
+   "gameName": "Mack's Club Douce",
+   "gameNamePending": null,
    "status2026": "open",
    "statusEvidenceDate": "2026-12-10",
    "statusSources": [
@@ -1234,8 +1235,8 @@
    "district": "south-beach",
    "realName": "The Abbey Brewing Company",
    "realAddress": "1115-1117 16th Street",
-   "gameName": null,
-   "gameNamePending": "MI13",
+   "gameName": "The Abbot Brewing Company",
+   "gameNamePending": null,
    "status2026": "open",
    "statusEvidenceDate": "2026-12-10",
    "statusSources": [
@@ -1262,10 +1263,13 @@
     "https://sofl.beer/breweries/abbey-brewing-company",
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
-   "site": null,
-   "siteSource": "osm-pending",
-   "buildingId": null,
-   "locatedBy": null
+   "site": [
+    3652.33,
+    -9781.32
+   ],
+   "siteSource": "osm-footprint",
+   "buildingId": "sb-w264127000",
+   "locatedBy": "Overture place 'abbey brewing company' at 1115-1117 16th st, 3.4 m from the footprint"
   },
   {
    "key": "bodega-south-beach",
@@ -1273,8 +1277,8 @@
    "district": "south-beach",
    "realName": "Bodega Taqueria y Tequila South Beach",
    "realAddress": "1220 16th Street",
-   "gameName": null,
-   "gameNamePending": "MI13",
+   "gameName": "Botega Taqueria y Mezcal",
+   "gameNamePending": null,
    "status2026": "open",
    "statusEvidenceDate": "2026-12-10",
    "statusSources": [
@@ -1301,10 +1305,13 @@
     "https://www.bodegataqueria.com/location/southbeach/",
     "https://github.com/BigOleHealz/Video-Game/tree/7bc65fbefd09a31fcc61c169542a20e946df730a/docs/miami-recreation/data"
    ],
-   "site": null,
-   "siteSource": "osm-pending",
-   "buildingId": null,
-   "locatedBy": null
+   "site": [
+    3513.37,
+    -9733.31
+   ],
+   "siteSource": "osm-footprint",
+   "buildingId": "sb-w564777526",
+   "locatedBy": "Overture place 'bodega taqueria y tequila' at 1220 16th st, inside the footprint"
   },
   {
    "key": "miami-tower",
