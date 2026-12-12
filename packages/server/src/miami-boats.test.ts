@@ -10,10 +10,10 @@ const quiet = { traffic: 0, peds: 0, police: false, marine: false, dogs: 0, truc
 const SECOND = Math.round(1 / TICK_DT);
 
 /** A room with a player at the marina (?at=miami-marina), the zone awake and filled round them. */
-async function atMarina() {
+async function atMarina(place = 'miami-marina') {
   const room = new Room(CITY_WITH_BASE, quiet);
-  await room.prepareStart('miami-marina');
-  const start = room.startAt('miami-marina')!;
+  await room.prepareStart(place);
+  const start = room.startAt(place)!;
   const p = room.addPlayer(start);
   for (let i = 0; i < 2000 && !room.miami.filled; i++) room.step();
   expect(room.miami.filled).toBe(true);
@@ -60,11 +60,10 @@ describe('Miami Beach Marina’s boats players can take (#1510 AC4)', () => {
   }, 120_000);
 
   it('can be taken from the dock, driven out of its slip through the marina entrance into Government Cut, and comes back when left', async () => {
-    const { room, p, send } = await atMarina();
+    // The place link (?at=miami-marina-boats) starts them on the dock behind her stern.
+    const { room, p, send } = await atMarina('miami-marina-boats');
     const berth = marinaLayout().berths[0]!;
     const slip = marinaLayout().slips.find((s) => s.id === berth.slip)!;
-    // On the dock's edge behind her stern.
-    room.sim.setPlayer(p.id, { x: slip.x - slip.nx * 0.4, y: DECK_TOP, z: slip.z - slip.nz * 0.4, vx: 0, vz: 0, yaw: 0, vehicle: 0, health: MAX_HEALTH });
     for (let i = 0; i < 5; i++) room.step();
     expect(room.sim.players.get(p.id)!.y).toBeCloseTo(DECK_TOP, 1);
     send(0, 0, Buttons.Use);

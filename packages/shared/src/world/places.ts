@@ -135,6 +135,9 @@ export const PLACES: readonly PlaceSpec[] = [
   // Miami Beach Marina (#1510, world/miami/marina.ts): on the bay walk at the head of a dock off Alton Road, looking
   // down the dock past its finger slips and moored boats to the basin.
   { id: 'miami-marina', name: 'Miami: Miami Beach Marina, at the head of a dock', ...mi(-710, 509), look: mi(-812, 572) },
+  // Its two boats players can take (#1510 AC4, MarinaLayout.berths): on the dock behind the cabin cruiser's stern, the
+  // speedboat in the next slip (Press E to take the helm).
+  { id: 'miami-marina-boats', name: 'Miami: Miami Beach Marina, the boats you can take', ...mi(-838.8, 504.2), look: mi(-842.9, 497.7) },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
   // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's
