@@ -205,7 +205,7 @@ describe('South Beach additions: footprints (#1333 AC3, AC4, AC12)', () => {
   it('keeps the Ocean Rescue HQ a point off every footprint (its roof is not in OSM), and lists it', () => {
     const l = lm('ocean-rescue-hq');
     expect(l.buildingId).toBeNull();
-    expect(['lidar-roof-sample', 'address-point']).toContain(l.siteSource);
+    expect(['lidar-roof-point', 'address-point']).toContain(l.siteSource);
     for (const b of buildings.items) if (b.district === 'south-beach') expect(inside(b.outline, l.site!), b.id).toBe(false);
     // Next to the Welcome Center, whose footprint both 1001 Ocean Drive places fall in.
     expect(distToRing(byId.get('sb-w380875536')!.outline, l.site!)).toBeLessThan(15);

@@ -460,7 +460,7 @@ def build(local_dir: Path | None = None, places=None, hq=None) -> dict:
             hq = hq if hq is not None else unmapped_roof(HQ_BOX, [p for i, p in polys.items()
                                                                   if p.distance(Point(pl[2], pl[3])) < 200], (pl[2], pl[3]))
             if hq:
-                e["site"], e["siteSource"] = hq["site"], "lidar-roof-sample"
+                e["site"], e["siteSource"] = hq["site"], "lidar-roof-point"
                 e["measuredRoofM"], e["measuredRoofYear"] = hq["roofM"], 2021
                 e["positionUncertaintyM"] = 5.0
                 e["locatedBy"] = (f"NOAA 2021 LiDAR roof ({hq['areaM2']:.0f} m², {hq['points']} class-6 returns) that no OSM "
@@ -675,7 +675,7 @@ def write_register(doc: dict) -> None:
           f"`sb-w380875536`, the Welcome Center. Our LiDAR shows a separate roof OSM does not map, its centre {hq['lidarRoof']['nearestFootprintM']} m "
           f"east of that footprint on the seaward side ({hq['lidarRoof']['areaM2']:.0f} m², two roof levels, the upper {hq['measuredRoofM']} m "
           f"over a {hq['lidarRoof']['groundNavd88']} m NAVD88 ground ring), matching the CSV's \"pale rounded seaward "
-          "pavilion\": it ships as a point (`siteSource: 'lidar-roof-sample'`, ±5 m) with that roof, `buildingId: null`. Its outline is "
+          "pavilion\": it ships as a point (`siteSource: 'lidar-roof-point'`, ±5 m) with that roof, `buildingId: null`. Its outline is "
           "for #1447 to trace from the LiDAR (as `handfix.py` does); confidence medium (identified by position and shape, no photo check).",
           f"- **Española Way (Washington to Drexel):** {len(esp['buildingIds'])} OSM footprints front the pedestrian block, both sides "
           f"(`buildingIds`; roofs {esp['roofRangeM'][0]}-{esp['roofRangeM'][1]} m in `buildings.json`; `measuredRoofM` stays empty: "
@@ -771,7 +771,7 @@ def plot(doc: dict, out_dir: Path) -> Path:
         if not (x0 < sx < x1 and z0 < sz < z1):
             continue
         label = e.get("gameName") or e["realName"]
-        point = e.get("siteSource") in ("osm-way", "beach-access-estimate", "lidar-roof-sample", "address-point")
+        point = e.get("siteSource") in ("osm-way", "beach-access-estimate", "lidar-roof-point", "address-point")
         if point:
             r = e.get("positionUncertaintyM") or 15
             ax.add_patch(Circle((sx, sz), r, fc="none", ec=col, lw=1.1, ls="--", zorder=4))

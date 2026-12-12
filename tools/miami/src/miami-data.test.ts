@@ -372,7 +372,7 @@ describe('Miami landmarks', () => {
 
     it("never lets a parody spell its real name (once The, Hotel, South Beach and Miami are dropped) or the brand", () => {
       for (const l of southBeach) {
-        if (!l.gameName || l.realNameKept || l.kind === 'public' || l.gameName === l.realName) continue;
+        if (!l.gameName || l.realNameKept || l.kind === 'public') continue;
         expect(norm(l.gameName), l.key).not.toBe(norm(l.realName));
       }
       const banned: Record<string, RegExp> = {
