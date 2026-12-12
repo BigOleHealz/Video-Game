@@ -5,6 +5,7 @@ import { decodeBlockout, districtOfTile, tileOf, MIAMI_HERO_IDS, MIAMI_LANDS, CI
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MiamiBlockoutView } from './miami-blockout-view';
 import { miamiGround } from './miami-ground';
+import { MIAMI_STATION_BUILDINGS } from '@game/shared/miami-stations';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 const material = () => new THREE.MeshBasicNodeMaterial();
@@ -28,7 +29,8 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(box.min.x - 600 < at.x && box.max.x + 600 > at.x && box.min.z - 600 < at.z && box.max.z + 600 > at.z).toBe(true);
     view.buildAll();
     expect(view.pending).toBe(0);
-    expect(view.counts.buildings).toBe(d.ids.length);
+    // Every building but the lifeguard stands (the stations draw those: stations-view.ts, #1447).
+    expect(view.counts.buildings).toBe(d.ids.length - MIAMI_STATION_BUILDINGS.size);
     expect(view.counts.streets).toBe(d.streetKind.length);
     for (const m of view.group.children as THREE.Mesh[]) expect(Object.keys(m.geometry.attributes).length).toBeLessThanOrEqual(8);
     // Under 300k triangles for every building, street and park in Miami.
@@ -88,7 +90,7 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     const view = new MiamiBlockoutView(d, materials());
     view.buildAll();
     expect(view.counts.heroesSkipped).toBe(1);
-    expect(view.counts.buildings).toBe(d.ids.length - 1);
+    expect(view.counts.buildings).toBe(d.ids.length - 1 - MIAMI_STATION_BUILDINGS.size);
     view.dispose();
     // The collider mesh still holds every building (blockout-physics.ts doesn't look at heroes).
     expect(new BlockoutColliders(d).meshCount).toBeGreaterThan(0);

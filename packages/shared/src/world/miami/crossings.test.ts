@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { TICK_DT } from '../../constants';
 import { initPhysics, PhysicsWorld, zonePieces } from '../../physics';
 import { crossingPieces, zoneCrossings } from './crossings-physics';
+import { stationPieces } from './stations';
 import { Simulation } from '../../sim';
 import { CHEETAH, createVehicle } from '../../vehicle';
 import { coastGrid } from '../coast-grid';
@@ -388,7 +389,8 @@ describe('Miami crossings in the zone (sliced fill)', () => {
     physics.openZone('miami', zoneCrossings(crossings()));
     // Take every tile, make nothing (a zero budget): all of them wait.
     physics.fillZone('miami', [], 0);
-    expect(physics.zonePending('miami')).toBe(ground.length + crossingPieces(crossings()).length);
+    // (With the crossings come the beach's lifeguard stations: stations.ts, #1447.)
+    expect(physics.zonePending('miami')).toBe(ground.length + crossingPieces(crossings()).length + stationPieces().length);
     physics.freeZone('miami');
     physics.dispose();
   });
