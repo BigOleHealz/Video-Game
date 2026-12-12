@@ -56,7 +56,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-2-2 | The island supplement (4 m bare-earth terrain for 17 areas, 5,556 footprint parts, 1,084 street segments, 219 bridge deck samples, 34 landmark/waterfront controls) is ingested MI0-style. *(§2 (The research packet))* | data | [#1216], [#1335], [#1336], [#1338], [#1339] | Ticketed |
 | SPEC-2-3 | The island supplement's placement checks (islands/requirements.md#placement-checks: shared frame with cuts and marina mouths open, low relief medians, distinct crossings, recognisable island access, dated roofs) are run against the build. *(§2 (The research packet))* | test | [#1216], [#1335], [#1336] | Ticketed |
 | SPEC-2-4 | Bathymetry (water depth) for the bay, Government Cut, the Miami River and marinas, a pilot gap, is sourced or approximated and listed. *(§2 (The research packet))* | data | [#1193], [#1344] | Ticketed |
-| SPEC-2-5 | Seawall geometry, a pilot gap, is ingested with estimated crests where unmeasured and the survey gap ticketed. *(§2 (The research packet))* | data | [#1217], [#1341], [#1343] | Ticketed |
+| SPEC-2-5 | Seawall geometry, a pilot gap, is ingested with estimated crests where unmeasured and the survey gap ticketed. *(§2 (The research packet))* | data | [#1217], [#1341], [#1343] | Ticketed (data part built: #1341 waterfront.json types every edge with its crest basis; unmeasured crests are flagged estimates, survey #1343) |
 | SPEC-2-6 | Surveyed dune lines are missing from the packet: the dune line used is approximated from the coastal sections/orthophoto and listed in the register. *(§2 (The research packet))* | data | [#1218] | Ticketed |
 | SPEC-2-7 | Bridge undersides and station envelopes (pilot gaps) are approximated and every such guess listed in the register. *(§2 (The research packet))* | data | [#1227], [#1228], [#1229], [#1230], [#1470], [#1471] | Ticketed |
 | SPEC-2-8 | Distinct new tower shafts (a pilot gap) are not guessed silently: shafts drawn from photos are listed as visual approximations. *(§2 (The research packet))* | data | [#1288], [#1289], [#1290], [#1291], [#1292], [#1293], [#1345], [#1452], [#1453] | Ticketed |
@@ -123,7 +123,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-7-2 | Ground stays flat slabs per land polygon (cheap on the server) except a 4 m-step heightfield where it slopes: the beach, bridge approaches, Brickell Key and river edges. *(§7 (Game heights and ground))* | server | [#1193], [#1217], [#1338] | Ticketed |
 | SPEC-7-3 | The Atlantic beach is graded from the three coastal sections (dune line, ~103/134/112 m of sand, waterline), cross-sections within 1 m of the controls. *(§7 (Game heights and ground))* | world | [#1218] | Ticketed |
 | SPEC-7-4 | Hard quays line the Miami River and Brickell Key (river south-bank top ~1.08 m NAVD88), with wall height and material approximated and listed. *(§7 (Game heights and ground))* | world | [#1219], [#1465], [#1466] | Ticketed |
-| SPEC-7-5 | Shores elsewhere are sandy or riprap per the orthophoto, every waterfront edge typed. *(§7 (Game heights and ground))* | world | [#1218], [#1341] | Ticketed |
+| SPEC-7-5 | Shores elsewhere are sandy or riprap per the orthophoto, every waterfront edge typed. *(§7 (Game heights and ground))* | world | [#1218], [#1341] | Ticketed (data part built: #1341 types all 103.0 km of CUSP shore in the sea; 57 km by rule, not from the orthophoto) |
 | SPEC-7-6 | Miami has its own seabed bank function (bay ~2–4 m, deeper river and Government Cut channels, Atlantic shelf as today's offshore drop) merged into the seabed lookup. *(§7 (Game heights and ground))* | world | [#1193], [#1344] | Ticketed |
 | SPEC-8-1 | shared/world/miami/frame.ts exports MIAMI_ORIGIN, toWorld, toLocal, MSL_NAVD88 and the detail-area bounds. *(§8 (Engineering plan))* | world | [#1193] | Built (MI1 merged) |
 | SPEC-8-2 | SEA_BOUNDS grows by MIAMI_SEA and MIAMI_CHANNEL, seaWalls() is a general union-of-rectangles outline with a test that no wall stands inside another rectangle, and AIRSPACE_MARGIN stays tied to the walls. *(§8 (Engineering plan))* | world | [#1193] | Built (MI1 merged) |
@@ -487,7 +487,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | ID | Requirement | Kind | Tickets | Status |
 |---|---|---|---|---|
 | PKT-README-1 | Origin is Ocean Drive and 5th Street (lon −80.1319218209989, lat 25.7746580174803), projected lon-first to NAD83/UTM 17N EPSG:26917: E0 587042.3982486561, N0 2851015.7623790684; x = E − E0, z = N0 − N, y up. *(§Shared coordinate frame)* | data | [#1192] | Built (MI0 merged) |
-| PKT-README-2 | Packet GeoJSON files hold local [x,z] offsets, not RFC 7946 lon/lat: every ingest reads the file's `frame`/`metadata.coordinate_frame` and asserts it matches the frame origin before use. *(§Shared coordinate frame)* | test | [#1333], [#1335], [#1336], [#1339], [#1341] | Ticketed |
+| PKT-README-2 | Packet GeoJSON files hold local [x,z] offsets, not RFC 7946 lon/lat: every ingest reads the file's `frame`/`metadata.coordinate_frame` and asserts it matches the frame origin before use. *(§Shared coordinate frame)* | test | [#1333], [#1335], [#1336], [#1339], [#1341] | Ticketed (#1341: waterfront.py asserts each handoff-2 GeoJSON's frame and refuses one without it) |
 | PKT-README-3 | Explicit NAVD88 columns are absolute metres; above-ground roof heights subtract a local ground control; shipped data keeps the above-ground roof and the NAVD88 ground base as separate fields. *(§Shared coordinate frame)* | data | [#1192] | Built (MI0 merged) |
 | PKT-README-4 | Measured roof (height_m), county 2015 model, published completed height (with type) and planned architectural height stay separate fields; a blank roof is unknown, never silently filled. *(§Source dates and interpretation)* | data | [#1192] | Built (MI0 merged) |
 | PKT-README-5 | observed_2026_status (fact, with status_evidence_date) and game_appearance_proposal (choice) stay separate; completion years of incomplete projects are forecasts (test enforces). *(§Source dates and interpretation)* | test | [#1192], [#1332] | Ticketed |
@@ -575,8 +575,8 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | PKT-REQ-13 | Espanola Way is pedestrian-only on the designated block between Washington Avenue and Drexel Avenue (parks-beach.geojson pedestrian reach). *(§Geographic checks)* | world | [#1274] | Ticketed |
 | PKT-REQ-14 | The Atlantic beach grades gradually from the dune toward the waterline (no steps), from the coastal section controls and 2021 DEM. *(§Geographic checks)* | world | [#1218], [#1338] | Ticketed |
 | PKT-REQ-15 | Visible sand width at the three 2023 coastal sections is about 103, 134 and 112 m (+/-5 m interpretation tolerance). *(§Geographic checks)* | world | [#1218] | Ticketed |
-| PKT-REQ-16 | Near the Miami River mouth, hard quays are distinguished from natural or sandy shoreline; every waterfront edge is typed. *(§Geographic checks)* | world | [#1219], [#1341] | Ticketed |
-| PKT-REQ-17 | South-bank hard-edge pilot: top surface 1.081 m NAVD88 (2021 LiDAR ground-class median) at -80.18900003, 25.76968469, a control for a 2 x 0.5 m strip. *(§Geographic checks)* | world | [#1219], [#1341] | Ticketed |
+| PKT-REQ-16 | Near the Miami River mouth, hard quays are distinguished from natural or sandy shoreline; every waterfront edge is typed. *(§Geographic checks)* | world | [#1219], [#1341] | Ticketed (data part built: #1341 types the river banks: Codex hard reaches, rule-typed quays/walls, no beach in the river) |
+| PKT-REQ-17 | South-bank hard-edge pilot: top surface 1.081 m NAVD88 (2021 LiDAR ground-class median) at -80.18900003, 25.76968469, a control for a 2 x 0.5 m strip. *(§Geographic checks)* | world | [#1219], [#1341] | Ticketed (data part built: #1341 carries the 1.081 m measured edge top on its reach) |
 | PKT-REQ-18 | Each physical control keeps its own elevation reference (NAVD88) and every NAVD88 value converts to game y through one MSL_NAVD88 constant. *(§Geographic checks)* | data | [#1192], [#1219], [#1227], [#1228], [#1229], [#1230], [#1338] | Ticketed |
 | PKT-REQ-19 | Street centerlines, grid spacing, intersection relationships and approach curves follow the source street geometry. *(§Geographic checks)* | world | [#1220], [#1221], [#1450] | Ticketed |
 | PKT-REQ-20 | Paved widths and travel directions follow the measured methods (pavement-edge width medians, lane-based estimates flagged), checked against current local evidence on redesigned streets. *(§Geographic checks)* | world | [#1220], [#1221], [#1450] | Ticketed |
@@ -941,8 +941,8 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 |---|---|---|---|---|
 | H2-2 | Brickell Key and Watson Island use features-v2.geojson (and notes-v2); the six other island groups use features.geojson. *(§Files and sources)* | data | [#1335], [#1467], [#1494] | Ticketed |
 | H2-3 | Handoff-2 README's z formula omits "− N"; the baseline z = 2851015.7623790684 − N governs, and handoff-2 GeoTIFFs use EPSG:26917 on a 4 m lattice aligned to the origin. *(§Frame and provenance)* | data | [#1335], [#1338] | Ticketed |
-| H2-4 | Every row keeps its basis (measured/published/estimated) and confidence (high/med/low); an empty value is a gap, not a zero. *(§Frame and provenance)* | data | [#1332], [#1335], [#1339], [#1340], [#1341] | Ticketed |
-| H2-5 | OSM-derived handoff-2 geometry is ODbL 1.0 credited to © OpenStreetMap contributors: each new derived file in assets/miami (islands, landmark footprints, nightlife, crossings, street furniture, seawalls) is listed in CREDITS.md as an ODbL database, native-OSM extracts (Key Biscayne, south Virginia Key) are credited with their extract date, and `pnpm assets:credits` is re-run. *(§Frame and provenance)* | rights | [#1333], [#1334], [#1335], [#1336], [#1339], [#1340], [#1341], [#1558] | Ticketed |
+| H2-4 | Every row keeps its basis (measured/published/estimated) and confidence (high/med/low); an empty value is a gap, not a zero. *(§Frame and provenance)* | data | [#1332], [#1335], [#1339], [#1340], [#1341] | Ticketed (#1341: every waterfront edge and structure keeps basis and confidence; unknown crests and decks are null with their basis) |
+| H2-5 | OSM-derived handoff-2 geometry is ODbL 1.0 credited to © OpenStreetMap contributors: each new derived file in assets/miami (islands, landmark footprints, nightlife, crossings, street furniture, seawalls) is listed in CREDITS.md as an ODbL database, native-OSM extracts (Key Biscayne, south Virginia Key) are credited with their extract date, and `pnpm assets:credits` is re-run. *(§Frame and provenance)* | rights | [#1333], [#1334], [#1335], [#1336], [#1339], [#1340], [#1341], [#1558] | Ticketed (#1341: waterfront.json listed in CREDITS.md as an ODbL database, native-OSM extract dated; NOAA 2023 orthophoto in the in-game credits) |
 | H2-6 | Rows marked county_reference_only (origin evidence, context links, the 20 fallback deck observations) keep that flag; only their NOAA elevations and OSM-span positions are used, never a county position. *(§Frame and provenance)* | rights | [#1332], [#1339] | Ticketed |
 | H2-7 | Landmark ids match MI0 where a baseline entry exists (no orphan facade or photo rows). *(§Files and sources)* | test | [#1332] | Ticketed |
 | H2-8 | Facade colours are illustrative swatches, gross floor pitches (height ÷ floors, all 94) and the 9 podium heights are estimates: flagged and in the register. *(§Files and sources)* | data | [#1332] | Ticketed |
@@ -972,8 +972,8 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | H2-23 | Bridge lane counts: 64 published (FHWA where a directional record is associated), 8 estimated and 20 open; open ones fall back to OSM lanes and are flagged. *(§Islands and crossings)* | data | [#1339], [#1450] | Ticketed |
 | H2-24 | Seven mapped bridge intervals lack accepted deck samples, the Terminal Island approach has none, and the western Rickenbacker approaches need survey: their decks are interpolated and flagged, not reported as measured. *(§Islands and crossings)* | data | [#1339] | Ticketed |
 | H2-25 | The 4 m grids are bare earth: bridges and other above-ground features take deck and edge-surface controls, never the DEM. *(§Ground and street detail)* | world | [#1338] | Ticketed |
-| H2-26 | Seawall data (10 published path lines, 1 mapped seawall, 4 estimated hard edges, 1 measured edge top, 4 DEM ground controls) is typed per edge with crest and basis; unmeasured crests are flagged estimates. *(§Ground and street detail)* | data | [#1341] | Ticketed |
-| H2-27 | Street furniture: 114 mapped bus stops and 22 mapped lamps keep their positions; 15 estimated streetscape rows and all scatter/dimension values stay flagged; lamp heights and sidewalk/palm spacing are open. *(§Ground and street detail)* | data | [#1340] | Ticketed |
+| H2-26 | Seawall data (10 published path lines, 1 mapped seawall, 4 estimated hard edges, 1 measured edge top, 4 DEM ground controls) is typed per edge with crest and basis; unmeasured crests are flagged estimates. *(§Ground and street detail)* | data | [#1341] | Ticketed (data part built: #1341 waterfront.json types every edge with crest and basis; unmeasured crests flagged estimates) |
+| H2-27 | Street furniture: 114 mapped bus stops and 22 mapped lamps keep their positions; 15 estimated streetscape rows and all scatter/dimension values stay flagged; lamp heights and sidewalk/palm spacing are open. *(§Ground and street detail)* | data | [#1340] | Ticketed (data part built: #1340 street-furniture.json keeps the 136 mapped points, flags every estimate, lamp heights open) |
 
 ## `handoff-2/crossings/causeways.geojson`
 
@@ -1037,13 +1037,13 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 
 | ID | Requirement | Kind | Tickets | Status |
 |---|---|---|---|---|
-| H2-30 | Fisher main and Vanderbilt basin traces come from 2023 imagery; docking details and wall crests are unverified and flagged. | data | [#1341], [#1491] | Ticketed |
+| H2-30 | Fisher main and Vanderbilt basin traces come from 2023 imagery; docking details and wall crests are unverified and flagged. | data | [#1341], [#1491] | Ticketed (data part built: #1341 carries the Fisher basin and dock traces as low-confidence, unverified structures) |
 
 ## `handoff-2/islands/star-palm-hibiscus/notes.md`
 
 | ID | Requirement | Kind | Tickets | Status |
 |---|---|---|---|---|
-| H2-31 | Marina, pier and shore-wall mapping on Star/Palm/Hibiscus is partial; wall crests and private dock elevations are flagged estimates. | data | [#1341], [#1486], [#1487], [#1488] | Ticketed |
+| H2-31 | Marina, pier and shore-wall mapping on Star/Palm/Hibiscus is partial; wall crests and private dock elevations are flagged estimates. | data | [#1341], [#1486], [#1487], [#1488] | Ticketed (data part built: #1341 carries the Star/Palm/Hibiscus piers and walls; crests flagged, dock elevations open) |
 
 ## `handoff-2/islands/venetian-islands/notes.md`
 
@@ -1113,7 +1113,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | AUD-10 | Towers under construction in 2026 beyond the three MI9 crane sites are built at their evidenced stage *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1452], [#1453] | Ticketed |
 | AUD-11 | Every Miami data source has an attribution in CREDITS.md and the in-game credits *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1558] | Ticketed |
 | AUD-12 | A two-client Playwright test covers waking, sharing and sleeping the Miami zone *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1559] | Ticketed |
-| AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed |
+| AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed (data part built: #1340 furnitureFor returns a mapped section or the class default) |
 | AUD-14 | Roads, junctions, lanes and the walk graph exist for Miami before traffic and pedestrians *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1441], [#1450], [#1500], [#1503] | Ticketed |
 | AUD-CRYPTO-BEAR | A parody Crypto Bear stands at the real Miami Bull's spot (MDC Wolfson Campus, Building 1000, NE 1st Ave), in the bull's robotic faceted-metal, laser-eye design language, from a restyled CC bear model, stored in Miami-local coordinates *(owner 2026-12-11)* | visual | [#1637] | Ticketed |
 
