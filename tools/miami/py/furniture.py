@@ -28,6 +28,7 @@ import math
 import sys
 from collections import Counter
 
+import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import nearest_points
 from shapely.strtree import STRtree
@@ -39,6 +40,7 @@ OUT = frame.OUT / "street-furniture.json"
 CSV_LOGICAL = "ground/street-furniture.csv"
 CHECKED = "2026-12-10"                    # the CSV's checked_date (Codex handoff-2)
 POINT_STREET_M = 15.0                     # a point's street: the nearest within this, else none (ticket AC1)
+AREA_NEAR_M = 200.0                       # an `area` park's parts within this of its `areaNear` street
 ISLAND_EDGE_M = 35.0                      # a path this close to an island's shore is its edge walk
 JUNCTION_M = 40.0                         # a cross street must pass this close to the main street to bound a section
 # Streets a bus stop or lamp can serve when the CSV's street name finds none nearby: carriageways, not paths.
@@ -58,8 +60,9 @@ SECTIONS: dict[str, dict] = {
     "streetscape-04": {"names": ["Washington Avenue"], "along": [["5th Street"], ["17th Street"]]},
     "streetscape-05": {"names": ["Española Way", "Espanola Way"], "along": [["Washington Avenue"], ["Drexel Avenue"]]},
     "streetscape-06": {"names": ["Lincoln Road"], "along": [["Washington Avenue"], ["Alton Road"]]},
-    # The Beachwalk is the paved path through Lummus Park: every path in the park (5th to 15th Street).
-    "streetscape-07": {"classes": PATHS, "area": "Lummus Park"},
+    # The Beachwalk is the paved path through Lummus Park: every path in the park (5th to 15th Street). OSM has a
+    # Downtown park of the same name too: only the park parts within AREA_NEAR_M of Ocean Drive count.
+    "streetscape-07": {"classes": PATHS, "area": "Lummus Park", "areaNear": "Ocean Drive"},
     "streetscape-08": {"names": ["West Avenue"], "along": [["5th Street"], ["17th Street"]]},
     # "River to SE 15th Street": Brickell's cross street there is Southeast 15th Road. The bridge is not included.
     "streetscape-09": {"names": ["Brickell Avenue"], "along": [["Brickell Avenue Bridge"], ["Southeast 15th Road"]]},
@@ -233,12 +236,11 @@ def build() -> dict:
         })
 
     # Sections: typologies matched to street ids.
-    parks = {}
+    parks: dict[str, list[Polygon]] = {}
     for it in landuse["items"]:
         if it.get("name") and "outline" in it:
             ox, oz = frame.MIAMI_ORIGIN
-            poly = Polygon([(x - ox, z - oz) for x, z in it["outline"]]).buffer(0)
-            parks[it["name"]] = parks[it["name"]].union(poly) if it["name"] in parks else poly
+            parks.setdefault(it["name"], []).append(Polygon([(x - ox, z - oz) for x, z in it["outline"]]).buffer(0))
 
     shore = json.loads((frame.OUT / "shoreline.json").read_text())
     lands = []
@@ -269,7 +271,9 @@ def build() -> dict:
         if "classes" in rule:
             cand = [k for k in cand if items[k]["class"] in rule["classes"]]
         if "area" in rule:
-            area = parks[rule["area"]]
+            near = [lines[k] for k in by_name[rule["areaNear"]]]
+            parts = [a for a in parks[rule["area"]] if min(a.distance(l) for l in near) <= AREA_NEAR_M]
+            area = shapely.union_all(parts)
             cand = [k for k in cand if area.contains(lines[k].interpolate(0.5, normalized=True))]
         if "island" in rule:
             anchor = lines[by_name[rule["island"]][0]].interpolate(0.5, normalized=True)
@@ -332,7 +336,7 @@ def build() -> dict:
     west = by_section["streetscape-01"]
     total = round(west["pedestrianClearM"] + west["cafeBandM"], 4)
     west["sidewalkWidthM"] = [total, total]
-    west["sidewalkBasis"] = "published"
+    west["sidewalkBasis"] = "derived"                     # our sum of two published bands
 
     kinds = Counter(p["kind"] for p in points)
     classes = sorted({i["class"] for i in items})

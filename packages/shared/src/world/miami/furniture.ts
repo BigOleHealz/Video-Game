@@ -47,8 +47,11 @@ export interface MiamiFurnitureSection {
   readonly palmSpecies: string | null;
   readonly palmSpacingM: MiamiRange | null;
   readonly sidewalkWidthM: MiamiRange | null;
-  /** 'published' where a design control set the sidewalk width (Ocean Drive), else the section's basis. */
-  readonly sidewalkBasis: MiamiFurnitureBasis;
+  /**
+   * 'published' where a design control gives the sidewalk width (Ocean Drive east), 'derived' where we summed published
+   * bands (Ocean Drive west: clear path + café band), else the section's basis.
+   */
+  readonly sidewalkBasis: MiamiFurnitureBasis | 'derived';
   readonly pedestrianClearM: number | null;
   readonly cafeBandM: number | null;
   /** Design controls applied to this section. */

@@ -7,6 +7,7 @@
  * --check` rebuilds the file from the Codex CSV and fails unless it is byte-identical (CI has no Codex refs). Here a few
  * CSV positions are pinned as fixed cases.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -29,6 +30,7 @@ const table = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'street-furniture.jso
 const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: StreetItem[] }).items;
 const byId = new Map(streets.map((s) => [s.id, s]));
 const index = new MiamiFurnitureIndex(table);
+const POSITIONS_SHA256 = '8eeab9ce8492ba993c23191e6b43e46e21e9a466d7c7bf085eac606cb2381550';
 const section = (id: string) => table.sections.find((s) => s.id === id)!;
 // Packet-local points of a street (streets.json is in world metres).
 const local = (s: StreetItem): [number, number][] => s.points.map(([x, z]) => [x - MIAMI_ORIGIN[0], z - MIAMI_ORIGIN[1]]);
@@ -68,6 +70,10 @@ describe('Miami street furniture: mapped points', () => {
       expect(Math.abs(p.x - x), id).toBeLessThan(0.1);
       expect(Math.abs(p.z - z), id).toBeLessThan(0.1);
     }
+    // Every position: the sorted "id,x,z" lines hash the same as the CSV's sorted "record_id,x_m,z_m" lines for its 136
+    // bus stop and lamp rows (furniture.py --check re-checks against the CSV itself). A moved point fails here.
+    const lines = table.points.map((p) => `${p.id},${p.x},${p.z}`).sort().join('\n');
+    expect(createHash('sha256').update(lines).digest('hex')).toBe(POSITIONS_SHA256);
     for (const p of table.points) {
       // Inside the Miami sea (packet-local x -8100..860, z -2200..3400).
       expect(p.x, p.id).toBeGreaterThanOrEqual(-8100);
@@ -122,6 +128,24 @@ describe('Miami street furniture: sections', () => {
     }
   });
 
+  it('keeps each section in its own place (a same-named park or street elsewhere is not matched)', () => {
+    // Packet-local boxes the midpoints must fall in: [xmin, xmax, zmin, zmax]. South Beach is x > -1300, Brickell and
+    // Downtown x < -5000; Brickell Key is east of x -5600 and south of the river (z > 550).
+    const boxes: Record<string, [number, number, number, number]> = {
+      'streetscape-07': [-200, 600, -1600, 400],
+      'streetscape-12': [-5600, -5000, 550, 1300],
+      'streetscape-14': [-6400, -5500, 300, 700],
+    };
+    for (const s of table.sections) {
+      const box = boxes[s.id] ?? (s.district === 'south-beach' ? [-1300, 600, -2300, 400] : [-8100, -5000, -2300, 3400]);
+      for (const sid of s.streetIds) {
+        const p = local(byId.get(sid)!);
+        const [x, z] = p[Math.floor(p.length / 2)]!;
+        expect(x >= box[0] && x <= box[1] && z >= box[2] && z <= box[3], `${s.id} ${sid} at ${x.toFixed(0)},${z.toFixed(0)}`).toBe(true);
+      }
+    }
+  });
+
   it('keeps every typology an estimate with open lamp surveys, and never a 0 for unknown', () => {
     const ranges: (MiamiRange | null)[] = [];
     for (const s of table.sections) {
@@ -161,7 +185,7 @@ describe('Miami street furniture: Ocean Drive design controls', () => {
     expect(west.pedestrianClearM).toBe(1.8288);
     expect(west.cafeBandM).toBe(2.5908);
     expect(west.sidewalkWidthM).toEqual([4.4196, 4.4196]);
-    expect(west.sidewalkBasis).toBe('published');
+    expect(west.sidewalkBasis).toBe('derived');
     const east = section('streetscape-02');
     expect(east.sidewalkWidthM).toEqual([3.2004, 3.2004]);
     expect(east.sidewalkBasis).toBe('published');
