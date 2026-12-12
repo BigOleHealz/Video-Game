@@ -117,7 +117,7 @@ export class DestructionView {
   private pieces: Piece[] = [];
   /** The heaps fallen chunks leave, the same shapes the simulation collides with. */
   private rubble: THREE.Mesh;
-  private heaps: (RubbleBox & { building: string; poly?: true; tint?: THREE.Color })[] = [];
+  private heaps: (RubbleBox & { building: string; poly?: true; tint?: THREE.Color; drawn?: HeapMesh })[] = [];
   /**
    * The heaps of Miami's polygon buildings, once the owner gives a vertex-coloured material (usePolyRubble): low lumpy
    * heaps of broken concrete in the building's own tone, turned with it, not the kit's pale tiled slab.
@@ -601,7 +601,13 @@ export class DestructionView {
     return top;
   }
 
-  /** One mesh for all heaps, rebuilt when a heap is added (a few times per collapse at most). */
+  /**
+   * The heaps' meshes, rebuilt at most once a frame when heaps came or went (`heapsDirty`): the kit's in one, the
+   * polygon buildings' in the other. Each polygon heap's own triangles are made once and kept with it (`drawn`); the
+   * rebuild only joins them. The first heaps laid are lumpy (`lumpyHeap`) until HEAP_TRIANGLES is reached; the rest are
+   * the plain hull the kit draws, in broken concrete and the building's tone (`plainHeap`). A heap keeps what it was
+   * drawn as while it lies.
+   */
   private rebuildRubble(): void {
     this.heapsDirty = false;
     // Faces of the eight-corner heap: four sloped sides and the top (the base is never seen).
@@ -625,18 +631,53 @@ export class DestructionView {
     this.rubble.geometry = geometry;
     this.rubble.visible = positions.length > 0;
     if (!this.polyRubble) return;
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const col: number[] = [];
-    for (const r of this.heaps) if (r.poly) lumpyHeap(r, r.tint ?? this.core, pos, uv, col);
+    let lumps = 0;
+    let vertices = 0;
+    for (const r of this.heaps) {
+      if (!r.poly) continue;
+      if (!r.drawn) {
+        const tint = r.tint ?? this.core;
+        const fits = lumps + lumpyTriangles(r) <= HEAP_TRIANGLES;
+        r.drawn = heapMesh(r, tint, fits);
+      }
+      if (r.drawn.lumpy) lumps += r.drawn.position.length / 9;
+      vertices += r.drawn.position.length / 3;
+    }
+    const position = new Float32Array(vertices * 3);
+    const normal = new Float32Array(vertices * 3);
+    const uv = new Float32Array(vertices * 2);
+    const color = new Float32Array(vertices * 3);
+    let at = 0;
+    for (const r of this.heaps) {
+      if (!r.poly || !r.drawn) continue;
+      position.set(r.drawn.position, at * 3);
+      normal.set(r.drawn.normal, at * 3);
+      uv.set(r.drawn.uv, at * 2);
+      color.set(r.drawn.color, at * 3);
+      at += r.drawn.position.length / 3;
+    }
     const heaps = new THREE.BufferGeometry();
-    heaps.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    heaps.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    heaps.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    heaps.computeVertexNormals();
+    heaps.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    heaps.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    heaps.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    heaps.setAttribute('color', new THREE.BufferAttribute(color, 3));
     this.polyRubble.geometry.dispose();
     this.polyRubble.geometry = heaps;
-    this.polyRubble.visible = pos.length > 0;
+    this.polyRubble.visible = vertices > 0;
+  }
+
+  /** The heaps lying now (tests, the debug readout): the kit's, the polygon buildings', how many of those are lumpy, and their triangles. */
+  get heapCounts(): { kit: number; poly: number; lumpy: number; polyTriangles: number } {
+    let [kit, poly, lumpy, polyTriangles] = [0, 0, 0, 0];
+    for (const r of this.heaps) {
+      if (!r.poly) kit++;
+      else {
+        poly++;
+        if (r.drawn?.lumpy) lumpy++;
+        polyTriangles += (r.drawn?.position.length ?? 0) / 9;
+      }
+    }
+    return { kit, poly, lumpy, polyTriangles };
   }
 
   private placeDebris(): void {
@@ -689,6 +730,69 @@ export class DestructionView {
     this.debris.dispose();
     this.polyRubble?.geometry.dispose();
     this.rubble.geometry.dispose();
+  }
+}
+
+/**
+ * The lumpy heaps' triangles at most, over every polygon building's heaps lying at once: past it a heap is the plain
+ * hull (10 triangles). A block of 14 buildings bombarded flat (2,478 chunks) leaves 1,251 heaps, which all lumpy were
+ * 131,664 triangles; this keeps Low's frame safe (its whole scene is about 160,000).
+ */
+export const HEAP_TRIANGLES = 30_000;
+
+/** A polygon heap's own triangles, flat arrays (non-indexed), kept with it while it lies. */
+interface HeapMesh {
+  position: Float32Array;
+  normal: Float32Array;
+  uv: Float32Array;
+  color: Float32Array;
+  lumpy: boolean;
+}
+
+/** A polygon heap's triangles, lumpy or the plain hull, with flat normals. */
+function heapMesh(r: RubbleBox, tint: THREE.Color, lumpy: boolean): HeapMesh {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const col: number[] = [];
+  if (lumpy) lumpyHeap(r, tint, pos, uv, col);
+  else plainHeap(r, tint, pos, uv, col);
+  const normal = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length; i += 9) {
+    const [ax, ay, az] = [pos[i + 3]! - pos[i]!, pos[i + 4]! - pos[i + 1]!, pos[i + 5]! - pos[i + 2]!];
+    const [bx, by, bz] = [pos[i + 6]! - pos[i]!, pos[i + 7]! - pos[i + 1]!, pos[i + 8]! - pos[i + 2]!];
+    let [nx, ny, nz] = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    const n = Math.hypot(nx, ny, nz) || 1;
+    [nx, ny, nz] = [nx / n, ny / n, nz / n];
+    for (let k = 0; k < 9; k += 3) normal.set([nx, ny, nz], i + k);
+  }
+  return { position: new Float32Array(pos), normal, uv: new Float32Array(uv), color: new Float32Array(col), lumpy };
+}
+
+/** How many triangles `lumpyHeap` makes of a heap (its grid and its broken pieces), without making them. */
+export function lumpyTriangles(r: RubbleBox): number {
+  const nx = Math.max(3, Math.min(12, Math.round((2 * r.hx) / HEAP_STEP)));
+  const nz = Math.max(3, Math.min(12, Math.round((2 * r.hz) / HEAP_STEP)));
+  const pieces = Math.max(1, Math.min(4, Math.round(r.hx * r.hz * 1.6)));
+  return nx * nz * 2 + pieces * 12;
+}
+
+/**
+ * A polygon building's heap past HEAP_TRIANGLES: the plain hull the kit draws (rubbleHull, the collision's shape),
+ * turned with it, each face broken concrete with a little of the building's tone (linear `tint`), the top lightest.
+ */
+export function plainHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: number[], col: number[]): void {
+  const v = rubbleHull(r);
+  const [cos, sin] = r.yaw ? [Math.cos(r.yaw), Math.sin(r.yaw)] : [1, 0];
+  const at = (i: number): number[] => [v[i * 3]! * cos + v[i * 3 + 2]! * sin + r.x, v[i * 3 + 1]! + r.y, -v[i * 3]! * sin + v[i * 3 + 2]! * cos + r.z];
+  const tone = new THREE.Color().setHex(HEAP_CONCRETE, THREE.SRGBColorSpace).lerp(tint, 0.15);
+  // Four sloped sides and the top, wound outward (as the kit's), the sides a little darker.
+  const faces = [[0, 1, 5, 4, 0.8], [1, 2, 6, 5, 0.8], [2, 3, 7, 6, 0.8], [3, 0, 4, 7, 0.8], [4, 5, 6, 7, 1]];
+  for (const [a, b, c, d, lit] of faces) {
+    for (const p of [at(a!), at(c!), at(b!), at(a!), at(d!), at(c!)]) {
+      pos.push(p[0]!, p[1]!, p[2]!);
+      uv.push((p[0]! + p[1]! * 0.7) / 2.5, (p[2]! + p[1]! * 0.7) / 2.5);
+      col.push(tone.r * lit!, tone.g * lit!, tone.b * lit!);
+    }
   }
 }
 

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, decodeBlockout, Destruction, POLY_INDEX, rubbleBox, RUBBLE_HEIGHT } from '@game/shared';
+import { CITY_WITH_BASE, decodeBlockout, Destruction, POLY_INDEX, rubbleBox, RUBBLE_HEIGHT, type DestructibleBuilding } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
-import { brokenBlock, DestructionView } from './destruction-view';
+import { brokenBlock, DestructionView, HEAP_TRIANGLES, lumpyHeap, lumpyTriangles, plainHeap } from './destruction-view';
 
 describe('debris', () => {
   it('is a lump of broken masonry, not a box: corners knocked in, faceted, textured, inside its metre', () => {
@@ -304,5 +304,96 @@ describe("real Miami's polygon buildings (F6 #1574)", () => {
     expect(view.debrisCount).toBeLessThanOrEqual(count);
     expect(rubble.geometry.getAttribute('position').count).toBe(heaps + 5 * 6);
     view.dispose();
+  });
+});
+
+describe('the rubble heaps of a bombarded Miami block', () => {
+  const miami = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  const source = polySource(miami);
+  const TOWER = 'bk-w294683622';
+  /** Every chunk of every building within 90 m of the 30 m tower down (perf:bombard's block, flattened), as old damage. */
+  const flatten = () => {
+    const tower = miami.ids.indexOf(TOWER);
+    const mid = { x: (source.bounds[tower * 4]! + source.bounds[tower * 4 + 2]!) / 2, z: (source.bounds[tower * 4 + 1]! + source.bounds[tower * 4 + 3]!) / 2 };
+    const d = new Destruction(CITY_WITH_BASE);
+    d.setPolySource(source);
+    const view = new DestructionView(d, 64);
+    const material = new THREE.MeshBasicNodeMaterial();
+    view.usePolyRubble(material);
+    view.update(1 / 30, []);
+    const built: DestructibleBuilding[] = [];
+    for (const b of source.near(mid.x, mid.z, 90)) {
+      const building = d.ensureBuilding(POLY_INDEX + b);
+      if (!building) continue;
+      built.push(building);
+      d.apply(d.chunksOf(building).map((c) => c.id));
+    }
+    view.absorb();
+    view.update(1 / 30, []);
+    const mesh = view.group.children.find((m) => m.name === 'poly-rubble') as THREE.Mesh;
+    return { d, view, mesh, material, built };
+  };
+
+  it(`keeps the lumpy heaps within HEAP_TRIANGLES (${HEAP_TRIANGLES}); the rest are the plain hull, in the same mesh, the same on every client`, () => {
+    const { view, mesh, material } = flatten();
+    const counts = view.heapCounts;
+    // 14 buildings, 2,478 chunks: 1,251 heaps, which all lumpy were 131,664 triangles.
+    expect(counts.poly).toBeGreaterThan(1000);
+    expect(counts.lumpy).toBeGreaterThan(100);
+    expect(counts.lumpy).toBeLessThan(counts.poly);
+    const lumpyTris = counts.polyTriangles - (counts.poly - counts.lumpy) * 10;
+    expect(lumpyTris).toBeLessThanOrEqual(HEAP_TRIANGLES);
+    expect(lumpyTris).toBeGreaterThan(HEAP_TRIANGLES - 400);
+    expect(mesh.geometry.getAttribute('position').count).toBe(counts.polyTriangles * 3);
+    expect(mesh.geometry.getAttribute('normal').count).toBe(counts.polyTriangles * 3);
+    expect(mesh.geometry.getAttribute('color').count).toBe(counts.polyTriangles * 3);
+    // Deterministic: another client given the same damage draws the very same heaps.
+    const again = flatten();
+    expect(Array.from(again.mesh.geometry.getAttribute('position').array)).toEqual(Array.from(mesh.geometry.getAttribute('position').array));
+    expect(Array.from(again.mesh.geometry.getAttribute('color').array)).toEqual(Array.from(mesh.geometry.getAttribute('color').array));
+    again.view.dispose();
+    again.material.dispose();
+    view.dispose();
+    material.dispose();
+  });
+
+  it('counts a lumpy heap\'s triangles without making it, and draws a plain one as the kit\'s ten in broken concrete', () => {
+    const tint = new THREE.Color(0.2, 0.3, 0.9);
+    for (const [hx, hz, yaw] of [[0.6, 0.6, 0], [1.75, 0.6, 0.6], [3, 3, 1.2], [0.15, 2, -0.3]] as const) {
+      const r = { x: 10, y: 0, z: -4, hx, hz, yaw };
+      const pos: number[] = [];
+      lumpyHeap(r, tint, pos, [], []);
+      expect(pos.length / 9).toBe(lumpyTriangles(r));
+      const plain: number[] = [];
+      const col: number[] = [];
+      plainHeap(r, tint, plain, [], col);
+      expect(plain.length / 9).toBe(10);
+      // Greyer than the tone: broken concrete with a little of the building's.
+      for (let i = 0; i < col.length; i += 3) expect(col[i + 2]!).toBeLessThan(col[i]! * 1.5);
+    }
+  });
+
+  it('gives a rebuilt building\'s budget to the heaps laid after it, and a heap keeps what it was drawn as while it lies', () => {
+    const { d, view, built, material } = flatten();
+    const before = view.heapCounts;
+    // The rebuild of the first building laid: its heaps go, and nothing still lying changes from plain to lumpy.
+    const first = built[0]!;
+    const { ids, remap } = d.restore(first.index);
+    d.freePoly(first.index);
+    view.restore(first.id, ids, remap);
+    view.update(1 / 30, []);
+    const after = view.heapCounts;
+    expect(after.poly).toBeLessThan(before.poly);
+    expect(after.lumpy).toBeLessThan(before.lumpy);
+    // Knocked down again, it is laid last: lumpy only while the budget its heaps gave back lasts.
+    d.apply(d.chunksOf(d.ensureBuilding(first.index)!).map((c) => c.id));
+    view.absorb();
+    view.update(1 / 30, []);
+    const again = view.heapCounts;
+    expect(again.poly).toBe(before.poly);
+    expect(again.lumpy).toBe(before.lumpy);
+    expect(again.polyTriangles - (again.poly - again.lumpy) * 10).toBeLessThanOrEqual(HEAP_TRIANGLES);
+    view.dispose();
+    material.dispose();
   });
 });
