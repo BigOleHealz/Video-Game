@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, decodeBlockout, frameToWorld, initPhysics, POLY_INDEX, polyFirstId, polyOfChunk, Simulation, toppleBlockOf, toppleLandTicks, type DestructibleBuilding, type Topple } from '@game/shared';
+import { BLAST_CHUNK_RADIUS, CITY_WITH_BASE, decodeBlockout, Destruction, frameToWorld, HIMARS_REACH, initPhysics, POLY_INDEX, polyFirstId, polyOfChunk, Simulation, TICK_DT, toppleBlockOf, toppleLandTicks, type DestructibleBuilding, type Topple } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import { polySource } from '@game/shared/miami-poly';
@@ -20,6 +20,7 @@ const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 const source = polySource(d);
 const TURNED = 'bk-w640369108'; // a rectangle 22.8 x 14.3 m, two storeys, standing 37 degrees to the axes
 const TOWER = 'bk-w294683622'; // 11.4 x 25.5 m, 30 m tall (nine bands), 37 degrees
+const BIG = 'dt-w467880491'; // downtown, a thousand chunks
 const at = (id: string): number => d.ids.indexOf(id);
 const middle = (b: number): { x: number; z: number } => ({ x: (source.bounds[b * 4]! + source.bounds[b * 4 + 2]!) / 2, z: (source.bounds[b * 4 + 1]! + source.bounds[b * 4 + 3]!) / 2 });
 const material = () => new THREE.MeshBasicNodeMaterial();
@@ -247,4 +248,104 @@ describe("Miami's polygon buildings in the prediction (F6 #1574)", () => {
     expect(s.view.list().map((e) => e.id)).toEqual([TOWER]);
     expect(s.blockout.isCut(whole.poly!.b)).toBe(false);
   });
+
+  it('a late joiner catches up on old damage at install: it walks through a hole in the first tick, whatever else is damaged', () => {
+    const s = session();
+    const b = at(TURNED);
+    // What the server has: a HIMARS rocket's hole in a ground wall of the building with open street before it, and
+    // two bigger buildings (1,000 and 621 chunks) damaged before it, which the hand-over's slices would have done first.
+    const probe = new Destruction(CITY_WITH_BASE);
+    probe.setPolySource(source);
+    const turned = probe.ensureBuilding(POLY_INDEX + b)!;
+    const f = turned.footprint;
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    const side = sides.find(([su, sv]) => [1, 3, 5].every((out) => {
+      const p = frameToWorld(turned.poly!.frame, f.x + su * (f.w / 2 + out), f.z + sv * (f.d / 2 + out));
+      return source.near(p.x, p.z, 1.2, true).every((o) => o === b);
+    }));
+    if (!side) throw new Error('no open side');
+    const [su, sv] = side;
+    const wall = frameToWorld(turned.poly!.frame, f.x + (su * f.w) / 2, f.z + (sv * f.d) / 2);
+    const out = frameToWorld(turned.poly!.frame, f.x + su * (f.w / 2 + 1), f.z + sv * (f.d / 2 + 1));
+    const n = { x: out.x - wall.x, z: out.z - wall.z };
+    const hole = probe.destroy(probe.near(wall.x + n.x * 0.3, 1, wall.z + n.z * 0.3, BLAST_CHUNK_RADIUS * HIMARS_REACH, true));
+    expect(hole.length).toBeGreaterThan(2);
+    const first = (id: string): number => polyFirstId(at(id));
+    // The join's snapshot: every id before the source is in (kept aside), the big ones first.
+    s.sim.applyDestroyed([first(BIG), first(TOWER), ...hole]);
+    expect(s.sim.destruction.polyCounts.deferred).toBe(3);
+    // The player stands at the hole, facing it.
+    s.sim.setPlayer(1, { x: wall.x + n.x * 0.4, y: 0, z: wall.z + n.z * 0.4, vx: 0, vz: 0, yaw: Math.atan2(n.x, n.z), vehicle: 0 });
+    s.poly.install(source, s.colliders, { x: wall.x + n.x * 0.4, z: wall.z + n.z * 0.4 });
+    // Every damaged building is its chunks alone at once, nothing is held back, and the session stops holding the player.
+    expect(s.sim.polyHandovers).toBe(0);
+    expect(s.sim.polyPending).toBe(0);
+    expect(s.colliders.excluded(b)).toBe(true);
+    expect(s.poly.catchingUp).toBe(false);
+    // From the first tick after install it walks in through the hole, as the server lets it: every tick takes it
+    // further in, never held at the wall's face (the slices held the prism there: it stood still at the face for two
+    // ticks), and it is well inside after a second and a half.
+    const me = (): number => {
+      const p = s.sim.players.get(1)!;
+      return (p.x - wall.x) * n.x + (p.z - wall.z) * n.z;
+    };
+    let was = me();
+    for (let seq = 1; seq <= 45; seq++) {
+      s.sim.applyInput(1, { seq, moveX: 0, moveZ: -1, yaw: Math.atan2(n.x, n.z), buttons: 0 }, TICK_DT);
+      s.tick();
+      if (seq <= 16) expect(was - me(), `tick ${seq}`).toBeGreaterThan(0.015);
+      was = me();
+    }
+    expect(me()).toBeLessThan(-1.5);
+  }, 60_000);
+
+  it('catches up on a big backlog nearest the player first, a few frames of CATCH_UP_MS, holding the player meanwhile; live damage keeps its slices', () => {
+    const s = session();
+    // 48 damaged towers over 50 m (about 39,000 chunks), the join's damage, kept aside until the source is in.
+    const mid = middle(at(TOWER));
+    const towers: number[] = [];
+    for (let b = 0; b < source.count; b++) if (source.destructible[b] && source.top[b]! > 50) towers.push(b);
+    towers.sort((p, q) => Math.hypot(middle(p).x - mid.x, middle(p).z - mid.z) - Math.hypot(middle(q).x - mid.x, middle(q).z - mid.z));
+    const picked = towers.slice(0, 48);
+    s.sim.applyDestroyed(picked.map((b) => polyFirstId(b)));
+    // A clock that moves 5 ms for each step of the catch-up: six steps a frame.
+    let ms = 0;
+    const clock = (): number => (ms += 5);
+    const focus = middle(picked[47]!);
+    s.poly.install(source, s.colliders, focus, clock);
+    expect(s.sim.destruction.polyBuilt().length).toBe(48);
+    // Still catching up after the first frame (the hold stays on), with the building nearest the player done.
+    expect(s.poly.catchingUp).toBe(true);
+    expect(s.sim.polyHandingOver(POLY_INDEX + picked[47]!)).toBe(false);
+    let frames = 1;
+    while (s.poly.catchingUp && frames < 100) {
+      s.poly.catchUp(focus, clock);
+      frames++;
+    }
+    expect(s.poly.catchingUp).toBe(false);
+    expect(s.sim.polyPending).toBe(0);
+    // 39,000 colliders at 500 a step, six steps a frame.
+    expect(frames).toBeGreaterThan(5);
+    expect(frames).toBeLessThan(20);
+    // Live damage after that: slices of POLY_COLLIDERS_A_TICK a tick, the building nearest the player first.
+    const near = picked[1]!;
+    const far = picked[0]!;
+    const fresh = s.sim.destruction;
+    for (const b of [far, near]) {
+      s.sim.restoreBuilding(POLY_INDEX + b);
+      expect(fresh.building(POLY_INDEX + b)).toBeUndefined();
+    }
+    s.tick();
+    s.poly.catchUp(middle(near), clock);
+    s.sim.applyDestroyed([polyFirstId(far) + 1, polyFirstId(near) + 1]);
+    expect(s.poly.catchingUp).toBe(false);
+    let ticks = 0;
+    while (s.sim.polyHandingOver(POLY_INDEX + near) && ticks < 10) {
+      s.tick();
+      s.sim.stepPolyHandover();
+      ticks++;
+    }
+    expect(s.sim.polyHandingOver(POLY_INDEX + far)).toBe(true);
+  }, 60_000);
 });
+

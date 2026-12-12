@@ -827,7 +827,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   /** Gives the prediction Miami's polygon buildings (PolySession.install), once their source and colliders are in. */
   const installMiamiPoly = (): void => {
     if (!miamiPoly || !miamiColliders || polySession.on) return;
-    polySession.install(miamiPoly, miamiColliders);
+    polySession.install(miamiPoly, miamiColliders, predictor?.state ?? null);
     landTopples();
   };
   /** Takes them away again (Miami unloaded, or the world ending): before the colliders are dropped. */
@@ -3547,8 +3547,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       }
       // Chunk losses first, so replaying our inputs sees the same walls the server did.
       const fell = sim.applyDestroyed(snapshot.chunks);
-      // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came.
+      // Joining late catches up on old damage: mounds, but no dust for floors that fell before we came; a polygon
+      // building it cuts is handed over to the prediction at once (PolySession.oldDamage).
       if (fell.length) collapseView?.fell(fell, snapshotCount > 5);
+      if (fell.length && snapshotCount <= 5) polySession.oldDamage();
       wallScars.fell(fell);
       // The first few snapshots catch a joiner up on windows broken before they came: no shards or sound for those.
       // Rounds that stopped in a window hole it where they hit; then the panes' levels (holed, webbed, gone, mended).
@@ -5096,7 +5098,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // Until its coast and buildings are in round us, the player stands (miamiHold): a place link straight into Miami.
       // A hold that outlasts 15 s (the coast or blockout failed to load, and keeps failing) gives up and says
       // so, rather than standing the player there for good.
-      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoast || !miamiColliders), now);
+      // So does the hand-over of old damage to the prediction (PolySession.catchUp): a hole the server has is open here.
+      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoast || !miamiColliders || polySession.catchingUp), now);
       if (miamiPlayerNear && miamiCoast) {
         // Its ground, seawalls and crossings, then its buildings once the data is in: a share a frame, nearest the player first
         // (all at once within 40 m), in the tiles within MIAMI_PREDICT_REACH of the player, freed a tile's width past it
@@ -7599,8 +7602,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
               miamiPolyLoading = false;
             });
         }
-        if (wanted) installMiamiPoly();
-        else dropMiamiPoly();
+        if (wanted) {
+          installMiamiPoly();
+          // Old damage handed over at once (a few frames for a big backlog), live damage's slices nearest us first.
+          polySession.catchUp(predictor?.state ?? null);
+        } else dropMiamiPoly();
         // Buildings something cut here and didn't break go back to their prisms, as the server's zone sweeps its own.
         if (now - miamiPolySwept > 5000) {
           miamiPolySwept = now;

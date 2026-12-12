@@ -686,6 +686,11 @@ export class Simulation {
     return this.polyWaiting.size;
   }
 
+  /** How many cut polygon buildings are still being handed over (0: none is its prism any more). */
+  get polyHandovers(): number {
+    return this.polyHandover.length;
+  }
+
   /** Whether a cut polygon building is still being handed over (its prism is still in its shared part). */
   polyHandingOver(index: number): boolean {
     return this.polyHandover.some((h) => h.building.index === index);
@@ -719,6 +724,46 @@ export class Simulation {
     if (this.polyHandover.length) this.pumpPoly(all);
   }
 
+  /**
+   * Puts in up to `count` more chunk colliders now, beyond what the clock allows (a client's prediction catching up on
+   * old damage, `PolySession.catchUp`): in the same order as the hand-over's slices, nearest `polyFocus` first.
+   */
+  rushPolyHandover(count: number): void {
+    if (!this.polyHandover.length) return;
+    // This tick's own share first, so the rush doesn't eat it.
+    this.pumpPoly();
+    const left = this.polyBudget;
+    this.polyBudget = count;
+    this.pumpPoly();
+    this.polyBudget = left;
+  }
+
+  /**
+   * Where the hand-over goes first, or null (the server: oldest first). A client sets it to its own player, so the
+   * building it stands at is the first whose prism leaves: what it predicts walking into is what the server has.
+   */
+  polyFocus: { x: number; z: number } | null = null;
+
+  /** The building the hand-over goes on with: the oldest, or the one nearest polyFocus (its box in plan). */
+  private nextHandover(): number {
+    const focus = this.polyFocus;
+    const bounds = this.miamiPoly?.source.bounds;
+    if (!focus || !bounds || this.polyHandover.length < 2) return 0;
+    let best = 0;
+    let bestGap = Infinity;
+    for (let k = 0; k < this.polyHandover.length; k++) {
+      const at = this.polyHandover[k]!.building.poly!.b * 4;
+      const gx = Math.max(0, bounds[at]! - focus.x, focus.x - bounds[at + 2]!);
+      const gz = Math.max(0, bounds[at + 1]! - focus.z, focus.z - bounds[at + 3]!);
+      const gap = gx * gx + gz * gz;
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = k;
+      }
+    }
+    return best;
+  }
+
   private pumpPoly(all = false): void {
     const now = this.clock();
     if (now !== this.polyTick) {
@@ -728,7 +773,8 @@ export class Simulation {
     if (all) this.polyBudget = Infinity;
     const d = this.destruction;
     while (this.polyHandover.length) {
-      const h = this.polyHandover[0]!;
+      const k = this.nextHandover();
+      const h = this.polyHandover[k]!;
       while (h.next < h.ids.length && this.polyBudget > 0) {
         const id = h.ids[h.next++]!;
         // (One that fell meanwhile has left the set: no collider.)
@@ -738,7 +784,7 @@ export class Simulation {
       }
       if (h.next < h.ids.length) return;
       // Its last chunk is in: out of its shared part (made again without it), and its collision is its chunks alone.
-      this.polyHandover.shift();
+      this.polyHandover.splice(k, 1);
       this.miamiPoly?.colliders.exclude(this.physics, h.building.poly!.b);
     }
     if (all) this.polyBudget = 0;

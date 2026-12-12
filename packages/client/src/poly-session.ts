@@ -26,9 +26,19 @@ export interface PolyViews {
   forget(before: readonly number[]): void;
 }
 
+/** Chunk colliders a catch-up puts in a step (about 3 ms here), and the time (ms) it may take a frame. */
+const CATCH_UP_STEP = 500;
+export const CATCH_UP_MS = 30;
+
 export class PolySession {
   /** Topples of polygon buildings told before they could be cut here, by building index. */
   readonly pending = new Map<number, Topple>();
+  /**
+   * Catching up on old damage (`catchUp`): what was down before the source was given here (the join's state, or ids
+   * kept aside while Miami was far) is handed over to the prediction at once rather than 250 colliders a tick, the
+   * player held meanwhile (main.ts miamiHold).
+   */
+  private catching = false;
 
   constructor(
     private readonly sim: Simulation,
@@ -54,11 +64,15 @@ export class PolySession {
   }
 
   /** Gives the simulation the source (once: nothing if it has one). Call the session's landTopples after it. */
-  install(source: PolySource, colliders: Pick<BlockoutColliders, 'exclude' | 'include'>): void {
+  install(source: PolySource, colliders: Pick<BlockoutColliders, 'exclude' | 'include'>, focus: { x: number; z: number } | null = null, clock: () => number = () => performance.now()): void {
     const sim = this.sim;
     if (sim.miamiPolyOn || !sim.miamiDestruction) return;
+    sim.polyFocus = focus;
     const fell = sim.setMiamiPoly({ source, colliders });
     if (fell.length) this.views.fell(fell);
+    // Old damage: the buildings it cut are handed over now, nearest the player first.
+    this.oldDamage();
+    this.catchUp(focus, clock);
     // Topples told while there was nothing to cut their buildings with: each starts (or has long landed) now.
     for (const [index, t] of this.pending) {
       const b = sim.destruction.ensureBuilding(index);
@@ -70,9 +84,41 @@ export class PolySession {
     for (const [index, t] of sim.destruction.topples) if (index >= POLY_INDEX && t.landed && sim.destruction.building(index)) this.views.landed(index);
   }
 
+  /**
+   * Chunk ids that came as old damage (the join's first snapshots) with the source already given: their buildings'
+   * hand-over is caught up on as install's is.
+   */
+  oldDamage(): void {
+    if (this.sim.miamiPolyOn && this.sim.polyHandovers > 0) this.catching = true;
+  }
+
+  /** Whether old damage is still being handed over to the prediction (hold the player meanwhile). */
+  get catchingUp(): boolean {
+    return this.catching;
+  }
+
+  /**
+   * A frame of the catch-up on old damage: the waiting chunk colliders go in, nearest `focus` (the player) first, for up
+   * to CATCH_UP_MS of `clock` (ms), whatever the tick's budget. All of 48 damaged towers (39,000 colliders) take about
+   * 250 ms here, so a big backlog takes a few frames, the building the player stands at in the first. Every frame
+   * also points the live hand-over at the player (`Simulation.polyFocus`).
+   */
+  catchUp(focus: { x: number; z: number } | null, clock: () => number = () => performance.now()): void {
+    const sim = this.sim;
+    sim.polyFocus = focus;
+    if (!this.catching) return;
+    const until = clock() + CATCH_UP_MS;
+    while (sim.polyHandovers > 0) {
+      sim.rushPolyHandover(CATCH_UP_STEP);
+      if (clock() >= until) break;
+    }
+    if (sim.polyHandovers === 0) this.catching = false;
+  }
+
   /** Takes the source away (nothing if there is none). */
   drop(): void {
     const sim = this.sim;
+    this.catching = false;
     if (!sim.miamiPolyOn) return;
     const before = sim.destruction.order.slice();
     sim.setMiamiPoly(null);
