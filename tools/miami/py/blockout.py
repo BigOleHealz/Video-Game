@@ -17,7 +17,8 @@ What goes in (docs/miami/approximations.md, "Phase notes", lists what this appro
 - Each building is one prism (its outline and holes, from the ground to roofM); one with OSM building parts is the
   base outline up to min(roofM, the lowest part's roof) and each part from max(its minHeightM, that) to its roof.
 - A landmark with a LiDAR roof window (measuredRoofM, the packet's 6x6 m sample of the main roof) builds the prism it
-  names to it: its part (partId), else the building's tallest prism (unless the window is below that prism's foot). The footprint P90 can catch a crown or rooftop
+  names to it: its part (partId), else the building's tallest prism (unless the window is below that prism's foot; a row
+  that only copies the footprint's own roof, as the #1333 South Beach additions do, is no window). The footprint P90 can catch a crown or rooftop
   plant (Brickell City Centre EAST +5 m, Jade +6 m) or miss a small top roof (Four Seasons -4.8 m); the spec's spot
   checks hold the built roof to the window within 0.5 m (docs/MIAMI-ISLAND.md section 6).
 - Streets: every item on the built lands, cut where it is a bridge or a tunnel (bridgeAt, tunnelAt; whole items
@@ -229,6 +230,10 @@ def main(check: bool = False) -> int:
                 named[p["id"]] = len(out)
                 out.append((lo, p["roofM"], [p["outline"], *(p.get("holes") or [])]))
         for part, window in windows.get(b["id"], []):
+            if not part and ps and abs(window - roof) < 0.005:
+                # The row copies the footprint's own P90 roof (the South Beach additions, #1333): no window, so the
+                # measured parts stand (the Fillmore's fly tower part is 26.29 m over a 24.74 m footprint P90).
+                continue
             k = named.get(part) if part else max(range(len(out)), key=lambda i: out[i][1])
             if k is None:
                 continue

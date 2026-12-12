@@ -93,3 +93,31 @@ def packet_file(name: str) -> Path:
         ).stdout
         dst.write_bytes(data)
     return dst
+
+
+def check_packet_frame(doc: dict, name: str) -> dict:
+    """The packet frame a research GeoJSON declares (metadata.coordinate_frame); stops unless it is this file's
+    ORIGIN_E/ORIGIN_N in UTM 17N, so packet-local [x, z] means (E - ORIGIN_E, ORIGIN_N - N) here too (#1335 AC1;
+    the handoff-2 README writes z without the "- N")."""
+    fr = (doc.get("metadata") or {}).get("coordinate_frame")
+    if not isinstance(fr, dict):
+        raise SystemExit(f"{name}: no coordinate frame (metadata.coordinate_frame): refusing it")
+    e, n = fr.get("utm_origin_easting_m"), fr.get("utm_origin_northing_m")
+    if not isinstance(e, (int, float)) or not isinstance(n, (int, float)):
+        raise SystemExit(f"{name}: the coordinate frame has no utm_origin_easting_m/utm_origin_northing_m: refusing it")
+    if abs(e - ORIGIN_E) > 1e-6 or abs(n - ORIGIN_N) > 1e-6:
+        raise SystemExit(f"{name}: frame origin {e}, {n} is not frame.py's {ORIGIN_E}, {ORIGIN_N}: refusing it")
+    crs = str(fr.get("horizontal_crs") or "")
+    if crs not in ("EPSG:26917", "EPSG:6346"):
+        raise SystemExit(f"{name}: frame CRS {crs or 'unset'} is not UTM 17N: refusing it")
+    return fr
+
+
+def read_packet_collection(path) -> dict:
+    """A research-packet GeoJSON in packet-local metres, frame-checked (check_packet_frame)."""
+    import json
+
+    path = Path(path)
+    doc = json.loads(path.read_text("utf-8"))
+    check_packet_frame(doc, str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path))
+    return doc

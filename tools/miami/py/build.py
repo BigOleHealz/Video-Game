@@ -30,14 +30,17 @@ import json
 import math
 import re
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 
 from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
 
+import footprint_source
 import frame
 import grid
 import handfix
+import islands
 
 CACHE = frame.CACHE
 OUT = frame.OUT
@@ -136,7 +139,13 @@ def load_places():
     return out
 
 
-def main():
+def main(argv=None):
+    source, _ = footprint_source.parse(sys.argv[1:] if argv is None else argv)
+    if source.name != "osm":
+        # The switch is one place (footprint_source.py); beyond.py reads the county layer under a clearance. MI0's
+        # mainland and island footprints come from overture.py's OSM step, which has no county loader yet.
+        raise SystemExit(f"--footprints {source.name}: build.py takes MI0's footprints from overture.py (OSM); a county "
+                         "loader for it is not written yet (beyond.py has one for the islands south of the sea)")
     fps = items(load(CACHE / "footprints.json"))
     # The bbox read keeps footprints that only touch the Miami sea; keep those whose centre is inside it.
     sx0, sz0, sx1, sz1 = frame.SEA_LOCAL
@@ -205,10 +214,18 @@ def main():
         fi = None
         how = None
         pre = lm.pop("civicBuildingId", None)   # civic rows name their footprint (codex_civic.py)
+        preset = lm.pop("presetBuildingId", None)   # so do the South Beach additions (codex_sb_landmarks.py, #1333)
+        pre = pre or preset
+        preset_site = lm.pop("presetSite", None)    # ...or a point: lifeguard stations, Ocean Rescue HQ, Española Way
         part_pre = lm.pop("civicPartId", None)
         lm.pop("outlineSite", None)
+        if preset_site and not pre:
+            lm["buildingId"], lm["locatedBy"] = None, preset_site["locatedBy"]
+            lm["site"], lm["siteSource"] = preset_site["xz"], preset_site["source"]
+            continue
         if pre and pre in by_id:
-            fi, how = by_id[pre], "Codex civic research (OSM footprint named by the 5a footprint packet)"
+            fi, how = by_id[pre], (lm.pop("locatedByPreset", None)
+                                   or "Codex civic research (OSM footprint named by the 5a footprint packet)")
             if part_pre:
                 lm["partId"] = part_pre
         elif lm.get("site"):
@@ -372,6 +389,9 @@ def main():
     handfix.apply_overrides(out, part_out)
     # F1 (#1569): each building's owner point and 64 m cell, after the hand fixes (they redraw outlines).
     grid.stamp(out)
+    # #1335: the island each building stands on, and the island buildings that changed after the 2021 LiDAR.
+    islands.stamp(out)
+    islands.post_2021(out)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     frame_meta = {
@@ -389,8 +409,10 @@ def main():
     }
     if handfix.load_handfix():
         sources["handFixes"] = handfix.HANDFIX_SOURCE
+    counts = dict(Counter(b["roofSource"] for b in out).most_common())    # after post_2021's re-sourced roofs
     write(OUT / "buildings.json", {"meta": {"generated": now, "frame": frame_meta, "sources": sources,
-                                             "levelM": LEVEL_M, "counts": counts}, "items": out, "parts": part_out})
+                                             "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts},
+                                   "items": out, "parts": part_out})
     lm_doc["meta"]["matched"] = now
     lm_doc["meta"]["frame"] = "world metres (local + MIAMI_ORIGIN), x east, z south"
     ship = json.loads(json.dumps(lm_doc))
@@ -420,6 +442,7 @@ def main():
     spots = spot_checks(out, part_out, landmarks)
     write_register(register_est, register_changed, register_flags, landmarks, unresolved, msl, counts, now, spots,
                    conflicts, shared_notes, part_missing)
+    islands.report()                               # the island block of the register (#1335), from what was written
     print(json.dumps(meta["counts"], indent=1))
 
 
@@ -431,6 +454,9 @@ SPOTS = [
     ("Miami Tower roof", "miami-tower", "roofM", 184.10, 0.5, "county model roof part (bound); architectural top 190.5"),
     ("Four Seasons upper roof", "four-seasons", "roofTopM", 236.735, 0.5, "polygon holds the podium too: top level"),
     ("Panorama roof", "panorama-tower", "roofM", 252.04, 0.5, "packet LiDAR"),
+    ("Park Central roof", "park-central", "roofM", 22.23, 0.5, "handoff-2 supplement, way 255394411 (#1240 builds to it)"),
+    ("Delano main mass roof", "delano", "roofM", 46.01, 0.5, "handoff-2 supplement, way 263592326 (#1263 builds to it)"),
+    ("Congress roof", "congress", "roofM", 12.00, 0.5, "handoff-2 supplement, way 380875534 (#1250 builds to it)"),
     ("Brickell City Centre Rise", "brickell-city-centre-rise", "part", 158.28, 0.5, "OSM part P90 vs packet 6x6 m window"),
     ("Brickell City Centre EAST", "brickell-city-centre-east", "part", 156.06, 0.5, "OSM part P90 vs packet 6x6 m window"),
     ("Brickell City Centre Reach", "brickell-city-centre-reach", "part", 158.36, 0.5, "OSM part P90 vs packet 6x6 m window"),

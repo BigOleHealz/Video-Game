@@ -2567,7 +2567,14 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   Open Database License (ODbL 1.0), https://www.openstreetmap.org/copyright. Read through Overture Maps
   (release 2026-11-18.0, OpenStreetMap-sourced features only), https://overturemaps.org. The derived files in
   `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json, and the landmark positions and
-  footprint links in landmarks.json) are databases under the ODbL.
+  footprint links in landmarks.json, the South Beach landmark additions of sb-landmarks.json and their lifeguard-stand
+  markers included) are databases under the ODbL.
+- Island buildings (`assets/miami/buildings.json` and `assets/miami/buildings-beyond.json`, the latter holding Key
+  Biscayne and southern Virginia Key): © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright.
+  Read through Overture Maps (release 2026-11-18.0, OpenStreetMap-sourced features only, ways and multipolygon
+  relations) and checked against the native OpenStreetMap extract of 2026-12-10 for Key Biscayne and southern Virginia
+  Key (our research packet); both files are databases under the ODbL. Each building's `island` tag is placed by the
+  NOAA CUSP island outlines (below); heights come from the 2021 Miami-Dade ITD Lidar (below).
 - Bus stops, bus shelters and street lamps (`assets/miami/street-furniture.json`): © OpenStreetMap contributors,
   ODbL 1.0, https://www.openstreetmap.org/copyright, read from native OpenStreetMap nodes (extract checked
   2026-12-10); the file is a database under the ODbL. Its Ocean Drive sidewalk dimensions are cited from City of

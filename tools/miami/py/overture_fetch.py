@@ -103,9 +103,10 @@ def _scan_one(fs, key: str, bbox, out_dir: Path, retries: int = 4) -> tuple[str,
     raise RuntimeError(f"{key}: {last}")
 
 
-def fetch(theme: str, typ: str, bbox, workers: int = 24, release: str = RELEASE) -> Path:
-    """Extract the rows of theme/type whose bbox intersects `bbox` (west, south, east, north) into the cache."""
-    out_dir = CACHE / "overture" / release / f"theme={theme}" / f"type={typ}"
+def fetch(theme: str, typ: str, bbox, workers: int = 24, release: str = RELEASE, cache: str = "overture") -> Path:
+    """Extract the rows of theme/type whose bbox intersects `bbox` (west, south, east, north) into the cache.
+    `cache` names the cache folder: one per bbox (a part already scanned for another bbox would be skipped)."""
+    out_dir = CACHE / cache / release / f"theme={theme}" / f"type={typ}"
     out_dir.mkdir(parents=True, exist_ok=True)
     keys = list_keys(theme, typ, release)
     fs = fsspec.filesystem("https")
@@ -122,9 +123,9 @@ def fetch(theme: str, typ: str, bbox, workers: int = 24, release: str = RELEASE)
     return out_dir
 
 
-def load(theme: str, typ: str, release: str = RELEASE) -> pa.Table:
+def load(theme: str, typ: str, release: str = RELEASE, cache: str = "overture") -> pa.Table:
     """The cached extract of theme/type as one table (call fetch first)."""
-    out_dir = CACHE / "overture" / release / f"theme={theme}" / f"type={typ}"
+    out_dir = CACHE / cache / release / f"theme={theme}" / f"type={typ}"
     parts = sorted(out_dir.glob("*.parquet"))
     if not parts:
         return pa.table({})

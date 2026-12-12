@@ -15,21 +15,41 @@ export type RoofConfidence = 'measured' | 'published' | 'estimated';
 export type Appearance = 'existing' | 'future-complete' | 'construction' | 'cleared-lot' | 'omit';
 export type Pt = [number, number];
 
+/** The research packet's 17 islands (`island-terrain-summary.csv`), the values of `MiamiBuilding.island` (#1335). */
+export const MIAMI_ISLAND_IDS = [
+  'key-biscayne', 'virginia-key', 'fisher-island', 'brickell-key', 'terminal-island', 'star-island', 'portmiami',
+  'palm-island', 'hibiscus-island', 'monument-island', 'watson-causeway', 'biscayne-island', 'san-marco', 'belle-isle',
+  'san-marino', 'rivo-alto', 'di-lido',
+] as const;
+export type MiamiIslandId = (typeof MIAMI_ISLAND_IDS)[number];
+
 export interface MiamiBuilding {
   id: string;
   osm: string;
   district: 'south-beach' | 'south-pointe' | 'brickell' | 'downtown' | 'outer';
   place?: string;
+  /** The island it stands on (point-on-surface in the island's NOAA CUSP outline; tools/miami/py/islands.py, #1335). */
+  island?: MiamiIslandId;
+  /** Only in buildings-beyond.json: centred south of MIAMI_SEA (Key Biscayne, southern Virginia Key). */
+  beyondSea?: true;
   outline: Pt[];
   holes?: Pt[][];
-  /** Absent: OSM's own outline. `lidar-2021-hand`: redrawn from the LiDAR roof plan (tools/miami/py/handfix.py). */
-  outlineSource?: 'lidar-2021-hand';
+  /**
+   * Absent: OSM's own outline via Overture. `lidar-2021-hand`: redrawn from the LiDAR roof plan (handfix.py).
+   * `osm-native-2026-12-10`: an OSM way from the packet's native extract that Overture's snapshot lacks (beyond.py).
+   */
+  outlineSource?: 'lidar-2021-hand' | 'osm-native-2026-12-10';
+  /** Island buildings changed after the 2021 LiDAR (islands.py POST_2021): their status and its evidence. */
+  status2026?: string;
+  statusEvidenceDate?: string;
+  statusSources?: string[];
   roofM: number;
   roofSource: RoofSource;
   roofConfidence: RoofConfidence;
   /** Highest roof level with real area, for podium-plus-tower polygons (LiDAR `multi-level` flag). */
   roofTopM?: number;
-  groundNavd88?: number;
+  /** Ground under the building, NAVD88 (LiDAR ring P50); null where no ground was measured, never 0 for a gap. */
+  groundNavd88?: number | null;
   lidarFlags?: string[];
   /** `tower-in-podium` polygons whose tower is a neighbouring OSM footprint (its roof overhangs the shared edge). */
   towerIds?: string[];
@@ -87,6 +107,40 @@ export interface MiamiLandmark {
   photos?: string[];
   crownApexM?: number;
   heightNote?: string;
+  /** South Beach additions (sb-landmarks.json, #1333): extra fields. */
+  measuredRoofYear?: number | null;
+  realNameKept?: boolean;
+  realNameReason?: 'public' | 'residential' | 'historic-name' | 'street';
+  positionUncertaintyM?: number;
+  /** A lifeguard station's OSM stand (a small building way), which is not its footprint. */
+  markerBuildingId?: string;
+  designNote?: string;
+  packetRoofM?: number;
+  roofRangeM?: [number, number];
+  hostLandmark?: string;
+  yearBuilt?: number | null;
+  style?: string | null;
+  features?: string | null;
+  colors?: string | null;
+}
+
+/** assets/miami/sb-landmarks.json (tools/miami/py/codex_sb_landmarks.py, #1333): packet-local metres. */
+export interface MiamiSbLandmarks {
+  meta: { packetFrame: { utmOriginE: number; utmOriginN: number }; dropped: Record<string, number> } & Record<string, unknown>;
+  rows: MiamiLandmark[];
+  supplements: { key: string; buildingId: string; measuredRoofM: number; measuredRoofYear: number; packetRoofM: number; roofSource: string }[];
+  footprints: {
+    key: string;
+    osm: string;
+    buildingId: string;
+    packetCentroid: Pt;
+    packetAreaM2: number;
+    areaM2: number;
+    centroidOffsetM: number;
+    packetRoofM: number;
+    roofM: number;
+  }[];
+  checks: ({ key: string } & Record<string, unknown>)[];
 }
 
 export interface CivicFootprint {
@@ -156,5 +210,9 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR
 
 export const loadBuildings = (): Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] } =>
   read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings.json');
+/** #1335: island buildings south of the Miami sea, same schema plus `beyondSea` (tools/miami/py/beyond.py). */
+export const loadBuildingsBeyond = (): Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] } =>
+  read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings-beyond.json');
 export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');
 export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
+export const loadSbLandmarks = (): MiamiSbLandmarks => read<MiamiSbLandmarks>('sb-landmarks.json');
