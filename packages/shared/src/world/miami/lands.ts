@@ -1,6 +1,5 @@
 import type { Land } from '../block';
 import { coastDistance, coastGrid, coastInside } from '../coast-grid';
-import type { CoastPiece } from './coast-data';
 import { COAST_LANDS } from './coast-lands';
 
 /**
@@ -46,6 +45,8 @@ export const MIAMI_HULLS: readonly (readonly (readonly [number, number])[])[] = 
  * null until then). The lands themselves are never mutated: their `outline` reads this.
  */
 let realRings: readonly (readonly (readonly [number, number])[])[] | null = null;
+/** Each land's seawall gaps where the crossings land (Land.seawallGaps), set with the rings. */
+let realGaps: readonly (ReadonlyMap<number, 0 | 2> | undefined)[] | null = null;
 
 /** Every Miami land, in a fixed order (appended after the city's and the base's, so no other land's index moves). */
 export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, n, s], i) => ({
@@ -58,6 +59,9 @@ export const MIAMI_LANDS: readonly Land[] = COAST_LANDS.map(([name, kind, w, e, 
   get outline() {
     return realRings ? realRings[i]! : MIAMI_HULLS[i]!;
   },
+  get seawallGaps() {
+    return realGaps?.[i] as ReadonlyMap<number, 0 | 2>;
+  },
   far: true,
   zone: 'miami' as const,
 }));
@@ -68,37 +72,13 @@ const CENTROIDS = new Map<Land, { x: number; z: number }>(MIAMI_LANDS.map((l, i)
 /** A Miami land's area centroid (undefined for any other land). */
 export const miamiCentroid = (l: Land): { x: number; z: number } | undefined => CENTROIDS.get(l);
 
-/** A piece's ring, decoded from decimetre steps (coast-data.ts) to world metres. */
-function decode(piece: CoastPiece): [number, number][] {
-  const d = piece.d.split(',').map(Number);
-  const ring: [number, number][] = [];
-  let x = d[0]!;
-  let z = d[1]!;
-  ring.push([x / 10, z / 10]);
-  for (let k = 2; k + 1 < d.length; k += 2) {
-    x += d[k]!;
-    z += d[k + 1]!;
-    ring.push([x / 10, z / 10]);
-  }
-  return ring;
-}
-
 /** True once provideMiamiCoast has given the lands their real rings. */
 export const miamiCoastReady = (): boolean => realRings !== null;
 
-/**
- * Gives every Miami land its real ring, from coast-data.ts (`import { COAST_PIECES } from '@game/shared/miami-coast'`).
- * Idempotent; call it before anything builds Miami's ground, walls or colliders. The boxes don't move (the table's box is
- * the ring's), only the outline does, and every cache of a ring's grid or triangles is keyed by the ring itself.
- */
-export function provideMiamiCoast(pieces: readonly CoastPiece[]): void {
-  if (miamiCoastReady()) return;
-  if (pieces.length !== MIAMI_LANDS.length) throw new Error('Miami coast data does not match its lands table');
-  const rings = pieces.map((p, i) => {
-    if (p.name !== MIAMI_LANDS[i]!.name) throw new Error(`Miami coast data out of order at ${p.name}`);
-    return Object.freeze(decode(p));
-  });
-  realRings = Object.freeze(rings);
+/** Sets the lands' real rings and seawall gaps, once (coast-provide.ts provideMiamiCoast decodes them). */
+export function setMiamiCoast(rings: typeof realRings & {}, gaps: typeof realGaps & {}): void {
+  realGaps = gaps;
+  realRings = rings;
 }
 
 const named = (name: string): Land => {
