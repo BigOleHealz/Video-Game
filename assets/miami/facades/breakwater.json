@@ -1,6 +1,7 @@
 {
   "key": "breakwater",
   "buildingId": "sb-w380875541",
+  "frame": "packet-local",
   "gameName": "The Breakwaiter",
   "floors": 4,
   "groundM": 4.2,

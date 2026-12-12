@@ -10,6 +10,7 @@
   "assets/miami/streets.json": ["outline", "holes", "points", "point", "site"],
   "assets/miami/civic.json": ["outline", "holes", "points", "point", "site", "outlineSite", "crop", "xz", "start", "end"],
   "assets/miami/crossings.json": ["points"],
+  "assets/miami/hero-footprints.json": ["outline"],
   "tools/miami/py/handfix.json": ["outline", "holes", "points", "point", "site", "osmOutline"],
   "tools/miami/py/crossings-manifest.json": ["from", "to"]
  },

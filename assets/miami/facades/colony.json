@@ -1,6 +1,7 @@
 {
   "key": "colony",
   "buildingId": "sb-w435587753",
+  "frame": "packet-local",
   "gameName": "The Coloni",
   "floors": 3,
   "groundM": 3.9,

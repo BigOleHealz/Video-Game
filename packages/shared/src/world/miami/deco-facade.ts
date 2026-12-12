@@ -279,12 +279,14 @@ export interface FacadeRecord {
   /** Stacked massing: wings of another height and blocks on the roof (see Volume). Without it the footprint is one volume. */
   volumes?: Volume[];
   provenance: Record<string, 'measured' | 'published' | 'photo' | 'estimated'>;
+  /** The data-file frame label every committed Miami file carries (#1644): positions here are packet-local. */
+  frame?: 'packet-local';
   /** Reference photo links (Wikimedia Commons) and notes. Links only. */
   refs: { photos: string[]; notes?: string };
 }
 
-/** A record's look without its notes for people (provenance, photo links): what the kit and the colliders read. */
-export type FacadeShape = Omit<FacadeRecord, 'provenance' | 'refs'>;
+/** A record's look without its notes for people (provenance, photo links) and file label: what the kit and the colliders read. */
+export type FacadeShape = Omit<FacadeRecord, 'provenance' | 'refs' | 'frame'>;
 
 const placePt = ([x, z]: readonly [number, number]): [number, number] => {
   const w = miamiToWorld(x, z);

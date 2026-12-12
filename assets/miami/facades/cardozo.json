@@ -1,6 +1,7 @@
 {
   "key": "cardozo",
   "buildingId": "sb-w380861903",
+  "frame": "packet-local",
   "gameName": "The Cardoza",
   "floors": 3,
   "groundM": 3.9,

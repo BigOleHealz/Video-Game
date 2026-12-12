@@ -1,6 +1,7 @@
 {
   "key": "clevelander",
   "buildingId": "sb-w688392280",
+  "frame": "packet-local",
   "gameName": "The Brooklyner",
   "floors": 5,
   "groundM": 4.0,

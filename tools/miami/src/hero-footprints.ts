@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { miamiToLocal } from '../../../packages/shared/src/world/miami/frame.ts';
 import { MIAMI_HEROES } from '../../../packages/shared/src/world/miami/hero-list.ts';
-import { loadBuildings, MIAMI_DATA_DIR, type MiamiBuilding, type Pt } from './data.ts';
+import { loadBuildings, MIAMI_DATA_DIR, MIAMI_DATA_FRAME, type MiamiBuilding, type Pt } from './data.ts';
 
 export const HERO_FOOTPRINTS_FILE = join(MIAMI_DATA_DIR, 'hero-footprints.json');
 export const HERO_FOOTPRINTS_COMMAND = 'pnpm --filter @game/miami hero-footprints';
@@ -46,7 +46,7 @@ export function heroFootprints(buildings: readonly MiamiBuilding[] = loadBuildin
     if (!b) throw new Error(`hero ${h.key}: footprint ${h.buildingId} is not in buildings.json`);
     return { id: b.id, outline: b.outline.map(local), roofM: b.roofM, ...(typeof b.groundNavd88 === 'number' ? { groundNavd88: b.groundNavd88 } : {}) };
   });
-  return { meta: { source: 'assets/miami/buildings.json, MIAMI_HEROES ids (OpenStreetMap outlines via Overture, NOAA 2021 LiDAR roofs)', frame: 'packet-local metres (world = local + MIAMI_ORIGIN)', command: HERO_FOOTPRINTS_COMMAND }, items };
+  return { meta: { source: 'assets/miami/buildings.json, MIAMI_HEROES ids (OpenStreetMap outlines via Overture, NOAA 2021 LiDAR roofs)', frame: MIAMI_DATA_FRAME, command: HERO_FOOTPRINTS_COMMAND }, items };
 }
 
 /** The file's text: one footprint per line, so a re-traced outline shows as a one-line diff. */
@@ -69,6 +69,7 @@ export function heroDataText(doc: HeroFootprintDoc = heroFootprints()): string {
       const shape = JSON.parse(readFileSync(join(FACADES_DIR, f), 'utf8')) as Record<string, unknown>;
       delete shape.provenance;
       delete shape.refs;
+      delete shape.frame;
       return `  ${JSON.stringify(shape)},`;
     })
     .join('\n');

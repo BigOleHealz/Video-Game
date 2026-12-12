@@ -1,5 +1,5 @@
 {
-  "meta": {"source":"assets/miami/buildings.json, MIAMI_HEROES ids (OpenStreetMap outlines via Overture, NOAA 2021 LiDAR roofs)","frame":"packet-local metres (world = local + MIAMI_ORIGIN)","command":"pnpm --filter @game/miami hero-footprints"},
+  "meta": {"source":"assets/miami/buildings.json, MIAMI_HEROES ids (OpenStreetMap outlines via Overture, NOAA 2021 LiDAR roofs)","frame":"packet-local","command":"pnpm --filter @game/miami hero-footprints"},
   "items": [
     {"id":"sb-w435587753","outline":[[48.36,-302.24],[50.61,-313.91],[13.45,-320.97],[11.21,-309.31]],"roofM":11.25,"groundNavd88":1.62},
     {"id":"sb-w380875541","outline":[[67.42,-605.26],[61.94,-578.26],[74.3,-575.78],[76.49,-586.6],[86.96,-584.51],[85.12,-575.43],[99.52,-572.55],[104.65,-597.81]],"roofM":15.73,"groundNavd88":1.55},
