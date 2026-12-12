@@ -2,6 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WHOLE_TABLE, type MiamiTableId } from '../../../../packages/shared/src/world/miami/tables';
 import { MIAMI_PLACE_COLUMNS, MIAMI_PLACE_FLOORS, MIAMI_STOREFRONTS } from '../../../../packages/shared/src/world/miami/places';
+import { MIAMI_FURNITURE_COLUMNS, MIAMI_FURNITURE_SOURCES, MIAMI_FURNITURE_VARIANTS } from '../../../../packages/shared/src/world/miami/furniture-table';
+import { MIAMI_FURNITURE_KINDS } from '../../../../packages/shared/src/world/miami/street-furniture';
+import { tileAt } from '../../../../packages/shared/src/world/miami/grid';
+import { groundOriginTile } from '../../../../packages/shared/src/world/miami/ground-pack';
+import { MIAMI_ORIGIN } from '../../../../packages/shared/src/world/miami/frame';
 import { encodeColumns, sourcesSha256, type TableIn } from './container';
 
 /**
@@ -124,6 +129,47 @@ export const MIAMI_TABLES: readonly MiamiTableSpec[] = [
         sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
         meta: { ...pick(src.meta, ['release']), columns: MIAMI_PLACE_COLUMNS, enums, tiles },
         sections: encodeColumns(order, MIAMI_PLACE_COLUMNS, get, enums).sections,
+      };
+    },
+  },
+  {
+    // Miami's small street furniture (#1442, tools/miami/src/street-furniture.ts: the shared miamiFurniturePoses run
+    // offline): one table, records grouped by packet-local tile (listed in the meta, like miami/places) so a reader can
+    // take the tiles near it. Ships position, yaw, kind, colour variant and whether the item is a mapped stop's.
+    id: 'miami/furniture',
+    sources: ['assets/miami/street-furniture-poses.json'],
+    schemaVersion: 1,
+    shipped: ['columns', 'enums', 'tiles'],
+    build(repo) {
+      const src = json(repo, this.sources[0]!) as unknown as { items: [number, number, number, number, number, number][] };
+      // Packet-local tiles: the world tile minus the one holding MIAMI_ORIGIN (every Miami table, ARCHITECTURE.md section 2).
+      const o = groundOriginTile();
+      const tileOf = (r: readonly number[]): [number, number] => {
+        const t = tileAt(r[0]! + MIAMI_ORIGIN.x, r[1]! + MIAMI_ORIGIN.z);
+        return [t.tx - o.tx, t.tz - o.tz];
+      };
+      const order = src.items.map((r, i) => ({ r, i, t: tileOf(r) })).sort((a, b) => a.t[0] - b.t[0] || a.t[1] - b.t[1] || a.i - b.i);
+      const tiles: [number, number, number][] = [];
+      for (const { t } of order) {
+        const last = tiles[tiles.length - 1];
+        if (last && last[0] === t[0] && last[1] === t[1]) last[2]++;
+        else tiles.push([t[0], t[1], 1]);
+      }
+      const enums = { kind: [...MIAMI_FURNITURE_KINDS], variant: [...MIAMI_FURNITURE_VARIANTS], source: [...MIAMI_FURNITURE_SOURCES] };
+      const at = { x: 0, z: 1, yaw: 2 } as const;
+      const get = (o: unknown, c: { name: string }): unknown => {
+        const r = (o as { r: number[] }).r;
+        if (c.name === 'kind') return MIAMI_FURNITURE_KINDS[r[3]!];
+        if (c.name === 'variant') return MIAMI_FURNITURE_VARIANTS[r[4]!];
+        if (c.name === 'source') return MIAMI_FURNITURE_SOURCES[r[5]!];
+        return r[at[c.name as keyof typeof at]];
+      };
+      return {
+        schemaVersion: this.schemaVersion,
+        records: order.length,
+        sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
+        meta: { columns: MIAMI_FURNITURE_COLUMNS, enums, tiles },
+        sections: encodeColumns(order, MIAMI_FURNITURE_COLUMNS, get, enums).sections,
       };
     },
   },
