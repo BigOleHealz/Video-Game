@@ -10,7 +10,7 @@ import type { MeshoptSimplifier as Simplifier } from 'meshoptimizer';
  */
 // The speedboat and the RIB: Miami Beach Marina's moored boats (client/src/miami/marina-view.ts) draw hundreds of them
 // past a few tens of metres (~360 triangles each).
-export const FAR_LODS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0.1, submarine: 0.08, destroyer: 0.04, 'boat-speedboat': 0.04, 'boat-rib': 0.04 };
+export const FAR_LODS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0.1, submarine: 0.08, destroyer: 0.04, 'boat-speedboat': 0.04, 'boat-rib': 0.04, 'boat-freighter': 0.04 };
 
 /** Far LODs that may drift further than the default 0.02 of the mesh's size to reach their ratio (the moored boats). */
 export const FAR_LOD_ERRORS: Readonly<Record<string, number>> = { 'boat-speedboat': 0.1, 'boat-rib': 0.08 };

@@ -49,13 +49,15 @@ export const MARINA_MARGIN = 40;
 /** The real basin's count (operator): the generated slips never exceed it. */
 export const MARINA_SLIPS_MAX = 400;
 
-/** The reused hulls (assets/models): bow -Z, keel at y 0, at their real length. */
-export const MOORED_MODELS = ['boat-speedboat', 'boat-rib'] as const;
+/** The moored hulls (assets/models): bow -Z, keel at y 0, at their real length. */
+export const MOORED_MODELS = ['boat-speedboat', 'boat-rib', 'boat-freighter'] as const;
 export type MooredModel = (typeof MOORED_MODELS)[number];
 /** Each model's hull as built (m): half-length, half-beam, and its keel under the waterline (shared/boat.ts SPEEDBOAT, RIB). */
 export const MOORED_HULLS: Readonly<Record<MooredModel, { halfLength: number; halfBeam: number; draft: number }>> = {
   'boat-speedboat': { halfLength: 4.25, halfBeam: 1.35, draft: 0.6 },
   'boat-rib': { halfLength: 4, halfBeam: 0.76, draft: 0.5 },
+  // The river's small coastal freighter (45 m as built, harbour.ts): loaded, its red bottom paint under the water.
+  'boat-freighter': { halfLength: 22.5, halfBeam: 3.69, draft: 2.6 },
 };
 /** Hull paints the tints pick from (multiplied over the model's own colours: whites, creams, pale blues and greys). */
 export const HULL_TINTS: readonly number[] = [0xffffff, 0xffffff, 0xf4efe2, 0xe6eef5, 0xdfe4e6, 0xf2e6d0, 0xd8e6ee];
@@ -109,6 +111,8 @@ export interface MarinaLayout {
   slips: readonly MarinaSlip[];
   boats: readonly MarinaBoat[];
   landings: readonly MarinaLanding[];
+  /** Decks drawn from OSM pier polygons (fingers and all, world rings), their tops at DECK_TOP (#1511). */
+  decks: readonly { id: string; ring: readonly (readonly [number, number])[] }[];
   /** Pile positions under the docks (world, every PILE_STEP m along each dock's edges). */
   piles: readonly { x: number; z: number }[];
   /** Dock lamps: low bollards on the main docks' edges, every LAMP_STEP m, sides alternating (world). */
@@ -151,7 +155,7 @@ export function hashId(s: string, salt = 0): number {
   return (h >>> 0) / 4294967296;
 }
 
-const world = (p: readonly [number, number]): [number, number] => {
+export const world = (p: readonly [number, number]): [number, number] => {
   const w = miamiToWorld(p[0], p[1]);
   return [w.x, w.z];
 };
@@ -160,7 +164,7 @@ const world = (p: readonly [number, number]): [number, number] => {
 export const marinaOutline = (): [number, number][] => MARINA_OUTLINE.map(world);
 
 /** Distance (m) from (x, z) to the segment a-b. */
-function segDistance(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+export function segDistance(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
   const [dx, dz] = [bx - ax, bz - az];
   const len2 = dx * dx + dz * dz;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2)) : 0;
@@ -228,7 +232,7 @@ export function marinaGaps(ring: readonly (readonly [number, number])[]): Map<nu
   return new Map(marinaLandings(ring).map((l) => [l.edge, 2 as const]));
 }
 
-const onLand = (x: number, z: number): boolean => MIAMI_LANDS.some((l) => l.kind !== 'bridge' && insideLand(l, x, z));
+export const onLand = (x: number, z: number): boolean => MIAMI_LANDS.some((l) => l.kind !== 'bridge' && insideLand(l, x, z));
 
 /** The runs of a polyline over water (world), sampled every metre; runs under 2 m are dropped. */
 function waterRuns(pts: readonly [number, number][]): [number, number][][] {
@@ -257,10 +261,10 @@ function waterRuns(pts: readonly [number, number][]): [number, number][][] {
 }
 
 /** The keel's y for a hull at `scale`. */
-const keelY = (model: MooredModel, scale: number): number => WATER_LEVEL - MOORED_HULLS[model].draft * scale;
+export const keelY = (model: MooredModel, scale: number): number => WATER_LEVEL - MOORED_HULLS[model].draft * scale;
 
 /** A slip's boat: its model, scale and tint by the slip's id. */
-function slipBoat(id: string, cls: SlipClass, x: number, z: number, yaw: number): MarinaBoat {
+export function slipBoat(id: string, cls: SlipClass, x: number, z: number, yaw: number): MarinaBoat {
   const h = hashId(id, 7);
   const model: MooredModel = cls === 'large' || h < 0.68 ? 'boat-speedboat' : 'boat-rib';
   const scale = cls === 'large' ? 1.22 + hashId(id, 11) * 0.22 : 0.9 + hashId(id, 11) * 0.14;
@@ -434,7 +438,7 @@ function buildLayout(ring: readonly (readonly [number, number])[]): MarinaLayout
   }
   const boats = slips.flatMap((s) => (s.boat ? [s.boat] : []));
   boats.push(...southPointeBoats());
-  return { slabs, slips, boats, landings, piles, lamps, fuel };
+  return { slabs, slips, boats, landings, piles, lamps, fuel, decks: [] };
 }
 
 /**

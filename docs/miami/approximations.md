@@ -1524,3 +1524,19 @@ Docks follow OSM's pier lines (assets/miami/landuse.json, ODbL); everything else
 | Dock lamps | Bollards every 24 m on main docks, sides alternating, emissive heads. | Estimate. |
 | South Pointe | 7 boats at anchor 45 to 75 m off the park's southern shore (Government Cut side). | Estimate: kept near the shore, clear of the channel's middle. |
 | Left out | OSM pier polygons r19963649, w1191506270, w258423156 (platforms); the long breakwater w336335305 is land in the CUSP coast and stays the coast's. | To do. |
+
+## Miamarina at Bayside and the Miami River (#1511)
+
+Decks are OSM's pier polygons as mapped (assets/miami/landuse.json, ODbL: Miamarina's four piers w958820152/54/56/58 with their fingers drawn in, and the river piers w992802527/28, w992946532/33); Miamarina's short line piers w301239162-66, w1346313233 and w484563418 are 2 m decks along their lines. Boatyards are OSM industrial and brownfield parcels by the river. Everything else is our estimate (`packages/shared/src/world/miami/harbour.ts`).
+
+| What | Value | Basis |
+|---|---|---|
+| Decks | OSM polygon at 0.45 m above the street (as #1510), 0.4 m fascia, piles every 6 m under each face. Triangles the CUSP coast puts on land are left out (the walk is there). | OSM + estimate. |
+| Landings | Where 2+ of a pier's vertices lie within 3 m of a walled edge: the rail opens on that edge (parapet stays) and a gangway pair climbs over it, as #1510. Piers the CUSP coast puts all on land (w992802528, w992946532) get no gangway; w992802527 meets no walled edge, so it has none either. | Our design. |
+| Miamarina boats | Alongside every pier face and finger side of 9 m or more, end to end 2 m apart, 75% of berths taken (hash), 60% of faces large. Slip heads (short faces with a finger at both ends) stay open. None past the marina polygon plus 40 m. About 75 boats; the published count is 125 slips. | Estimate. |
+| River boats | Both banks' walled edges inside the river's stretch (packet-local x -7524..-5800, z 200..900) where the far bank is within 170 m: about one boat per 40 m (32% of berths), single; within 25 m of a boatyard parcel 80% of berths, rafted 2 or 3 abreast. River piers: rafts of 2. Every river hull keeps 25 m of open water past its outer side (#1506's lane, tested against the built banks). | Estimate. |
+| Boatyards | OSM parcels w1363671585, w465518929, w1178752229, w465518924, w465520738, w465518925 (industrial or brownfield, centroid in the stretch). No hulls on cradles ashore yet. | OSM; cradles to do. |
+| Models | Miamarina's yachts and tour boats and the river's small working boats are the reused speedboat and RIB, as #1510 (the cruiser ss-minnow-iii, 186k triangles, is too heavy to instance). The river's freighters are "Small Cargo Ship" by Styx (CC BY 4.0, CREDITS.md: 45 m as built, 14k triangles, scaled 36 to 47 m), five of them: at boatyard quays (75% of berths) and on quays 55 m or longer (20%). No tug model. | Reuse rule; the freighter sourced (CC BY). |
+| Anchor lights | A 0.16 m emissive box on each hull's highest point, lit at night only (no lights join the scene). | Our design. |
+| Riverwalk | Public Riverwalk landings are not told apart from private quays (no data for them in assets/miami). | To do. |
+| Night | Dock lamps along every deck face every 24 m (emissive heads, no lights). | Estimate. |

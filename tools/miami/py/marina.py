@@ -1,4 +1,4 @@
-"""Miami Beach Marina's pier lines for the game (#1510): packages/shared/src/world/miami/marina-data.ts.
+"""Miami's marina piers for the game (#1510 Miami Beach Marina, #1511 Miamarina and the Miami River): packages/shared/src/world/miami/marina-data.ts.
 
 Reads assets/miami/landuse.json (OSM via Overture, ODbL) and writes, PACKET-LOCAL (metres from Ocean Drive and 5th),
 every OSM pier LINE inside the marina polygon's box plus 40 m (the ticket's selection), and the marina polygon itself.
@@ -18,6 +18,10 @@ LANDUSE = ROOT / "assets/miami/landuse.json"
 OUT = ROOT / "packages/shared/src/world/miami/marina-data.ts"
 MARINA = "w76684742"
 SOUTH_POINTE = "w76683056"
+MIAMARINA = "w160029012"
+RIVER_PIERS = ("w992802527", "w992802528", "w992946532", "w992946533")
+# The Miami River in the detail area: from the mouth west to Brickell's west edge (packet-local x), its banks' z.
+RIVER_BOX = (-7524.0, -5800.0, 200.0, 900.0)
 MARGIN = 40.0
 
 
@@ -53,6 +57,32 @@ def build() -> str:
         lines.append((i["osm"], [local(p) for p in pts]))
     lines.sort()
     platforms.sort()
+    mm = next(i for i in items if i.get("osm") == MIAMARINA)
+    mx = [p[0] for p in mm["outline"]]
+    mz = [p[1] for p in mm["outline"]]
+    mbox = (min(mx) - MARGIN, max(mx) + MARGIN, min(mz) - MARGIN, max(mz) + MARGIN)
+    bayside: list[tuple[str, str, list[list[float]]]] = []
+    river: list[tuple[str, list[list[float]]]] = []
+    for i in items:
+        if i.get("class") != "pier":
+            continue
+        pts = i.get("outline") or i.get("points")
+        if i["osm"] in RIVER_PIERS:
+            river.append((i["osm"], [local(p) for p in pts]))
+        elif pts and any(mbox[0] <= p[0] <= mbox[1] and mbox[2] <= p[1] <= mbox[3] for p in pts):
+            bayside.append((i["osm"], "deck" if "outline" in i else "line", [local(p) for p in pts]))
+    yards: list[tuple[str, list[list[float]]]] = []
+    for i in items:
+        if i.get("class") not in ("industrial", "brownfield") or "outline" not in i:
+            continue
+        L = [local(p) for p in i["outline"]]
+        cx = sum(p[0] for p in L) / len(L)
+        cz = sum(p[1] for p in L) / len(L)
+        if RIVER_BOX[0] <= cx <= RIVER_BOX[1] and RIVER_BOX[2] <= cz <= RIVER_BOX[3]:
+            yards.append((i["osm"], L))
+    bayside.sort()
+    river.sort()
+    yards.sort()
     fmt = lambda pts: "[" + ", ".join(f"[{p[0]}, {p[1]}]" for p in pts) + "]"
     out = [
         "/**",
@@ -74,6 +104,36 @@ def build() -> str:
         "",
         f"/** South Pointe Park's OSM outline ({SOUTH_POINTE}): its Government Cut shore has the anchored boats. */",
         f"export const SOUTH_POINTE_OUTLINE: readonly (readonly [number, number])[] = {fmt([local(p) for p in park['outline']])};",
+        "",
+        f"/** Miamarina at Bayside's OSM outline ({MIAMARINA}). */",
+        f"export const MIAMARINA_OUTLINE: readonly (readonly [number, number])[] = {fmt([local(p) for p in mm['outline']])};",
+        "",
+        "/** OSM piers inside Miamarina's box plus 40 m: [osm id, 'deck' (a polygon, fingers drawn in) or 'line', points]. */",
+        "export const MIAMARINA_PIERS: readonly (readonly [string, 'deck' | 'line', readonly (readonly [number, number])[]])[] = [",
+    ]
+    for osm, kind, pts in bayside:
+        out.append(f"  ['{osm}', '{kind}', {fmt(pts)}],")
+    out += [
+        "];",
+        "",
+        "/** The Miami River's OSM pier polygons (boatyard and river docks): [osm id, outline]. */",
+        "export const RIVER_PIERS: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [",
+    ]
+    for osm, pts in river:
+        out.append(f"  ['{osm}', {fmt(pts)}],")
+    out += [
+        "];",
+        "",
+        f"/** Industrial and brownfield parcels on the river (centroid in x {RIVER_BOX[0]:g}..{RIVER_BOX[1]:g}, z {RIVER_BOX[2]:g}..{RIVER_BOX[3]:g}): boatyard frontage. */",
+        "export const RIVER_YARDS: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [",
+    ]
+    for osm, pts in yards:
+        out.append(f"  ['{osm}', {fmt(pts)}],")
+    out += [
+        "];",
+        "",
+        f"/** The river's detail stretch (packet-local): x from Brickell's west edge to the mouth, z across both banks. */",
+        f"export const RIVER_BOX = {{ west: {RIVER_BOX[0]:g}, east: {RIVER_BOX[1]:g}, north: {RIVER_BOX[2]:g}, south: {RIVER_BOX[3]:g} }} as const;",
         "",
     ]
     return "\n".join(out)

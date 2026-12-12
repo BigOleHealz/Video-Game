@@ -135,6 +135,12 @@ export const PLACES: readonly PlaceSpec[] = [
   // Miami Beach Marina (#1510, world/miami/marina.ts): on the bay walk at the head of a dock off Alton Road, looking
   // down the dock past its finger slips and moored boats to the basin.
   { id: 'miami-marina', name: 'Miami: Miami Beach Marina, at the head of a dock', ...mi(-710, 509), look: mi(-812, 572) },
+  // Miamarina at Bayside (#1511, world/miami/harbour.ts): on the bay walk at the head of its middle pier, looking out
+  // along the pier's fingers and the yachts alongside them.
+  { id: 'miamarina', name: 'Miami: Miamarina at Bayside, at the head of a pier', ...mi(-5249, -337), look: mi(-5308, -364) },
+  // The Miami River (#1511): on the Downtown quay at the head of a river pier, looking upriver round the bend past the
+  // working boats moored along both banks.
+  { id: 'miami-river-boats', name: 'Miami: the Miami River, on the Downtown quay', ...mi(-6078, 474), look: mi(-6190, 600) },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
   // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's
