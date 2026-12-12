@@ -1506,3 +1506,21 @@ The 34 venues of the pinned packet and Codex handoff 2. Status is the CSVs' 2026
 | `better-days` | Bitter Days *(proposed)* | unverified | street-front-only | street | indoor | bk-w300221115 | Overture place 'better days' at 75 se 6th st, inside the footprint |
 
 <!-- nightlife:end -->
+
+## Miami Beach Marina (#1510)
+
+Docks follow OSM's pier lines (assets/miami/landuse.json, ODbL); everything else here is our estimate.
+
+| What | Value | Basis |
+|---|---|---|
+| Deck height | 0.45 m above the street, 1.35 m above the water | Estimate: Miami Beach Marina's docks are fixed concrete. |
+| Deck widths | 2.5 m main docks, 2 m for pier lines under 50 m, 0.9 m fingers | Estimate. |
+| Gangways | 2 m wide: up from the street over the seawall's parapet (0.62 m), down to the deck 2.2 m out. The seawall's invisible rail opens on each edge a dock lands on; the parapet stays. | Our design. |
+| Slips | Small: 9 m fingers, 4.5 m clear. Large: 12.5 m fingers, 6 m clear. 55% of dock sides are large (hash of the dock and side). | Estimate from the ticket's ranges. |
+| Slip count | Capped at the operator's 400; extra spaces stay empty water. | Published count (marinas.json). |
+| Occupancy | 75%, by a hash of the slip id. | Estimate. |
+| Boats | The reused speedboat (scale 0.9-1.04 small, 1.22-1.44 large) and RIB, tinted white to pale blue-grey; the cruiser (ss-minnow-iii, 186k triangles) is too heavy to instance. | Reuse rule. |
+| Fuel dock | A 16 x 3.2 m T-head across the open end of the main dock nearest the basin's entrance (the gap between w258423155 and the breakwater w336335305), two pumps and a price sign with no brand. | Estimate, flagged in the ticket. |
+| Dock lamps | Bollards every 24 m on main docks, sides alternating, emissive heads. | Estimate. |
+| South Pointe | 7 boats at anchor 45 to 75 m off the park's southern shore (Government Cut side). | Estimate: kept near the shore, clear of the channel's middle. |
+| Left out | OSM pier polygons r19963649, w1191506270, w258423156 (platforms); the long breakwater w336335305 is land in the CUSP coast and stays the coast's. | To do. |

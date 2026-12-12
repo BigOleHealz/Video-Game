@@ -8,7 +8,12 @@ import type { MeshoptSimplifier as Simplifier } from 'meshoptimizer';
  * triangles whatever ratio it's asked for, so a marina of moored cruisers was ~57k triangles each on Low. The far LOD is
  * sloppy simplified (vertices clustered on a grid, seams ignored): fine for a hull seen from across the marina.
  */
-export const FAR_LODS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0.1, submarine: 0.08, destroyer: 0.04 };
+// The speedboat and the RIB: Miami Beach Marina's moored boats (client/src/miami/marina-view.ts) draw hundreds of them
+// past a few tens of metres (~360 triangles each).
+export const FAR_LODS: Readonly<Record<string, number>> = { 'ss-minnow-iii': 0.1, submarine: 0.08, destroyer: 0.04, 'boat-speedboat': 0.04, 'boat-rib': 0.04 };
+
+/** Far LODs that may drift further than the default 0.02 of the mesh's size to reach their ratio (the moored boats). */
+export const FAR_LOD_ERRORS: Readonly<Record<string, number>> = { 'boat-speedboat': 0.1, 'boat-rib': 0.08 };
 
 /**
  * Sloppy simplification of every indexed triangle primitive to `ratio` of its triangles (meshopt simplifySloppy), then

@@ -132,6 +132,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'ocean-drive', name: 'Miami: Ocean Drive at 8th Street', ...MIAMI_SPOTS.oceanDrive, look: mi(103, -500) },
   // Lummus Park's lawn between Ocean Drive and the beach, facing the hotels across the drive (the lawn in front).
   { id: 'lummus-park', name: 'Miami: Lummus Park lawn', ...MIAMI_SPOTS.lummusPark, look: mi(40, -555) },
+  // Miami Beach Marina (#1510, world/miami/marina.ts): on the bay walk at the head of a dock off Alton Road, looking
+  // down the dock past its finger slips and moored boats to the basin.
+  { id: 'miami-marina', name: 'Miami: Miami Beach Marina, at the head of a dock', ...mi(-710, 509), look: mi(-812, 572) },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
   // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's

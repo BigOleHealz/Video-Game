@@ -266,7 +266,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-10-MI12-2 | Players who die in Miami respawn in Miami. *(§10 Phases table, MI12)* | gameplay | [#1312] | Ticketed |
 | SPEC-10-MI12-3 | Ferries both ways with a phone button; place ?at=miami-ferry. *(§10 Phases table, MI12)* | gameplay | [#1313], [#1508], [#1509] | Ticketed |
 | SPEC-10-MI12-4 | Traffic, pedestrians (island rule: walkers within 450 m of a player), police, parked cars inside the zone. *(§10 Phases table, MI12)* | server | [#1314], [#1501], [#1502], [#1504], [#1505] | Ticketed |
-| SPEC-10-MI12-5 | Marinas and boats inside the zone. *(§10 Phases table, MI12)* | world | [#1315], [#1510], [#1511], [#1512] | Ticketed |
+| SPEC-10-MI12-5 | Marinas and boats inside the zone. *(§10 Phases table, MI12)* | world | [#1315], [#1510], [#1511], [#1512] | Ticketed (#1510: Miami Beach Marina docks, slips, moored boats, fuel dock, South Pointe boats; PR open) |
 | SPEC-10-MI12-6 | MI12 gate: tick within the 2 ms gate with the zone active. *(§10 Phases table, MI12)* | perf | [#1314], [#1501], [#1504] | Ticketed |
 | SPEC-10-MI13-1 | Deco D5 content in Miami: four enterable clubs, Brooklyner pool deck party, café seating, drunk people, instanced crowd tier, anchored crowds. *(§10 Phases table, MI13)* | gameplay | [#1316], [#1317], [#1318], [#1319], [#1320], [#1321], [#1322], [#1517], [#1518] | Ticketed |
 | SPEC-10-MI13-2 | Places ?at=club-m3 (parody name) and ?at=brooklyner-pool. *(§10 Phases table, MI13 places)* | names | [#1317], [#1320] | Ticketed |
