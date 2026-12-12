@@ -12,6 +12,7 @@ import { addPrecisionStatics, parsePrecisionIslands, withPrecisionIslands, withM
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
 import { miamiDataMismatch, MIAMI_PREDICT_REACH, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_TILE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance, type ZoneCrossings } from '@game/shared';
 import type { BlockoutColliders } from '@game/shared/miami-blockout-physics';
+import type { LampColliders } from '@game/shared/miami-lamp-physics';
 import type { MiamiBlockoutLoaded, MiamiMaterials, MiamiView } from './miami/miami-view';
 import { MiamiHold } from './miami/hold';
 import { type Road, lawnRects, lawnEdges, STRIP_LANDS, STRIP_ROADS, STRIP_BEACH, stripDressing, STRIP_X, STRIP_NORTH, STRIP_SOUTH, hasAirport, ISLA_LARGA, shopClerks, CAY_LANDINGS, CAYS, cayOf, NATURAL_ISLES, NORTH_POINT_ISLE, NORTH_POINT_LANDING, mangroveStands, DOCK_LANDS, GLADE_DOCK, GLADE_MOUND_LAND, gladeZoneAt, GladeZone, isAirboat, GLADES_LANDS, SCUBA_TANK, tankOf, AIM_HEIGHT, BASE_SPAWN, doorGun, doorGunAim, doorGunRay, doorGuns, MINIGUN, seatKeys, LeafPhase, aimHeight, flareSalvo, aimRay, airborne, aircraftGun, aircraftGunRay, aircraftLauncher, aircraftSpec, airVelocity, bailVelocity, BANK_DESK, BANK_MANAGER_INDEX, BANK_PEOPLE, bankRoomAt, type BankStateMessage, BLACKJACK_STOOLS, BREATH, bridgesOf, bridgeSurface, buildingsByCell, Buttons, cabinHead, carCabin, DRIVE_BY_ROOF_CLEAR, carTilt, CASINO_ARRIVE, CASINO_BOUNDS, CASINO_DOOR_EXIT, CASINO_ROOM, type CasinoStateMessage, cellKey, CHEETAH, CITY_WITH_BASE, DIVE_TOWER, DRIVE_BY_WEAPON, DRIVE_BY_WEAPONS, driveByEye, driveByExit, driveByRay, driveByThrowFrom, driveByWeapon, flameOrigin, fromCarFrame, fuelOf, fuelSiteAt, gearUp, GlassMap, glassEntry, hasBase, type HeliSnapshot, hoverSet, inBankRoom, inCasinoRoom, initPhysics, inWater, isAircraft, isBoat, isFalling, isWing, isChute, sinkSpeed, isHelicopter, isJet, isJumping, ledgeTicks, lockTargets, MarinePhase, type MarineSnapshot, MoveMode, nozzle, onLandOrWall, onLedge, type PedSnapshot, pelletRays, type PlayerSnapshot, power, PANE_GONE, Predictor, quantizeInput, roadTilt, viaductTilt, seabedY, seabedOutcrops, swimFloor, inCave, inSunbreakFlood, seekerFrame, SHOULDER_OFFSET, SIGHT_EYE_FORWARD, SIGHT_EYE_LIFT, SIGHT_EYE_RIGHT, sightsAtEye, Simulation, Species, STALL_SPEED, stanceBusy, stanceOf, SWIM_DRAFT, SWIM_REST_Y, TICK_DT, VAULT_DOOR, VEHICLE_HEALTH, vehicleEye, VehicleModel, type VehicleSnapshot, type VehicleState, weaponBit, WEAPONS, wheelAngle, type HouseDoor, isJetting, atJetPump, jetFuelOf, isJetWing, pathAngle, throttleShare, CRUISE_THROTTLE, wantsJetWing, flyerTargets, batteryShare, type TruckStateMessage, TruckPhase, TruckActionCode, isSub, isDestroyer, telegraphNotch, destroyerFloor, DESTROYER_KEEL, DESTROYER_BEAM, DESTROYER_LENGTH, subSubmerged, subDepth, ViaductIndex, isDestroyerGunner, DESTROYER_GUN_SEAT, MK45_MOUNT, isNavalShell, mk45Fall, mk45Fire, mk45Muzzle, mk45Ready, MK45_INTERVAL_TICKS, newMk45Loader, shipMount, mountRay, mountPose, PHALANX, newPhalanxHeat, phalanxTick, isMissileStation, shipPoint, STATION_EYE, MISSILE_MODES, MissileMode, AIR_MISSILE_LOCK_RANGE, LAND_MISSILE_RANGE, aimPoint, isLandMissile, isAirMissile, isTorpedo, onDeck } from '@game/shared';
@@ -775,6 +776,8 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   const miamiHoldTimer = new MiamiHold(15_000);
   /** Miami's buildings for the prediction world (blockout-physics.ts): ready once the blockout's data is in. */
   let miamiColliders: BlockoutColliders | null = null;
+  /** Miami's lamp posts for the prediction world (lamp-physics.ts, #1440): from the view's lamps table once it's in. */
+  let miamiLampColliders: LampColliders | null = null;
   /** Miami's crossing colliders (world/miami/crossings-physics.ts), from the coast's chunk: the prediction world's zone opens with them. */
   let miamiCrossings: ZoneCrossings | null = null;
   /** Brings in Miami's coast rings and its crossings (miami/coast.ts, a lazy chunk; kept for the page once in). */
@@ -4832,7 +4835,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Times the world scene's light set changed mid-game (each rebuilt every lit shader in view); should stay 0. */
     get lightKeyChanges() { return pointLights.keyChanges; },
     /** Real Miami's lazy view is built, and how many of its colliders the prediction world holds (docs/MIAMI-ISLAND.md). */
-    get miami() { return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, holdGaveUp: miamiHoldTimer.gaveUp, tiles: sim.physics.zoneTiles('miami'), buildingTilesLoaded: miamiColliders?.tileCounts ?? null, blockoutLoaded: miamiView?.blockout?.loaded ?? 0, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, tables: miamiView?.tables?.counts ?? null }; },
+    get miami() { return { view: miamiView !== null, coast: miamiCoastReady(), hold: miamiHold, holdGaveUp: miamiHoldTimer.gaveUp, tiles: sim.physics.zoneTiles('miami'), buildingTilesLoaded: miamiColliders?.tileCounts ?? null, blockoutLoaded: miamiView?.blockout?.loaded ?? 0, building: miamiView?.building ?? false, colliders: sim.physics.zoneBuilt('miami'), buildingTiles: sim.physics.zoneMeshCount('miami'), blockout: miamiView?.blockout ? { ...miamiView.blockout.counts, pending: miamiView.blockout.pending } : null, far: miamiView?.far ? { ...miamiView.far.counts } : null, tables: miamiView?.tables?.counts ?? null, lamps: miamiView?.lamps ? { ...miamiView.lamps.counts } : null, lampPosts: sim.physics.zonePostCount('miami') }; },
     get shaderBuilds() { return { pending: shaderBuilds.pending, redraws: shaderBuilds.redraws, log: shaderBuilds.log }; },
     /** Screenshots: a fixed frame time (s) instead of the real one, so a slow software renderer still steps in 60 fps frames. */
     fixedDt: null as number | null,
@@ -4996,6 +4999,9 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
         sim.physics.trimZone('miami', [predictor.state], MIAMI_PREDICT_REACH + MIAMI_TILE_SLACK, 2);
         miamiColliders?.build(sim.physics, [predictor.state], 600, 40, MIAMI_PREDICT_REACH);
         miamiColliders?.trim(sim.physics, [predictor.state], MIAMI_PREDICT_REACH + MIAMI_TILE_SLACK, 2);
+        miamiLampColliders ??= miamiView?.lampColliders ?? null;
+        miamiLampColliders?.build(sim.physics, [predictor.state], 200, 40, MIAMI_PREDICT_REACH);
+        miamiLampColliders?.trim(sim.physics, [predictor.state], MIAMI_PREDICT_REACH + MIAMI_TILE_SLACK, 2);
       } else if (miami > MIAMI_ZONE_REACH + MIAMI_RANGE_SLACK) sim.physics.freeZone('miami');
       // Lazy destruction districts, as the server's: built near the player or the camera, freed once well clear and whole
       // (one with damage stays until the server's rebuild stands it up).
@@ -7435,7 +7441,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
               // ?groundtest (or ?groundtest=6, its height in m): Miami drawn on a test hill (world/miami/ground-mesh.ts
               // miamiTestHill; the drawing only, not the physics).
               const hill = new URLSearchParams(location.search).get('groundtest');
-              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), profile.tier !== 'low', hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id));
+              miamiView = new MiamiView(layout, materials, profile.skylineFill ? undefined : (sea) => skyline.addApron(sea), profile.tier !== 'low', hill === null ? undefined : Number(hill) || 2, (id) => assets.miamiTable(id), Math.min(profile.drawDistance, profile.tier === 'low' ? 150 : 300));
               world.scene.add(miamiView.group);
             }
           })

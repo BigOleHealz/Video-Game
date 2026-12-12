@@ -1,5 +1,6 @@
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
-import { tilesWithin, type MiamiGroundStore } from '@game/shared/miami-tables';
+import { LampColliders } from '@game/shared/miami-lamp-physics';
+import { tilesWithin, type MiamiGroundStore, type MiamiLampRecords } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
 import { tileAt, decodeBlockout, groundFieldOf, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
 import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
@@ -47,6 +48,12 @@ const BUILD_NOW = 40;
 const NOW_CAP_GROUND = GROUND_A_TICK * 2;
 const NOW_CAP_TRIANGLES = BUILDING_TRIANGLES_A_TICK * 2;
 /**
+ * Lamp posts (#1440, world/miami/lamp-physics.ts) made a tick at most, a 64 m cell's at a time: a static cylinder each,
+ * a few microseconds apiece, so a tick's share is a small fraction of the buildings' (perf/miami-zone.ts).
+ */
+const POSTS_A_TICK = 48;
+const NOW_CAP_POSTS = POSTS_A_TICK * 2;
+/**
  * A vehicle in Miami nobody is in keeps the tiles within this (m): the ground under it and what it could roll into, not
  * a driver's look-ahead (its driver's own reach covers that).
  */
@@ -82,8 +89,10 @@ const GROUND_TILE_REACH = 600;
  * a tick; the zone still wakes and sleeps whole. A player's fill is ~95 ticks of ~26 ground and ~22 building tiles,
  * not 539 of all of Miami (docs/miami/ARCHITECTURE.md section 6 has the production-limit numbers). MI4's crossings
  * (#1570) ride the same fill and residency: openZone gets the baked decks (miamiZoneCrossings, decoded once per
- * process), swaps in a viaduct index with them, and their pieces load and free with their tiles. Later phases hang
- * their Miami-only systems (streets, people, destruction tables) on wake and sleep.
+ * process), swaps in a viaduct index with them, and their pieces load and free with their tiles. The street lights'
+ * posts (#1440, world/miami/lamp-physics.ts: a static cylinder each, a 64 m cell's under one key) ride the same fill and
+ * residency at POSTS_A_TICK, from the `miami/lamps` table loaded at the first wake (MiamiTables.lamps; none without it).
+ * Later phases hang their Miami-only systems (streets, people, destruction tables) on wake and sleep.
  */
 export class MiamiZone {
   /** Adds the buildings' colliders while awake (made once the blockout has loaded: loadMiamiBlockout). */
@@ -106,14 +115,23 @@ export class MiamiZone {
   private groundLoad: Promise<void> | null = null;
   /** The tiles the players stood in when the held set was last worked out (it changes only when one crosses a tile). */
   private groundAt = '';
+  /** Brings in the street lights' records (MiamiTables.lamps, or a test's), or null for none (no tables: tests, warm-up). */
+  private readonly lampSource: (() => Promise<MiamiLampRecords>) | null;
+  /** The lamp posts' colliders while awake (made once the lamps' records have loaded, from the first wake). */
+  private lamps: LampColliders | null = null;
+  private lampLoad: Promise<void> | null = null;
+  /** Whether a failed lamps load has been logged (once: a build without the table has no lamp posts). */
+  private lampsLogged = false;
 
   constructor(
     private readonly physics: PhysicsWorld,
-    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout> } = {},
+    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout>; lamps?: () => Promise<MiamiLampRecords> } = {},
   ) {
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
     this.tables = options.tables ?? null;
     this.load = options.load ?? loadMiamiBlockout;
+    const tables = this.tables;
+    this.lampSource = options.lamps ?? (tables ? () => tables.lamps() : null);
   }
 
   /**
@@ -156,6 +174,25 @@ export class MiamiZone {
       });
   }
 
+  /**
+   * Loads the street lights' records (once a process through the tables, between ticks) the first time this zone wakes,
+   * and makes their posts' builder. A build without the table has no lamp posts (logged once); a later wake tries again.
+   */
+  private loadLamps(): void {
+    if (!this.lampSource || this.lampLoad || this.lamps) return;
+    this.lampLoad = this.lampSource().then(
+      (records) => {
+        if (!this.disposed) this.lamps = new LampColliders(records, groundFieldOf(this.physics.lands));
+        this.lampLoad = null;
+      },
+      (error: unknown) => {
+        if (!this.lampsLogged) console.error('Miami lamps table (no lamp posts)', error);
+        this.lampsLogged = true;
+        this.lampLoad = null;
+      },
+    );
+  }
+
   /** The layout has Miami at all (a test layout may not). */
   get present(): boolean {
     return this.physics.zones.includes('miami');
@@ -178,7 +215,7 @@ export class MiamiZone {
       this.idle = 0;
       if (!this.awake) this.wake();
       for (const h of holders) near.push({ x: h.x, z: h.z, reach: HOLDER_REACH, free: HOLDER_REACH + MIAMI_TILE_SLACK });
-      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, BUILD_NOW);
+      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, POSTS_A_TICK, BUILD_NOW);
       this.trim(near);
       return;
     }
@@ -196,29 +233,34 @@ export class MiamiZone {
     if (!this.awake) this.wake();
     // The ground, seawalls and buildings round the start, so the spot is checked against them (uncapped: it runs
     // in the join, not the tick).
-    this.fill([{ x, z }], 0, 0, START_REACH, false);
+    this.fill([{ x, z }], 0, 0, 0, START_REACH, false);
   }
 
-  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, now: number, capped = true): void {
+  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, posts: number, now: number, capped = true): void {
     if (!this.awake) return;
     this.physics.fillZone('miami', points, ground, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_GROUND : Infinity);
     this.colliders?.build(this.physics, points, triangles, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_TRIANGLES : Infinity);
+    this.lamps?.build(this.physics, points, posts, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_POSTS : Infinity);
     this.holdGround(points);
   }
 
   private trim(points: readonly ZoneWatcher[]): void {
     this.physics.trimZone('miami', points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
     this.colliders?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
+    this.lamps?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
   }
 
-  /** Whether everything round the players is in: the ground, seawalls and buildings of every tile in reach (tests). */
+  /**
+   * Whether everything round the players is in: the ground, seawalls, buildings and lamp posts of every tile in reach
+   * (tests). Without a lamps source (or after a failed load) there are no posts to wait for.
+   */
   get filled(): boolean {
-    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false);
+    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false) && (this.lamps ? this.lamps.done(this.physics) : !this.lampLoad);
   }
 
   /** Tiles loaded now (ground and seawalls; buildings), and how many each has (tests, perf and the debug readout). */
-  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number } } {
-    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 } };
+  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number }; lamps: { loaded: number; total: number } } {
+    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 }, lamps: this.lamps?.tileCounts ?? { loaded: 0, total: 0 } };
   }
 
   private wake(): void {
@@ -226,6 +268,7 @@ export class MiamiZone {
     this.physics.openZone('miami', miamiZoneCrossings());
     void this.ready();
     this.loadGround();
+    this.loadLamps();
     this.awake = true;
     this.wakes++;
   }
@@ -246,9 +289,12 @@ export class MiamiZone {
         throw error;
       },
     );
-    // And the real ground's table, where the process has one (it never fails a join: without it, the datum).
+    // And the real ground's table and the street lights, where the process has them (neither ever fails a join: without
+    // them, the datum ground and no lamp posts).
     this.loadGround();
-    return this.groundLoad ? Promise.all([this.loading, this.groundLoad]).then(() => undefined) : this.loading;
+    this.loadLamps();
+    const extra = [this.groundLoad, this.lampLoad].filter((p) => p !== null);
+    return extra.length ? Promise.all([this.loading, ...extra]).then(() => undefined) : this.loading;
   }
 
   /** Whether a place link's start at (x, z) needs ready() first: it's in reach and the buildings aren't loaded. */
@@ -282,5 +328,6 @@ export class MiamiZone {
     if (this.awake) this.sleep();
     this.ground?.release(this);
     this.ground = null;
+    this.lamps = null;
   }
 }

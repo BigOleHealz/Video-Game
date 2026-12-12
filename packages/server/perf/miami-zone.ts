@@ -9,6 +9,7 @@
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  *   PERF_LAYOUT=rooms pnpm --filter @game/server perf:miami     # two rooms filling at once, then a drive (F4 #1572)
  *   PERF_LAYOUT=rooms PERF_HOLD=60 ...                          # and both rooms held in Miami 60 s (full GCs in steady state)
+ *   PERF_LAMPS=1 pnpm --filter @game/server perf:miami          # with the street lights' posts (#1440; the built miami/lamps table)
  *
  * On the production box's budget, with the Dockerfile's node flags (F4's gate: two rooms filling, fill p99 under 8 ms,
  * worst under 25 ms; run it 10 times, a full GC lands in the fill only sometimes, #1663):
@@ -17,6 +18,8 @@
  */
 import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
+import type { MiamiLampRecords } from '@game/shared/miami-tables';
+import { MiamiTables, miamiTablesDir } from '../src/miami-tables';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -43,8 +46,10 @@ const run = (room: Room, ticks: number) => {
   return { mean: times.reduce((s, t) => s + t, 0) / times.length, p99: times[Math.floor(times.length * 0.99)]! };
 };
 const fmt = (m: { heap: number; rss: number; buffers: number }) => `heap ${m.heap.toFixed(1)} MB, wasm/buffers ${m.buffers.toFixed(1)} MB, rss ${m.rss.toFixed(0)} MB`;
+// The street lights (PERF_LAMPS=1): the built table (`pnpm assets`), read once for every room (as the server's MiamiTables shares it).
+const lamps: Promise<MiamiLampRecords> | null = process.env.PERF_LAMPS === '1' ? new MiamiTables(miamiTablesDir(undefined) ?? '').lamps() : null;
 const make = (layout: BlockLayout) => {
-  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5 });
+  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5, ...(lamps ? { miamiLamps: () => lamps! } : {}) });
   room.addPlayer();
   room.addPlayer();
   return room;
@@ -228,6 +233,7 @@ const memAwake = mem();
 const colliders = room.sim.physics.zoneBuilt('miami');
 const tiles = room.miami.tiles;
 const meshes = room.sim.physics.zoneMeshCount('miami');
+const posts = room.sim.physics.zonePostCount('miami');
 room.removePlayer(visitor.id);
 run(room, 6 * 30);
 const memAfter = mem();
@@ -236,5 +242,5 @@ room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
-console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders and ${meshes} building meshes (${tiles.ground.loaded} of ${tiles.ground.total} ground tiles, ${tiles.buildings.loaded} of ${tiles.buildings.total} building tiles); the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
+console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders, ${meshes} building meshes and ${posts} lamp posts (${tiles.ground.loaded} of ${tiles.ground.total} ground tiles, ${tiles.buildings.loaded} of ${tiles.buildings.total} building tiles, ${tiles.lamps.loaded} of ${tiles.lamps.total} lamp tiles); the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);

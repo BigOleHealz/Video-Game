@@ -137,6 +137,10 @@ export const PLACES: readonly PlaceSpec[] = [
   // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's
   // businesses; their signs come with #1356).
   { id: 'washington-ave', name: 'Miami: Washington Avenue at Española Way', ...mi(20, -1345), look: mi(10, -1650) },
+  // Española Way's pedestrian lane at its west end, looking east along its wall lanterns and strings of lights (#1440).
+  { id: 'espanola-way', name: 'Miami: Española Way', ...mi(-108, -1357), look: mi(0, -1357) },
+  // Lincoln Road mall west of Washington Avenue, looking east along its pedestrian lamps (#1440).
+  { id: 'lincoln-road', name: 'Miami: Lincoln Road mall', ...mi(-450, -1745), look: mi(-100, -1748) },
   // The Riverwalk on the Miami River's south (Brickell) bank by its mouth, at the wall, looking upriver along the
   // water with Downtown's towers on the right bank and Brickell's on the left.
   // MI2's lazy-destruction test block (world/miami/test-block.ts), on Flamingo Park's grass west of it, facing it. The

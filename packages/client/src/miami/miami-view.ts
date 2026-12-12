@@ -10,7 +10,10 @@ import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
 import { CrossingsView } from './crossings-view';
-import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
+import { browserInflate, MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
+import { MiamiLampsView } from './miami-lamps-view';
+import { readMiamiLamps, type MiamiLampRecords } from '@game/shared/miami-tables';
+import { LampColliders } from '@game/shared/miami-lamp-physics';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -107,6 +110,13 @@ export class MiamiView {
    */
   readonly tables: MiamiTablesClient | null;
 
+  /** The street lights (#1440, miami-lamps-view.ts), once the `miami/lamps` table is in; and its records (the prediction world's posts). */
+  lamps: MiamiLampsView | null = null;
+  lampRecords: MiamiLampRecords | null = null;
+  /** The posts for the prediction world (lamp-physics.ts), as the server's zone makes them: made here, in the lazy chunk. */
+  lampColliders: LampColliders | null = null;
+  private disposed = false;
+
   /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
@@ -115,10 +125,23 @@ export class MiamiView {
   private readonly field: MiamiGroundField | null;
 
   /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). `tables`: Miami's data tables by manifest id. */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup) {
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup, lampNear = fine ? 300 : 150) {
     this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
     this.tables = tables ? new MiamiTablesClient(tables) : null;
+    // The street lights: their table, fetched with the view (a build without it has none).
+    this.tables
+      ?.load('miami/lamps')
+      .then((file) => readMiamiLamps(file, browserInflate))
+      .then((records) => {
+        if (this.disposed) return;
+        this.lampRecords = records;
+        this.lampColliders = new LampColliders(records, groundFieldOf(MIAMI_LANDS));
+        this.lamps = new MiamiLampsView(records, this.field, { near: lampNear });
+        this.lamps.setNight(this.night);
+        this.group.add(this.lamps.group);
+      })
+      .catch((error: unknown) => console.warn('Miami lamps', error));
     this.kit = materials;
     // The coast's rings and the crossings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     const crossings = provideCoast();
@@ -207,15 +230,24 @@ export class MiamiView {
     if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
     this.tables?.update(camera.position.x, camera.position.z);
+    this.lamps?.update(camera.position.x, camera.position.z);
   }
 
+  private night = 0;
+
   setNight(night: number): void {
+    this.night = night;
+    this.lamps?.setNight(night);
     this.far?.setNight(night);
     this.crossings.setNight(night);
   }
 
   dispose(): void {
+    this.disposed = true;
     this.group.removeFromParent();
+    this.lamps?.dispose();
+    this.lamps = null;
+    this.lampRecords = null;
     this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;

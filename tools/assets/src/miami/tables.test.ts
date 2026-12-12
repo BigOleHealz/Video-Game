@@ -8,7 +8,9 @@ import { decodeGroundTile } from '../../../../packages/shared/src/world/miami/gr
 import { MiamiGroundStore } from '../../../../packages/shared/src/world/miami/ground-store';
 import { MiamiPlaces, MiamiPlacesTable, placesMeta, placesTileKey } from '../../../../packages/shared/src/world/miami/places';
 import { tileAt, tileKey } from '../../../../packages/shared/src/world/miami/grid';
-import { miamiToWorld } from '../../../../packages/shared/src/world/miami/frame';
+import { readMiamiLamps } from '../../../../packages/shared/src/world/miami/lamps-table';
+import { MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES } from '../../../../packages/shared/src/world/miami/street-lights';
+import { MIAMI_ORIGIN, miamiToWorld } from '../../../../packages/shared/src/world/miami/frame';
 import { EXTRA_SHIPPED_DATA } from '../../../miami/src/data-hash';
 import { encodeColumns, sourcesSha256, writeMiamiTable } from './container';
 import { MIAMI_TABLES } from './registry';
@@ -128,6 +130,30 @@ describe('Miami tables (#1551)', () => {
     // Open water: no section, nothing to wait for.
     await store.want(a, [123456789]);
     expect(store.size).toBe(0);
+  });
+
+  it('miami/lamps round-trips every lamp into world metres, each in the tile its range says (#1440)', async () => {
+    const src = (JSON.parse(readFileSync(join(repo, 'assets/miami/street-lights.json'), 'utf8')) as { lamps: number[][] }).lamps;
+    const file = built.get('miami/lamps')!;
+    expect(file.records).toBe(src.length);
+    const r = await readMiamiLamps(file, inflate);
+    expect(r.count).toBe(src.length);
+    // Every source row is in the table once, by position (the table is reordered by tile).
+    const key = (x: number, z: number) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
+    const want = new Map(src.map((row) => [key(row[0]! + MIAMI_ORIGIN.x, row[1]! + MIAMI_ORIGIN.z), row]));
+    let found = 0;
+    for (const [k, [a, b]] of r.tiles) {
+      for (let i = a; i < b; i++) {
+        const t = tileAt(r.x[i]!, r.z[i]!);
+        expect(tileKey(t.tx, t.tz)).toBe(k);
+        const row = want.get(key(r.x[i]!, r.z[i]!));
+        if (!row) continue;
+        found++;
+        expect([MIAMI_LAMP_TYPES[r.type[i]!], MIAMI_LAMP_TINTS[r.tint[i]!], r.mapped[i]]).toEqual([MIAMI_LAMP_TYPES[row[3]!], MIAMI_LAMP_TINTS[row[4]!], row[6]]);
+        expect(Math.abs(r.yaw[i]! - row[2]!)).toBeLessThan(1e-3);
+      }
+    }
+    expect(found).toBe(src.length);
   });
 
   it('miami/places round-trips every tile, and the lookup answers by footprint (#1342)', async () => {
