@@ -13,7 +13,7 @@ import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { decodeBlockout } from './index';
 import { BlockoutColliders } from './blockout-physics';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
-import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
+import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, PIER, piersOf, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { navd88ToGameY } from './frame';
 import { MIAMI_PREDICT_REACH, MIAMI_TILE_SLACK } from './residency';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
@@ -318,19 +318,7 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
   });
 
   it("keeps the low bridges' piers out of every road under them, and every pier out of a low bridge's road (F7 #1575)", () => {
-    const blockout = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-    // MI3's asphalt strips (y 0) as segments with their half widths.
-    const strips: [number, number, number, number, number][] = [];
-    for (let i = 0; i + 1 < blockout.streetStart.length; i++) {
-      if (blockout.streetKind[i] !== 0) continue;
-      for (let k = blockout.streetStart[i]!; k + 1 < blockout.streetStart[i + 1]!; k++)
-        strips.push([blockout.streetXz[2 * k]!, blockout.streetXz[2 * k + 1]!, blockout.streetXz[2 * k + 2]!, blockout.streetXz[2 * k + 3]!, blockout.streetWidth[i]! / 2]);
-    }
-    const toSeg = (x: number, z: number, ax: number, az: number, bx: number, bz: number): number => {
-      const [vx, vz] = [bx - ax, bz - az];
-      const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
-      return Math.hypot(x - ax - vx * t, z - az - vz * t);
-    };
+    const strips = mi3Strips();
     // A column's footprint (PIER 1.6 x 1.8) reaches about 1.2 m from its centre.
     const REACH = 1.2;
     let piers = 0;
@@ -349,15 +337,28 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
         }
         if (!isLow(m)) continue;
         piers++;
-        // Only where the deck is high enough for a road under it (a pier beside a street the deck lands on is its abutment's).
+        // The bake's rule (crossings_bake.py pier_clear, PIER_HEADROOM): wherever the deck's soffit is half a metre or more
+        // over the street, a car could pass under it there, so no column stands in it.
         for (const [ax, az, bx, bz, half] of strips)
-          expect(toSeg(b.x, b.z, ax, az, bx, bz) < half + REACH && top > 2, `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} on a street`).toBe(false);
+          expect(toSeg(b.x, b.z, ax, az, bx, bz) < half + REACH && top > PIER_HEADROOM, `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} on a street`).toBe(false);
       }
     expect(piers).toBeGreaterThan(10);
   });
 
+  it('stands one pier where two move out of a clear stretch to its same end (F7 #1575)', () => {
+    // Piers every 10 m; 20 and 30 are both nearer the clear stretch's start (15) than its end (50).
+    const piers = piersOf([{ s0: 0, s1: 100, kind: 'bridge' }], 10, [[15, 50]]);
+    expect(piers.filter((s) => s === 15).length).toBe(1);
+    expect(piers.some((s) => s > 15 && s < 50)).toBe(false);
+    // And no two piers of any carriageway within a pier's length of each other.
+    for (const m of crossings()) {
+      const at = [...m.piers].sort((a, b) => a - b);
+      for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!, m.data.id).toBeGreaterThanOrEqual(PIER.along);
+    }
+  });
+
   it("clears every road a low bridge crosses over or under by a car's headroom (F7 #1575)", () => {
-    // The least: the Alton Road flyover over 5th Street, its start brought down to MI3's flat street (approximations.md).
+    // (MI3's streets under the low bridges are tools/miami/src/crossings-junctions.test.ts's.)
     const HEADROOM = 2.9;
     let crossed = 0;
     for (const a of crossings())
@@ -460,6 +461,27 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     expect(walls).toBeGreaterThan(500);
   });
 });
+
+/** crossings_bake.py PIER_HEADROOM: a deck's soffit this far over a street has room for a road under it. */
+const PIER_HEADROOM = 0.5;
+/** MI3's asphalt strips (y 0) as segments [ax, az, bx, bz, half width]. */
+function mi3Strips(): [number, number, number, number, number][] {
+  const blockout = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+  const strips: [number, number, number, number, number][] = [];
+  for (let i = 0; i + 1 < blockout.streetStart.length; i++) {
+    if (blockout.streetKind[i] !== 0) continue;
+    for (let k = blockout.streetStart[i]!; k + 1 < blockout.streetStart[i + 1]!; k++)
+      strips.push([blockout.streetXz[2 * k]!, blockout.streetXz[2 * k + 1]!, blockout.streetXz[2 * k + 2]!, blockout.streetXz[2 * k + 3]!, blockout.streetWidth[i]! / 2]);
+  }
+  return strips;
+}
+
+/** Distance in plan from (x, z) to the segment a-b. */
+function toSeg(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const [vx, vz] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+  return Math.hypot(x - ax - vx * t, z - az - vz * t);
+}
 
 /** Even-odd point in ring. */
 function insideRing(ring: readonly (readonly [number, number])[], x: number, z: number): boolean {

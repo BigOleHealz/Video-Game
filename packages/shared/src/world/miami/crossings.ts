@@ -315,9 +315,9 @@ const PIER_END_ROOM = 2;
 /**
  * Pier stations along a bridge section: evenly spaced at about the span, none at the abutments themselves. One that
  * falls in a `clear` stretch (another carriageway's road under the deck) moves out to its nearer end, or is left out
- * if that is no longer on the section or in the clear.
+ * if that is no longer on the section or in the clear, or if a pier already stands there.
  */
-function piersOf(sections: readonly CrossingSection[], spanM: number, clear: CarriagewayData['pierClear'] = []): number[] {
+export function piersOf(sections: readonly CrossingSection[], spanM: number, clear: CarriagewayData['pierClear'] = []): number[] {
   const out: number[] = [];
   const inClear = (s: number): readonly [number, number] | undefined => clear.find(([a, b]) => s > a && s < b);
   for (const r of sections) {
@@ -332,6 +332,8 @@ function piersOf(sections: readonly CrossingSection[], spanM: number, clear: Car
         if (!ends.length) continue;
         s = ends.reduce((m, e) => (Math.abs(e - s) < Math.abs(m - s) ? e : m));
       }
+      // Two moved to one clear stretch's end (or one there already) are one pier.
+      if (out.some((o) => Math.abs(o - s) < PIER.along)) continue;
       out.push(s);
     }
   }
