@@ -1,4 +1,4 @@
-import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
+import { BlockoutColliders, type BlockoutPart } from '@game/shared/miami-blockout-physics';
 import { tilesWithin, type MiamiGroundStore } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
 import { tileAt, decodeBlockout, groundFieldOf, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
@@ -13,6 +13,14 @@ import { MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
  */
 export function loadMiamiBlockout(): Promise<MiamiBlockout> {
   return import('@game/shared/miami-blockout').then((m) => decodeBlockout(m.MIAMI_BLOCKOUT_DATA));
+}
+
+/**
+ * The hero hotels' own collider parts (`@game/shared/miami-heroes`: their facade records and footprints, ~20 KB, and the
+ * facade code that makes the parts; the blockout leaves their prisms out). Loaded with the blockout, worked out once.
+ */
+export function loadMiamiHeroes(): Promise<readonly BlockoutPart[]> {
+  return import('@game/shared/miami-heroes').then((m) => m.shippedHeroParts());
 }
 
 /**
@@ -69,7 +77,8 @@ const GROUND_TILE_REACH = 600;
  *
  * It holds the ground's colliders (Physics.openZone and fillZone: the coast's ground and its seawalls) and, from MI3,
  * every building's (a few triangle meshes a tile, world/miami/blockout-physics.ts, from the blockout data this module
- * imports; the meshes aren't kept: Rapier holds its own copy). Waking makes nothing: the ground, seawalls and buildings
+ * imports; the meshes aren't kept: Rapier holds its own copy), the hero hotels each as a part of its own, made from
+ * their facade records (loadMiamiHeroes, deco-facade.ts heroColliders, issue #1573). Waking makes nothing: the ground, seawalls and buildings
  * come a fixed share a tick, nearest the players first, and at once within BUILD_NOW of one; the buildings' data loads
  * at the first wake, between ticks (loadMiamiBlockout). Measured (perf/miami-zone.ts, a 4-core cloud dev box,
  * 2026-12-11, after the warm-up's prime): the wake tick 3.4 to 4 ms, a place link's join 6 to 8 ms, then ~540 ticks
@@ -236,9 +245,9 @@ export class MiamiZone {
    */
   ready(): Promise<void> {
     if (!this.present) return Promise.resolve();
-    this.loading ??= this.load().then(
-      (d) => {
-        if (!this.disposed) this.colliders = new BlockoutColliders(d, groundFieldOf(this.physics.lands));
+    this.loading ??= Promise.all([this.load(), loadMiamiHeroes()]).then(
+      ([d, heroes]) => {
+        if (!this.disposed) this.colliders = new BlockoutColliders(d, heroes, groundFieldOf(this.physics.lands));
       },
       (error: unknown) => {
         // A later wake (or join) tries again rather than holding a failed load for good.

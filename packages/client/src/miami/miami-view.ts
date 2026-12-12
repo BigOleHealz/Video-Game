@@ -4,6 +4,7 @@ import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import { decodeBlockout, groundFieldOf, type MiamiGroundField, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
+import { DecoHeroesView, type DecoContext } from './deco-heroes-view';
 import { provideCoast } from './coast';
 import { miamiTestHill } from '@game/shared/miami-ground';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
@@ -40,6 +41,8 @@ export interface MiamiMaterials {
   sand: THREE.Material;
   grass: THREE.Material;
   seawall?: THREE.Material;
+  /** The city kit's surfaces and the tier, for the hero hotels (deco-heroes-view.ts). Absent: no heroes. */
+  deco?: DecoContext;
 }
 
 /**
@@ -52,9 +55,10 @@ export interface MiamiBlockoutLoaded {
 }
 
 export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
-  const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
+  // The heroes' collider parts too: their colliders are their own (the server's zone loads the same).
+  const [{ MIAMI_BLOCKOUT_DATA }, heroes] = await Promise.all([import('@game/shared/miami-blockout'), import('@game/shared/miami-heroes')]);
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-  return { data, colliders: new BlockoutColliders(data, groundFieldOf(MIAMI_LANDS)) };
+  return { data, colliders: new BlockoutColliders(data, heroes.shippedHeroParts(), groundFieldOf(MIAMI_LANDS)) };
 }
 
 /**
@@ -91,6 +95,8 @@ export class MiamiView {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly apron: { dispose(): void } | null;
+  /** The hero hotels (MI5), built over a few frames. */
+  readonly heroes: DecoHeroesView | null;
   /** The blockout over the ground, once attached (attachBlockout: within MIAMI_ZONE_REACH, its data loaded). */
   blockout: MiamiBlockoutView | null = null;
   /** The ground and massing past the far plane (miami-far.ts), with the blockout. Register it as a far layer. */
@@ -126,6 +132,8 @@ export class MiamiView {
     this.group.add(this.crossings.group);
     this.job = this.build(layout);
     const m = MIAMI_APRON_MARGIN;
+    this.heroes = materials.deco ? new DecoHeroesView(materials.deco) : null;
+    if (this.heroes) this.group.add(this.heroes.group);
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_SEA.north - m, south: MIAMI_CHANNEL.south }, LOW_SEA_BOX)) : null;
   }
 
@@ -205,6 +213,8 @@ export class MiamiView {
     // Only the tiles out to the far plane and a margin (past it the far proxy draws Miami): F4 #1572.
     if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left(), camera.far + MIAMI_VIEW_MARGIN);
     if (!this.job && this.far && left() > 0) this.far.step(left());
+    // The hero hotels' detail range (MI5).
+    this.heroes?.update(camera.position.x, camera.position.z);
     this.far?.update(camera);
     this.tables?.update(camera.position.x, camera.position.z);
   }
@@ -216,6 +226,7 @@ export class MiamiView {
 
   dispose(): void {
     this.group.removeFromParent();
+    this.heroes?.dispose();
     this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;

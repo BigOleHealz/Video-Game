@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
+import { shippedHeroParts } from '@game/shared/miami-heroes';
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import { CITY_WITH_BASE, decodeBlockout, initPhysics, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, resolvePlace, TICK_DT, tileAt, tileKey, boxDistance2, MIAMI_SEA, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK } from '@game/shared';
 
@@ -45,7 +46,7 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     expect(room.miami.filled).toBe(true);
     // Only the tiles round the player (F4 #1572): a fraction of Miami's buildings and ground.
     expect(physics.zoneMeshCount('miami')).toBeGreaterThan(nearStart);
-    expect(physics.zoneMeshCount('miami')).toBeLessThan(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).meshCount / 3);
+    expect(physics.zoneMeshCount('miami')).toBeLessThan(new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA), shippedHeroParts()).meshCount / 3);
     expect(room.miami.tiles.ground.loaded).toBeLessThan(room.miami.tiles.ground.total / 3);
     // Standing on the slab, not sunk into the sea.
     expect(room.sim.players.get(visitor.id)!.y).toBeGreaterThan(-0.2);

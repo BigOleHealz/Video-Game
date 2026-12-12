@@ -106,8 +106,9 @@ export function stepJump(pid: number, p: PlayerState, lands: readonly Land[], ph
   p.z = resolved.z;
   if (tick >= JUMP_TICKS) {
     // Down at take-off height: the walk's ground snap takes it from here. Over a bridge's deck that falls away below (the
-    // far leaf, across the gap) they drop onto it instead of popping down.
-    p.y = ground;
+    // far leaf, across the gap) they drop onto it instead of popping down. Over a floor higher than that (a pool deck, a
+    // low wall: physics.ts zone floors) they stand on it, never in it.
+    p.y = Math.max(ground, physics.floorAt(p.x, p.z, ground));
     const deck = physics.slopeAt(p.x, p.z, ground);
     if (deck !== undefined && deck < ground - STEP_DOWN) {
       p.mode = MoveMode.Fall;

@@ -12,6 +12,7 @@ import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS, MIAMI_CROSSINGS_DATA } from './crossings-data';
 import { decodeBlockout } from './index';
 import { BlockoutColliders } from './blockout-physics';
+import { shippedHeroParts } from './hero-solids';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
 import { miamiPlaceExact, navd88ToGameY } from './frame';
@@ -517,7 +518,7 @@ describe('driving the crossings end to end (AC5)', () => {
     sim = new Simulation(layout);
     // The zone whole, as a player's arrival makes it: ground, seawalls, crossings and every building.
     sim.physics.buildZone('miami', zoneCrossings(crossings()));
-    new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA)).build(sim.physics, [], Infinity, Infinity);
+    new BlockoutColliders(decodeBlockout(MIAMI_BLOCKOUT_DATA), shippedHeroParts()).build(sim.physics, [], Infinity, Infinity);
   }, 120_000);
 
   /**

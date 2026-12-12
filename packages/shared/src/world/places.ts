@@ -153,6 +153,12 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'bay-skyline', name: 'Miami: the Brickell skyline across the water from Brickell Key', ...mi(-5346, 1143), look: mi(-5830, 1230) },
   // Out on Biscayne Bay south-east of Brickell Key, looking north-west at Brickell Key, Brickell and Downtown.
   { id: 'bay', name: 'Miami: Biscayne Bay, the skyline from the water', ...mi(-4950, 1550), look: mi(-5750, 900), sea: true },
+  // Miami's first four hero hotels (MI5, assets/miami/facades): across Ocean Drive from each front, looking at it. In
+  // packet-local metres (from Ocean Drive and 5th), placed by the frame's miamiToWorld.
+  { id: 'coloni', name: 'Miami: The Coloni (Colony Hotel, 736 Ocean Drive)', ...mi(80, -302), look: mi(49, -308) },
+  { id: 'breakwaiter', name: 'Miami: The Breakwaiter (Breakwater, 940 Ocean Drive)', ...mi(140, -578), look: mi(102, -585) },
+  { id: 'brooklyner', name: 'Miami: The Brooklyner pool deck (Clevelander, 1020 Ocean Drive)', ...mi(145, -663), look: mi(100, -674) },
+  { id: 'cardoza', name: 'Miami: The Cardoza (Cardozo, 1300 Ocean Drive)', ...mi(194, -1048), look: mi(182, -1051) },
   // Miami's crossings (MI4, world/miami/crossings.ts; spots from assets/miami/crossings.json). Each starts on a low deck
   // or the road on land at a span's foot, looking up to it: place-links.test keeps starts under 8 m.
   { id: 'macarthur', name: 'Miami: MacArthur Causeway, at the foot of its west bridge looking up to the crest', ...mi(-4569, -1319), look: mi(-4946, -1356) },

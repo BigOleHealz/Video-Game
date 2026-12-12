@@ -5,6 +5,7 @@ import { CITY_WITH_BASE } from '../military';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
 import { BlockoutColliders } from './blockout-physics';
+import { shippedHeroParts } from './hero-solids';
 import { COAST_PIECES } from './coast-data';
 import { COAST_LANDINGS } from './crossings-data';
 import { miamiToWorld } from './frame';
@@ -92,7 +93,7 @@ describe("Miami's tile residency (residency.ts, F4 #1572)", () => {
     ] as const) {
       const physics = new PhysicsWorld(CITY_WITH_BASE);
       const idle = physics.colliderCount;
-      const buildings = new BlockoutColliders(d);
+      const buildings = new BlockoutColliders(d, shippedHeroParts());
       physics.openZone('miami');
       const free = reach + MIAMI_TILE_SLACK;
       let most = 0;
@@ -144,7 +145,7 @@ describe("Miami's tile residency (residency.ts, F4 #1572)", () => {
 
   it("splits every building's collider into parts under the triangle budget, between its blocks", () => {
     const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-    const buildings = new BlockoutColliders(d);
+    const buildings = new BlockoutColliders(d, shippedHeroParts());
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     physics.openZone('miami');
     // A budget of 150: a tick never takes more than one part past it (the biggest single block is ~320 triangles).

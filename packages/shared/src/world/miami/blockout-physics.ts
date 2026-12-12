@@ -1,6 +1,8 @@
+import type { ZoneFloor } from '../../physics';
 import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, type MiamiBlockout } from './blockout';
 import { tileCentre } from './grid';
 import { miamiBaseY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
+import { MIAMI_HERO_IDS } from './heroes';
 import { boxDistance2, TileResidency, type TileBox } from './residency';
 
 /**
@@ -19,6 +21,8 @@ export interface ZoneMesh {
   z: number;
   vertices: Float32Array;
   indices: Uint32Array;
+  /** Low solids' raised floors (hero-solids.ts; physics.ts floorAt stands anyone inside one on its top). */
+  floors?: readonly ZoneFloor[];
 }
 
 /** Buffers a caller keeps between meshes (BlockoutColliders): grown as needed, never shrunk. */
@@ -192,7 +196,14 @@ interface Part {
   triangles: number;
   /** Its prisms' plan box. */
   box: TileBox;
+  /** A hero hotel's own collider (hero-solids.ts heroPartsOf, from its facade record) instead of prisms. */
+  hero?: ZoneMesh;
+  /** The hero's footprint id (heroes only). */
+  heroId?: string;
 }
+
+/** A collider part: a tile's prisms, or a hero's own mesh (hero-solids.ts). */
+export type { Part as BlockoutPart };
 
 /** A prism's triangles in blockoutTileMesh: two a wall edge, and its cap (and underside) about a triangle a vertex. */
 export function prismTriangles(d: MiamiBlockout, p: number): number {
@@ -203,7 +214,10 @@ export function prismTriangles(d: MiamiBlockout, p: number): number {
 
 const PARTS = new WeakMap<MiamiBlockout, { parts: readonly Part[]; tiles: ReadonlyMap<number, readonly Part[]>; boxes: ReadonlyMap<number, TileBox> }>();
 
-/** The blockout's parts, by tile, and each tile's box (worked out once a decode: the server's rooms and wakes share it). */
+/**
+ * The blockout's parts, by tile, and each tile's box (worked out once a decode: the server's rooms and wakes share it).
+ * The heroes (MIAMI_HERO_IDS) are left out: their colliders are their own parts, from their facade records.
+ */
 function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap<number, readonly Part[]>; boxes: ReadonlyMap<number, TileBox> } {
   const known = PARTS.get(d);
   if (known) return known;
@@ -215,6 +229,7 @@ function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap
     tiles.set(tile, list);
     let part: Part | null = null;
     for (const b of buildings) {
+      if (MIAMI_HERO_IDS.has(d.ids[b]!)) continue;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
         const t = prismTriangles(d, p);
         if (!part || (part.triangles > 0 && part.triangles + t > PART_TRIANGLES)) {
@@ -276,15 +291,31 @@ export class BlockoutColliders {
   private buffers: MeshScratch | null = null;
   private scratch = new Float64Array(0);
 
-  /** `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the buildings stand on. */
+  /**
+   * `heroes`: the hero hotels' own parts (hero-solids.ts heroPartsOf, from `@game/shared/miami-heroes`): partsOf leaves
+   * their prisms out, so each must have some; they load and free with their tile like the rest. `field`: Miami's ground
+   * heights (ground.ts; groundFieldOf the layout's lands), which the buildings stand on (the heroes on the datum until a
+   * field ships with heights under them).
+   */
   constructor(
     private readonly d: MiamiBlockout,
+    heroes: readonly Part[],
     private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
   ) {
+    const have = new Set(heroes.map((h) => h.heroId));
+    for (const id of MIAMI_HERO_IDS) if (!have.has(id)) throw new Error(`Miami hero ${id} needs its collider parts (heroPartsOf)`);
     const p = partsOf(d);
-    this.parts = p.parts;
-    this.tiles = p.tiles;
-    this.residency = new TileResidency(p.boxes);
+    // The shared tables stay as decoded; this instance's join the heroes to their tiles (and grow those tiles' boxes).
+    const tiles = new Map<number, readonly Part[]>(p.tiles);
+    const boxes = new Map<number, TileBox>(p.boxes);
+    for (const h of heroes) {
+      tiles.set(h.tile, [...(tiles.get(h.tile) ?? []), h]);
+      const b = boxes.get(h.tile);
+      boxes.set(h.tile, b ? { west: Math.min(b.west, h.box.west), east: Math.max(b.east, h.box.east), north: Math.min(b.north, h.box.north), south: Math.max(b.south, h.box.south) } : { ...h.box });
+    }
+    this.parts = [...p.parts, ...heroes];
+    this.tiles = tiles;
+    this.residency = new TileResidency(boxes);
   }
 
   /** How many meshes it makes in all. */
@@ -365,7 +396,7 @@ export class BlockoutColliders {
       if (d[k]! >= now2 ? spent + part.triangles > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
       taken++;
-      const mesh = prismsMesh(this.d, part.key, part.tile, part.prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
+      const mesh = part.hero ?? prismsMesh(this.d, part.key, part.tile, part.prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
       if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }
     if (taken) {

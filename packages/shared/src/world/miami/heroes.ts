@@ -1,11 +1,4 @@
-/**
- * Real Miami's hero buildings (docs/MIAMI-ISLAND.md, "Buildings": the landmarks with hand-built facades, MI5 on): the
- * blockout's ids whose plain massing the client leaves out because a hero view draws them. Their colliders stay
- * (blockout-physics.ts). Empty until the first hero lands.
- */
-export const MIAMI_HERO_IDS: ReadonlySet<string> = new Set();
+/** Hero hotel ids (hero-list.ts), left out of the blockout. */
+export const MIAMI_HERO_IDS: ReadonlySet<string> = new Set(['sb-w435587753', 'sb-w380875541', 'sb-w688392280', 'sb-w380861903']);
 
-/** True for a building id a hero view draws (the blockout draws no massing for it). */
-export function isMiamiHero(id: string): boolean {
-  return MIAMI_HERO_IDS.has(id);
-}
+export const isMiamiHero = (id: string): boolean => MIAMI_HERO_IDS.has(id);

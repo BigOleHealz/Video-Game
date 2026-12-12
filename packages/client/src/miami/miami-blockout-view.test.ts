@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { BlockoutColliders, blockoutColliderParts } from '@game/shared/miami-blockout-physics';
+import { blockoutColliderParts } from '@game/shared/miami-blockout-physics';
 import { decodeBlockout, districtOfTile, tileOf, MIAMI_HERO_IDS, MIAMI_LANDS, CITY_WITH_BASE, miamiToWorld, tileCentre } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { MiamiBlockoutView } from './miami-blockout-view';
@@ -11,7 +11,6 @@ const material = () => new THREE.MeshBasicNodeMaterial();
 const materials = () => ({ asphalt: material(), paving: material(), grass: material(), sand: material(), massing: material() });
 
 describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
-  afterEach(() => (MIAMI_HERO_IDS as Set<string>).clear());
 
   it('builds tiles nearest the camera first, a few a frame, then everything, each mesh one draw within the vertex-buffer limit', () => {
     const view = new MiamiBlockoutView(d, materials());
@@ -28,7 +27,7 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(box.min.x - 600 < at.x && box.max.x + 600 > at.x && box.min.z - 600 < at.z && box.max.z + 600 > at.z).toBe(true);
     view.buildAll();
     expect(view.pending).toBe(0);
-    expect(view.counts.buildings).toBe(d.ids.length);
+    expect(view.counts.buildings + view.counts.heroesSkipped).toBe(d.ids.length);
     expect(view.counts.streets).toBe(d.streetKind.length);
     for (const m of view.group.children as THREE.Mesh[]) expect(Object.keys(m.geometry.attributes).length).toBeLessThanOrEqual(8);
     // Under 300k triangles for every building, street and park in Miami.
@@ -82,16 +81,13 @@ describe("real Miami's blockout view (docs/MIAMI-ISLAND.md, MI3)", () => {
     view.dispose();
   });
 
-  it("draws no massing for a hero (its own view draws it), and keeps the hero's collider", () => {
-    const hero = 'sb-w688392280';
-    (MIAMI_HERO_IDS as Set<string>).add(hero);
+  it('draws no massing for a hero (its own view, deco-heroes-view.ts, draws it)', () => {
     const view = new MiamiBlockoutView(d, materials());
     view.buildAll();
-    expect(view.counts.heroesSkipped).toBe(1);
-    expect(view.counts.buildings).toBe(d.ids.length - 1);
+    expect(MIAMI_HERO_IDS.size).toBeGreaterThanOrEqual(4);
+    expect(view.counts.heroesSkipped).toBe(MIAMI_HERO_IDS.size);
+    expect(view.counts.buildings).toBe(d.ids.length - MIAMI_HERO_IDS.size);
     view.dispose();
-    // The collider mesh still holds every building (blockout-physics.ts doesn't look at heroes).
-    expect(new BlockoutColliders(d).meshCount).toBeGreaterThan(0);
   });
 
   it('draws the ground as each land polygon, the beach with its slope, and seawalls only where the land meets the water', () => {

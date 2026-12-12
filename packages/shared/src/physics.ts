@@ -183,6 +183,18 @@ interface StepTop {
   ground: boolean;
 }
 const STEP_SKIP: StepTop = { skip: true, upright: false, top: -Infinity, bottom: -Infinity, ground: false };
+/**
+ * A zone mesh's raised floor (addZoneMesh): a low solid's plan (`rings`, world x/z: the outline, then holes, even-odd)
+ * and its top (game y), with its box. floorAt stands anyone inside it on the top.
+ */
+export interface ZoneFloor {
+  rings: readonly (readonly (readonly [number, number])[])[];
+  top: number;
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+}
 /** The broad phase's AABB query as Rapier's World wrapper calls it, with the visitor on handles (no Collider made). */
 interface RawBroadPhase {
   collidersWithAabbIntersectingAabb(narrowPhase: unknown, bodies: unknown, colliders: unknown, centre: unknown, half: unknown, visit: (handle: number) => boolean): void;
@@ -1082,6 +1094,11 @@ export class PhysicsWorld {
       const road = tunnelRoadAt(x, z, ref ?? Infinity);
       if (road !== undefined) return road;
     }
+    // On a zone mesh's raised floor (a hero hotel's pool deck, low wall or porch): its top, never inside it.
+    if (this.zoneFloors.size) {
+      const top = this.zoneFloorAt(x, z);
+      if (top !== undefined) return top;
+    }
     // On Miami's land with height data: its one ground (nothing to ask without data: the datum is street level).
     if (this.miamiGround) {
       for (const l of this.zoneLands.get('miami')!) if (l.kind !== 'bridge' && insideLand(l, x, z)) return miamiGroundY(x, z, this.miamiGround);
@@ -1713,13 +1730,40 @@ export class PhysicsWorld {
    * aircraft and shots, and stood on at its roofs). freeZone frees it with the zone, removeZoneMesh on its own. False if
    * the zone isn't open or the key is in.
    */
-  addZoneMesh(zone: NonNullable<Land['zone']>, mesh: { key: number; x: number; z: number; vertices: Float32Array; indices: Uint32Array }): boolean {
+  addZoneMesh(zone: NonNullable<Land['zone']>, mesh: { key: number; x: number; z: number; vertices: Float32Array; indices: Uint32Array; floors?: readonly ZoneFloor[] }): boolean {
     if (!this.zonesOpen.has(zone) || !mesh.indices.length) return false;
     const tiles = this.zoneMeshes.get(zone) ?? this.zoneMeshes.set(zone, new Map()).get(zone)!;
     if (tiles.has(mesh.key)) return false;
     tiles.set(mesh.key, this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z)));
+    if (mesh.floors?.length) this.zoneFloors.set(mesh.key, mesh.floors);
     this.dirty = true;
     return true;
+  }
+
+  /**
+   * The raised floors of the zone's meshes now in (addZoneMesh's `floors`), by mesh key: low solids a jump can end
+   * inside (a mesh is hollow, and a jump comes down at its take-off height), which floorAt stands anyone inside on.
+   */
+  private readonly zoneFloors = new Map<number, readonly ZoneFloor[]>();
+
+  /** The top of the highest zone floor over (x, z), or undefined where none is. */
+  private zoneFloorAt(x: number, z: number): number | undefined {
+    let top: number | undefined;
+    for (const floors of this.zoneFloors.values()) {
+      for (const f of floors) {
+        if (x < f.west || x > f.east || z < f.north || z > f.south || (top !== undefined && f.top <= top)) continue;
+        let inside = false;
+        for (const ring of f.rings) {
+          for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const [xi, zi] = ring[i]!;
+            const [xj, zj] = ring[j]!;
+            if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+          }
+        }
+        if (inside) top = f.top;
+      }
+    }
+    return top;
   }
 
   /** Frees one of a zone's meshes (addZoneMesh) by its key. False if it held none. */
@@ -1729,6 +1773,7 @@ export class PhysicsWorld {
     if (!tiles || !c) return false;
     this.world.removeCollider(c, false);
     tiles.delete(key);
+    this.zoneFloors.delete(key);
     this.dirty = true;
     return true;
   }
@@ -1746,7 +1791,10 @@ export class PhysicsWorld {
   private freeZoneMeshes(zone: NonNullable<Land['zone']>): void {
     const tiles = this.zoneMeshes.get(zone);
     if (!tiles) return;
-    for (const c of tiles.values()) this.world.removeCollider(c, false);
+    for (const [key, c] of tiles) {
+      this.world.removeCollider(c, false);
+      this.zoneFloors.delete(key);
+    }
     this.zoneMeshes.delete(zone);
     this.dirty = true;
   }

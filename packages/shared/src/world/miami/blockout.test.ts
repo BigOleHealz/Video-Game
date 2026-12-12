@@ -6,7 +6,9 @@ import { placeStart } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, bridgeHoles, decodeBlockout, prismCap, prismRings, ringArea2 } from './blockout';
 import { BlockoutColliders, blockoutMeshes } from './blockout-physics';
+import { MIAMI_HERO_FOOTPRINTS, MIAMI_HERO_RECORDS } from './hero-data';
 import { isMiamiHero, MIAMI_HERO_IDS } from './heroes';
+import { heroPartsOf } from './hero-solids';
 import { miamiToWorld } from './frame';
 import { MIAMI_LANDS } from './lands';
 
@@ -16,6 +18,7 @@ const OCEAN_DRIVE = miamiToWorld(80, -335);
 beforeAll(() => initPhysics());
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+const heroes = { records: MIAMI_HERO_RECORDS, footprints: MIAMI_HERO_FOOTPRINTS };
 
 describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('decodes once, with every building, street and park consistent', () => {
@@ -53,7 +56,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
   it('makes every building solid while the zone is built, a few meshes a tile, and frees them all with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
-    const colliders = new BlockoutColliders(d);
+    const colliders = new BlockoutColliders(d, heroPartsOf(heroes));
     // Not before the zone is built.
     expect(colliders.build(physics, [OCEAN_DRIVE], 1000)).toBe(0);
     physics.buildZone('miami');
@@ -65,7 +68,7 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     while (!colliders.done(physics)) colliders.build(physics, [{ x: 0, z: 0 }], 20_000);
     expect(physics.zoneMeshCount('miami')).toBe(colliders.meshCount);
     expect(physics.colliderCount).toBe(ground + colliders.meshCount);
-    // The Clevelander's wall stops a shot along Ocean Drive's sidewalk; its roof is stood on at its height.
+    // The Clevelander's wall (its own hero collider, MI5) stops a shot along Ocean Drive's sidewalk; its roof is stood on.
     const b = d.ids.indexOf('sb-w688392280');
     expect(b).toBeGreaterThanOrEqual(0);
     // A point inside it: the middle of its roof's first triangle.
@@ -113,8 +116,9 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     }
   });
 
-  it('starts with no heroes: a hero id is solid but drawn by its own view', () => {
-    expect(MIAMI_HERO_IDS.size).toBe(0);
-    expect(isMiamiHero('sb-w688392280')).toBe(false);
+  it('knows MI5 hero hotels by their blockout ids: each is in the data, and the massing leaves them to the hero view', () => {
+    expect(MIAMI_HERO_IDS.size).toBeGreaterThanOrEqual(4);
+    expect(isMiamiHero('sb-w688392280')).toBe(true);
+    for (const id of MIAMI_HERO_IDS) expect(d.ids.indexOf(id), id).toBeGreaterThanOrEqual(0);
   });
 });
