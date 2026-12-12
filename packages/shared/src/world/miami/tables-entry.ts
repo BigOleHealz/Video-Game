@@ -6,3 +6,4 @@ export * from './tables';
 export * from './ground-pack';
 export * from './ground-store';
 export * from './places';
+export * from './furniture';

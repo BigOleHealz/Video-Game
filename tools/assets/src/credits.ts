@@ -225,7 +225,7 @@ export const CREDITS_MANUAL: Record<string, CreditEntry[]> = {
     { title: 'Final Stand (home screen theme)', author: 'Big Ole Healz, made with Suno', license: 'Supplied by the artist', url: '' },
   ],
   mapData: [
-    { title: 'Map data for Miami: building footprints, streets, rail, parks and land use', author: '© OpenStreetMap contributors, via Overture Maps', license: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' },
+    { title: 'Map data for Miami: building footprints, streets, rail, parks, land use, bus stops and street lamps', author: '© OpenStreetMap contributors, via Overture Maps', license: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' },
     { title: '2021 Miami-Dade ITD Lidar (building heights and ground levels)', author: 'NOAA Office for Coastal Management', license: 'CC0 1.0', url: 'https://www.fisheries.noaa.gov/inport/item/76028' },
     { title: 'Continually Updated Shoreline Product (Miami shoreline)', author: 'NOAA National Geodetic Survey', license: 'Public domain', url: 'https://www.fisheries.noaa.gov/inport/item/60812' },
     { title: 'Miami shops, bars and restaurants (categories and positions only; names generated)', author: 'Overture Maps Foundation places, release 2026-11-18.0', license: 'CDLA Permissive 2.0', url: 'https://cdla.dev/permissive-2-0/' },
