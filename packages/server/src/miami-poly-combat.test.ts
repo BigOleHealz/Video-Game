@@ -265,6 +265,19 @@ describe('a Miami tower topples', () => {
     room.dispose();
   }, 120_000);
 
+  it('worn down evenly all round (TOPPLE_AT dir 4), a tower comes straight down instead of toppling', async () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    const d = room.sim.destruction;
+    await wakeAt(room, polyAt(TOWER), 40);
+    expect(room.knockOutHalfBase(TOWER, 4)).toBeGreaterThan(0);
+    const mine = d.building(polyIndex(TOWER))!;
+    expect(d.topples.size).toBe(0);
+    for (let t = 0; t < 10; t++) room.step();
+    expect(d.downIn(mine)).toBe(mine.count);
+    expect(d.mound(mine)?.yaw).toBe(mine.poly!.frame.yaw);
+    room.dispose();
+  }, 120_000);
+
   it('into a lower neighbour: the neighbour is cut only when the block reaches it, and breaks there', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
     const d = room.sim.destruction;
