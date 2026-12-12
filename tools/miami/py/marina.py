@@ -27,7 +27,9 @@ MARGIN = 40.0
 
 def build() -> str:
     data = json.loads(LANDUSE.read_text())
-    ox, oz = data["meta"]["frame"]["miamiOrigin"]
+    # landuse.json is packet-local since #1644 (meta.frame "packet-local"); older copies were world with meta.frame.miamiOrigin.
+    frame = data["meta"]["frame"]
+    ox, oz = (0.0, 0.0) if frame == "packet-local" else frame["miamiOrigin"]
     items = data["items"]
     marina = next(i for i in items if i.get("osm") == MARINA)
     park = next(i for i in items if i.get("osm") == SOUTH_POINTE)

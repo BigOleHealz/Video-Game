@@ -1,7 +1,7 @@
 {
  "meta": {
   "description": "The 28 South Beach landmark additions of Codex handoff 2 (#1333): rows in landmark shape, the 16 packet outlines against ours, the lifeguard and address cross-checks.",
-  "frame": "packet-local metres: x = E - 587042.3982486561, z = 2851015.7623790684 - N (UTM 17N); world = local + MIAMI_ORIGIN (landmarks.json holds the world copy)",
+  "frame": "packet-local",
   "packetFrame": {
    "utmOriginE": 587042.3982486561,
    "utmOriginN": 2851015.7623790684,

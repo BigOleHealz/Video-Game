@@ -12,8 +12,9 @@ const SHARED = join(ROOT, 'packages/shared/src/world/miami');
 
 describe('Miami Beach Marina data (#1510)', () => {
   it('takes its pier lines and outline from OSM as shipped (landuse.json), packet-local, within a centimetre', () => {
-    const data = JSON.parse(readFileSync(join(ROOT, 'assets/miami/landuse.json'), 'utf8')) as { meta: { frame: { miamiOrigin: [number, number] } }; items: { osm?: string; outline?: [number, number][]; points?: [number, number][] }[] };
-    const [ox, oz] = data.meta.frame.miamiOrigin;
+    const data = JSON.parse(readFileSync(join(ROOT, 'assets/miami/landuse.json'), 'utf8')) as { meta: { frame: 'packet-local' | { miamiOrigin: [number, number] } }; items: { osm?: string; outline?: [number, number][]; points?: [number, number][] }[] };
+    // Packet-local since #1644; older copies were world with the origin in meta.
+    const [ox, oz] = data.meta.frame === 'packet-local' ? [0, 0] : data.meta.frame.miamiOrigin;
     const byOsm = new Map(data.items.map((i) => [i.osm, i.outline ?? i.points]));
     expect(MARINA_PIER_LINES.length).toBeGreaterThanOrEqual(25);
     for (const [osm, pts] of [...MARINA_PIER_LINES, ['w76684742', MARINA_OUTLINE] as const]) {
@@ -28,8 +29,8 @@ describe('Miami Beach Marina data (#1510)', () => {
   });
 
   it("takes Miamarina's and the river's piers, outline and boatyards from OSM as shipped (#1511), within a centimetre", () => {
-    const data = JSON.parse(readFileSync(join(ROOT, 'assets/miami/landuse.json'), 'utf8')) as { meta: { frame: { miamiOrigin: [number, number] } }; items: { osm?: string; outline?: [number, number][]; points?: [number, number][] }[] };
-    const [ox, oz] = data.meta.frame.miamiOrigin;
+    const data = JSON.parse(readFileSync(join(ROOT, 'assets/miami/landuse.json'), 'utf8')) as { meta: { frame: 'packet-local' | { miamiOrigin: [number, number] } }; items: { osm?: string; outline?: [number, number][]; points?: [number, number][] }[] };
+    const [ox, oz] = data.meta.frame === 'packet-local' ? [0, 0] : data.meta.frame.miamiOrigin;
     const byOsm = new Map(data.items.map((i) => [i.osm, i.outline ?? i.points]));
     const all = [...MIAMARINA_PIERS.map(([osm, , pts]) => [osm, pts] as const), ...RIVER_PIERS, ...RIVER_YARDS, ['w160029012', MIAMARINA_OUTLINE] as const];
     expect(all.length).toBeGreaterThanOrEqual(20);

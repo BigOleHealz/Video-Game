@@ -1,5 +1,6 @@
 {
-  "about": "Which roads make up each Miami crossing (MI4, docs/MIAMI-ISLAND.md). crossings.py routes each carriageway through assets/miami/streets.json (OSM via Overture) from `from` to `to` (world metres) over items whose name or ref matches one of `names`, samples NOAA 2021 LiDAR along it and writes assets/miami/crossings.json. Everything not measured is an estimate and says so (`*Source` fields). Deck samples from the research packets (bridge-deck-controls.csv, islands/island-bridge-decks.csv) are re-stationed onto whichever carriageway passes within 6 m of them, as test controls.",
+  "frame": "packet-local",
+  "about": "Which roads make up each Miami crossing (MI4, docs/MIAMI-ISLAND.md). crossings.py routes each carriageway through assets/miami/streets.json (OSM via Overture) from `from` to `to` (packet-local metres) over items whose name or ref matches one of `names`, samples NOAA 2021 LiDAR along it and writes assets/miami/crossings.json. Everything not measured is an estimate and says so (`*Source` fields). Deck samples from the research packets (bridge-deck-controls.csv, islands/island-bridge-decks.csv) are re-stationed onto whichever carriageway passes within 6 m of them, as test controls.",
   "crossings": [
     {
       "id": "macarthur",
@@ -15,12 +16,12 @@
             "I 395"
           ],
           "from": [
-            -1545.0,
-            -9357.0
+            -6045.0,
+            -1169.0
           ],
           "to": [
-            3587.0,
-            -8150.0
+            -913.0,
+            38.0
           ],
           "lanes": 3,
           "ends": [
@@ -44,12 +45,12 @@
             "I 395"
           ],
           "from": [
-            3534.0,
-            -8167.0
+            -966.0,
+            21.0
           ],
           "to": [
-            -1737.0,
-            -9471.0
+            -6237.0,
+            -1283.0
           ],
           "lanes": 3,
           "ends": [
@@ -104,12 +105,12 @@
             "Brickell Avenue"
           ],
           "from": [
-            -1325.0,
-            -7464.0
+            -5825.0,
+            724.0
           ],
           "to": [
-            -1305.0,
-            -7735.0
+            -5805.0,
+            453.0
           ],
           "lanes": 4,
           "ends": [
@@ -144,12 +145,12 @@
             "South Miami Avenue"
           ],
           "from": [
-            -1682.0,
-            -7727.0
+            -6182.0,
+            461.0
           ],
           "to": [
-            -1680.0,
-            -7448.0
+            -6180.0,
+            740.0
           ],
           "lanes": 2,
           "ends": [
@@ -164,12 +165,12 @@
             "South Miami Avenue"
           ],
           "from": [
-            -1662.0,
-            -7486.0
+            -6162.0,
+            702.0
           ],
           "to": [
-            -1670.0,
-            -7731.0
+            -6170.0,
+            457.0
           ],
           "lanes": 2,
           "ends": [
@@ -204,12 +205,12 @@
             "Brickell Key Drive"
           ],
           "from": [
-            -1268.0,
-            -7177.0
+            -5768.0,
+            1011.0
           ],
           "to": [
-            -879.0,
-            -7180.0
+            -5379.0,
+            1008.0
           ],
           "lanes": 1,
           "ends": [
@@ -224,12 +225,12 @@
             "Brickell Key Drive"
           ],
           "from": [
-            -886.0,
-            -7197.0
+            -5386.0,
+            991.0
           ],
           "to": [
-            -1266.0,
-            -7187.0
+            -5766.0,
+            1001.0
           ],
           "lanes": 1,
           "ends": [
@@ -261,12 +262,12 @@
             "South Venetian Way"
           ],
           "from": [
-            -879.0,
-            -9816.0
+            -5379.0,
+            -1628.0
           ],
           "to": [
-            3244.0,
-            -10074.0
+            -1256.0,
+            -1886.0
           ],
           "lanes": 2,
           "ends": [
@@ -312,12 +313,12 @@
             "Rickenbacker Causeway"
           ],
           "from": [
-            -2718.0,
-            -5449.0
+            -7218.0,
+            2739.0
           ],
           "to": [
-            242.0,
-            -4818.0
+            -4258.0,
+            3370.0
           ],
           "lanes": 3,
           "ends": [
@@ -332,12 +333,12 @@
             "Rickenbacker Causeway"
           ],
           "from": [
-            256.0,
-            -4832.0
+            -4244.0,
+            3356.0
           ],
           "to": [
-            -2674.0,
-            -5423.0
+            -7174.0,
+            2765.0
           ],
           "lanes": 3,
           "ends": [
@@ -369,12 +370,12 @@
             "SR 886"
           ],
           "from": [
-            -1091.0,
-            -8750.0
+            -5591.0,
+            -562.0
           ],
           "to": [
-            207.0,
-            -8280.0
+            -4293.0,
+            -92.0
           ],
           "lanes": 3,
           "ends": [
@@ -391,12 +392,12 @@
             "SR 886"
           ],
           "from": [
-            524.0,
-            -8202.0
+            -3976.0,
+            -14.0
           ],
           "to": [
-            -1095.0,
-            -8768.0
+            -5595.0,
+            -580.0
           ],
           "lanes": 3,
           "ends": [
@@ -427,12 +428,12 @@
             "I 395"
           ],
           "from": [
-            -2495.0,
-            -9676.0
+            -6995.0,
+            -1488.0
           ],
           "to": [
-            -1545.0,
-            -9357.0
+            -6045.0,
+            -1169.0
           ],
           "lanes": 3,
           "ends": [
@@ -448,12 +449,12 @@
             "I 395"
           ],
           "from": [
-            -1737.0,
-            -9471.0
+            -6237.0,
+            -1283.0
           ],
           "to": [
-            -2504.0,
-            -9762.0
+            -7004.0,
+            -1574.0
           ],
           "lanes": 3,
           "ends": [
@@ -485,12 +486,12 @@
             "I 95"
           ],
           "from": [
-            -2898.0,
-            -10388.0
+            -7398.0,
+            -2200.0
           ],
           "to": [
-            -3321.0,
-            -5403.0
+            -7821.0,
+            2785.0
           ],
           "lanes": 3,
           "ends": [
@@ -505,12 +506,12 @@
             "I 95"
           ],
           "from": [
-            -3545.0,
-            -5314.0
+            -8045.0,
+            2874.0
           ],
           "to": [
-            -2875.0,
-            -10388.0
+            -7375.0,
+            -2200.0
           ],
           "lanes": 3,
           "ends": [
