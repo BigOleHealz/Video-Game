@@ -22,6 +22,9 @@ import { provideMiamiCoast } from './coast-provide';
 
 /** The shipped data with everything (crossings.json: the controls the runtime copy leaves out). */
 const FULL = CROSSINGS_JSON as unknown as CrossingsData;
+const FULL_CW = new Map(FULL.crossings.flatMap((c) => c.carriageways.map((cw) => [cw.id, cw] as const)));
+/** The low bridges' carriageways (F7 #1575): the river's and the canals' street bridges. */
+const isLow = (m: MiamiCrossing): boolean => (m.data.deckProfile ?? m.crossing.deckProfile) === 'low';
 const DATA = decodeCrossings(MIAMI_CROSSINGS_DATA);
 const layout = CITY_WITH_BASE;
 
@@ -44,7 +47,7 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
   });
 
   it('ships the runtime copy of crossings.json unchanged but for the record-only fields', () => {
-    const RECORD = new Set(['controls', 'osmWays', 'widthSource', 'deckOffsetM']);
+    const RECORD = new Set(['controls', 'osmWays', 'widthSource', 'deckOffsetM', 'deckSamples', 'junctions']);
     const strip = (d: CrossingsData) => d.crossings.map((c) => ({ ...c, carriageways: c.carriageways.map((cw) => Object.fromEntries(Object.entries(cw).filter(([k]) => !RECORD.has(k)))) }));
     expect(strip(DATA)).toEqual(strip(FULL));
   });
@@ -71,9 +74,12 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     expect(String((FULL.meta!['sources'] as Record<string, unknown>)['plan'])).toMatch(/OpenStreetMap/);
   });
 
-  /** The ramp cap an open end puts on the road at s (crossings_bake.py END_GRADE), or Infinity. */
-  const rampCap = (ends: CarriagewayData['ends'], joined: readonly boolean[], len: number, s: number): number =>
-    Math.min(...ends.map((e, k) => (e === 'open' && !joined[k] ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)));
+  /**
+   * The ramp cap an open end, or a low bridge's street junction on land (F7 #1575, crossings.json `junctions`), puts on
+   * the road at s (crossings_bake.py END_GRADE), or Infinity.
+   */
+  const rampCap = (ends: CarriagewayData['ends'], joined: readonly boolean[], len: number, s: number, junctions: readonly number[] = []): number =>
+    Math.min(...ends.map((e, k) => (e === 'open' && !joined[k] ? 0.03 + 0.079 * (k ? len - s : s) : Infinity)), ...junctions.map((j) => 0.03 + 0.079 * Math.abs(s - j)));
   /** Whether each end of c meets another carriageway's end (one road, end to end). */
   const joinedEnds = (c: MiamiCrossing): boolean[] =>
     [0, c.viaduct.points.length - 1].map((i) => {
@@ -95,12 +101,13 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
         // it is checked by the grade tests below.
         // The river's drawbridges: their ends come down to MI3's flat streets (y 0 until #1571) steeper than the measured
         // decks allow, so the ramps and the curves into them lower the decks (docs/miami/approximations.md).
-        if (c.crossing.kind === 'scenery' || RAMPED.has(c.data.id)) return;
+        // The low bridges (F7 #1575): their own test below bounds what the flat streets lower each by.
+        if (c.crossing.kind === 'scenery' || RAMPED.has(c.data.id) || isLow(c)) return;
         // (A station on a land section's end belongs to it: the bake eases it.)
         if (c.data.sections.some(([a, b, k]) => k === 'land' && s >= a - 0.02 && s <= b + 0.02)) return;
         // Within half a metre of the measured deck (vertical curves through it), but where an open end's ramp brings it
         // down to the street (docs/miami/approximations.md), or a LiDAR pit is bridged (above it).
-        if (measuredY(c.data, s) > rampCap(c.data.ends, joined, len, s) - 0.01) return;
+        if (measuredY(c.data, s) > rampCap(c.data.ends, joined, len, s, FULL_CW.get(c.data.id)!.junctions) - 0.01) return;
         expect(p.h - measuredY(c.data, s), `${c.data.id} at ${s.toFixed(0)}`).toBeGreaterThan(-0.5);
       });
     }
@@ -113,7 +120,7 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
         const len = cw.profile[cw.profile.length - 1]![0];
         const m = byId(cw.id);
         for (const [s, navd] of cw.controls ?? []) {
-          if (RAMPED.has(cw.id) || navd88ToGameY(navd) > rampCap(cw.ends, joinedEnds(m), len, s) - 0.01) continue;
+          if (RAMPED.has(cw.id) || navd88ToGameY(navd) > rampCap(cw.ends, joinedEnds(m), len, s, cw.junctions) - 0.01) continue;
           expect(Math.abs(roadY(cw, s) - navd88ToGameY(navd)), `${cw.id} control at ${s}`).toBeLessThan(0.3);
           held++;
         }
@@ -206,9 +213,14 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
           const p = a.viaduct.points[i]!;
           // Joined end to end: one road.
           if (ends.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 45)) continue;
+          const n = a.viaduct.points[Math.min(i + 1, a.viaduct.points.length - 1)]!;
+          const o = a.viaduct.points[Math.max(0, Math.min(i + 1, a.viaduct.points.length - 1) - 1)]!;
           for (let j = 0; j < b.viaduct.points.length - 1; j++) {
             const [q, r] = [b.viaduct.points[j]!, b.viaduct.points[j + 1]!];
             const [vx, vz] = [r.x - q.x, r.z - q.z];
+            // A low bridge crossing another road over or under it, at an angle (NW 14th St and I-95), isn't its twin
+            // (crossings_bake.py TWIN_HEADING); the clearance test below holds those apart in height.
+            if ((isLow(a) || isLow(b)) && Math.abs((n.x - o.x) * vx + (n.z - o.z) * vz) < 0.866 * Math.hypot(n.x - o.x, n.z - o.z) * Math.hypot(vx, vz)) continue;
             const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
             const d = Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t);
             if (d > need + 1 || Math.abs(p.h - (q.h + (r.h - q.h) * t)) >= 6) continue;
@@ -219,6 +231,125 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
       }
     // MacArthur, Rickenbacker, Port Blvd and I-95 all run as twins somewhere.
     expect(close).toBeGreaterThan(500);
+  });
+
+  /**
+   * How far below its LiDAR samples each low bridge is built (m, F7 #1575), where MI3's flat streets (y 0 until #1571)
+   * bring its ends and junctions down and the vertical curves into them lower the deck: docs/miami/approximations.md
+   * lists each. The rest are held within 0.3 m. A regression guard: raise one only with the doc.
+   */
+  const LOWERED: Readonly<Record<string, number>> = {
+    'alton-flyover': 2.5,
+    'sw-2nd-ave-sb': 1.85,
+    'sw-2nd-ave-nb': 1.85,
+    'nw-7th-st': 1.65,
+    'nw-7th-ave-nb': 1.45,
+    'brickell-ave-bridge-sb': 1.35,
+    'alton-rd-nb': 1.15,
+    'alton-rd-sb': 0.8,
+    'west-ave': 0.55,
+    'nw-7th-ave-sb': 0.45,
+  };
+
+  it('holds each low bridge within 0.3 m of its own LiDAR deck samples, and flags every deck the LiDAR misses (F7 #1575)', () => {
+    let held = 0;
+    let bridges = 0;
+    const low = new Set<string>();
+    for (const c of FULL.crossings)
+      for (const cw of c.carriageways) {
+        if ((cw.deckProfile ?? c.deckProfile) !== 'low') continue;
+        low.add(cw.id);
+        let worst = 0;
+        for (const [s, navd] of cw.deckSamples ?? []) {
+          const y = navd88ToGameY(navd);
+          // The measured profile reads them...
+          expect(Math.abs(measuredY(cw, s) - y), `${cw.id} profile at ${s}`).toBeLessThan(0.3);
+          // ...and what's driven keeps to them, never above by 0.3 m and below by no more than LOWERED says (NW 7th
+          // Street's hump: the city curve over it lifts its shoulders 0.5 m).
+          expect(roadY(cw, s) - y, `${cw.id} deck at ${s}`).toBeLessThan(cw.id === 'nw-7th-st' ? 0.6 : 0.3);
+          worst = Math.max(worst, y - roadY(cw, s));
+          held++;
+        }
+        expect(worst, cw.id).toBeLessThan(LOWERED[cw.id] ?? 0.3);
+        // Every bridge has LiDAR samples on it or its stations are flagged L (flat at its approaches: an estimate).
+        for (const [a, b] of cw.bridges) {
+          const read = (cw.deckSamples ?? []).some(([s]) => s >= a && s <= b);
+          const flagged = cw.profile.some(([s, , code]) => s >= a && s <= b && code === 'L');
+          expect(read || flagged, `${cw.id} bridge ${a}-${b}`).toBe(true);
+          bridges++;
+        }
+      }
+    for (const id of Object.keys(LOWERED)) expect(low.has(id), id).toBe(true);
+    expect(low.size).toBe(15);
+    expect(bridges).toBeGreaterThanOrEqual(15);
+    expect(held).toBeGreaterThan(250);
+  });
+
+  it("keeps the low bridges' piers out of every road under them, and every pier out of a low bridge's road (F7 #1575)", () => {
+    const blockout = decodeBlockout(MIAMI_BLOCKOUT_DATA);
+    // MI3's asphalt strips (y 0) as segments with their half widths.
+    const strips: [number, number, number, number, number][] = [];
+    for (let i = 0; i + 1 < blockout.streetStart.length; i++) {
+      if (blockout.streetKind[i] !== 0) continue;
+      for (let k = blockout.streetStart[i]!; k + 1 < blockout.streetStart[i + 1]!; k++)
+        strips.push([blockout.streetXz[2 * k]!, blockout.streetXz[2 * k + 1]!, blockout.streetXz[2 * k + 2]!, blockout.streetXz[2 * k + 3]!, blockout.streetWidth[i]! / 2]);
+    }
+    const toSeg = (x: number, z: number, ax: number, az: number, bx: number, bz: number): number => {
+      const [vx, vz] = [bx - ax, bz - az];
+      const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+      return Math.hypot(x - ax - vx * t, z - az - vz * t);
+    };
+    // A column's footprint (PIER 1.6 x 1.8) reaches about 1.2 m from its centre.
+    const REACH = 1.2;
+    let piers = 0;
+    for (const m of crossings())
+      for (const b of crossingBoxes(m)) {
+        if (b.kind !== 'pier') continue;
+        const top = b.y + b.sy / 2;
+        for (const o of crossings()) {
+          if (o === m || !(isLow(m) || isLow(o))) continue;
+          const v = o.viaduct;
+          for (let j = 0; j + 1 < v.points.length; j++) {
+            const [p, q] = [v.points[j]!, v.points[j + 1]!];
+            if (toSeg(b.x, b.z, p.x, p.z, q.x, q.z) >= v.width / 2 + REACH) continue;
+            expect(Math.min(p.h, q.h), `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} in ${o.data.id}`).toBeGreaterThan(top);
+          }
+        }
+        if (!isLow(m)) continue;
+        piers++;
+        // Only where the deck is high enough for a road under it (a pier beside a street the deck lands on is its abutment's).
+        for (const [ax, az, bx, bz, half] of strips)
+          expect(toSeg(b.x, b.z, ax, az, bx, bz) < half + REACH && top > 2, `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} on a street`).toBe(false);
+      }
+    expect(piers).toBeGreaterThan(10);
+  });
+
+  it("clears every road a low bridge crosses over or under by a car's headroom (F7 #1575)", () => {
+    // The least: the Alton Road flyover over 5th Street, its start brought down to MI3's flat street (approximations.md).
+    const HEADROOM = 2.9;
+    let crossed = 0;
+    for (const a of crossings())
+      for (const b of crossings()) {
+        if (a === b || !(isLow(a) || isLow(b))) continue;
+        const va = a.viaduct;
+        const vb = b.viaduct;
+        for (let i = 0; i < va.points.length; i++) {
+          const p = va.points[i]!;
+          for (let j = 0; j + 1 < vb.points.length; j++) {
+            const [q, r] = [vb.points[j]!, vb.points[j + 1]!];
+            const [vx, vz] = [r.x - q.x, r.z - q.z];
+            const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
+            if (Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t) > (va.width + vb.width) / 2) continue;
+            const h = q.h + (r.h - q.h) * t;
+            // a over b: its underside over b's road; level with it, they're one road (a junction or a twin, tested above).
+            if (p.h - va.depth > h) {
+              expect(p.h - va.depth - h, `${a.data.id} at ${va.s[i]!.toFixed(0)} over ${b.data.id}`).toBeGreaterThan(HEADROOM);
+              crossed++;
+            }
+          }
+        }
+      }
+    expect(crossed).toBeGreaterThan(10);
   });
 
   it('bakes its sections against the shipped coast: land on land, fill over water', () => {
@@ -570,7 +701,9 @@ describe('driving the crossings end to end (AC5)', () => {
         if (sectionAt(m.data, r.s) !== 'land' || r.road > 0.6) expect(Math.abs(r.lateral), `${m.data.id} lateral at ${r.s.toFixed(0)}`).toBeLessThan(m.viaduct.width / 2);
       }
     }
-    expect(report.length).toBe(12);
+    // MI4's 12 and the 15 low bridges' carriageways (F7 #1575).
+    expect(report.length).toBe(27);
+    expect(open().filter(isLow).length).toBe(15);
   }, 300_000);
 
   it('slides a car pressed into the barrier round the bends without catching on a joint', () => {

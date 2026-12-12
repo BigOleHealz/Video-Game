@@ -46,6 +46,7 @@ ROOT = HERE.parents[2]
 CROSSINGS = ROOT / "assets" / "miami" / "crossings.json"
 MANIFEST = HERE / "crossings-manifest.json"
 COAST = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "coast-data.ts"
+STREETS = ROOT / "assets" / "miami" / "streets.json"
 OUT_TS = ROOT / "packages" / "shared" / "src" / "world" / "miami" / "crossings-data.ts"
 
 VIADUCT_STEP = 4.0          # viaduct.ts: the centreline's station spacing
@@ -56,6 +57,7 @@ STREET_LIFT = 0.03          # the road's surface over the land's
 BLEND = 40.0                # m along the road from the shore (at least) over which a road on land comes down to the street
 EASE_GRADE = 0.04           # ...or longer, so that ease is never steeper than this on average (its steepest is 1.5x)
 END_GRADE = 0.079          # an open end on land meets its street: the road comes down to it no steeper than this
+DRIVABLE = ("motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street")
 PIT_GRADE = 0.08            # LiDAR ground samples steeper than this to a neighbour are ground beside or under the road
 MSL_NAVD88 = -0.25          # frame.ts
 SEA_Y = -0.9                # water.ts WATER_LEVEL
@@ -67,6 +69,7 @@ GIRDER_DEPTH = {"box": 2.2, "beams": 1.3}
 MARGIN = 1.0                # m past the road's edge a seawall edge still counts as crossed
 MEDIAN_GAP = 0.1            # m between twin carriageways' barriers, back to back on their divider
 TWIN_DY = 6.0               # decks this far apart in height pass over each other (girder + clearance): not twins
+TWIN_HEADING = 0.866        # the low bridges' twins (F7 #1575) run within 30 degrees of each other; a road crossing isn't one
 TAPER = 25.0                # a twin's sideways shift comes on and off at 1 m per TAPER m (a lane shift's taper)
 JOINT = 1.0                 # ends closer than this in plan are one road joined end to end
 # Vertical curves (AASHTO K, m of curve per % of grade change, stopping sight distance): the road's slope may change by
@@ -237,8 +240,11 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def road_heights(cw, path, sections, coast, joined):
-    """The road's game y at each station before the design pass: the measured profile less its pits, eased to the street."""
+def road_heights(cw, path, sections, coast, joined, junctions=()):
+    """
+    The road's game y at each station before the design pass: the measured profile less its pits, eased to the street.
+    `junctions` (metres along: a low bridge's at-grade junctions on land, F7 #1575) meet their street like an open end.
+    """
     clean = without_pits(cw["profile"])
     lifted = [game_y(interp(clean, p[2])) for p in path]
     # On land: in a land section (the sections' own test, so the ease and the kinds never disagree at a boundary).
@@ -304,7 +310,78 @@ def road_heights(cw, path, sections, coast, joined):
                 ys[i] = cap
     if lowered > 0.05:
         print(f"  {cw['id']}: its end's ramp to the street lowers a deck by up to {lowered:.2f} m", file=sys.stderr)
+    lowered = 0.0
+    for sj in junctions:
+        for i, p in enumerate(path):
+            cap = STREET_LIFT + END_GRADE * abs(p[2] - sj)
+            if ys[i] > cap:
+                if not land[i]:
+                    lowered = max(lowered, ys[i] - cap)
+                ys[i] = cap
+    if junctions:
+        print(f"  {cw['id']}: street junctions on land at {[round(v) for v in junctions]} m"
+              + (f" lower a deck by up to {lowered:.2f} m" if lowered > 0.05 else ""), file=sys.stderr)
     return ys, land
+
+
+def junctions(cw, path, sections, items, names=()):
+    """
+    Where a low bridge's road on land meets another street at grade (F7 #1575): metres along at which a drivable
+    streets.json item off its bridged ranges (not one of the carriageway's own OSM ways, nor a way of the street it is
+    routed along, `names`: W Flagler's other ways, a twin's) crosses its centreline, or ends
+    within its half width of it. MI3 lays that street at y 0, so the road must come down to it there, as at an open end,
+    or its embankment would stand across the street as a wall.
+    """
+    import numpy as np
+
+    own = set(cw.get("osmWays") or [])
+    P = np.array([(x, z) for x, z, _ in path])
+    S = np.array([s for *_, s in path])
+    half = cw["widthM"] / 2
+    lo, hi = P.min(0) - half - 2, P.max(0) + half + 2
+    on_land = lambda v: any(a - 0.01 <= v <= b + 0.01 and k == "land" for a, b, k in sections)
+    out = []
+    for it in items:
+        if it["class"] not in DRIVABLE or it["osm"] in own or it.get("name") in names:
+            continue
+        pts = np.array(it["points"], dtype=float)
+        if (pts.max(0) < lo).any() or (pts.min(0) > hi).any():
+            continue
+        cum = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+        bridged = it.get("bridgeAt") or ([[0.0, 1.0]] if it.get("bridge") else [])
+        off_bridge = lambda f: not any(a - 1e-6 <= f <= b + 1e-6 for a, b in bridged)
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            for k in range(len(P) - 1):
+                c, d = P[k], P[k + 1]
+                r, q = b - a, d - c
+                den = r[0] * q[1] - r[1] * q[0]
+                if abs(den) < 1e-9:
+                    continue
+                t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+                u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+                if 0 <= t <= 1 and 0 <= u <= 1:
+                    sj = float(S[k] + (S[k + 1] - S[k]) * u)
+                    if off_bridge((cum[i] + (cum[i + 1] - cum[i]) * t) / cum[-1]) and on_land(sj):
+                        out.append(sj)
+        for f, e in ((0.0, pts[0]), (1.0, pts[-1])):
+            V = P[1:] - P[:-1]
+            L2 = np.maximum((V * V).sum(1), 1e-12)
+            tt = np.clip(((e - P[:-1]) * V).sum(1) / L2, 0, 1)
+            Q = P[:-1] + V * tt[:, None]
+            dist = np.hypot(*(Q - e).T)
+            k = int(dist.argmin())
+            sj = float(S[k] + (S[k + 1] - S[k]) * tt[k])
+            if dist[k] <= half and off_bridge(f) and on_land(sj):
+                out.append(sj)
+    # One junction a street: the crossings of one street within a deck's width of each other are one.
+    out.sort()
+    merged = []
+    for v in out:
+        if merged and v - merged[-1] < cw["widthM"]:
+            continue
+        merged.append(v)
+    return [round(v, 1) for v in merged]
 
 
 def road_runs(cw, path, ys):
@@ -418,7 +495,8 @@ def twin_shifts(entries, joined, fixed=None):
     isn't a twin.
 
     `fixed` ({index: shift} for some entries) holds those where they are: the others take the whole shortfall against them
-    (F7 #1575: the low bridges are fitted round MI4's carriageways, which keep their baked places).
+    (F7 #1575: the low bridges are fitted round MI4's carriageways, which keep their baked places), and only from decks
+    running within TWIN_HEADING of their own: one crossing it (NW 14th St over I-95) passes, it isn't a twin.
     """
     import numpy as np
 
@@ -463,6 +541,12 @@ def twin_shifts(entries, joined, fixed=None):
                     hb = hs[b][k] + (hs[b][k + 1] - hs[b][k]) * t[k]
                     if abs(hs[a][i] - hb) >= TWIN_DY:
                         continue
+                    if fixed:
+                        # A low bridge crossing another road (NW 14th St over I-95) isn't its twin: twins run alongside.
+                        ia = min(i, len(qa) - 2)
+                        ua = qa[ia + 1] - qa[ia]
+                        if abs(float((ua * V[k]).sum())) < TWIN_HEADING * math.sqrt(float((ua * ua).sum()) * float(L2[k])):
+                            continue
                     side = float(((Q[k] - x) * nrm[a][i]).sum())
                     push = (need - d[k]) / (1 if b in fixed else 2) * (-1 if side > 0 else 1)
                     worst = max(worst, need - d[k])
@@ -648,6 +732,102 @@ def landings(crossings, coast):
     return out
 
 
+PIER_COLUMN_GAP = 7.0       # crossings.ts PIER.gap: m between a pier's columns across the deck
+PIER_REACH = 1.6            # m from a column's centre its footprint (PIER 1.6 x 1.8) and a little room reach
+PIER_HEADROOM = 0.5         # m a road under a deck's soffit needs over it before a column may stand beside it
+
+
+def pier_columns(width):
+    """crossings.ts pierColumns: the columns' offsets across a deck `width` m wide."""
+    n = max(1, round((width - 2) / PIER_COLUMN_GAP))
+    return [0.0] if n == 1 else [-(n - 1) * PIER_COLUMN_GAP / 2 + k * PIER_COLUMN_GAP for k in range(n)]
+
+
+def street_strips(cw, items, names):
+    """
+    MI3's drivable street strips near a low bridge (F7 #1575) as roads for pier_clear: (P, half width, y 0) per item,
+    the carriageway's own OSM ways and the street it is routed along (`names`) left out (they're under its own deck).
+    """
+    import numpy as np
+
+    own = set(cw.get("osmWays") or [])
+    xs = [p[0] for p in cw["points"]]
+    zs = [p[1] for p in cw["points"]]
+    lo, hi = np.array([min(xs), min(zs)]) - 40, np.array([max(xs), max(zs)]) + 40
+    out = []
+    for it in items:
+        if it["class"] not in DRIVABLE or it["osm"] in own or it.get("name") in names:
+            continue
+        P = np.array(it["points"], dtype=float)
+        if (P.max(0) < lo).any() or (P.min(0) > hi).any():
+            continue
+        out.append((P, it["widthM"] / 2))
+    return out
+
+
+def pier_clear(baked, low, streets=None):
+    """
+    Per carriageway, the stretches [[s0, s1]] of its bridge sections where no pier may stand (F7 #1575): a pier's column
+    there would stand in a low bridge's road (I-95's piers over W Flagler, SW 1st Street and NW 14th Street), or one of
+    a low bridge's own in another carriageway's road or in one of MI3's streets under it (`streets`: per low bridge's
+    index, street_strips). Only pairs with a low bridge in them: MI4's carriageways keep the piers they had among
+    themselves and over MI3's streets. The runtime (crossings.ts piersOf) moves a pier out to the nearer end.
+    """
+    import numpy as np
+
+    geo = []
+    for c, cw, path, ys in baked:
+        P = np.array([(x, z) for x, z, _ in path])
+        geo.append((cw, P, np.array([s for *_, s in path]), np.array(ys), cw["widthM"] / 2, GIRDER_DEPTH[span_of(c)["girder"]]))
+    out = {}
+    for bi, (cb, Pb, Sb, Yb, hb, depth) in enumerate(geo):
+        bridges = [(a, b) for a, b, k in cb["sections"] if k == "bridge"]
+        if not bridges:
+            continue
+        bad = []
+        for a, b in bridges:
+            for s in np.arange(a, b, 0.5):
+                i = max(0, min(len(Sb) - 2, int(np.searchsorted(Sb, s, side="right")) - 1))
+                t = (s - Sb[i]) / max(Sb[i + 1] - Sb[i], 1e-9)
+                x, z = Pb[i] + (Pb[i + 1] - Pb[i]) * t
+                y = Yb[i] + (Yb[i + 1] - Yb[i]) * t
+                u = (Pb[i + 1] - Pb[i]) / max(float(np.hypot(*(Pb[i + 1] - Pb[i]))), 1e-9)
+                cols = [(x - u[1] * o, z + u[0] * o) for o in pier_columns(cb["widthM"])]
+                for ai, (ca, Pa, _, Ya, ha, _) in enumerate(geo):
+                    if ai == bi or (ai not in low and bi not in low):
+                        continue
+                    for cx, cz in cols:
+                        A, B = Pa[:-1], Pa[1:]
+                        V = B - A
+                        L2 = np.maximum((V * V).sum(1), 1e-12)
+                        tt = np.clip(((np.array([cx, cz]) - A) * V).sum(1) / L2, 0, 1)
+                        Q = A + V * tt[:, None]
+                        d = np.hypot(Q[:, 0] - cx, Q[:, 1] - cz)
+                        k = int(d.argmin())
+                        if d[k] >= ha + PIER_REACH:
+                            continue
+                        if Ya[k] + (Ya[k + 1] - Ya[k]) * tt[k] < y - depth + PIER_HEADROOM:
+                            bad.append(float(s))
+                for Pa, ha in (streets or {}).get(bi, ()):
+                    for cx, cz in cols:
+                        A, B = Pa[:-1], Pa[1:]
+                        V = B - A
+                        L2 = np.maximum((V * V).sum(1), 1e-12)
+                        tt = np.clip(((np.array([cx, cz]) - A) * V).sum(1) / L2, 0, 1)
+                        Q = A + V * tt[:, None]
+                        if float(np.hypot(Q[:, 0] - cx, Q[:, 1] - cz).min()) < ha + PIER_REACH and y - depth > PIER_HEADROOM:
+                            bad.append(float(s))
+        if bad:
+            runs = []
+            for s in sorted(bad):
+                if runs and s - runs[-1][1] <= 1.0:
+                    runs[-1][1] = s
+                else:
+                    runs.append([s, s])
+            out[cb["id"]] = [[round(a - PIER_REACH, 1), round(b + PIER_REACH, 1)] for a, b in runs]
+    return out
+
+
 def span_of(crossing):
     """crossings.ts spanOf: a named span if the crossing has one, else its default."""
     spans = crossing.get("spans") or {}
@@ -657,7 +837,7 @@ def span_of(crossing):
 
 # ---------------------------------------------------------------- main
 
-RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSamples")
+RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSamples", "junctions")
 
 
 def main() -> int:
@@ -682,11 +862,17 @@ def main() -> int:
     shifts = twin_shifts(entries, joined, fixed={k: first[i] for i, k in enumerate(old)}) if low else first
     heights = {}
     staged = []
-    for (c, cw, path0), shift in zip(entries, shifts):
+    items = json.loads(STREETS.read_text("utf-8"))["items"] if low else []
+    for k, ((c, cw, path0), shift) in enumerate(zip(entries, shifts)):
         path = shifted(path0, normals(path0), shift)
         cw["shift"] = shift_runs(path0, shift)
         cw["sections"] = sections_of(cw, path, coast)
-        ys, land = road_heights(cw, path, cw["sections"], coast, joined)
+        cw.pop("junctions", None)
+        if k in low:
+            js = junctions(cw, path, cw["sections"], items, set(plan.get(cw["id"], {}).get("names", [])))
+            if js:
+                cw["junctions"] = js
+        ys, land = road_heights(cw, path, cw["sections"], coast, joined, cw.get("junctions", ()))
         heights[cw["id"]] = ys
         staged.append((c, cw, path, ys, land))
     baked = []
@@ -712,6 +898,14 @@ def main() -> int:
         shift = max((abs(d) for _, d in cw["shift"]), default=0.0)
         print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}  twin shift {shift:.2f} m", file=sys.stderr)
     lands = landings(baked, coast)
+    low_baked = {i for i, (c, cw, _, _) in enumerate(baked) if cw.get("deckProfile", c.get("deckProfile")) == "low"}
+    strips = {i: street_strips(baked[i][1], items, set(plan.get(baked[i][1]["id"], {}).get("names", []))) for i in low_baked}
+    clear = pier_clear(baked, low_baked, strips)
+    for c, cw, _, _ in baked:
+        cw.pop("pierClear", None)
+        if cw["id"] in clear:
+            cw["pierClear"] = clear[cw["id"]]
+            print(f"  {cw['id']}: no pier over another's road at {clear[cw['id']]}", file=sys.stderr)
     doc["meta"]["baked"] = "sections, road and the coast's landings by tools/miami/py/crossings_bake.py against coast-data.ts"
     CROSSINGS.write_text(json.dumps(doc, separators=(",", ":")) + "\n", "utf-8")
     for name, edges in lands.items():
@@ -748,6 +942,10 @@ def main() -> int:
         "utf-8",
     )
     print(f"wrote {CROSSINGS.relative_to(ROOT)} and {OUT_TS.relative_to(ROOT)} ({OUT_TS.stat().st_size / 1024:.0f} KB)", file=sys.stderr)
+    # Every bridged street and the deck that carries it, against the decks as just baked (F7 #1575).
+    import deck_links
+
+    deck_links.write()
     return 0
 
 

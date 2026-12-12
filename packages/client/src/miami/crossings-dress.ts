@@ -121,8 +121,11 @@ export const LANE_TAPER = 200;
 /** A lane line closer than this to an edge line isn't painted (it is merging into it). */
 const MERGE_GAP = 0.6;
 
-/** A crossing is two-way when it is one carriageway (the Venetian, the Brickell Avenue Bridge). */
-export const twoWay = (m: MiamiCrossing): boolean => m.crossing.carriageways.length === 1;
+/**
+ * A carriageway is two-way when its data says so (a low bridge's, F7 #1575: W Flagler and SW 1st Street are one-way on
+ * one deck), else when it is its crossing's only one (the Venetian, NW 7th Street).
+ */
+export const twoWay = (m: MiamiCrossing): boolean => m.data.twoWay ?? m.crossing.carriageways.length === 1;
 
 /**
  * Where the paint goes across the road at distance s: the edge lines (u, right of travel positive) and the dashed lane

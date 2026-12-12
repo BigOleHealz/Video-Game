@@ -17,10 +17,15 @@ import { navd88ToGameY } from './frame';
  */
 
 // ---------------------------------------------------------------------------------------------------------------
-// The data's schema (assets/miami/crossings.json; the runtime copy drops controls, osmWays, widthSource, deckOffsetM)
+// The data's schema (assets/miami/crossings.json; the runtime copy drops controls, osmWays, widthSource, deckOffsetM, deckSamples,
+// junctions)
 
-/** Where a profile height came from: LiDAR bridge deck (class 17), LiDAR ground (class 2), interpolated, an estimated deck the 2021 LiDAR lacks (I-395 was being rebuilt), the approaches CSV. */
-export type ProfileSource = 'D' | 'G' | 'I' | 'E' | 'A';
+/**
+ * Where a profile height came from: LiDAR bridge deck (class 17), LiDAR ground (class 2), interpolated, an estimated
+ * deck the 2021 LiDAR lacks (I-395 was being rebuilt), the approaches CSV, or a low bridge's deck the LiDAR doesn't
+ * read, set flat at its approaches' height (L, an estimate: F7 #1575, docs/miami/approximations.md).
+ */
+export type ProfileSource = 'D' | 'G' | 'I' | 'E' | 'A' | 'L';
 
 /** A stretch of a carriageway: on piers, on fill over water, or on land (baked: crossings_bake.py). */
 export type SectionKind = 'bridge' | 'fill' | 'land';
@@ -47,6 +52,10 @@ export interface CarriagewayData {
   controls?: readonly (readonly [number, number])[];
   /** The measured deck's centre right of the OSM line (m), for the record. */
   deckOffsetM?: number;
+  /** A low bridge's own LiDAR readings on its bridges, [metres along, NAVD88 m] (F7 #1575; crossings.json only). */
+  deckSamples?: readonly (readonly [number, number])[];
+  /** Metres along at which a low bridge's road on land meets a street at grade, and comes down to it (crossings.json only). */
+  junctions?: readonly number[];
   /** Baked: its stretches, [s0, s1, kind], end to end. */
   sections: readonly (readonly [number, number, SectionKind])[];
   /** Baked: where the road isn't its measured height (down on a street, easing up from the shore), runs of [s, game y]. */
@@ -57,6 +66,12 @@ export interface CarriagewayData {
    * meet barrier to barrier on their divider. Distances along stay those of `points`.
    */
   shift?: readonly (readonly [number, number])[];
+  /** Baked (F7 #1575): stretches [s0, s1] of its bridge sections where another carriageway's road runs under it, so no pier stands there. */
+  pierClear?: readonly (readonly [number, number])[];
+  /** A low bridge's carriageway that carries both directions on one deck (F7 #1575); otherwise a lone one does. */
+  twoWay?: boolean;
+  /** Set on a low bridge's carriageway (F7 #1575): deck from the LiDAR where it reads, else flat at its approaches (L). */
+  deckProfile?: 'low';
 }
 
 export interface SpanData {
@@ -75,6 +90,9 @@ export interface CrossingData {
   carriageways: readonly CarriagewayData[];
   spans?: Readonly<Record<string, SpanData>>;
   bascule?: { centreFrac: number; leafM: number; leafSource: string };
+  /** A low bridge (F7 #1575): its carriageways' decks from the LiDAR where it reads, else flat at the approaches (L). */
+  deckProfile?: 'low';
+  note?: string;
 }
 
 export interface CrossingsData {
@@ -280,14 +298,31 @@ function spanOf(crossing: CrossingData): SpanData {
   return (named?.[1] ?? crossing.spans?.['default']) ?? { spanM: 30, spanSource: 'estimate', girder: 'beams' };
 }
 
-/** Pier stations along a bridge section: evenly spaced at about the span, none at the abutments themselves. */
-function piersOf(sections: readonly CrossingSection[], spanM: number): number[] {
+/** How near a bridge section's ends (m) a pier moved out of a `pierClear` stretch may stand; nearer, it's left out. */
+const PIER_END_ROOM = 2;
+
+/**
+ * Pier stations along a bridge section: evenly spaced at about the span, none at the abutments themselves. One that
+ * falls in a `clear` stretch (another carriageway's road under the deck) moves out to its nearer end, or is left out
+ * if that is no longer on the section or in the clear.
+ */
+function piersOf(sections: readonly CrossingSection[], spanM: number, clear: CarriagewayData['pierClear'] = []): number[] {
   const out: number[] = [];
+  const inClear = (s: number): readonly [number, number] | undefined => clear.find(([a, b]) => s > a && s < b);
   for (const r of sections) {
     if (r.kind !== 'bridge') continue;
     const len = r.s1 - r.s0;
     const n = Math.max(1, Math.round(len / spanM));
-    for (let k = 1; k < n; k++) out.push(r.s0 + (len * k) / n);
+    for (let k = 1; k < n; k++) {
+      let s = r.s0 + (len * k) / n;
+      const c = inClear(s);
+      if (c) {
+        const ends = [c[0], c[1]].filter((e) => e > r.s0 + PIER_END_ROOM && e < r.s1 - PIER_END_ROOM && !inClear(e));
+        if (!ends.length) continue;
+        s = ends.reduce((m, e) => (Math.abs(e - s) < Math.abs(m - s) ? e : m));
+      }
+      out.push(s);
+    }
   }
   return out;
 }
@@ -312,7 +347,7 @@ export function miamiCrossings(data: CrossingsData): readonly MiamiCrossing[] {
         path.map((p) => ({ s: p.s, h: roadY(c, p.s) })),
       );
       const viaduct = buildViaduct({ id: `miami:${c.id}`, path, along: path.map((p) => p.s), height: (s) => roadY(c, s), width: c.widthM, depth: GIRDER_DEPTH[span.girder], gaps });
-      made.push({ crossing, data: c, viaduct, sections, piers: piersOf(sections, span.spanM), span });
+      made.push({ crossing, data: c, viaduct, sections, piers: piersOf(sections, span.spanM, c.pierClear), span });
     }
   }
   CROSSINGS.set(data, (out = made));
