@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { float, vec3 } from 'three/tsl';
 import { miamiGroundY, type MiamiGroundField } from '@game/shared';
 import { MIAMI_TREE_SPECIES, MIAMI_TREE_SPECS, type MiamiTreeModel, type MiamiTreeRecords } from '@game/shared/miami-tables';
 import { OAK_FAR_MODEL, OAK_MODEL, treeMaterial } from '../glades-flora';
@@ -90,6 +91,20 @@ class Band {
 }
 
 const IDENTITY = new THREE.Matrix4();
+
+/**
+ * The hammock oak's leaves as a Miami shade tree: its cool, dark live-oak green turned teal under the open sky (as on
+ * the keys, cays-flora.ts), so warmed toward a street tree's olive and kept off the sky's fill inside the crown.
+ */
+function oakMaterial(src: THREE.MeshStandardMaterial, far: boolean): THREE.Material {
+  const mat = treeMaterial(src, far);
+  if (mat !== src) {
+    const leaf = mat as THREE.MeshStandardNodeMaterial;
+    if (leaf.colorNode) leaf.colorNode = (leaf.colorNode as THREE.Node<'vec3'>).mul(vec3(1.12, 1.06, 0.62));
+    leaf.aoNode = float(0.72);
+  }
+  return mat;
+}
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class MiamiTreesView {
@@ -181,7 +196,8 @@ export class MiamiTreesView {
     const box = new THREE.Box3().setFromObject(palm.scene);
     this.native.palm = Math.max(0.1, box.max.y);
     const palmBands = [
-      new Band('palm-near', parts(palm, 'miami-palms', cap(per.palm, 384), shadows), cap(per.palm, 384)),
+      // Low (no prop shadows) draws even the full palm as one merged draw where it merges (palm-merge.ts).
+      new Band('palm-near', shadows ? parts(palm, 'miami-palms', cap(per.palm, 384), shadows) : merged(palm, 'miami-palms', cap(per.palm, 384)), cap(per.palm, 384)),
       new Band('palm-far', merged(palmFar, 'miami-palms-far', cap(per.palm, 1024)), cap(per.palm, 1024)),
       new Band('palm-distant', merged(palmDistant, 'miami-palms-distant', cap(per.palm, 3072)), cap(per.palm, 3072)),
     ];
@@ -200,8 +216,8 @@ export class MiamiTreesView {
       const ob = new THREE.Box3().setFromObject(oak.scene);
       this.native.oak = Math.max(0.1, ob.max.y - ob.min.y);
       oakBands = [
-        new Band('oak-near', parts(oak, 'miami-oaks', cap(per.oak, 256), shadows, (m) => treeMaterial(m, false)), cap(per.oak, 256)),
-        new Band('oak-cards', parts(oakFar, 'miami-oaks-far', cap(per.oak, 6144), false, (m) => treeMaterial(m, true)), cap(per.oak, 6144)),
+        new Band('oak-near', parts(oak, 'miami-oaks', cap(per.oak, 256), shadows, (m) => oakMaterial(m, false)), cap(per.oak, 256)),
+        new Band('oak-cards', parts(oakFar, 'miami-oaks-far', cap(per.oak, 6144), false, (m) => oakMaterial(m, true)), cap(per.oak, 6144)),
       ];
     }
     let scrubBand: Band | null = null;
@@ -349,7 +365,10 @@ export class MiamiTreesView {
     this.qLean.setFromAxisAngle(this.axis, r.lean[i]!);
     this.q.setFromAxisAngle(UP, r.yaw[i]!);
     this.qLean.multiply(this.q);
-    this.m.compose(this.p.set(r.x[i]!, y - 0.1, r.z[i]!), this.qLean, this.s.set(s, s, s));
+    // Taller palms grow up more than out (a royal palm's 20 m trunk is barely wider than a coconut's 10 m): the width
+    // scales with the root of the height's scale.
+    const w = Math.sqrt(s);
+    this.m.compose(this.p.set(r.x[i]!, y - 0.1, r.z[i]!), this.qLean, this.s.set(w, s, w));
   }
 
   dispose(): void {

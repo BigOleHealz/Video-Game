@@ -131,6 +131,25 @@ export const MIAMI_PLANTING: Readonly<Record<string, { perM2: number; mix: Mix; 
 };
 /** The density hint where #1336's raster has no cell (South Beach and the mainland are outside it): an estimate. */
 export const MIAMI_DEFAULT_DENSITY = 0.35;
+/**
+ * Yard planting (#1445 acceptance 4; #1352 leaves yards' trees here): the blockout's houses (ground-standing buildings
+ * under YARD_HOUSE_M2 and YARD_HOUSE_TOP high: South Beach's and the mainland's; the islands' houses aren't in the
+ * blockout yet) each get a palm, plus one more per YARD_M2_PER_TREE of the lot's open
+ * ground (the lot taken as YARD_LOT_FACTOR times the house), times the density hint, in a ring 2.5 to 9 m out from the
+ * house. No lot outlines ship, so the lot is an estimate (docs/miami/approximations.md).
+ */
+export const YARD_HOUSE_M2 = 700;
+export const YARD_HOUSE_TOP = 12;
+export const YARD_M2_PER_TREE = 300;
+export const YARD_LOT_FACTOR = 2.5;
+const YARD_MIX: Mix = { coconut: 0.55, royal: 0.1, oak: 0.2, ornamental: 0.15 };
+
+/** Sea grape hedge along a park's waterfront: a bush every this many metres (m), this far in from the water's line. */
+export const HEDGE_STEP = 3.2;
+export const HEDGE_INSET = 2.5;
+/** The park classes whose waterfront gets the hedge. */
+const HEDGE_PARKS = new Set(['park', 'garden', 'grass', 'recreation_ground']);
+
 /** Parks this ticket leaves to another: Lummus Park's palm rows and dune (#1446). */
 const PARKS_ELSEWHERE = /lummus/i;
 
@@ -171,6 +190,8 @@ export interface MiamiTreeInput {
   readonly wet: readonly MiamiTreeArea[];
   /** The density hint per 64 m cell (grid.ts miamiCellKey), 0..1. */
   readonly density: ReadonlyMap<number, number>;
+  /** The shoreline's lines (world metres, shoreline.json): sea grape hedges where a park meets the water. */
+  readonly shore?: readonly (readonly (readonly [number, number])[])[];
   /** Lamp posts (world metres): no tree within MIAMI_TREE_LAMP_CLEAR. */
   readonly lamps: readonly (readonly [number, number])[];
 }
@@ -447,6 +468,73 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
     });
   }
 
+  // Sea grape hedges where a park meets the water: along the shoreline, a step in on whichever side is park.
+  for (const line of input.shore ?? []) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1]!;
+      const [bx, bz] = line[i]!;
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.5) continue;
+      const [ux, uz] = [(bx - ax) / len, (bz - az) / len];
+      for (let t = HEDGE_STEP / 2; t < len; t += HEDGE_STEP) {
+        for (const sign of [1, -1]) {
+          const x = ax + ux * t - uz * sign * HEDGE_INSET;
+          const z = az + uz * t + ux * sign * HEDGE_INSET;
+          const k = areas.at(x, z);
+          if (k < 0) continue;
+          const area = input.areas[k]!;
+          if (!HEDGE_PARKS.has(area.class) || (area.name && PARKS_ELSEWHERE.test(area.name))) continue;
+          if (clearOf(drawn, x, z) < 1.2 || !free(x, z, 2.5)) continue;
+          out.push(grow(x, z, 'seagrape', 'hedge'));
+          placed.add(x, z);
+        }
+      }
+    }
+  }
+
+  // Yards: the blockout's houses, building by building (seeded by its id).
+  for (let b = 0; b < d.ids.length; b++) {
+    const p = d.buildingPrism[b]!;
+    if (d.prismBottom[p]! > 0 || d.prismTop[p]! > YARD_HOUSE_TOP) continue;
+    const ring = d.prismRing[p]!;
+    const a0 = d.ringStart[ring]!;
+    const a1 = d.ringStart[ring + 1]!;
+    let area2 = 0;
+    let cx = 0;
+    let cz = 0;
+    for (let i = a0, j = a1 - 1; i < a1; j = i++) {
+      area2 += d.xz[j * 2]! * d.xz[i * 2 + 1]! - d.xz[i * 2]! * d.xz[j * 2 + 1]!;
+      cx += d.xz[i * 2]!;
+      cz += d.xz[i * 2 + 1]!;
+    }
+    const m2 = Math.abs(area2) / 2;
+    if (m2 > YARD_HOUSE_M2 || m2 < 40 || a1 - a0 < 3) continue;
+    cx /= a1 - a0;
+    cz /= a1 - a0;
+    const hint = input.density.get(miamiCellKey(miamiCellOf(cx, cz).cx, miamiCellOf(cx, cz).cz)) ?? MIAMI_DEFAULT_DENSITY;
+    const want = 1 + Math.round(((YARD_LOT_FACTOR - 1) * m2 * hint) / YARD_M2_PER_TREE);
+    const rng = createRng(lampSeed(`yard:${d.ids[b]}`));
+    let got = 0;
+    for (let tries = 0; tries < want * 12 && got < want; tries++) {
+      // Out from a point on the outline, away from the house's middle.
+      const v = a0 + rng.int(0, a1 - a0);
+      const w = v + 1 < a1 ? v + 1 : a0;
+      const t = rng.next();
+      const ex = d.xz[v * 2]! + (d.xz[w * 2]! - d.xz[v * 2]!) * t;
+      const ez = d.xz[v * 2 + 1]! + (d.xz[w * 2 + 1]! - d.xz[v * 2 + 1]!) * t;
+      const ox = ex - cx;
+      const oz = ez - cz;
+      const ol = Math.hypot(ox, oz) || 1;
+      const out2 = 2.5 + rng.next() * 6.5;
+      const x = ex + (ox / ol) * out2;
+      const z = ez + (oz / ol) * out2;
+      if (clearOf(drawn, x, z) < 1.5 || !free(x, z, 4.5)) continue;
+      out.push(grow(x, z, pick(YARD_MIX, posHash(x, z, 5)), 'yard'));
+      placed.add(x, z);
+      got++;
+    }
+  }
+
   // Planted areas: per 64 m cell, density x the class maximum, by seeded Poisson-disc darts inside the area.
   for (const key of areas.keys()) {
     const list = areas.inCell(key);
@@ -465,7 +553,8 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
       if (!(e > w && so > n)) continue;
       // The area's share of the cell: an 8 x 8 sample.
       let inside = 0;
-      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (inArea(area, w + ((i + 0.5) * (e - w)) / 8, n + ((j + 0.5) * (so - n)) / 8)) inside++;
+      // (A point two areas share belongs to the first: a garden inside a park is planted once.)
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (areas.at(w + ((i + 0.5) * (e - w)) / 8, n + ((j + 0.5) * (so - n)) / 8) === ai) inside++;
       if (!inside) continue;
       const m2 = (inside / 64) * (e - w) * (so - n);
       const hint = input.density.get(key) ?? MIAMI_DEFAULT_DENSITY;
@@ -476,7 +565,7 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
       for (let tries = 0; tries < want * 20 && got < want; tries++) {
         const x = w + rng.next() * (e - w);
         const z = n + rng.next() * (so - n);
-        if (!inArea(area, x, z)) continue;
+        if (areas.at(x, z) !== ai) continue;
         if (clearOf(drawn, x, z) < 1.2) continue;
         if (!free(x, z, gap)) continue;
         const species = pick(plant.mix, posHash(x, z, 5));

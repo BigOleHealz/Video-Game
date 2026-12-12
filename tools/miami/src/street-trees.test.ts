@@ -143,12 +143,12 @@ describe('Miami street trees (#1445)', () => {
     // Per cell, the planted trees are at most the hint times the densest class's maximum over the cell (one spare).
     const perCell = new Map<number, number>();
     for (const t of trees) {
-      if (t.source !== 'park' && t.source !== 'hedge') continue;
+      if (t.source !== 'park') continue;
       const c = miamiCellOf(t.x, t.z);
       const k = miamiCellKey(c.cx, c.cz);
       perCell.set(k, (perCell.get(k) ?? 0) + 1);
     }
-    const densest = Math.max(...Object.values(MIAMI_PLANTING).map((p) => p.perM2));
+    const densest = Math.max(...Object.values(MIAMI_PLANTING).filter((p) => p.source === 'park').map((p) => p.perM2));
     for (const [k, n] of perCell) expect(n).toBeLessThanOrEqual(Math.ceil((input.density.get(k) ?? MIAMI_DEFAULT_DENSITY) * densest * MIAMI_CELL * MIAMI_CELL) + 2);
     // A placed tree's position never equals an input point it didn't come from (the density cells' centres included).
     const points = new Set<string>();
@@ -157,5 +157,6 @@ describe('Miami street trees (#1445)', () => {
     for (const t of trees) if (t.source !== 'mapped') expect(points.has(key(t.x, t.z))).toBe(false);
     expect(trees.filter((t) => t.source === 'park').length).toBeGreaterThan(1000);
     expect(trees.filter((t) => t.species === 'seagrape').length).toBeGreaterThan(100);
+    expect(trees.filter((t) => t.source === 'yard').length).toBeGreaterThan(1000);
   });
 });

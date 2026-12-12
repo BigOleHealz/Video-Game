@@ -67,12 +67,14 @@ export function streetTreesInput(): MiamiTreeInput {
     const id = miamiCellOf(w.x, w.z);
     density.set(miamiCellKey(id.cx, id.cz), c.density);
   }
+  // shoreline.json is in the world frame (its meta).
+  const shore = (read('shoreline.json') as { items: { points: [number, number][] }[] }).items.map((i) => i.points);
   // street-lights.json is packet-local.
   const lamps = (read('street-lights.json') as { lamps: number[][] }).lamps.map((r) => {
     const w = miamiToWorld(r[0]!, r[1]!);
     return [w.x, w.z] as const;
   });
-  return { streets, furniture, blockout: decodeBlockout(MIAMI_BLOCKOUT_DATA), mapped, areas, wet, density, lamps };
+  return { streets, furniture, blockout: decodeBlockout(MIAMI_BLOCKOUT_DATA), mapped, areas, wet, density, lamps, shore };
 }
 
 const r2 = (v: number): number => Math.round(v * 100) / 100;
@@ -94,7 +96,7 @@ export function computeStreetTrees(): StreetTreesDoc {
     meta: {
       generator: 'tools/miami/src/street-trees.ts (packages/shared/src/world/miami/street-trees.ts miamiTreePoses)',
       frame: 'packet-local metres (world = local + MIAMI_ORIGIN)',
-      sources: ['assets/miami/landuse.json', 'assets/miami/streets.json', 'assets/miami/street-furniture.json', 'assets/miami/vegetation-density.json', 'assets/miami/street-lights.json', 'packages/shared/src/world/miami/blockout-data.ts'],
+      sources: ['assets/miami/landuse.json', 'assets/miami/streets.json', 'assets/miami/street-furniture.json', 'assets/miami/vegetation-density.json', 'assets/miami/street-lights.json', 'assets/miami/shoreline.json', 'packages/shared/src/world/miami/blockout-data.ts'],
       note: 'Placement by rule (#1445): the OpenStreetMap trees at their places, street trees per section or class default, planted areas by the vegetation-density hint. Estimates: docs/miami/approximations.md, Street trees.',
       columns: ['x', 'z', 'yaw', 'species', 'height', 'lean', 'leanYaw', 'source', 'solid'],
       species: [...MIAMI_TREE_SPECIES],

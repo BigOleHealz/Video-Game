@@ -134,6 +134,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'lummus-park', name: 'Miami: Lummus Park lawn', ...MIAMI_SPOTS.lummusPark, look: mi(40, -555) },
   // Washington Avenue and 5th Street, looking north up the avenue.
   { id: 'south-beach', name: 'Miami: South Beach, Washington Avenue and 5th', ...MIAMI_SPOTS.southBeach, look: mi(-200, -150) },
+  // Ocean Drive's west pavement at 10th Street, looking north along its palms with Lummus Park's on the right (#1445's
+  // street trees; the comparison view of the Ocean Drive 2023 photo, PKT-VIS-5, shared with #1446).
+  { id: 'ocean-drive-10th', name: 'Miami: Ocean Drive at 10th Street', ...mi(116.8, -635.9), look: mi(118, -900) },
   // Washington Avenue at Española Way, on the avenue's east side, looking north up its shops and bars (#1342's
   // businesses; their signs come with #1356).
   { id: 'washington-ave', name: 'Miami: Washington Avenue at Española Way', ...mi(20, -1345), look: mi(10, -1650) },
