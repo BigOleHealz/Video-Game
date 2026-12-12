@@ -89,7 +89,7 @@ export function groundMesh(field: MiamiGroundField | null | undefined, ring: rea
  * A building's base (game y): the lowest ground under its footprints' corners, so none floats on a slope. Its prisms
  * stand on it (baseY + prismTop, baseY + MASSING_FOOT). Never groundNavd88 or 0.
  */
-export function miamiBaseY(d: MiamiBlockout, b: number, field: MiamiGroundField | null | undefined = MIAMI_GROUND_FIELD): number {
+export function miamiBaseY(d: Pick<MiamiBlockout, 'buildingPrism' | 'prismRing' | 'ringStart' | 'xz'>, b: number, field: MiamiGroundField | null | undefined = MIAMI_GROUND_FIELD): number {
   if (!field) return MIAMI_GROUND_DATUM;
   let base = Infinity;
   for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {

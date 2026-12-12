@@ -10,19 +10,21 @@ division) and a test in tools/miami/src/blockout.test.ts checks the shipped data
   index.json and the blockout data module.
 - owner point: each building's area centroid, or where that falls outside its footprint (an L, a U, a courtyard in a
   hole) the footprint's pole of inaccessibility. Rounded to 0.1 m and always inside the footprint. Worked out once
-  here and shipped per building (`owner`, `cell` in buildings.json); no runtime code recomputes it.
+  here and shipped per building (`owner`, `cell`, `destructible` in buildings.json); no runtime code recomputes it.
 
 Worked out in world metres on the data placed through the frame (frame.load_placed) and written back packet-local
 (#1644): `owner` as a packet-local point, `cell` as the world cell less the one holding the segment's origin
 (frame.origin_cell). A move of MIAMI_ORIGIN is whole tiles (reframe.py), so neither changes.
 
-    cd tools/miami/py && python3 grid.py            # stamps owner + cell into the committed buildings.json
+    cd tools/miami/py && python3 grid.py            # stamps owner + cell + destructible into the committed buildings.json
     python3 grid.py --check                         # fails if the committed stamps are stale (nothing written)
 """
 from __future__ import annotations
 
 import math
+import re
 import sys
+from pathlib import Path
 
 import shapely
 from shapely.geometry import Point, Polygon
@@ -83,16 +85,33 @@ def owner_point(b) -> tuple[float, float]:
     raise SystemExit(f"{b['id']}: no owner point inside its footprint")
 
 
+HEROES_TS = Path(__file__).resolve().parents[3] / "packages/shared/src/world/miami/heroes.ts"
+
+
+def hero_ids() -> set[str]:
+    """The hero building ids: the one source is MIAMI_HERO_IDS in shared world/miami/heroes.ts (read here, never
+    copied; tools/miami/src/blockout.test.ts checks the shipped flags against it)."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", HEROES_TS.read_text("utf-8"), flags=re.S)
+    m = re.search(r"MIAMI_HERO_IDS[^=]*=\s*new Set(?:<[^>]*>)?\(\s*(\[.*?\])?\s*\)", text, re.S)
+    if not m:
+        raise SystemExit(f"{HEROES_TS}: MIAMI_HERO_IDS is not a `new Set([...])` of string literals")
+    return {a or b for a, b in re.findall(r"'([^']*)'|\"([^\"]*)\"", m.group(1) or "")}
+
+
 def stamp(items) -> int:
-    """Sets `owner` and `cell` on every building record (in place). Returns how many changed."""
+    """Sets `owner`, `cell` and `destructible` (every building but the heroes) on every building record (in place).
+    Returns how many changed."""
     changed = 0
+    heroes = hero_ids()
     for b in items:
         x, z = owner_point(b)
         cell = list(cell_of(x, z))
-        if b.get("owner") != [x, z] or b.get("cell") != cell:
+        destructible = b["id"] not in heroes
+        if b.get("owner") != [x, z] or b.get("cell") != cell or b.get("destructible") != destructible:
             changed += 1
         b["owner"] = [x, z]
         b["cell"] = cell
+        b["destructible"] = destructible
     return changed
 
 
@@ -144,9 +163,9 @@ def main(argv: list[str]) -> int:
     assert moved == 0
     if check:
         if changed:
-            print(f"buildings.json: {changed} owner/cell stamps are stale; run python3 grid.py", file=sys.stderr)
+            print(f"buildings.json: {changed} owner/cell/destructible stamps are stale; run python3 grid.py", file=sys.stderr)
             return 1
-        print(f"buildings.json: all {len(doc['items'])} owner/cell stamps current")
+        print(f"buildings.json: all {len(doc['items'])} owner/cell/destructible stamps current")
         return 0
     build.write(path, frame.unplace(doc, path))
     print(f"buildings.json: {changed} of {len(doc['items'])} stamped; now run blockout.py")

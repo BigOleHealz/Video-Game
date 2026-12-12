@@ -858,6 +858,13 @@ export interface SkinTopple {
   y: number;
   z: number;
   dir: 0 | 1 | 2 | 3;
+  /**
+   * The way it falls in the world, a unit vector in plan (topple-obstacles.ts toppleHinge): the world's axis `dir` names
+   * for a kit building, the building's own frame's for a Miami polygon building (miami/miami-poly-view.ts turns its
+   * block about (az, 0, -ax)). The kit's skin goes by `dir`.
+   */
+  ax?: number;
+  az?: number;
   angle: () => number;
   done: () => boolean;
 }

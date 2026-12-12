@@ -131,7 +131,7 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     room.dispose();
     // A car left on Ocean Drive (a holder) keeps its tiles while a player near Miami keeps the zone awake; a holder
     // alone doesn't wake it.
-    const zone = new MiamiZone(new Room(CITY_WITH_BASE, quiet).sim.physics, { lingerSeconds: 1 });
+    const zone = new MiamiZone(new Room(CITY_WITH_BASE, quiet).sim, null, { lingerSeconds: 1 });
     zone.update([], [ocean]);
     expect(zone.active).toBe(false);
     for (let i = 0; i < 60; i++) zone.update([brickell], [ocean]);
@@ -144,9 +144,9 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
   }, 120_000);
 
   it("doesn't hold a failed blockout load for good: a later wake tries again", async () => {
-    const physics = new Room(CITY_WITH_BASE, quiet).sim.physics;
+    const sim = new Room(CITY_WITH_BASE, quiet).sim;
     let calls = 0;
-    const zone = new MiamiZone(physics, {
+    const zone = new MiamiZone(sim, null, {
       load: () => {
         calls++;
         return calls === 1 ? Promise.reject(new Error('network')) : Promise.resolve(decodeBlockout(MIAMI_BLOCKOUT_DATA));

@@ -30,6 +30,14 @@ describe("real Miami's blockout (docs/MIAMI-ISLAND.md, MI3)", () => {
     expect(d.useRing.length).toBe(d.useKind.length + 1);
   });
 
+  it('flags every building destructible except the heroes (#1574)', () => {
+    expect(d.destructible.length).toBe(d.ids.length);
+    d.ids.forEach((id, b) => expect(d.destructible[b], id).toBe(MIAMI_HERO_IDS.has(id) ? 0 : 1));
+    const heroesIn = d.ids.filter((id) => MIAMI_HERO_IDS.has(id));
+    for (const id of heroesIn) expect(d.destructible[d.ids.indexOf(id)]).toBe(0);
+    expect(d.destructible.reduce((n, v) => n + v, 0)).toBe(d.ids.length - heroesIn.length);
+  });
+
   it('roofs every footprint, courtyards cut out (holes bridged into one ring)', () => {
     let holed = 0;
     for (let p = 0; p < d.prismTop.length; p++) {

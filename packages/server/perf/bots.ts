@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
 import { Buttons, decode, encode, MessageType, type InputCommand, type SnapshotMessage } from '@game/shared';
 
-import { CAFE_AT, CRASH_CAR, GAP_AT, MISSED, RUN_IN, runInBlocked, SWING } from './run-in';
+import { CAFE_AT, CRASH_CAR, GAP_AT, MISSED, RUN_IN, runInBlocked, SWING, wayTracker } from './run-in';
 
 const car = CRASH_CAR;
 /** Metres along the run in: how far ahead of itself the car aims, and how far short of the gap it backs out to for another go. */
@@ -53,6 +53,8 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
   let leg = 0;
   /** When the car last made way, and until when it is backing out of a jam. */
   let movingAt = performance.now() / 1000;
+  /** Whether the car covers ground (run-in.ts): its speed alone reads high while it is pinned against a standing car. */
+  const makingWay = wayTracker();
   let reverseUntil = 0;
   /** When the car got stuck on the run in and began backing out for another go, or -1. */
   let backingSince = -1;
@@ -102,7 +104,8 @@ export function startBot(wsUrl: string, role: 'driver' | number, onSnapshot?: (m
         // Positive steer turns right (yaw decreases). Ease off the throttle in tight turns.
         const err = Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw));
         const speed = Math.abs(last.vehicles.find((v) => v.id === me.vehicle)?.speed ?? 0);
-        if (speed > 2 || t < reverseUntil || backingSince >= 0) movingAt = t;
+        const way = makingWay(me.x, me.z, t);
+        if ((speed > 2 && way) || t < reverseUntil || backingSince >= 0) movingAt = t;
         if (leg === 1 && (backingSince >= 0 || along > GAP_AT - BACK_OUT)) {
           // Stuck near the end of the run in (a lamp, a traffic car, the café's wall): back straight out along the line and
           // go again, since nudging forward from a standstill never has the speed to break anything.

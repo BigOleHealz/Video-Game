@@ -91,13 +91,17 @@ export interface GameServerOptions {
   pedAt?: { x: number; z: number; yaw: number } | undefined;
   /** Local testing only (MIAMI_TEST_BLOCK=1): rooms carry the lazy-destruction test block in Miami (world/miami/test-block.ts); the client needs VITE_MIAMI_TEST_BLOCK=1 too. */
   miamiTestBlock?: boolean;
+  /** Whether real Miami's polygon buildings can be destroyed (default true; MIAMI_DESTRUCTION=0 turns it off: docs/miami/ARCHITECTURE.md §9). The Hello tells each client. */
+  miamiDestruction?: boolean;
+  /** How long (ticks) after its last damage a destroyed building stands up again (local testing: REBUILD_AFTER); default ten minutes. */
+  rebuildAfter?: number | undefined;
   /** Local testing only (PRECISION_ISLAND): every room carries the precision gate's test islands here (world/precision-island.ts); the client needs VITE_PRECISION_ISLAND too. */
   precisionIslands?: readonly { x: number; z: number }[];
   /** Where the built Miami data tables are (tests); by default STATIC_DIR's game-assets/, else dist-assets/ (miami-tables.ts). null: none. */
   miamiTablesDir?: string | null;
   /** An explosion at a point some ticks after each room opens (e2e: BLAST_AT). */
-  blastAt?: { x: number; y: number; z: number; tick: number } | undefined;
-  toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | undefined;
+  blastAt?: { x: number; y: number; z: number; tick: number } | readonly { x: number; y: number; z: number; tick: number }[] | undefined;
+  toppleAt?: { building: string; dir: 0 | 1 | 2 | 3 | 4; tick: number } | undefined;
   glassAt?: { x: number; y: number; z: number; r: number } | undefined;
   fireAt?: { x: number; y: number; z: number; tick: number } | undefined;
   /** The smuggling run's drops in Free Roam rooms (SMUGGLING, on unless 0 in production; off by default here). */
@@ -171,7 +175,7 @@ type StateMessage = GunStoreStateMessage | CasinoStateMessage | BankStateMessage
 export async function startGameServer(options: GameServerOptions): Promise<GameServer> {
   await initPhysics();
   const clock = options.clock ?? systemClock;
-  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.toppleAt ? { toppleAt: options.toppleAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), ...(options.precisionIslands?.length ? { precisionIslands: options.precisionIslands } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), warships: options.warships ?? 0, ...(options.shipHits ? { shipHits: options.shipHits } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
+  const roomOptions = { traffic: options.traffic ?? 0, peds: options.peds ?? 0, police: options.police ?? false, ...(options.policeOn === undefined ? {} : { policeOn: options.policeOn }), startingCash: options.startingCash ?? 0, startingHeat: options.startingHeat ?? 0, marine: options.marine ?? false, ...(options.dogs ? { dogs: options.dogs } : {}), ...(options.dogAt ? { dogAt: options.dogAt } : {}), drawbridges: options.drawbridges ?? true, ...(options.spawn ? { spawn: options.spawn } : {}), ...(options.carAt ? { carAt: options.carAt } : {}), ...(options.pedAt ? { pedAt: options.pedAt } : {}), ...(options.blastAt ? { blastAt: options.blastAt } : {}), ...(options.toppleAt ? { toppleAt: options.toppleAt } : {}), ...(options.glassAt ? { glassAt: options.glassAt } : {}), ...(options.fireAt ? { fireAt: options.fireAt } : {}), ...(options.armory ? { armory: options.armory } : {}), ...(options.zombieStartPoints ? { zombieStartPoints: options.zombieStartPoints } : {}), ...(options.startingGear?.length ? { startingGear: options.startingGear } : {}), ...(options.truckFirstSeconds !== undefined ? { truckFirstSeconds: options.truckFirstSeconds } : {}), ...(options.truckOpen ? { truckOpen: true } : {}), ...(options.precisionIslands?.length ? { precisionIslands: options.precisionIslands } : {}), smuggling: options.smuggling ?? false, ...(options.smuggleAt ? { smuggleAt: options.smuggleAt } : {}), warships: options.warships ?? 0, ...(options.shipHits ? { shipHits: options.shipHits } : {}), ...(options.miamiDestruction === undefined ? {} : { miamiDestruction: options.miamiDestruction }), ...(options.rebuildAfter ? { rebuildAfter: options.rebuildAfter } : {}), truck: (options.traffic ?? 0) > 0 || options.truckFirstSeconds !== undefined };
   const dayLength = options.dayLength ?? DAY_LENGTH_S;
   const layout = options.miamiTestBlock ? withMiamiTestBlock(CITY_WITH_BASE) : CITY_WITH_BASE;
   // Server-side, at room creation only (never in the tick): a room made now picks up where the shared sky is.
@@ -182,7 +186,9 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     const prime = await primePhysicsStep();
     console.log(`Physics step ${prime.optimised ? 'optimised' : 'not yet optimised'} after ${prime.ms} ms`);
     const start = performance.now();
-    const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks);
+    // The polygon buildings' code (no Miami data: that loads at a room's first wake), for the warm-up's made-up first hit.
+    const miamiPoly = options.miamiDestruction === false ? undefined : await import('@game/shared/miami-poly');
+    const w = warmUp((extra) => new Room(CITY_WITH_BASE, { ...roomOptions, ...extra, mode: 'free', day: dayClockNow() }), options.warmUpTicks, undefined, miamiPoly);
     console.log(`Warmed up: ${w.ticks} ticks in ${Math.round(performance.now() - start)} ms (${w.cruisers} cruisers, ${w.officers} officers, ${w.chunks} chunks down)`);
   }
   // Real Miami's data tables: one loader for the process, handed to every room (never to the warm-up's), read from the
@@ -430,7 +436,7 @@ export async function startGameServer(options: GameServerOptions): Promise<GameS
     }
     rooms.touch(slot);
     if (!loop.running) loop.start();
-    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id), miamiData: MIAMI_DATA_HASH }));
+    ws.send(encode({ type: MessageType.Hello, playerId: id, tick: room.tick, room: slot.id, roomName: slot.name, mode: slot.mode, capacity: rooms.options.capacity, resume: token, resumed, day: room.day, name: net.names.get(id) ?? '', account: net.accounts.has(id), miamiData: MIAMI_DATA_HASH, miamiDestruction: room.sim.miamiDestruction }));
     const rides = room.skatePark?.takeRides(true);
     if (rides) ws.send(encode({ type: MessageType.Rides, rides }));
     // Send a baseline at once so the joiner doesn't wait for the next snapshot.

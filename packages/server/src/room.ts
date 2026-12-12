@@ -1,4 +1,4 @@
-import { addPrecisionStatics, inBay, isCoastalGun, MIAMI_SEA, resolvePlace, startSwimming, SWIM_REST_Y, withPrecisionIslands } from '@game/shared';
+import { addPrecisionStatics, inBay, isCoastalGun, isMiamiDistrict, MIAMI_SEA, MIAMI_ZONE_REACH, miamiDistance, POLY_INDEX, resolvePlace, startSwimming, SWIM_REST_Y, withPrecisionIslands } from '@game/shared';
 import { provideMiamiCoast } from '@game/shared/miami-crossings-code';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { COAST_LANDINGS } from '@game/shared/miami-crossings';
@@ -354,17 +354,19 @@ export class Room {
   tick = 0;
   /** Real Miami's lazy zone (docs/MIAMI-ISLAND.md): built near a player, freed when none is. */
   readonly miami: MiamiZone;
-  /** Lazy destruction districts (districts.ts): built near a player or on a hit, freed when nobody is near. */
+  /** Lazy destruction districts outside Miami (districts.ts): built near a player or on a hit, freed when nobody is near. Miami's are `miami.districts`. */
   readonly districts: Districts;
   /** The room's time of day (every client reads the hour from this and the tick). */
   readonly day: DayClock;
   private nextId = 1;
 
   /** `traffic` AI cars and `peds` pedestrians populate the map; tests default to none so nothing wanders into them. */
-  /** An e2e server's one scheduled blast (BLAST_AT), at a tick. */
-  private blastAt: { x: number; y: number; z: number; tick: number } | null;
+  /** An e2e server's scheduled blasts still to go off (BLAST_AT), each at a tick. */
+  private blastAt: { x: number; y: number; z: number; tick: number }[];
   /** An e2e or screenshot server's one scheduled topple (TOPPLE_AT): half a tower's street floor knocked out, at a tick. */
-  private toppleAt: { building: string; dir: 0 | 1 | 2 | 3; tick: number } | null;
+  private toppleAt: { building: string; dir: 0 | 1 | 2 | 3 | 4; tick: number } | null;
+  /** The tick Miami's polygon buildings were given to the simulation in this wake of its zone, or -1 (scheduled). */
+  private polyOnAt = -1;
   /** Local testing (server env SHIP_HITS): this many rockets on the first warship's hull at this tick. */
   private shipHits: { count: number; tick: number } | null;
   /** Where each warship was last tick (Simulation.carryOnDecks). */
@@ -372,7 +374,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiTables?: MiamiTables | null; precisionIslands?: readonly { x: number; z: number }[] } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number } | readonly { x: number; y: number; z: number; tick: number }[]; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3 | 4; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number; miamiTables?: MiamiTables | null; precisionIslands?: readonly { x: number; z: number }[] } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     // Real Miami's coast rings (25 KB, kept out of the client's first download: world/miami/lands.ts), with the seawall's
     // gaps where the crossings land. The server holds them from its first room on, before anything works out a ground,
@@ -381,9 +383,8 @@ export class Room {
     // Local testing only (PRECISION_ISLAND, #1645): the precision gate's throwaway test islands, far north of the map.
     const islands = options.precisionIslands ?? [];
     if (islands.length) layout = withPrecisionIslands(layout, islands);
-    this.sim = new Simulation(layout);
+    this.sim = new Simulation(layout, options.miamiDestruction === undefined ? {} : { miamiDestruction: options.miamiDestruction });
     addPrecisionStatics(this.sim.physics, islands);
-    this.miami = new MiamiZone(this.sim.physics, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), tables: options.miamiTables ?? null });
     // The seabed's rocks (solid to swimmers) are placed now, not on the first swimmer's tick.
     warmRocks(layout.lands);
     this.sim.clock = () => this.tick;
@@ -396,8 +397,10 @@ export class Room {
       this.combat.topples.restore(building.index);
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
-    }, options.rebuildAfter);
-    this.districts = new Districts(this.sim, (name) => this.rebuilds.restoreDistrict(name), options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds });
+    }, options.rebuildAfter, options.miamiPolyCap);
+    this.miami = new MiamiZone(this.sim, this.rebuilds, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), ...(options.districtLingerSeconds === undefined ? {} : { districtLingerSeconds: options.districtLingerSeconds }), tables: options.miamiTables ?? null });
+    // Real Miami's kit districts are the zone's (miami.districts); a lazy district of any other name is the room's.
+    this.districts = new Districts(this.sim, (name, force) => this.rebuilds.restoreDistrict(name, force), { only: (d) => !isMiamiDistrict(d.name), ...(options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds }) });
     this.sim.spawnVehicles();
     // The destroyer at her anchorage (warship.ts), Free Roam only: zombies can't reach a ship, so it'd be a safe haven.
     if ((options.warships ?? 0) > 0 && (options.mode ?? 'free') === 'free') this.sim.spawnWarships(WARSHIP_ANCHORAGES.slice(0, options.warships));
@@ -418,7 +421,7 @@ export class Room {
     this.peds.populate();
     // A civilian at a fixed post (end-to-end tests that need someone who stays put to shoot).
     if (options.pedAt) this.peds.post(options.pedAt.x, options.pedAt.z, options.pedAt.yaw, 0);
-    this.blastAt = options.blastAt ?? null;
+    this.blastAt = options.blastAt ? ('x' in options.blastAt ? [options.blastAt] : [...options.blastAt]) : [];
     this.toppleAt = options.toppleAt ?? null;
     this.shipHits = options.shipHits ?? null;
     this.fireAt = options.fireAt ?? null;
@@ -1122,8 +1125,7 @@ export class Room {
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.
-    if (this.blastAt && this.tick === this.blastAt.tick) this.combat.blast(this.blastAt.x, this.blastAt.y, this.blastAt.z, this.tick);
-    if (this.toppleAt && this.tick === this.toppleAt.tick) this.knockOutHalfBase(this.toppleAt.building, this.toppleAt.dir);
+    if (this.blastAt.length || this.toppleAt) this.scheduled();
     if (this.shipHits && this.tick === this.shipHits.tick) {
       // Spread along her starboard side, bow to stern (warship-damage.ts floods the zone each lands in).
       const ship = this.sim.vehicles.get(WARSHIP_ID_BASE);
@@ -1429,20 +1431,90 @@ export class Room {
     if (this.combat.crush(v, this.tick, tank.driver, tank)) this.sim.syncFlat(v);
   }
 
-  /** Traffic drivers abandon a burning car and run. */
-  /** Players on foot running into pedestrians: a sprint knocks them flying, a jog startles them aside. */
+  /**
+   * The e2e server's scheduled blasts and topple (BLAST_AT, TOPPLE_AT), each once: at its tick of the room's life.
+   *
+   * In real Miami nothing can be hit while the zone sleeps, so there the time counts from the tick a player's arrival
+   * gave the simulation Miami's buildings (`sim.miamiPolyOn`), not from the room's opening: a headless client that
+   * joins at a place link (`?at=x,z`) sees the blast `seconds` after it arrives, whenever that is. "In Miami": a blast
+   * within MIAMI_ZONE_REACH of its land, a topple of a building that is none of the layout's (a blockout id).
+   */
+  private scheduled(): void {
+    if (!this.sim.miamiPolyOn) this.polyOnAt = -1;
+    else if (this.polyOnAt < 0) this.polyOnAt = this.tick;
+    const due = (tick: number, miami: boolean): boolean => (miami && this.sim.miamiDestruction ? this.polyOnAt >= 0 && this.tick >= this.polyOnAt + tick : this.tick >= tick);
+    for (let i = 0; i < this.blastAt.length; i++) {
+      const blast = this.blastAt[i]!;
+      if (!due(blast.tick, miamiDistance(blast.x, blast.z, MIAMI_ZONE_REACH + 1) <= MIAMI_ZONE_REACH)) continue;
+      this.blastAt.splice(i--, 1);
+      this.combat.blast(blast.x, blast.y, blast.z, this.tick);
+    }
+    const topple = this.toppleAt;
+    if (topple && due(topple.tick, !this.sim.layout.buildings.some((b) => b.id === topple.building))) {
+      this.toppleAt = null;
+      this.knockOutHalfBase(topple.building, topple.dir);
+    }
+  }
+
   /**
    * Knocks out the street-floor walls on the `dir` side of a tower's middle (a little past it), so it topples that way
    * (TOPPLE_AT; the same cut tower-floors.test.ts uses). Returns how many chunks fell.
+   *
+   * `building` may be one of real Miami's polygon buildings (its blockout id, while the zone is awake): it is cut now
+   * if it wasn't, and `dir` is along its own frame (0: +u, 1: -u, 2: +v, 3: -v, PolyFrame), the way it then falls; or
+   * 4: about 62% of its base band's wall pieces spread evenly all round, so a tower drops straight down a storey
+   * (screenshots; the rule shared/poly-destruction.test.ts holds).
    */
-  knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3): number {
+  knockOutHalfBase(building: string, dir: 0 | 1 | 2 | 3 | 4): number {
     const d = this.sim.destruction;
-    const b = [...d.loadedBuildings()].find((x) => x.id === building);
+    let b = [...d.loadedBuildings()].find((x) => x.id === building);
+    if (!b && d.polys) {
+      const at = d.polys.ids.indexOf(building);
+      if (at >= 0) b = d.ensureBuilding(POLY_INDEX + at);
+    }
     if (!b) return 0;
     const f = b.footprint;
-    const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
-    const reach = (ax ? f.w : f.d) / 2;
     const ids: number[] = [];
+    if (dir === 4) {
+      if (!b.poly) return 0;
+      const { rule } = b.poly;
+      const walls: number[] = [];
+      for (let i = 0; i < b.count; i++) {
+        const c = d.chunk(b.first + i)!;
+        if (c.kind === 'wall' && c.storey === 0) walls.push(i);
+      }
+      const angle = (i: number): number => Math.atan2(rule[i]!.z - f.z, rule[i]!.x - f.x);
+      walls.sort((p, q) => angle(p) - angle(q));
+      const part = 0.62;
+      walls.forEach((i, k) => {
+        if (Math.floor((k + 1) * part) > Math.floor(k * part)) ids.push(b.first + i);
+      });
+      return this.sim.breakChunks(ids).length;
+    }
+    const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][dir]!;
+    if (b.poly) {
+      // Its base band's wall pieces from that side inward (in its frame) until a little over half their length is gone:
+      // that side and the near ends of the two beside it, whatever the outline's shape.
+      const { rule, wallLength } = b.poly;
+      const along = (i: number): number => rule[i]!.x * ax! + rule[i]!.z * az!;
+      const walls: number[] = [];
+      let total = 0;
+      for (let i = 0; i < b.count; i++) {
+        const c = d.chunk(b.first + i)!;
+        if (c.kind !== 'wall' || c.storey !== 0) continue;
+        walls.push(i);
+        total += wallLength[i]!;
+      }
+      walls.sort((p, q) => along(q) - along(p) || p - q);
+      let gone = 0;
+      for (const i of walls) {
+        if (gone > 0.56 * total) break;
+        gone += wallLength[i]!;
+        ids.push(b.first + i);
+      }
+      return this.sim.breakChunks(ids).length;
+    }
+    const reach = (ax ? f.w : f.d) / 2;
     for (let i = b.first; i < b.first + b.count; i++) {
       const c = d.chunk(i)!;
       if (c.kind === 'wall' && c.storey === 0 && (c.x - f.x) * ax! + (c.z - f.z) * az! > -0.15 * reach) ids.push(c.id);

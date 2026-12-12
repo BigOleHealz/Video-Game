@@ -1,16 +1,18 @@
 import * as THREE from 'three/webgpu';
 import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
-import { decodeBlockout, groundFieldOf, type MiamiGroundField, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { decodeBlockout, groundFieldOf, type Destruction, type MiamiGroundField, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
 import { miamiTestHill } from '@game/shared/miami-ground';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
-import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
+import { MASSING_AO, massingTone, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
+import { MiamiPolyView } from './miami-poly-view';
 import { CrossingsView } from './crossings-view';
 import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
+import type { PolySource } from '@game/shared/miami-poly';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -28,6 +30,8 @@ import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 const BED_STEP = 60;
 /** What the view builds a frame (ms): its ground, bed, blockout and far view, a step at a time. */
 const BUILD_MS = 3;
+/** What cut buildings' meshes may take a frame (ms), beside BUILD_MS (miami-poly-view.ts). */
+const POLY_MS = 2;
 /** The bed's tiles (m): each its own mesh, culled on its own. */
 const BED_TILE = 1500;
 /** How far past the Miami sea's walls (m) Low's added far sea runs. */
@@ -49,12 +53,24 @@ export interface MiamiMaterials {
 export interface MiamiBlockoutLoaded {
   data: MiamiBlockout;
   colliders: BlockoutColliders;
+  /** A building's massing tone (sRGB hex) from its id and its roof's height: its debris and its mound take it. */
+  tone(id: string, top: number): number;
 }
 
 export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
   const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-  return { data, colliders: new BlockoutColliders(data, groundFieldOf(MIAMI_LANDS)) };
+  return { data, colliders: new BlockoutColliders(data, groundFieldOf(MIAMI_LANDS)), tone: (id, top) => massingTone(id, top).getHex(THREE.SRGBColorSpace) };
+}
+
+/**
+ * What cuts Miami's buildings into chunks (F6 #1574: `@game/shared/miami-poly`, a chunk of its own, fetched only in a
+ * room whose Hello says Miami's buildings can be destroyed), for Simulation.setMiamiPoly: the source of this decode,
+ * on the ground its colliders stand on.
+ */
+export async function loadMiamiPoly(data: MiamiBlockout): Promise<PolySource> {
+  const { polySource } = await import('@game/shared/miami-poly');
+  return polySource(data, groundFieldOf(MIAMI_LANDS));
 }
 
 /**
@@ -95,6 +111,8 @@ export class MiamiView {
   blockout: MiamiBlockoutView | null = null;
   /** The ground and massing past the far plane (miami-far.ts), with the blockout. Register it as a far layer. */
   far: MiamiFar | null = null;
+  /** The buildings cut into chunks (miami-poly-view.ts, F6 #1574), with the blockout: a skin of the debris view. */
+  poly: MiamiPolyView | null = null;
   private readonly kit: MiamiMaterials;
   /** The ground's build while it runs (update). */
   private job: Generator<void, void> | null;
@@ -157,6 +175,7 @@ export class MiamiView {
     if (this.job) drain(this.job);
     this.job = null;
     this.blockout?.buildAll();
+    this.poly?.buildAll();
     this.far?.buildAll();
   }
 
@@ -165,10 +184,14 @@ export class MiamiView {
     return m;
   }
 
-  /** Adds the blockout (streets, parks and beaches, the buildings' massing), built a few tiles a frame from here on. */
-  attachBlockout(data: MiamiBlockout): MiamiBlockoutView {
+  /**
+   * Adds the blockout (streets, parks and beaches, the buildings' massing), built a few tiles a frame from here on.
+   * `destruction`: the world's, so the buildings cut into chunks are drawn chunk by chunk (`poly`).
+   */
+  attachBlockout(data: MiamiBlockout, destruction?: Destruction): MiamiBlockoutView {
     if (this.blockout) return this.blockout;
     const materials = this.kit;
+    const massing = this.own(massingMaterial());
     this.blockout = new MiamiBlockoutView(data, {
       asphalt: this.own(layered(materials.asphalt.clone(), -2, -4)),
       // Footways and paths in the ground's own mottled paving (both take world-metre uvs): OSM traces where people walk, not
@@ -177,9 +200,14 @@ export class MiamiView {
       paving: this.own(layered(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial), -1.5, -3)),
       grass: this.own(layered(materials.grass.clone(), -1, -2)),
       sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
-      massing: this.own(massingMaterial()),
+      massing,
     }, this.field);
     this.group.add(this.blockout.group);
+    if (destruction) {
+      // (Its chunks stand on the ground the prediction's colliders do, whatever hill a test draws.)
+      this.poly = new MiamiPolyView(data, massing, destruction, this.blockout, groundFieldOf(MIAMI_LANDS));
+      this.group.add(this.poly.group);
+    }
     this.far = new MiamiFar(data, MIAMI_LANDS, this.field);
     this.group.add(this.far.group);
     return this.blockout;
@@ -198,6 +226,8 @@ export class MiamiView {
    * view ~250 ms), and picks the far squares to draw.
    */
   update(camera: THREE.PerspectiveCamera): void {
+    // Cut buildings' meshes first, on their own budget: a hole that is there on the server should show.
+    this.poly?.update(POLY_MS, camera.position.x, camera.position.z, camera.position.y);
     const start = performance.now();
     if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
     const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
@@ -217,6 +247,8 @@ export class MiamiView {
   dispose(): void {
     this.group.removeFromParent();
     this.tables?.dispose();
+    this.poly?.dispose();
+    this.poly = null;
     this.blockout?.dispose();
     this.blockout = null;
     this.far?.dispose();

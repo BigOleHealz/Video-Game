@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { buildingTint, createRng, type Destruction, type Mound } from '@game/shared';
+import { buildingTint, createRng, type DestructibleBuilding, type Destruction, type Mound } from '@game/shared';
 
 /** What a collapse shows the camera: dust over the fallen floors, the camera shaken by how near it was. */
 export interface CollapseFx {
@@ -26,7 +26,12 @@ export function smoulderVents(m: Mound, seed: number): [number, number, number][
   const rng = createRng(seed * 104729 + 3);
   const n = Math.max(1, Math.min(MAX_VENTS, Math.round((m.hx * m.hz) / 25)));
   const vents: [number, number, number][] = [];
-  for (let i = 0; i < n; i++) vents.push([m.x + (rng.next() * 2 - 1) * m.hx * 0.8, m.y + m.h, m.z + (rng.next() * 2 - 1) * m.hz * 0.8]);
+  // (A Miami polygon building's heap is turned with its frame: Mound.yaw, local +x world (cos, 0, -sin).)
+  const [cos, sin] = m.yaw ? [Math.cos(m.yaw), Math.sin(m.yaw)] : [1, 0];
+  for (let i = 0; i < n; i++) {
+    const [lx, lz] = [(rng.next() * 2 - 1) * m.hx * 0.8, (rng.next() * 2 - 1) * m.hz * 0.8];
+    vents.push([m.x + lx * cos + lz * sin, m.y + m.h, m.z - lx * sin + lz * cos]);
+  }
   return vents;
 }
 
@@ -51,6 +56,15 @@ export class CollapseView {
   private meshes = new Map<number, { key: string; mesh: THREE.Mesh }>();
   /** Heaps smouldering after a collapse seen live: how long ago their floors came down (s). */
   private smoulders = new Map<number, number>();
+  /**
+   * Set by the owner: a Miami polygon building's wall tone (sRGB hex), its massing's (the lazy Miami chunk has the
+   * table): what its heap's painted pieces take, where a kit building's come from the kit's paint table.
+   */
+  polyTint: ((building: DestructibleBuilding) => number) | null = null;
+
+  private tintOf(b: DestructibleBuilding): number {
+    return b.poly ? (this.polyTint?.(b) ?? MOUND_CONCRETE) : buildingTint(b.footprint);
+  }
 
   constructor(
     private destruction: Destruction,
@@ -78,10 +92,13 @@ export class CollapseView {
       if (!chunks.some((c) => c.kind === 'slab' || c.kind === 'roof')) continue;
       let [x0, x1, z0, z1, top] = [Infinity, -Infinity, Infinity, -Infinity, 0];
       for (const c of chunks) {
-        x0 = Math.min(x0, c.x - c.hx);
-        x1 = Math.max(x1, c.x + c.hx);
-        z0 = Math.min(z0, c.z - c.hz);
-        z1 = Math.max(z1, c.z + c.hz);
+        // (A turned piece's box in the world: a Miami polygon building's.)
+        const [cos, sin] = c.yaw ? [Math.abs(Math.cos(c.yaw)), Math.abs(Math.sin(c.yaw))] : [1, 0];
+        const [ex, ez] = [c.hx * cos + c.hz * sin, c.hx * sin + c.hz * cos];
+        x0 = Math.min(x0, c.x - ex);
+        x1 = Math.max(x1, c.x + ex);
+        z0 = Math.min(z0, c.z - ez);
+        z1 = Math.max(z1, c.z + ez);
         top = Math.max(top, c.y + c.hy);
       }
       this.fx.dust(x0, x1, z0, z1, top, 0);
@@ -97,6 +114,11 @@ export class CollapseView {
     this.stopSmoulder(index);
   }
 
+  /** Buildings taken out of the destruction state (Miami's polygon buildings, the client leaving Miami): their mounds, fields and smoke go. */
+  forget(which: (index: number) => boolean): void {
+    for (const index of new Set([...this.meshes.keys(), ...this.fields.keys(), ...this.smoulders.keys()])) if (which(index)) this.restore(index);
+  }
+
   /**
    * A toppled building's block came down (Destruction.landTopple): its debris field is drawn, and, `live`, a cloud of
    * dust rolls up along it.
@@ -104,17 +126,20 @@ export class CollapseView {
   landed(index: number, live: boolean): void {
     const m = this.syncField(index);
     if (!m || !live) return;
-    this.fx.dust(m.x - m.hx - m.spread, m.x + m.hx + m.spread, m.z - m.hz - m.spread, m.z + m.hz + m.spread, m.h + 6, 0);
+    // (The field's box in the world: a Miami polygon building's lies turned, along its own frame.)
+    const [cos, sin] = m.yaw ? [Math.abs(Math.cos(m.yaw)), Math.abs(Math.sin(m.yaw))] : [1, 0];
+    const [ex, ez] = [(m.hx + m.spread) * cos + (m.hz + m.spread) * sin, (m.hx + m.spread) * sin + (m.hz + m.spread) * cos];
+    this.fx.dust(m.x - ex, m.x + ex, m.z - ez, m.z + ez, m.h + 6, 0);
   }
 
   /** Toppled buildings' debris fields, by building index. */
   private fields = new Map<number, { key: string; mesh: THREE.Mesh }>();
 
   private syncField(index: number): Mound | null {
+    // (A Miami polygon building is freed as it is stood up: no building, no field.)
     const b = this.destruction.building(index);
-    if (!b) return null;
-    const m = this.destruction.field(b);
-    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h}` : '';
+    const m = b ? this.destruction.field(b) : null;
+    const key = m ? `${m.x},${m.z},${m.hx},${m.hz},${m.h},${m.yaw ?? 0}` : '';
     const had = this.fields.get(index);
     if ((had?.key ?? '') === key) return m;
     if (had) {
@@ -122,8 +147,8 @@ export class CollapseView {
       had.mesh.geometry.dispose();
       this.fields.delete(index);
     }
-    if (!m) return null;
-    const mesh = new THREE.Mesh(moundGeometry(m, index + 1000, buildingTint(b.footprint)), this.material);
+    if (!m || !b) return null;
+    const mesh = placedMound(m, index + 1000, this.tintOf(b), this.material);
     mesh.name = `field:${b.id}`;
     mesh.receiveShadow = true;
     this.group.add(mesh);
@@ -159,10 +184,10 @@ export class CollapseView {
 
   /** Builds, rebuilds or drops building `index`'s mound mesh to match its mound now. */
   private sync(index: number): void {
+    // (A Miami polygon building is freed as it is stood up: no building, no mound.)
     const b = this.destruction.building(index);
-    if (!b) return;
-    const m = this.destruction.mound(b);
-    const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h}` : '';
+    const m = b ? this.destruction.mound(b) : null;
+    const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h},${m.yaw ?? 0}` : '';
     const had = this.meshes.get(index);
     if ((had?.key ?? '') === key) return;
     if (had) {
@@ -170,8 +195,8 @@ export class CollapseView {
       had.mesh.geometry.dispose();
       this.meshes.delete(index);
     }
-    if (!m) return;
-    const mesh = new THREE.Mesh(moundGeometry(m, index, buildingTint(b.footprint)), this.material);
+    if (!m || !b) return;
+    const mesh = placedMound(m, index, this.tintOf(b), this.material);
     mesh.name = `mound:${b.id}`;
     // The geometry stands on y 0; a tower's mound sits on its first destructible floor.
     mesh.position.y = m.y;
@@ -192,6 +217,19 @@ export class CollapseView {
     this.smoulders.clear();
     this.group.clear();
   }
+}
+
+/**
+ * A mound's mesh where the mound lies: its geometry in the world for one on the world's axes, as ever; for a turned one
+ * (Mound.yaw: a Miami polygon building's heap or debris field, along the building's own frame) the same geometry made
+ * about its own middle, and the mesh put there and turned.
+ */
+function placedMound(m: Mound, seed: number, tint: number, material: THREE.Material): THREE.Mesh {
+  if (!m.yaw) return new THREE.Mesh(moundGeometry(m, seed, tint), material);
+  const mesh = new THREE.Mesh(moundGeometry({ ...m, x: 0, z: 0 }, seed, tint), material);
+  mesh.position.set(m.x, 0, m.z);
+  mesh.rotation.y = m.yaw;
+  return mesh;
 }
 
 /**

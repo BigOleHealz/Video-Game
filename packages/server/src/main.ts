@@ -45,8 +45,15 @@ const carAt = Number.isFinite(cx) && Number.isFinite(cz) && process.env.CAR_AT ?
 const [px, pz, pyaw] = (process.env.PED_AT ?? '').split(',').map(Number);
 const pedAt = Number.isFinite(px) && Number.isFinite(pz) && process.env.PED_AT ? { x: px!, z: pz!, yaw: Number.isFinite(pyaw) ? pyaw! : 0 } : undefined;
 // BLAST_AT=x,y,z,seconds sets off one explosion there that long after each room opens (the e2e tower test's breach).
-const [bx, by, bz, bs] = (process.env.BLAST_AT ?? '').split(',').map(Number);
-const blastAt = process.env.BLAST_AT && [bx, by, bz, bs].every(Number.isFinite) ? { x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) } : undefined;
+// At a point in real Miami the seconds count from a player's arrival there instead (its buildings can't be hit while
+// the zone sleeps): join with ?at=x,z and the blast goes off that long after (Room.scheduled).
+// Several, separated by semicolons (BLAST_AT=x,y,z,s;x,y,z,s): each goes off once, by the same rule.
+const blasts = (process.env.BLAST_AT ?? '')
+  .split(';')
+  .map((one) => one.split(',').map(Number))
+  .filter((v) => v.length === 4 && v.every(Number.isFinite))
+  .map(([bx, by, bz, bs]) => ({ x: bx!, y: by!, z: bz!, tick: Math.round(bs! * TICK_HZ) }));
+const blastAt = blasts.length ? blasts : undefined;
 // GLASS_AT=x,y,z,r shoots out every window within r m of a point as each room opens (screenshots of climbing through).
 const [gx, gy, gz, gr] = (process.env.GLASS_AT ?? '').split(',').map(Number);
 // FIRE_AT=x,y,z,seconds sets the building room nearest that point alight that long after each room opens (screenshots).
@@ -64,11 +71,19 @@ const [smx, smz, sms] = (process.env.SMUGGLE_AT ?? '').split(',').map(Number);
 const smuggleAt = process.env.SMUGGLE_AT && [smx, smz, sms].every(Number.isFinite) ? { x: smx!, z: smz!, tick: Math.max(1, Math.round(sms! * TICK_HZ)) } : undefined;
 // TOPPLE_AT=building,dir,seconds knocks out one half of that tower's street floor that long after each room opens, so
 // it topples that way (dir 0 east, 1 west, 2 south, 3 north): screenshots of traffic turning back from the debris field.
+// `building` may be one of real Miami's (its blockout id, like bk-w294683622): then dir is along the building's own
+// frame (0 +u, 1 -u, 2 +v, 3 -v) and the seconds count from a player's arrival in Miami.
+// dir 4 (a polygon tower): its base band worn down evenly all round instead, so it drops straight down a storey.
 const [tb, td, ts] = (process.env.TOPPLE_AT ?? '').split(',');
-const toppleAt = tb && Number.isFinite(Number(td)) && Number.isFinite(Number(ts)) ? { building: tb, dir: Number(td) as 0 | 1 | 2 | 3, tick: Math.round(Number(ts) * TICK_HZ) } : undefined;
+const toppleAt = tb && Number.isFinite(Number(td)) && Number.isFinite(Number(ts)) ? { building: tb, dir: Number(td) as 0 | 1 | 2 | 3 | 4, tick: Math.round(Number(ts) * TICK_HZ) } : undefined;
 const glassAt = process.env.GLASS_AT && [gx, gy, gz, gr].every(Number.isFinite) ? { x: gx!, y: gy!, z: gz!, r: gr! } : undefined;
 // MIAMI_TEST_BLOCK=1: rooms carry the lazy-destruction test block in Miami (local testing; the client needs VITE_MIAMI_TEST_BLOCK=1).
 const miamiTestBlock = process.env.MIAMI_TEST_BLOCK === '1';
+// MIAMI_DESTRUCTION=0: real Miami's buildings can't be destroyed (docs/miami/ARCHITECTURE.md §9); on by default. The Hello tells each client.
+const miamiDestruction = process.env.MIAMI_DESTRUCTION !== '0';
+// REBUILD_AFTER=seconds: a destroyed building stands up again that long after its last damage (local testing and
+// screenshots; default ten minutes, BUILDING_REBUILD_TICKS). Nobody may be within 150 m of it, as ever.
+const rebuildAfter = Number(process.env.REBUILD_AFTER) > 0 ? Math.round(Number(process.env.REBUILD_AFTER) * TICK_HZ) : undefined;
 // PRECISION_ISLAND=-15000,-20000 (world z, or "all"): rooms carry the precision gate's throwaway test islands there
 // (#1645, docs/miami/precision.md; local testing only, the client needs VITE_PRECISION_ISLAND set the same).
 const precisionIslands = parsePrecisionIslands(process.env.PRECISION_ISLAND);
@@ -119,7 +134,7 @@ prepareCayScrub();
 // GAME_ACCESS_CODE: players must enter this code to join (checked on the socket). Unset: the game is open. Never logged.
 const accessCode = process.env.GAME_ACCESS_CODE?.trim() || undefined;
 
-const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, precisionIslands, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
+const server = await startGameServer({ port, accessCode, allowedOrigins, staticDir: process.env.STATIC_DIR, traffic, peds, police, policeOn, startingCash, startingGear, truckFirstSeconds, truckOpen, startingHeat, zombieStartPoints, casinoSeed, spawn, carAt, pedAt, blastAt, toppleAt, fireAt, glassAt, marine, dogs, dogAt, drawbridges, armory, roomCapacity, maxRooms, roomName, dayLength, dayStartHour, accounts, featureRequests, warmUpTicks, socketsPerAddress, trustProxyHops, smuggling, smuggleAt, warships, shipHits, miamiTestBlock, miamiDestruction, rebuildAfter, precisionIslands, ...(process.env.OWNER_CODE ? { ownerCode: process.env.OWNER_CODE } : {}) });
 console.log(`${accessCode ? 'Access code required. ' : ''}Game server listening on :${port}${allowedOrigins.length ? ` (origins: ${allowedOrigins.join(', ')})` : ''}`);
 
 // Render sends SIGTERM once the new deploy is healthy: tell every client to rejoin (they land on the new instance,

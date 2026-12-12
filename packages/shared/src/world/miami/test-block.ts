@@ -4,7 +4,8 @@ import { miamiToWorld } from './frame';
 /**
  * A development-only test block for lazy destruction (docs/MIAMI-ISLAND.md MI2): copies of eight of Isla Larga town's
  * walk-in buildings (a tower among them) set down on open ground in Miami Beach's Flamingo Park, clear of MI3's
- * massing, in two lazy districts. Never in the shipped layout: the unit tests use it, and a local server and client both
+ * massing, in their tiles' canonical district (never a district name of its own; a test holds it).
+ * Never in the shipped layout: the unit tests use it, and a local server and client both
  * opt in (MIAMI_TEST_BLOCK=1 on the server, VITE_MIAMI_TEST_BLOCK=1 for the client) to try it in the real game, at the
  * place link `?at=miami-test-block`. MI14 puts Miami's real buildings in their own districts.
  */
@@ -23,11 +24,15 @@ export const MIAMI_TEST_OFFSET = (() => {
 export const MIAMI_TEST_SPOT = miamiToWorld(ANCHOR_LOCAL.x - 78, ANCHOR_LOCAL.z + 24);
 export const MIAMI_TEST_LOOK = miamiToWorld(ANCHOR_LOCAL.x + 6, ANCHOR_LOCAL.z + 24);
 
-/** The two test districts and the town buildings each copies. */
-export const MIAMI_TEST_DISTRICTS: Readonly<Record<string, readonly string[]>> = {
-  'miami-test-north': ['isla-apartments-n1', 'isla-shops-n1', 'isla-cafe', 'isla-shops-n2', 'isla-tower-w1'],
-  'miami-test-south': ['isla-shops-s1', 'isla-apartments-s1', 'isla-shops-s2'],
-};
+/** The canonical district the block stands in. */
+export const MIAMI_TEST_DISTRICT = 'south-beach';
+/** The town buildings the block copies, by row. */
+export const MIAMI_TEST_ROWS = {
+  north: ['isla-apartments-n1', 'isla-shops-n1', 'isla-cafe', 'isla-shops-n2', 'isla-tower-w1'],
+  south: ['isla-shops-s1', 'isla-apartments-s1', 'isla-shops-s2'],
+} as const;
+/** The block's districts and the town buildings each copies. */
+export const MIAMI_TEST_DISTRICTS: Readonly<Record<string, readonly string[]>> = { [MIAMI_TEST_DISTRICT]: [...MIAMI_TEST_ROWS.north, ...MIAMI_TEST_ROWS.south] };
 
 /** A copy's id. */
 export const miamiTestId = (source: string): string => `miami-test-${source.replace(/^isla-/, '')}`;

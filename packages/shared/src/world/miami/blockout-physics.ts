@@ -201,15 +201,24 @@ export function prismTriangles(d: MiamiBlockout, p: number): number {
   return edges * 2 + edges * (d.prismBottom[p]! > 0 ? 2 : 1);
 }
 
-const PARTS = new WeakMap<MiamiBlockout, { parts: readonly Part[]; tiles: ReadonlyMap<number, readonly Part[]>; boxes: ReadonlyMap<number, TileBox> }>();
+interface Parts {
+  parts: readonly Part[];
+  tiles: ReadonlyMap<number, readonly Part[]>;
+  boxes: ReadonlyMap<number, TileBox>;
+  /** Each building's parts (they follow one another in `parts`): the first's index and how many, two numbers a building. */
+  span: Int32Array;
+}
+
+const PARTS = new WeakMap<MiamiBlockout, Parts>();
 
 /** The blockout's parts, by tile, and each tile's box (worked out once a decode: the server's rooms and wakes share it). */
-function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap<number, readonly Part[]>; boxes: ReadonlyMap<number, TileBox> } {
+function partsOf(d: MiamiBlockout): Parts {
   const known = PARTS.get(d);
   if (known) return known;
   const parts: Part[] = [];
   const tiles = new Map<number, Part[]>();
   const boxes = new Map<number, TileBox>();
+  const span = new Int32Array(d.ids.length * 2);
   for (const [tile, buildings] of blockoutTiles(d)) {
     const list: Part[] = [];
     tiles.set(tile, list);
@@ -223,7 +232,11 @@ function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap
           list.push(part);
           parts.push(part);
         }
-        if (part.buildings.at(-1) !== b) part.buildings.push(b);
+        if (part.buildings.at(-1) !== b) {
+          part.buildings.push(b);
+          if (!span[b * 2 + 1]) span[b * 2] = parts.length - 1;
+          span[b * 2 + 1]!++;
+        }
         part.prisms.push(p);
         part.triangles += t;
         for (let v = d.ringStart[d.prismRing[p]!]!; v < d.ringStart[d.prismRing[p + 1]!]!; v++) {
@@ -244,7 +257,7 @@ function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap
     }
     boxes.set(tile, box);
   }
-  const out = { parts, tiles, boxes };
+  const out = { parts, tiles, boxes, span };
   PARTS.set(d, out);
   return out;
 }
@@ -263,6 +276,16 @@ export const blockoutTileBoxes = (d: MiamiBlockout): ReadonlyMap<number, TileBox
  * point are added at once whatever the budget (a place link's start). Holds no colliders: the physics world does, and
  * its freeZone frees them; when the zone is opened again this starts over (zoneEpoch). Owned by the room's zone
  * (server) or the world session (client prediction).
+ *
+ * **Excluded buildings** (F6, docs/miami/ARCHITECTURE.md §9): a polygon building cut into destructible chunks has
+ * chunk colliders of its own and must not also be solid in its tile's shared parts. `exclude` takes it out (each of its
+ * parts that is in is made again without it), `include` puts it back; `build` makes every part without the excluded
+ * ones. The set belongs to whoever excludes: the simulation (Sim.setMiamiPoly) excludes at the end of a building's
+ * hand-over and includes at its rebuild or free, and includes every one when the polygon source is taken away. It is
+ * apart from residency, which alone decides whether a part is in: excluding or including a building whose tile isn't
+ * loaded makes nothing (the tile's parts are made without it, or with it, when the tile next loads), and a tile's
+ * freeing (trim, freeZone) clears nothing of the set: a building still cut then stays out, since its chunk colliders
+ * are still in (they are the simulation's, not a tile's).
  */
 export class BlockoutColliders {
   private readonly parts: readonly Part[];
@@ -275,6 +298,11 @@ export class BlockoutColliders {
   /** build's distances and mesh buffers, kept between calls. */
   private buffers: MeshScratch | null = null;
   private scratch = new Float64Array(0);
+  /** Each building's parts: the first's index in `parts` and how many (two numbers a building). */
+  private readonly span: Int32Array;
+  /** Buildings left out of their parts (exclude), and how many of each part's are. */
+  private readonly out = new Set<number>();
+  private readonly outIn = new Map<Part, number>();
 
   /** `field`: Miami's ground heights (ground.ts; groundFieldOf the layout's lands), which the buildings stand on. */
   constructor(
@@ -285,9 +313,10 @@ export class BlockoutColliders {
     this.parts = p.parts;
     this.tiles = p.tiles;
     this.residency = new TileResidency(p.boxes);
+    this.span = p.span;
   }
 
-  /** How many meshes it makes in all. */
+  /** How many meshes it makes in all (with nothing excluded). */
   get meshCount(): number {
     return this.parts.length;
   }
@@ -330,6 +359,65 @@ export class BlockoutColliders {
     return this.waiting.length;
   }
 
+  /** Whether a building is left out of its parts. */
+  excluded(b: number): boolean {
+    return this.out.has(b);
+  }
+
+  /** How many buildings are left out (tests and the debug readout). */
+  get excludedCount(): number {
+    return this.out.size;
+  }
+
+  /** A part's mesh as it stands now (its excluded buildings' prisms left out), or null when no building of it is left. */
+  private mesh(part: Part): ZoneMesh | null {
+    const prisms = this.outIn.has(part) ? part.prisms.filter((p) => !this.out.has(buildingOfPrism(this.d, p))) : part.prisms;
+    if (!prisms.length) return null;
+    return prismsMesh(this.d, part.key, part.tile, prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
+  }
+
+  /**
+   * Leaves building `b` out of its parts. Each part of it that is in is made again without it (not at all if no
+   * building of it is left). A part that isn't in (its tile not loaded, or still waiting its turn) is left alone:
+   * residency decides when it is made, and `build` then makes it without `b`. False if `b` was already out (or is no
+   * building).
+   */
+  exclude(physics: ZoneMeshHost, b: number): boolean {
+    const n = this.span[b * 2 + 1] ?? 0;
+    if (n <= 0 || this.out.has(b)) return false;
+    this.out.add(b);
+    const open = this.sync(physics);
+    for (let k = this.span[b * 2]!, end = k + n; k < end; k++) {
+      const part = this.parts[k]!;
+      this.outIn.set(part, (this.outIn.get(part) ?? 0) + 1);
+      if (!open || !physics.removeZoneMesh('miami', part.key)) continue;
+      const mesh = this.mesh(part);
+      if (mesh) physics.addZoneMesh('miami', mesh);
+    }
+    return true;
+  }
+
+  /**
+   * Puts building `b` back in its parts. Each part of it whose tile is loaded and whose turn has come is made again
+   * now with it (a building standing up again is solid at once); a part still waiting gets it from `build`, and one
+   * whose tile isn't loaded (or a freed zone) gets nothing until residency loads it. False if `b` wasn't out.
+   */
+  include(physics: ZoneMeshHost, b: number): boolean {
+    if (!this.out.delete(b)) return false;
+    const open = this.sync(physics);
+    for (let k = this.span[b * 2]!, end = k + this.span[b * 2 + 1]!; k < end; k++) {
+      const part = this.parts[k]!;
+      const n = this.outIn.get(part)!;
+      if (n > 1) this.outIn.set(part, n - 1);
+      else this.outIn.delete(part);
+      if (!open || !this.residency.has(part.tile) || this.waiting.includes(part)) continue;
+      physics.removeZoneMesh('miami', part.key);
+      const mesh = this.mesh(part);
+      if (mesh) physics.addZoneMesh('miami', mesh);
+    }
+    return true;
+  }
+
   /**
    * Takes the tiles within `reach` m of a point (nearest first), then adds their missing parts, nearest to `points`
    * first, until `budget` triangles are spent (a fixed count, never the clock: what exists follows from the positions
@@ -365,8 +453,9 @@ export class BlockoutColliders {
       if (d[k]! >= now2 ? spent + part.triangles > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
       taken++;
-      const mesh = prismsMesh(this.d, part.key, part.tile, part.prisms, (this.buffers ??= { pos: new Float32Array(4096), idx: new Uint32Array(4096) }), this.field);
-      if (physics.addZoneMesh('miami', mesh)) spent += part.triangles;
+      // (A part whose buildings are all excluded makes no mesh: it is taken all the same.)
+      const mesh = this.mesh(part);
+      if (mesh && physics.addZoneMesh('miami', mesh)) spent += part.triangles;
     }
     if (taken) {
       let kept = 0;

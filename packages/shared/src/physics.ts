@@ -265,6 +265,11 @@ export interface SweepHit {
   prop?: number;
   /** The breakable wall panel that was hit, if any (breakable-walls.ts). */
   wall?: number;
+  /**
+   * A zone's building mesh was hit (Miami's massing, addZoneMesh): a polygon building that hasn't been cut into chunks
+   * yet may be behind it, so a hard enough hit asks `Destruction.near` at the contact (sim.ts impact).
+   */
+  mesh?: true;
   /** A point of the contact, world space (on the obstacle's surface). */
   px: number;
   pz: number;
@@ -279,6 +284,49 @@ export interface RayHit {
   prop?: number;
   /** The breakable wall panel that was hit, if any. */
   wall?: number;
+}
+
+/**
+ * The triangles of the prism over a convex ring of [x, z] corners, for vertices laid out as PhysicsWorld's clipped
+ * tiles are (corner i's bottom at 2i, its top at 2i + 1), every face wound outward: what `ColliderDesc.convexMesh`
+ * takes in place of a hull search (measured on real clipped tiles: 0 to 33% less time a collider than `convexHull`,
+ * perf/miami-first-hit.ts). Null for a ring that isn't strictly convex (three corners in a line, a repeat, a reflex
+ * corner), which stays a hull.
+ */
+export function prismMesh(ring: readonly (readonly [number, number])[]): Uint32Array | null {
+  const n = ring.length;
+  if (n < 3) return null;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i]!;
+    const [x1, z1] = ring[(i + 1) % n]!;
+    area += x0 * z1 - x1 * z0;
+  }
+  if (Math.abs(area) < 1e-6) return null;
+  const turn = Math.sign(area);
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = ring[i]!;
+    const [bx, bz] = ring[(i + 1) % n]!;
+    const [cx, cz] = ring[(i + 2) % n]!;
+    const ux = bx - ax, uz = bz - az, vx = cx - bx, vz = cz - bz;
+    // Every corner turns the ring's way, by more than a hair (sine of the turn over 1e-3, edges over a millimetre).
+    const lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz);
+    if (lu < 1e-3 || lv < 1e-3 || ((ux * vz - uz * vx) * turn) / (lu * lv) < 1e-3) return null;
+  }
+  // Wound so the top's normal is +Y: the ring taken with x to z turning clockwise (a negative area in x, z).
+  const at = (i: number): number => (turn > 0 ? n - 1 - i : i);
+  const faces = new Uint32Array((n - 2) * 6 + n * 6);
+  let k = 0;
+  for (let i = 1; i + 1 < n; i++) {
+    faces.set([at(0) * 2 + 1, at(i) * 2 + 1, at(i + 1) * 2 + 1, at(0) * 2, at(i + 1) * 2, at(i) * 2], k);
+    k += 6;
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    faces.set([at(i) * 2, at(j) * 2, at(j) * 2 + 1, at(i) * 2, at(j) * 2 + 1, at(i) * 2 + 1], k);
+    k += 6;
+  }
+  return faces;
 }
 
 /**
@@ -1707,6 +1755,8 @@ export class PhysicsWorld {
 
   /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by their key, while it's open. */
   private readonly zoneMeshes = new Map<string, Map<number, RAPIER.Collider>>();
+  /** Their colliders' handles: a road vehicle's sweep says when it met one (SweepHit.mesh), never for the zone's ground or seawalls. */
+  private readonly zoneMeshHandles = new Set<number>();
 
   /**
    * Adds one static triangle mesh to an open zone (a part of a tile of Miami's buildings: solid to walkers, cars, boats,
@@ -1717,16 +1767,23 @@ export class PhysicsWorld {
     if (!this.zonesOpen.has(zone) || !mesh.indices.length) return false;
     const tiles = this.zoneMeshes.get(zone) ?? this.zoneMeshes.set(zone, new Map()).get(zone)!;
     if (tiles.has(mesh.key)) return false;
-    tiles.set(mesh.key, this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z)));
+    const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z));
+    tiles.set(mesh.key, c);
+    this.zoneMeshHandles.add(c.handle);
     this.dirty = true;
     return true;
   }
 
-  /** Frees one of a zone's meshes (addZoneMesh) by its key. False if it held none. */
+  /**
+   * Frees one of a zone's meshes (addZoneMesh) by its key: a tile's part leaving with its tile (per-tile residency,
+   * #1572, BlockoutColliders.trim), or one being made again without a building that was cut into chunks
+   * (BlockoutColliders.exclude, #1574). False if the zone held none.
+   */
   removeZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
     const tiles = this.zoneMeshes.get(zone);
     const c = tiles?.get(key);
     if (!tiles || !c) return false;
+    this.zoneMeshHandles.delete(c.handle);
     this.world.removeCollider(c, false);
     tiles.delete(key);
     this.dirty = true;
@@ -1746,7 +1803,10 @@ export class PhysicsWorld {
   private freeZoneMeshes(zone: NonNullable<Land['zone']>): void {
     const tiles = this.zoneMeshes.get(zone);
     if (!tiles) return;
-    for (const c of tiles.values()) this.world.removeCollider(c, false);
+    for (const c of tiles.values()) {
+      this.zoneMeshHandles.delete(c.handle);
+      this.world.removeCollider(c, false);
+    }
     this.zoneMeshes.delete(zone);
     this.dirty = true;
   }
@@ -1771,7 +1831,21 @@ export class PhysicsWorld {
     return this.isleBuilds.length;
   }
 
+  /**
+   * Adds a chunk's collision. A plain chunk is its box; a turned one (Chunk.yaw, a Miami polygon building's) the same box
+   * turned about +Y; a clipped slab or roof tile (Chunk.pieces) the convex hull of each of its pieces, as thick as the
+   * tile, so nothing is solid where no floor is drawn. Every collider it makes answers to the chunk's id (sweeps, rays).
+   */
   addChunk(chunk: Chunk): void {
+    if (chunk.yaw !== undefined) {
+      const made = this.turnedChunk(chunk);
+      for (const c of made) this.chunkByHandle.set(c.handle, chunk.id);
+      this.chunks.set(chunk.id, made[0]!);
+      if (made.length > 1) this.chunkExtras.set(chunk.id, made.slice(1));
+      this.chunkData.set(chunk.id, chunk);
+      this.dirty = true;
+      return;
+    }
     // A panel with shot-out windows is the boxes around their holes: the first stands for the chunk, the rest are extras.
     const [first, ...rest] = cutPanel(chunk, this.chunkHoles.get(chunk.id) ?? []);
     const box = (b: PanelBox): RAPIER.Collider => {
@@ -1786,6 +1860,26 @@ export class PhysicsWorld {
     this.chunkData.set(chunk.id, chunk);
     for (const f of this.fixturesByOwner.get(chunk.id) ?? []) this.raiseFixture(f);
     this.dirty = true;
+  }
+
+  /**
+   * A turned chunk's colliders: its pieces' hulls (points from its centre, world axes), else its box turned by its yaw.
+   * At least one.
+   */
+  private turnedChunk(chunk: Chunk): RAPIER.Collider[] {
+    const made: RAPIER.Collider[] = [];
+    for (const piece of chunk.pieces ?? []) {
+      const points = new Float32Array(piece.length * 6);
+      piece.forEach(([x, z], i) => {
+        points.set([x - chunk.x, -chunk.hy, z - chunk.z, x - chunk.x, chunk.hy, z - chunk.z], i * 6);
+      });
+      // A strictly convex ring is given as the mesh it already is (prismMesh): Rapier then has no hull to search for.
+      const faces = prismMesh(piece);
+      const hull = (faces && RAPIER.ColliderDesc.convexMesh(points, faces)) ?? RAPIER.ColliderDesc.convexHull(points);
+      if (hull) made.push(this.world.createCollider(hull.setTranslation(chunk.x, chunk.y, chunk.z)));
+    }
+    if (!made.length) made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(chunk.hx, chunk.hy, chunk.hz).setTranslation(chunk.x, chunk.y, chunk.z).setRotation(yawQuat(chunk.yaw ?? 0))));
+    return made;
   }
 
   /**
@@ -1818,11 +1912,14 @@ export class PhysicsWorld {
     if (!collider) return;
     const chunk = this.chunkData.get(id);
     const r = rubble && chunk && rubbleBox(chunk);
-    const key = r && `${r.x},${r.y},${r.z},${r.hx},${r.hz}`;
+    const key = r && (r.yaw === undefined ? `${r.x},${r.y},${r.z},${r.hx},${r.hz}` : `${r.x},${r.y},${r.z},${r.hx},${r.hz},${r.yaw}`);
     // A column of panels leaves one slab: stacked identical heaps would be wasted contacts.
     if (chunk && r && key && !this.rubbleKeys.has(key)) {
       this.rubbleKeys.add(key);
-      const slab = this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, r.y, r.z));
+      const heap = RAPIER.ColliderDesc.convexHull(new Float32Array(rubbleHull(r)))!.setTranslation(r.x, r.y, r.z);
+      // A turned chunk's heap lies as it stood.
+      if (r.yaw !== undefined) heap.setRotation(yawQuat(r.yaw));
+      const slab = this.world.createCollider(heap);
       this.rubble.add(slab.handle);
       let heaps = this.heapsByBuilding.get(chunk.building);
       if (!heaps) this.heapsByBuilding.set(chunk.building, (heaps = []));
@@ -1883,9 +1980,9 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Sets (or with null, clears) a building's collapse mound. Unchanged shapes cost nothing. */
+  /** Sets (or with null, clears) a building's collapse mound, turned by its `yaw` if it has one. Unchanged shapes cost nothing. */
   setMound(building: string, m: Mound | null): void {
-    const key = m ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h},${m.spread}` : '';
+    const key = m ? (m.yaw === undefined ? `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h},${m.spread}` : `${m.x},${m.y},${m.z},${m.hx},${m.hz},${m.h},${m.spread},${m.yaw}`) : '';
     const had = this.mounds.get(building);
     if ((had?.key ?? '') === key) return;
     if (had) {
@@ -1897,9 +1994,12 @@ export class PhysicsWorld {
     this.moundsVersion++;
     if (m) {
       // Street-floor furniture under it is buried: a shelf poking out of the heap would be an invisible wall.
-      const buried = (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread && Math.abs(e.fixture.y - e.fixture.hy - m.y) < 0.5);
+      // (A turned mound, a Miami polygon building's, stands on no kit building's street floor: it buries nothing.)
+      const buried = m.yaw !== undefined ? [] : (this.fixturesByOwner.get(-1) ?? []).filter((e) => Math.abs(e.fixture.x - m.x) < m.hx + m.spread && Math.abs(e.fixture.z - m.z) < m.hz + m.spread && Math.abs(e.fixture.y - e.fixture.hy - m.y) < 0.5);
       for (const f of buried) this.dropFixture(f);
-      this.mounds.set(building, { key, mound: { ...m }, collider: this.world.createCollider(RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z)), buried });
+      const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(moundHull(m)))!.setTranslation(m.x, m.y, m.z);
+      if (m.yaw !== undefined) hull.setRotation(yawQuat(m.yaw));
+      this.mounds.set(building, { key, mound: { ...m }, collider: this.world.createCollider(hull), buried });
     }
     this.dirty = true;
   }
@@ -2654,6 +2754,7 @@ export class PhysicsWorld {
     if (prop !== undefined) out.prop = prop;
     const wall = this.wallByHandle.get(hit.collider.handle);
     if (wall !== undefined) out.wall = wall;
+    if (this.zoneMeshHandles.size && this.zoneMeshHandles.has(hit.collider.handle)) out.mesh = true;
     return out;
   }
 

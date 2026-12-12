@@ -10,7 +10,8 @@
     "./miami-crossings": "./src/world/miami/crossings-data.ts",
     "./miami-crossings-code": "./src/world/miami/crossings-code.ts",
     "./miami-tables": "./src/world/miami/tables-entry.ts",
-    "./miami-ground": "./src/world/miami/ground-mesh.ts"
+    "./miami-ground": "./src/world/miami/ground-mesh.ts",
+    "./miami-poly": "./src/world/miami/poly-source.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

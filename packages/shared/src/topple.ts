@@ -99,6 +99,80 @@ export interface ToppleObstacle {
   top: number;
   /** A destructible building well under the block: it smashes through this one (breaking it) instead of stopping on it. */
   soft?: boolean;
+  /**
+   * Its real outline, when it isn't its box: rings of [x, z] points in the block's coordinates (a Miami polygon
+   * building's prisms in the toppler's frame, topple-obstacles.ts). What is in the block's way is then what of these
+   * lies in the swath, not the box (an L or a turned neighbour's box covers ground the building doesn't).
+   */
+  outline?: readonly (readonly (readonly [number, number])[])[];
+}
+
+/** Whether a ring of [s, c] points holds a point (even-odd). */
+function ringHolds(ring: readonly (readonly [number, number])[], s: number, c: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [si, ci] = ring[i]!;
+    const [sj, cj] = ring[j]!;
+    if (ci > c !== cj > c && s < ((sj - si) * (c - ci)) / (cj - ci) + si) inside = !inside;
+  }
+  return inside;
+}
+
+/** What is left of an outline in the swath in a box smaller than this (m²) isn't in the block's way (a corner's tip). */
+const SWATH_MIN_AREA = 0.01;
+
+/**
+ * An outline's span along the fall: what of each ring lies in the swath strip (the block's across-span shrunk by 0.3 m
+ * a side, beyond the hinge), and the nearest and furthest of it. Null when nothing is. Exact for any simple ring, an L
+ * or a U included: the ends of what is left are on the ring's own edges inside the strip, or at the strip's two corners
+ * by the hinge when the ring holds them.
+ */
+function outlineSpan(b: ToppleBlock, rings: readonly (readonly (readonly [number, number])[])[]): { u0: number; u1: number } | null {
+  const alongX = b.dir < 2;
+  const sign = b.dir === 0 || b.dir === 2 ? 1 : -1;
+  const lo = b.v0 + 0.3;
+  const hi = b.v1 - 0.3;
+  const near = 0.05;
+  if (hi <= lo) return null;
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    // (s, c): metres beyond the hinge along the fall, and across it.
+    const at: [number, number][] = ring.map(([x, z]) => (alongX ? [sign * (x - b.hinge), z] : [sign * (z - b.hinge), x]));
+    let [s0, s1, c0, c1] = [Infinity, -Infinity, Infinity, -Infinity];
+    const take = (s: number, c: number): void => {
+      s0 = Math.min(s0, s);
+      s1 = Math.max(s1, s);
+      c0 = Math.min(c0, c);
+      c1 = Math.max(c1, c);
+    };
+    for (let i = 0; i < at.length; i++) {
+      // Each edge cut to the strip (Liang-Barsky): what is left of it, both ends.
+      const [ps, pc] = at[i]!;
+      const [qs, qc] = at[(i + 1) % at.length]!;
+      const ds = qs - ps;
+      const dc = qc - pc;
+      let t0 = 0;
+      let t1 = 1;
+      let out = false;
+      for (const [p, q] of [[-dc, pc - lo], [dc, hi - pc], [-ds, ps - near]] as const) {
+        if (p === 0) {
+          if (q < 0) out = true;
+        } else if (p < 0) t0 = Math.max(t0, q / p);
+        else t1 = Math.min(t1, q / p);
+      }
+      if (out || t0 > t1) continue;
+      take(ps + ds * t0, pc + dc * t0);
+      take(ps + ds * t1, pc + dc * t1);
+    }
+    for (const c of [lo, hi]) if (ringHolds(at, near, c)) take(near, c);
+    if (s0 > s1 || (s1 - s0) * (c1 - c0) < SWATH_MIN_AREA) continue;
+    u0 = Math.min(u0, s0);
+    u1 = Math.max(u1, s1);
+  }
+  if (u1 <= near) return null;
+  return { u0: Math.max(u0, near), u1 };
 }
 
 /** Whether a convex quad (corners in order) and a box overlap in the (u, y) plane: separating axes. */
@@ -132,6 +206,7 @@ function quadMeetsBox(q: readonly [number, number][], u0: number, u1: number, y0
 
 /** An obstacle in the block's frame: its span along the fall from the hinge, or null when it isn't in the block's way. */
 function obstacleSpan(b: ToppleBlock, o: ToppleObstacle): { u0: number; u1: number } | null {
+  if (o.outline) return outlineSpan(b, o.outline);
   const alongX = b.dir < 2;
   const sign = b.dir === 0 || b.dir === 2 ? 1 : -1;
   const [a0, a1, c0, c1] = alongX ? [o.x0, o.x1, o.z0, o.z1] : [o.z0, o.z1, o.x0, o.x1];
@@ -142,6 +217,11 @@ function obstacleSpan(b: ToppleBlock, o: ToppleObstacle): { u0: number; u1: numb
   // Only what stands out past the hinge (the building itself and its own stump are behind it).
   if (u1 <= 0.05) return null;
   return { u0: Math.max(u0, 0.05), u1 };
+}
+
+/** An obstacle's span along a block's fall (metres from the hinge), or null when it isn't in the block's way: what `toppleStop` tests. */
+export function toppleSpan(b: ToppleBlock, o: ToppleObstacle): { u0: number; u1: number } | null {
+  return obstacleSpan(b, o);
 }
 
 /**

@@ -38,6 +38,7 @@ coordinates in decimetres as steps from the previous coordinate written to the s
 - cells (F1, #1569, grid.py): the buildings come a 256 m tile at a time (their owner cell's tile, from buildings.json's
   `cell`); count of tiles, then per tile: its column and row as steps from the previous tile's, its district (index
   into `districts`), its buildings' count, then each building's cell in the tile as (cz & 3) * 4 + (cx & 3).
+- flags (#1574): one varint per building in this order, bit 0 = destructible (grid.py: every building but the heroes).
 - districts: `id:slot:chunk`, comma-separated, in slot order (grid.DISTRICTS).
 
 Also writes assets/miami/tiles/index.json (tile_index): the districts as tile sets, and per tile its box, building count
@@ -353,8 +354,11 @@ def main(check: bool = False) -> int:
         for b in v["buildings"]:
             cx, cz = b["cell"]
             cs.uint((cz & 3) * 4 + (cx & 3))
+    fs = Stream()
+    for _, b in picked:
+        fs.uint(1 if b["destructible"] else 0)
     districts = ",".join(f"{d['id']}:{d['slot']}:{d['chunk']}" for d in grid.DISTRICTS)
-    streams = {"buildings": bs.b64(), "streets": ss.b64(), "landuse": ls.b64(), "ids": ",".join(ids), "cells": cs.b64(), "districts": districts}
+    streams = {"buildings": bs.b64(), "streets": ss.b64(), "landuse": ls.b64(), "ids": ",".join(ids), "cells": cs.b64(), "flags": fs.b64(), "districts": districts}
     index = tile_index(tiles, district)
     lines_out = [
         "/**",

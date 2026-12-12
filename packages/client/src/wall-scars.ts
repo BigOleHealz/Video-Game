@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { color, float, instancedBufferAttribute, texture } from 'three/tsl';
+import type { DestructibleBuilding, Destruction } from '@game/shared';
 import { pockTexture, scorchTexture } from './fx-textures';
 
 /** Scars kept at once, by tier: the oldest go first. */
@@ -8,6 +9,11 @@ export const SCAR_BUDGET = { low: { pocks: 160, scorch: 24 }, medium: { pocks: 4
 const POCK_SIZE = 0.22;
 /** How far (m) a scar stands off the wall. */
 const LIFT = 0.012;
+/**
+ * How far (m) a scar may lie off a polygon wall piece's turned box and still be on it, and off the building's outline
+ * and still be on the building: a scar marks the massing's prism, whose outline is up to 0.1 m off the fracture's.
+ */
+const POLY_SNAP = 0.12;
 
 interface Scar {
   x: number;
@@ -66,6 +72,19 @@ class ScarLayer {
       this.next = (this.next + 1) % this.capacity;
     }
     this.dirty = true;
+  }
+
+  /** Binds the chunk-less scars `on` says lie on a chunk (`on` gives its id), and drops those it says lie on no piece (null). */
+  rebind(on: (x: number, y: number, z: number) => number | null | undefined): void {
+    for (const s of this.scars) {
+      if (!s.alive || s.chunk >= 0) continue;
+      const c = on(s.x, s.y, s.z);
+      if (c === undefined) continue;
+      if (c === null) {
+        s.alive = false;
+        this.dirty = true;
+      } else s.chunk = c;
+    }
   }
 
   /** Takes the scars off chunks that fell. */
@@ -128,6 +147,37 @@ export interface ScarWorld {
   hit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): { t: number; chunk?: number; vehicle?: number; prop?: number; wall?: number } | null;
   /** Whether a point is in a window pane (the glass draws its own holes). */
   inPane(x: number, y: number, z: number): boolean;
+  /**
+   * A point the ray met on no chunk: whether it lies on a cut polygon building all the same (the ray met its prism,
+   * which stays solid until the building's hand-over ends): the standing wall piece it lies on, null for a cut building
+   * but no standing wall piece (it would float over a hole), undefined for none (polyScarChunk).
+   */
+  polyChunk?(x: number, y: number, z: number): number | null | undefined;
+}
+
+/**
+ * Where a scar at (x, y, z) lies on cut polygon building `b`: undefined if it is not on it (farther than POLY_SNAP from
+ * its outline in plan, or over its roof), else the id of the wall piece it lies on (the nearest whose turned box comes
+ * within POLY_SNAP of it, standing or not), or null if it lies on none (a roof's edge, a slab).
+ */
+export function polyScarChunk(d: Destruction, b: DestructibleBuilding, x: number, y: number, z: number): number | null | undefined {
+  const source = d.polys;
+  if (!b.poly || !source || y > source.base[b.poly.b]! + source.top[b.poly.b]! + POLY_SNAP || source.distance(b.poly.b, x, z) > POLY_SNAP) return undefined;
+  let best: number | null = null;
+  let bestGap = POLY_SNAP;
+  for (const c of d.chunksOf(b)) {
+    if (c.kind !== 'wall') continue;
+    const cos = Math.cos(c.yaw ?? 0);
+    const sin = Math.sin(c.yaw ?? 0);
+    const lx = (x - c.x) * cos - (z - c.z) * sin;
+    const lz = (x - c.x) * sin + (z - c.z) * cos;
+    const gap = Math.hypot(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(y - c.y) - c.hy), Math.max(0, Math.abs(lz) - c.hz));
+    if (gap <= bestGap) {
+      bestGap = gap;
+      best = c.id;
+    }
+  }
+  return best;
 }
 
 /**
@@ -184,7 +234,9 @@ export class WallScars {
     const y = oy + dy * s.t;
     const z = oz + dz * s.t;
     if (this.world.inPane(x, y, z)) return null;
-    this.pocks.add({ x, y, z, nx: s.nx, ny: s.ny, nz: s.nz, size: POCK_SIZE * (0.75 + 0.5 * this.rand()), roll: this.rand() * Math.PI * 2, chunk: hit?.chunk ?? -1, alive: true });
+    const chunk = this.chunkAt(hit?.chunk, x, y, z);
+    if (chunk === null) return null;
+    this.pocks.add({ x, y, z, nx: s.nx, ny: s.ny, nz: s.nz, size: POCK_SIZE * (0.75 + 0.5 * this.rand()), roll: this.rand() * Math.PI * 2, chunk, alive: true });
     return { x, y, z, nx: s.nx, ny: s.ny, nz: s.nz };
   }
 
@@ -207,11 +259,30 @@ export class WallScars {
         const py = y + 0.3 + (lift / len) * s.t;
         const pz = z + (dz / len) * s.t;
         if (this.world.inPane(px, py, pz)) continue;
+        const chunk = this.chunkAt(hit?.chunk, px, py, pz);
+        if (chunk === null) continue;
         const near = 1 - s.t / reach;
-        this.scorch.add({ x: px, y: py, z: pz, nx: s.nx, ny: s.ny, nz: s.nz, size: 1.6 + 2.6 * near, roll: this.rand() * Math.PI * 2, chunk: hit?.chunk ?? -1, alive: true });
+        this.scorch.add({ x: px, y: py, z: pz, nx: s.nx, ny: s.ny, nz: s.nz, size: 1.6 + 2.6 * near, roll: this.rand() * Math.PI * 2, chunk, alive: true });
         break;
       }
     }
+  }
+
+  /** The chunk a new scar at a point is on: the ray's, else a cut polygon building's wall piece (-1 for none, null for no scar). */
+  private chunkAt(hit: number | undefined, x: number, y: number, z: number): number | null {
+    if (hit !== undefined) return hit;
+    const poly = this.world.polyChunk?.(x, y, z);
+    return poly === undefined ? -1 : poly;
+  }
+
+  /**
+   * A polygon building was cut: the scars left on its prism before (with no chunk: a blast's soot reaches the client
+   * before the chunk ids that cut the building) are bound to the wall piece each lies on, so they go when it falls, and
+   * dropped where none is (`on`: polyScarChunk for that building).
+   */
+  rebind(on: (x: number, y: number, z: number) => number | null | undefined): void {
+    this.pocks.rebind(on);
+    this.scorch.rebind(on);
   }
 
   /** Chunks fell: the scars on them go with them. */

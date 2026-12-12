@@ -458,7 +458,7 @@ import { Throwables } from './throwables';
 /** A jetpack's tanks going up when a round finds them: a small blast at the wearer's back. */
 const JET_BLAST_POWER = 0.35;
 import { FallingRubble, type RubbleTarget } from './rubble';
-import { Topples, type ToppleSpot } from './topples';
+import { Topples, type ToppleUnder } from './topples';
 import { Charges, type ChargePerson } from './charges';
 import { Drones } from './drones';
 import { WarshipWrecks } from './warship-wrecks';
@@ -765,7 +765,7 @@ export class Combat {
       if (speed > CRASH_DAMAGE_SPEED) this.damageVehicle(v.id, crashDamage(speed), this.clock(), 0, 'crash');
     };
     sim.onChunksFallen = (fallen, broken, by) => this.collapse(fallen, broken, by, this.clock());
-    this.topples = new Topples(sim, (spots, by, tick) => this.crushLanding(spots, by, tick));
+    this.topples = new Topples(sim, (under, by, tick) => this.crushLanding(under, by, tick));
   }
 
   /** Told of every land or water vehicle's crash, for what it does to the people inside (the room's Ejections). */
@@ -2492,7 +2492,7 @@ export class Combat {
       const y = at.y - k * PENETRATION_STOREY;
       // Not into the street: only through a building's floors (the destructible ones stand on the mainland's y 0).
       if (y < 1) break;
-      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH);
+      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH, true);
       if (chunks.length) this.sim.breakChunks(chunks, attacker);
     }
   }
@@ -2898,7 +2898,7 @@ export class Combat {
     this.sim.blastProps(x, z, radius * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
-    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
+    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach, true);
     if (chunks.length) this.sim.breakChunks(chunks, attacker);
     // A blast heats the room it goes off in (or against) whether or not it broke anything: one only scorches, a few
     // into the same room may set it alight (building-fire.ts BLAST_FLOOR).
@@ -2934,8 +2934,17 @@ export class Combat {
     for (const v of this.sim.vehicles.values()) if (Math.abs(v.speed) > 2) pushers.push({ x: v.x, z: v.z, vx: -Math.sin(v.yaw) * v.speed, vz: -Math.cos(v.yaw) * v.speed });
     if (straight.length) this.rubble.add(straight.map((id) => d.chunk(id)!), pushers, attacker, tick);
     if (!overhead.length) return;
+    // (A Miami polygon building's piece is turned about +Y, its half extents in its own turn: the point goes into it.)
     const under = (x: number, y: number, z: number, reach: number): boolean =>
-      overhead.some((c) => y < c.y - c.hy && Math.abs(x - c.x) < c.hx + reach && Math.abs(z - c.z) < c.hz + reach);
+      overhead.some((c) => {
+        if (y >= c.y - c.hy) return false;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (!c.yaw) return Math.abs(dx) < c.hx + reach && Math.abs(dz) < c.hz + reach;
+        const cos = Math.cos(c.yaw);
+        const sin = Math.sin(c.yaw);
+        return Math.abs(dx * cos - dz * sin) < c.hx + reach && Math.abs(dx * sin + dz * cos) < c.hz + reach;
+      });
     for (const v of this.sim.vehicles.values()) {
       if (v.wrecked || isAircraft(v) || isBoat(v)) continue;
       // The car's middle, reached by a piece over any part of its roof.
@@ -2943,10 +2952,9 @@ export class Combat {
     }
   }
 
-  /** A toppled block came down on these spots: whoever and whatever is there is crushed, once each. */
-  private crushLanding(spots: readonly ToppleSpot[], by: number, tick: number): void {
+  /** A toppled block came down: whoever and whatever is under it (topples.ts) is crushed, once each. */
+  private crushLanding(near: ToppleUnder, by: number, tick: number): void {
     const attacker = by && this.sim.players.has(by) ? by : 0;
-    const near = (x: number, y: number, z: number, reach: number): boolean => spots.some((s) => Math.abs(x - s.x) < s.r + reach && Math.abs(z - s.z) < s.r + reach && y < s.y + s.r + 2 && y > s.y - s.r - 3);
     for (const t of this.peopleNow()) {
       if (!near(t.x, t.y, t.z, PERSON_RADIUS)) continue;
       if (this.hurt(t.id, CRUSH_DAMAGE, tick, attacker) && this.squashed.length < 255) this.squashed.push(t.id);
