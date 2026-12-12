@@ -65,7 +65,7 @@ SEAWALL_TOP = 0.55          # water.ts
 RAIL_TOP = SEAWALL_TOP + 20  # physics.ts RAIL_HEIGHT over the parapet
 CLEAR = 0.3                 # what a deck's underside keeps over the parapet or the rail to leave it standing
 UNDER = 2.5                 # a deck's underside less than this over the parapet takes the parapet away too
-GIRDER_DEPTH = {"box": 2.2, "beams": 1.3}
+GIRDER_DEPTH = {"box": 2.2, "beams": 1.3, "slab": 0.6}
 MARGIN = 1.0                # m past the road's edge a seawall edge still counts as crossed
 MEDIAN_GAP = 0.1            # m between twin carriageways' barriers, back to back on their divider
 TWIN_DY = 6.0               # decks this far apart in height pass over each other (girder + clearance): not twins
@@ -364,7 +364,7 @@ def junctions(cw, path, sections, items, names=()):
                 if 0 <= t <= 1 and 0 <= u <= 1:
                     sj = float(S[k] + (S[k + 1] - S[k]) * u)
                     if off_bridge((cum[i] + (cum[i + 1] - cum[i]) * t) / cum[-1]) and on_land(sj):
-                        out.append(sj)
+                        out.append((sj, it["id"], it.get("name")))
         for f, e in ((0.0, pts[0]), (1.0, pts[-1])):
             V = P[1:] - P[:-1]
             L2 = np.maximum((V * V).sum(1), 1e-12)
@@ -374,15 +374,137 @@ def junctions(cw, path, sections, items, names=()):
             k = int(dist.argmin())
             sj = float(S[k] + (S[k + 1] - S[k]) * tt[k])
             if dist[k] <= half and off_bridge(f) and on_land(sj):
-                out.append(sj)
-    # One junction a street: the crossings of one street within a deck's width of each other are one.
+                out.append((sj, it["id"], it.get("name")))
+    # One junction a street: a street's crossings within a deck's width of each other are one (another street's stay).
     out.sort()
     merged = []
-    for v in out:
-        if merged and v - merged[-1] < cw["widthM"]:
+    for v, sid, name in out:
+        if any(sid == m[1] or (name and name == m[2]) for m in merged if v - m[0] < cw["widthM"]):
             continue
-        merged.append(v)
-    return [round(v, 1) for v in merged]
+        merged.append((v, sid, name))
+    return [(round(v, 1), sid, name) for v, sid, name in merged]
+
+
+MIN_WATER_CLEAR = 0.5       # m a low bridge's soffit keeps over the water at mid-span before a street junction gives way
+DROP_GAIN = 0.02            # ...and only while letting a junction go raises the deck by more than this
+ON_STREET = 0.5             # crossings.ts ON_STREET: a road on land this high over the street stands on an embankment
+NO_FILL_ROOM = 0.5          # m past a dropped junction's street edges its embankment also stops
+
+
+def water_clear(c, cw, path, ys, coast):
+    """
+    The least clearance (m) a carriageway's soffit keeps over the water along the middle half of each bridge section
+    over water (its middle not on land), or None if it has none (NW 14th Street over I-95, the Alton Road flyover).
+    """
+    depth = GIRDER_DEPTH[span_of(c)["girder"]]
+    S = [p[2] for p in path]
+    out = None
+    for a, b, k in cw["sections"]:
+        if k != "bridge":
+            continue
+        m = (a + b) / 2
+        i = min(range(len(S)), key=lambda j: abs(S[j] - m))
+        if coast.inside(path[i][0], path[i][1]):
+            continue
+        q = (b - a) / 4
+        lo = min(interp(list(zip(S, ys)), a + q + (b - a) / 2 * f / 8) for f in range(9)) - depth - SEA_Y
+        out = lo if out is None else min(out, lo)
+    return out
+
+
+def settle(c, cw, path, land, ends, js, coast, joined):
+    """
+    A low bridge's road through its street junctions (F7 #1575): each held on the street (design's pins), but while the
+    deck's soffit is then within MIN_WATER_CLEAR of the water at mid-span, the junction nearest a bridge gives way (the
+    street meets the road as a T on its ramp: no_fill keeps the embankment off it) as long as that raises the deck by
+    DROP_GAIN. MI3's streets are flat at y 0, a metre under the real ones, until the ground field lands (#1571), so a
+    junction a few metres from a canal can't be at street level with the deck over the water. Returns (ys, kept).
+    """
+    bridges = [(a, b) for a, b, k in cw["sections"] if k == "bridge"]
+    near = lambda v: min((max(a - v, v - b, 0.0) for a, b in bridges), default=math.inf)
+    kept = sorted({v for v, _, _ in js})
+
+    def run(vs):
+        ys0, _ = road_heights(cw, path, cw["sections"], coast, joined, vs)
+        ys = design(c, cw, path, ys0, land, ends, vs)
+        return ys, water_clear(c, cw, path, ys, coast)
+
+    ys, clear = run(kept)
+    while kept and clear is not None and clear < MIN_WATER_CLEAR:
+        v = min(kept, key=near)
+        trial = [u for u in kept if u != v]
+        ys2, clear2 = run(trial)
+        if clear2 - clear <= DROP_GAIN:
+            break
+        print(f"  {cw['id']}: its junction at {v:.0f} m gives way (soffit over the water {clear:.2f} -> {clear2:.2f} m)", file=sys.stderr)
+        kept, ys, clear = trial, ys2, clear2
+    if clear is not None:
+        print(f"  {cw['id']}: soffit over the water at mid-span {clear:.2f} m", file=sys.stderr)
+    return ys, kept
+
+
+def keep_junctions(cw, js, kept):
+    """Record a low bridge's junctions: `junctions` (held on the street, metres along) and `junctionsDropped` ([s, street id])."""
+    held = sorted({round(v, 1) for v, _, _ in js if v in kept})
+    # Crossings of different streets at one spot (a slip and its street) are one junction.
+    cw["junctions"] = [v for i, v in enumerate(held) if i == 0 or v - held[i - 1] > 1.0] if held else []
+    if not cw["junctions"]:
+        del cw["junctions"]
+    dropped = [[round(v, 1), sid] for v, sid, _ in js if v not in kept]
+    if dropped:
+        cw["junctionsDropped"] = dropped
+
+
+def no_fill(cw, path, ys, streets):
+    """
+    Stretches [[s0, s1]] of a low bridge's road on land where it crosses the street of a junction that gave way
+    (settle): no embankment (crossings.ts crossingBoxes) stands there, so no wall stands across that street. Where the
+    deck's cross-section, half its width either side of the centreline, comes within the street's half width and
+    NO_FILL_ROOM of the street's line, and the road there is up off the street (ON_STREET).
+    """
+    import numpy as np
+
+    if not streets:
+        return []
+    nrm = normals(path)
+    S = np.array([p[2] for p in path])
+    Y = np.array(ys)
+    half = cw["widthM"] / 2
+    hits = []
+    for it in streets:
+        P = np.array(it["points"], dtype=float)
+        A, B = P[:-1], P[1:]
+        V = B - A
+        L2 = np.maximum((V * V).sum(1), 1e-12)
+        reach = it["widthM"] / 2 + NO_FILL_ROOM
+        for s in np.arange(S[0], S[-1], 0.25):
+            i = max(0, min(len(S) - 2, int(np.searchsorted(S, s, side="right")) - 1))
+            t = (s - S[i]) / max(S[i + 1] - S[i], 1e-9)
+            x = path[i][0] + (path[i + 1][0] - path[i][0]) * t
+            z = path[i][1] + (path[i + 1][1] - path[i][1]) * t
+            nx, nz = nrm[i]
+            near = False
+            for o in np.linspace(-half, half, 9):
+                q = np.array([x + nx * o, z + nz * o])
+                tt = np.clip(((q - A) * V).sum(1) / L2, 0, 1)
+                if float(np.hypot(*(A + V * tt[:, None] - q).T).min()) <= reach:
+                    near = True
+                    break
+            if near:
+                hits.append(float(s))
+    runs = []
+    for s in sorted(hits):
+        if runs and s - runs[-1][1] <= 0.3:
+            runs[-1][1] = s
+        else:
+            runs.append([s, s])
+    out = []
+    for a, b in runs:
+        lo, hi = max(S[0], a - 0.25), min(S[-1], b + 0.25)
+        top = max(float(np.interp(v, S, Y)) for v in np.linspace(lo, hi, 9))
+        if top > ON_STREET:
+            out.append([round(lo, 2), round(hi, 2)])
+    return out
 
 
 def one_deck(baked, staged):
@@ -403,7 +525,7 @@ def one_deck(baked, staged):
     for ks in by.values():
         if len(ks) != 2:
             raise SystemExit(f"oneDeck wants two carriageways, not {len(ks)}")
-        for _ in range(2):
+        for _ in range(4):
             lowest = {}
             for a, b in (ks, ks[::-1]):
                 c, cw, path, ys = baked[a]
@@ -424,7 +546,7 @@ def one_deck(baked, staged):
                 lowest[a] = out
             for a in ks:
                 c, cw, path, _ = baked[a]
-                ys = design(c, cw, path, lowest[a], lands[cw["id"]], {})
+                ys = design(c, cw, path, lowest[a], lands[cw["id"]], {}, cw.get("junctions", ()))
                 baked[a] = (c, cw, path, ys)
         for a in ks:
             c, cw, path, ys = baked[a]
@@ -645,12 +767,15 @@ def code_at(cw, s):
     return a[2] if abs(a[0] - s) <= abs(b[0] - s) else b[2]
 
 
-def design(crossing, cw, path, ys, land, ends):
+def design(crossing, cw, path, ys, land, ends, pins=()):
     """
     The road's profile as a highway engineer would lay it through the heights: the least change (deck samples weighed
     most, the street and joined ends held) after which the slope changes by no more than 1 % per K m anywhere (vertical
     curves: no sudden dip or hump between two decks, no kink where a ramp meets the street) and no road on land dips
-    under the street. `ends` holds the height each joined end must meet. Solved by ADMM on the second differences.
+    under the street. `ends` holds the height each joined end must meet. `pins` (metres along: a low bridge's street
+    junctions, F7 #1575) are held on the street like an open end: the station nearest each, and the other one either
+    side of it unless the junction is within half a metre of a station, so the road is at street level across it.
+    Solved by ADMM on the second differences.
     """
     import numpy as np
 
@@ -665,6 +790,15 @@ def design(crossing, cw, path, ys, land, ends):
         w[i] = 1.0 if code in ("D", "A") else 0.3 if code in ("E", "L") else 0.1
     # On the street: a station on land laid on it, or an open end brought down to it.
     street = np.array([(land[i] or i in (0, n - 1)) and ys[i] <= STREET_LIFT + 1e-3 for i in range(n)])
+    for sj in pins:
+        k = int(np.argmin(np.abs(s - sj)))
+        held = [k]
+        if abs(s[k] - sj) > 0.5:
+            held.append(k + 1 if sj > s[k] else k - 1)
+        for i in held:
+            if 0 <= i < n:
+                y[i] = STREET_LIFT
+                street[i] = True
     w[street] = 1e4
     for e, h in ends.items():
         i = 0 if e == 0 else n - 1
@@ -886,7 +1020,7 @@ def span_of(crossing):
 
 # ---------------------------------------------------------------- main
 
-RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSamples", "junctions")
+RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSamples", "junctions", "junctionsDropped")
 
 
 def main() -> int:
@@ -917,19 +1051,24 @@ def main() -> int:
     shifts = twin_shifts(entries, joined, fixed={k: first[i] for i, k in enumerate(old)}) if low else first
     heights = {}
     staged = []
+    found = {}
     items = json.loads(STREETS.read_text("utf-8"))["items"] if low else []
     for k, ((c, cw, path0), shift) in enumerate(zip(entries, shifts)):
         path = shifted(path0, normals(path0), shift)
         cw["shift"] = shift_runs(path0, shift)
         cw["sections"] = sections_of(cw, path, coast)
         cw.pop("junctions", None)
+        cw.pop("junctionsDropped", None)
+        cw.pop("noFill", None)
+        js = []
         if k in low:
             js = junctions(cw, path, cw["sections"], items, set(plan.get(cw["id"], {}).get("names", [])))
             if js:
-                cw["junctions"] = js
-        ys, land = road_heights(cw, path, cw["sections"], coast, joined, cw.get("junctions", ()))
+                print(f"  {cw['id']}: junctions " + ", ".join(f"{v:.0f} {n or sid[:8]}" for v, sid, n in js), file=sys.stderr)
+        ys, land = road_heights(cw, path, cw["sections"], coast, joined, [v for v, _, _ in js])
         heights[cw["id"]] = ys
         staged.append((c, cw, path, ys, land))
+        found[cw["id"]] = js
     baked = []
     for c, cw, path, ys, land in staged:
         # A joined end meets its neighbour's at the height of whichever is a measured deck there (the higher if both).
@@ -944,7 +1083,12 @@ def main() -> int:
             deck_me = code_at(cw, path[0][2] if e == 0 else path[-1][2]) in ("D", "A")
             deck_them = code_at(ocw, 0.0 if other[1] == 0 else ocw["profile"][-1][0]) in ("D", "A")
             ends[e] = mine if deck_me and not deck_them else theirs if deck_them and not deck_me else max(mine, theirs)
-        ys = design(c, cw, path, ys, land, ends)
+        js = found[cw["id"]]
+        if js:
+            ys, kept = settle(c, cw, path, land, ends, js, coast, joined)
+            keep_junctions(cw, js, kept)
+        else:
+            ys = design(c, cw, path, ys, land, ends)
         cw["road"] = road_runs(cw, path, ys)
         baked.append((c, cw, path, ys))
         kinds = {}
@@ -953,6 +1097,12 @@ def main() -> int:
         shift = max((abs(d) for _, d in cw["shift"]), default=0.0)
         print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}  twin shift {shift:.2f} m", file=sys.stderr)
     one_deck(baked, staged)
+    by_id = {it["id"]: it for it in items}
+    for c, cw, path, ys in baked:
+        nf = no_fill(cw, path, ys, [by_id[sid] for _, sid in cw.get("junctionsDropped", ())])
+        if nf:
+            cw["noFill"] = nf
+            print(f"  {cw['id']}: no embankment across the streets of its dropped junctions at {nf}", file=sys.stderr)
     lands = landings(baked, coast)
     low_baked = {i for i, (c, cw, _, _) in enumerate(baked) if cw.get("deckProfile", c.get("deckProfile")) == "low"}
     strips = {i: street_strips(baked[i][1], items, set(plan.get(baked[i][1]["id"], {}).get("names", []))) for i in low_baked}

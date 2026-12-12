@@ -66,6 +66,12 @@ export interface CarriagewayData {
    * meet barrier to barrier on their divider. Distances along stay those of `points`.
    */
   shift?: readonly (readonly [number, number])[];
+  /**
+   * Baked (F7 #1575): stretches [s0, s1] of a low bridge's road on land where a street whose junction couldn't be held
+   * at street level crosses it (crossings_bake.py settle): no embankment stands there, so no wall stands across that
+   * street (it meets the road as a T on its ramp).
+   */
+  noFill?: readonly (readonly [number, number])[];
   /** Baked (F7 #1575): stretches [s0, s1] of its bridge sections where another carriageway's road runs under it, so no pier stands there. */
   pierClear?: readonly (readonly [number, number])[];
   /** A low bridge's carriageway that carries both directions on one deck (F7 #1575); otherwise a lone one does. */
@@ -77,7 +83,7 @@ export interface CarriagewayData {
 export interface SpanData {
   spanM: number;
   spanSource: string;
-  girder: 'box' | 'beams';
+  girder: 'box' | 'beams' | 'slab';
 }
 
 export interface CrossingData {
@@ -135,8 +141,11 @@ export interface MiamiCrossing {
   span: SpanData;
 }
 
-/** Structure under a box girder or beam deck (m): what passes under it clears its soffit. */
-export const GIRDER_DEPTH = { box: 2.2, beams: 1.3 } as const;
+/**
+ * Structure under a box girder, beam or slab deck (m): what passes under it clears its soffit. A slab is a short canal
+ * bridge's precast slab units (F7 #1575: West Avenue, Alton Road, NW 11th Street; an estimate).
+ */
+export const GIRDER_DEPTH = { box: 2.2, beams: 1.3, slab: 0.6 } as const;
 /** Bridge decks at most this high over the water (m) have no room under them for a pier to show: still piers, fewer. */
 export const LOW_DECK = 2.5;
 /** How far down the piers and the fill's colliders reach (m): the seawalls' foot, under any bed near a crossing. */
@@ -375,6 +384,9 @@ export interface CrossingBox {
 
 /** A road on land this high over the street (m) stands on an embankment (retaining walls, colliders); lower, it is the street. */
 export const ON_STREET = 0.5;
+
+/** Whether the stretch s0..s1 of a carriageway touches one of its `noFill` stretches (no embankment there: F7 #1575). */
+export const noFillAt = (c: CarriagewayData, s0: number, s1: number): boolean => (c.noFill ?? []).some(([a, b]) => s1 > a && s0 < b);
 /** An embankment's colliders reach this far down (m): into the street, under its retaining walls' foot. */
 const EMBANKMENT_FOOT = -0.5;
 /** ...and up to this far under the road (m): the kerb's depth, clear of a car on the road. */
@@ -464,7 +476,7 @@ export function crossingBoxes(m: MiamiCrossing): readonly CrossingBox[] {
   const solid = (i: number): boolean => {
     const [p, q] = [v.points[i]!, v.points[i + 1]!];
     const kind = sectionAt(m.data, (v.s[i]! + v.s[i + 1]!) / 2);
-    return kind === 'fill' || (kind === 'land' && Math.min(p.h, q.h) > ON_STREET);
+    return kind === 'fill' || (kind === 'land' && Math.min(p.h, q.h) > ON_STREET && !noFillAt(m.data, v.s[i]!, v.s[i + 1]!));
   };
   for (let i = 0; i + 1 < v.points.length; ) {
     if (!solid(i)) {

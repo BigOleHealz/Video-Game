@@ -47,7 +47,7 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
   });
 
   it('ships the runtime copy of crossings.json unchanged but for the record-only fields', () => {
-    const RECORD = new Set(['controls', 'osmWays', 'widthSource', 'deckOffsetM', 'deckSamples', 'junctions']);
+    const RECORD = new Set(['controls', 'osmWays', 'widthSource', 'deckOffsetM', 'deckSamples', 'junctions', 'junctionsDropped']);
     const strip = (d: CrossingsData) => d.crossings.map((c) => ({ ...c, carriageways: c.carriageways.map((cw) => Object.fromEntries(Object.entries(cw).filter(([k]) => !RECORD.has(k)))) }));
     expect(strip(DATA)).toEqual(strip(FULL));
   });
@@ -239,17 +239,21 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
    * lists each. The rest are held within 0.3 m. A regression guard: raise one only with the doc.
    */
   const LOWERED: Readonly<Record<string, number>> = {
+    // One deck with sb (oneDeck): each half held level with the other, so lowered as much; both halves' street junctions
+    // (North River Drive, a slip and two service roads, 15 to 40 m off the river) are held at street level.
+    'nw-7th-ave-nb': 3.1,
+    'nw-7th-ave-sb': 3.1,
     'alton-flyover': 2.5,
+    'nw-7th-st': 2.2,
     'sw-2nd-ave-sb': 1.85,
     'sw-2nd-ave-nb': 1.85,
-    'nw-7th-st': 1.65,
-    'nw-7th-ave-nb': 1.45,
+    // The Collins Canal bridges: Dade Boulevard's junction 11 to 13 m off the canal held at street level.
+    'alton-rd-sb': 1.55,
+    'west-ave': 1.55,
+    'alton-rd-nb': 1.45,
     'brickell-ave-bridge-sb': 1.35,
-    'alton-rd-nb': 1.15,
-    'alton-rd-sb': 0.8,
-    'west-ave': 0.55,
-    // One deck with nb (oneDeck): held level with it, so lowered as much.
-    'nw-7th-ave-sb': 1.45,
+    'w-flagler': 0.5,
+    'nw-11th-st': 0.4,
   };
 
   it('holds each low bridge within 0.3 m of its own LiDAR deck samples, and flags every deck the LiDAR misses (F7 #1575)', () => {

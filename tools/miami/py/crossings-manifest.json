@@ -823,9 +823,9 @@
       "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L)",
       "spans": {
         "default": {
-          "spanM": 15,
-          "spanSource": "estimate",
-          "girder": "beams"
+          "spanM": 10,
+          "spanSource": "estimate: a short canal bridge on precast slab units, about 0.6 m deep (F7 #1575)",
+          "girder": "slab"
         }
       },
       "carriageways": [
@@ -899,9 +899,9 @@
       "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). Over the Collins Canal.",
       "spans": {
         "default": {
-          "spanM": 15,
-          "spanSource": "estimate",
-          "girder": "beams"
+          "spanM": 10,
+          "spanSource": "estimate: a short canal bridge on precast slab units, about 0.6 m deep (F7 #1575)",
+          "girder": "slab"
         }
       },
       "carriageways": [
@@ -936,9 +936,9 @@
       "note": "Low-bridge profile (F7 #1575): deck from the NOAA 2021 LiDAR where it reads, else flat at its approaches' height (profile code L). Over the Collins Canal.",
       "spans": {
         "default": {
-          "spanM": 15,
-          "spanSource": "estimate",
-          "girder": "beams"
+          "spanM": 10,
+          "spanSource": "estimate: a short canal bridge on precast slab units, about 0.6 m deep (F7 #1575)",
+          "girder": "slab"
         }
       },
       "carriageways": [

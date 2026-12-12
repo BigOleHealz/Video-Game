@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uniform, vec3 } from 'three/tsl';
 import { litPoolMaterial } from '../lit-pool';
 import { hasBarrier, VIADUCT_BARRIER, VIADUCT_BARRIER_WIDTH, WATER_LEVEL, type Land } from '@game/shared';
-import { crossingBoxes, GIRDER_DEPTH, type MiamiCrossing } from '@game/shared/miami-crossings-code';
+import { crossingBoxes, GIRDER_DEPTH, noFillAt, type MiamiCrossing } from '@game/shared/miami-crossings-code';
 import { boxPart, capAt, runs, stationAt, stationsOf, sweep, sweepBy, sweepSection, tint, type Part, type Station } from './crossings-geometry';
 import { bedY, drawParts, drawsOf, kindAt, lamps, leafSpan, markings, outerSide, paintedSpan, pierParts, raised, TONE, twoWay, type Buckets } from './crossings-dress';
 
@@ -91,27 +91,32 @@ function crossingParts(m: MiamiCrossing, c: Context): void {
   // The road: one strip between the barriers' feet (all the way across where there are none).
   for (const run of pieces([st])) into(run, (b) => b.road, [sweep(run, [w, 0], [-w, 0])]);
 
-  // Bridge decks: a box girder (trapezoid) or a slab on beams under the road, closed where they stop.
+  // Bridge decks: a box girder (trapezoid), a slab on beams, or a short canal bridge's slab (F7 #1575) under the road,
+  // closed where they stop.
   const girder: [number, number][] =
     m.span.girder === 'box'
       ? [[-w, 0], [-w, -0.3], [-w + 1.4, -0.4], [-w + 2.6, -d], [w - 2.6, -d], [w - 1.4, -0.4], [w, -0.3], [w, 0]]
-      : [[-w, 0], [-w, -0.35], [-w + 0.6, -0.35], [-w + 0.6, -d], [w - 0.6, -d], [w - 0.6, -0.35], [w, -0.35], [w, 0]];
+      : m.span.girder === 'slab'
+        ? [[-w, 0], [-w, -d], [w, -d], [w, 0]]
+        : [[-w, 0], [-w, -0.35], [-w + 0.6, -0.35], [-w + 0.6, -d], [w - 0.6, -d], [w - 0.6, -0.35], [w, -0.35], [w, 0]];
   const bridges = runs(st, (a, b) => kindOf(a, b) === 'bridge');
   for (const run of pieces(bridges)) into(run, (b) => b.concrete, toned(sweepSection(run, girder), girder, TONE.deck, TONE.soffit));
   for (const run of bridges) capEnds(run, 'concrete', TONE.soffit, () => girder);
 
   // On land: a kerb-deep edge either side so the road's side doesn't show a raw edge where it stands above the street;
-  // where it stands on its embankment, retaining walls down to the ground (and across its end at a bridge).
+  // where it stands on its embankment, retaining walls down to the ground (and across its end at a bridge, or either
+  // side of a street that crosses it where its junction gave way: noFill, F7 #1575, no wall across that street).
   const kerb: [number, number][] = [[-w, 0], [-w, -0.4], [w, -0.4], [w, 0]];
   for (const run of pieces(runs(st, (a, b) => kindOf(a, b) === 'land'))) into(run, (b) => b.concrete, sweepSection(run, kerb).map((p) => tint(p, TONE.wall)));
-  const banks = runs(st, (a, b) => kindOf(a, b) === 'land' && raised(m, a, b));
+  const banks = runs(st, (a, b) => kindOf(a, b) === 'land' && raised(m, a, b) && !noFillAt(m.data, a.s, b.s));
+  const openBeyond = (q: Station, facing: 1 | -1): boolean => bridgeBeyond(q, facing) || noFillAt(m.data, q.s + facing * 0.5, q.s + facing * 0.5);
   for (const run of pieces(banks)) {
     into(run, (b) => b.concrete, [
       tint(sweepBy(run, () => [w, WALL_FOOT], (q) => [w, q.h - 0.4]), TONE.wall),
       tint(sweepBy(run, (q) => [-w, q.h - 0.4], () => [-w, WALL_FOOT]), TONE.wall),
     ]);
   }
-  for (const run of banks) capEnds(run, 'concrete', TONE.wall, (q) => [[-w, WALL_FOOT], [w, WALL_FOOT], [w, q.h - 0.4], [-w, q.h - 0.4]], true, bridgeBeyond);
+  for (const run of banks) capEnds(run, 'concrete', TONE.wall, (q) => [[-w, WALL_FOOT], [w, WALL_FOOT], [w, q.h - 0.4], [-w, q.h - 0.4]], true, openBeyond);
 
   // Causeway fill: a verge each side, then the bank down to the bed: grass down to just over the water, riprap below.
   // Where it meets a bridge, the abutment: a concrete face across the whole fill.
