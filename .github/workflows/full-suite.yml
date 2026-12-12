@@ -127,7 +127,7 @@ jobs:
   # Multiplayer end-to-end tests with real browser clients. The default project is
   # sharded test by test (every shard starts its own game server and Vite). The heavy
   # specs (the `casino` project: each walks the map for minutes on a game server of its
-  # own) are split into six groups of under ten minutes (E2E_HEAVY_GROUP, see
+  # own) are split into seven groups of under ten minutes (E2E_HEAVY_GROUP, see
   # playwright.config.ts); the last is a catch-all. One worker per
   # runner: the default specs share their shard's game server and count its players.
   e2e:
@@ -163,9 +163,13 @@ jobs:
           - name: smuggling, club, robot dog, volleyball, props, skate park, warship, truck, gun store
             args: --project=casino --no-deps --workers=1
             heavy: 5
-          - name: other heavy specs
+          # Miami's polygon destruction alone: two servers of its own and five joins, about 7 minutes (2026-12-12).
+          - name: miami destruction
             args: --project=casino --no-deps --workers=1
             heavy: 6
+          - name: other heavy specs
+            args: --project=casino --no-deps --workers=1
+            heavy: 7
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
