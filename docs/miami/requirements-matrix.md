@@ -9,7 +9,7 @@ Every requirement for the real Miami area, where it comes from, and the ticket t
 - **Writing or splitting a ticket:** move the ids with the work and update the *Tickets* cell in the same docs PR. A row may sit on several tickets; none may sit on none.
 - **A new requirement** (owner decision, new data, new spec section) gets a new row and a ticket in the same change. A row with no ticket is a bug in the plan.
 - **Standing rule** rows apply to every Miami ticket through the rules block at the bottom of each ticket body: the owner merges Miami build PRs, one fresh subagent per landmark, real-game screenshots with a `?at=` link, handoff comments, no county data, budgets never raised, no new real lights, at most 8 vertex buffers.
-- **Built** rows were delivered by MI0 (#1192, PR #1210) or MI1 (#1193, PR #1211), both merged, or MI2 (#1194, PR #1213, awaiting the owner), or MI4 rebuilt by F2 (#1570, awaiting the owner), or the island buildings (#1335, awaiting the owner). Their tests guard them; later tickets must not break them.
+- **Built** rows were delivered by MI0 (#1192, PR #1210) or MI1 (#1193, PR #1211), both merged, or MI2 (#1194, PR #1213, awaiting the owner), or MI4 rebuilt by F2 (#1570, awaiting the owner), or the island buildings (#1335, awaiting the owner), or the precision gate (#1645, awaiting the owner). Their tests guard them; later tickets must not break them.
 - The *Tickets* column is generated from the ticket bodies' *Requirements covered* sections; regenerate it rather than hand-editing when many tickets change.
 
 Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows, `DECO-*`); the research packet `docs/miami-recreation/data/` (incl. `islands/`); the shipped landmark table `assets/miami/landmarks.json` (one row per landmark: its visual, crown and night notes); Codex handoff 2, `docs/miami-recreation/handoff-2/`; and gaps found while auditing the tickets (`ticket`, `AUD-*`).
@@ -18,8 +18,8 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 841 |
-| Built | 93 |
+| Ticketed | 840 |
+| Built | 94 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
@@ -1154,8 +1154,8 @@ Added 2026-12-11 when the owner answered question 2: the Convention Center, the 
 | NORTH-27 | Miami Beach continues through Mid-Beach to about 47th Street (the canal's north bank, Bayshore, the Sunset Islands, the Faena district, 41st Street, the Fontainebleau and the Eden Roc) at 1:1, and the Julia Tuttle Causeway is a driveable crossing to the Design District *(NORTH.md, moved north 2026-12-11)* | world | [#1647] | Ticketed |
 | NORTH-28 | The Design District (NE 38th to about 42nd Street) is built at 1:1 with its pedestrian core, garages and museums; public art is original stand-ins, never copies (owner: "I want the Art District as well") *(NORTH.md, moved north 2026-12-11)* | world | [#1648] | Ticketed |
 | NORTH-29 | Real Miami stands north of the original map (`MIAMI_ORIGIN` (4500, −8188)); a frame move is always a whole number of 256 m tiles; no Miami world literal lives in code or tests; committed source data is packet-local and placed through the frame *(NORTH.md, moved north 2026-12-11)* | world | [#1644] | Ticketed |
-| NORTH-30 | Miami reaches Fort Lauderdale by cut segments: kept stretches exactly 1:1, each with its own tile-aligned origin, joined by 512 m invented seams; the owner picks the stretches *(NORTH.md, moved north 2026-12-11)* | world | [#1646] | Ticketed |
-| NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645] | Ticketed |
+| NORTH-30 | Miami reaches Fort Lauderdale by cut segments: kept stretches exactly 1:1, each with its own tile-aligned origin, joined by 512 m invented seams; the owner picks the stretches *(NORTH.md, moved north 2026-12-11)* | world | [#1646], [#1679] | Ticketed |
+| NORTH-31 | Nothing is built north of world z −16384 until 32-bit precision there is measured and accepted (parked and driven cars, slow walking, debris, camera shimmer) *(NORTH.md, moved north 2026-12-11)* | perf | [#1645], [#1679] | Built (#1645 measured: fine to −16384, [precision.md](precision.md); awaiting the owner) |
 | NORTH-32 | Standing in one segment loads and wakes nothing of another *(NORTH.md, moved north 2026-12-11)* | perf | [#1646] | Ticketed |
 
 
@@ -1592,3 +1592,4 @@ Ticket bodies #1216 to #1549 (islands, port, causeways, data) were re-read again
 [#1647]: https://github.com/BigOleHealz/Video-Game/issues/1647
 [#1648]: https://github.com/BigOleHealz/Video-Game/issues/1648
 [#1637]: https://github.com/BigOleHealz/Video-Game/issues/1637
+[#1679]: https://github.com/BigOleHealz/Video-Game/issues/1679

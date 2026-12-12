@@ -1,6 +1,7 @@
 {
  "generated": "2026-12-11T01:09:36Z",
- "frame": {
+ "frame": "packet-local",
+ "packetFrame": {
   "origin": "Ocean Drive and 5th Street",
   "originLonLat": [
    -80.1319218209989,
@@ -10,11 +11,7 @@
    587042.3982486561,
    2851015.7623790684
   ],
-  "miamiOrigin": [
-   4500.0,
-   -8188.0
-  ],
-  "rule": "world = (UTM_E - originE, originN - UTM_N) + miamiOrigin; x east, z south, metres"
+  "rule": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south), UTM 17N; world = local + its segment's origin (tools/miami/py/frame.py SEGMENTS, shared world/miami/frame.ts)"
  },
  "mslNavd88": null,
  "sources": {
@@ -30,11 +27,11 @@
   "lidarTraces": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (InPort 76028, CC0 1.0): class-6 returns traced at 1 m (tools/miami/py/lidar_trace.py, #1337) where no OpenStreetMap footprint covers the roof"
  },
  "counts": {
-  "buildings": 9980,
+  "buildings": 9982,
   "parts": 447,
   "landmarks": 101,
   "heightSources": {
-   "lidar-2021": 9567,
+   "lidar-2021": 9569,
    "osm-height": 225,
    "estimate": 174,
    "published": 7,
@@ -55,6 +52,6 @@
    "lofty-brickell",
    "mandarin-oriental-miami"
   ],
-  "lidarTraces": 568
+  "lidarTraces": 570
  }
 }

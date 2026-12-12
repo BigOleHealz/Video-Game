@@ -14,6 +14,7 @@ import {
   loadBuildings,
   loadBuildingsBeyond,
   loadLandmarks,
+  FRAME_FIELDS,
   MIAMI_DATA_DIR,
   MIAMI_ISLAND_IDS,
   MIAMI_ORIGIN,
@@ -245,14 +246,12 @@ describe('buildings beyond the Miami sea (#1335 AC10)', () => {
     }
     for (const b of buildings.items) expect(b.beyondSea, b.id).toBeUndefined();
     expect(beyond.items.filter((b) => b.island === 'key-biscayne').length).toBeGreaterThan(1700);
-    const meta = beyond.meta as { frame: { miamiOrigin: number[] } };
-    expect(meta.frame.miamiOrigin).toEqual([...MIAMI_ORIGIN]);
+    expect((beyond.meta as { frame: string }).frame).toBe('packet-local');
   });
 
-  it('lists the file in reframe.py, so a move of MIAMI_ORIGIN moves it', () => {
-    const reframe = readFileSync(join(ROOT, 'tools/miami/py/reframe.py'), 'utf8');
-    expect(reframe).toMatch(/frame\.OUT \/ "buildings-beyond\.json": RINGS \+ \("owner",\)/);
-    expect(reframe).toMatch(/CELL_FILES = \{[^}]*buildings-beyond\.json/);
+  it('names its positions and cells in frame-fields.json, so the frame places them (a move of MIAMI_ORIGIN touches no data)', () => {
+    expect(FRAME_FIELDS.pairs['assets/miami/buildings-beyond.json']).toEqual(expect.arrayContaining(['outline', 'holes', 'owner']));
+    expect(FRAME_FIELDS.cells).toContain('assets/miami/buildings-beyond.json');
   });
 });
 

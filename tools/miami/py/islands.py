@@ -155,19 +155,21 @@ def is_trace(b: dict) -> bool:
     return b.get("footprintSource") == "lidar-trace"
 
 
-def local_polygon(b: dict, origin=frame.MIAMI_ORIGIN) -> Polygon:
-    ox, oz = origin
-    p = Polygon([(x - ox, z - oz) for x, z in b["outline"]], [[(x - ox, z - oz) for x, z in h] for h in b.get("holes") or []])
+def local_polygon(b: dict) -> Polygon:
+    """A building record placed in the world (what build.py and beyond.py work on, and load_placed reads), as its
+    packet-local footprint."""
+    loc = frame.world_to_local
+    p = Polygon([loc(x, z) for x, z in b["outline"]], [[loc(x, z) for x, z in h] for h in b.get("holes") or []])
     return p if p.is_valid else shapely.make_valid(p)
 
 
-def stamp(items: list[dict], islands: Islands | None = None, origin=frame.MIAMI_ORIGIN) -> int:
+def stamp(items: list[dict], islands: Islands | None = None) -> int:
     """Sets `island` on every building that stands on one of the 17 islands and removes it from the rest (in place,
     key order kept, the new key last). Returns how many records changed."""
     islands = islands or Islands()
     changed = 0
     for b in items:
-        isl, _ = islands.at(local_polygon(b, origin))
+        isl, _ = islands.at(local_polygon(b))
         if b.get("island") != isl:
             changed += 1
         if isl:
@@ -292,15 +294,14 @@ def placement_checks(islands: Islands, frame_ok: list[str], breakwater_m: float 
 def uncovered_lands(islands: Islands) -> tuple[list[tuple], list[tuple]]:
     """CUSP lands in the Miami sea not covered by the island packet (its 17 records) or the pilot areas: those under
     half covered (listed), and the big partly covered ones."""
-    doc = json.loads((frame.OUT / "shoreline.json").read_text())
-    ox, oz = doc["meta"]["frame"]["miamiOrigin"]
+    doc = json.loads((frame.OUT / "shoreline.json").read_text())      # packet-local
     pilots = shapely.union_all([box(*b) for b in frame.AREAS.values()])
     records = set(islands.record.values())
     out, partial = [], []
     for it in doc["items"]:
         if it["sourceShpRecord"] in records:
             continue
-        p = Polygon([(x - ox, z - oz) for x, z in it["points"]])
+        p = Polygon(it["points"])
         if not p.is_valid:
             p = shapely.make_valid(p)
         if p.area < 1.0:
@@ -317,8 +318,8 @@ def uncovered_lands(islands: Islands) -> tuple[list[tuple], list[tuple]]:
 def report(write: bool = True) -> str:
     """The island block of the register, from the committed files; writes it into approximations.md if asked."""
     islands = Islands()
-    bld = json.loads((frame.OUT / "buildings.json").read_text())
-    beyond = json.loads(BEYOND.read_text()) if BEYOND.exists() else {"items": [], "meta": {}}
+    bld = frame.load_placed(frame.OUT / "buildings.json")
+    beyond = frame.load_placed(BEYOND) if BEYOND.exists() else {"items": [], "meta": {}}
     items = bld["items"] + beyond["items"]
     packet = collection_buildings()
     frame_ok = list(COLLECTIONS) + ["island-boundaries"]
@@ -532,7 +533,7 @@ def report(write: bool = True) -> str:
     L.append(f"- {len(beyond['items'])} buildings whose footprint centre is south of `MIAMI_SEA` (the complement of "
              "`buildings.json`'s rule, so a footprint on the line is in exactly one file): "
              + ", ".join(f"{k} {v}" for k, v in sorted((bc.get("byIsland") or {}).items())) + ". Same schema plus "
-             "`beyondSea: true`; world metres with `meta.frame.miamiOrigin` (moved by `reframe.py`). Kept for the horizon "
+             "`beyondSea: true`; packet-local metres like every data file (a move of the frame never touches it). Kept for the horizon "
              "(#1310) and Virginia Key (#1492) decisions; nothing reads it in game yet.")
     if bc:
         L.append(f"- Footprints: {bc.get('overture', 0)} from Overture {bm.get('overtureRelease', '')} (OSM geometry, "
@@ -587,7 +588,7 @@ def breakwater_offset() -> float | None:
     [84.30, -589.34]: the centroid distance in metres."""
     lm = json.loads((frame.OUT / "landmarks.json").read_text())
     bid = next((l.get("buildingId") for l in lm["items"] if l["key"] == "breakwater"), None)
-    bld = json.loads((frame.OUT / "buildings.json").read_text())
+    bld = frame.load_placed(frame.OUT / "buildings.json")
     b = next((x for x in bld["items"] if x["id"] == bid), None)
     if not b:
         return None
@@ -616,8 +617,8 @@ def main(argv: list[str]) -> int:
         if not path.exists():
             continue
         doc = json.loads(path.read_text("utf-8"))
-        if doc["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
-            raise SystemExit(f"{path.name} is in another frame: run reframe.py first")
+        frame.require_local(doc, path.name)
+        frame.place(doc, path)              # the tags are worked out on the placed records (local_polygon)
         n = stamp(doc["items"], islands) + post_2021(doc["items"]) + footprint_source.stamp(doc["items"])
         # The provenance build.py writes (footprint_source.py), and the height-source counts after post_2021.
         meta = doc["meta"]
@@ -641,7 +642,7 @@ def main(argv: list[str]) -> int:
         if n:
             stale.append(f"{path.name}: {n} records")
             if not check:
-                build.write(path, doc)
+                build.write(path, frame.unplace(doc, path))
     block = report(write=False)
     if BEGIN not in REGISTER.read_text() or block not in REGISTER.read_text():
         stale.append("the island block of docs/miami/approximations.md")

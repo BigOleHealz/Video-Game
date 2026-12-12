@@ -159,8 +159,7 @@ def rng(lo: str, hi: str) -> list[float] | None:
 
 
 def local_line(item) -> LineString:
-    ox, oz = frame.MIAMI_ORIGIN
-    return LineString([(x - ox, z - oz) for x, z in item["points"]])
+    return LineString(item["points"])                 # streets.json is packet-local (#1644)
 
 
 def side_of(line: LineString, p: Point) -> str:
@@ -194,8 +193,7 @@ def build() -> dict:
         raise SystemExit(f"county rows in the street furniture CSV: {[r['record_id'] for r in county]}")
     streets = json.loads((frame.OUT / "streets.json").read_text())
     landuse = json.loads((frame.OUT / "landuse.json").read_text())
-    if streets["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
-        raise SystemExit("streets.json is in another frame: run reframe.py first")
+    frame.require_local(streets, "streets.json")
     items = streets["items"]
     lines = [local_line(i) for i in items]
     tree = STRtree(lines)
@@ -239,14 +237,12 @@ def build() -> dict:
     parks: dict[str, list[Polygon]] = {}
     for it in landuse["items"]:
         if it.get("name") and "outline" in it:
-            ox, oz = frame.MIAMI_ORIGIN
-            parks.setdefault(it["name"], []).append(Polygon([(x - ox, z - oz) for x, z in it["outline"]]).buffer(0))
+            parks.setdefault(it["name"], []).append(Polygon(it["outline"]).buffer(0))
 
     shore = json.loads((frame.OUT / "shoreline.json").read_text())
     lands = []
     for it in shore["items"]:
-        ox, oz = frame.MIAMI_ORIGIN
-        ring = [(x - ox, z - oz) for x, z in it["points"]]
+        ring = [tuple(p) for p in it["points"]]
         if len(ring) > 3 and (poly := Polygon(ring)).is_valid:
             lands.append(poly)
 
@@ -349,7 +345,8 @@ def build() -> dict:
             "sources": SOURCES,
             "checked": CHECKED,
             "csv": {"path": src.path, "sha256": hashlib.sha256(raw).hexdigest()[:16], "rows": len(rows)},
-            "frame": {"units": "metres", "coords": "packet-local (world = local + MIAMI_ORIGIN); x east, z south"},
+            "frame": frame.FRAME,
+            "packetFrame": frame.packet_frame(units="metres"),
             "rules": {"pointStreetM": POINT_STREET_M, "junctionM": JUNCTION_M,
                       "side": "points: left/right of the street's digitised direction; sections: compass side or null for both"},
             "counts": {"points": len(points), **{k: kinds[k] for k in sorted(kinds)},

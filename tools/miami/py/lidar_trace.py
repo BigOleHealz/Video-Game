@@ -40,7 +40,10 @@ Method (README "LiDAR-traced footprints"; every constant is below):
        EXTENDS_NEAR_M of an OSM footprint whose roof is within EXTENDS_ROOF_M of its own carries `extends: <id>`:
        the rest of a building OSM draws too small, for the island builds to merge into it.
     9. Ids by island, ordered by centroid (north to south, then west to east). Outlines are moved back by the LiDAR
-       SHIFT into the OSM frame of every other footprint, then placed (world = local + MIAMI_ORIGIN, 0.01 m).
+       SHIFT into the OSM frame of every other footprint, at 0.01 m packet-local, the frame buildings.json holds
+       (#1644). The run works on the data placed through the frame (frame.load_placed, as build.py and islands.py do:
+       grid.py's cells and islands.py's tags are worked out on placed records) and writes it back packet-local
+       (frame.unplace).
 
 Coverage (AC3): per island, the share of its class-6 roof cells (step 2, before the closing, on the land buffered
 islands.SNAP_M) that a shipped footprint or a trace (each buffered FOOTPRINT_BUFFER_M, as in step 3) covers. It goes in
@@ -960,15 +963,16 @@ def land_polygons() -> dict[str, Polygon]:
     return out
 
 
-def changed_sites(origin) -> dict[str, Polygon]:
-    """CHANGED_SITES as packet-local polygons (OSM frame)."""
-    ox, oz = origin
+def changed_sites() -> dict[str, Polygon]:
+    """CHANGED_SITES as packet-local polygons (OSM frame; streets.json and port.json are packet-local, #1644)."""
     out = {}
     streets = json.loads((frame.OUT / "streets.json").read_text("utf-8"))
     port = json.loads((frame.OUT / "water" / "port.json").read_text("utf-8"))
+    frame.require_local(streets, "streets.json")
+    frame.require_local(port, "water/port.json")
     for site in CHANGED_SITES:
         if "streets" in site:
-            lines = [shapely.LineString([(x - ox, z - oz) for x, z in s["points"]]) for s in streets["items"]
+            lines = [shapely.LineString(s["points"]) for s in streets["items"]
                      if s["osm"] in site["streets"]]
             if len(lines) != len(site["streets"]):
                 raise SystemExit(f"{site['id']}: OSM ways {site['streets']} not all in streets.json")
@@ -980,9 +984,10 @@ def changed_sites(origin) -> dict[str, Polygon]:
     return out
 
 
-def local_poly(b: dict, origin) -> Polygon:
-    ox, oz = origin
-    p = Polygon([(x - ox, z - oz) for x, z in b["outline"]], [[(x - ox, z - oz) for x, z in h] for h in b.get("holes") or []])
+def local_poly(b: dict) -> Polygon:
+    """A building record placed in the world (load_docs) as its packet-local footprint."""
+    loc = frame.world_to_local
+    p = Polygon([loc(x, z) for x, z in b["outline"]], [[loc(x, z) for x, z in h] for h in b.get("holes") or []])
     return p if p.is_valid else shapely.make_valid(p)
 
 
@@ -991,11 +996,15 @@ def is_trace(b: dict) -> bool:
 
 
 def load_docs():
+    """buildings.json and buildings-beyond.json placed in the world (packet-local on disk, #1644)."""
     bld = json.loads(BUILDINGS.read_text("utf-8"))
-    beyond = json.loads(BEYOND.read_text("utf-8")) if BEYOND.exists() else {"items": [], "meta": {}}
-    for doc, name in ((bld, "buildings.json"), (beyond, "buildings-beyond.json")):
-        if doc["meta"] and doc["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
-            raise SystemExit(f"{name} is in another frame: run reframe.py first")
+    frame.require_local(bld, "buildings.json")
+    frame.place(bld, BUILDINGS)
+    beyond = {"items": [], "meta": {}}
+    if BEYOND.exists():
+        beyond = json.loads(BEYOND.read_text("utf-8"))
+        frame.require_local(beyond, "buildings-beyond.json")
+        frame.place(beyond, BEYOND)
     return bld, beyond
 
 
@@ -1048,8 +1057,8 @@ def components(mask: np.ndarray):
 
 
 def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtree, tiles: Tiles, isl,
-                 sites: list[Polygon], post: list[Polygon], origin, osm_recs: list[dict]) -> dict:
-    """Traces one island. Outlines in packet-local metres, OSM frame, on the 0.01 m world grid they ship on. Returns
+                 sites: list[Polygon], post: list[Polygon], osm_recs: list[dict]) -> dict:
+    """Traces one island. Outlines in packet-local metres, OSM frame, on the 0.01 m grid they ship on. Returns
     traces, dropped counts, coverage and the rasters for the plot. osm_recs[i] is the buildings.json record of
     shipped[i] (None for buildings-beyond.json)."""
     import islands as islands_mod
@@ -1169,7 +1178,7 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
                 dropped["sliver"] += 1
                 continue
             for part in kept:
-                rec = finish(part, pc_, cm, ts, origin, rx, rz, iid, isl, shipped, shipped_tree, osm_recs, dropped)
+                rec = finish(part, pc_, cm, ts, rx, rz, iid, isl, shipped, shipped_tree, osm_recs, dropped)
                 if rec is None:
                     continue
                 rec["comp"] = (len(pieces), n_comp)
@@ -1193,12 +1202,14 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
 # ---------------------------------------------------------------- records
 
 
-def placed(p: Polygon, ox: float, oz: float):
-    """World rings at 0.01 m (consecutive repeats dropped) and the local polygon they describe."""
+def placed(p: Polygon):
+    """Rings at 0.01 m packet-local (consecutive repeats dropped; the grid buildings.json ships on, so a move of the
+    frame changes no trace), placed in the world as the run's records are (frame.placed_pair, undone exactly by
+    frame.unplace), and the packet-local polygon they describe."""
     def ring(r):
         pts = []
         for x, z in list(r.coords)[:-1]:
-            q = [round(x + ox, 2), round(z + oz, 2)]
+            q = [round(x, 2), round(z, 2)]
             if not pts or q != pts[-1]:
                 pts.append(q)
         if len(pts) > 1 and pts[0] == pts[-1]:
@@ -1207,20 +1218,29 @@ def placed(p: Polygon, ox: float, oz: float):
 
     outline = ring(p.exterior)
     holes = [h for h in (ring(i) for i in p.interiors) if len(h) >= 3]
-    q = Polygon([(x - ox, z - oz) for x, z in outline], [[(x - ox, z - oz) for x, z in h] for h in holes])
-    return outline, holes, q
+    q = Polygon(outline, holes)
+    if not q.is_valid:
+        # two vertices of an oblique outline closer than the grid can cross once rounded: snap the polygon to the grid
+        # with GEOS (which keeps it valid) instead, rather than lose the trace
+        g = shapely.set_precision(p, 0.01)
+        if g.geom_type == "Polygon" and not g.is_empty:
+            g = orient(g, sign=-1.0)
+            outline = ring(g.exterior)
+            holes = [h for h in (ring(i) for i in g.interiors) if len(h) >= 3]
+            q = Polygon(outline, holes)
+    world = lambda r: [list(frame.placed_pair(x, z)) for x, z in r]  # noqa: E731
+    return world(outline), [world(h) for h in holes], q
 
 
-def finish(part: Polygon, piece: dict, cm: dict, ts, origin, rx, rz, iid, isl, shipped, shipped_tree, osm_recs,
+def finish(part: Polygon, piece: dict, cm: dict, ts, rx, rz, iid, isl, shipped, shipped_tree, osm_recs,
            dropped: Counter) -> dict | None:
-    """One trace on the grid it ships on (0.01 m world), its height by the MI0 method measured on that very outline
-    (class-6 P90 inside it, 2 m in) over its whole roof's ground (cm: the MI0 ring round all the roof's levels, so a
+    """One trace on the grid it ships on (0.01 m packet-local), its height by the MI0 method measured on that very
+    outline (class-6 P90 inside it, 2 m in) over its whole roof's ground (cm: the MI0 ring round all the roof's levels, so a
     level split off a podium is measured from the street, not from the deck beside it), its lidarFlags as MI0
     records carry them, and `extends` where it continues an OSM building of the same roof height."""
     sx, sz = SHIFT
-    ox, oz = origin
     p = orient(part, sign=-1.0)          # outer rings like the OSM records (negative area)
-    outline, holes, q = placed(p, ox, oz)
+    outline, holes, q = placed(p)
     if not q.is_valid or q.area < MIN_AREA_M2:
         dropped["small"] += 1
         return None
@@ -1280,7 +1300,7 @@ def roof_measure(ql: Polygon, ts, cm: dict) -> dict:
     return out
 
 
-def records(iid: str, traces: list[dict], origin) -> list[dict]:
+def records(iid: str, traces: list[dict]) -> list[dict]:
     traces = sorted(traces, key=lambda t: (round(t["poly"].centroid.y, 2), round(t["poly"].centroid.x, 2)))
     out = []
     for n, t in enumerate(traces, 1):
@@ -1306,14 +1326,15 @@ def records(iid: str, traces: list[dict], origin) -> list[dict]:
     return out
 
 
-def carry(origin=frame.MIAMI_ORIGIN) -> tuple[list[dict], dict | None]:
+def carry() -> tuple[list[dict], dict | None]:
     """The committed traces and their meta, for build.py: a rebuild keeps them (lidar_trace.py --check says whether
-    they are still current against the new OSM footprints)."""
+    they are still current against the new OSM footprints). Placed in the world, like the records build.py works on
+    (it writes them all back packet-local)."""
     if not BUILDINGS.exists():
         return [], None
     doc = json.loads(BUILDINGS.read_text("utf-8"))
-    if doc["meta"]["frame"]["miamiOrigin"] != list(origin):
-        raise SystemExit("buildings.json is in another frame: run reframe.py first")
+    frame.require_local(doc, "buildings.json")
+    frame.place(doc, BUILDINGS)
     return [b for b in doc["items"] if is_trace(b)], doc["meta"].get("lidarTraces")
 
 
@@ -1362,13 +1383,13 @@ def county_footprints() -> dict[str, list[Polygon]]:
     return out
 
 
-def massing_check(iid, bs: list[dict], tiles: Tiles, origin) -> list[dict]:
+def massing_check(iid, bs: list[dict], tiles: Tiles) -> list[dict]:
     """AC5 (Fisher): each building's shipped roof against the 2021 LiDAR roof measured on its own footprint (the MI0
     method), and the share of its footprint the 2021 LiDAR saw as roof (class-6 cells, as in the trace raster)."""
     sx, sz = SHIFT
     out = []
     for b in bs:
-        p = shapely.affinity.translate(local_poly(b, origin), sx, sz)
+        p = shapely.affinity.translate(local_poly(b), sx, sz)
         x0, z0, x1, z1 = p.bounds
         pad = lidar.GROUND_RINGS[-1][1]
         ts = tiles.over(x0 - pad, z0 - pad, x1 + pad, z1 + pad)
@@ -1401,13 +1422,12 @@ def run(plot_dir: str | None = None) -> dict:
     bld, beyond = load_docs()
     isl = islands_mod.Islands()
     lands = land_polygons()
-    origin = tuple(bld["meta"]["frame"]["miamiOrigin"])
     base = [b for b in bld["items"] if not is_trace(b)]
-    shipped = [local_poly(b, origin) for b in base] + [local_poly(b, origin) for b in beyond["items"]]
+    shipped = [local_poly(b) for b in base] + [local_poly(b) for b in beyond["items"]]
     osm_recs = list(base) + [None] * len(beyond["items"])
     tree = STRtree(shipped)
-    sites = changed_sites(origin)
-    post = [local_poly(b, origin) for b in base if b["id"] in islands_mod.POST_2021]
+    sites = changed_sites()
+    post = [local_poly(b) for b in base if b["id"] in islands_mod.POST_2021]
     county = county_footprints()
     tiles = Tiles()
     new, stats, plots, dropped, xcheck, massing, moved, splits, examples = [], {}, {}, {}, {}, [], [], 0, []
@@ -1415,10 +1435,10 @@ def run(plot_dir: str | None = None) -> dict:
         if iid not in lands:
             continue
         mine = [g for k, g in sites.items() if next(c for c in CHANGED_SITES if c["id"] == k)["island"] == iid]
-        r = trace_island(iid, lands[iid], shipped, tree, tiles, isl, mine, post, origin, osm_recs)
-        recs = records(iid, r["traces"], origin)
+        r = trace_island(iid, lands[iid], shipped, tree, tiles, isl, mine, post, osm_recs)
+        recs = records(iid, r["traces"])
         grid.stamp(recs)
-        islands_mod.stamp(recs, isl, origin)
+        islands_mod.stamp(recs, isl)
         bad = [b["id"] for b in recs if b.get("island") != iid]
         if bad:
             raise SystemExit(f"{iid}: traces re-tagged after rounding: {bad}")
@@ -1440,10 +1460,10 @@ def run(plot_dir: str | None = None) -> dict:
             examples = sorted((b for b in recs if b["_comp"] == big), key=lambda b: -b["roofM"]) if big else []
         for b in recs:
             del b["_comp"]
-        ours = [local_poly(b, origin) for b in osm_here + recs]
+        ours = [local_poly(b) for b in osm_here + recs]
         xcheck[iid] = county_check(iid, county.get(iid, []), ours, r)
         if iid in MASSING_ISLANDS:
-            massing += massing_check(iid, osm_here + recs, tiles, origin)
+            massing += massing_check(iid, osm_here + recs, tiles)
         print(f"{iid}: {len(osm_here)} OSM, {len(recs)} traced, coverage {stats[iid]['coverageOsm']} -> "
               f"{stats[iid]['coverage']}, dropped {dict(r['dropped'])}", file=sys.stderr)
         if plot_dir:
@@ -1457,7 +1477,7 @@ def run(plot_dir: str | None = None) -> dict:
         "islands": stats,
     }
     if plot_dir:
-        draw_plots(plot_dir, plots, origin)
+        draw_plots(plot_dir, plots)
     return {"bld": bld, "base": base, "new": new, "meta": meta, "dropped": dropped, "county": xcheck,
             "massing": massing, "lands": sorted(lands), "moved": sorted(moved), "splits": splits,
             "examples": examples}
@@ -1482,15 +1502,16 @@ def merge(bld: dict, base: list[dict], new: list[dict], meta: dict) -> dict:
 
 
 def text_of(doc: dict) -> str:
-    """The file as build.write lays it out (one record per line)."""
+    """The file as build.write lays it out (one record per line), written back packet-local (#1644)."""
     import tempfile
     from pathlib import Path
 
     import build
 
+    local = frame.unplace(json.loads(json.dumps(doc)), BUILDINGS)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "buildings.json"
-        build.write(p, doc)
+        build.write(p, local)
         return p.read_text("utf-8")
 
 
@@ -1698,7 +1719,7 @@ def write_block(text: str, block: str) -> str:
 # ---------------------------------------------------------------- plots
 
 
-def draw_plots(out_dir: str, plots: dict, origin) -> None:
+def draw_plots(out_dir: str, plots: dict) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -1718,10 +1739,10 @@ def draw_plots(out_dir: str, plots: dict, origin) -> None:
             for g in getattr(p, "geoms", [p]):
                 xs, zs = g.exterior.xy
                 ax.fill(xs, zs, facecolor="#9a9a9a", edgecolor="#555555", linewidth=0.4, alpha=0.75)
-        ox, oz = origin
         for b in recs:
-            xs = [x - ox for x, _ in b["outline"]] + [b["outline"][0][0] - ox]
-            zs = [z - oz for _, z in b["outline"]] + [b["outline"][0][1] - oz]
+            ring = [frame.world_to_local(x, z) for x, z in b["outline"]]
+            xs = [x for x, _ in ring] + [ring[0][0]]
+            zs = [z for _, z in ring] + [ring[0][1]]
             ax.fill(xs, zs, facecolor="#c45ad1" if b.get("traceShape") == "oblique" else "#f28c28",
                     edgecolor="#d40000" if b.get("extends") else "#a0460a",
                     linewidth=1.0 if b.get("extends") else 0.5, alpha=0.85)

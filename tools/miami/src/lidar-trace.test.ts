@@ -27,8 +27,11 @@ const ROOT = join(MIAMI_DATA_DIR, '../..');
 const PACKET = join(ROOT, 'docs/miami-recreation/data/islands');
 /** The Miami sea in packet-local metres (frame.py SEA_LOCAL). */
 const SEA = { x0: -8100, z0: -2200, x1: 860, z1: 3400 };
-/** assets/miami/buildings.json before #1337 (bytes, main at 4733a84): the ticket caps its growth at 0.5 MB. */
-const SIZE_BEFORE = 3_923_396;
+/**
+ * assets/miami/buildings.json before #1337 (bytes, main at ed8775b, packet-local since #1644): the ticket caps its
+ * growth at 0.5 MB.
+ */
+const SIZE_BEFORE = 3_830_042;
 
 const buildings = loadBuildings();
 const beyond = loadBuildingsBeyond();

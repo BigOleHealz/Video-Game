@@ -4,14 +4,12 @@
  * for the amendment's moves: BR-KEY's mainland strip to BR-1/2/4/5, three Miami Beach `outer` pockets to SP-1/2 and
  * SB-E2/3), and pilot SB-C2 holds exactly its ticket's 87 ids (#1362). Fabric tiles are never a runtime partition.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN } from './data';
+import { MIAMI_ORIGIN, readPlaced } from './data';
 import { fabricTiles, type FabricBuilding, type FabricStreet } from './fabric-tiles';
 
-const buildings = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'buildings.json'), 'utf8')) as { items: FabricBuilding[] }).items;
-const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: FabricStreet[] }).items;
+const buildings = (readPlaced('buildings.json') as { items: FabricBuilding[] }).items;
+const streets = (readPlaced('streets.json') as { items: FabricStreet[] }).items;
 
 /** Footprints per tile (ticket map v2 /mnt/project-files/miami-island/tickets-v2/tiles.json, then the amendment). */
 const COUNTS: Record<string, number> = { 'BR-1': 51, 'BR-2': 55, 'BR-3': 63, 'BR-4': 71, 'BR-5': 37, 'BR-6': 92, 'BR-7a': 209, 'BR-7b': 97, 'BR-8': 132, 'BR-9': 46, 'BR-KEY': 24, 'BR-W1': 235, 'BR-W2': 273, 'BR-W3': 27, 'BR-W4': 143, 'BR-W5': 184, 'BR-W6': 188, 'BR-W7': 78, 'BR-W8': 216, 'BR-W9': 109, 'DT-1': 103, 'DT-2': 105, 'DT-3a': 95, 'DT-3b': 42, 'DT-4a': 87, 'DT-4b': 90, 'DT-5': 117, 'DT-6': 143, 'DT-7': 34, 'DT-8': 146, 'DT-9': 132, 'ISL-dodge-island': 108, 'ISL-fisher-island': 135, 'ISL-hibiscus-island': 209, 'ISL-palm-island': 221, 'ISL-star-island': 101, 'ISL-venetian-islands': 584, 'ISL-virginia-key': 93, 'ISL-watson-island': 45, 'OUT-1': 451, 'OUT-2': 707, 'OUT-3': 632, 'OUT-4': 334, 'OUT-5': 70, 'SB-A1': 80, 'SB-A2': 93, 'SB-B1': 57, 'SB-B2': 59, 'SB-B3': 71, 'SB-C1': 109, 'SB-C2': 87, 'SB-C3': 73, 'SB-C4': 134, 'SB-C5': 137, 'SB-C6': 36, 'SB-D1': 97, 'SB-D2': 122, 'SB-D3': 115, 'SB-D4': 168, 'SB-D5': 135, 'SB-D6': 127, 'SB-E1': 29, 'SB-E2': 91, 'SB-E3': 151, 'SP-1': 153, 'SP-2': 174 };

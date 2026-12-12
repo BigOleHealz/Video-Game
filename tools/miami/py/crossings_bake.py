@@ -41,6 +41,8 @@ import re
 import sys
 from pathlib import Path
 
+import frame
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CROSSINGS = ROOT / "assets" / "miami" / "crossings.json"
@@ -653,7 +655,7 @@ RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM")
 
 def main() -> int:
     coast = Coast(coast_rings())
-    doc = json.loads(CROSSINGS.read_text("utf-8"))
+    doc = frame.load_placed(CROSSINGS)        # packet-local on disk (#1644); baked and shipped in world metres
     # Lanes from the manifest (assets/miami/water/bridges.json's published counts): a carriageway's own, and runs
     # [[s0, s1, lanes]] where a bridge carries more (the MacArthur's widened west bridge).
     plan = {cw["id"]: cw for c in json.loads(MANIFEST.read_text("utf-8"))["crossings"] for cw in c["carriageways"]}
@@ -700,7 +702,7 @@ def main() -> int:
         print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}  twin shift {shift:.2f} m", file=sys.stderr)
     lands = landings(baked, coast)
     doc["meta"]["baked"] = "sections, road and the coast's landings by tools/miami/py/crossings_bake.py against coast-data.ts"
-    CROSSINGS.write_text(json.dumps(doc, separators=(",", ":")) + "\n", "utf-8")
+    CROSSINGS.write_text(json.dumps(frame.unplace(json.loads(json.dumps(doc)), CROSSINGS), separators=(",", ":")) + "\n", "utf-8")
     for name, edges in lands.items():
         print(f"  seawall at landings: {name}: {len(edges)} edges ({sum(1 for v in edges.values() if v == 0)} open)", file=sys.stderr)
 
