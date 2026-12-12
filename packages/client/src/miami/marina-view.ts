@@ -40,6 +40,8 @@ export function mergeModel(scene: THREE.Object3D): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const col: number[] = [];
+  const uvs: number[] = [];
+  let textured = false;
   const idx: number[] = [];
   const v = new THREE.Vector3();
   const n = new THREE.Vector3();
@@ -51,6 +53,8 @@ export function mergeModel(scene: THREE.Object3D): THREE.BufferGeometry {
     const p = g.getAttribute('position');
     const nn = g.getAttribute('normal');
     const c = g.getAttribute('color');
+    const t = g.getAttribute('uv');
+    if (t) textured = true;
     const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
     const base = m?.color ?? new THREE.Color(1, 1, 1);
     normalMatrix.getNormalMatrix(mesh.matrixWorld);
@@ -64,6 +68,7 @@ export function mergeModel(scene: THREE.Object3D): THREE.BufferGeometry {
       nor.push(n.x, n.y, n.z);
       const [r, gg, b] = c ? [c.getX(i), c.getY(i), c.getZ(i)] : [1, 1, 1];
       col.push(base.r * r, base.g * gg, base.b * b);
+      uvs.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
     }
     const index = g.getIndex();
     if (index) for (let i = 0; i < index.count; i++) idx.push(start + index.getX(i));
@@ -73,6 +78,7 @@ export function mergeModel(scene: THREE.Object3D): THREE.BufferGeometry {
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  if (textured) out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   out.setIndex(idx);
   out.computeBoundingSphere();
   return out;
@@ -120,7 +126,8 @@ export function deckPolygonGeometry(layout: MarinaLayout): THREE.BufferGeometry 
     const ring = d.ring;
     const tri = deckTriangles(ring);
     for (let k = 0; k < tri.length; k += 3) {
-      let [a, b, c] = [ring[tri[k]!]!, ring[tri[k + 1]!]!, ring[tri[k + 2]!]!];
+      const a = ring[tri[k]!]!;
+      let [b, c] = [ring[tri[k + 1]!]!, ring[tri[k + 2]!]!];
       // Face up (+Y): counter-clockwise seen from above is (b - a) x (c - a) with a negative z-x cross in three's axes.
       if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0) [b, c] = [c, b];
       for (const p of [a, b, c]) vert(p[0], DECK_TOP, p[1], 0, 1, 0, p[0] / 2, p[1] / 2);
@@ -283,8 +290,58 @@ function mergeParts(parts: THREE.BufferGeometry[], names: readonly string[]): TH
 }
 
 /** The moored boats' material: vertex colours, tinted per instance, heaving by each boat's own phase. */
-function boatMaterial(): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, name: 'miami-moored-boat' });
+/** The anchor light's size (m): a small all-round white lamp on the hull's highest point. */
+const ANCHOR_LIGHT = 0.16;
+
+/**
+ * A merged hull with its anchor light: a small box on its highest vertex (the masthead, a T-top, a windscreen's
+ * top), `glow` 1 there and 0 on the hull, white. Every boat at anchor or moored shows one at night (emissive only).
+ */
+export function withAnchorLight(hull: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = hull.getAttribute('position');
+  let top = 0;
+  for (let i = 1; i < p.count; i++) if (p.getY(i) > p.getY(top)) top = i;
+  const box = new THREE.BoxGeometry(ANCHOR_LIGHT, ANCHOR_LIGHT, ANCHOR_LIGHT).toNonIndexed();
+  box.translate(p.getX(top), p.getY(top) + ANCHOR_LIGHT / 2, p.getZ(top));
+  const n = box.getAttribute('position').count;
+  box.deleteAttribute('uv');
+  box.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n * 3).fill(1), 3));
+  if (hull.getAttribute('uv')) box.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(n * 2).fill(0), 2));
+  box.setIndex(Array.from({ length: n }, (_, i) => i));
+  hull.setAttribute('glow', new THREE.Float32BufferAttribute(new Array(p.count).fill(0), 1));
+  box.setAttribute('glow', new THREE.Float32BufferAttribute(new Array(n).fill(1), 1));
+  const names = ['position', 'normal', 'color', ...(hull.getAttribute('uv') ? ['uv'] : []), 'glow'];
+  return mergeParts([hull, box], names);
+}
+
+/** The textured source material of a merged model's first textured mesh, if any (the freighter's). */
+function texturedSource(scene: THREE.Object3D): THREE.MeshStandardMaterial | null {
+  let found: THREE.MeshStandardMaterial | null = null;
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial | undefined;
+    if (!found && mesh.isMesh && m?.map) found = m;
+  });
+  return found;
+}
+
+/** The view's night uniform (0 by day, 1 at night). */
+const nightUniform = () => uniform(0);
+type Night = ReturnType<typeof nightUniform>;
+
+function boatMaterial(night: Night, src: THREE.MeshStandardMaterial | null = null): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: !src, roughness: 0.42, metalness: 0.05, name: 'miami-moored-boat' });
+  // A textured hull (the freighter) keeps its own maps; the asset library owns them (not freed here).
+  if (src) {
+    m.map = src.map;
+    m.normalMap = src.normalMap;
+    m.roughnessMap = src.roughnessMap;
+    m.metalnessMap = src.metalnessMap;
+    m.roughness = src.roughness;
+    m.metalness = src.metalness;
+  }
+  // The anchor light glows at night only.
+  m.emissiveNode = vec3(1, 0.96, 0.88).mul(attribute('glow', 'float')).mul(night.mul(2.4));
   const phase = attribute('bobPhase', 'float');
   m.positionNode = positionLocal.add(vec3(0, sin(time.mul(HEAVE_RATE).add(phase)).mul(float(HEAVE)), 0));
   return m;
@@ -303,7 +360,7 @@ export class MarinaView {
   private lastPick = { x: Infinity, z: Infinity, t: -Infinity };
   private disposed = false;
   /** The fixtures' night glow (0 by day, 1 at night: setNight). */
-  private readonly night = uniform(0);
+  private readonly night: Night = nightUniform();
   /** Boats drawn near and far at the last pick (tests, the debug readout). */
   counts = { near: 0, far: 0, boats: 0, slips: 0 };
 
@@ -352,11 +409,11 @@ export class MarinaView {
       for (const [key, lod] of [['near', Math.min(1, top)], ['far', top]] as const) {
         const gltf = await assets.gltf(model, lod).catch(() => null);
         if (this.disposed || !gltf) return;
-        const geometry = mergeModel(gltf.scene);
+        const geometry = withAnchorLight(mergeModel(gltf.scene));
         const phase = new THREE.InstancedBufferAttribute(new Float32Array(boats.length), 1);
         geometry.setAttribute('bobPhase', phase);
         this.geometries.push(geometry);
-        const material = boatMaterial();
+        const material = boatMaterial(this.night, texturedSource(gltf.scene));
         this.materials.push(material);
         const mesh = new THREE.InstancedMesh(geometry, material, boats.length);
         mesh.name = `miami-marina-${model}-${key}`;

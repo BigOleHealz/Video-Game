@@ -10,6 +10,7 @@ import {
   GANGWAY_OUT,
   GANGWAY_TOP,
   hashId,
+  keelY,
   LAMP_STEP,
   marinaGaps,
   marinaLayout,
@@ -25,6 +26,7 @@ import {
   type MarinaLanding,
   type MarinaLayout,
   type MarinaSlab,
+  type MooredModel,
 } from './marina';
 import { MIAMARINA_OUTLINE, MIAMARINA_PIERS, RIVER_BOX, RIVER_PIERS, RIVER_YARDS } from './marina-data';
 
@@ -42,8 +44,6 @@ const ALONGSIDE = 0.5;
 const END_GAP = 2;
 /** Faces shorter than this (m) moor nothing. */
 const FACE_MIN = 9;
-/** On the river: a boat about every RIVER_STEP m of quay; a raft of 2 or 3 off a boatyard. */
-const RIVER_STEP = 40;
 /** The river's navigable width kept clear past every moored hull (m, #1506's lane). */
 export const RIVER_LANE = 25;
 /** A quay faces the river where the far bank is within this (m) across. */
@@ -131,7 +131,7 @@ function slabQuad(s: MarinaSlab): [number, number][] {
  * Boats alongside a face from a to b, on the side `out` points to (a unit normal): bow along the face, end to end, each
  * kept only where `water` takes it and the hash keeps the berth occupied. `raft` boats abreast at each berth.
  */
-function alongside(id: string, a: readonly [number, number], b: readonly [number, number], out: readonly [number, number], water: Water, opts: { cls: 'small' | 'large'; occupancy: number; raft?: number; lane?: number; keep?: (b: MarinaBoat) => boolean }): MarinaBoat[] {
+function alongside(id: string, a: readonly [number, number], b: readonly [number, number], out: readonly [number, number], water: Water, opts: { cls: 'small' | 'large'; occupancy: number; raft?: number; lane?: number; keep?: (b: MarinaBoat) => boolean; freighter?: boolean }): MarinaBoat[] {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < FACE_MIN) return [];
   const [ux, uz] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
@@ -139,7 +139,7 @@ function alongside(id: string, a: readonly [number, number], b: readonly [number
   let s = 1;
   for (let k = 0; s < len; k++) {
     const berth = `${id}:${k}`;
-    const proto = slipBoat(berth, opts.cls, 0, 0, 0);
+    const proto = opts.freighter ? freighterBoat(berth) : slipBoat(berth, opts.cls, 0, 0, 0);
     const half = MOORED_HULLS[proto.model].halfLength * proto.scale;
     const beam = MOORED_HULLS[proto.model].halfBeam * proto.scale;
     if (s + 2 * half > len) break;
@@ -184,6 +184,21 @@ function slipHead(ring: Ring, a: readonly [number, number], b: readonly [number,
   const [ux, uz] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
   const finger = (p: readonly [number, number], dir: number): boolean => [0.3, 0.8, 1.5].some((t) => polygonInside(ring, p[0] - ux * dir * t + out[0] * 3, p[1] - uz * dir * t + out[1] * 3));
   return finger(a, 1) && finger(b, -1);
+}
+
+/** River freighters' paints over the model's own (white, cream, pale grey). */
+const FREIGHTER_TINTS: readonly number[] = [0xffffff, 0xffffff, 0xefe8da, 0xdde2e4];
+/** A freighter at a boatyard's quay, and on a long upriver quay (m long or more) now and then. */
+const FREIGHTER_YARD = 0.75;
+const FREIGHTER_QUAY = 0.2;
+const FREIGHTER_FACE = 55;
+
+/** A moored freighter for a berth: 36 to 47 m, keel at its draft under the sea. */
+function freighterBoat(id: string): MarinaBoat {
+  const model: MooredModel = 'boat-freighter';
+  const scale = 0.8 + hashId(id, 11) * 0.25;
+  const tint = FREIGHTER_TINTS[Math.floor(hashId(id, 13) * FREIGHTER_TINTS.length)]!;
+  return { id, x: 0, z: 0, yaw: 0, scale, model, tint, phase: hashId(id, 17) * Math.PI * 2, y: keelY(model, scale) };
 }
 
 /** A ring's unit normal on edge a-b pointing out of the ring (it may wind either way). */
@@ -327,9 +342,13 @@ function buildHarbour(): MarinaLayout {
       }
       if (across > RIVER_ACROSS) continue;
       const yard = nearYard(mx, mz);
-      // A boat about every RIVER_STEP m: the occupancy that gives one per step of quay at the hulls' length.
+      // About one boat per 40 m of quay: the occupancy that gives that at the hulls' length; rafts of 2 or 3 off a yard.
       const occ = yard ? 0.8 : 0.32;
       const raft = yard ? 2 + (hashId(`${land.name}:${i}`, 53) < 0.4 ? 1 : 0) : 1;
+      // Freighters first (a boatyard's quay, now and then a long one upriver), the small boats in the berths left.
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const freighters = yard ? FREIGHTER_YARD : len >= FREIGHTER_FACE ? FREIGHTER_QUAY : 0;
+      if (freighters) boats.push(...alongside(`freighter:${land.name}:${i}`, a, b, out, water, { cls: 'large', occupancy: freighters, lane: RIVER_LANE, keep: inBox, freighter: true }));
       boats.push(...alongside(`river:${land.name}:${i}`, a, b, out, water, { cls: 'small', occupancy: occ, raft, lane: RIVER_LANE, keep: inBox }));
     }
   }

@@ -66,6 +66,17 @@ https://huggingface.co/datasets/allenai/objaverse (uid 5c29921a556346f09684eadfb
 A sport motor yacht used as the speedboat (8.5 m, nose to -Z). Converted by tools/assets/src/import-model.ts: rig and animation baked to the rest pose and removed, oriented,
 scaled to its real length with the lowest point at y = 0, reduced to about 9,000 triangles, textures re-encoded as 1024 px WebP.
 
+## boat-freighter
+
+"Small Cargo Ship" by Styx (588276)
+https://sketchfab.com/3d-models/6362d3e9b11e4396aaafa854c3aa6f06
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+A small coastal freighter with deck containers, moored along the Miami River's quays (45 m, nose to -Z). Converted by tools/assets/src/import-model.ts: oriented,
+scaled to 45 m with the lowest point at y = 0, parts merged into one material, textures re-encoded as 1024 px WebP; then reduced from 48,000 to 14,000 triangles with
+Blender's collapse decimator (tools/rig/decimate.py), which keeps the UVs where gltf-transform's simplifier stalls.
+
 ## boat-rib
 
 "Patrol Speed Boat" by bartolt (bartolt)

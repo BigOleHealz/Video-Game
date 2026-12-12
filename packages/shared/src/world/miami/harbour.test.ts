@@ -17,7 +17,7 @@ const world = (p: readonly [number, number]): [number, number] => {
   return [w.x, w.z];
 };
 const onLand = (x: number, z: number): boolean => MIAMI_LANDS.some((l) => insideLand(l, x, z));
-const isRiver = (id: string): boolean => id.startsWith('river:') || RIVER_PIERS.some(([osm]) => id.startsWith(`${osm}:`));
+const isRiver = (id: string): boolean => id.startsWith('river:') || id.startsWith('freighter:') || RIVER_PIERS.some(([osm]) => id.startsWith(`${osm}:`));
 
 /** Distance from (x, z) to a closed ring's edges. */
 function ringDistance(ring: readonly (readonly [number, number])[], x: number, z: number): number {
