@@ -286,7 +286,7 @@ import { createFrame } from './post';
 import { CollapseView } from './collapse-view';
 import { BuildingFireView, FIRE_BUDGET } from './building-fire-view';
 import { SootView } from './soot-view';
-import { SCAR_BUDGET, WallScars } from './wall-scars';
+import { polyScarChunk, SCAR_BUDGET, WallScars } from './wall-scars';
 import { DestructionView } from './destruction-view';
 import { PolySession } from './poly-session';
 import { StreetLights } from './street-lights';
@@ -815,7 +815,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   let miamiPolySwept = 0;
   // A building cut into chunks (a blast or a car here, or the server's chunk ids) is drawn by its own mesh, and goes
   // back into its tile's massing at its rebuild.
-  sim.onPolyWake = (b) => miamiView?.poly?.wake(b);
+  sim.onPolyWake = (b) => {
+    miamiView?.poly?.wake(b);
+    // Scars left on its prism before it was cut (a blast's soot comes before the chunk ids that cut it) go with their wall piece.
+    wallScars.rebind((x, y, z) => polyScar(b, x, y, z));
+  };
   sim.onPolyFree = (b) => miamiView?.poly?.free(b);
   /** A Miami building's debris and mound take its massing's tone (the lazy chunk has the table). */
   const polyTint = (b: DestructibleBuilding): number => miamiBlockout?.tone(b.id, b.footprint.h) ?? 0xb3aa9b;
@@ -2642,8 +2646,20 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     cellFire: (key, x0, x1, y0, y1, z0, z1, heat, dt) => fx.cellFire(key, x0, x1, y0, y1, z0, z1, heat, dt, camera),
     column: (key, x, y, z, strength, spread, dt) => fx.fireColumn(key, x, y, z, strength, spread, dt),
   }, FIRE_BUDGET[profile.tier]);
+  /** Which wall piece of cut polygon building `b` a scar at a point lies on (wall-scars.ts polyScarChunk): null if none standing. */
+  const polyScar = (b: DestructibleBuilding, x: number, y: number, z: number): number | null | undefined => {
+    const c = polyScarChunk(sim.destruction, b, x, y, z);
+    return c === undefined || c === null ? c : sim.destruction.isAlive(c) ? c : null;
+  };
   /** Bullet pocks and blast soot on walls (wall-scars.ts). */
   const wallScars = new WallScars({
+    polyChunk: (x, y, z) => {
+      for (const b of sim.destruction.polyBuilt()) {
+        const c = polyScar(b, x, y, z);
+        if (c !== undefined) return c;
+      }
+      return undefined;
+    },
     surface: (ox, oy, oz, dx, dy, dz, max) => sim.physics.surfaceRay(ox, oy, oz, dx, dy, dz, max),
     hit: (ox, oy, oz, dx, dy, dz, max) => sim.physics.raycast(ox, oy, oz, dx, dy, dz, max),
     inPane: (x, y, z) => {
