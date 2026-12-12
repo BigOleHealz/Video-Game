@@ -82,7 +82,7 @@ def build(S, local=None):
                               for f in cargo["features"]]}
     ref = S["water/seawall-crest-steps-delta.csv"].ref
     sha = subprocess.run(["git", "rev-parse", "--short=10", ref], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-    return {"generated": f"tools/miami/py/codex_water_7c.py from {ref.removeprefix('origin/')}@{sha}", "frame": "packet-local metres, x east, z south",
+    return {"generated": f"tools/miami/py/codex_water_7c.py from {ref.removeprefix('origin/')}@{sha}", "frame": "packet-local",
             "crestSteps": {"measured": measured, "outcomes": dict(outcome), "allowanceNote": "working vertical allowance per row (about 0.35 m)"},
             "crestCoverage": cov, "lowReaches": low, "x44Permit": x44, "berthCaps": caps, "terminalG": tg, "cranes": cranes,
             "vesselAirDraft": air, "sourceFamilies": ["noaa-lidar-2021", "noaa-imagery-2023", "usda-naip", "port-builders", "fisher-island-inspection", "operators"], "cargoOccupiedRows": cargo, "countyDropped": dict(dropped)}

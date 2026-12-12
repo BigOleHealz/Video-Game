@@ -23,7 +23,7 @@ import {
   type MiamiWaterfrontEdge,
   type MiamiWaterfrontTable,
 } from '../../../packages/shared/src/world/miami/waterfront';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN } from './data';
+import { MIAMI_DATA_DIR } from './data';
 
 type Pt = [number, number];
 const ROOT = resolve(MIAMI_DATA_DIR, '../..');
@@ -31,7 +31,8 @@ const read = <T>(rel: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR,
 const text = readFileSync(join(MIAMI_DATA_DIR, 'waterfront.json'), 'utf8');
 const table = JSON.parse(text) as MiamiWaterfrontTable;
 interface WaterfrontMeta {
-  frame: { originE: number; originN: number; coords: string };
+  frame: string;
+  packetFrame: { originUtm17n: [number, number] };
   inputs: { path: string; frame: { originE: number; originN: number; crs: string } }[];
   coverage: { cuspRingLengthM: number; artificialM: Record<string, number>; typedM: number };
   sources: { id: string }[];
@@ -52,7 +53,7 @@ interface H2Feature {
 }
 const meta = table.meta as unknown as WaterfrontMeta;
 const index = new MiamiWaterfrontIndex(table);
-const shore = read<{ meta: { frame: { originE: number; originN: number } }; items: { id: string; points: Pt[] }[] }>('shoreline.json');
+const shore = read<{ meta: { frame: string; packetFrame: { originUtm17n: [number, number] } }; items: { id: string; points: Pt[] }[] }>('shoreline.json');
 const seawalls = read<{
   segments: Segment[];
   controls: { edge?: string; crest: number }[];
@@ -62,7 +63,8 @@ const landuse = read<{ items: { name?: string; class?: string; outline?: Pt[] }[
 const streets = read<{ items: { name?: string; bridge?: boolean; points: Pt[] }[] }>('streets.json');
 const beach = read<{ lines: { kind: string; pts: Pt[] }[] }>('water/beach.json');
 const h2 = JSON.parse(readFileSync(join(ROOT, 'docs/miami-recreation/handoff-2/ground/seawalls.geojson'), 'utf8')) as { features: H2Feature[] };
-const local = (pts: Pt[]): Pt[] => pts.map(([x, z]) => [x - MIAMI_ORIGIN[0], z - MIAMI_ORIGIN[1]]);
+// The data files are packet-local, as the table is (#1644): their points as they are.
+const local = (pts: Pt[]): Pt[] => pts;
 const len = (pts: readonly (readonly [number, number])[]): number => {
   let s = 0;
   for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
@@ -162,11 +164,11 @@ const named = (() => {
 
 describe('Miami waterfront: frame (PKT-README-2)', () => {
   it('records the packet frame of every Codex GeoJSON it read, equal to the shipped frame', () => {
-    const f = shore.meta.frame;
-    expect(meta.frame.originE).toBe(f.originE);
-    expect(meta.frame.originN).toBe(f.originN);
-    expect(meta.frame.coords).toMatch(/^packet-local/);
-    expect(text).not.toContain('"miamiOrigin"'); // packet-local: reframe.py never needs it (data-hash.test)
+    const [originE, originN] = shore.meta.packetFrame.originUtm17n;
+    const f = { originE, originN };
+    expect([meta.frame, shore.meta.frame]).toEqual(['packet-local', 'packet-local']);
+    expect(meta.packetFrame.originUtm17n).toEqual([originE, originN]);
+    expect(text).not.toContain('"miamiOrigin"'); // packet-local: a move of the frame never touches it (frame.test)
     const inputs = meta.inputs;
     expect(inputs.map((i) => i.path)).toContain('docs/miami-recreation/handoff-2/ground/seawalls.geojson');
     expect(inputs.length).toBe(9);

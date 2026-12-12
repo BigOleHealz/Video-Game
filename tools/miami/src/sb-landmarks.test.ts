@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadBuildings, loadLandmarks, loadSbLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiLandmark, type Pt } from './data';
+import { loadBuildings, loadLandmarks, loadSbLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, readPlaced, type MiamiLandmark, type Pt } from './data';
 
 const ROOT = join(MIAMI_DATA_DIR, '../..');
 const buildings = loadBuildings();
@@ -217,7 +217,7 @@ describe('South Beach additions: footprints (#1333 AC3, AC4, AC12)', () => {
     const l = lm('espanola-way');
     expect(l.buildingId).toBeNull();
     expect(l.buildingIds!.length).toBeGreaterThanOrEqual(4);
-    const streets = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as {
+    const streets = readPlaced('streets.json') as {
       items: { name?: string; class: string; points: Pt[] }[];
     };
     const ped = streets.items.filter((s) => s.name === 'Española Way' && s.class === 'pedestrian');
@@ -240,7 +240,7 @@ describe('South Beach additions: footprints (#1333 AC3, AC4, AC12)', () => {
       expect(check.buildingId, k).toBe('sb-w381111127');
       expect(check.placeToFootprintM, k).toBeLessThanOrEqual(2);
     }
-    const streets = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as {
+    const streets = readPlaced('streets.json') as {
       items: { name?: string; class: string; points: Pt[] }[];
     };
     const ped = streets.items.find((s) => s.name === 'Española Way' && s.class === 'pedestrian')!;

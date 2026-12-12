@@ -7,7 +7,7 @@
   "note": "median of the non-county platform-height estimates; use when levelM is null"
  },
  "meta": {
-  "frame": "packet-local metres (x east, z south; same frame as landmark sites)",
+  "frame": "packet-local",
   "generated": "2026-12-11",
   "inputs": {
    "transit/brickell-station-order-verification.csv": "handoff-5b v1",

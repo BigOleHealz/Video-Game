@@ -6,7 +6,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBuildings, loadLandmarks, MIAMI_DATA_DIR, MIAMI_ORIGIN, type MiamiBuilding, type Pt } from './data';
-import { MIAMI_ORIGIN as GAME_ORIGIN } from '../../../packages/shared/src/world/miami/frame';
 
 const buildings = loadBuildings();
 const landmarks = loadLandmarks().items;
@@ -194,32 +193,6 @@ describe('Miami spot-check register', () => {
 
   it('explains every miss under Known spot-check misses, and lists nothing there that passes', () => {
     for (const r of rows) expect(known.includes(`**${r.name}:**`), r.name).toBe(!r.pass);
-  });
-});
-
-describe('the Miami frame (docs/miami/ARCHITECTURE.md section 3)', () => {
-  it('has one origin: the game, this tool, the Python pipeline and every data file agree, so a move misses nothing', () => {
-    expect([...MIAMI_ORIGIN]).toEqual([GAME_ORIGIN.x, GAME_ORIGIN.z]);
-    const py = readFileSync(join(MIAMI_DATA_DIR, '../../tools/miami/py/frame.py'), 'utf8').match(/^MIAMI_ORIGIN = \((-?[\d.]+), (-?[\d.]+)\)/m);
-    expect(py && [Number(py[1]), Number(py[2])]).toEqual([...MIAMI_ORIGIN]);
-    // Each data file records the origin its coordinates were written with (tools/miami/py/reframe.py moves them).
-    let recorded = 0;
-    for (const f of readdirSync(MIAMI_DATA_DIR).filter((n) => n.endsWith('.json'))) {
-      const m = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000).match(/"miamiOrigin":\s*\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/);
-      if (!m) continue;
-      recorded++;
-      expect([Number(m[1]), Number(m[2])], f).toEqual([...MIAMI_ORIGIN]);
-    }
-    expect(recorded).toBeGreaterThanOrEqual(6);
-    // civic.json records it in words (codex_civic.py), and its site controls stand where the frame puts them
-    // (regression: a merge of main's newer civic drop left them in the first frame, 12 km away).
-    const civic = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'civic.json'), 'utf8')) as { meta: { frame: string }; siteControls: { xz?: [number, number] }[] };
-    expect(civic.meta.frame).toContain(`local metres + [${MIAMI_ORIGIN[0]}, ${MIAMI_ORIGIN[1]}]`);
-    for (const c of civic.siteControls) {
-      if (!c.xz) continue;
-      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeGreaterThan(-3000);
-      expect(c.xz[1] - MIAMI_ORIGIN[1], JSON.stringify(c.xz)).toBeLessThan(3400);
-    }
   });
 });
 

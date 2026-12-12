@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "hero-footprints": "node src/hero-footprints.ts",
+    "hero-footprints": "tsx src/hero-footprints.ts",
     "typecheck": "tsc -p tsconfig.json",
     "hash": "node --experimental-strip-types --no-warnings src/data-hash.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.19.0"
+    "@types/node": "^22.19.0",
+    "tsx": "^4.23.15"
   }
 }

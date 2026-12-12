@@ -9,10 +9,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MIAMI_LANDS } from '../../../packages/shared/src/world/miami/lands';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
+import { MIAMI_DATA_DIR, MIAMI_ORIGIN, readPlaced, type Pt } from './data';
 
 const TOLERANCE = 2;
-const shore = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'shoreline.json'), 'utf8')) as { items: { id: string; points: Pt[] }[] };
+const shore = readPlaced('shoreline.json') as { items: { id: string; points: Pt[] }[] };
 const cusp = new Map(shore.items.map((it) => [it.id.replace('cusp-20261022-', ''), it.points]));
 
 const segment = ([x, z]: Pt, [ax, az]: Pt, [bx, bz]: Pt): number => {

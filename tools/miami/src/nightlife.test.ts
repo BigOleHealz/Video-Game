@@ -54,8 +54,8 @@ describe('Miami nightlife (#1334): the table', () => {
     expect(doc.meta.sources.additions).toMatch(/handoff-2\/nightlife\/nightlife-southbeach-additions\.csv @ [0-9a-f]{40}/);
     expect(doc.meta.sources.brickell).toMatch(/handoff-2\/nightlife\/nightlife-brickell\.csv @ [0-9a-f]{40}/);
     expect(doc.meta.licence).toMatch(/ODbL/);
-    expect(doc.meta.frame).toMatchObject({ origin: 'Ocean Drive and 5th Street' });
-    expect(doc.meta.frame).not.toHaveProperty('miamiOrigin'); // a move of Miami changes nothing here
+    expect(doc.meta.frame).toBe('packet-local'); // a move of Miami changes nothing here
+    expect(doc.meta.packetFrame).toMatchObject({ origin: 'Ocean Drive and 5th Street' });
     expect(Buffer.byteLength(readFileSync(join(MIAMI_DATA_DIR, 'nightlife.json')))).toBeLessThan(100_000);
   });
 

@@ -15,7 +15,7 @@ import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/bl
 import { blockoutTiles, decodeBlockout } from '../../../packages/shared/src/world/miami/blockout';
 import { prismTriangles } from '../../../packages/shared/src/world/miami/blockout-physics';
 import { districtOfTile, miamiCellKey, miamiCellOf, MIAMI_CELL, MIAMI_TILE, tileKey, tileOf } from '../../../packages/shared/src/world/miami/grid';
-import { MIAMI_DATA_DIR, MIAMI_ORIGIN, type Pt } from './data';
+import { MIAMI_DATA_DIR, MIAMI_ORIGIN, readPlaced, type Pt } from './data';
 
 interface Building {
   id: string;
@@ -28,12 +28,12 @@ interface TileIndex {
   version: number;
   cell: number;
   tile: number;
-  miamiOrigin: [number, number];
+  worldOrigin: [number, number];
   districts: { id: string; slot: number; chunk: string; tiles: [number, number][] }[];
   tiles: { t: [number, number]; district: number; bounds: [number, number, number, number, number]; buildings: number; colliderTris: number }[];
 }
 
-const buildings = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'buildings.json'), 'utf8')) as { items: Building[] }).items;
+const buildings = (readPlaced('buildings.json') as { items: Building[] }).items;
 const index = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'tiles', 'index.json'), 'utf8')) as TileIndex;
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 
@@ -75,7 +75,7 @@ describe("Miami's grid data (F1 #1569)", () => {
 
   it('indexes every tile that owns a building once, each in exactly one district, as the blockout has them', () => {
     expect([index.version, index.cell, index.tile]).toEqual([1, MIAMI_CELL, MIAMI_TILE]);
-    expect(index.miamiOrigin).toEqual([...MIAMI_ORIGIN]);
+    expect(index.worldOrigin).toEqual([...MIAMI_ORIGIN]);
     expect(index.districts.map(({ id, slot, chunk }) => ({ id, slot, chunk }))).toEqual(d.districts);
     const tiles = blockoutTiles(d);
     expect(index.tiles.length).toBe(tiles.size);
