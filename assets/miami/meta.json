@@ -33,12 +33,12 @@
   "parts": 447,
   "landmarks": 101,
   "heightSources": {
-   "lidar-2021": 9000,
+   "lidar-2021": 8999,
    "osm-height": 225,
-   "estimate": 173,
+   "estimate": 174,
    "published": 7,
-   "planned": 3,
-   "osm-levels": 4
+   "osm-levels": 4,
+   "planned": 3
   },
   "landmarksUnresolved": [
    "abbey-brewing",

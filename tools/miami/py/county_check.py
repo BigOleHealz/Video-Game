@@ -121,5 +121,93 @@ def main():
     print("wrote", out)
 
 
+# ---------------------------------------------------------------- islands (#1335 AC8, ISL-47)
+
+# The areas the island requirements name for a footprint and roof comparison. Fisher's is its perimeter: buildings
+# within FISHER_EDGE_M of the island's CUSP outline.
+CONTROL_AREAS = (("Belle Isle", "belle-isle"), ("Brickell Key", "brickell-key"), ("Fisher perimeter", "fisher-island"),
+                 ("Key Biscayne", "key-biscayne"))
+FISHER_EDGE_M = 80.0
+
+
+def island_controls(items, islands):
+    """Our island footprints against the packet's county island footprints (islands/island-buildings.geojson) and the
+    landmark height controls. Reference only: the caller (islands.py) puts our building ids and the differences in
+    the register; no county value or geometry is returned for shipping. `items` are buildings in world metres with
+    `island` stamped; `islands` is an islands.Islands."""
+    import csv
+
+    from shapely.geometry import Point
+
+    base = frame.ROOT / "docs" / "miami-recreation" / "data" / "islands"
+    doc = frame.read_packet_collection(base / "island-buildings.geojson")
+    ox, oz = frame.MIAMI_ORIGIN
+    county = {}
+    for f in doc["features"]:
+        try:
+            g = shape(f["geometry"])
+        except Exception:
+            continue
+        if g.is_valid and g.area > 0:
+            county.setdefault(f["properties"].get("island_id"), []).append((f["properties"], g))
+    areas = []
+    for label, isl in CONTROL_AREAS:
+        ours = [(b, Polygon([(x - ox, z - oz) for x, z in b["outline"]])) for b in items if b.get("island") == isl]
+        if isl == "fisher-island":
+            edge = islands.outline[isl].exterior
+            ours = [(b, p) for b, p in ours if p.distance(edge) <= FISHER_EDGE_M]
+        cs = county.get(isl, [])
+        tree = STRtree([g for _, g in cs]) if cs else None
+        offsets, roofs, offs_all, roofs_all = [], [], [], []
+        matched = 0
+        for b, p in ours:
+            if not p.is_valid or tree is None:
+                continue
+            best, best_iou = None, 0.0
+            for j in tree.query(p):
+                inter = p.intersection(cs[j][1]).area
+                if inter <= 0:
+                    continue
+                iou = inter / p.union(cs[j][1]).area
+                if iou > best_iou:
+                    best, best_iou = j, iou
+            if best is None or best_iou < 0.3:
+                continue
+            matched += 1
+            props, g = cs[best]
+            d = p.centroid.distance(g.centroid)
+            offs_all.append(d)
+            if d > 3.0:
+                offsets.append((b["id"], round(d, 1)))
+            hc = props.get("height_m")
+            if isinstance(hc, (int, float)) and "lidar" in str(props.get("height_source") or "").lower():
+                dr = b["roofM"] - hc
+                roofs_all.append(abs(dr))
+                if abs(dr) > 0.5:
+                    roofs.append((b["id"], round(dr, 2)))
+        areas.append({"area": label, "ours": len(ours), "matched": matched, "offsets": sorted(offsets),
+                      "roofs": sorted(roofs), "medianOffset": st.median(offs_all) if offs_all else None, "allOffsets": offs_all,
+                      "medianRoof": st.median(roofs_all) if roofs_all else None})
+    landmarks = []
+    with open(base / "landmark-height-controls.csv", newline="") as f:
+        for r in csv.DictReader(f):
+            pt = Point(float(r["x_m"]), float(r["z_m"]))
+            near = [(b, Polygon([(x - ox, z - oz) for x, z in b["outline"]])) for b in items if b.get("island")]
+            near = [(b, p.distance(pt)) for b, p in near if p.distance(pt) <= 5.0]
+            if not near:
+                landmarks.append(f"{r['name']}: no footprint of ours within 5 m")
+                continue
+            b, d = min(near, key=lambda t: t[1])
+            top = b.get("roofTopM") or b["roofM"]
+            parts = [f"{r['name']} = {b['id']} ({'inside' if d == 0 else f'{d:.1f} m off'}), ours {b['roofM']} m {b['roofSource']}"
+                     + (f" (top {top} m)" if top != b["roofM"] else "")]
+            if r.get("lidar_height_m"):
+                parts.append(f"packet LiDAR {float(r['lidar_height_m']):.2f} m")
+            if r.get("published_height_m"):
+                parts.append(f"published {float(r['published_height_m']):.2f} m")
+            landmarks.append(", ".join(parts))
+    return {"areas": areas, "landmarks": landmarks}
+
+
 if __name__ == "__main__":
     main()
