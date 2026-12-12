@@ -281,8 +281,10 @@ export class MiamiFurnitureView {
     const m = new THREE.MeshStandardNodeMaterial({ name: 'miami-furniture-kit', vertexColors: true, roughness: 0.6, metalness: 0.25 });
     if (typeof document !== 'undefined') {
       this.atlas = furnitureAtlas();
-      m.map = this.atlas;
-      m.emissiveNode = texture(this.atlas, uv()).rgb.mul(attribute('glow', 'float')).mul(this.night).mul(GLOW);
+      if (this.atlas) {
+        m.map = this.atlas;
+        m.emissiveNode = texture(this.atlas, uv()).rgb.mul(attribute('glow', 'float')).mul(this.night).mul(GLOW);
+      }
     }
     this.materials.push(m);
     return m;

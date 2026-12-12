@@ -6,13 +6,15 @@ import { ATLAS, ATLAS_H, ATLAS_W } from './furniture-kit';
  * plain white corner, the bus-stop sign (a bus pictogram and BUS STOP, white on transit blue), the shelter's backlit
  * poster (a sunset travel poster for the Keys: a public place, no brand), the pay station's face (screen, keypad and the
  * blue P) and a newspaper behind the box's window (headline bars, no title). 512 x 256 px, about 0.5 MB on the GPU with
- * its mipmaps; freed with the view.
+ * its mipmaps; freed with the view. Null where there is no 2D canvas (a DOM without one, like Vitest's): the kit then
+ * draws untextured.
  */
-export function furnitureAtlas(): THREE.CanvasTexture {
+export function furnitureAtlas(): THREE.CanvasTexture | null {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_W;
   canvas.height = ATLAS_H;
-  const c = canvas.getContext('2d')!;
+  const c = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+  if (!c) return null;
   c.fillStyle = '#7f8489';
   c.fillRect(0, 0, ATLAS_W, ATLAS_H);
   const at = (r: readonly [number, number, number, number]) => ({ x: r[0] * ATLAS_W, y: (1 - r[3]) * ATLAS_H, w: (r[2] - r[0]) * ATLAS_W, h: (r[3] - r[1]) * ATLAS_H });

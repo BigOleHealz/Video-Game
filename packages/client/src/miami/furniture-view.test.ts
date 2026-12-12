@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { miamiToWorld, PLACES } from '@game/shared';
 import { furnitureRecordsOf, MIAMI_FURNITURE_KINDS, type MiamiFurnitureKind, type MiamiFurnitureRecords } from '@game/shared/miami-tables';
@@ -121,6 +121,19 @@ describe("Miami's street furniture view (#1442)", () => {
     expect([...materials].filter((m) => !freed.has(m))).toEqual([]);
     expect(meshesFreed.size).toBe(meshes);
     expect(view.group.parent).toBeNull();
+  });
+
+  it('builds untextured when the DOM has no 2D canvas (a stub document another test left behind)', () => {
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0 }) });
+    try {
+      const view = new MiamiFurnitureView(r, null, null, low);
+      const place = PLACES.find((p) => p.id === 'washington-ave')!;
+      view.update(place.x!, place.z!);
+      expect(view.drawn).toBeGreaterThan(0);
+      view.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("stands the bin's lid on its rim, centred, in a geometry of its own", () => {
