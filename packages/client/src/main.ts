@@ -4979,10 +4979,11 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
       // (Not before the coast's rings are in: until then its lands are stand-in hulls, miami/coast.ts.)
       const miamiCoast = miamiCoastReady() && miamiCrossings !== null;
       if (miamiPlayerNear && !miamiCoast) loadMiamiCoast();
-      // Until its coast and buildings are in round us, the player stands (miamiHold): a place link straight into Miami.
-      // A hold that outlasts 15 s (the coast or blockout failed to load, and keeps failing) gives up and says
-      // so, rather than standing the player there for good.
-      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoast || !miamiColliders), now);
+      // Until its coast, buildings and solid street furniture are in round us, the player stands (miamiHold): a place
+      // link straight into Miami (the server's zone waits for the same before it starts one there). A hold that outlasts
+      // 15 s (the coast, blockout or furniture table failed to load, and keeps failing) gives up and says so, rather
+      // than standing the player there for good. (No view yet: its furniture table hasn't been asked for.)
+      miamiHold = miamiHoldTimer.update(miamiPlayerNear && (!miamiCoast || !miamiColliders || miamiView === null || miamiView.furnitureWaiting), now);
       if (miamiPlayerNear && miamiCoast) {
         // Its ground, seawalls and crossings, then its buildings once the data is in: a share a frame, nearest the player first
         // (all at once within 40 m), in the tiles within MIAMI_PREDICT_REACH of the player, freed a tile's width past it

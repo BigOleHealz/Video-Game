@@ -111,6 +111,8 @@ const ROOF = 0xd9dcdf;
 const STEEL = 0x8c9399;
 const GALVANISED = 0x9aa1a7;
 const DARK = 0x2f3337;
+/** A newspaper box's parts that take its livery colour (its `glow`: see newspaperBox). */
+export const NEWS_TINT = 1;
 
 /** The shelter's opaque parts (frame, roof, ad box, bench): one geometry. */
 function shelter(): THREE.BufferGeometry {
@@ -176,12 +178,17 @@ function payStation(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-/** The newspaper box: on four short legs, a coin box, its window (a paper behind it) facing the walk (-z). */
+/**
+ * The newspaper box: on four short legs, a coin box, its window (a paper behind it) facing the walk (-z). Its body and
+ * lid carry `glow` 1, which on this kind marks what takes the box's per-instance livery colour (NEWS_TINT: the view's
+ * newspaper material reads it as a tint mask; nothing on a newspaper box lights): the legs, window and coin box keep
+ * their own colours.
+ */
 function newspaperBox(): THREE.BufferGeometry {
   const parts: Part[] = [];
   for (const x of [-0.2, 0.2]) for (const z of [-0.17, 0.17]) box(parts, 0.04, 0.26, 0.04, x, 0.13, z, 0x4a4d50);
-  box(parts, 0.5, 0.74, 0.44, 0, 0.26 + 0.37, 0, 0xffffff);
-  box(parts, 0.52, 0.05, 0.46, 0, 1.025, 0, 0xffffff);
+  box(parts, 0.5, 0.74, 0.44, 0, 0.26 + 0.37, 0, 0xffffff, NEWS_TINT);
+  box(parts, 0.52, 0.05, 0.46, 0, 1.025, 0, 0xffffff, NEWS_TINT);
   quad(parts, 'news', 0.38, 0.3, 0, 0.78, -0.222, '-z');
   box(parts, 0.12, 0.14, 0.03, 0.14, 0.98 - 0.1, -0.23, 0x2b2b2b);
   return merge(parts);
@@ -213,9 +220,35 @@ function parkingMeter(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-/** Kinds kit-built on Low only, in place of their model. */
+/**
+ * Low's fire hydrant (about 90 triangles against the model's 1,300 at its LOD 1): a red barrel on a flange, a domed
+ * bonnet with its nut, and two hose outlets along the kerb and one pumper outlet facing the street.
+ */
+function hydrant(): THREE.BufferGeometry {
+  const parts: Part[] = [];
+  const red = 0xa3352b;
+  post(parts, 0.13, 0, 0.05, 0, 0, 0x5a5f63, 8);
+  post(parts, 0.1, 0.05, 0.62, 0, 0, red, 8);
+  const cap = new THREE.CylinderGeometry(0.03, 0.115, 0.14, 8, 1).translate(0, 0.69, 0);
+  plainUv(cap);
+  parts.push({ g: cap, colour: red, glow: 0 });
+  post(parts, 0.025, 0.76, 0.8, 0, 0, 0x8c9399, 5);
+  // The outlets: two along the kerb (x), the pumper toward the street (-z).
+  for (const sx of [-1, 1]) {
+    const g = new THREE.CylinderGeometry(0.035, 0.035, 0.09, 6, 1, false).rotateZ(Math.PI / 2).translate(sx * 0.13, 0.46, 0);
+    plainUv(g);
+    parts.push({ g, colour: red, glow: 0 });
+  }
+  const pumper = new THREE.CylinderGeometry(0.05, 0.05, 0.09, 6, 1, false).rotateX(Math.PI / 2).translate(0, 0.42, -0.13);
+  plainUv(pumper);
+  parts.push({ g: pumper, colour: red, glow: 0 });
+  return merge(parts);
+}
+
+/** Kinds kit-built on Low only, in place of their model (Low's triangle limit: 40,000 for all the furniture in view). */
 export const LOW_KIT_BUILDERS: Partial<Record<MiamiFurnitureKind, () => THREE.BufferGeometry>> = {
   'parking-meter': parkingMeter,
+  hydrant,
 };
 
 /** The kit-built kinds and their geometry builders. */
@@ -229,7 +262,7 @@ export const KIT_BUILDERS: Partial<Record<MiamiFurnitureKind, () => THREE.Buffer
 
 export { shelterGlass };
 
-/** Triangles of a kit kind's geometry (tests: the budget). */
+/** Triangles of a kit kind's geometry (Low's kit where it has one; tests: the budget). */
 export function kitTriangles(kind: MiamiFurnitureKind): number {
   const build = kind === 'bus-shelter' ? () => mergeGeometries([shelter(), shelterGlass()])! : (KIT_BUILDERS[kind] ?? LOW_KIT_BUILDERS[kind]);
   if (!build) return 0;

@@ -122,6 +122,7 @@ export class MiamiView {
   /** Its solid items for the prediction world (furniture-physics.ts), as the server's zone makes them. */
   furnitureColliders: FurnitureColliders | null = null;
   private furnitureAsked = false;
+  private furnitureFailed = false;
   private disposed = false;
   private night = 0;
 
@@ -213,7 +214,18 @@ export class MiamiView {
         this.furniture.setNight(this.night);
         this.group.add(this.furniture.group);
       })
-      .catch((error: unknown) => console.warn('Miami furniture', error));
+      .catch((error: unknown) => {
+        this.furnitureFailed = true;
+        console.warn('Miami furniture', error);
+      });
+  }
+
+  /**
+   * Whether the furniture's solid items are still on their way (asked for, not in, not failed): main.ts holds a player
+   * starting in Miami until they're in, as the server's zone does (a spawn by a hydrant would otherwise mispredict).
+   */
+  get furnitureWaiting(): boolean {
+    return this.furnitureAsked && !this.furnitureColliders && !this.furnitureFailed && !this.disposed;
   }
 
   private mesh(g: THREE.BufferGeometry, material: THREE.Material, name: string): void {
