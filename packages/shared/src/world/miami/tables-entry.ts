@@ -7,3 +7,4 @@ export * from './ground-pack';
 export * from './ground-store';
 export * from './places';
 export * from './furniture';
+export * from './waterfront';

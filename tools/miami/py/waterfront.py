@@ -11,8 +11,9 @@ never touches it.
 edges       The CUSP rings cut into typed edges. Each ring is walked in PIECE_M pieces and each piece is typed by the
             first rule that holds (TYPE ORDER below); runs of equal pieces become one edge (estimated runs are split
             every MAX_EDGE_M so a crest can vary along them). Plus every seawalls.json reach that is not on a CUSP ring
-            (inner canals, charted 5c lines, the inboard caps behind Brickell Key's riprap), as `shorelineId: null`
-            edges, so nothing Codex delivered is lost.
+            (inner canals, charted 5c lines, the inboard caps behind Brickell Key's riprap), and the parts of the four
+            Brickell Key 2023 hard-edge traces off both (the wall behind the east side's riprap), as
+            `shorelineId: null` edges, so nothing Codex delivered is lost.
 structures  Piers, groynes, breakwaters, docks, berths, the crane quay and marinas: OSM (landuse.json and the Codex
             handoff-2 island collections, deduplicated by OSM way), the 2023-imagery traces in those collections,
             PortMiami's berth edges (water/port.json) and the marina register (water/marinas.json).
@@ -98,6 +99,7 @@ BRIDGE_NEAR_M = 20.0
 NARROW_M = 30.0          # land narrower than this behind an untyped shore is a fill strip (jetty, causeway): riprap
 MIN_RUN_M = 6.0          # a shorter run between two runs of one kind joins them
 MAX_EDGE_M = 100.0       # estimated runs are split this often
+TRACE_NOTE_M = 20.0      # a Brickell Key edge this close to a 2023 hard-edge trace names it in its notes
 OFF_SHORE_MIN_M = 4.0    # a seawalls.json reach's part off the CUSP shorter than this is not kept separately
 CONTROL_M = 30.0         # a near-bank ground control stands in for an edge this close
 TOP_CONTROL_M = 3.0      # the measured edge-top control belongs to the edge this close
@@ -105,6 +107,7 @@ PILOT_MAX_EDGE_M = 30.0  # ... which must be short: one reach, not a whole bank
 PROMENADE_M = 25.0       # an edge whose midpoint is this close to a baywalk/riverwalk line carries it
 STRIP_M = (2.0, 6.0)     # the DEM strip behind a wall (AC4)
 LOW_CREST_M = 0.6        # a DEM strip median below this is no crest (crestAudit's untrusted threshold)
+HIGH_CREST_M = 3.0       # ... nor above this (a bridge approach or fill behind the wall; Codex's highest cap is 2.7 m)
 UNC_DEFAULT = 0.3        # nearest-control and ground-control estimates (AC4's default)
 UNC_RULE = 0.45          # the DEM strip rule (Codex's +-0.45 m band for strip proxies)
 UNC_RING = 0.6           # the ring median
@@ -170,7 +173,7 @@ def check_frame(doc: dict, name: str) -> dict:
 def read_geojson(path) -> tuple[dict, dict]:
     raw = path.read_bytes()
     doc = json.loads(raw)
-    rel = str(path.relative_to(frame.ROOT))
+    rel = str(path.relative_to(frame.ROOT)) if path.is_relative_to(frame.ROOT) else str(path)
     fr = check_frame(doc, rel)
     return doc, {"path": rel, "sha256": hashlib.sha256(raw).hexdigest()[:16], "frame": fr}
 
@@ -614,6 +617,40 @@ def build() -> dict:
                 raw_edges.append((None, ("sw", s["id"]), cut_line([tuple(p) for p in s["pts"]], s0, s1)))
             k = j
 
+    # --- the Brickell Key 2023 hard-edge traces where they run off both the CUSP and every Codex reach (the wall behind
+    # the riprap toe on the east side): seawall edges of their own, 'ortho-interpreted' (AC6)
+    all_sw = unary_union([LineString(s["pts"]) for s in segs])
+    bk_ring = LineString(rings[ring_short.index("28615-1-1")] + rings[ring_short.index("28615-1-1")][:1])
+    for k, g in enumerate(trace_geoms):
+        L = g.length
+        n = max(2, math.ceil(L / 1.0))
+        flags = [min(all_sw.distance(q := g.interpolate(L * (i + 0.5) / n)), bk_ring.distance(q)) > MATCH_M for i in range(n)]
+        i = 0
+        while i < n:
+            if not flags[i]:
+                i += 1
+                continue
+            j = i
+            while j < n and flags[j]:
+                j += 1
+            if L * (j - i) / n >= OFF_SHORE_MIN_M:
+                raw_edges.append((None, ("trace", str(k)), cut_line(list(g.coords), L * i / n, L * j / n)))
+            i = j
+
+    # --- off-shore edges are clipped to the Miami sea (a few Venetian reaches run north past its wall)
+    clipped_off = 0.0
+    kept = []
+    for ri, key, pts in raw_edges:
+        if ri is not None or sea_box.contains(g := LineString(pts)):
+            kept.append((ri, key, pts))
+            continue
+        inside = g.intersection(sea_box)
+        clipped_off += g.length - inside.length
+        for part in getattr(inside, "geoms", [inside]):
+            if part.geom_type == "LineString" and part.length >= OFF_SHORE_MIN_M:
+                kept.append((ri, key, list(part.coords)))
+    raw_edges = kept
+
     # --- split long estimated runs; name edges
     edges = []
     counters = Counter()
@@ -630,6 +667,8 @@ def build() -> dict:
                 base = f"sw-{key[1]}"
             elif key[0] == "port":
                 base = key[1]
+            elif ri is None:
+                base = "trace-" + re.sub(r"[^a-z0-9]+", "-", bk_traces[int(key[1])]["properties"]["name"].lower()).strip("-")
             else:
                 base = f"c{ring_short[ri]}-{key[0]}"
             counters[base] += 1
@@ -672,7 +711,7 @@ def build() -> dict:
             notes.append(f"PortMiami {berth_by_id[ref]['name']} (+-26 m line, water/port.json).")
         elif src == "trace":
             typ, tbasis, conf = "seawall", "ortho-interpreted", "med"
-            notes.append(f"2023 hard-edge trace: {trace_names[int(ref)]}.")
+            notes.append(f"2023 hard-edge trace: {trace_names[int(ref)]}" + (" (the wall behind the shore, off the CUSP line)." if ri is None else "."))
         elif src == "osm-breakwater":
             typ, tbasis, conf = "breakwater", "osm-mapped", "med"
         elif src == "osm-wall":
@@ -694,12 +733,17 @@ def build() -> dict:
         # traces that coincide with a typed edge are noted
         if src != "trace" and ri == bk:
             for k, g in enumerate(trace_geoms):
-                if g.distance(line.interpolate(0.5, normalized=True)) <= MATCH_M:
-                    notes.append(f"2023 hard-edge trace: {trace_names[k]}.")
+                d = g.distance(line.interpolate(0.5, normalized=True))
+                if d <= TRACE_NOTE_M:
+                    notes.append(f"2023 hard-edge trace: {trace_names[k]}" + (f", {d:.0f} m behind." if d > MATCH_M else "."))
                     break
 
         crest = unc = None
         cbasis, csrc = "none", None
+        if typ not in HARD and seg is not None and strips_by_edge.get(seg["ref"]):
+            cs_ = strips_by_edge[seg["ref"]]
+            notes.append(f"Wall cap behind this {typ}: {len(cs_)} permit-aligned cap strips, median "
+                         f"{statistics.median(c['crest'] for c in cs_):.3f} m NAVD88 (seawalls.json controls).")
         if typ in HARD:
             if top_line.distance(line) <= TOP_CONTROL_M:
                 if line.length > PILOT_MAX_EDGE_M:
@@ -725,7 +769,7 @@ def build() -> dict:
                 if seg is not None and (seg.get("untrustedCrest") or seg["ref"] in untrusted):
                     notes.append("Inherited low crest withdrawn (crestAudit untrustedLowCrestEdges).")
                 mid = line.interpolate(0.5, normalized=True)
-                if ri == bk or (seg is not None and seg["area"] == "brickell-key"):
+                if ri == bk or src == "trace" or (seg is not None and seg["area"] == "brickell-key"):
                     c = min(controls, key=lambda c: (math.dist((c["x"], c["z"]), (mid.x, mid.y)), c["id"]))
                     crest, cbasis, csrc, unc = c["crest"], "estimated", f"nearest-control:{c['id']}", UNC_DEFAULT
                     notes.append(f"Nearest Brickell Key control, {math.dist((c['x'], c['z']), (mid.x, mid.y)):.0f} m away.")
@@ -757,7 +801,7 @@ def build() -> dict:
             pool = by_ring.get(e["ri"]) or everyone
             e["crest"], e["cbasis"], e["unc"] = round(statistics.median(pool), 2), "estimated", UNC_RING
             e["csrc"] = "rule:ring-median" if by_ring.get(e["ri"]) else "rule:all-median"
-            e["notes"].append("No DEM ground behind it: the median crest of its shore stands in.")
+            e["notes"].append("No usable DEM ground behind it (water, or a ramp or fill above 3 m): the median crest of its shore stands in.")
 
     # --- promenades
     prom_lines = [(LineString(f["geometry"]["coordinates"]), f["properties"], osm_way(f["properties"]["source_url"])) for f in promenades]
@@ -830,6 +874,7 @@ def build() -> dict:
         "hardCrestByBasisM": r1(crest_by),
         "offShoreEdges": sum(1 for e in edges_out if not e["shorelineId"]),
         "offShoreM": round(sum(e["lengthM"] for e in edges_out if not e["shorelineId"]), 1),
+        "offShoreOutsideSeaM": round(clipped_off, 1),
     }
     return {
         "meta": {
@@ -869,7 +914,7 @@ def build() -> dict:
 
 def strip_median(dem: Dem, line: LineString, poly: Polygon | None) -> float | None:
     """Median 2021 DEM ground in the 2-6 m strip behind an edge (the land side), every 4 m along it; None when it is all
-    water or below LOW_CREST_M."""
+    water, below LOW_CREST_M or above HIGH_CREST_M."""
     vals = []
     L = line.length
     n = max(1, math.ceil(L / 4.0))
@@ -888,7 +933,7 @@ def strip_median(dem: Dem, line: LineString, poly: Polygon | None) -> float | No
     if not vals:
         return None
     v = float(np.median(vals))
-    return v if v >= LOW_CREST_M else None
+    return v if LOW_CREST_M <= v <= HIGH_CREST_M else None
 
 
 def build_structures(landuse, islands, port, marinas, sea_box, rings, ring_place):
