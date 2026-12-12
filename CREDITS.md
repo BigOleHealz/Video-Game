@@ -2568,11 +2568,18 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   (release 2026-11-18.0, OpenStreetMap-sourced features only), https://overturemaps.org. The derived files in
   `assets/miami/` (buildings.json, streets.json, rail.json, landuse.json, and the landmark positions and
   footprint links in landmarks.json) are databases under the ODbL.
+- Bus stops, bus shelters and street lamps (`assets/miami/street-furniture.json`): © OpenStreetMap contributors,
+  ODbL 1.0, https://www.openstreetmap.org/copyright, read from native OpenStreetMap nodes (extract checked
+  2026-12-10); the file is a database under the ODbL. Its Ocean Drive sidewalk dimensions are cited from City of
+  Miami Beach design documents (2021 and 2025); its other streetscape values are our estimates.
 - Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
   Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
   https://www.fisheries.noaa.gov/inport/item/60812, no access or use constraints.
 - Landmark locator only (not shipped as geometry): Overture Maps places, CDLA Permissive 2.0.
+- Shops, bars and restaurants (`assets/miami/places.json`): Overture Maps Foundation places, release 2026-11-18.0,
+  CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/ (categories and positions only; names generated). Places
+  from sources under any other licence are left out.
 - Landmark facts (heights, years, styles, status): public sources listed per landmark in `assets/miami/landmarks.json`.
 
 No Miami-Dade County GIS geometry or county-derived values are used in these files.
