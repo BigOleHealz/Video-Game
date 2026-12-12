@@ -268,7 +268,7 @@ def main(argv: list[str]) -> int:
     for c in kept:
         h = heights.get(c["id"]) or {}
         roof, src, conf, note = pick_roof(c, h)
-        rec = {"id": c["id"], "osm": c["osm"], "district": "outer", "place": c["island"],
+        rec = {"id": c["id"], "osm": c["osm"], "footprintSource": "osm", "district": "outer", "place": c["island"],
                "outline": build.world(c["outline"]), "roofM": round(roof, 2), "roofSource": src, "roofConfidence": conf}
         if c["holes"]:
             rec["holes"] = [build.world(hole) for hole in c["holes"]]

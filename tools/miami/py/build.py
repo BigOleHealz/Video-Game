@@ -41,6 +41,7 @@ import frame
 import grid
 import handfix
 import islands
+import lidar_trace
 
 CACHE = frame.CACHE
 OUT = frame.OUT
@@ -332,6 +333,7 @@ def main(argv=None):
         rec = {
             "id": f["id"],
             "osm": f["osm"],
+            "footprintSource": "osm",
             "district": f["district"],
             "outline": world(f["outline"]),
             "roofM": round(roof, 2),
@@ -394,6 +396,9 @@ def main(argv=None):
     # #1335: the island each building stands on, and the island buildings that changed after the 2021 LiDAR.
     islands.stamp(out)
     islands.post_2021(out)
+    # #1337: the committed LiDAR traces stay (lidar_trace.py --check says whether they still fit the new OSM footprints).
+    traces, trace_meta = lidar_trace.carry()
+    out += traces
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     frame_meta = {
@@ -411,9 +416,12 @@ def main(argv=None):
     }
     if handfix.load_handfix():
         sources["handFixes"] = handfix.HANDFIX_SOURCE
+    if traces:
+        sources["lidarTraces"] = lidar_trace.SOURCE
     counts = dict(Counter(b["roofSource"] for b in out).most_common())    # after post_2021's re-sourced roofs
     write(OUT / "buildings.json", {"meta": {"generated": now, "frame": frame_meta, "sources": sources,
-                                             "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts},
+                                             "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts,
+                                             **({"lidarTraces": trace_meta} if trace_meta else {})},
                                    "items": out, "parts": part_out})
     lm_doc["meta"]["matched"] = now
     lm_doc["meta"]["frame"] = "world metres (local + MIAMI_ORIGIN), x east, z south"
@@ -438,7 +446,8 @@ def main(argv=None):
                          "operator pages, NOAA LiDAR roof samples). County-derived fields excluded.",
         },
         "counts": {"buildings": len(out), "parts": len(part_out), "landmarks": len(landmarks),
-                   "heightSources": counts, "landmarksUnresolved": unresolved},
+                   "heightSources": counts, "landmarksUnresolved": unresolved,
+                   **({"lidarTraces": len(traces)} if traces else {})},
     }
     write(OUT / "meta.json", meta, pretty=True)
     spots = spot_checks(out, part_out, landmarks)

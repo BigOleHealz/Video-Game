@@ -150,6 +150,11 @@ class Islands:
         return (best, round(d, 1)) if d <= SNAP_M else (None, None)
 
 
+def is_trace(b: dict) -> bool:
+    """#1337's LiDAR-traced footprints (lidar_trace.py)."""
+    return b.get("footprintSource") == "lidar-trace"
+
+
 def local_polygon(b: dict, origin=frame.MIAMI_ORIGIN) -> Polygon:
     ox, oz = origin
     p = Polygon([(x - ox, z - oz) for x, z in b["outline"]], [[(x - ox, z - oz) for x, z in h] for h in b.get("holes") or []])
@@ -334,9 +339,10 @@ def report(write: bool = True) -> str:
              f"outlines (`island-boundaries.geojson`) carries `island`; a point up to {SNAP_M:.0f} m outside takes the "
              "nearest outline. `district` and MI0's `place` are unchanged (Brickell Key's 24 keep `brickell`).")
     snapped = sum(1 for b in items if b.get("island") and islands.at(local_polygon(b))[1])
+    n_traced = sum(1 for b in items if b.get("island") and is_trace(b))
     L.append(f"- {sum(len(v) for v in by_island.values())} island buildings tagged ({len([b for b in bld['items'] if b.get('island')])} "
-             f"in `buildings.json`, {len([b for b in beyond['items'] if b.get('island')])} in `buildings-beyond.json`); "
-             f"{snapped} of them by the {SNAP_M:.0f} m snap.")
+             f"in `buildings.json`, {n_traced} of them #1337's LiDAR traces, {len([b for b in beyond['items'] if b.get('island')])} "
+             f"in `buildings-beyond.json`); {snapped} of them by the {SNAP_M:.0f} m snap.")
     # MI0 island places that got no tag, or a tag outside their place's group (both should be empty).
     place_group = {"venetian-islands": "venetian-islands", "star-island": "star-palm-hibiscus",
                    "palm-island": "star-palm-hibiscus", "hibiscus-island": "star-palm-hibiscus",
@@ -351,7 +357,8 @@ def report(write: bool = True) -> str:
         if pk and b.get("island") and pk["island_id"] != b["island"]:
             disagree.append(f"{b['id']} (ours {b['island']}, packet {pk['island_id']})")
     odd = Counter((b.get("place") or "none", b["island"]) for b in items
-                  if b.get("island") and b.get("place") not in place_group and b.get("place") not in ("key-biscayne",))
+                  if b.get("island") and b.get("place") not in place_group and b.get("place") not in ("key-biscayne",)
+                  and not is_trace(b))
     if odd:
         L.append("- Tagged buildings whose MI0 `place` names no island (kept as they are; `island` is the one to read): "
                  + ", ".join(f"place {p} on {i} {n}" for (p, i), n in sorted(odd.items())) + ".")
@@ -363,29 +370,33 @@ def report(write: bool = True) -> str:
     L.append("#### Coverage per island (ISL-6)")
     L.append("")
     L.append("County = the packet's county footprint count (`island-building-coverage.csv`; parts and floors for "
-             "Brickell Key, so not buildings one to one). Shipped = OSM footprints tagged with the island in either "
-             "file. Coverage = shipped / county. Ground = median `groundNavd88` of the island's buildings (2021 LiDAR, "
-             "ring around each footprint) beside the packet DEM's land median.")
+             "Brickell Key, so not buildings one to one). OSM = OSM footprints tagged with the island in either file; "
+             "Traced = #1337's LiDAR traces (`footprintSource: 'lidar-trace'`, inside the Miami sea only). Coverage = "
+             "(OSM + traced) / county, by count; #1337's block below measures roof area, the primary test. Ground = "
+             "median `groundNavd88` of the island's buildings (2021 LiDAR, ring around each footprint) beside the packet "
+             "DEM's land median.")
     L.append("")
-    L.append("| Island | County | Shipped | LiDAR 2021 | Other sources | Coverage | Ground median (buildings / land) | Gap to #1337 |")
-    L.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    L.append("| Island | County | OSM | Traced | LiDAR 2021 (OSM) | Other sources | Coverage | Ground median (buildings / land) | Gap to #1337 |")
+    L.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
     under = []
     for isl in islands.ids:
         bs = by_island[isl]
-        n = len(bs)
-        lid = sum(1 for b in bs if b["roofSource"] == "lidar-2021")
+        osm = [b for b in bs if not is_trace(b)]
+        traced = len(bs) - len(osm)
+        n = len(osm)
+        lid = sum(1 for b in osm if b["roofSource"] == "lidar-2021")
         other = {}
-        for b in bs:
+        for b in osm:
             if b["roofSource"] != "lidar-2021":
                 other[b["roofSource"]] = other.get(b["roofSource"], 0) + 1
         c = counts.get(isl, 0)
-        cov = n / c if c else None
+        cov = (n + traced) / c if c else None
         g = [b["groundNavd88"] for b in bs if b.get("groundNavd88") is not None]
         gap = ""
-        if cov is not None and cov < COVERAGE_TARGET:
-            gap = f"{c - n} footprints"
-            under.append((isl, n, c))
-        L.append(f"| {isl} | {c} | {n} | {lid} | {', '.join(f'{k} {v}' for k, v in sorted(other.items())) or 0} | "
+        if c and n / c < COVERAGE_TARGET:
+            gap = f"{c - n} footprints" + (f" ({traced} traced)" if traced else " (beyond the sea: not traced)")
+            under.append((isl, n, c, traced))
+        L.append(f"| {isl} | {c} | {n} | {traced} | {lid} | {', '.join(f'{k} {v}' for k, v in sorted(other.items())) or 0} | "
                  f"{'' if cov is None else f'{cov:.0%}'} | {fmt(statistics.median(g) if g else None)} / "
                  f"{ts[isl]['p50_m_navd88']} | {gap} |")
     L.append("")
@@ -395,9 +406,10 @@ def report(write: bool = True) -> str:
                  + "; ".join(f"{i} {n} of {c}" for i, n, c in over) + ".")
         L.append("")
     if under:
-        L.append(f"**Under {COVERAGE_TARGET:.0%} coverage, handed to #1337 (LiDAR roof traces of what OSM lacks):** "
-                 + "; ".join(f"{i} {n} of {c}" for i, n, c in under)
-                 + ". Until #1337 traces them, those islands are built from the OSM footprints alone and the gap stands here.")
+        L.append(f"**Under {COVERAGE_TARGET:.0%} of the county count with OSM alone, handed to #1337 (LiDAR roof traces of "
+                 "what OSM lacks):** " + "; ".join(f"{i} {n} of {c}" + (f" (+{t} traced)" if t else "") for i, n, c, t in under)
+                 + ". #1337 traces the islands inside the Miami sea; its block below gives each island's roof coverage "
+                 "and why the counts still differ from the county's.")
         L.append("")
 
     # ---- heights vs the packet
@@ -495,7 +507,7 @@ def report(write: bool = True) -> str:
     L.append("")
     for site, status, what in POST_2021_SITES:
         L.append(f"- **{site}:** {status}: {what}.")
-    newer = [b for b in items if b.get("island") and b["osm"].startswith("w") and int(b["osm"][1:]) >= 1_000_000_000
+    newer = [b for b in items if b.get("island") and (b["osm"] or "").startswith("w") and int(b["osm"][1:]) >= 1_000_000_000
              and b["roofSource"] == "lidar-2021" and b["id"] not in POST_2021]
     if newer:
         L.append(f"- **OSM ways drawn after 2021 that kept a 2021 LiDAR roof ({len(newer)}), to review with 2023+ imagery** "
@@ -595,6 +607,7 @@ def write_block(block: str) -> None:
 
 def main(argv: list[str]) -> int:
     import build
+    import footprint_source
 
     check = "--check" in argv
     islands = Islands()
@@ -605,7 +618,7 @@ def main(argv: list[str]) -> int:
         doc = json.loads(path.read_text("utf-8"))
         if doc["meta"]["frame"]["miamiOrigin"] != list(frame.MIAMI_ORIGIN):
             raise SystemExit(f"{path.name} is in another frame: run reframe.py first")
-        n = stamp(doc["items"], islands) + post_2021(doc["items"])
+        n = stamp(doc["items"], islands) + post_2021(doc["items"]) + footprint_source.stamp(doc["items"])
         # The provenance build.py writes (footprint_source.py), and the height-source counts after post_2021.
         meta = doc["meta"]
         if "footprints" not in meta:

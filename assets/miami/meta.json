@@ -26,14 +26,15 @@
   "landuse": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0",
   "shoreline": "NOAA NGS Continually Updated Shoreline Product, East Florida archive 2026-10-22",
   "landmarks": "Research packet 7bc65fb landmark CSVs (public facts: CVU, developer and operator pages, NOAA LiDAR roof samples). County-derived fields excluded.",
-  "handFixes": "tools/miami/py/handfix.json: outlines traced from the NOAA 2021 LiDAR roof plan (CC0) where OSM misses roof (outlineSource lidar-2021-hand) and tower shafts inside tower-in-podium polygons (building parts pt-lidar-*)"
+  "handFixes": "tools/miami/py/handfix.json: outlines traced from the NOAA 2021 LiDAR roof plan (CC0) where OSM misses roof (outlineSource lidar-2021-hand) and tower shafts inside tower-in-podium polygons (building parts pt-lidar-*)",
+  "lidarTraces": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (InPort 76028, CC0 1.0): class-6 returns traced at 1 m (tools/miami/py/lidar_trace.py, #1337) where no OpenStreetMap footprint covers the roof"
  },
  "counts": {
-  "buildings": 9412,
+  "buildings": 9939,
   "parts": 447,
   "landmarks": 101,
   "heightSources": {
-   "lidar-2021": 8999,
+   "lidar-2021": 9526,
    "osm-height": 225,
    "estimate": 174,
    "published": 7,
@@ -53,6 +54,7 @@
    "downtown-6th",
    "lofty-brickell",
    "mandarin-oriental-miami"
-  ]
+  ],
+  "lidarTraces": 527
  }
 }

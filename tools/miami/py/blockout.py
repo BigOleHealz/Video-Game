@@ -183,8 +183,12 @@ def main(check: bool = False) -> int:
     for p in data["parts"]:
         parts_of.setdefault(p["buildingId"], []).append(p)
 
-    picked, dropped, skipped = [], [], {"district": 0, "landmark": 0}
+    picked, dropped, skipped = [], [], {"district": 0, "landmark": 0, "trace": 0}
     for b in data["items"]:
+        # #1337's LiDAR traces are low-confidence shapes: the island build tickets place them, not the MI3 blockout.
+        if b.get("footprintSource") == "lidar-trace":
+            skipped["trace"] += 1
+            continue
         place = b.get("place")
         ok = b["district"] in DISTRICTS or (b["district"] == "outer" and place in OUTER_PLACES)
         if not ok or place in BLOCKED:
