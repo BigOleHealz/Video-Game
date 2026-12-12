@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MIAMI_LANDS, groundFieldOf, miamiToWorld, resolvePlace, CITY_WITH_BASE } from '@game/shared';
+import { MIAMI_TREE_SOURCES, MIAMI_TREE_SPECIES, treeRecordsOf } from '@game/shared/miami-tables';
+import { PROFILES } from '../quality';
+import { MiamiTreesView } from './miami-trees-view';
+
+const repo = resolve(import.meta.dirname, '../../../..');
+const rows = (JSON.parse(readFileSync(join(repo, 'assets/miami/street-trees.json'), 'utf8')) as { trees: number[][] }).trees;
+const records = treeRecordsOf(
+  rows.map((r) => {
+    const w = miamiToWorld(r[0]!, r[1]!);
+    return { x: w.x, z: w.z, yaw: r[2]!, species: MIAMI_TREE_SPECIES[r[3]!]!, height: r[4]!, lean: r[5]!, leanYaw: r[6]!, source: MIAMI_TREE_SOURCES[r[7]!]!, solid: r[8] === 1 };
+  }),
+);
+const field = groundFieldOf(MIAMI_LANDS);
+const manifest = JSON.parse(readFileSync(join(repo, 'dist-assets/manifest.json'), 'utf8').toString()) as { models: Record<string, { lods: { triangles: number }[] }> };
+
+/** The real models' triangles (dist-assets manifest; the LOD the view asks for on Low and Medium). */
+const TRIS: Record<string, number> = {
+  'miami-palms': manifest.models['marina-palm']!.lods[0]!.triangles,
+  'miami-palms-far': manifest.models['marina-palm-far']!.lods[0]!.triangles,
+  'miami-palms-distant': manifest.models['marina-palm-distant']!.lods[0]!.triangles,
+  'miami-palm-cards': 2,
+  'miami-oaks': manifest.models['glades/hammock-oak']!.lods[1]!.triangles,
+  'miami-oaks-far': manifest.models['glades/hammock-oak-far']!.lods[0]!.triangles,
+  'miami-seagrape': manifest.models['cays/scrub-cards']!.lods[0]!.triangles / 4,
+};
+
+/** A stand-in model: one mesh, `height` metres tall (no files in unit tests). */
+function fake(height: number): GLTF {
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, height, 1).translate(0, height / 2, 0), new THREE.MeshStandardMaterial()));
+  return { scene } as unknown as GLTF;
+}
+const gltf = (id: string) => Promise.resolve(fake(id.includes('palm') ? 10 : id.includes('scrub') ? 1.5 : 12));
+
+/** Flora triangles drawn now with the real models' counts (only one instanced mesh each in the fakes). */
+function triangles(view: MiamiTreesView): number {
+  let t = 0;
+  for (const m of view.group.children) if (m instanceof THREE.InstancedMesh && m.visible) t += m.count * (TRIS[m.name] ?? 0);
+  return t;
+}
+
+function cameraAt(x: number, z: number, yaw: number): THREE.PerspectiveCamera {
+  const c = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 3000);
+  c.position.set(x, 1.7, z);
+  c.rotation.set(0, yaw, 0, 'YXZ');
+  c.updateMatrixWorld(true);
+  return c;
+}
+
+describe("real Miami's street trees view (#1445)", () => {
+  it('draws Ocean Drive, Brickell Avenue and the islands within Low’s flora budget (8 draws, 80k triangles), one mesh per model per level', async () => {
+    const view = new MiamiTreesView(records, field, { gltf, profile: PROFILES.low });
+    await view.ready;
+    expect(view.counts.ready).toBe(true);
+    const spots = ['south-beach', 'ocean-drive', 'brickell-ave'].map((id) => resolvePlace(CITY_WITH_BASE, id)!);
+    for (const p of spots) {
+      for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        view.update(cameraAt(p.x, p.z, yaw));
+        expect(view.counts.draws).toBeLessThanOrEqual(8);
+        expect(triangles(view)).toBeLessThan(80_000);
+        for (const m of view.group.children) if (m instanceof THREE.InstancedMesh) expect(m.castShadow).toBe(false);
+      }
+    }
+    // Something is drawn round Brickell, and as many meshes as models and levels whatever is in view.
+    const brickell = spots[2]!;
+    view.update(cameraAt(brickell.x, brickell.z, 0));
+    expect(view.counts.palmFar + view.counts.palmDistant + view.counts.palmNear + view.counts.palmCards).toBeGreaterThan(20);
+    expect(view.group.children.length).toBeLessThanOrEqual(8);
+    for (const m of view.group.children as THREE.Mesh[]) expect(Object.keys(m.geometry.attributes).length).toBeLessThanOrEqual(8);
+    view.dispose();
+    expect(view.group.parent).toBeNull();
+  });
+
+  it('places the same instances twice from the same camera, nothing far from every tree, and no lights', async () => {
+    const view = new MiamiTreesView(records, field, { gltf, profile: PROFILES.medium });
+    await view.ready;
+    const p = resolvePlace(CITY_WITH_BASE, 'ocean-drive')!;
+    view.update(cameraAt(p.x, p.z, Math.PI));
+    const first = { ...view.counts };
+    view.update(cameraAt(p.x + 100, p.z, Math.PI));
+    view.update(cameraAt(p.x, p.z, Math.PI));
+    expect(view.counts).toEqual(first);
+    view.update(cameraAt(0, 0, 0));
+    expect(view.counts.draws).toBe(0);
+    let lights = 0;
+    view.group.traverse((o) => {
+      if ((o as THREE.Light).isLight) lights++;
+    });
+    expect(lights).toBe(0);
+    view.dispose();
+  });
+});
