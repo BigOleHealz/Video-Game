@@ -1,4 +1,4 @@
-import { inBay, isCoastalGun, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, MIAMI_SEA, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
@@ -1057,6 +1057,12 @@ export class Room {
   }
 
   /** Where the room's players are (on foot, swimming or at the wheel: the player's own position follows a vehicle). */
+  /** Every vehicle in Miami's sea (parked, left, or driven): its zone keeps the tiles round them (miami-zone.ts). */
+  private *zoneHolders(): Generator<{ x: number; z: number }> {
+    const b = MIAMI_SEA;
+    for (const v of this.sim.vehicles.values()) if (v.x >= b.west && v.x <= b.east && v.z >= b.north && v.z <= b.south) yield v;
+  }
+
   private *zoneWatchers(): Generator<{ x: number; z: number }> {
     for (const id of this.players.keys()) {
       const p = this.sim.players.get(id);
@@ -1103,7 +1109,7 @@ export class Room {
   step(): void {
     this.tick++;
     // Real Miami's colliders (and later its streets and people) exist only while a player is near it (miami-zone.ts).
-    this.miami.update(this.zoneWatchers());
+    this.miami.update(this.zoneWatchers(), this.zoneHolders());
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.

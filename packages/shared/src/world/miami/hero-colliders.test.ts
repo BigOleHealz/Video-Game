@@ -8,7 +8,7 @@ import { CITY_WITH_BASE } from '../military';
 import { PLACES } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { decodeBlockout } from './blockout';
-import { BlockoutColliders, partsOf } from './blockout-physics';
+import { BlockoutColliders, blockoutColliderParts as partsOf } from './blockout-physics';
 import { heroPartKey, heroPartsOf } from './hero-solids';
 import { facadeLayout, heroColliders, insideRing, layoutRing, placeFacade, placeFootprint, ringDistance as ringGap } from './deco-facade';
 import { miamiToWorld as mi } from './frame';
@@ -55,52 +55,61 @@ describe("Miami's hero colliders as zone parts (issue #1573)", () => {
     const heroIndex = new Set([...MIAMI_HERO_IDS].map((id) => d.ids.indexOf(id)));
     expect(heroIndex.has(-1)).toBe(false);
     for (const p of partsOf(d)) {
-      expect(p.hero).toBeUndefined();
+      expect('hero' in p).toBe(false);
       for (const b of p.buildings) expect(heroIndex.has(b), d.ids[b]).toBe(false);
       expect(p.key).toBeGreaterThanOrEqual(0);
     }
-    // Every other building is still in exactly one part.
-    const all = partsOf(d).flatMap((p) => p.buildings);
-    expect(new Set(all).size).toBe(all.length);
-    expect(all.length).toBe(d.ids.length - MIAMI_HERO_IDS.size);
+    // Every other building is still in a part (a big one split between its blocks: F4 #1572).
+    const all = new Set(partsOf(d).flatMap((p) => p.buildings));
+    expect(all.size).toBe(d.ids.length - MIAMI_HERO_IDS.size);
     // The barrel's ids (heroes.ts, in the first download) are the table's (hero-list.ts, lazy).
     expect([...MIAMI_HERO_IDS]).toEqual(MIAMI_HEROES.map((h) => h.buildingId));
     const parts = heroPartsOf(heroes);
-    expect(parts.map((p) => p.key)).toEqual(MIAMI_HEROES.map((h) => heroPartKey(h.buildingId)));
-    expect(new Set(parts.map((p) => p.key)).size).toBe(MIAMI_HEROES.length);
+    // Each hero's parts are keyed by its id and their number, in order, and no key repeats.
+    for (const h of MIAMI_HEROES) {
+      const own = parts.filter((p) => p.heroId === h.buildingId);
+      expect(own.length, h.key).toBeGreaterThan(0);
+      expect(own.map((p) => p.key)).toEqual(own.map((_, n) => heroPartKey(h.buildingId, n)));
+    }
+    expect(new Set(parts.map((p) => p.key)).size).toBe(parts.length);
     for (const p of parts) {
       expect(p.key).toBeLessThan(0);
       expect(p.hero!.indices.length).toBeGreaterThan(0);
-      // Small enough to make in a tick: a hero is a few hundred to a couple of thousand triangles.
-      expect(p.triangles).toBeLessThan(4000);
+      expect(p.hero!.indices.length / 3).toBe(p.triangles);
+      // Small enough to make in a tick, like the blockout's (one solid over the 200 is a part of its own).
+      expect(p.triangles).toBeLessThan(320);
     }
+    // The pool deck, its low walls and the steps are raised floors (a jump can't end inside them); the hotel isn't.
+    const floors = parts.filter((p) => p.heroId === MIAMI_HEROES.find((h) => h.key === 'clevelander')!.buildingId).flatMap((p) => p.hero!.floors ?? []);
+    expect(floors.some((f) => Math.abs(f.top - 0.45) < 0.01)).toBe(true);
+    expect(floors.every((f) => f.top <= 1.5)).toBe(true);
     // Worked out once a process, whatever room asks.
     expect(heroPartsOf(heroes)).toBe(parts);
     expect(() => heroPartsOf({ records: MIAMI_HERO_RECORDS.slice(1), footprints: MIAMI_HERO_FOOTPRINTS })).toThrow(/no facade record/);
     // And the colliders refuse to go without a hero's part (its prism being left out of the blockout's).
-    expect(() => new BlockoutColliders(d, parts.slice(1))).toThrow(/need their parts/);
+    expect(() => new BlockoutColliders(d, parts.filter((p) => p.heroId !== MIAMI_HEROES[0]!.buildingId))).toThrow(/needs its collider parts/);
   });
 
   it('builds the heroes with the zone, nearest first like any part, and frees them with it', () => {
     const physics = new PhysicsWorld(CITY_WITH_BASE);
     const before = physics.colliderCount;
     const colliders = new BlockoutColliders(d, heroPartsOf(heroes));
-    expect(colliders.meshCount).toBe(partsOf(d).length + MIAMI_HEROES.length);
+    expect(colliders.meshCount).toBe(partsOf(d).length + heroPartsOf(heroes).length);
     physics.openZone('miami');
     // Round Ocean Drive's hotels: every hero part comes with the first fill within `now`.
     colliders.build(physics, [OCEAN_DRIVE], 0, 700);
-    for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId)), h.key).toBe(true);
+    for (const p of heroPartsOf(heroes)) expect(physics.hasZoneMesh('miami', p.key), `${p.heroId} ${p.key}`).toBe(true);
     // Not twice.
     const count = physics.zoneMeshCount('miami');
     colliders.build(physics, [OCEAN_DRIVE], 0, 700);
     expect(physics.zoneMeshCount('miami')).toBe(count);
     physics.freeZone('miami');
-    for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId))).toBe(false);
+    for (const p of heroPartsOf(heroes)) expect(physics.hasZoneMesh('miami', p.key)).toBe(false);
     expect(physics.colliderCount).toBe(before);
     // And again on the next wake.
     physics.openZone('miami');
     colliders.build(physics, [OCEAN_DRIVE], 0, 700);
-    for (const h of MIAMI_HEROES) expect(physics.hasZoneMesh('miami', heroPartKey(h.buildingId))).toBe(true);
+    for (const p of heroPartsOf(heroes)) expect(physics.hasZoneMesh('miami', p.key)).toBe(true);
     physics.dispose();
   });
 });
@@ -154,6 +163,14 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
     const r = record(key);
     return heroColliders(r, footprint(r.buildingId)).filter((s) => s.kind === 'mass').map((s) => s.rings[0]!);
   };
+  /** The Brooklyner's pool deck (seated), with its top. */
+  const deck = () => {
+    const r = record('clevelander');
+    const d = heroColliders(r, footprint(r.buildingId)).find((s) => s.kind === 'deck')!;
+    return { ring: d.rings[0]!, holes: d.rings.slice(1), top: d.y1 };
+  };
+  /** Feet below the deck's top over its plan (off the pool): inside its hollow shell. */
+  const inDeck = (dk: ReturnType<typeof deck>) => insideRing(dk.ring, me().x, me().z) && !dk.holes.some((h) => insideRing(h, me().x, me().z)) && me().y < dk.top - 0.02;
   /** Heads `yaw` with Space tapped every `every` ticks (0: never), sprinting or not. */
   const hop = (yaw: number, seconds: number, every: number, sprint = false) => {
     for (let i = 0; i < seconds / TICK_DT; i++) {
@@ -180,10 +197,28 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
     const start = mi(92, -649);
     hopAt(start.x, start.z, Math.PI / 4, false);
     expect(inside.some((m) => insideRing(m, me().x, me().z)), `inside the hotel at ${me().x.toFixed(2)}, ${me().z.toFixed(2)}`).toBe(false);
+    expect(inDeck(deck()), `inside the deck at ${me().x.toFixed(2)}, ${me().y.toFixed(2)}, ${me().z.toFixed(2)}`).toBe(false);
+  });
+
+  it('lands a jump onto the pool deck from the sidewalk on top of it, never inside it (a jump comes down at its take-off height)', () => {
+    // The deck's north side, which has no low wall: hopping south off the sidewalk, over its 0.45 m edge, then on.
+    // (Short of the edge, or into its face low, the jump just stops at it: the ledge and autostep don't take 0.45 m.)
+    const dk = deck();
+    const start = mi(105, -683.3);
+    put(start.x, start.z);
+    let under = '';
+    for (let i = 0; i < 2.5 / TICK_DT; i++) {
+      sim.applyInput(1, { seq: ++seq, moveX: 0, moveZ: -1, yaw: Math.PI, buttons: Buttons.Sprint | (i === 5 ? Buttons.Jump : 0) } satisfies InputCommand, TICK_DT);
+      if (!under && inDeck(dk) && (sim.players.get(1)!.move ?? 0) === 0) under = `${me().x.toFixed(2)}, ${me().y.toFixed(2)}, ${me().z.toFixed(2)}`;
+    }
+    expect(under, 'stood inside the deck').toBe('');
+    expect(insideRing(dk.ring, me().x, me().z), `got onto the deck: ${me().x - 4500}, ${me().y}, ${me().z + 8188}`).toBe(true);
+    expect(me().y).toBeCloseTo(dk.top, 2);
   });
 
   it("finds no way into the Brooklyner hopping round either end of its deck's west side", () => {
     const inside = masses('clevelander');
+    const dk = deck();
     const ends: string[] = [];
     // Both ends of the slot that was there: the 10th Street corner and the notch under the north building.
     for (const [cx, cz] of [[88.5, -651], [94, -679]] as const) {
@@ -194,7 +229,7 @@ describe('walking into the hero hotels from Ocean Drive (issue #1573)', () => {
           if (inside.some((m) => insideRing(m, at.x, at.z) || ringGap(m, at.x, at.z) < 0.5)) continue;
           for (let k = 0; k < 8; k++) {
             hopAt(at.x, at.z, (k / 8) * Math.PI * 2, k % 2 === 1);
-            if (inside.some((m) => insideRing(m, me().x, me().z))) ends.push(`from ${at.x.toFixed(1)}, ${at.z.toFixed(1)} heading ${k}: ${me().x.toFixed(2)}, ${me().z.toFixed(2)}`);
+            if (inside.some((m) => insideRing(m, me().x, me().z)) || inDeck(dk)) ends.push(`from ${at.x.toFixed(1)}, ${at.z.toFixed(1)} heading ${k}: ${me().x.toFixed(2)}, ${me().z.toFixed(2)}`);
           }
         }
       }

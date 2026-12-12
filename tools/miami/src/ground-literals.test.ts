@@ -43,7 +43,9 @@ describe("Miami's one ground height (F3 #1571)", () => {
     // ground collider (physics.ts makeZonePieces).
     expect(read('packages/shared/src/water.ts')).toMatch(/if \(l\.zone\) return \{ y: miamiGroundY\(x, z, l\.groundField\)/);
     const physics = read('packages/shared/src/physics.ts');
-    expect(physics).toMatch(/groundMesh\(groundFieldOf\(lands\)/);
+    // makeZonePieces takes the lands' field and lays each tile's piece of a land on it (groundTilePieces, F4).
+    expect(physics).toMatch(/const field = groundFieldOf\(lands\)/);
+    expect(physics).toMatch(/groundMesh\(field, /);
     expect(physics).toMatch(/return miamiGroundY\(x, z, this\.miamiGround\)/);
     // Building colliders and the drawn massing stand on miamiBaseY.
     expect(read('packages/shared/src/world/miami/blockout-physics.ts')).toMatch(/miamiBaseY\(d, b, field\)/);

@@ -17,6 +17,7 @@ import { MIAMI_BANK_BOUNDS, miamiAtlanticShoreX, miamiBankY } from './bank';
 import { MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_SEA, MIAMI_ZONE_REACH, MSL_NAVD88, miamiToLocal, miamiToWorld, navd88ToGameY } from './frame';
 import { BRICKELL, BRICKELL_KEY, DOWNTOWN_MIAMI, MIAMI_BEACH, MIAMI_BEACH_SAND, MIAMI_HULLS, MIAMI_LANDS, miamiCentroid, miamiCoastReady, miamiDistance, provideMiamiCoast } from './lands';
 import { COAST_PIECES } from './coast-data';
+import { MIAMI_TILE } from './grid';
 import { landCentroid } from './map-points';
 import { MIAMI_SPOTS } from './map-points';
 
@@ -309,28 +310,60 @@ describe('real Miami: its zone made a share at a time (Physics.openZone, fillZon
     expect(physics.openZone('miami')).toBe(true);
     expect(physics.openZone('miami')).toBe(false);
     expect(physics.colliderCount).toBe(idle);
-    const all = physics.zonePending('miami');
-    expect(all).toBeGreaterThan(100);
+    // Nothing is wanted until a fill names its points.
+    expect(physics.zonePending('miami')).toBe(0);
     const at = [{ x: mx(80), z: mz(-335) }];
-    // Within the budget (one piece past it at most): a fraction of the whole.
-    const spent = physics.fillZone('miami', at, 40);
-    expect(spent).toBeGreaterThanOrEqual(40);
-    expect(spent).toBeLessThan(200);
-    expect(physics.zonePending('miami')).toBeLessThan(all);
+    // Within the budget (a piece that would overrun it waits, unless it's the first): a fraction of the tiles in reach.
+    const spent = physics.fillZone('miami', at, 40, 0, 600);
+    expect(spent).toBeGreaterThan(0);
+    expect(spent).toBeLessThan(120);
+    const inReach = physics.zonePending('miami');
+    expect(inReach).toBeGreaterThan(5);
+    const tiles = physics.zoneTiles('miami');
+    expect(tiles.loaded).toBeGreaterThan(2);
+    expect(tiles.loaded).toBeLessThan(tiles.total / 4);
     // The ground under the point came first: it's stood on.
     expect(physics.standingAt(at[0]!.x, at[0]!.z).feet).toBeCloseTo(0, 1);
     // Everything within `now` at once, whatever the budget.
-    const before = physics.zonePending('miami');
-    physics.fillZone('miami', at, 0, 1500);
-    expect(physics.zonePending('miami')).toBeLessThan(before);
-    while (physics.zonePending('miami')) physics.fillZone('miami', at, 500);
-    // Whole: as many colliders as buildZone makes at once.
+    physics.fillZone('miami', at, 0, 300, 600);
+    expect(physics.zonePending('miami')).toBeLessThan(inReach);
+    while (physics.zonePending('miami')) physics.fillZone('miami', at, 500, 0, 600);
+    expect(physics.zoneTiles('miami').loaded).toBe(tiles.loaded);
+    // Whole (no reach): as many colliders as buildZone makes at once.
+    while (physics.fillZone('miami', at, 500) || physics.zonePending('miami'));
+    expect(physics.zoneTiles('miami').loaded).toBe(tiles.total);
     const filled = physics.colliderCount;
     physics.freeZone('miami');
     expect(physics.colliderCount).toBe(idle);
     physics.buildZone('miami');
     expect(physics.colliderCount).toBe(filled);
     expect(physics.zonePending('miami')).toBe(0);
+    physics.dispose();
+  });
+
+  it('cuts its ground along the 256 m tiles with no crack on a tile edge (F4 #1572)', () => {
+    const physics = new PhysicsWorld(layout);
+    physics.buildZone('miami');
+    // Along every tile edge across Miami Beach and Brickell, a point every 7 m: wherever it's well inside a Miami land
+    // (a metre or more from its coast), it's stood on at street level, as it was when each land was one mesh.
+    let checked = 0;
+    for (const land of layout.lands.filter((l) => l.zone === 'miami' && l.outline)) {
+      for (let x = Math.ceil(land.west / MIAMI_TILE) * MIAMI_TILE; x <= land.east; x += MIAMI_TILE) {
+        for (let z = land.north; z <= land.south; z += 7) {
+          if (!polygonInside(land.outline!, x, z) || Math.abs(polygonDistance(land.outline!, x, z)) < 1) continue;
+          expect(physics.standingAt(x, z).feet, `x edge ${x},${z}`).toBeCloseTo(0, 2);
+          checked++;
+        }
+      }
+      for (let z = Math.ceil(land.north / MIAMI_TILE) * MIAMI_TILE; z <= land.south; z += MIAMI_TILE) {
+        for (let x = land.west; x <= land.east; x += 7) {
+          if (!polygonInside(land.outline!, x, z) || Math.abs(polygonDistance(land.outline!, x, z)) < 1) continue;
+          expect(physics.standingAt(x, z).feet, `z edge ${x},${z}`).toBeCloseTo(0, 2);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
     physics.dispose();
   });
 });
