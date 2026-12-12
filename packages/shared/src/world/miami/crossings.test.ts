@@ -203,11 +203,22 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
 
   it('keeps twin carriageways barrier to barrier on their divider, never one deck over the other\'s lanes', () => {
     const cs = crossings();
+    // Plan boxes, so pairs (and segments) further apart than any twin could be are skipped: same checks, a fraction of
+    // the work (the full pairwise sweep ran past the 20 s timeout on CI with F7's 15 low bridges).
+    const box = (pts: readonly { x: number; z: number }[]) => {
+      let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const p of pts) [x0, z0, x1, z1] = [Math.min(x0, p.x), Math.min(z0, p.z), Math.max(x1, p.x), Math.max(z1, p.z)];
+      return { x0, z0, x1, z1 };
+    };
+    const boxes = new Map(cs.map((c) => [c, box(c.viaduct.points)]));
     let close = 0;
     for (const a of cs)
       for (const b of cs) {
         if (a === b) continue;
         const need = (a.data.widthM + b.data.widthM) / 2;
+        const [ba, bb] = [boxes.get(a)!, boxes.get(b)!];
+        const lim = need + 1;
+        if (ba.x0 > bb.x1 + lim || bb.x0 > ba.x1 + lim || ba.z0 > bb.z1 + lim || bb.z0 > ba.z1 + lim) continue;
         const ends = [b.viaduct.points[0]!, b.viaduct.points[b.viaduct.points.length - 1]!];
         for (let i = 0; i < a.viaduct.points.length; i += 2) {
           const p = a.viaduct.points[i]!;
@@ -217,13 +228,15 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
           const o = a.viaduct.points[Math.max(0, Math.min(i + 1, a.viaduct.points.length - 1) - 1)]!;
           for (let j = 0; j < b.viaduct.points.length - 1; j++) {
             const [q, r] = [b.viaduct.points[j]!, b.viaduct.points[j + 1]!];
+            // Further than `lim` in plan: the distance check below would skip it anyway.
+            if (p.x < Math.min(q.x, r.x) - lim || p.x > Math.max(q.x, r.x) + lim || p.z < Math.min(q.z, r.z) - lim || p.z > Math.max(q.z, r.z) + lim) continue;
             const [vx, vz] = [r.x - q.x, r.z - q.z];
             // A low bridge crossing another road over or under it, at an angle (NW 14th St and I-95), isn't its twin
             // (crossings_bake.py TWIN_HEADING); the clearance test below holds those apart in height.
             if ((isLow(a) || isLow(b)) && Math.abs((n.x - o.x) * vx + (n.z - o.z) * vz) < 0.866 * Math.hypot(n.x - o.x, n.z - o.z) * Math.hypot(vx, vz)) continue;
             const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
             const d = Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t);
-            if (d > need + 1 || Math.abs(p.h - (q.h + (r.h - q.h) * t)) >= 6) continue;
+            if (d > lim || Math.abs(p.h - (q.h + (r.h - q.h) * t)) >= 6) continue;
             close++;
             expect(d, `${a.data.id} at ${a.viaduct.s[i]!.toFixed(0)} by ${b.data.id}`).toBeGreaterThan(need - 0.15);
           }
