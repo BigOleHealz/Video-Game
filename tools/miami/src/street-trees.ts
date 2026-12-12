@@ -17,7 +17,7 @@ import { miamiToLocal, miamiToWorld } from '../../../packages/shared/src/world/m
 import { miamiCellKey, miamiCellOf } from '../../../packages/shared/src/world/miami/grid';
 import type { MiamiLampStreet } from '../../../packages/shared/src/world/miami/street-lights';
 import { MIAMI_PLANTING, MIAMI_TREE_SOURCES, MIAMI_TREE_SPECIES, miamiTreePoses, type MiamiTreeArea, type MiamiTreeInput } from '../../../packages/shared/src/world/miami/street-trees';
-import { MIAMI_DATA_DIR } from './data';
+import { MIAMI_DATA_DIR, readPlaced } from './data';
 
 export const STREET_TREES_FILE = join(MIAMI_DATA_DIR, 'street-trees.json');
 
@@ -52,10 +52,10 @@ const WET = new Set(['swimming_pool', 'pond', 'fountain', 'water', 'canal', 'riv
 /** The placement's inputs, read from the committed data. */
 export function streetTreesInput(): MiamiTreeInput {
   const read = (f: string): unknown => JSON.parse(readFileSync(join(MIAMI_DATA_DIR, f), 'utf8'));
-  const streets = (read('streets.json') as { items: MiamiLampStreet[] }).items;
+  const streets = readPlaced<{ items: MiamiLampStreet[] }>('streets.json').items;
   const furniture = read('street-furniture.json') as MiamiStreetFurnitureTable;
-  // landuse.json is in the world frame (its meta).
-  const landuse = (read('landuse.json') as { items: LanduseItem[] }).items;
+  // landuse.json is packet-local, placed through the frame (#1644).
+  const landuse = readPlaced<{ items: LanduseItem[] }>('landuse.json').items;
   const mapped = landuse.filter((i) => i.class === 'tree' && i.point).map((i) => i.point!);
   const area = (i: LanduseItem): MiamiTreeArea => ({ class: i.class, name: i.name ?? null, outline: i.outline!, holes: i.holes ?? [] });
   const areas = landuse.filter((i) => i.outline && i.outline.length >= 3 && i.class in MIAMI_PLANTING).map(area);
@@ -67,8 +67,8 @@ export function streetTreesInput(): MiamiTreeInput {
     const id = miamiCellOf(w.x, w.z);
     density.set(miamiCellKey(id.cx, id.cz), c.density);
   }
-  // shoreline.json is in the world frame (its meta).
-  const shore = (read('shoreline.json') as { items: { points: [number, number][] }[] }).items.map((i) => i.points);
+  // shoreline.json is packet-local, placed through the frame (#1644).
+  const shore = readPlaced<{ items: { points: [number, number][] }[] }>('shoreline.json').items.map((i) => i.points);
   // street-lights.json is packet-local.
   const lamps = (read('street-lights.json') as { lamps: number[][] }).lamps.map((r) => {
     const w = miamiToWorld(r[0]!, r[1]!);
@@ -95,7 +95,7 @@ export function computeStreetTrees(): StreetTreesDoc {
   return {
     meta: {
       generator: 'tools/miami/src/street-trees.ts (packages/shared/src/world/miami/street-trees.ts miamiTreePoses)',
-      frame: 'packet-local metres (world = local + MIAMI_ORIGIN)',
+      frame: 'packet-local',
       sources: ['assets/miami/landuse.json', 'assets/miami/streets.json', 'assets/miami/street-furniture.json', 'assets/miami/vegetation-density.json', 'assets/miami/street-lights.json', 'assets/miami/shoreline.json', 'packages/shared/src/world/miami/blockout-data.ts'],
       note: 'Placement by rule (#1445): the OpenStreetMap trees at their places, street trees per section or class default, planted areas by the vegetation-density hint. Estimates: docs/miami/approximations.md, Street trees.',
       columns: ['x', 'z', 'yaw', 'species', 'height', 'lean', 'leanYaw', 'source', 'solid'],

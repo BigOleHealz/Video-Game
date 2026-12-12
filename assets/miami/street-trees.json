@@ -1,7 +1,7 @@
 {
   "meta": {
     "generator": "tools/miami/src/street-trees.ts (packages/shared/src/world/miami/street-trees.ts miamiTreePoses)",
-    "frame": "packet-local metres (world = local + MIAMI_ORIGIN)",
+    "frame": "packet-local",
     "sources": [
       "assets/miami/landuse.json",
       "assets/miami/streets.json",

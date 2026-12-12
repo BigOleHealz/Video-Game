@@ -11,11 +11,11 @@ import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/bl
 import type { MiamiStreetFurnitureTable } from '../../../packages/shared/src/world/miami/furniture';
 import { miamiToWorld } from '../../../packages/shared/src/world/miami/frame';
 import { MIAMI_DRIVABLE, MIAMI_LAMP_KERB_SETBACK, MIAMI_LAMP_MAPPED_CLEAR, MIAMI_LAMP_SPECS, miamiLampPoses, segDistance, type MiamiLamp, type MiamiLampStreet } from '../../../packages/shared/src/world/miami/street-lights';
-import { MIAMI_DATA_DIR } from './data';
+import { MIAMI_DATA_DIR, readPlaced } from './data';
 import { computeStreetLights, formatStreetLights, STREET_LIGHTS_FILE } from './street-lights';
 import { join } from 'node:path';
 
-const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: (MiamiLampStreet & { name?: string; bridge?: boolean })[] }).items;
+const streets = readPlaced<{ items: (MiamiLampStreet & { name?: string; bridge?: boolean })[] }>('streets.json').items;
 const furniture = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'street-furniture.json'), 'utf8')) as MiamiStreetFurnitureTable;
 const blockout = decodeBlockout(MIAMI_BLOCKOUT_DATA);
 const lamps = miamiLampPoses({ streets, furniture, blockout });
