@@ -10,7 +10,11 @@ import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
 import { CrossingsView } from './crossings-view';
-import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
+import { browserInflate, MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
+import { MiamiFurnitureView, type FurnitureViewQuality } from './furniture-view';
+import { readMiamiFurniture } from '@game/shared/miami-tables';
+import { FurnitureColliders } from '@game/shared/miami-furniture-physics';
+import type { AssetLibrary } from '../assets';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -113,6 +117,13 @@ export class MiamiView {
    */
   /** The ground heights it's drawn on (world/miami/ground.ts): Miami's own, or the test hill. */
   private readonly field: MiamiGroundField | null;
+  /** The small street furniture (#1442, furniture-view.ts), once its table is in (attachFurniture). */
+  furniture: MiamiFurnitureView | null = null;
+  /** Its solid items for the prediction world (furniture-physics.ts), as the server's zone makes them. */
+  furnitureColliders: FurnitureColliders | null = null;
+  private furnitureAsked = false;
+  private disposed = false;
+  private night = 0;
 
   /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). `tables`: Miami's data tables by manifest id. */
   constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup) {
@@ -185,6 +196,26 @@ export class MiamiView {
     return this.blockout;
   }
 
+  /**
+   * Fetches the street furniture's table (`miami/furniture`) and adds its view (and the prediction world's colliders
+   * for it) once it's in. Called once with the view; a build without the table has none.
+   */
+  attachFurniture(assets: AssetLibrary | null, quality: FurnitureViewQuality): void {
+    if (this.furnitureAsked || !this.tables) return;
+    this.furnitureAsked = true;
+    this.tables
+      .load('miami/furniture')
+      .then((file) => readMiamiFurniture(file, browserInflate))
+      .then((records) => {
+        if (this.disposed) return;
+        this.furnitureColliders = new FurnitureColliders(records, groundFieldOf(MIAMI_LANDS));
+        this.furniture = new MiamiFurnitureView(records, this.field, assets, quality);
+        this.furniture.setNight(this.night);
+        this.group.add(this.furniture.group);
+      })
+      .catch((error: unknown) => console.warn('Miami furniture', error));
+  }
+
   private mesh(g: THREE.BufferGeometry, material: THREE.Material, name: string): void {
     this.geometries.push(g);
     const mesh = new THREE.Mesh(g, material);
@@ -207,15 +238,22 @@ export class MiamiView {
     if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
     this.tables?.update(camera.position.x, camera.position.z);
+    this.furniture?.update(camera.position.x, camera.position.z);
   }
 
   setNight(night: number): void {
+    this.night = night;
+    this.furniture?.setNight(night);
     this.far?.setNight(night);
     this.crossings.setNight(night);
   }
 
   dispose(): void {
+    this.disposed = true;
     this.group.removeFromParent();
+    this.furniture?.dispose();
+    this.furniture = null;
+    this.furnitureColliders = null;
     this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;
