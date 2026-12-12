@@ -72,7 +72,7 @@ export function furnitureInputs(): { streets: MiamiFurnitureStreet[]; furniture:
 export function runFurniture(): { layout: MiamiFurnitureLayout; keepSources: string[] } {
   provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
   const { keepSources, ...input } = furnitureInputs();
-  const lands = { lands: MIAMI_LANDS };
+  const lands = { lands: [...MIAMI_LANDS] };
   const layout = miamiFurniturePoses({ ...input, onLand: (x, z) => onLand(lands, x, z) });
   return { layout, keepSources };
 }
