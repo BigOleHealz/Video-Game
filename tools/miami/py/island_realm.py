@@ -170,21 +170,22 @@ class Inputs:
         self.realm = frame.read_packet_collection(ISL / "island-public-realm.geojson")
         self.landmark_rows = read_csv(ISL / "island-landmark-index.csv")
         self.height_controls = {r["id"]: r for r in read_csv(ISL / "landmark-height-controls.csv")}
-        streets = json.loads((frame.OUT / "streets.json").read_text("utf-8"))
+        # The MI0 files are packet-local (#1644); read placed through the frame and taken back by the origin, as
+        # the world-frame files were, so the outputs keep every digit.
+        frame.require_local(json.loads((frame.OUT / "meta.json").read_text("utf-8")), "meta.json")
+        ox, oz = frame.MIAMI_ORIGIN
+        streets = frame.load_placed(frame.OUT / "streets.json")
         self.street_meta = streets["meta"]
         self.street_defaults = streets["meta"]["defaults"]
-        ox, oz = streets["meta"]["frame"]["miamiOrigin"]
         self.streets = streets["items"]
         for s in self.streets:
             s["_local"] = [(x - ox, z - oz) for x, z in s["points"]]
-        landuse = json.loads((frame.OUT / "landuse.json").read_text("utf-8"))
-        lox, loz = landuse["meta"]["frame"]["miamiOrigin"]
+        landuse = frame.load_placed(frame.OUT / "landuse.json")
         self.landuse = landuse["items"]
-        self.landuse_origin = (lox, loz)
-        b = json.loads((frame.OUT / "buildings.json").read_text("utf-8"))
-        box_, boz = b["meta"]["frame"]["miamiOrigin"]
+        self.landuse_origin = (ox, oz)
+        b = frame.load_placed(frame.OUT / "buildings.json")
         self.buildings = {it["id"]: it for it in b["items"]}
-        self.buildings_origin = (box_, boz)
+        self.buildings_origin = (ox, oz)
         self.overture = overture_access(fetch)
 
 
@@ -327,7 +328,8 @@ def build_islands(inp: Inputs, access: dict[str, str]) -> dict:
                       "(island-terrain-summary.csv); the built heightfield is #1338's",
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
-            "frame": frame_meta(),
+            "frame": frame.FRAME,
+            "packetFrame": frame_meta(),
             "simplifyM": 0,
             "fields": {
                 "outline/holes": "the CUSP ring vertices exactly (1 cm), no simplification: every inland water hole, "
@@ -474,7 +476,8 @@ def build_streets(inp: Inputs):
             "license": f"{OSM_LICENSE}, via Overture Maps {OVERTURE_RELEASE} and the native OSM extract 2026-12-10",
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
-            "frame": frame_meta(),
+            "frame": frame.FRAME,
+            "packetFrame": frame_meta(),
             "widthRule": "OSM width tag (Overture width_rules), else OSM lanes x 3.3 m (carriageway only, no parking "
                          "or sidewalk allowance, like streets.json), else the class default of streets.json "
                          "classDefaultsM; never a measured pavement width. Every item says which (widthSource); the "
@@ -755,7 +758,8 @@ def build_features(inp: Inputs) -> dict:
             "license": f"{OSM_LICENSE}, via Overture Maps {OVERTURE_RELEASE} and the native OSM extract 2026-12-10",
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
-            "frame": frame_meta(),
+            "frame": frame.FRAME,
+            "packetFrame": frame_meta(),
             "kinds": sorted(set(REALM_KINDS) | set(LANDUSE_KINDS) | set(BEYOND_KINDS.values())),
             "fields": {
                 "landuse": "every piece of the same OSM element (same class) in landuse.json: read the geometry "
@@ -915,7 +919,8 @@ def build_landmarks(inp: Inputs) -> dict:
                        "licensed dataset",
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
-            "frame": frame_meta(),
+            "frame": frame.FRAME,
+            "packetFrame": frame_meta(),
             "fields": {
                 "site": "the control point (packet-local)",
                 "positionUncertaintyM": "as the packet states it; OSM geometry wins where both exist",
@@ -993,7 +998,8 @@ def build_vegetation(inp: Inputs) -> dict:
             "license": "NOAA imagery CC0; tree inventory as an aggregate count per cell (no positions, species or sizes)",
             "generated": GENERATED,
             "generator": "tools/miami/py/island_realm.py (#1336)",
-            "frame": frame_meta(),
+            "frame": frame.FRAME,
+            "packetFrame": frame_meta(),
             "cell": CELL,
             "cellOffsetLocal": list(world_cell_offset()),
             "hint": "a planting-density HINT (0..1 share of vegetation-like 10 m pixels: tree crowns and turf mixed), "

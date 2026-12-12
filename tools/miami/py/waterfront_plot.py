@@ -38,7 +38,7 @@ def main() -> None:
     wf = json.loads((frame.OUT / "waterfront.json").read_text())
     shore = json.loads((frame.OUT / "shoreline.json").read_text())
     bld = json.loads((frame.OUT / "buildings.json").read_text())
-    ox, oz = frame.MIAMI_ORIGIN
+    ox, oz = 0.0, 0.0              # every data file is packet-local (#1644), as the plot is
     for name in only:
         x0, x1, z0, z1 = AREAS[name]
         w = x1 - x0

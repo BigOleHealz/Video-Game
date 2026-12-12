@@ -100,7 +100,7 @@ Miami Beach City Hall (17th Street) is south of the data edge and stays in MI7 o
 - **Miami is now too long to treat as one piece.** With the core north it runs about 8.8 km north to south. `MIAMI_ZONE_REACH` and `MIAMI_RANGE` are distances to *any* Miami coast, so a player in Brickell would keep Mid-Beach's colliders and tiles alive. Per-tile residency (#1572) and per-district lazy chunks (#1361) are required before any A or B content lands; #1608 is the gate that proves them (server memory and fill time with a player at each end, client download per district).
 - **The grid (#1569)** needs no change: cells and tiles are world `floor(x/64)`, and the move kept every existing building in its cell and tile. New districts are sets of whole tiles: `collins-park` (A1; the tile row that straddles the data edge stays in `south-beach`), `mid-beach` (A2), `edgewater` and `wynwood` (B1), `design-district` (B2), each with its own slot and lazy chunk.
 - **Data hash and range:** the data hash (#1578) bumps.
-- **New data is committed in packet-local metres** ([ARCHITECTURE.md](ARCHITECTURE.md) §3, #1644); a world-frame file must be listed in `tools/miami/py/reframe.py`.
+- **New data is committed in packet-local metres** ([ARCHITECTURE.md](ARCHITECTURE.md) §3, #1644); every data file says `"frame": "packet-local"` and names its position keys in `tools/miami/frame-fields.json`.
 
 ## 6. Tickets (#1583 to #1604, plus #1432)
 

@@ -234,9 +234,11 @@ class Footprints:
     def __init__(self, buildings: list[dict]):
         from shapely.geometry import Polygon
         from shapely.strtree import STRtree
-        ox, oz = frame.MIAMI_ORIGIN
+        # Placed records (load_placed) taken back to packet-local: the arithmetic nightlife.json was built with before
+        # the data went packet-local (#1644), so its sites stay byte for byte.
+        loc = frame.world_to_local
         self.items = buildings
-        self.polys = [Polygon([(x - ox, z - oz) for x, z in b["outline"]], [[(x - ox, z - oz) for x, z in h]
+        self.polys = [Polygon([loc(x, z) for x, z in b["outline"]], [[loc(x, z) for x, z in h]
                                for h in b.get("holes") or []]) for b in buildings]
         self.tree = STRtree(self.polys)
         self.by_id = {b["id"]: i for i, b in enumerate(buildings)}
@@ -285,7 +287,8 @@ def build(places=None) -> tuple[dict, dict]:
     lm_doc = json.loads(LANDMARKS_FILE.read_text("utf-8"))
     lms = {e["key"]: e for e in lm_doc["items"]}
     bdoc = json.loads(BUILDINGS_FILE.read_text("utf-8"))
-    fps = Footprints(bdoc["items"])
+    frame.require_local(bdoc, BUILDINGS_FILE.name)
+    fps = Footprints(frame.place(bdoc, BUILDINGS_FILE)["items"])
     places = load_places() if places is None else places
 
     used_csv = set()
@@ -420,12 +423,8 @@ def build(places=None) -> tuple[dict, dict]:
                            "setting, signage notes, footprint and parody name. Closed venues are history, never built "
                            "open; an unverified one is a street front only. Read by the MI13 nightlife tickets, the "
                            "crowd anchors, the music bleed and the map POIs.",
-            "frame": {
-                "origin": "Ocean Drive and 5th Street", "originLonLat": list(frame.ORIGIN_LON_LAT),
-                "originUtm17n": [frame.ORIGIN_E, frame.ORIGIN_N],
-                "coordinates": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south); "
-                               "world = local + MIAMI_ORIGIN",
-            },
+            "frame": frame.FRAME,
+            "packetFrame": frame.packet_frame(),
             "sources": {
                 "pinned": f"{PINNED} @ {frame.PACKET_COMMIT}",
                 "additions": f"{ADDITIONS} @ {H2_COMMIT} (codex/miami-specs-2)",
@@ -463,7 +462,6 @@ def build(places=None) -> tuple[dict, dict]:
 # ---- landmarks.json / buildings.json -------------------------------------------------------------------------------
 def patch_landmarks(doc: dict, fps: "Footprints") -> tuple[str, str]:
     """The 10 pinned venues' landmark rows take the nightlife names; the two that had no footprint get it."""
-    ox, oz = frame.MIAMI_ORIGIN
     text = LANDMARKS_FILE.read_text("utf-8")
     lm_doc = json.loads(text)
     by = {e["key"]: e for e in doc["items"]}
@@ -473,7 +471,7 @@ def patch_landmarks(doc: dict, fps: "Footprints") -> tuple[str, str]:
             continue
         e["gameName"], e["gameNamePending"] = n["gameName"], None
         if not e.get("buildingId"):
-            e["site"] = [round(n["site"][0] + ox, 2), round(n["site"][1] + oz, 2)]
+            e["site"] = [round(n["site"][0], 2), round(n["site"][1], 2)]      # both packet-local
             e["siteSource"], e["buildingId"], e["locatedBy"] = "osm-footprint", n["buildingId"], n["locatedBy"]
     lm_doc["meta"]["sources"]["nightlife"] = ("Nightlife names and the two venue footprints MI0 left pending come from "
                                               "assets/miami/nightlife.json (#1334, tools/miami/py/nightlife.py)")
