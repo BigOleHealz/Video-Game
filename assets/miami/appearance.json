@@ -589,6 +589,7 @@
   }
  },
  "meta": {
+  "frame": "packet-local",
   "generated": "2026-12-11",
   "inputs": {
    "appearance/hero-night-looks.csv": "handoff-7b v5",

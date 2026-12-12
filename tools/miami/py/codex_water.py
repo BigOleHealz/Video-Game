@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 
 import codex_sources as cs
-from frame import DOCS, MIAMI_ORIGIN, ORIGIN_E, ORIGIN_N, OUT, ROOT
+from frame import DOCS, FRAME, MIAMI_ORIGIN, ORIGIN_E, ORIGIN_N, OUT, ROOT
 
 OUT_DIR = OUT / "water"
 FDOT_HOST = re.compile(r"https?://(www\.)?fdotmiamidade\.com\S*", re.IGNORECASE)
@@ -166,6 +166,10 @@ def older(src: cs.Source, handoff: str, v: int) -> cs.Source:
 def write_json(name: str, obj) -> Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / name
+    # Every water table is packet-local metres and says so (`"frame": "packet-local"`, #1644). bathymetry.json is a
+    # shipped table source (the data hash and the table header cover its bytes): it keeps its layout.
+    if name != "bathymetry.json":
+        obj = {**obj, "frame": FRAME}
     path.write_text(json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n")
     return path
 

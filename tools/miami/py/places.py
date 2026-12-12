@@ -63,7 +63,9 @@ UPPER_TYPES = {"hotel-lobby", "office"}
 
 
 def to_local(x: float, z: float) -> tuple[float, float]:
-    return x - frame.MIAMI_ORIGIN[0], z - frame.MIAMI_ORIGIN[1]
+    """A placed point (load_placed) back in packet-local metres: the arithmetic places.json was built with before the
+    data went packet-local (#1644), so the committed file and the table built from it stay byte for byte."""
+    return frame.world_to_local(x, z)
 
 
 TILE_M = 256.0
@@ -93,7 +95,7 @@ def place_id(overture_id: str) -> str:
 
 
 def load_buildings():
-    data = json.loads((frame.OUT / "buildings.json").read_text())
+    data = frame.load_placed(frame.OUT / "buildings.json")      # `cell` placed too: packet_tile reads world cells
     items = data["items"]
     polys = []
     for b in items:
@@ -106,7 +108,7 @@ def load_buildings():
 
 def load_frontage(items, polys):
     """Whether each footprint faces a street (FRONTAGE_CLASSES within half width + FRONTAGE_M)."""
-    streets = json.loads((frame.OUT / "streets.json").read_text())["items"]
+    streets = frame.load_placed(frame.OUT / "streets.json")["items"]
     zones = []
     for s in streets:
         if s.get("class") not in FRONTAGE_CLASSES or len(s["points"]) < 2:
@@ -294,7 +296,7 @@ def build():
     out.sort(key=lambda o: (o["buildingId"] or "~", -o["confidence"], o["id"]))
 
     matched = sum(1 for o in out if o["buildingId"])
-    fr = meta_b["frame"]
+    fr = frame.packet_frame()
     meta = {
         "source": "Overture Maps Foundation places",
         "release": RELEASE,
