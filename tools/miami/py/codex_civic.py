@@ -10,7 +10,8 @@ branch (6a, ...) lands, add it to `codex_sources.LANES["a"]` and run this again:
 newest version, so the output is deterministic (sorted, no timestamps except `meta.generated`, which only moves when
 the data does).
 
-Output `assets/miami/civic.json`, world metres (local + MIAMI_ORIGIN), arrays only (no dict keyed by landmark id, so no
+Output `assets/miami/civic.json`, packet-local metres (worked out in world metres against the placed buildings.json, then
+written back through frame.unplace, #1644), arrays only (no dict keyed by landmark id, so no
 key trips the data-rights test):
     landmarks     rows merged into landmarks.json (landmarks.py appends them; build.py attaches `civicBuildingId`)
     facades       one record per site: floors, floor-to-floor, podium, colours, signature features, status, notes
@@ -423,7 +424,7 @@ def photos(r: Reader, rej: Rejects) -> list[dict]:
             "adjacentTile": row.get("adjacent_tile_url") or None, "year": int(row["capture_date"][:4]),
             "licence": row["licence"], "licenceUrl": row["licence_url"], "author": row["artist"],
             "attribution": row["attribution_text"], "confidence": "high", "quality": "not-a-photo", "flags": ["noaa-tile"],
-            "cropWorld": [world(num(row["crop_xmin_m"]), num(row["crop_zmin_m"])),
+            "crop": [world(num(row["crop_xmin_m"]), num(row["crop_zmin_m"])),
                           world(num(row["crop_xmax_m"]), num(row["crop_zmax_m"]))],
             "register": "landmark-ortho-references.csv"}
         rej.counts["noaaTileRowsFlagged"] += 1
@@ -752,8 +753,7 @@ def height_notes(r: Reader, rej: Rejects) -> list[dict]:
 def build(local: Path | None = None) -> dict:
     r = Reader(local)
     rej = Rejects()
-    with open(BUILDINGS_FILE) as f:
-        buildings = json.load(f)
+    buildings = frame.load_placed(BUILDINGS_FILE)        # the research is checked in world metres
     fps = footprints(r, buildings, rej)
     fac, raw = facades(r, rej)
     sites = site_features(r, rej)
@@ -791,8 +791,8 @@ def build(local: Path | None = None) -> dict:
     meta = {
         "description": "Civic landmark research of the Codex lane A drops (docs/miami/ROADMAP.md section 5): facade records, "
                        "site features, fin and canopy controls, venue layouts, footprint checks and a photo REFERENCE "
-                       "register. World metres (local + MIAMI_ORIGIN); x east, z south. No image bytes ship.",
-        "frame": f"world metres = local metres + [{ORIGIN[0]:g}, {ORIGIN[1]:g}]; origin Ocean Drive and 5th Street, UTM 17N",
+                       "register. Packet-local metres; x east, z south. No image bytes ship.",
+        "frame": frame.FRAME,
         "generator": "tools/miami/py/codex_civic.py",
         "sources": {"branch": cs.LANES["a"][-1], "tables": dict(sorted(r.used.items())),
                     "geometry": "OpenStreetMap contributors (ODbL 1.0) via Overture Maps 2026-11-18.0",
@@ -807,7 +807,9 @@ def build(local: Path | None = None) -> dict:
 
 
 def write_civic(doc: dict) -> bool:
-    """Write civic.json; keep the old `generated` stamp when nothing else changed."""
+    """Write civic.json (packet-local: a copy of the world-metre doc through frame.unplace); keep the old `generated`
+    stamp when nothing else changed."""
+    doc = frame.unplace(json.loads(json.dumps(doc)), OUT_FILE)
     old = None
     if OUT_FILE.exists():
         old = json.loads(OUT_FILE.read_text("utf-8"))
@@ -861,7 +863,7 @@ def merge(doc: dict) -> dict:
         e["buildingId"], e["locatedBy"] = None, None
         if bid and bid in ids:
             b = parsed[ids[bid]]
-            poly = Polygon(b["outline"])
+            poly = Polygon([frame.placed_pair(x, z) for x, z in b["outline"]])     # world, as `doc` is
             c = poly.centroid if poly.centroid.within(poly) else poly.representative_point()
             e["site"], e["siteSource"] = [round(c.x, 2), round(c.y, 2)], "osm-footprint"
             e["buildingId"] = bid
@@ -884,7 +886,7 @@ def merge(doc: dict) -> dict:
         last = lines[line_no].endswith(",")
         lines[line_no] = json.dumps(x, ensure_ascii=False, separators=(",", ":")) + ("," if last else "")
     BUILDINGS_FILE.write_text("\n".join(lines), "utf-8")
-    lm_doc["items"] = items + added
+    lm_doc["items"] = items + frame.unplace({"items": added}, LANDMARKS_FILE)["items"]     # packet-local on disk
     lm_doc["meta"]["sources"]["civic"] = "Codex lane A civic research (assets/miami/civic.json); OSM outlines, NOAA 2021 LiDAR, venue and architect pages. No county data."
     LANDMARKS_FILE.write_text(json.dumps(lm_doc, indent=1, ensure_ascii=False) + "\n", "utf-8")
     return {"landmarksAdded": len(added), "located": sum(1 for e in added if e["buildingId"])}

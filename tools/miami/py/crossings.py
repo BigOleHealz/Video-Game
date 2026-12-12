@@ -567,12 +567,13 @@ def main():
     ap.add_argument("--only", help="comma-separated crossing ids (others are kept from the existing output)")
     a = ap.parse_args()
 
-    manifest = json.loads(MANIFEST.read_text())
-    streets = json.loads(STREETS.read_text())["items"]
+    # Routed and measured in world metres on the placed data; written back packet-local (#1644).
+    manifest = frame.load_placed(MANIFEST)
+    streets = frame.load_placed(STREETS)["items"]
     deck_rows = packet_rows()
     approaches = read_approaches(a.approaches) if a.approaches else None
     only = set(a.only.split(",")) if a.only else None
-    previous = {c["id"]: c for c in json.loads(OUT.read_text())["crossings"]} if OUT.exists() and only else {}
+    previous = {c["id"]: c for c in frame.load_placed(OUT)["crossings"]} if OUT.exists() and only else {}
 
     crossings = []
     report = []
@@ -649,8 +650,8 @@ def main():
 
     meta = {
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "miamiOrigin": list(frame.MIAMI_ORIGIN),
-        "frame": "world metres (packet local + miamiOrigin); x east, z south; heights NAVD88 m (game y = navd88ToGameY)",
+        "frame": frame.FRAME,
+        "heights": "NAVD88 m (game y = navd88ToGameY)",
         "sources": {
             "plan": "ODbL-1.0, © OpenStreetMap contributors, via Overture Maps 2026-11-18.0 (assets/miami/streets.json)",
             "profile": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (CC0): class 17 bridge deck, class 2 ground, 5 m stations, 5-sample median",
@@ -667,7 +668,7 @@ def main():
             if cw["controls"]:
                 err = max(abs(height_at(cw["profile"], s) - h) for s, h in cw["controls"])
                 print(f"  controls {cw['id']:18s} {len(cw['controls']):3d} max err {err:.3f} m", file=sys.stderr)
-    OUT.write_text(json.dumps({"meta": meta, "crossings": crossings}, separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps(frame.unplace({"meta": meta, "crossings": crossings}, OUT), separators=(",", ":")) + "\n")
     print(f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB)", file=sys.stderr)
     # What the game reads of it, against the shipped coast (sections, road heights, the seawall's gaps; F2 #1570).
     import crossings_bake

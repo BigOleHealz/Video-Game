@@ -1,5 +1,6 @@
 {
-  "about": "Which roads make up each Miami crossing (MI4, docs/MIAMI-ISLAND.md). crossings.py routes each carriageway through assets/miami/streets.json (OSM via Overture) from `from` to `to` (world metres) over items whose name or ref matches one of `names`, samples NOAA 2021 LiDAR along it and writes assets/miami/crossings.json. Everything not measured is an estimate and says so (`*Source` fields). Deck samples from the research packets (bridge-deck-controls.csv, islands/island-bridge-decks.csv) are re-stationed onto whichever carriageway passes within 6 m of them, as test controls.",
+  "frame": "packet-local",
+  "about": "Which roads make up each Miami crossing (MI4, docs/MIAMI-ISLAND.md). crossings.py routes each carriageway through assets/miami/streets.json (OSM via Overture) from `from` to `to` (packet-local metres) over items whose name or ref matches one of `names`, samples NOAA 2021 LiDAR along it and writes assets/miami/crossings.json. Everything not measured is an estimate and says so (`*Source` fields). Deck samples from the research packets (bridge-deck-controls.csv, islands/island-bridge-decks.csv) are re-stationed onto whichever carriageway passes within 6 m of them, as test controls.",
   "crossings": [
     {
       "id": "macarthur",
@@ -15,12 +16,12 @@
             "I 395"
           ],
           "from": [
-            -1545.0,
-            -9357.0
+            -6045.0,
+            -1169.0
           ],
           "to": [
-            3587.0,
-            -8150.0
+            -913.0,
+            38.0
           ],
           "lanes": 3,
           "ends": [
@@ -44,12 +45,12 @@
             "I 395"
           ],
           "from": [
-            3534.0,
-            -8167.0
+            -966.0,
+            21.0
           ],
           "to": [
-            -1737.0,
-            -9471.0
+            -6237.0,
+            -1283.0
           ],
           "lanes": 3,
           "ends": [
@@ -104,12 +105,12 @@
             "Brickell Avenue"
           ],
           "from": [
-            -1325.0,
-            -7464.0
+            -5825.0,
+            724.0
           ],
           "to": [
-            -1305.0,
-            -7735.0
+            -5805.0,
+            453.0
           ],
           "lanes": 4,
           "ends": [
@@ -125,12 +126,12 @@
             "Brickell Avenue"
           ],
           "from": [
-            -1334.8,
-            -7758.6
+            -5834.8,
+            429.4
           ],
           "to": [
-            -1338.0,
-            -7474.7
+            -5838.0,
+            713.3
           ],
           "lanes": 3,
           "ends": [
@@ -168,12 +169,12 @@
             "South Miami Avenue"
           ],
           "from": [
-            -1682.0,
-            -7727.0
+            -6182.0,
+            461.0
           ],
           "to": [
-            -1680.0,
-            -7448.0
+            -6180.0,
+            740.0
           ],
           "lanes": 2,
           "ends": [
@@ -188,12 +189,12 @@
             "South Miami Avenue"
           ],
           "from": [
-            -1662.0,
-            -7486.0
+            -6162.0,
+            702.0
           ],
           "to": [
-            -1670.0,
-            -7731.0
+            -6170.0,
+            457.0
           ],
           "lanes": 2,
           "ends": [
@@ -228,12 +229,12 @@
             "Brickell Key Drive"
           ],
           "from": [
-            -1268.0,
-            -7177.0
+            -5768.0,
+            1011.0
           ],
           "to": [
-            -879.0,
-            -7180.0
+            -5379.0,
+            1008.0
           ],
           "lanes": 1,
           "ends": [
@@ -248,12 +249,12 @@
             "Brickell Key Drive"
           ],
           "from": [
-            -886.0,
-            -7197.0
+            -5386.0,
+            991.0
           ],
           "to": [
-            -1266.0,
-            -7187.0
+            -5766.0,
+            1001.0
           ],
           "lanes": 1,
           "ends": [
@@ -285,12 +286,12 @@
             "South Venetian Way"
           ],
           "from": [
-            -879.0,
-            -9816.0
+            -5379.0,
+            -1628.0
           ],
           "to": [
-            3244.0,
-            -10074.0
+            -1256.0,
+            -1886.0
           ],
           "lanes": 2,
           "ends": [
@@ -336,12 +337,12 @@
             "Rickenbacker Causeway"
           ],
           "from": [
-            -2718.0,
-            -5449.0
+            -7218.0,
+            2739.0
           ],
           "to": [
-            242.0,
-            -4818.0
+            -4258.0,
+            3370.0
           ],
           "lanes": 3,
           "ends": [
@@ -356,12 +357,12 @@
             "Rickenbacker Causeway"
           ],
           "from": [
-            256.0,
-            -4832.0
+            -4244.0,
+            3356.0
           ],
           "to": [
-            -2674.0,
-            -5423.0
+            -7174.0,
+            2765.0
           ],
           "lanes": 3,
           "ends": [
@@ -393,12 +394,12 @@
             "SR 886"
           ],
           "from": [
-            -1091.0,
-            -8750.0
+            -5591.0,
+            -562.0
           ],
           "to": [
-            207.0,
-            -8280.0
+            -4293.0,
+            -92.0
           ],
           "lanes": 3,
           "ends": [
@@ -415,12 +416,12 @@
             "SR 886"
           ],
           "from": [
-            524.0,
-            -8202.0
+            -3976.0,
+            -14.0
           ],
           "to": [
-            -1095.0,
-            -8768.0
+            -5595.0,
+            -580.0
           ],
           "lanes": 3,
           "ends": [
@@ -451,12 +452,12 @@
             "I 395"
           ],
           "from": [
-            -2495.0,
-            -9676.0
+            -6995.0,
+            -1488.0
           ],
           "to": [
-            -1545.0,
-            -9357.0
+            -6045.0,
+            -1169.0
           ],
           "lanes": 3,
           "ends": [
@@ -472,12 +473,12 @@
             "I 395"
           ],
           "from": [
-            -1737.0,
-            -9471.0
+            -6237.0,
+            -1283.0
           ],
           "to": [
-            -2504.0,
-            -9762.0
+            -7004.0,
+            -1574.0
           ],
           "lanes": 3,
           "ends": [
@@ -509,12 +510,12 @@
             "I 95"
           ],
           "from": [
-            -2898.0,
-            -10388.0
+            -7398.0,
+            -2200.0
           ],
           "to": [
-            -3321.0,
-            -5403.0
+            -7821.0,
+            2785.0
           ],
           "lanes": 3,
           "ends": [
@@ -529,12 +530,12 @@
             "I 95"
           ],
           "from": [
-            -3545.0,
-            -5314.0
+            -8045.0,
+            2874.0
           ],
           "to": [
-            -2875.0,
-            -10388.0
+            -7375.0,
+            -2200.0
           ],
           "lanes": 3,
           "ends": [
@@ -579,12 +580,12 @@
             "Southwest 2nd Avenue"
           ],
           "from": [
-            -2066.2,
-            -7369.3
+            -6566.2,
+            818.7
           ],
           "to": [
-            -2077.8,
-            -7644.0
+            -6577.8,
+            544.0
           ],
           "lanes": 3,
           "ends": [
@@ -601,12 +602,12 @@
             "Southwest 2nd Avenue"
           ],
           "from": [
-            -2087.4,
-            -7643.4
+            -6587.4,
+            544.6
           ],
           "to": [
-            -2075.8,
-            -7368.6
+            -6575.8,
+            819.4
           ],
           "lanes": 3,
           "ends": [
@@ -645,12 +646,12 @@
             "Southwest 1st Street"
           ],
           "from": [
-            -2566.4,
-            -7947.9
+            -7066.4,
+            240.1
           ],
           "to": [
-            -2213.1,
-            -7981.2
+            -6713.1,
+            206.8
           ],
           "lanes": 3,
           "ends": [
@@ -690,12 +691,12 @@
             "West Flagler Street"
           ],
           "from": [
-            -2269.6,
-            -8131.2
+            -6769.6,
+            56.8
           ],
           "to": [
-            -2682.5,
-            -8063.2
+            -7182.5,
+            124.8
           ],
           "lanes": 3,
           "ends": [
@@ -736,12 +737,12 @@
             "Northwest 7th Avenue"
           ],
           "from": [
-            -3086.5,
-            -8482.7
+            -7586.5,
+            -294.7
           ],
           "to": [
-            -2982.3,
-            -8661.8
+            -7482.3,
+            -473.8
           ],
           "lanes": 3,
           "ends": [
@@ -758,12 +759,12 @@
             "Northwest 7th Avenue"
           ],
           "from": [
-            -2992.1,
-            -8660.5
+            -7492.1,
+            -472.5
           ],
           "to": [
-            -3092.2,
-            -8489.6
+            -7592.2,
+            -301.6
           ],
           "lanes": 3,
           "ends": [
@@ -797,12 +798,12 @@
             "Northwest 7th Street"
           ],
           "from": [
-            -2946.9,
-            -8791.3
+            -7446.9,
+            -603.3
           ],
           "to": [
-            -3165.4,
-            -8781.5
+            -7665.4,
+            -593.5
           ],
           "lanes": 2,
           "ends": [
@@ -836,12 +837,12 @@
             "Northwest 11th Street"
           ],
           "from": [
-            -3285.4,
-            -9184.9
+            -7785.4,
+            -996.9
           ],
           "to": [
-            -3428.3,
-            -9178.4
+            -7928.3,
+            -990.4
           ],
           "lanes": 2,
           "ends": [
@@ -873,12 +874,12 @@
             "17th Street"
           ],
           "from": [
-            3417.6,
-            -10103.0
+            -1082.4,
+            -1915.0
           ],
           "to": [
-            3302.9,
-            -10106.0
+            -1197.1,
+            -1918.0
           ],
           "lanes": 4,
           "ends": [
@@ -912,12 +913,12 @@
             "West Avenue"
           ],
           "from": [
-            3427.4,
-            -10112.9
+            -1072.6,
+            -1924.9
           ],
           "to": [
-            3423.1,
-            -10226.0
+            -1076.9,
+            -2038.0
           ],
           "lanes": 2,
           "ends": [
@@ -949,12 +950,12 @@
             "Alton Road"
           ],
           "from": [
-            3534.5,
-            -10317.6
+            -965.5,
+            -2129.6
           ],
           "to": [
-            3542.0,
-            -10160.3
+            -958.0,
+            -1972.3
           ],
           "lanes": 3,
           "ends": [
@@ -969,12 +970,12 @@
             "Alton Road"
           ],
           "from": [
-            3555.5,
-            -10167.9
+            -944.5,
+            -1979.9
           ],
           "to": [
-            3545.4,
-            -10325.8
+            -954.6,
+            -2137.8
           ],
           "lanes": 3,
           "ends": [
@@ -1008,12 +1009,12 @@
             "w38843014"
           ],
           "from": [
-            3549.4,
-            -8156.3
+            -950.6,
+            31.7
           ],
           "to": [
-            3611.1,
-            -8398.0
+            -888.9,
+            -210.0
           ],
           "lanes": 1,
           "ends": [
@@ -1048,12 +1049,12 @@
             "Northwest 14th Street"
           ],
           "from": [
-            -2545.2,
-            -9624.0
+            -7045.2,
+            -1436.0
           ],
           "to": [
-            -2884.1,
-            -9608.8
+            -7384.1,
+            -1420.8
           ],
           "lanes": 4,
           "widthM": 20.0,

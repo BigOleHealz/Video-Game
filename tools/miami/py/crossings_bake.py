@@ -41,6 +41,8 @@ import re
 import sys
 from pathlib import Path
 
+import frame
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CROSSINGS = ROOT / "assets" / "miami" / "crossings.json"
@@ -1025,7 +1027,7 @@ RUNTIME_DROP = ("controls", "osmWays", "widthSource", "deckOffsetM", "deckSample
 
 def main() -> int:
     coast = Coast(coast_rings())
-    doc = json.loads(CROSSINGS.read_text("utf-8"))
+    doc = frame.load_placed(CROSSINGS)        # packet-local on disk (#1644); baked and shipped in world metres
     # Lanes from the manifest (assets/miami/water/bridges.json's published counts): a carriageway's own, and runs
     # [[s0, s1, lanes]] where a bridge carries more (the MacArthur's widened west bridge).
     manifest = json.loads(MANIFEST.read_text("utf-8"))["crossings"]
@@ -1052,7 +1054,7 @@ def main() -> int:
     heights = {}
     staged = []
     found = {}
-    items = json.loads(STREETS.read_text("utf-8"))["items"] if low else []
+    items = frame.load_placed(STREETS)["items"] if low else []        # packet-local on disk (#1644)
     for k, ((c, cw, path0), shift) in enumerate(zip(entries, shifts)):
         path = shifted(path0, normals(path0), shift)
         cw["shift"] = shift_runs(path0, shift)
@@ -1113,7 +1115,7 @@ def main() -> int:
             cw["pierClear"] = clear[cw["id"]]
             print(f"  {cw['id']}: no pier over another's road at {clear[cw['id']]}", file=sys.stderr)
     doc["meta"]["baked"] = "sections, road and the coast's landings by tools/miami/py/crossings_bake.py against coast-data.ts"
-    CROSSINGS.write_text(json.dumps(doc, separators=(",", ":")) + "\n", "utf-8")
+    CROSSINGS.write_text(json.dumps(frame.unplace(json.loads(json.dumps(doc)), CROSSINGS), separators=(",", ":")) + "\n", "utf-8")
     for name, edges in lands.items():
         print(f"  seawall at landings: {name}: {len(edges)} edges ({sum(1 for v in edges.values() if v == 0)} open)", file=sys.stderr)
 

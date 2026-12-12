@@ -202,6 +202,7 @@ def build():
         raise SystemExit(f"deckLinks that link nothing: {unused}")
     out.sort(key=lambda r: (r["street"], r["at"][0]))
     meta = {
+        "frame": "packet-local",                 # no positions; labelled like every Miami data file (#1644)
         "about": "Every bridged range of streets.json and the deck that carries it (cw, s: metres along its data line in crossings.json) or nonRoutable with a reason (F7 #1575). Written by tools/miami/py/deck_links.py; read by the road graph (#1450). No coordinates: frame-independent.",
         "key": "street (Overture segment id) + at (fractions along the item, streets.json bridgeAt)",
         "inputs": {"streets": sha256(STREETS), "crossings": sha256(CROSSINGS), "manifest": sha256(MANIFEST)},

@@ -14,18 +14,24 @@ import { decodeBlockout } from './index';
 import { BlockoutColliders } from './blockout-physics';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { controlError, crossingBoxes, crossingPose, decodeCrossings, lanesAt, measuredY, miamiCrossings, ON_STREET, PIER, piersOf, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData, type MiamiCrossing } from './crossings';
-import { navd88ToGameY } from './frame';
+import { miamiPlaceExact, navd88ToGameY } from './frame';
 import { MIAMI_PREDICT_REACH, MIAMI_TILE_SLACK } from './residency';
 import CROSSINGS_JSON from '../../../../../assets/miami/crossings.json';
 import { MIAMI_LANDS } from './lands';
 import { provideMiamiCoast } from './coast-provide';
 
 /** The shipped data with everything (crossings.json: the controls the runtime copy leaves out). */
-const FULL = CROSSINGS_JSON as unknown as CrossingsData;
+// crossings.json is packet-local (#1644); the runtime copy is placed through the frame (crossings_bake.py).
+const FULL = placeCrossings(CROSSINGS_JSON as unknown as CrossingsData);
 const FULL_CW = new Map(FULL.crossings.flatMap((c) => c.carriageways.map((cw) => [cw.id, cw] as const)));
 /** The low bridges' carriageways (F7 #1575): the river's and the canals' street bridges. */
 const isLow = (m: MiamiCrossing): boolean => (m.data.deckProfile ?? m.crossing.deckProfile) === 'low';
 const DATA = decodeCrossings(MIAMI_CROSSINGS_DATA);
+
+/** crossings.json's carriageway centrelines placed in the world, as crossings_bake.py places them (miamiPlaceExact). */
+function placeCrossings(d: CrossingsData): CrossingsData {
+  return { ...d, crossings: d.crossings.map((c) => ({ ...c, carriageways: c.carriageways.map((cw) => ({ ...cw, points: cw.points.map(([x, z]) => miamiPlaceExact(x, z)) })) })) };
+}
 const layout = CITY_WITH_BASE;
 
 /** Every height and box the crossings make (what server and client must agree on). */

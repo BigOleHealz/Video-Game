@@ -1,14 +1,112 @@
 /**
  * Types and a loader for the MI0 Miami data in assets/miami (docs/MIAMI-ISLAND.md section 6). Written by
  * tools/miami/py (Overture/OSM outlines, NOAA 2021 LiDAR heights, NOAA CUSP shoreline, packet landmark facts).
- * Coordinates are world metres: x east, z south, Ocean Drive and 5th Street at MIAMI_ORIGIN.
+ *
+ * Every data file holds packet-local metres (x east, z south, Ocean Drive and 5th Street at (0, 0)) and says so
+ * (`"frame": "packet-local"`, #1644). The loaders below give the PLACED view, in world metres, as the generators read it
+ * (tools/miami/py/frame.py load_placed): `readPlaced` moves the position keys tools/miami/frame-fields.json names through
+ * the frame, bit for bit as frame.py does (shared world/miami/frame.ts miamiExactSum), and each 64 m `cell` by its
+ * segment's origin cell. `readLocal` reads a file as it is.
  */
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { miamiExactSum, MIAMI_SEGMENTS, miamiSegmentAt, type MiamiSegment } from '../../../packages/shared/src/world/miami/frame';
 
 export const MIAMI_ORIGIN = [4500, -8188] as const;
 export const MIAMI_DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/miami');
+const REPO = resolve(MIAMI_DATA_DIR, '../..');
+
+/** What every data file says its frame is (meta.frame, or a top-level `frame` in a file without meta). */
+export const MIAMI_DATA_FRAME = 'packet-local';
+
+/** tools/miami/frame-fields.json: the position keys of each data file (repo-relative paths) and the files with cells. */
+export const FRAME_FIELDS = JSON.parse(readFileSync(resolve(MIAMI_DATA_DIR, '../../tools/miami/frame-fields.json'), 'utf8')) as {
+  pairs: Record<string, string[]>;
+  cells: string[];
+};
+
+const isPair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number';
+
+/** Every [x, z] under one of `keys` in a document (nested rings too, and the same keys in objects under them). */
+export function pairsIn(doc: unknown, keys: readonly string[], into: [number, number][] = []): [number, number][] {
+  const under = (v: unknown): void => {
+    if (isPair(v)) into.push(v);
+    else if (Array.isArray(v)) v.forEach(under);
+    else if (v && typeof v === 'object') walk(v);
+  };
+  const walk = (d: unknown): void => {
+    if (Array.isArray(d)) d.forEach(walk);
+    else if (d && typeof d === 'object') for (const [k, v] of Object.entries(d)) (keys.includes(k) ? under : walk)(v);
+  };
+  walk(doc);
+  return into;
+}
+
+/** The 64 m world cell holding a segment's origin (frame.py origin_cell): a packet-local cell is the world one less this. */
+export const originCell = (s: MiamiSegment): [number, number] => [Math.floor(s.origin.x / 64), Math.floor(s.origin.z / 64)];
+
+function segmentOf(z: number, segments: readonly MiamiSegment[]): MiamiSegment {
+  const s = segments === MIAMI_SEGMENTS ? miamiSegmentAt(z) : (segments.find((g) => z >= g.north && z < g.south) ?? null);
+  if (!s) throw new Error(`local z ${z} is inside a cut`);
+  return s;
+}
+
+/**
+ * A packet-local data document placed in the world, in place: `path` is the file it came from (for its keys). `segments`
+ * is the frame's table (a test moves it; nothing else passes one).
+ */
+export function placeDoc<T>(doc: T, path: string, segments: readonly MiamiSegment[] = MIAMI_SEGMENTS): T {
+  const rel = relative(REPO, resolve(path)).split('\\').join('/');
+  if (FRAME_FIELDS.cells.includes(rel)) {
+    const visit = (d: unknown): void => {
+      if (Array.isArray(d)) d.forEach(visit);
+      else if (d && typeof d === 'object') {
+        const o = d as { cell?: unknown; owner?: unknown };
+        if (isPair(o.cell)) {
+          const [cx, cz] = originCell(isPair(o.owner) ? segmentOf(o.owner[1], segments) : segments[0]!);
+          o.cell = [o.cell[0] + cx, o.cell[1] + cz];
+        }
+        Object.values(d).forEach(visit);
+      }
+    };
+    visit(doc);
+  }
+  for (const p of pairsIn(doc, FRAME_FIELDS.pairs[rel] ?? [])) {
+    const s = segmentOf(p[1], segments);
+    p[0] = miamiExactSum(p[0], s.origin.x);
+    p[1] = miamiExactSum(p[1], s.origin.z);
+  }
+  return doc;
+}
+
+/** What a data document says its frame is: meta.frame, or a top-level `frame` in a file without meta (frame.py frame_of). */
+export function miamiFrameOf(doc: unknown): string | null {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
+  const d = doc as { meta?: unknown; frame?: unknown };
+  const meta = d.meta && typeof d.meta === 'object' ? (d.meta as { frame?: unknown }) : d;
+  return typeof meta.frame === 'string' ? meta.frame : null;
+}
+
+/** The committed data files (repo-relative): every JSON file under assets/miami, and the two kept in tools/miami/py. */
+export function miamiDataFiles(): string[] {
+  const walk = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith('.json') ? [join(d, e.name)] : []));
+  return [...walk(MIAMI_DATA_DIR), join(REPO, 'tools/miami/py/handfix.json'), join(REPO, 'tools/miami/py/crossings-manifest.json')]
+    .map((f) => relative(REPO, f).split('\\').join('/'))
+    .sort();
+}
+
+/** The files among `files` (repo-relative) that don't say `"frame": "packet-local"`. */
+export function miamiFilesOffFrame(files: readonly string[], root = REPO): string[] {
+  return files.filter((f) => miamiFrameOf(JSON.parse(readFileSync(join(root, f), 'utf8'))) !== MIAMI_DATA_FRAME);
+}
+
+/** A data file under assets/miami as it is on disk (packet-local). */
+export const readLocal = <T>(name: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR, name), 'utf8')) as T;
+
+/** A data file under assets/miami placed in the world (the generators' view of it). */
+export const readPlaced = <T>(name: string): T => placeDoc(readLocal<T>(name), join(MIAMI_DATA_DIR, name));
 
 export type RoofSource = 'lidar-2021' | 'osm-height' | 'osm-levels' | 'published' | 'planned' | 'estimate';
 export type RoofConfidence = 'measured' | 'published' | 'estimated';
@@ -56,7 +154,7 @@ export interface MiamiBuilding {
   name?: string;
   levels?: number;
   landmark?: string;
-  /** Owner point (world metres) and its 64 m cell (#1569, tools/miami/py/grid.py). */
+  /** Owner point and its 64 m cell (world once placed; packet-local on disk) (#1569, tools/miami/py/grid.py). */
   owner?: Pt;
   cell?: Pt;
 }
@@ -181,7 +279,7 @@ export interface MiamiNightlifeVenue {
 }
 
 export interface MiamiNightlife {
-  meta: { description: string; frame: Record<string, unknown>; sources: Record<string, string>; licence: string; generated: string; generator: string; fields: Record<string, string> };
+  meta: { description: string; frame: string; packetFrame: Record<string, unknown>; sources: Record<string, string>; licence: string; generated: string; generator: string; fields: Record<string, string> };
   items: MiamiNightlifeVenue[];
 }
 
@@ -198,7 +296,7 @@ export interface CivicFootprint {
   groundNavd88?: number;
   deviationM?: number;
   publishedHeightM?: number;
-  /** OSM outline (world metres) for a polygon that is not in buildings.json. */
+  /** OSM outline (world metres once placed) for a polygon that is not in buildings.json. */
   outline?: Pt[];
 }
 
@@ -227,7 +325,7 @@ export interface CivicSiteFeature {
   confidence: string;
 }
 
-/** assets/miami/civic.json (tools/miami/py/codex_civic.py): the Codex lane A civic research, world metres. */
+/** assets/miami/civic.json (tools/miami/py/codex_civic.py): the Codex lane A civic research (loadCivic: placed, world metres). */
 export interface MiamiCivic {
   meta: { generated: string; counts: Record<string, unknown>; rejected: Record<string, unknown> };
   tickets: { ticket: number; title: string; landmarks: string[]; status: 'ready' | 'partial'; fields: string[]; gaps: string[] }[];
@@ -248,7 +346,7 @@ interface Doc<T> {
   items: T[];
 }
 
-const read = <T>(name: string): T => JSON.parse(readFileSync(join(MIAMI_DATA_DIR, name), 'utf8')) as T;
+const read = readPlaced;
 
 export const loadBuildings = (): Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] } =>
   read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings.json');
@@ -259,3 +357,95 @@ export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>(
 export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
 export const loadSbLandmarks = (): MiamiSbLandmarks => read<MiamiSbLandmarks>('sb-landmarks.json');
 export const loadNightlife = (): MiamiNightlife => read<MiamiNightlife>('nightlife.json');
+
+/** #1336 (tools/miami/py/island_realm.py): packet-local. `false` inside the Miami sea, `true` outside, or across its wall. */
+export type BeyondSea = boolean | 'partial';
+export interface MiamiIsland {
+  id: MiamiIslandId;
+  name: string;
+  group: string;
+  sourceShpRecord: number;
+  /** [CUSP record, ring (0 outer), clip part (0 = whole)]. */
+  sourceRings: [number, number, number][];
+  areaM2: number;
+  groundNavd88: { p05: number; p50: number; p95: number; p99: number };
+  groundCoveragePct: number;
+  beyondSea: BeyondSea;
+  seaShare: number;
+  access: 'bridge' | 'ferry-only' | 'boat-only';
+  gameLand?: string;
+  outline: Pt[];
+  holes: Pt[][];
+  /** Partial islands only: the outline cut at the sea wall, a boolean flag per piece. */
+  seaParts?: { beyondSea: boolean; areaM2: number; outline: Pt[]; holes?: Pt[][] }[];
+}
+export interface MiamiIslandStreet {
+  /** A streets.json item id (geometry, class, oneway and width are there). */
+  street?: string;
+  /** An added way: `osm-w…` (native OSM) or `<overture id>#beyond…` (the part past the sea wall). */
+  id?: string;
+  osm?: string;
+  island: MiamiIslandId;
+  class?: string;
+  name?: string;
+  oneway?: 'forward' | 'backward';
+  lanes?: number;
+  widthM?: number;
+  widthSource?: 'osm-width' | 'osm-lanes' | 'class-default';
+  bridge?: boolean;
+  access?: 'private' | 'destination' | 'customers' | 'no';
+  accessAt?: [number, number][];
+  source?: string;
+  continues?: string;
+  beyondSea?: BeyondSea;
+  points?: Pt[];
+}
+export interface MiamiIslandFeature {
+  id: string;
+  kind: string;
+  osm: string;
+  island: MiamiIslandId;
+  name?: string;
+  beyondSea: BeyondSea;
+  /** Every piece of the same OSM element (same class) in landuse.json: the geometry is there. */
+  landuse?: string[];
+  /** `overture-2026-11-18.0`: past the sea wall, geometry here. */
+  source?: string;
+  point?: Pt;
+  points?: Pt[];
+  outline?: Pt[];
+  holes?: Pt[][];
+  parts?: { outline: Pt[]; holes?: Pt[][] }[];
+  lines?: Pt[][];
+}
+export interface MiamiIslandLandmark {
+  id: string;
+  name: string;
+  island: MiamiIslandId;
+  role: string;
+  site: Pt;
+  positionUncertaintyM: number;
+  source: 'noaa-ortho-2023' | 'usda-naip' | 'osm' | 'published' | 'lidar-2021';
+  imageryYear?: number;
+  beyondSea: BeyondSea;
+  osm?: string;
+  siteShiftM?: number;
+  trace?: { point?: Pt; points?: Pt[]; outline?: Pt[]; holes?: Pt[][] };
+  heightPublishedM?: number;
+  heightLidarM?: number;
+  notes: string;
+  sourceUrls: string[];
+}
+export interface MiamiVegetationCell {
+  /** The world 64 m cell's centre, packet-local. */
+  center: Pt;
+  island?: MiamiIslandId;
+  density?: number;
+  pixels?: number;
+  inventoryTrees?: number;
+}
+export const loadIslands = (): Doc<MiamiIsland> => read<Doc<MiamiIsland>>('islands.json');
+export const loadIslandStreets = (): Doc<MiamiIslandStreet> => read<Doc<MiamiIslandStreet>>('island-streets.json');
+export const loadIslandFeatures = (): Doc<MiamiIslandFeature> => read<Doc<MiamiIslandFeature>>('island-features.json');
+export const loadIslandLandmarks = (): Doc<MiamiIslandLandmark> => read<Doc<MiamiIslandLandmark>>('island-landmarks.json');
+export const loadVegetationDensity = (): Doc<MiamiVegetationCell> => read<Doc<MiamiVegetationCell>>('vegetation-density.json');

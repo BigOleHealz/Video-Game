@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MIAMI_DATA_DIR } from './data';
+import { MIAMI_DATA_DIR, readPlaced } from './data';
 import { crossingBoxes, crossingPose, decodeCrossings, miamiCrossings, roadY, sectionAt, type CarriagewayData, type CrossingBox, type CrossingsData } from '../../../packages/shared/src/world/miami/crossings';
 import { MIAMI_CROSSINGS_DATA } from '../../../packages/shared/src/world/miami/crossings-data';
 
@@ -17,9 +17,9 @@ const read = (p: string): string => readFileSync(p, 'utf8');
 const MANIFEST = JSON.parse(read(join(MIAMI_DATA_DIR, '../../tools/miami/py/crossings-manifest.json'))) as { crossings: { carriageways: { id: string; names?: string[] }[] }[] };
 const NAMES = new Map(MANIFEST.crossings.flatMap((c) => c.carriageways.map((cw) => [cw.id, new Set(cw.names ?? [])] as const)));
 const DRIVABLE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'service', 'living_street']);
-const ALL = (JSON.parse(read(join(MIAMI_DATA_DIR, 'streets.json'))) as { items: Item[] }).items;
+const ALL = readPlaced<{ items: Item[] }>('streets.json').items;
 const items = new Map(ALL.map((it) => [it.id, it]));
-const FULL = JSON.parse(read(join(MIAMI_DATA_DIR, 'crossings.json'))) as CrossingsData;
+const FULL = readPlaced<CrossingsData>('crossings.json');
 type Full = CarriagewayData & { junctionsDropped?: [number, string][]; osmWays?: string[] };
 const low = FULL.crossings.flatMap((c) => c.carriageways.filter((cw) => (cw.deckProfile ?? c.deckProfile) === 'low')) as Full[];
 const built = miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA));
