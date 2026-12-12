@@ -697,7 +697,6 @@ export function miamiFurniturePoses(input: MiamiFurnitureInput): MiamiFurnitureL
     let ax = 0;
     let az = -1;
     let kerb = { x: w.x, z: w.z, dx: 1, dz: 0 };
-    let half = 0;
     if (street && line) {
       const n = line.nearest(w.x, w.z);
       const q = line.at(n.s);
@@ -706,7 +705,7 @@ export function miamiFurniturePoses(input: MiamiFurnitureInput): MiamiFurnitureL
       const l = Math.hypot(ax, az);
       if (l > 1e-6) [ax, az] = [ax / l, az / l];
       else [ax, az] = [-q.dz, q.dx];
-      half = street.widthM / 2;
+      const half = street.widthM / 2;
       kerb = { x: q.x - ax * half, z: q.z - az * half, dx: q.dx, dz: q.dz };
     }
     const yaw = furnitureYaw(ax, az);

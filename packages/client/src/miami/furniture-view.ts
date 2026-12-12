@@ -18,14 +18,14 @@ import { furnitureAtlas } from './furniture-atlas';
  *
  * Ranges: the tier's furnitureRange (Low 50, Medium 120; High's unlimited range capped at HIGH_RANGE here: the city's
  * few hundred items can all draw, Miami's tens of thousands can't), the shelters 150 on Low and 300 up (they're big),
- * and the meters 30 on Low (one every 6.7 m along Downtown's commercial blocks: the most numerous small item). Low draws
+ * and the meters 30 on Low and 60 up (one every 6.7 m along Downtown's commercial blocks: the most numerous small item). Low draws
  * its meters from the kit (about 50 triangles) in place of the model's 600: Downtown's corners show 30 at once.
  *
  * Everything it makes (instanced meshes, the kit's geometries, its material, the atlas) is freed by dispose(); the
  * models' geometries and materials are the asset library's.
  */
 
-/** The models reused for four kinds (manifest ids), and the LOD Low draws. */
+/** The models reused for four kinds (manifest ids): LOD 0 on High, LOD 1 below (the city's dressing does the same). */
 const MODELS: Partial<Record<MiamiFurnitureKind, string>> = {
   bench: 'props/street/bench',
   bin: 'props/street/bin',
@@ -37,8 +37,8 @@ const MODEL_TURN: Partial<Record<MiamiFurnitureKind, number>> = { bench: Math.PI
 
 /** A shelter draws this far (m): Low, then Medium and up (the ticket's). */
 const SHELTER_RANGE = { low: 150, other: 300 } as const;
-/** Meters on Low (kit-built there) draw only this near (m). */
-const LOW_METER_RANGE = 30;
+/** Meters draw only this near (m): Low (kit-built there), then Medium and up (the most numerous small item). */
+const METER_RANGE = { low: 30, other: 60 } as const;
 /** High's furniture range here (m): its own is unlimited. */
 const HIGH_RANGE = 250;
 /** The instances are picked again once the camera has moved this far (m). */
@@ -93,7 +93,7 @@ export class MiamiFurnitureView {
     this.group.name = 'miami-furniture';
     const low = quality.tier === 'low';
     const base = Math.min(quality.furnitureRange, HIGH_RANGE);
-    const rangeOf = (k: MiamiFurnitureKind): number => (k === 'bus-shelter' ? (low ? SHELTER_RANGE.low : SHELTER_RANGE.other) : k === 'parking-meter' && low ? Math.min(base, LOW_METER_RANGE) : base);
+    const rangeOf = (k: MiamiFurnitureKind): number => (k === 'bus-shelter' ? (low ? SHELTER_RANGE.low : SHELTER_RANGE.other) : k === 'parking-meter' ? Math.min(base, low ? METER_RANGE.low : METER_RANGE.other) : base);
     this.maxRange = Math.max(...MIAMI_FURNITURE_KINDS.map(rangeOf));
     // The kit-built kinds: one material over the atlas, glowing where the geometry says at night.
     const kitMaterial = this.kitMaterial();
@@ -121,7 +121,7 @@ export class MiamiFurnitureView {
       if (!assets?.has(id) || (low && LOW_KIT_BUILDERS[kind])) continue;
       this.pending++;
       void assets
-        .gltf(id, low ? 1 : 0)
+        .gltf(id, quality.tier === 'high' ? 0 : 1)
         .then((gltf) => {
           if (this.disposed) return;
           gltf.scene.updateMatrixWorld(true);
