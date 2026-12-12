@@ -106,9 +106,9 @@ describe('the Miami zone (docs/MIAMI-ISLAND.md, MI1)', () => {
     room.dispose();
   }, 180_000);
 
-  it('never drops a player through a pier: from each marina link they walk straight out along it from the first tick (#1510)', async () => {
+  it('never drops a player through a pier: from each marina link they walk straight out along it from the first tick (#1510, #1511)', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
-    for (const id of ['miami-marina']) {
+    for (const id of ['miami-marina', 'miamarina']) {
       await room.prepareStart(id);
       const start = room.startAt(id)!;
       expect(start.sea, id).toBe(false);
