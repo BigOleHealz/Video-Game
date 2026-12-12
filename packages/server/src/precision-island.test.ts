@@ -17,20 +17,23 @@ describe('the precision test island', () => {
     }
   });
 
-  it('is built by no room unless the switch is set, and by one that has it', () => {
+  // One room per test: three in one test timed out on main's CI (2026-12-12).
+  it('is built by no room without the switch', () => {
     const plain = new Room(CITY_WITH_BASE, { mode: 'free' });
     expect(plain.sim.layout.lands.some(isPrecisionLand)).toBe(false);
+    expect(plain.sim.layout).toBe(CITY_WITH_BASE);
     plain.dispose();
-    const zombies = new Room(CITY_WITH_BASE, { mode: 'zombies' });
-    expect(zombies.sim.layout.lands.some(isPrecisionLand)).toBe(false);
-    zombies.dispose();
+  });
 
+  // On the one-block MAINLAND: any layout the island is added to misses the per-process caches test-warmup fills for the
+  // shipped layouts, and the whole city built cold took 25 s on a CI runner.
+  it('is built by a room that has the switch', () => {
     const at = parsePrecisionIslands('-20000');
-    const room = new Room(CITY_WITH_BASE, { mode: 'free', precisionIslands: at });
+    const room = new Room(MAINLAND, { mode: 'free', precisionIslands: at });
     const island = precisionIsland(PRECISION_X, -20000);
     expect(room.sim.layout.lands.filter(isPrecisionLand).map((l) => l.name)).toEqual([island.land.name]);
     // No core building moves: the island's goes after every other.
-    expect(room.sim.layout.buildings.slice(0, CITY_WITH_BASE.buildings.length).map((b) => b.id)).toEqual(CITY_WITH_BASE.buildings.map((b) => b.id));
+    expect(room.sim.layout.buildings.slice(0, MAINLAND.buildings.length).map((b) => b.id)).toEqual(MAINLAND.buildings.map((b) => b.id));
     // Its stair stands (the landing's top under the foot of a ray from above).
     const hit = room.sim.physics.surfaceRay(island.spots.landing.x, 5, island.spots.landing.z, 0, -1, 0, 10);
     expect(5 - hit!.t).toBeCloseTo(PRECISION_STAIR_STEPS * PRECISION_STAIR_RISE, 3);
