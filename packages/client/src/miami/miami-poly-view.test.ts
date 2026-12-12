@@ -4,7 +4,7 @@ import { decodeBlockout, Destruction, MAINLAND, miamiBaseY, POLY_INDEX, type Chu
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
 import { MiamiBlockoutView } from './miami-blockout-view';
-import { brokenEdges, FACE, FACE_LOOSE, polyBlock, polyMesh, polyVisible, type PolyMesh } from './miami-poly-mesh';
+import { brokenEdges, FACE, FACE_LOOSE, polyBlock, polyMesh, polyMeshBuild, polyVisible, SLICE, type PolyMesh } from './miami-poly-mesh';
 import { MiamiPolyView } from './miami-poly-view';
 
 const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
@@ -463,8 +463,17 @@ describe("the cut buildings' view (F6 #1574)", () => {
     view.buildAll();
     expect(view.counts).toMatchObject({ meshes: ids.length, pending: 0 });
     expect(blockout.cutCount).toBe(ids.length);
-    // No step of a build is long: a slice of chunks at a time (a generous bound; measured about 0.3 ms).
-    expect(view.timing.step).toBeLessThan(25);
+    // No step of a build is long: it stops after every slice of chunks (counted, not timed: a clock is no judge on a
+    // loaded test box), and the view kept each step's time for the readout.
+    const tower = buildings[4]!;
+    const chunks = dest.chunksOf(tower);
+    const job = polyMeshBuild(d, tower, chunks, miamiBaseY(d, tower.poly!.b, null));
+    let stops = 0;
+    while (!job.next().done) stops++;
+    expect(chunks.length).toBeGreaterThan(SLICE * 20);
+    expect(stops).toBeGreaterThanOrEqual(Math.floor((chunks.length - 1) / SLICE));
+    expect(view.timing.step).toBeGreaterThan(0);
+    expect(view.timing.built).toBe(ids.length);
     view.dispose();
     expect(blockout.cutCount).toBe(0);
     blockout.dispose();

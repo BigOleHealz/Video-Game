@@ -351,7 +351,7 @@ export function polyTone(d: MiamiBlockout, b: number): THREE.Color {
 }
 
 /** How many chunks polyMeshBuild cuts between yields. */
-const SLICE = 24;
+export const SLICE = 24;
 
 /**
  * Builds a cut building's mesh arrays, a slice of chunks at a time (each `yield` is a place to stop for the frame).
