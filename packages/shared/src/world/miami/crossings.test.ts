@@ -344,7 +344,9 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
           const v = o.viaduct;
           for (let j = 0; j + 1 < v.points.length; j++) {
             const [p, q] = [v.points[j]!, v.points[j + 1]!];
-            if (toSeg(b.x, b.z, p.x, p.z, q.x, q.z) >= v.width / 2 + REACH) continue;
+            const lim = v.width / 2 + REACH;
+            if (b.x < Math.min(p.x, q.x) - lim || b.x > Math.max(p.x, q.x) + lim || b.z < Math.min(p.z, q.z) - lim || b.z > Math.max(p.z, q.z) + lim) continue;
+            if (toSeg(b.x, b.z, p.x, p.z, q.x, q.z) >= lim) continue;
             expect(Math.min(p.h, q.h), `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} in ${o.data.id}`).toBeGreaterThan(top);
           }
         }
@@ -352,8 +354,13 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
         piers++;
         // The bake's rule (crossings_bake.py pier_clear, PIER_HEADROOM): wherever the deck's soffit is half a metre or more
         // over the street, a car could pass under it there, so no column stands in it.
-        for (const [ax, az, bx, bz, half] of strips)
-          expect(toSeg(b.x, b.z, ax, az, bx, bz) < half + REACH && top > PIER_HEADROOM, `${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} on a street`).toBe(false);
+        if (top <= PIER_HEADROOM) continue;
+        for (const [ax, az, bx, bz, half] of strips) {
+          const lim = half + REACH;
+          // Further than `lim` in plan on either axis: not in this strip (a cheap reject; the strips are thousands).
+          if (b.x < Math.min(ax, bx) - lim || b.x > Math.max(ax, bx) + lim || b.z < Math.min(az, bz) - lim || b.z > Math.max(az, bz) + lim) continue;
+          if (toSeg(b.x, b.z, ax, az, bx, bz) < lim) expect.fail(`${m.data.id} pier at ${b.x.toFixed(0)},${b.z.toFixed(0)} on a street`);
+        }
       }
     expect(piers).toBeGreaterThan(10);
   });
@@ -383,9 +390,11 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
           const p = va.points[i]!;
           for (let j = 0; j + 1 < vb.points.length; j++) {
             const [q, r] = [vb.points[j]!, vb.points[j + 1]!];
+            const lim = (va.width + vb.width) / 2;
+            if (p.x < Math.min(q.x, r.x) - lim || p.x > Math.max(q.x, r.x) + lim || p.z < Math.min(q.z, r.z) - lim || p.z > Math.max(q.z, r.z) + lim) continue;
             const [vx, vz] = [r.x - q.x, r.z - q.z];
             const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
-            if (Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t) > (va.width + vb.width) / 2) continue;
+            if (Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t) > lim) continue;
             const h = q.h + (r.h - q.h) * t;
             // a over b: its underside over b's road; level with it, they're one road (a junction or a twin, tested above).
             if (p.h - va.depth > h) {
