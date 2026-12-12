@@ -699,6 +699,8 @@ def write_register(doc: dict) -> None:
           f"- **Sources dropped:** {doc['meta']['dropped'].get('genericCategoryUrls', 0)} generic Commons category links "
           "(view-type labels such as `Category:hotel_lobby`, not about the building); "
           f"{doc['meta']['dropped'].get('countyUrls', 0)} county URLs.",
+          "- **Data plot:** `--plot DIR` draws South Beach 5th-18th Street with every landmark footprint by game name and the point "
+          "sites with their uncertainty (#1333's is in the project files, `miami-island/data/d1b-sb-additions/`).",
           CLOSE_MARK]
     text = DOC_FILE.read_text("utf-8")
     block = "\n".join(L) + "\n"

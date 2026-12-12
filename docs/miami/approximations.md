@@ -1087,6 +1087,7 @@ The 28 additions of Codex handoff 2 and the three height supplements. Footprints
 - **Kill Your Idol / Lost Weekend (integration check):** the Overture places at 222 and 218 Española Way stand 1.07 m and 0.9 m from `sb-w381111127`, the footprint both rows hold, on the Washington-to-Collins block east of the pedestrian block. Confirmed.
 - **Names (owner may veto):** new parodies The Cressent (Crescent), The Shellborne (Shelborne), The Sagamoor (Sagamore) and The Fillmoor at the Jackie Gleason Theater (the Fillmore brand; the city-owned theatre keeps its real name). The rest are the decided Deco names. Real names kept: Netherland and Hispaniola (residential), Lincoln Theatre (historic name, no occupant brand), Española Way (street), Post Office, Ocean Rescue HQ and the ten stations (public). The Brickell Waldorf Astoria's future parody may not reuse "Wallsdorf" (a test holds it).
 - **Sources dropped:** 13 generic Commons category links (view-type labels such as `Category:hotel_lobby`, not about the building); 0 county URLs.
+- **Data plot:** `--plot DIR` draws South Beach 5th-18th Street with every landmark footprint by game name and the point sites with their uncertainty (#1333's is in the project files, `miami-island/data/d1b-sb-additions/`).
 <!-- codex-sb-landmarks:end -->
 
 <!-- codex-water:begin (tools/miami/py/codex_water.py rewrites this block) -->
