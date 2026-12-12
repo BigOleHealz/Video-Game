@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { setCausticSun } from './reef/water-light';
 import { releaseClone } from './release';
 import { bleedsOnGround, HIT_REACTION_TIME, pushInCar, seatReaction, type SeatReaction } from './seat-reaction';
-import { withMiamiTestBlock, DISTRICT_REACH, DISTRICT_SLACK, districtDistance, type DestructibleBuilding } from '@game/shared';
+import { addPrecisionStatics, parsePrecisionIslands, withPrecisionIslands, withMiamiTestBlock, DISTRICT_REACH, DISTRICT_SLACK, districtDistance, type DestructibleBuilding } from '@game/shared';
 import { CAYO_PILAR, CAYO_PILAR_NAME, CAYO_PILAR_ROADS, PILAR_RAMP_ROADS } from '@game/shared';
 import { miamiDataMismatch, MIAMI_PREDICT_REACH, MIAMI_RANGE, MIAMI_RANGE_SLACK, MIAMI_TILE_SLACK, MIAMI_ZONE_REACH, miamiCoastReady, miamiDistance, type ZoneCrossings } from '@game/shared';
 import type { BlockoutColliders } from '@game/shared/miami-blockout-physics';
@@ -552,7 +552,10 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   loading.step('renderer');
   // Every room's world: the city with the military island.
   // VITE_MIAMI_TEST_BLOCK=1 (local testing, with MIAMI_TEST_BLOCK=1 on the server): the lazy-destruction test block in Miami.
-  const layout = import.meta.env.VITE_MIAMI_TEST_BLOCK === '1' ? withMiamiTestBlock(CITY_WITH_BASE) : CITY_WITH_BASE;
+  // VITE_PRECISION_ISLAND=-15000,-20000 (world z, or "all"; local testing, with PRECISION_ISLAND the same on the server):
+  // the precision gate's throwaway test islands far north of the map (#1645, shared/world/precision-island.ts).
+  const precisionIslands = parsePrecisionIslands(import.meta.env.VITE_PRECISION_ISLAND);
+  const layout = withPrecisionIslands(import.meta.env.VITE_MIAMI_TEST_BLOCK === '1' ? withMiamiTestBlock(CITY_WITH_BASE) : CITY_WITH_BASE, precisionIslands);
   /** Its bridges, in the order the room's bridge states come in (bridge.ts bridgesOf). */
   const spans = layout.lands.filter((l) => l.kind === 'bridge').map(bridgeSpec);
   const params = new URLSearchParams(location.search);
@@ -614,6 +617,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
   await initPhysics();
   // Far isles' ground (the keys, Sawgrass Island, Isla Larga) is built for prediction as we near them (gameFrame).
   const sim = new Simulation(layout, { deferIsles: true });
+  addPrecisionStatics(sim.physics, precisionIslands);
   const destructionView = new DestructionView(sim.destruction, profile.maxDebris);
   /** Collapsed buildings' rubble mounds and dust (collapse-view.ts); made once the effects are (below). */
   let collapseView: CollapseView | null = null;

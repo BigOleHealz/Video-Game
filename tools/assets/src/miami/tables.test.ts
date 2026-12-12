@@ -10,7 +10,7 @@ import { MiamiPlaces, MiamiPlacesTable, placesMeta, placesTileKey } from '../../
 import { tileAt, tileKey } from '../../../../packages/shared/src/world/miami/grid';
 import { readMiamiLamps } from '../../../../packages/shared/src/world/miami/lamps-table';
 import { MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES } from '../../../../packages/shared/src/world/miami/street-lights';
-import { MIAMI_ORIGIN } from '../../../../packages/shared/src/world/miami/frame';
+import { MIAMI_ORIGIN, miamiToWorld } from '../../../../packages/shared/src/world/miami/frame';
 import { EXTRA_SHIPPED_DATA } from '../../../miami/src/data-hash';
 import { encodeColumns, sourcesSha256, writeMiamiTable } from './container';
 import { MIAMI_TABLES } from './registry';
@@ -179,12 +179,14 @@ describe('Miami tables (#1551)', () => {
       lookup.addTile(placesTileKey(tx, tz), got);
     }
     expect(table.tile(placesTileKey(9999, 9999))).toEqual([]);
-    // A packet-local tile index plus the origin's tile is the world tile the footprint's owner point is in.
+    // A packet-local tile index plus the origin's tile is the world tile the footprint's owner point (packet-local in
+    // buildings.json, placed through the frame) is in.
     const b = (JSON.parse(readFileSync(join(repo, 'assets/miami/buildings.json'), 'utf8')) as { items: { id: string; owner: [number, number] }[] }).items;
     const owner = new Map(b.map((x) => [x.id, x.owner]));
     for (const p of src.slice(0, 200).filter((q) => q.buildingId)) {
-      const o = owner.get(p.buildingId!)!;
-      const t = tileAt(o[0], o[1]);
+      const [x, z] = owner.get(p.buildingId!)!;
+      const o = miamiToWorld(x, z);
+      const t = tileAt(o.x, o.z);
       expect(placesTileKey(p.tile[0], p.tile[1])).toBe(tileKey(t.tx, t.tz));
     }
     // Five footprints: Ocean Drive, Washington Avenue, Lincoln Road, Mary Brickell Village and Brickell Avenue.

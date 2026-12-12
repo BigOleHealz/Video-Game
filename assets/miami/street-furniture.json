@@ -44,9 +44,19 @@
    "sha256": "1de14526bf48b655",
    "rows": 155
   },
-  "frame": {
-   "units": "metres",
-   "coords": "packet-local (world = local + MIAMI_ORIGIN); x east, z south"
+  "frame": "packet-local",
+  "packetFrame": {
+   "origin": "Ocean Drive and 5th Street",
+   "originLonLat": [
+    -80.1319218209989,
+    25.7746580174803
+   ],
+   "originUtm17n": [
+    587042.3982486561,
+    2851015.7623790684
+   ],
+   "rule": "packet-local metres: x = UTM_E - originE (east), z = originN - UTM_N (south), UTM 17N; world = local + its segment's origin (tools/miami/py/frame.py SEGMENTS, shared world/miami/frame.ts)",
+   "units": "metres"
   },
   "rules": {
    "pointStreetM": 15.0,

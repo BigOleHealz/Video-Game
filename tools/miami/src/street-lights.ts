@@ -15,7 +15,7 @@ import { MIAMI_BLOCKOUT_DATA } from '../../../packages/shared/src/world/miami/bl
 import type { MiamiStreetFurnitureTable } from '../../../packages/shared/src/world/miami/furniture';
 import { miamiToLocal } from '../../../packages/shared/src/world/miami/frame';
 import { MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES, miamiLampPoses, type MiamiLampStreet } from '../../../packages/shared/src/world/miami/street-lights';
-import { MIAMI_DATA_DIR } from './data';
+import { MIAMI_DATA_DIR, readPlaced } from './data';
 
 export const STREET_LIGHTS_FILE = join(MIAMI_DATA_DIR, 'street-lights.json');
 
@@ -40,7 +40,7 @@ const r2 = (v: number): number => Math.round(v * 100) / 100;
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 export function computeStreetLights(): StreetLightsDoc {
-  const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: MiamiLampStreet[] }).items;
+  const streets = readPlaced<{ items: MiamiLampStreet[] }>('streets.json').items;
   const furniture = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'street-furniture.json'), 'utf8')) as MiamiStreetFurnitureTable;
   const lamps = miamiLampPoses({ streets, furniture, blockout: decodeBlockout(MIAMI_BLOCKOUT_DATA) });
   const counts: Record<string, number> = {};
@@ -52,7 +52,7 @@ export function computeStreetLights(): StreetLightsDoc {
   return {
     meta: {
       generator: 'tools/miami/src/street-lights.ts (packages/shared/src/world/miami/street-lights.ts miamiLampPoses)',
-      frame: 'packet-local metres (world = local + MIAMI_ORIGIN)',
+      frame: 'packet-local',
       sources: ['assets/miami/streets.json', 'assets/miami/street-furniture.json', 'packages/shared/src/world/miami/blockout-data.ts'],
       note: 'Placement by rule (#1440): the 22 mapped OpenStreetMap lamps at their places, defaults per street section or class elsewhere. Estimates: docs/miami/approximations.md, Street lights.',
       columns: ['x', 'z', 'yaw', 'type', 'tint', 'span', 'mapped'],

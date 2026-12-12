@@ -12,10 +12,10 @@ Reads (docs/MIAMI-ISLAND.md sections 5 and 6):
 Writes:
   tools/miami/.cache/footprints.json       intermediate, local metres (not shipped directly)
   tools/miami/.cache/building-parts.json   intermediate, local metres
-  assets/miami/streets.json                world metres (local + MIAMI_ORIGIN), roads and paths
-  assets/miami/rail.json                   world metres, rail segments
-  assets/miami/landuse.json                world metres, parks, sand, grass, water, land, piers, bridges...
-  assets/miami/shoreline.json              world metres, NOAA CUSP simplified to 0.5 m
+  assets/miami/streets.json                packet-local metres (#1644), roads and paths
+  assets/miami/rail.json                   packet-local metres, rail segments
+  assets/miami/landuse.json                packet-local metres, parks, sand, grass, water, land, piers, bridges...
+  assets/miami/shoreline.json              packet-local metres, NOAA CUSP simplified to 0.5 m
 
 Winding: every polygon outer ring is counter-clockwise as seen on a normal north-up map (x east to the right, z south
 downward on screen), holes clockwise. In raw (x, z) numbers that is a NEGATIVE shoelace sum
@@ -153,12 +153,10 @@ def wrap(items, source, extra=None, license_=LICENSE):
         "license": license_,
         "release": RELEASE,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "frame": {
-            "units": "metres", "coords": "world (local + MIAMI_ORIGIN)", "miamiOrigin": list(frame.MIAMI_ORIGIN),
-            "local": "x = E - ORIGIN_E, z = ORIGIN_N - N, UTM 17N (EPSG:26917)",
-            "originLonLat": list(frame.ORIGIN_LON_LAT), "originE": frame.ORIGIN_E, "originN": frame.ORIGIN_N,
-            "winding": "polygon outer rings counter-clockwise on a north-up map (negative shoelace in raw x,z), holes clockwise, no closing point",
-        },
+        "frame": frame.FRAME,
+        "packetFrame": frame.packet_frame(
+            units="metres",
+            winding="polygon outer rings counter-clockwise on a north-up map (negative shoelace in raw x,z), holes clockwise, no closing point"),
     }
     if extra:
         meta.update(extra)
@@ -388,7 +386,7 @@ def strip_defaults(item):
 
 def build_segments():
     rows = of.load("transportation", "segment").to_pylist()
-    dx, dz = frame.MIAMI_ORIGIN
+    dx, dz = 0.0, 0.0              # packet-local (#1644): the generators place the data through the frame
     conn_index, conn_table = {}, []
 
     def cidx(cid):
@@ -481,7 +479,7 @@ LU_DEFAULTS = {"theme": "base", "name": None, "holes": [], "subtype": None}
 
 
 def build_landuse(simplify_m: float):
-    dx, dz = frame.MIAMI_ORIGIN
+    dx, dz = 0.0, 0.0              # packet-local (#1644): the generators place the data through the frame
     items, counts = [], Counter()
     for typ in ("land_use", "water", "land", "infrastructure"):
         for r in of.load("base", typ).to_pylist():
@@ -530,7 +528,7 @@ def build_landuse(simplify_m: float):
 # ---------------------------------------------------------------- shoreline
 
 def build_shoreline():
-    dx, dz = frame.MIAMI_ORIGIN
+    dx, dz = 0.0, 0.0              # packet-local (#1644): the generators place the data through the frame
     src = json.loads(frame.packet_file("shoreline-cusp.geojson").read_text())
     items = []
     for f in src["features"]:

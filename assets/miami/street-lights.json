@@ -1,7 +1,7 @@
 {
   "meta": {
     "generator": "tools/miami/src/street-lights.ts (packages/shared/src/world/miami/street-lights.ts miamiLampPoses)",
-    "frame": "packet-local metres (world = local + MIAMI_ORIGIN)",
+    "frame": "packet-local",
     "sources": [
       "assets/miami/streets.json",
       "assets/miami/street-furniture.json",
