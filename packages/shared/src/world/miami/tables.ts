@@ -34,7 +34,7 @@ export const HEADER_BYTES = 44;
 export const SECTION_ENTRY_BYTES = 16;
 
 /** The tables `pnpm assets` builds (tools/assets/src/miami/registry.ts). Game code names a table only by its id. */
-export const MIAMI_TABLE_IDS = ['miami/ground', 'miami/bathymetry'] as const;
+export const MIAMI_TABLE_IDS = ['miami/ground', 'miami/bathymetry', 'miami/places'] as const;
 export type MiamiTableId = (typeof MIAMI_TABLE_IDS)[number];
 
 /** A table's manifest entry (dist-assets/manifest.json `miami`). */
