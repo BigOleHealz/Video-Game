@@ -156,6 +156,9 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'venetian', name: 'Miami: Venetian Causeway, its west bridge', ...mi(-5077, -1643), look: mi(-4100, -1700) },
   { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river, from its south end', ...mi(-5820, 701), look: mi(-5817, 564) },
   { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, at the foot of the William Powell Bridge', ...mi(-5869, 3178), look: mi(-5279, 3164) },
+  // The river's low bascule bridges (F7 #1575): on the Brickell bank south of SW 1st Street, looking up the river at the
+  // SW 1st Street bridge's leaves with West Flagler's behind it and I-95 over the far bank.
+  { id: 'miami-river-bridges', name: 'Miami: the river\'s bascule bridges, SW 1st Street and Flagler, from the Brickell bank', ...mi(-6886, 342), look: mi(-6882, 222) },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },
