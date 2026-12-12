@@ -30,11 +30,11 @@
   "lidarTraces": "NOAA OCM dataset 10338, 2021 Miami-Dade ITD Lidar (InPort 76028, CC0 1.0): class-6 returns traced at 1 m (tools/miami/py/lidar_trace.py, #1337) where no OpenStreetMap footprint covers the roof"
  },
  "counts": {
-  "buildings": 9951,
+  "buildings": 9980,
   "parts": 447,
   "landmarks": 101,
   "heightSources": {
-   "lidar-2021": 9538,
+   "lidar-2021": 9567,
    "osm-height": 225,
    "estimate": 174,
    "published": 7,
@@ -55,6 +55,6 @@
    "lofty-brickell",
    "mandarin-oriental-miami"
   ],
-  "lidarTraces": 539
+  "lidarTraces": 568
  }
 }

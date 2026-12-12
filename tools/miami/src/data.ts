@@ -69,6 +69,19 @@ export interface MiamiBuilding {
   /** LiDAR traces only: the traced outline's area (m²) and the 2021 class-6 returns inside it. */
   traceAreaM2?: number;
   traceClass6Points?: number;
+  /**
+   * LiDAR traces only. Absent: squared (every corner 90° or straight, except where the trace meets a neighbour's wall:
+   * it is cut by that footprint, so the shared wall is the neighbour's own). `oblique`: the roof has a curved or
+   * diagonal wall of 12 m or more, so its outline is the Douglas-Peucker raster outline with its near-axis edges
+   * squared.
+   */
+  traceShape?: 'oblique';
+  /**
+   * LiDAR traces only: the id of the OSM building in buildings.json this trace continues. The trace lies within 1.5 m
+   * of that footprint and its roof within 1.5 m of that building's roof: the rest of a building OSM draws too small.
+   * Island builds merge it into that building (one massing, that building's facade) instead of building a second box.
+   */
+  extends?: string;
 }
 
 /** `buildings.json` `meta.lidarTraces` (#1337): the method's constants and each traced island's roof coverage. */

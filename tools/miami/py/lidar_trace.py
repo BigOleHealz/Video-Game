@@ -16,16 +16,30 @@ Method (README "LiDAR-traced footprints"; every constant is below):
     4. 4-connected components of at least MIN_AREA_M2 whose point-on-surface islands.py tags with the island and whose
        centroid lies inside the Miami sea, with at least MIN_LAND_SHARE on the island's land (ships at berths are not
        buildings), are kept.
-    5. Outline: the component's dominant orientation (the angle mod 90° most of its outline length lies within
-       SQUARE_DEG of), then its own returns rasterised again at 1 m in that orientation's frame (so walls run along the
-       cells), marching squares at 0.5, Douglas-Peucker DP_M and squaring: edges within SQUARE_DEG of the orientation
-       snap to it, so the corners between them are exactly 90° (runs of one axis under 2 * DP_M apart merge; skewed
-       runs under CHAMFER_M between snapped edges, the corners a raster rounds, go). Kept where it stays within
-       SQUARE_MAX_MOVE_M of the first outline, else the first outline squared. Holes of at least MIN_HOLE_M2 stay.
-    6. Height: lidar.py's MI0 method on the traced outline (class-6 P90 inside, 2 m in, minus class-2 P50 in a 3-12 m
-       ring); traces under MIN_ROOF_M or with no ground are dropped. A trace overlapping a shipped footprint by more than
-       MAX_OSM_OVERLAP of its own area is dropped (no doubles with #1335).
-    7. Ids by island, ordered by centroid (north to south, then west to east). Outlines are moved back by the LiDAR
+    5. Levels (#1337 review): the component's returns are rasterised again at 1 m in its dominant orientation's
+       frame (the angle mod 90° most of its free outline length lies within SQUARE_DEG of; edges beside a shipped
+       footprint follow its cut and do not count), each cell's roof height (median, gaps filled, 3x3 median) is
+       taken, and cells are joined where neighbours differ by under CELL_STEP_M: a wall between decks cuts them.
+       Pieces under MIN_LEVEL_M2 (stair and lift housings, plant rooms) join their neighbour; neighbours whose
+       median heights differ by under STEP_M join. Each level is its own trace, with its own height.
+    6. Outline of a level (shape_level): its oriented rectangle where it is small (RECT_M2) or fills RECT_FILL of
+       it; else its cell edges, grown GROW cells into the roof under the shipped footprints' buffer and into the
+       higher levels, simplified rectilinear (rectilinear(): jogs under JOG_M go, shortest first, a step becoming
+       one wall at its length-weighted level, so every corner stays 90°); where a free wall of OBLIQUE_WALL_M runs
+       off the axes (curved or diagonal buildings) it is the Douglas-Peucker outline instead, flagged
+       `traceShape: 'oblique'`. A level that comes out oblique is tried again in its own orientation. Every outline
+       is set in by EDGE_INSET_M (a cell any return falls in reaches half a cell past the wall on average) and stays
+       within RECT_MOVE_M of its cells.
+    7. AC6: a level whose own traced cells overlap shipped footprints by more than MAX_OSM_OVERLAP of their area is
+       dropped (against_shipped); the rest are cut by the shipped footprints, the higher levels and the traces
+       before them (clip_to_free), so no trace overlaps another footprint and the walls they share coincide; pieces
+       under MIN_AREA_M2 or under MIN_WIDTH_M wide go.
+    8. Height (finish): lidar.py's MI0 method, class-6 P90 inside the shipped outline (2 m in) minus the class-2
+       P50 in a 3-12 m ring round the whole roof (all its levels: round an upper level the ring would land on the
+       deck below), with MI0's lidarFlags and roofTopM. Traces under MIN_ROOF_M are dropped. A trace within
+       EXTENDS_NEAR_M of an OSM footprint whose roof is within EXTENDS_ROOF_M of its own carries `extends: <id>`:
+       the rest of a building OSM draws too small, for the island builds to merge into it.
+    9. Ids by island, ordered by centroid (north to south, then west to east). Outlines are moved back by the LiDAR
        SHIFT into the OSM frame of every other footprint, then placed (world = local + MIAMI_ORIGIN, 0.01 m).
 
 Coverage (AC3): per island, the share of its class-6 roof cells (step 2, before the closing, on the land buffered
@@ -77,9 +91,27 @@ MIN_HOLE_M2 = 50.0            # smallest courtyard kept (smaller gaps are dark r
 MIN_LAND_SHARE = 0.5          # share of a component's cells on the island's land
 DP_M = 0.5                    # Douglas-Peucker tolerance
 SQUARE_DEG = 10.0             # edges this close to the dominant orientation snap to it
-CHAMFER_M = 3.0               # skewed edges shorter than this in all between two snapped ones: a rounded corner
-SQUARE_MAX_MOVE_M = 1.5       # squaring is kept where it moves the outline at most this far (else unsquared)
+CHAMFER_M = 3.0               # oblique outlines: skewed edges shorter than this in all between two snapped ones go
+SQUARE_MAX_MOVE_M = 1.5       # oblique outlines: snapping is kept where it moves the outline at most this far
 MIN_ROOF_M = 2.5              # roofM (MI0 method) below this: dropped
+STEP_M = 2.5                  # roof levels this far apart (median heights) are separate traces
+CELL_STEP_M = 1.25            # neighbouring cells this far apart are cut when splitting levels (a wall, or the cells
+                              # straddling one; a pitched roof or a ramp rises less from cell to cell)
+MIN_LEVEL_M2 = 100.0          # a level smaller than this (or under 3 cells wide) joins its neighbour: stair and
+                              # lift housings, plant rooms, cabanas on a deck
+JOG_M = 2.0                   # rectilinear edges shorter than this are jogs and go
+RECT_M2 = 60.0                # levels smaller than this are their oriented rectangle
+RECT_FILL = 0.85              # ... and so are those filling this share of it
+RECT_MOVE_M = 2.0             # ... and every squared outline stays this close to its cells (Hausdorff; = JOG_M)
+AVOID_M = 2.5                 # outline edges this close to a shipped footprint do not set the orientation
+GROW = 3                      # cells a level grows into its neighbours (the 1 m buffer and 2 m into a shipped
+                              # footprint, or a higher level) before it is cut by them: walls meet wall to wall
+OBLIQUE_WALL_M = 12.0         # a free wall this long more than SQUARE_DEG off the axes: the outline is oblique
+OBLIQUE_DP_M = 1.0            # Douglas-Peucker tolerance of an oblique outline
+EDGE_INSET_M = 0.5            # half a cell: a cell any return falls in reaches past the wall by this on average
+MIN_WIDTH_M = 2.0             # pieces left by clipping that are thinner than this everywhere go
+EXTENDS_NEAR_M = 1.5          # a trace this close to an OSM footprint ...
+EXTENDS_ROOF_M = 1.5          # ... whose roof is within this of its own continues that building (`extends`)
 MAX_OSM_OVERLAP = 0.10        # a trace overlapping shipped footprints by more than this share of its area is dropped
 MARGIN_M = 100.0              # raster margin around an island's land
 COVERAGE_TARGET = 0.9
@@ -252,21 +284,6 @@ def signed_area(ring) -> float:
 # ---------------------------------------------------------------- outline shaping
 
 
-def dominant_angle(ring) -> float:
-    """Length²-weighted mean edge direction mod 90° (radians, in [-pi/4, pi/4))."""
-    c = s = 0.0
-    n = len(ring)
-    for i in range(n):
-        x0, y0 = ring[i]
-        x1, y1 = ring[(i + 1) % n]
-        dx, dy = x1 - x0, y1 - y0
-        w = dx * dx + dy * dy
-        a = math.atan2(dy, dx)
-        c += w * math.cos(4 * a)
-        s += w * math.sin(4 * a)
-    return math.atan2(s, c) / 4
-
-
 def _line_x(p, q, y):
     (x0, y0), (x1, y1) = p, q
     if abs(y1 - y0) < 1e-9:
@@ -360,18 +377,25 @@ def square_ring(ring, theta):
     return [(x * ct - y * st, x * st + y * ct) for x, y in out]
 
 
-def best_angle(poly: Polygon) -> float:
+def best_angle(poly: Polygon, avoid=None) -> float:
     """The component's dominant orientation (radians, in [-pi/4, pi/4)): the angle mod 90° that the most outline
     length (of its 1 m Douglas-Peucker outline) lies within SQUARE_DEG of, refined to those edges' length²-weighted
-    mean. Searched in 0.5° steps; ties to the smaller angle."""
+    mean. Edges whose middle lies in `avoid` (beside a shipped footprint, where the outline follows its cut) do not
+    count unless nothing else is left. Searched in 0.5° steps; ties to the smaller angle."""
     g = poly.simplify(1.0, preserve_topology=True)
     ring = list((g if g.geom_type == "Polygon" else poly).exterior.coords)[:-1]
-    edges = []
+    edges, cut = [], []
     for i in range(len(ring)):
         (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
         ln = math.hypot(x1 - x0, y1 - y0)
         if ln > 0:
-            edges.append((math.degrees(math.atan2(y1 - y0, x1 - x0)) % 90.0, ln))
+            e = (math.degrees(math.atan2(y1 - y0, x1 - x0)) % 90.0, ln)
+            if avoid is not None and avoid.contains(shapely.Point((x0 + x1) / 2, (y0 + y1) / 2)):
+                cut.append(e)
+            else:
+                edges.append(e)
+    if sum(l for _, l in edges) < 0.25 * sum(l for _, l in edges + cut):
+        edges += cut
     if not edges:
         return 0.0
 
@@ -403,9 +427,9 @@ def square(simple: Polygon, theta: float) -> Polygon | None:
     return None
 
 
-def shape(poly: Polygon, theta: float | None = None) -> Polygon | None:
+def shape(poly: Polygon, theta: float | None = None, dp: float = DP_M) -> Polygon | None:
     """Douglas-Peucker, then squared to the dominant orientation where the result stays close (else unsquared)."""
-    simple = poly.simplify(DP_M, preserve_topology=True)
+    simple = poly.simplify(dp, preserve_topology=True)
     if simple.is_empty or simple.geom_type != "Polygon":
         return None
     theta = best_angle(simple) if theta is None else theta
@@ -432,38 +456,487 @@ def outline_of(mask: np.ndarray, ox: float, oz: float) -> Polygon | None:
     return poly
 
 
-def retrace(px: np.ndarray, pz: np.ndarray, theta: float, first: Polygon) -> Polygon | None:
-    """The component's own returns rasterised again at 1 m in its dominant orientation's frame, so its walls run
-    along the cells (no staircase): closing, the largest 4-connected piece, marching squares, Douglas-Peucker and
-    squaring there, then turned back. Kept where it stays within SQUARE_MAX_MOVE_M of the first outline."""
-    if px.size == 0:
+def axis_share(poly: Polygon, theta: float = 0.0) -> float:
+    """Share of the outline length (exterior and holes) within SQUARE_DEG of theta or theta + 90°."""
+    tot = near = 0.0
+    t = math.degrees(theta) % 90.0
+    for r in [poly.exterior, *poly.interiors]:
+        c = list(r.coords)
+        for (x0, y0), (x1, y1) in zip(c, c[1:]):
+            ln = math.hypot(x1 - x0, y1 - y0)
+            d = abs(math.degrees(math.atan2(y1 - y0, x1 - x0)) % 90.0 - t) % 90.0
+            tot += ln
+            if min(d, 90.0 - d) <= SQUARE_DEG:
+                near += ln
+    return near / tot if tot else 0.0
+
+
+# ---------------------------------------------------------------- rectilinear simplification
+
+_EPS = 1e-6
+
+
+def _clean(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """A rectilinear ring without repeated or collinear vertices (a zero-width spike goes too)."""
+    changed = True
+    while changed and len(pts) >= 3:
+        changed = False
+        out: list[tuple[float, float]] = []
+        for p in pts:
+            if out and abs(p[0] - out[-1][0]) < _EPS and abs(p[1] - out[-1][1]) < _EPS:
+                changed = True
+                continue
+            out.append(p)
+        while len(out) > 1 and abs(out[0][0] - out[-1][0]) < _EPS and abs(out[0][1] - out[-1][1]) < _EPS:
+            out.pop()
+            changed = True
+        n = len(out)
+        keep = []
+        for i in range(n):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % n]
+            if (abs(a[0] - b[0]) < _EPS and abs(b[0] - c[0]) < _EPS) or (abs(a[1] - b[1]) < _EPS and abs(b[1] - c[1]) < _EPS):
+                changed = True
+                continue
+            keep.append(b)
+        pts = keep
+    return pts
+
+
+def _collapse(pts, i):
+    """Removes the short edge i of a rectilinear ring. A step (its neighbours run the same way): the two neighbours
+    become one wall at their length-weighted level. A bump or notch (they run opposite ways): the edge moves back by
+    the shorter neighbour, so that one goes. Returns the new ring, or None (a bump deeper than JOG_M stays)."""
+    n = len(pts)
+    a, A, B, b = pts[(i - 1) % n], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
+    k = 0 if abs(A[1] - B[1]) < _EPS else 1          # the neighbours' level coordinate (x when edge i is horizontal)
+    j = 1 - k
+    lp, ln = abs(A[j] - a[j]), abs(b[j] - B[j])
+    sp, sn = math.copysign(1.0, A[j] - a[j]), math.copysign(1.0, b[j] - B[j])
+    new = [list(p) for p in pts]
+    if sp == sn:
+        lv = (A[k] * lp + B[k] * ln) / (lp + ln) if lp + ln else (A[k] + B[k]) / 2
+        for t in ((i - 1) % n, i, (i + 1) % n, (i + 2) % n):
+            new[t][k] = lv
+    else:
+        d = min(lp, ln)
+        if d >= JOG_M:
+            return None
+        for t in (i, (i + 1) % n):
+            new[t][j] = A[j] - sp * d
+    return _clean([(p[0], p[1]) for p in new])
+
+
+def rect_inset(ring: list[tuple[float, float]], d: float) -> list[tuple[float, float]] | None:
+    """A rectilinear ring (interior on its left: a positive outer ring or a negative hole) with every edge moved d
+    into the polygon, so it stays rectilinear; None where an edge would turn over (it is shorter than 2 d)."""
+    n = len(ring)
+    level = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % n]
+        if abs(y1 - y0) < _EPS:
+            level.append(("h", y0 + math.copysign(d, x1 - x0)))
+        else:
+            level.append(("v", x0 - math.copysign(d, y1 - y0)))
+    out = []
+    for i in range(n):
+        (kp, lp), (kc, lc) = level[i - 1], level[i]
+        if kp == kc:
+            return None
+        out.append((lp, lc) if kp == "v" else (lc, lp))
+    for i in range(n):
+        (a0, b0), (a1, b1) = ring[i], ring[(i + 1) % n]
+        (c0, d0), (c1, d1) = out[i], out[(i + 1) % n]
+        if (a1 - a0) * (c1 - c0) + (b1 - b0) * (d1 - d0) <= 0:
+            return None
+    return out
+
+
+def rectilinear(ring: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Simplifies a rectilinear ring (the cell edges of a raster in its own axes): edges shorter than JOG_M go,
+    shortest first (a 1 m step of a wall a little off the grid is one wall; a bump or notch under JOG_M deep is
+    noise), so every corner stays exactly 90°. Each removal must leave a valid ring."""
+    pts = _clean([(float(x), float(y)) for x, y in ring])
+    blocked: set = set()
+    sign = signed_area(pts) > 0
+    for _ in range(4 * len(pts) + 8):
+        n = len(pts)
+        if n <= 4:
+            break
+        cand = []
+        for i in range(n):
+            (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+            ln = abs(x1 - x0) + abs(y1 - y0)
+            key = (round(x0, 6), round(y0, 6), round(x1, 6), round(y1, 6))
+            if ln < JOG_M and key not in blocked:
+                cand.append((ln, i, key))
+        if not cand:
+            break
+        for ln, i, key in sorted(cand):
+            new = _collapse(pts, i)
+            if new is not None and len(new) >= 4:
+                q = Polygon(new)
+                if q.is_valid and (signed_area(new) > 0) == sign:
+                    pts = new
+                    break
+            blocked.add(key)
+        else:
+            break
+    return pts
+
+
+# ---------------------------------------------------------------- levels and outlines of one component
+
+
+def _shift_f(m: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    out = np.full_like(m, np.nan)
+    h, w = m.shape
+    ys, yd = (slice(0, h - dy), slice(dy, h)) if dy >= 0 else (slice(-dy, h), slice(0, h + dy))
+    xs, xd = (slice(0, w - dx), slice(dx, w)) if dx >= 0 else (slice(-dx, w), slice(0, w + dx))
+    out[yd, xd] = m[ys, xs]
+    return out
+
+
+def cell_median(cell: np.ndarray, y: np.ndarray, size: int) -> np.ndarray:
+    """The median of y per cell index (NaN where a cell has none)."""
+    out = np.full(size, np.nan)
+    if cell.size:
+        order = np.lexsort((y, cell))
+        c, v = cell[order], y[order].astype(np.float64)
+        starts = np.flatnonzero(np.r_[True, c[1:] != c[:-1]])
+        ends = np.r_[starts[1:], c.size]
+        out[c[starts]] = (v[(starts + ends - 1) // 2] + v[(starts + ends) // 2]) / 2
+    return out
+
+
+def level_heights(hgt: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Each cell's roof height for the level split: cells without returns (filled by the closing) take their
+    neighbours' mean, then a 3x3 median (inside the mask) takes out cars on decks, rooftop units and stray returns."""
+    import warnings
+
+    g = np.where(mask, hgt, np.nan)
+    for _ in range(50):
+        empty = mask & np.isnan(g)
+        if not empty.any():
+            break
+        acc = np.zeros_like(g)
+        cnt = np.zeros_like(g)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy or dx:
+                    s = _shift_f(g, dy, dx)
+                    ok = ~np.isnan(s)
+                    acc[ok] += s[ok]
+                    cnt[ok] += 1
+        fill = empty & (cnt > 0)
+        if not fill.any():
+            break
+        g[fill] = acc[fill] / cnt[fill]
+    stack = np.stack([_shift_f(g, dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nanmedian(stack, axis=0)
+    return np.where(mask, med, np.nan)
+
+
+def _group_median(lab: np.ndarray, hs: np.ndarray, n: int) -> np.ndarray:
+    sel = lab > 0
+    return cell_median(lab[sel].astype(np.int64), hs[sel], n + 1)
+
+
+def split_levels(hs: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """The roof's levels: cells joined where neighbours differ by under CELL_STEP_M (a pitched roof or a ramp stays
+    one piece; a wall between decks, and the cells straddling it, are cut), then pieces under MIN_LEVEL_M2 or under
+    3 cells wide everywhere join the neighbour they share most border with, and neighbours whose median heights differ
+    by under STEP_M join (smallest difference first). Returns the label raster and its labels, highest level first."""
+    h, w = mask.shape
+    flat = hs.ravel().tolist()
+    m = mask.ravel().tolist()
+    lab = [0] * (h * w)
+    n = 0
+    for start in np.flatnonzero(mask.ravel()).tolist():
+        if lab[start]:
+            continue
+        n += 1
+        lab[start] = n
+        stack = [start]
+        while stack:
+            k = stack.pop()
+            r, c = divmod(k, w)
+            hk = flat[k]
+            for kk, ok in ((k - w, r > 0), (k + w, r < h - 1), (k - 1, c > 0), (k + 1, c < w - 1)):
+                if ok and m[kk] and not lab[kk] and abs(flat[kk] - hk) < CELL_STEP_M:
+                    lab[kk] = n
+                    stack.append(kk)
+    lab = np.array(lab, np.int64).reshape(h, w)
+    while True:
+        ids = np.unique(lab[lab > 0])
+        if ids.size <= 1:
+            break
+        top = int(lab.max())
+        area = np.bincount(lab.ravel(), minlength=top + 1)
+        core = mask.copy()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy or dx:
+                    core &= _shift(lab, dy, dx) == lab
+        cores = np.bincount(lab[core], minlength=top + 1)
+        med = _group_median(lab, hs, top)
+        pairs = []
+        for a, b in ((lab[:, :-1], lab[:, 1:]), (lab[:-1, :], lab[1:, :])):
+            sel = (a > 0) & (b > 0) & (a != b)
+            lo, hi = np.minimum(a[sel], b[sel]), np.maximum(a[sel], b[sel])
+            pairs.append(lo * (top + 1) + hi)
+        keys, counts = np.unique(np.concatenate(pairs), return_counts=True)
+        border: dict[int, dict[int, int]] = {}
+        for key, cnt in zip(keys.tolist(), counts.tolist()):
+            a, b = divmod(key, top + 1)
+            border.setdefault(a, {})[b] = cnt
+            border.setdefault(b, {})[a] = cnt
+        small = sorted((int(area[i]), int(i)) for i in ids
+                       if (area[i] * RES * RES < MIN_LEVEL_M2 or cores[i] == 0) and border.get(int(i)))
+        merges: list[tuple[int, int]] = []
+        if small:
+            touched: set[int] = set()
+            for _, i in small:
+                if i in touched:
+                    continue
+                j = max(border[i], key=lambda j: (border[i][j], -abs(med[j] - med[i]), -j))
+                if j in touched:
+                    continue
+                merges.append((i, j))
+                touched |= {i, j}
+        else:
+            close = sorted((abs(med[a] - med[b]), a, b) for a in border for b in border[a]
+                           if a < b and abs(med[a] - med[b]) < STEP_M)
+            if close:
+                _, a, b = close[0]
+                merges.append((a, b) if area[a] < area[b] or (area[a] == area[b] and a > b) else (b, a))
+        if not merges:
+            break
+        for i, j in merges:
+            lab[lab == i] = j
+    ids = [int(i) for i in np.unique(lab[lab > 0])]
+    med = _group_median(lab, hs, int(lab.max()))
+    return lab, sorted(ids, key=lambda i: (-med[i], i))
+
+
+def _cell_polygon(mask: np.ndarray, u0: float, v0: float) -> Polygon | None:
+    """The cell edges of a mask's largest 4-connected piece (holes of MIN_HOLE_M2 or more), cell (0, 0) at (u0, v0)."""
+    from rasterio import features
+    from rasterio.transform import Affine
+
+    tr = Affine(RES, 0, u0, 0, RES, v0)
+    geoms = [shapely.geometry.shape(g) for g, v in features.shapes(mask.astype(np.uint8), mask=mask, connectivity=4,
+                                                                    transform=tr) if v == 1]
+    if not geoms:
         return None
+    cells = max(geoms, key=lambda g: (g.area, g.bounds))
+    holes = [list(h.coords)[:-1] for h in cells.interiors if Polygon(h).area >= MIN_HOLE_M2]
+    return orient(Polygon(cells.exterior.coords, holes), 1.0)
+
+
+def oblique_wall(ms: Polygon, free: np.ndarray, u0: float, v0: float) -> float:
+    """The longest straight wall of the raster outline ms (axes u, v; Douglas-Peucker 1 m) that runs more than
+    SQUARE_DEG off both axes, counting only walls beside free cells (an edge running into a neighbour, a shipped
+    footprint or a higher level, is cut by it later). A raster staircase gives short skewed edges; a real diagonal or
+    curved wall gives long ones."""
+    h, w = free.shape
+    g = ms.simplify(1.0, preserve_topology=True)
+    longest = 0.0
+    for r in [g.exterior, *g.interiors]:
+        c = list(r.coords)
+        for (x0, y0), (x1, y1) in zip(c, c[1:]):
+            ln = math.hypot(x1 - x0, y1 - y0)
+            d = abs(math.degrees(math.atan2(y1 - y0, x1 - x0))) % 90.0
+            if min(d, 90.0 - d) <= SQUARE_DEG or ln <= longest:
+                continue
+            n = max(1, int(ln))
+            ok = 0
+            for t in range(n):
+                f = (t + 0.5) / n
+                i = int(math.floor((y0 + (y1 - y0) * f - v0) / RES))
+                j = int(math.floor((x0 + (x1 - x0) * f - u0) / RES))
+                ok += any(0 <= i + di < h and 0 <= j + dj < w and free[i + di, j + dj]
+                          for di in (-1, 0, 1) for dj in (-1, 0, 1))
+            if ok >= 0.5 * n:
+                longest = ln
+    return longest
+
+
+def moved_within(q: Polygon, cells: Polygon, limit: float = RECT_MOVE_M) -> bool:
+    """Nowhere does q leave its cells (or leave out a part of them) in a band wider than `limit`: a 1-cell channel
+    filled or a 1-cell spike cut is noise; a wall moved by more than `limit` is not."""
+    diff = q.symmetric_difference(cells)
+    return diff.is_empty or diff.buffer(-limit / 2).area < 0.5
+
+
+def shape_level(own: np.ndarray, grown: np.ndarray, u0: float, v0: float) -> tuple[Polygon, str, Polygon, Polygon] | None:
+    """One level's outline in its component's own axes (cells of RES, cell (0, 0) at (u0, v0)). `own` is the level's
+    cells, `grown` the same grown into its neighbours' cells (shipped footprints and higher levels, cut away again
+    later, so the trace meets them wall to wall). Its oriented rectangle where it is small (under RECT_M2) or fills
+    RECT_FILL of the rectangle within RECT_MOVE_M; else the grown cells' edges simplified rectilinear (every corner
+    90°) unless a free wall of OBLIQUE_WALL_M or more runs off the axes or the result strays (moved_within); else
+    (curved or diagonal walls: `traceShape: 'oblique'`) the raster outline, Douglas-Peucker OBLIQUE_DP_M and its
+    near-axis edges squared where it can be. Then set in by EDGE_INSET_M: a cell any return falls in reaches
+    past the wall by half a cell on average. Returns (outline, kind, own cells' outline set in, grown cells' outline)
+    or None."""
+    mine = _cell_polygon(own, u0, v0)
+    cells = _cell_polygon(grown, u0, v0)
+    if mine is None or cells is None:
+        return None
+    rect = mine.minimum_rotated_rectangle
+    if rect.geom_type != "Polygon":
+        return None
+    if mine.area < RECT_M2 or (not mine.interiors and mine.area / rect.area >= RECT_FILL
+                               and rect.hausdorff_distance(mine) <= RECT_MOVE_M):
+        q, kind, cells = orient(rect, 1.0), "rectangle", mine
+    else:
+        q, kind = None, "orthogonal"
+        ms = outline_of(grown, u0 + 0.5 * RES, v0 + 0.5 * RES)
+        if ms is not None and oblique_wall(ms, own & ~dilate(grown & ~own), u0, v0) < OBLIQUE_WALL_M:
+            ext = rectilinear(list(cells.exterior.coords)[:-1])
+            hs = [rectilinear(list(h.coords)[:-1]) for h in cells.interiors]
+            cand = Polygon(ext, [h for h in hs if len(h) >= 4 and Polygon(h).area >= MIN_HOLE_M2])
+            if not cand.is_valid:
+                cand = Polygon(ext)
+            if cand.is_valid and moved_within(cand, cells):
+                q = cand
+        if q is None and ms is not None:
+            q, kind = shape(ms, 0.0, OBLIQUE_DP_M), "oblique"
+        if q is None:
+            return None
+    inset = None
+    if kind == "orthogonal":
+        q = orient(q, 1.0)
+        rings = [rect_inset(_clean(list(r.coords)[:-1]), EDGE_INSET_M) for r in [q.exterior, *q.interiors]]
+        if all(r is not None for r in rings):
+            cand = Polygon(rings[0], rings[1:])
+            inset = cand if cand.is_valid else None
+    q = inset if inset is not None else q.buffer(-EDGE_INSET_M, join_style="mitre")
+    if q.geom_type != "Polygon":
+        q = max(getattr(q, "geoms", []), key=lambda g: g.area, default=None)
+    if q is None or q.is_empty:
+        return None
+    if kind == "oblique":
+        q = q.simplify(0.05, preserve_topology=True)
+    own_in = mine.buffer(-EDGE_INSET_M, join_style="mitre")
+    return q, kind, own_in, cells
+
+
+def outline_level(ox, oz, gx, gz, theta: float, c) -> tuple[Polygon, str, Polygon, Polygon] | None:
+    """A level's outline (LiDAR frame) from its returns ox, oz, rasterised at RES in the frame turned by theta round
+    c (so its walls run along the cells), grown GROW cells into the cells of the returns gx, gz (the roof under the
+    shipped footprints' buffer and the higher levels: cut away again later, so walls meet), by shape_level."""
+    ct, st = math.cos(theta), math.sin(theta)
+    rot = lambda x, z: ((x - c.x) * ct + (z - c.y) * st, -(x - c.x) * st + (z - c.y) * ct)  # noqa: E731
+    u, v = rot(ox, oz)
+    gu, gv = rot(gx, gz)
+    au, av = np.concatenate([u, gu]), np.concatenate([v, gv])
+    u0, v0 = math.floor(float(au.min())) - 2, math.floor(float(av.min())) - 2
+    w, h = int(math.ceil(float(au.max()) - u0)) + 3, int(math.ceil(float(av.max()) - v0)) + 3
+    m = np.zeros((h, w), bool)
+    m[((v - v0) / RES).astype(np.int64), ((u - u0) / RES).astype(np.int64)] = True
+    e = m.copy()
+    e[((gv - v0) / RES).astype(np.int64), ((gu - u0) / RES).astype(np.int64)] = True
+    m = closing(m)
+    comps = components(m)
+    if not comps:
+        return None
+    n, rs, cs, sub = max(comps, key=lambda t: (t[0], -t[1].start, -t[2].start))
+    own = np.zeros_like(m)
+    own[rs, cs] = sub
+    room = closing(e) & ~m
+    grown = own.copy()
+    for _ in range(GROW):
+        grown |= dilate(grown) & room
+    got = shape_level(own, grown, u0, v0)
+    if got is None:
+        return None
+    back = [ct, -st, st, ct, c.x, c.y]
+    q, kind, mine, cells = (shapely.affinity.affine_transform(g, back) if not isinstance(g, str) else g for g in got)
+    return q, kind, mine, cells
+
+
+def trace_component(px, pz, py, ex, ez, first: Polygon, avoid=None) -> list[dict]:
+    """One component's returns (LiDAR frame) rasterised again at RES in its dominant orientation's frame, split into
+    its roof levels there (split_levels), and each level outlined by outline_level, grown into the returns ex, ez
+    (roof cells under the shipped footprints' buffer) and the higher levels' returns. A level that comes out oblique
+    in the component's orientation is tried again in its own. Returns [{poly, kind, own, cells}] (LiDAR frame),
+    highest level first."""
+    if px.size == 0:
+        return []
+    theta = best_angle(first, avoid)
     c = first.centroid
     ct, st = math.cos(theta), math.sin(theta)
     u = (px - c.x) * ct + (pz - c.y) * st
     v = -(px - c.x) * st + (pz - c.y) * ct
     u0, v0 = math.floor(float(u.min())) - 2, math.floor(float(v.min())) - 2
     w, h = int(math.ceil(float(u.max()) - u0)) + 3, int(math.ceil(float(v.max()) - v0)) + 3
+    iu, iv = ((u - u0) / RES).astype(np.int64), ((v - v0) / RES).astype(np.int64)
     m = np.zeros((h, w), bool)
-    m[((v - v0) / RES).astype(np.int64), ((u - u0) / RES).astype(np.int64)] = True
+    m[iv, iu] = True
+    hgt = cell_median(iv * w + iu, py, h * w).reshape(h, w)
     m = closing(m)
-    comps = components(m)
-    if not comps:
+    out = []
+    for n, rs, cs, sub in sorted(components(m), key=lambda t: (-t[0], t[1].start, t[2].start)):
+        if n * RES * RES < MIN_AREA_M2:
+            continue
+        full = np.zeros_like(m)
+        full[rs, cs] = sub
+        hs = level_heights(hgt, full)
+        lab, ids = split_levels(hs, full)
+        plab = lab[iv, iu]                      # each return's level (0: a cell outside this piece)
+        gx, gz = ex, ez
+        for i in ids:
+            sel = plab == i
+            if not sel.any():
+                continue
+            lx, lz = px[sel], pz[sel]
+            got = outline_level(lx, lz, gx, gz, theta, c)
+            if got is not None and got[1] == "oblique":
+                own_first = got[3]
+                t2 = best_angle(own_first, avoid)
+                if abs(math.degrees(t2 - theta)) > 1.0:
+                    again = outline_level(lx, lz, gx, gz, t2, own_first.centroid)
+                    if again is not None and again[1] != "oblique":
+                        got = again
+            gx, gz = np.concatenate([gx, lx]), np.concatenate([gz, lz])
+            if got is None:
+                continue
+            q, kind, mine, cells = got
+            out.append({"poly": q, "kind": kind, "own": mine, "cells": cells})
+    return out
+
+
+def clip_to_free(poly: Polygon, taken: list[Polygon]) -> list[Polygon]:
+    """poly less the footprints already there (shipped OSM, the higher levels and the traces before it), in pieces
+    of at least MIN_AREA_M2 that are at least MIN_WIDTH_M wide somewhere (thinner slivers go)."""
+    near = [g for g in taken if g.intersects(poly)]
+    rest = poly.difference(shapely.union_all(near)) if near else poly
+    out = []
+    for g in getattr(rest, "geoms", [rest]):
+        if g.geom_type != "Polygon" or g.area < MIN_AREA_M2:
+            continue
+        if near:
+            g = g.simplify(0.02, preserve_topology=True)
+        if g is not None and g.is_valid and g.area >= MIN_AREA_M2 and not g.buffer(-MIN_WIDTH_M / 2, join_style="mitre").is_empty:
+            out.append(g)
+    return sorted(out, key=lambda g: (-g.area, g.bounds))
+
+
+def osm_overlap(poly: Polygon, shipped_hits: list[Polygon]) -> float:
+    """Share of poly's area under shipped footprints (their union, so overlapping footprints count once)."""
+    near = [g for g in shipped_hits if g.intersects(poly)]
+    return poly.intersection(shapely.union_all(near)).area / poly.area if near and poly.area else 0.0
+
+
+def against_shipped(own: Polygon, poly: Polygon, shipped_hits: list[Polygon]) -> list[Polygon] | None:
+    """AC6 (no doubles with #1335): None, a dropped trace, where its traced cells (`own`, the level's own raster
+    outline) overlap shipped footprints by more than MAX_OSM_OVERLAP of their area; else its squared outline `poly`
+    with them cut out (clip_to_free), so no trace overlaps one."""
+    if osm_overlap(own, shipped_hits) > MAX_OSM_OVERLAP:
         return None
-    n, rs, cs, sub = max(comps, key=lambda t: t[0])
-    full = np.zeros_like(m)
-    full[rs, cs] = sub
-    poly = outline_of(full, u0 + 0.5 * RES, v0 + 0.5 * RES)
-    if poly is None:
-        return None
-    q = shape(poly, 0.0)
-    if q is None:
-        return None
-    back = shapely.affinity.affine_transform(q, [ct, -st, st, ct, c.x, c.y])
-    if (back.is_valid and abs(back.area / first.area - 1) <= 0.15
-            and back.hausdorff_distance(first) <= SQUARE_MAX_MOVE_M + DP_M):
-        return back
-    return None
+    return clip_to_free(poly, shipped_hits)
 
 
 # ---------------------------------------------------------------- inputs
@@ -575,9 +1048,10 @@ def components(mask: np.ndarray):
 
 
 def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtree, tiles: Tiles, isl,
-                 sites: list[Polygon], post: list[Polygon]) -> dict:
-    """Traces one island. Outlines in packet-local metres, OSM frame. Returns traces, dropped counts, coverage and
-    the rasters for the plot."""
+                 sites: list[Polygon], post: list[Polygon], origin, osm_recs: list[dict]) -> dict:
+    """Traces one island. Outlines in packet-local metres, OSM frame, on the 0.01 m world grid they ship on. Returns
+    traces, dropped counts, coverage and the rasters for the plot. osm_recs[i] is the buildings.json record of
+    shipped[i] (None for buildings-beyond.json)."""
     import islands as islands_mod
 
     sx, sz = SHIFT
@@ -598,22 +1072,34 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
     cj = np.clip(((rx[above] - x0) / RES).astype(np.int64), 0, w - 1)
     roof = np.zeros((h, w), bool)
     roof[ci, cj] = True
-    ax_, az_ = rx[above], rz[above]
+    ax_, az_, ay_ = rx[above], rz[above], ry[above]
     pcell = ci * w + cj
     porder = np.argsort(pcell, kind="stable")
     pcell_sorted = pcell[porder]
 
     # shipped footprints near the island, in the LiDAR frame
-    near = [shipped[i] for i in shipped_tree.query(box(x0 - sx, z0 - sz, x0 + w - sx, z0 + h - sz))]
+    near_idx = [int(i) for i in shipped_tree.query(box(x0 - sx, z0 - sz, x0 + w - sx, z0 + h - sz))]
+    near = [shipped[i] for i in near_idx]
     near_l = [shapely.affinity.translate(p, sx, sz) for p in near]
+    near_tree = STRtree(near_l) if near_l else STRtree([Polygon()])
     covered = rasterize([p.buffer(FOOTPRINT_BUFFER_M, join_style="mitre") for p in near_l], x0, z0, w, h)
     on_land = rasterize([land_l], x0, z0, w, h)
     near_land = rasterize([land_l.buffer(islands_mod.SNAP_M)], x0, z0, w, h)
 
+    grow_ok = closing(roof) & covered
+
+    def cell_points(mask, r0, c0):
+        """Indices of the above-ground class-6 returns in the mask's cells (mask cell (0, 0) = raster (r0, c0))."""
+        flat = np.nonzero(mask.ravel())[0]
+        cells = (flat // mask.shape[1] + r0) * w + (flat % mask.shape[1] + c0)
+        lo = np.searchsorted(pcell_sorted, cells, "left")
+        hi = np.searchsorted(pcell_sorted, cells, "right")
+        return np.concatenate([porder[a:b] for a, b in zip(lo.tolist(), hi.tolist()) if b > a] or [np.empty(0, np.int64)])
+
     cand = opening(closing(roof) & ~covered)
     cand[0, :] = cand[-1, :] = cand[:, 0] = cand[:, -1] = False
-    traces, dropped = [], Counter()
-    for n_cells, rs, cs, sub in components(cand):
+    traces, dropped, moved, splits = [], Counter(), [], 0
+    for n_comp, (n_cells, rs, cs, sub) in enumerate(components(cand)):
         if n_cells * RES * RES < MIN_AREA_M2:
             dropped["small"] += 1
             continue
@@ -623,47 +1109,73 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
         first = outline_of(sub, x0 + (cs.start + 0.5) * RES, z0 + (rs.start + 0.5) * RES)
         if first is None:
             continue
-        theta = best_angle(first)
-        # the component's own returns: points whose cell is one of its cells
-        cells = (np.nonzero(sub.ravel())[0] // sub.shape[1] + rs.start) * w + (np.nonzero(sub.ravel())[0] % sub.shape[1]
-                                                                             + cs.start)
-        lo = np.searchsorted(pcell_sorted, cells, "left")
-        hi = np.searchsorted(pcell_sorted, cells, "right")
-        idx = np.concatenate([porder[a:b] for a, b in zip(lo.tolist(), hi.tolist()) if b > a] or [np.empty(0, np.int64)])
-        poly = retrace(ax_[idx], az_[idx], theta, first) or shape(first, theta)
-        if poly is None or poly.area < MIN_AREA_M2:
+        # the component's own returns (points whose cell is one of its cells), and those of the roof cells under the
+        # shipped footprints' buffer up to GROW cells round it (a level grows into them, then is cut by the footprint)
+        r0, r1 = max(0, rs.start - GROW), min(h, rs.stop + GROW)
+        c0, c1 = max(0, cs.start - GROW), min(w, cs.stop + GROW)
+        win = np.zeros((r1 - r0, c1 - c0), bool)
+        win[rs.start - r0:rs.stop - r0, cs.start - c0:cs.stop - c0] = sub
+        ok = grow_ok[r0:r1, c0:c1]
+        ring = win.copy()
+        for _ in range(GROW):
+            ring |= dilate(ring) & ok
+        ring &= ~win
+        idx, eidx = (cell_points(mask, r0, c0) for mask in (win, ring))
+        hit = [near_l[i] for i in near_tree.query(first.buffer(AVOID_M))]
+        avoid = shapely.union_all(hit).buffer(AVOID_M) if hit else None
+        pieces = trace_component(ax_[idx], az_[idx], ay_[idx], ax_[eidx], az_[eidx], first, avoid)
+        if not pieces:
             dropped["small"] += 1
             continue
-        osm_frame = shapely.affinity.translate(poly, -sx, -sz)
-        c = osm_frame.centroid
-        if not (frame.SEA_LOCAL[0] < c.x < frame.SEA_LOCAL[2] and frame.SEA_LOCAL[1] < c.y < frame.SEA_LOCAL[3]):
-            dropped["outside-sea"] += 1
-            continue
-        tag, _ = isl.at(osm_frame)
-        if tag != iid:
-            dropped["other-island"] += 1
-            continue
-        hits = [shipped[i] for i in shipped_tree.query(osm_frame)]
-        overlap = sum(osm_frame.intersection(p).area for p in hits) / osm_frame.area if hits else 0.0
-        if overlap > MAX_OSM_OVERLAP:
-            dropped["osm-overlap"] += 1
-            continue
-        if any(osm_frame.intersection(g).area >= MAX_OSM_OVERLAP * osm_frame.area for g in sites):
-            dropped["changed-site"] += 1
-            continue
-        if any(osm_frame.distance(g) <= POST_2021_NEAR_M for g in post):
-            dropped["post-2021-neighbour"] += 1
-            continue
-        m = lidar.lidar_measure(poly, ts, True, "full")
-        if m["roofM"] is None or m["groundNavd88"] is None:
+        if len(pieces) > 1:
+            splits += 1
+        # the ground of the whole roof (MI0 ring round all its levels): round an upper level the ring would land on
+        # the lower decks, whose planted or paved tops the LiDAR partly classes as ground
+        whole = shapely.union_all([pc_["poly"] for pc_ in pieces])
+        cm = lidar.lidar_measure(whole if whole.geom_type == "Polygon" else whole.convex_hull, ts, True, "full")
+        if cm["groundNavd88"] is None:
             dropped["no-ground"] += 1
             continue
-        if m["roofM"] < MIN_ROOF_M:
-            dropped["low"] += 1
-            continue
-        inside = shapely.contains_xy(poly, rx, rz)
-        traces.append({"poly": osm_frame, "roofM": m["roofM"], "groundNavd88": m["groundNavd88"],
-                       "points": int(inside.sum()), "overlap": overlap})
+        higher: list[Polygon] = []
+        for pc_ in pieces:
+            osm_frame = shapely.affinity.translate(pc_["poly"], -sx, -sz)
+            if osm_frame.area < MIN_AREA_M2:
+                dropped["small"] += 1
+                continue
+            c = osm_frame.centroid
+            if not (frame.SEA_LOCAL[0] < c.x < frame.SEA_LOCAL[2] and frame.SEA_LOCAL[1] < c.y < frame.SEA_LOCAL[3]):
+                dropped["outside-sea"] += 1
+                continue
+            tag, _ = isl.at(osm_frame)
+            if tag != iid:
+                dropped["other-island"] += 1
+                continue
+            hits = [shipped[i] for i in shipped_tree.query(osm_frame)]
+            if any(osm_frame.intersection(g).area >= MAX_OSM_OVERLAP * osm_frame.area for g in sites):
+                dropped["changed-site"] += 1
+                continue
+            if any(osm_frame.distance(g) <= POST_2021_NEAR_M for g in post):
+                dropped["post-2021-neighbour"] += 1
+                continue
+            # AC6 on the level's own traced cells: a double of a shipped footprint goes; else the squared outline
+            # (grown into the footprints' buffer) is cut by them
+            parts = against_shipped(shapely.affinity.translate(pc_["own"], -sx, -sz), osm_frame, hits)
+            if parts is None:
+                dropped["osm-overlap"] += 1
+                continue
+            mine = [t["poly"] for t in traces if t["poly"].intersects(osm_frame)] + higher
+            kept = [q for p in parts for q in clip_to_free(p, mine)]
+            if not kept:
+                dropped["sliver"] += 1
+                continue
+            for part in kept:
+                rec = finish(part, pc_, cm, ts, origin, rx, rz, iid, isl, shipped, shipped_tree, osm_recs, dropped)
+                if rec is None:
+                    continue
+                rec["comp"] = (len(pieces), n_comp)
+                traces.append(rec)
+                higher.append(rec["poly"])
+                moved.append(rec["move"])
 
     # coverage: roof cells near the island's land, covered by shipped footprints or traces (both buffered)
     trace_cov = rasterize([shapely.affinity.translate(t["poly"], sx, sz).buffer(FOOTPRINT_BUFFER_M, join_style="mitre")
@@ -675,18 +1187,18 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
     cov_osm = int((mine & covered).sum())
     cov_all = int((mine & (covered | trace_cov)).sum())
     return {"traces": traces, "dropped": dropped, "roofCells": total, "coveredOsm": cov_osm, "covered": cov_all,
-            "raster": (roof, x0, z0, w, h), "near": near}
+            "raster": (roof, x0, z0, w, h), "near": near, "moved": moved, "splits": splits}
 
 
 # ---------------------------------------------------------------- records
 
 
 def placed(p: Polygon, ox: float, oz: float):
-    """World rings at 0.1 m (consecutive repeats dropped) and the local polygon they describe."""
+    """World rings at 0.01 m (consecutive repeats dropped) and the local polygon they describe."""
     def ring(r):
         pts = []
         for x, z in list(r.coords)[:-1]:
-            q = [round(x + ox, 1), round(z + oz, 1)]
+            q = [round(x + ox, 2), round(z + oz, 2)]
             if not pts or q != pts[-1]:
                 pts.append(q)
         if len(pts) > 1 and pts[0] == pts[-1]:
@@ -696,27 +1208,100 @@ def placed(p: Polygon, ox: float, oz: float):
     outline = ring(p.exterior)
     holes = [h for h in (ring(i) for i in p.interiors) if len(h) >= 3]
     q = Polygon([(x - ox, z - oz) for x, z in outline], [[(x - ox, z - oz) for x, z in h] for h in holes])
-    if not q.is_valid:
-        raise SystemExit(f"a trace is invalid after rounding to 0.1 m at {p.centroid}")
     return outline, holes, q
 
 
-def records(iid: str, traces: list[dict], origin) -> list[dict]:
+def finish(part: Polygon, piece: dict, cm: dict, ts, origin, rx, rz, iid, isl, shipped, shipped_tree, osm_recs,
+           dropped: Counter) -> dict | None:
+    """One trace on the grid it ships on (0.01 m world), its height by the MI0 method measured on that very outline
+    (class-6 P90 inside it, 2 m in) over its whole roof's ground (cm: the MI0 ring round all the roof's levels, so a
+    level split off a podium is measured from the street, not from the deck beside it), its lidarFlags as MI0
+    records carry them, and `extends` where it continues an OSM building of the same roof height."""
+    sx, sz = SHIFT
     ox, oz = origin
+    p = orient(part, sign=-1.0)          # outer rings like the OSM records (negative area)
+    outline, holes, q = placed(p, ox, oz)
+    if not q.is_valid or q.area < MIN_AREA_M2:
+        dropped["small"] += 1
+        return None
+    tag, _ = isl.at(q)
+    if tag != iid:
+        dropped["other-island"] += 1
+        return None
+    ql = shapely.affinity.translate(q, sx, sz)
+    m = roof_measure(ql, ts, cm)
+    if m["roofM"] is None:
+        dropped["no-ground"] += 1
+        return None
+    if m["roofM"] < MIN_ROOF_M:
+        dropped["low"] += 1
+        return None
+    roof = round(m["roofM"], 2)
+    kind = piece["kind"]
+    if kind == "rectangle" and (len(outline) != 4 or holes):
+        kind = "orthogonal"                 # a rectangle cut by a neighbour
+    ext, best = None, None
+    for i in shipped_tree.query(q.buffer(EXTENDS_NEAR_M)):
+        b = osm_recs[int(i)]
+        g = shipped[int(i)]
+        if b is None or q.distance(g) > EXTENDS_NEAR_M or abs(b["roofM"] - roof) > EXTENDS_ROOF_M:
+            continue
+        shared = q.exterior.intersection(g.buffer(EXTENDS_NEAR_M)).length
+        k = (-round(shared, 3), round(abs(b["roofM"] - roof), 3), b["id"])
+        if best is None or k < best:
+            best, ext = k, b["id"]
+    flags = list(m["flags"])
+    return {"poly": q, "outline": outline, "holes": holes, "roofM": roof, "groundNavd88": cm["groundNavd88"],
+            "points": int(shapely.contains_xy(ql, rx, rz).sum()), "kind": kind, "extends": ext, "flags": flags,
+            "roofTopM": m["roofTopM"] if "multi-level" in flags and m["roofTopM"] else None,
+            "move": piece["poly"].symmetric_difference(piece["cells"]).area / piece["cells"].length}
+
+
+def roof_measure(ql: Polygon, ts, cm: dict) -> dict:
+    """lidar.lidar_measure's roof on ql (LiDAR frame) over the ground of cm (its whole roof's measure), with the MI0
+    flags: few-points (under lidar.MIN_ROOF roof or lidar.MIN_GROUND ground returns), ground-from-wider-ring,
+    multi-level (P90 - P50 over max(3 m, 20% of the roof)); roofTopM is the highest level with real area."""
+    m = lidar.lidar_measure(ql, ts, True, "full")
+    g = cm["groundNavd88"]
+    out = {"roofM": None, "roofTopM": None, "flags": []}
+    if m["roofNavd88"] is None or g is None:
+        return out
+    out["roofM"] = round(m["roofNavd88"] - g, 3)
+    if m["roofTopM"] is not None and m["groundNavd88"] is not None:
+        out["roofTopM"] = round(m["roofTopM"] + m["groundNavd88"] - g, 3)
+    flags = []
+    if m["nRoof"] < lidar.MIN_ROOF or cm["nGround"] < lidar.MIN_GROUND:
+        flags.append("few-points")
+    if cm["groundRing"] != list(lidar.GROUND_RINGS[0]):
+        flags.append("ground-from-wider-ring")
+    if m["spreadM"] is not None and m["spreadM"] > max(3.0, 0.2 * out["roofM"]):
+        flags.append("multi-level")
+    out["flags"] = flags
+    return out
+
+
+def records(iid: str, traces: list[dict], origin) -> list[dict]:
     traces = sorted(traces, key=lambda t: (round(t["poly"].centroid.y, 2), round(t["poly"].centroid.x, 2)))
     out = []
     for n, t in enumerate(traces, 1):
-        p = orient(t["poly"], sign=-1.0)   # outer rings like the OSM records (negative area)
-        # 0.1 m: the trace comes from a 1 m raster, so finer digits would claim a precision it does not have
-        outline, holes, p = placed(p, ox, oz)
         rec = {"id": f"ot-lt-{iid}-{n}", "osm": None, "footprintSource": "lidar-trace",
                "district": "brickell" if iid == "brickell-key" else "outer"}
-        rec["outline"] = outline
-        if holes:
-            rec["holes"] = holes
-        rec.update(roofM=round(t["roofM"], 2), roofSource="lidar-2021", roofConfidence="measured",
-                   groundNavd88=round(t["groundNavd88"], 2), traceAreaM2=round(p.area),
-                   traceClass6Points=t["points"], island=iid)
+        rec["outline"] = t["outline"]
+        if t["holes"]:
+            rec["holes"] = t["holes"]
+        rec.update(roofM=t["roofM"], roofSource="lidar-2021", roofConfidence="measured",
+                   groundNavd88=round(t["groundNavd88"], 2))
+        if t["flags"]:
+            rec["lidarFlags"] = t["flags"]
+        if t["roofTopM"]:
+            rec["roofTopM"] = round(t["roofTopM"], 2)
+        rec.update(traceAreaM2=round(t["poly"].area), traceClass6Points=t["points"])
+        if t["kind"] == "oblique":
+            rec["traceShape"] = "oblique"     # absent: squared (a rectangle or a rectilinear outline)
+        if t["extends"]:
+            rec["extends"] = t["extends"]
+        rec["island"] = iid
+        rec["_comp"] = t["comp"]
         out.append(rec)
     return out
 
@@ -788,6 +1373,9 @@ def massing_check(iid, bs: list[dict], tiles: Tiles, origin) -> list[dict]:
         pad = lidar.GROUND_RINGS[-1][1]
         ts = tiles.over(x0 - pad, z0 - pad, x1 + pad, z1 + pad)
         m = lidar.lidar_measure(p, ts, True, "full")
+        if is_trace(b) and m["roofNavd88"] is not None:
+            # a trace's ground is its whole roof's (finish()): the roof re-measured on the shipped outline over it
+            m = {**m, "groundNavd88": b["groundNavd88"], "roofM": m["roofNavd88"] - b["groundNavd88"]}
         px, pz, py, pc = lidar.lidar_points(ts, x0, z0, x1, z1)
         x0, z0 = math.floor(x0), math.floor(z0)
         w, h = int(math.ceil(x1 - x0)) + 1, int(math.ceil(z1 - z0)) + 1
@@ -816,17 +1404,18 @@ def run(plot_dir: str | None = None) -> dict:
     origin = tuple(bld["meta"]["frame"]["miamiOrigin"])
     base = [b for b in bld["items"] if not is_trace(b)]
     shipped = [local_poly(b, origin) for b in base] + [local_poly(b, origin) for b in beyond["items"]]
+    osm_recs = list(base) + [None] * len(beyond["items"])
     tree = STRtree(shipped)
     sites = changed_sites(origin)
     post = [local_poly(b, origin) for b in base if b["id"] in islands_mod.POST_2021]
     county = county_footprints()
     tiles = Tiles()
-    new, stats, plots, dropped, xcheck, massing = [], {}, {}, {}, {}, []
+    new, stats, plots, dropped, xcheck, massing, moved, splits, examples = [], {}, {}, {}, {}, [], [], 0, []
     for iid in isl.ids:
         if iid not in lands:
             continue
         mine = [g for k, g in sites.items() if next(c for c in CHANGED_SITES if c["id"] == k)["island"] == iid]
-        r = trace_island(iid, lands[iid], shipped, tree, tiles, isl, mine, post)
+        r = trace_island(iid, lands[iid], shipped, tree, tiles, isl, mine, post, origin, osm_recs)
         recs = records(iid, r["traces"], origin)
         grid.stamp(recs)
         islands_mod.stamp(recs, isl, origin)
@@ -843,6 +1432,14 @@ def run(plot_dir: str | None = None) -> dict:
             "tracedAreaM2": sum(b["traceAreaM2"] for b in recs),
         }
         dropped[iid] = dict(sorted(r["dropped"].items()))
+        moved += r["moved"]
+        splits += r["splits"]
+        if iid == "brickell-key":
+            comps = Counter(b["_comp"] for b in recs if b["_comp"][0] > 1)
+            big = max(comps, key=lambda k: (sum(b["traceAreaM2"] for b in recs if b["_comp"] == k), k), default=None)
+            examples = sorted((b for b in recs if b["_comp"] == big), key=lambda b: -b["roofM"]) if big else []
+        for b in recs:
+            del b["_comp"]
         ours = [local_poly(b, origin) for b in osm_here + recs]
         xcheck[iid] = county_check(iid, county.get(iid, []), ours, r)
         if iid in MASSING_ISLANDS:
@@ -862,7 +1459,8 @@ def run(plot_dir: str | None = None) -> dict:
     if plot_dir:
         draw_plots(plot_dir, plots, origin)
     return {"bld": bld, "base": base, "new": new, "meta": meta, "dropped": dropped, "county": xcheck,
-            "massing": massing, "lands": sorted(lands)}
+            "massing": massing, "lands": sorted(lands), "moved": sorted(moved), "splits": splits,
+            "examples": examples}
 
 
 def merge(bld: dict, base: list[dict], new: list[dict], meta: dict) -> dict:
@@ -919,7 +1517,37 @@ def register(res: dict, doc: dict) -> str:
              f"{sum(v['tracedAreaM2'] for v in st.values()):,} m² of roof, from {meta['tiles']} LiDAR tiles. Each is "
              "`osm: null`, `footprintSource: 'lidar-trace'`, id `ot-lt-<island>-<n>` (by centroid, north to south), "
              "with its own 2021 LiDAR roof (`roofSource: 'lidar-2021'`, `roofConfidence: 'measured'`), "
-             "`groundNavd88`, `traceAreaM2` and `traceClass6Points`. Every OSM record carries `footprintSource: 'osm'`.")
+             "`groundNavd88`, `traceAreaM2` and `traceClass6Points`, and MI0's `lidarFlags` (and `roofTopM` on a "
+             f"`multi-level` roof) where they apply ({sum(1 for b in new if b.get('lidarFlags'))} traces: "
+             + ", ".join(f"{k} {n}" for k, n in Counter(f for b in new for f in b.get("lidarFlags", [])).most_common())
+             + "). Every OSM record carries `footprintSource: 'osm'`.")
+    obl = [b for b in new if b.get("traceShape") == "oblique"]
+    mv = res["moved"]
+    L.append(f"- **Squared outlines (AC1):** {len(new) - len(obl)} traces are squared: every corner 90° (or straight) "
+             "except where the trace meets a neighbour's wall (it is cut by the shipped footprint or a higher level, so "
+             "the shared wall is that footprint's own). Small or nearly full roofs are their oriented rectangle; the "
+             f"rest are rectilinear with no jog under {JOG_M:.0f} m. {len(obl)} are `traceShape: 'oblique'` "
+             f"({sum(b['traceAreaM2'] for b in obl):,} m², {sum(b['traceAreaM2'] for b in obl) / max(1, sum(b['traceAreaM2'] for b in new)):.0%} "
+             f"of the traced area), where a wall of {OBLIQUE_WALL_M:.0f} m or more runs off the roof's axes (curved "
+             "or diagonal: " + ", ".join(f"{b['id']} ({b['traceAreaM2']:,} m²)" for b in sorted(obl, key=lambda b: -b['traceAreaM2'])) +
+             f"): Douglas-Peucker {OBLIQUE_DP_M:.0f} m, near-axis edges squared. Outlines are set in {EDGE_INSET_M} m "
+             "from the 1 m cells (a cell any return falls in reaches half a cell past the wall) and lie on average "
+             f"{mv[len(mv) // 2]:.2f} m (median; 95th percentile {mv[int(0.95 * (len(mv) - 1))]:.2f} m) from them "
+             f"(symmetric difference over perimeter); nowhere does one leave its cells in a band wider than {RECT_MOVE_M:.0f} m.")
+    L.append(f"- **One height per trace:** a roof whose levels step by {STEP_M} m or more is split into one trace per "
+             f"level ({res['splits']} roofs split; levels under {MIN_LEVEL_M2:.0f} m², such as stair and lift housings, "
+             "stay with their deck), each with its own P90 over the whole roof's ground ring (round an upper deck the "
+             "ring would land on the deck below). Brickell Key's parking podium, one 17,658 m² trace at 14.6 m before, "
+             "is now its decks " + ", ".join(f"{b['id']} ({b['traceAreaM2']:,} m², {b['roofM']} m)"
+                                            for b in res["examples"] if b["traceAreaM2"] >= 500)
+             + f" and {sum(1 for b in res['examples'] if b['traceAreaM2'] < 500)} small levels against its towers.")
+    ext = [b for b in new if b.get("extends")]
+    L.append(f"- **`extends` (AC6):** {len(ext)} traces ({sum(b['traceAreaM2'] for b in ext):,} m²) lie within "
+             f"{EXTENDS_NEAR_M} m of an OSM footprint whose roof is within {EXTENDS_ROOF_M} m of their own: the rest of "
+             "a building OSM draws too small. They carry `extends: '<that building id>'`, and the island builds merge "
+             "them into that building instead of building a second box. No trace overlaps a shipped footprint (each is "
+             "cut by them; a trace whose own cells overlap one by more than 10% would be dropped as a double).")
+
     L.append("- **Low-confidence shapes:** a trace is the 2021 roof seen from above at 1 m, not a surveyed wall line: "
              "the kit classifier (#1348) gives traces no hand-detailed facades, and the MI3 blockout (`blockout.py`) "
              "leaves them out until the island build tickets place them (#1482-#1495; Brickell Key's traces too), so "
@@ -985,8 +1613,8 @@ def register(res: dict, doc: dict) -> str:
     L.append("#### What the method misses or merges")
     L.append("")
     big = sorted(new, key=lambda b: -b["traceAreaM2"])[:8]
-    L.append("- **Merged neighbours:** touching roofs (a podium and its garage, terraced villas, walkways between "
-             "terminal buildings) come out as one trace. Largest: " + ", ".join(
+    L.append("- **Merged neighbours:** touching roofs of one level (terraced villas, walkways between terminal "
+             "buildings) come out as one trace. Largest: " + ", ".join(
                  f"{b['id']} ({b['traceAreaM2']:,} m², {b['roofM']} m)" for b in big) + ".")
     L.append("- **Roofs under trees** are class 5 (vegetation) where the canopy hides them, and roofs under 2.5 m or "
              f"{MIN_AREA_M2:.0f} m² (sheds, cabanas, kiosks) are left out: dropped components per island: "
@@ -997,7 +1625,9 @@ def register(res: dict, doc: dict) -> str:
              "Island's winding covered walkways on Watson (ot-lt-watson-causeway-13 and its neighbours) are the clearest; "
              "the island build tickets (#1494 for Watson) build them as canopies or leave them out.")
     L.append("- **Slivers beside OSM footprints:** where OSM draws a building smaller than its roof, the rest of the "
-             "roof (at least 3 m wide after the opening) is its own trace beside the OSM footprint, at its own height.")
+             "roof (at least 3 m wide after the opening, and 2 m after the cut) is a trace against the OSM footprint; "
+             "at the same height (within 1.5 m) it `extends` that building (above), else it is a lower or higher "
+             "wing at its own height.")
     L.append("- **2021 state:** a trace is the building as it stood when the LiDAR flew (2021). Buildings OSM no "
              "longer maps but the 2021 LiDAR saw would come back; the known sites are dropped:")
     for site in CHANGED_SITES:
@@ -1034,7 +1664,17 @@ def register(res: dict, doc: dict) -> str:
                 if changed else "") + ". Each of these and those above is a footprint OSM draws where the 2021 LiDAR saw ground, "
              "trees or a smaller roof: built or extended after 2021, or a roof under canopy; its roof stays as shipped "
              "(`roofSource`), for the Fisher build tickets (#1489-#1491) to check against current imagery.")
-    L.append("- Every traced Fisher roof is its 2021 LiDAR roof by construction (difference 0).")
+    tr = [m for m in fm if m["trace"] and m["lidarM"] is not None]
+    worst = max((abs(m["roofM"] - m["lidarM"]) for m in tr), default=0.0)
+    L.append(f"- Traced roofs ({len(tr)}): each is measured on its own shipped outline (finish(): class-6 P90 2 m in, "
+             "or 1 m in and then the outline itself where a trace is too narrow for the 2 m inset, as MI0 does, over "
+             "its whole roof's ground), so re-measured here the largest difference is "
+             f"{worst:.2f} m{' (none over 0.5 m)' if worst <= 0.5 else ''}.")
+    L.append("- **Owner sign-off (AC5):** the 2023 orthophoto comparison of building forms that AC5 asks for was not "
+             "done: no 2023 building forms were read (the handoff-2 Fisher notes take only the basins from the "
+             "orthophoto). It is replaced by the 2021 roof-share check above, so a Fisher building changed between "
+             "2021 and 2023 with a full 2021 roof is not caught. The Fisher build tickets (#1489-#1491) check against "
+             "current imagery; the owner decides whether this substitute is enough to close AC5.")
     L.append("")
     L.append(END)
     return "\n".join(L) + "\n"
@@ -1080,13 +1720,16 @@ def draw_plots(out_dir: str, plots: dict, origin) -> None:
         for b in recs:
             xs = [x - ox for x, _ in b["outline"]] + [b["outline"][0][0] - ox]
             zs = [z - oz for _, z in b["outline"]] + [b["outline"][0][1] - oz]
-            ax.fill(xs, zs, facecolor="#f28c28", edgecolor="#a0460a", linewidth=0.5, alpha=0.85)
+            ax.fill(xs, zs, facecolor="#c45ad1" if b.get("traceShape") == "oblique" else "#f28c28",
+                    edgecolor="#d40000" if b.get("extends") else "#a0460a",
+                    linewidth=1.0 if b.get("extends") else 0.5, alpha=0.85)
         ax.set_xlim(x0 - sx, x0 + w - sx)
         ax.set_ylim(z0 + h - sz, z0 - sz)
         ax.set_aspect("equal")
         st = f"{len(recs)} traced"
-        ax.set_title(f"{iid}: OSM footprints (grey), LiDAR traces (orange, {st}) over 2021 class-6 roof cells (blue); "
-                     "packet-local metres, north up", fontsize=8)
+        ax.set_title(f"{iid}: OSM footprints (grey), LiDAR traces ({st}: orange squared, purple oblique, red edge "
+                     "`extends` an OSM building) over 2021 class-6 roof cells (blue); packet-local metres, north up",
+                     fontsize=8)
         ax.tick_params(labelsize=6)
         fig.tight_layout()
         fig.savefig(Path(out_dir) / f"{iid}.png")
