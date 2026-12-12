@@ -688,24 +688,42 @@ export class DestructionView {
 }
 
 /** How far a polygon building's drawn heap wanders above and below its collision's flat top (m). */
-const HEAP_LUMPS = 0.09;
+const HEAP_LUMPS = 0.1;
 /** Broken concrete (sRGB): what most of such a heap is; the rest is the building's own tone. */
 const HEAP_CONCRETE = 0x8e867a;
+/** The heap's grid is about this fine (m), so its faces are rubble-sized, not four ramps. */
+const HEAP_STEP = 0.42;
 
 /**
- * A Miami polygon building's rubble heap as a low lumpy grid over its collision shape (rubbleHull: sloped sides, a flat
- * top), turned with it, each face its own shade of broken concrete or of the building's tone (linear `tint`). Seeded by
- * where it lies, so every client draws the same heap. Appends to flat position, uv and colour lists.
+ * A Miami polygon building's rubble heap: a low lumpy grid over its collision shape (rubbleHull: sloped sides, a flat
+ * top) with a few broken slabs half sunk in it, turned with it, each face its own shade of broken concrete or of the
+ * building's tone (linear `tint`). Seeded by where it lies, so every client draws the same heap. Appends to flat
+ * position, uv and colour lists.
  */
 export function lumpyHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: number[], col: number[]): void {
   const rng = createRng((Math.round(r.x * 8) * 73856093) ^ (Math.round(r.z * 8) * 19349663) ^ Math.round(r.hx * 100));
   const hull = rubbleHull(r);
   const slope = r.hx - hull[15]!;
   const [cos, sin] = r.yaw ? [Math.cos(r.yaw), Math.sin(r.yaw)] : [1, 0];
+  /** A point of the heap's own turn in the world. */
+  const world = (x: number, y: number, z: number): number[] => [x * cos + z * sin + r.x, y + r.y, -x * sin + z * cos + r.z];
   const concrete = new THREE.Color().setHex(HEAP_CONCRETE, THREE.SRGBColorSpace);
   const paint = tint.clone().lerp(concrete, 0.3);
-  const nx = Math.max(2, Math.min(8, Math.round(r.hx * 2.2)));
-  const nz = Math.max(2, Math.min(8, Math.round(r.hz * 2.2)));
+  const shade = (painted: number): number[] => {
+    const k = 0.5 + rng.next() * 0.45;
+    const warm = rng.next() < 0.25 ? 1.1 : 1;
+    const base = rng.next() < painted ? paint : concrete;
+    return [base.r * k * warm, base.g * k, (base.b * k) / warm];
+  };
+  const tri = (a: number[], b: number[], c: number[], s: number[]): void => {
+    for (const p of [a, b, c]) {
+      pos.push(p[0]!, p[1]!, p[2]!);
+      uv.push((p[0]! + p[1]! * 0.7) / 2.5, (p[2]! + p[1]! * 0.7) / 2.5);
+      col.push(s[0]!, s[1]!, s[2]!);
+    }
+  };
+  const nx = Math.max(3, Math.min(12, Math.round((2 * r.hx) / HEAP_STEP)));
+  const nz = Math.max(3, Math.min(12, Math.round((2 * r.hz) / HEAP_STEP)));
   const grid: number[][][] = [];
   for (let i = 0; i <= nx; i++) {
     const row: number[][] = [];
@@ -716,33 +734,61 @@ export function lumpyHeap(r: RubbleBox, tint: THREE.Color, pos: number[], uv: nu
       let y = -0.04;
       if (rim) {
         // The foot wanders in and out a little (its corners pulled in), so it isn't ruler-straight.
-        const wob = rng.next() * 0.22;
+        const wob = rng.next() * 0.2;
         const corner = (i === 0 || i === nx) && (k === 0 || k === nz);
-        if (i === 0 || i === nx) x += (i === 0 ? 1 : -1) * (corner ? 0.18 : wob);
-        if (k === 0 || k === nz) z += (k === 0 ? 1 : -1) * (corner ? 0.18 : wob);
+        if (i === 0 || i === nx) x += (i === 0 ? 1 : -1) * (corner ? 0.16 : wob);
+        if (k === 0 || k === nz) z += (k === 0 ? 1 : -1) * (corner ? 0.16 : wob);
       } else {
+        // Inside: off its place on the grid, and up and down about the collision's height there.
+        x += (rng.next() - 0.5) * HEAP_STEP * 0.5;
+        z += (rng.next() - 0.5) * HEAP_STEP * 0.5;
         const inset = Math.min(r.hx - Math.abs(x), r.hz - Math.abs(z));
-        y = Math.max(0.03, RUBBLE_HEIGHT * Math.min(1, inset / slope) + (rng.next() - 0.4) * 2 * HEAP_LUMPS);
+        y = Math.max(0.03, RUBBLE_HEIGHT * Math.min(1, inset / slope) + (rng.next() - 0.45) * 2 * HEAP_LUMPS);
       }
-      row.push([x * cos + z * sin + r.x, y + r.y, -x * sin + z * cos + r.z]);
+      row.push(world(x, y, z));
     }
     grid.push(row);
   }
-  const tri = (a: number[], b: number[], c: number[]): void => {
-    const k = 0.5 + rng.next() * 0.45;
-    const warm = rng.next() < 0.25 ? 1.1 : 1;
-    const base = rng.next() < 0.4 ? paint : concrete;
-    for (const p of [a, b, c]) {
-      pos.push(p[0]!, p[1]!, p[2]!);
-      uv.push((p[0]! + p[1]! * 0.7) / 2.5, (p[2]! + p[1]! * 0.7) / 2.5);
-      col.push(base.r * k * warm, base.g * k, (base.b * k) / warm);
-    }
-  };
   for (let i = 0; i < nx; i++) {
     for (let k = 0; k < nz; k++) {
       const [a, b, c, d] = [grid[i]![k]!, grid[i]![k + 1]!, grid[i + 1]![k + 1]!, grid[i + 1]![k]!];
-      tri(a, b, c);
-      tri(a, c, d);
+      // (The diagonal one way or the other, so the facets don't all lean alike.)
+      if (rng.next() < 0.5) {
+        tri(a, b, c, shade(0.3));
+        tri(a, c, d, shade(0.3));
+      } else {
+        tri(a, b, d, shade(0.3));
+        tri(b, c, d, shade(0.3));
+      }
+    }
+  }
+  // A few broken pieces of wall and slab, tilted, half sunk in it.
+  const pieces = Math.max(1, Math.min(4, Math.round(r.hx * r.hz * 1.6)));
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const v = new THREE.Vector3();
+  const mat = new THREE.Matrix4();
+  for (let n = 0; n < pieces; n++) {
+    const sx = Math.min(r.hx, 0.3 + rng.next() * 0.5);
+    const sy = 0.07 + rng.next() * 0.1;
+    const sz = Math.min(r.hz, 0.22 + rng.next() * 0.35);
+    const fx = (rng.next() * 2 - 1) * Math.max(0, r.hx - slope - sx * 0.4);
+    const fz = (rng.next() * 2 - 1) * Math.max(0, r.hz - slope - sz * 0.4);
+    e.set((rng.next() - 0.5) * 0.9, rng.next() * Math.PI, (rng.next() - 0.5) * 0.9);
+    mat.compose(v.set(fx, RUBBLE_HEIGHT * 0.75, fz), q.setFromEuler(e), new THREE.Vector3(sx, sy, sz));
+    const s = shade(0.7);
+    const corners = HEAP_BOX.map(([x, y, z]) => {
+      v.set(x!, y!, z!).applyMatrix4(mat);
+      return world(v.x, Math.max(-0.04, v.y), v.z);
+    });
+    for (const [a, b, c, d, lit] of HEAP_BOX_FACES) {
+      const f = s.map((ch) => ch * lit!);
+      tri(corners[a!]!, corners[b!]!, corners[c!]!, f);
+      tri(corners[a!]!, corners[c!]!, corners[d!]!, f);
     }
   }
 }
+
+/** A unit box's corners, and its faces (outward winding) with how light each is drawn (the top catches the dust). */
+const HEAP_BOX = [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]];
+const HEAP_BOX_FACES = [[4, 7, 6, 5, 1.1], [0, 1, 2, 3, 0.8], [0, 4, 5, 1, 0.92], [1, 5, 6, 2, 0.92], [2, 6, 7, 3, 0.92], [3, 7, 4, 0, 0.92]];

@@ -38,8 +38,9 @@ const TRIM_MOST = 1.2;
 
 /** Interior tones (sRGB), in the family of the kit's rooms (kit/interior.ts) and the debris' core (destruction-view.ts). */
 const PLASTERS = [0xe1d6c2, 0xd9cab0, 0xd6d7c6, 0xddc8b9, 0xe2dccf, 0xd8cdb2].map((c) => new THREE.Color(c));
-const FLOOR = new THREE.Color(0x8f8b84);
-const PAD = new THREE.Color(0x85817a);
+// (Pale: a dark floor in shadow takes the sky's blue and reads as water on Medium.)
+const FLOOR = new THREE.Color(0xa8a49c);
+const PAD = new THREE.Color(0xa29e96);
 const CEILING = new THREE.Color(0xcfcabf);
 const BROKEN = new THREE.Color(0x6f695f);
 
@@ -334,7 +335,7 @@ export function polyTone(d: MiamiBlockout, b: number): THREE.Color {
 }
 
 /** How many chunks polyMeshBuild cuts between yields. */
-const SLICE = 60;
+const SLICE = 24;
 
 /**
  * Builds a cut building's mesh arrays, a slice of chunks at a time (each `yield` is a place to stop for the frame).

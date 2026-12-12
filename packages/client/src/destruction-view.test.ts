@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { CITY_WITH_BASE, decodeBlockout, Destruction, POLY_INDEX, rubbleBox } from '@game/shared';
+import { CITY_WITH_BASE, decodeBlockout, Destruction, POLY_INDEX, rubbleBox, RUBBLE_HEIGHT } from '@game/shared';
 import { MIAMI_BLOCKOUT_DATA } from '@game/shared/miami-blockout';
 import { polySource } from '@game/shared/miami-poly';
 import { brokenBlock, DestructionView } from './destruction-view';
@@ -190,6 +190,60 @@ describe("real Miami's polygon buildings (F6 #1574)", () => {
     expect(near).toBeLessThan(1e-3);
     expect(onAxes).toBeGreaterThan(0.2);
     view.dispose();
+  });
+
+  it('draws their heaps as low lumpy rubble in their own tone once given a material, in a mesh of their own, and clears it', () => {
+    const { d, view, rubble } = make();
+    const material = new THREE.MeshBasicNodeMaterial();
+    view.usePolyRubble(material);
+    const heaps = view.group.children.find((m) => m.name === 'poly-rubble') as THREE.Mesh;
+    expect(heaps.material).toBe(material);
+    expect(heaps.visible).toBe(false);
+    view.polyTint = () => 0x2040ff;
+    view.update(1 / 30, []);
+    const b = d.ensureBuilding(index)!;
+    const wall = d.chunksOf(b).find((c) => c.kind === 'wall' && c.storey === 0)!;
+    const core = d.chunks.find((c) => c.kind === 'wall')!;
+    d.apply([wall.id, core.id]);
+    view.update(1 / 30, []);
+    // The kit's heap keeps the kit's slab; the polygon building's is in the other mesh.
+    expect(rubble.visible).toBe(true);
+    expect(rubble.geometry.getAttribute('position').count).toBe(30);
+    expect(heaps.visible).toBe(true);
+    const pos = heaps.geometry.getAttribute('position');
+    const col = heaps.geometry.getAttribute('color');
+    expect(pos.count).toBeGreaterThan(30);
+    expect(heaps.geometry.getAttribute('normal').count).toBe(pos.count);
+    // Within its collision shape's footprint, turned with the wall (a hair of slack), never a storey tall, and not flat.
+    const box = rubbleBox(wall);
+    const [cos, sin] = [Math.cos(wall.yaw!), Math.sin(wall.yaw!)];
+    const heights = new Set<number>();
+    let [blue, grey] = [0, 0];
+    for (let i = 0; i < pos.count; i++) {
+      const [dx, dz] = [pos.getX(i) - box.x, pos.getZ(i) - box.z];
+      expect(Math.abs(dx * cos - dz * sin)).toBeLessThanOrEqual(box.hx + 0.02);
+      expect(Math.abs(dx * sin + dz * cos)).toBeLessThanOrEqual(box.hz + 0.02);
+      expect(pos.getY(i)).toBeLessThan(RUBBLE_HEIGHT + 0.2);
+      expect(pos.getY(i)).toBeGreaterThan(-0.1);
+      heights.add(Math.round(pos.getY(i) * 100));
+      if (col.getZ(i) > col.getX(i) * 1.5) blue++;
+      else grey++;
+    }
+    expect(heights.size).toBeGreaterThan(3);
+    // Some of it the building's tone (blue here), most of it broken concrete.
+    expect(blue).toBeGreaterThan(0);
+    expect(grey).toBeGreaterThan(0);
+    // The rebuild clears it; the kit's heap stays.
+    const { ids, remap } = d.restore(index);
+    d.freePoly(index);
+    view.restore(b.id, ids, remap);
+    view.update(1 / 30, []);
+    expect(heaps.visible).toBe(false);
+    expect(rubble.visible).toBe(true);
+    const freed = vi.spyOn(heaps.geometry, 'dispose');
+    view.dispose();
+    expect(freed).toHaveBeenCalled();
+    material.dispose();
   });
 
   it('clears a rebuilt polygon building away though its chunks are gone, and sees the next blast', () => {
