@@ -1,6 +1,7 @@
 import { CROSSING_BOX, type ZonePiece, type ZoneCrossings } from '../../physics';
 import { runQuat, viaductColliders } from '../../viaduct-physics';
 import { crossingBoxes, type MiamiCrossing } from './crossings';
+import { stationPieces } from './stations';
 
 /**
  * Miami's crossings as the physics takes them (Physics.openZone): their collider pieces and roads. Its own module, with
@@ -57,9 +58,12 @@ export function crossingPieces(crossings: readonly MiamiCrossing[]): readonly Zo
 
 const ZONE_CROSSINGS = new WeakMap<readonly MiamiCrossing[], ZoneCrossings>();
 
-/** The crossings as Physics.openZone takes them: their pieces and roads (once a process per list). */
+/**
+ * The crossings as Physics.openZone takes them: their pieces and roads (once a process per list), and with them the
+ * beach's lifeguard stations and the Ocean Rescue headquarters (stations.ts: boxes too, loaded and freed per tile).
+ */
 export function zoneCrossings(crossings: readonly MiamiCrossing[]): ZoneCrossings {
   let z = ZONE_CROSSINGS.get(crossings);
-  if (!z) ZONE_CROSSINGS.set(crossings, (z = { pieces: crossingPieces(crossings), viaducts: crossings.map((m) => m.viaduct) }));
+  if (!z) ZONE_CROSSINGS.set(crossings, (z = { pieces: [...crossingPieces(crossings), ...stationPieces()], viaducts: crossings.map((m) => m.viaduct) }));
   return z;
 }

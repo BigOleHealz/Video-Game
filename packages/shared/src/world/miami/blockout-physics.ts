@@ -2,6 +2,7 @@ import { blockoutTiles, MASSING_FOOT, prismCap, prismRings, type MiamiBlockout }
 import { tileCentre } from './grid';
 import { miamiBaseY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
 import { boxDistance2, TileResidency, type TileBox } from './residency';
+import { MIAMI_STATION_BUILDINGS } from './stations';
 
 /**
  * Real Miami's buildings as colliders (docs/MIAMI-ISLAND.md, MI3: every building solid): one static triangle mesh per
@@ -215,6 +216,8 @@ function partsOf(d: MiamiBlockout): { parts: readonly Part[]; tiles: ReadonlyMap
     tiles.set(tile, list);
     let part: Part | null = null;
     for (const b of buildings) {
+      // A lifeguard stand's OSM way: the station's own colliders stand there (stations.ts, with the crossings' pieces).
+      if (MIAMI_STATION_BUILDINGS.has(d.ids[b]!)) continue;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
         const t = prismTriangles(d, p);
         if (!part || (part.triangles > 0 && part.triangles + t > PART_TRIANGLES)) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { blockoutTileBoxes } from '@game/shared/miami-blockout-physics';
 import { groundPieces } from '@game/shared/miami-ground';
+import { MIAMI_STATION_BUILDINGS } from '@game/shared/miami-stations';
 import { blockoutTiles, boxDistance2, groundFieldTouches, isMiamiHero, MASSING_FOOT, miamiBaseY, MIAMI_GROUND_FIELD, MIAMI_TILE_SLACK, prismCap, prismRings, squareIndex, tileKey, TileResidency, type MiamiBlockout, type MiamiGroundField, type TileBox } from '@game/shared';
 
 /**
@@ -281,6 +282,8 @@ export class MiamiBlockoutView {
         heroes++;
         continue;
       }
+      // A lifeguard stand's way: the station view draws the stand there (stations-view.ts).
+      if (MIAMI_STATION_BUILDINGS.has(id)) continue;
       massed++;
       let tallest = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);

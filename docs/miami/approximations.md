@@ -1463,3 +1463,13 @@ The 34 venues of the pinned packet and Codex handoff 2. Status is the CSVs' 2026
 | `better-days` | Bitter Days *(proposed)* | unverified | street-front-only | street | indoor | bk-w300221115 | Overture place 'better days' at 75 se 6th st, inside the footprint |
 
 <!-- nightlife:end -->
+
+### Lifeguard stations and the Ocean Rescue headquarters (#1447, `shared/world/miami/stations.ts`)
+
+- **One reused stand for all ten stations** (owner rule 2026-12-11): `props/beach/lifeguard-tower` (Sketchfab, CC BY), instanced, each station in its own paint (the timber's grain kept as shade, the colour from the station). Not the real towers' shapes: the real ones are individual artworks (star roof at 8th, round pod at 10th) and are not copied.
+- **Positions** are the OSM stand ways' centroids (within 0.5 m, a test), the same points `landmarks.json` carries; Codex's 2023 imagery puts the real stands 4 to 12 m from those ways (`locatedBy`), not used. **Facing**: the hut front within 10° of the waterline's seaward normal smoothed over 120 m of shore (a test).
+- **Paint**: 8th (`#204578` hut, `#BD2934` rails, `#F2EFE6` frame), 10th (`#E85D9F` / `#75C45D` / `#F29F34`), 12th (the six rainbow colours as bands up the hut, `#4481C0` rails) and 15th (`#BED34D` frame for its yellow-green platform beam, our blue hut) follow the facade records' colours; **5th, 6th, 13th, 14th, Lincoln Road and 17th are our own picks** (no colours in the records). Codex 5b's ground photos replace them when they land.
+- **Size**: the stand is 4.1 by 4.3 m, deck 2.27 m up, at scale 1 for every station but 10th Street (1.15: its OSM hut is 28 m², twice the others').
+- **Colliders** are boxes (deck, landing and stair as walkable ground, hut, roof, the deck's rail but the stair's opening, four stilts), loaded and freed with their 256 m tile alongside the crossings' pieces; the OSM stand ways' 3 m blockout boxes are no longer drawn or solid.
+- **Ocean Rescue headquarters**: no footprint in our data. **Centred on the NOAA LiDAR roof point** (`landmarks.json` `ocean-rescue-hq`, ±5 m, 215 m²) with its long side along the shore; **its plan (20 x 10.8 m stadium with fully rounded ends), the 4.2 m storey with a 4.8 m parapet, the ribbon window band and three speed lines, and the 7.2 x 5.4 m glazed lookout to the LiDAR's 6.19 m are estimates** from the facade record ("pale rounded seaward pavilion, dark lettering and waterfront-facing openings", Streamline Moderne, `#F2ECE0` / `#343E43`); the Commons photo couldn't be opened from the cloud. Lettering "OCEAN RESCUE" (a public body). Not destructible yet (#1535 to #1537).
+- **Night**: the HQ's windows glow faintly and its lettering softly (emissive only, no lights); the stations have no number plates yet.
