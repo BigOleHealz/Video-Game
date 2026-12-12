@@ -19,6 +19,7 @@ import {
   MIAMI_DATA_DIR,
   MIAMI_ISLAND_IDS,
   MIAMI_ORIGIN,
+  readPlaced,
   type MiamiIsland,
   type MiamiIslandStreet,
   type Pt,
@@ -57,7 +58,7 @@ interface Street {
   connectors: [number, number][];
   points: Pt[];
 }
-const streets = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as { items: Street[] }).items;
+const streets = (readPlaced('streets.json') as { items: Street[] }).items;
 const streetById = new Map(streets.map((s) => [s.id, s]));
 const islandOf = new Map<string, string>();
 for (const it of streetsDoc.items) if (it.street) islandOf.set(it.street, it.island);
@@ -135,10 +136,11 @@ describe('#1336 frame', () => {
     expect(py).toContain('frame.read_packet_collection(ISL / "island-public-realm.geojson")');
   });
 
-  it('every new file is packet-local (no recorded world origin for reframe.py to move)', () => {
+  it('every new file is packet-local and says so (no recorded world origin; #1644)', () => {
     for (const f of NEW_FILES) {
-      const doc = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, f), 'utf8')) as { meta: { frame: { coords: string } } };
-      expect(doc.meta.frame.coords, f).toMatch(/^packet-local/);
+      const doc = JSON.parse(readFileSync(join(MIAMI_DATA_DIR, f), 'utf8')) as { meta: { frame: string; packetFrame: { coords: string } } };
+      expect(doc.meta.frame, f).toBe('packet-local');
+      expect(doc.meta.packetFrame.coords, f).toMatch(/^packet-local/);
       expect(JSON.stringify(doc.meta), f).not.toContain('miamiOrigin');
     }
   });
@@ -250,7 +252,7 @@ describe('#1336 island streets', () => {
 
   it('takes widths from OSM only: width tag, lanes x 3.3 m, or the class default, and every street says which', () => {
     const ok = new Set(['osm-width', 'osm-lanes', 'class-default']);
-    const defaults = (JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'streets.json'), 'utf8')) as {
+    const defaults = (readPlaced('streets.json') as {
       meta: { classDefaultsM: Record<string, { twoWay: number; oneWay: number }> };
     }).meta.classDefaultsM;
     const classDefault = (cls: string, oneway: boolean): number => {
@@ -424,7 +426,7 @@ describe('#1336 island streets', () => {
 describe('#1336 public realm, controls and vegetation', () => {
   it('ships OSM public realm only (no county marina points, parks or paths)', () => {
     const kinds = new Set(['park', 'golf_course', 'garden', 'theme_park', 'marina', 'pier', 'dock', 'breakwater', 'groyne', 'ferry_terminal', 'beach', 'boatyard', 'grass', 'pitch', 'recreation_ground', 'playground', 'stadium', 'protected_area']);
-    const landuse = new Set((JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landuse.json'), 'utf8')) as { items: { id: string }[] }).items.map((i) => i.id));
+    const landuse = new Set((readPlaced('landuse.json') as { items: { id: string }[] }).items.map((i) => i.id));
     for (const f of features.items) {
       expect(f.osm, f.id).toMatch(/^[wnr]\d+$/);
       expect(kinds.has(f.kind), f.kind).toBe(true);
@@ -432,7 +434,7 @@ describe('#1336 public realm, controls and vegetation', () => {
       else expect(f.point ?? f.points ?? f.outline ?? f.parts ?? f.lines, f.id).toBeTruthy();
     }
     // One record per OSM element and kind; a landuse.json reference names pieces of that same element and class.
-    const lu = new Map((JSON.parse(readFileSync(join(MIAMI_DATA_DIR, 'landuse.json'), 'utf8')) as { items: { id: string; osm: string; class: string }[] }).items.map((i) => [i.id, i]));
+    const lu = new Map((readPlaced('landuse.json') as { items: { id: string; osm: string; class: string }[] }).items.map((i) => [i.id, i]));
     expect(new Set(features.items.map((f) => f.id)).size).toBe(features.items.length);
     for (const f of features.items) {
       for (const id of f.landuse ?? []) {

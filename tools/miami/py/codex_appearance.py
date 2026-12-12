@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from codex_sources import Source, is_county, read_csv, resolve, reject_county
-from frame import ROOT
+from frame import FRAME, ROOT
 
 OUT_DIR = ROOT / "assets" / "miami"
 LANE_FOLDERS = ("handoff-4b", "handoff-5b", "handoff-6b", "handoff-7b")
@@ -652,6 +652,7 @@ def main() -> None:
     outs = {"appearance.json": appearance, "transit.json": tr, "photo-register.json": reg, "photo-credits.json": credits}
     a.out.mkdir(parents=True, exist_ok=True)
     for name, obj in outs.items():
+        obj["meta"]["frame"] = FRAME        # every data file says its frame (#1644); positions here are packet-local
         txt = json.dumps(obj, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
         if is_county(txt):
             sys.exit(f"county marker found in {name}: refusing to write")

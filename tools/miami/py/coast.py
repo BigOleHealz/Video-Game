@@ -79,7 +79,8 @@ ISLAND_NAMES = {
 
 
 def load(path):
-    return json.loads(path.read_text())
+    """A Miami data file placed in the world (it is packet-local, #1644; coast-data.ts is world metres)."""
+    return frame.load_placed(path)
 
 
 def polygon(points):
