@@ -3354,8 +3354,8 @@
    "blurb": "The real Miami area is built from open map data.",
    "entries": [
     {
-     "title": "Map data for Miami: building footprints, streets, rail, parks, land use, bus stops, street lamps, waterfront paths, piers and marinas",
-     "author": "© OpenStreetMap contributors, via Overture Maps",
+     "title": "Map data for Miami: building footprints (the islands too, with Key Biscayne and southern Virginia Key), streets, rail, parks, land use, bus stops, street lamps, waterfront paths, piers and marinas",
+     "author": "© OpenStreetMap contributors, via Overture Maps (2026-11-18.0) and the native OpenStreetMap extract of 2026-12-10",
      "license": "ODbL 1.0",
      "url": "https://www.openstreetmap.org/copyright"
     },

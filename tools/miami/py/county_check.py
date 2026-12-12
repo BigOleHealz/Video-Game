@@ -186,7 +186,7 @@ def island_controls(items, islands):
                 if abs(dr) > 0.5:
                     roofs.append((b["id"], round(dr, 2)))
         areas.append({"area": label, "ours": len(ours), "matched": matched, "offsets": sorted(offsets),
-                      "roofs": sorted(roofs), "medianOffset": st.median(offs_all) if offs_all else None,
+                      "roofs": sorted(roofs), "medianOffset": st.median(offs_all) if offs_all else None, "allOffsets": offs_all,
                       "medianRoof": st.median(roofs_all) if roofs_all else None})
     landmarks = []
     with open(base / "landmark-height-controls.csv", newline="") as f:
