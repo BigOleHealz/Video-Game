@@ -68,7 +68,6 @@ const put = (measure: string, z: number, value: string | number, row?: Row) => {
 };
 
 const mm = (m: number) => m * 1000;
-const f1 = (v: number) => (Math.abs(v) < 0.05 && v !== 0 ? v.toExponential(1) : v.toFixed(1));
 const f2 = (v: number) => v.toFixed(2);
 const peak = (vs: readonly number[]) => (vs.length ? Math.max(...vs) - Math.min(...vs) : 0);
 const mean = (vs: readonly number[]) => vs.reduce((s, v) => s + v, 0) / Math.max(1, vs.length);
@@ -223,11 +222,15 @@ function parked(z0: number): void {
 // A Cheetah driven straight along a road at a held speed (throttle on below it, off above), started at that speed.
 // Lateral noise: the across-road coordinate's residual about its straight line; snapback: the reconciles' jumps.
 
-function drive(z0: number, speed: number, road: 'ew' | 'ns' | 'ne'): void {
-  const seconds = Math.min(12, (road === 'ne' ? 850 : 900) / speed);
-  const yaw = road === 'ew' ? -Math.PI / 2 : road === 'ns' ? 0 : -Math.PI / 4;
+function drive(z0: number, speed: number, road: 'ew' | 'ns' | 'skew'): void {
+  const seconds = Math.min(12, 900 / speed);
+  // 'skew': east along the east-west road but 0.5 degrees to its left, from the south edge of its carriageway, so both
+  // coordinates change every tick (the island's trees stand where a position hash puts them, so a real diagonal across
+  // it meets one at some positions and not at others).
+  const yaw = road === 'ew' ? -Math.PI / 2 : road === 'ns' ? 0 : -Math.PI / 2 + (0.5 * Math.PI) / 180;
   // Unit vectors along and across the drive (x, z).
   const dir = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+  let crashes = 0;
   const run = wire(
     z0,
     seconds + 1,
@@ -236,7 +239,7 @@ function drive(z0: number, speed: number, road: 'ew' | 'ns' | 'ne'): void {
       return { moveX: 0, moveZ: v && v.speed < speed ? -1 : 0, yaw, buttons: 0 };
     },
     (room, id, island) => {
-      const start = road === 'ew' ? island.spots.roadWest : road === 'ns' ? island.spots.roadSouth : { x: island.x - 500, z: island.z + 500 };
+      const start = road === 'ew' ? island.spots.roadWest : road === 'ns' ? island.spots.roadSouth : { x: island.spots.roadWest.x, z: island.spots.roadWest.z + 4 };
       const v = createVehicle(1, start.x, start.z, yaw);
       v.y = room.sim.physics.carGround(v.x, v.z).y;
       v.speed = speed;
@@ -244,6 +247,12 @@ function drive(z0: number, speed: number, road: 'ew' | 'ns' | 'ne'): void {
       room.sim.setVehicle(v);
       const p = room.sim.players.get(id)!;
       room.sim.setPlayer(id, { ...p, x: v.x, z: v.z, vehicle: 1 });
+      // Anything it hits makes the run meaningless (it'd be the island's content, not precision): counted and shown.
+      const told = room.sim.onCrash;
+      room.sim.onCrash = (...a) => {
+        crashes++;
+        told?.(...a);
+      };
     },
     1,
   );
@@ -256,9 +265,9 @@ function drive(z0: number, speed: number, road: 'ew' | 'ns' | 'ne'): void {
   const wireLateral = detrend(sent.map((s) => s.x * dir.x + s.z * dir.z), sent.map((s) => s.x * dir.z - s.z * dir.x));
   const steps = along.slice(1).map((a, i) => Math.abs(a - along[i]!));
   const stepErr = steps.map((s, i) => s - Math.abs(run.trace[i + 1]!.speed + run.trace[i]!.speed) / 2 * TICK_DT);
-  const label = road === 'ew' ? 'east along the east-west road (lateral is z)' : road === 'ns' ? 'north along the north-south road (lateral is x)' : 'north-east across the island';
+  const label = road === 'ew' ? 'east along the east-west road (lateral is z)' : road === 'ns' ? 'north along the north-south road (lateral is x)' : 'east, 0.5 degrees north of the road (x and z both change)';
   put(`Car at ${speed} m/s ${label}: lateral noise rms / peak (mm), server; as sent in snapshots`, z0, `${f2(mm(rms(lateral)))} / ${f2(mm(peak(lateral)))}; ${f2(mm(rms(wireLateral)))} / ${f2(mm(peak(wireLateral)))}`, { rms: mm(rms(lateral)), peak: mm(peak(lateral)), wireRms: mm(rms(wireLateral)), wirePeak: mm(peak(wireLateral)), yawRms: rms(yawNoise), stepErrRms: mm(rms(stepErr)) });
-  put(`Car at ${speed} m/s ${label}: reconcile jump max / rms (mm)`, z0, `${f2(mm(Math.max(...run.corrections)))} / ${f2(mm(rms(run.corrections)))}`, { max: mm(Math.max(...run.corrections)), rms: mm(rms(run.corrections)), n: run.corrections.length });
+  put(`Car at ${speed} m/s ${label}: reconcile jump max / rms (mm)`, z0, `${f2(mm(Math.max(...run.corrections)))} / ${f2(mm(rms(run.corrections)))}${crashes ? ` (HIT SOMETHING ${crashes} times)` : ''}`, { max: mm(Math.max(...run.corrections)), rms: mm(rms(run.corrections)), n: run.corrections.length });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -477,7 +486,8 @@ const measures: [string, (z: number) => void][] = [
       drive(z, s, 'ew');
       drive(z, s, 'ns');
     }
-    drive(z, 30, 'ne');
+    drive(z, 30, 'skew');
+    drive(z, 80, 'skew');
   }],
   ['walk', walk],
   ['rubble', rubble],
