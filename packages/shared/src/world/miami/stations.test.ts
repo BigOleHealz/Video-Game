@@ -59,12 +59,12 @@ describe('South Beach lifeguard stations (#1447)', () => {
     for (const s of MIAMI_STATIONS) {
       const way = buildings.find((b) => b.id === s.buildingId);
       expect(way, s.buildingId).toBeDefined();
+      // buildings.json and landmarks.json are packet-local (#1644), like the station table.
       const c = centroid(way!.outline);
-      const w = stationWorld(s);
-      expect(Math.hypot(w.x - c.x, w.z - c.z), s.key).toBeLessThan(0.5);
+      expect(Math.hypot(s.x - c.x, s.z - c.z), s.key).toBeLessThan(0.5);
       const row = landmarks.find((l) => l.key === s.key);
       expect(row?.kind, s.key).toBe('lifeguard-station');
-      expect(Math.hypot(w.x - row!.site![0], w.z - row!.site![1]), s.key).toBeLessThan(0.5);
+      expect(Math.hypot(s.x - row!.site![0], s.z - row!.site![1]), s.key).toBeLessThan(0.5);
     }
     // Every lifeguard station of the landmark table from 5th to 17th Street is here (South Pointe's are #1436's).
     const keys = landmarks.filter((l) => l.kind === 'lifeguard-station').map((l) => l.key);
