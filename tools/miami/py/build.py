@@ -64,6 +64,8 @@ PLACE_HINTS = {
     "park-central": ("park central", "640"),
     "leslie": ("leslie hotel", "1244"),
     "delano": ("delano miami beach", "1685"),
+    "abbey-brewing": ("abbey brewing", "1115"),       # nightlife venues MI0 left pending (#1334, nightlife.py)
+    "bodega-south-beach": ("bodega taqueria", "1220"),
     "national": ("national hotel", "1677"),
     "raleigh": ("raleigh hotel", "1775"),
     "webster": ("the webster", "1220"),

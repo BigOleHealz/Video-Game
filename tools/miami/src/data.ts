@@ -143,6 +143,48 @@ export interface MiamiSbLandmarks {
   checks: ({ key: string } & Record<string, unknown>)[];
 }
 
+/** assets/miami/nightlife.json (#1334, tools/miami/py/nightlife.py): one row per venue, packet-local metres. */
+export interface MiamiNightlifeVenue {
+  key: string;
+  realName: string;
+  realAddress: string;
+  district: 'south-beach' | 'brickell' | 'downtown';
+  area: string;
+  type: string;
+  status2026: 'open' | 'closed' | 'unverified';
+  statusEvidenceDate: string;
+  statusSources: string[];
+  statusBasis: string;
+  level: 'street' | 'basement' | 'upper-floor' | 'rooftop';
+  floor: number | null;
+  roofTerrace: boolean;
+  setting: 'indoor' | 'outdoor' | 'both';
+  settingBasis: 'published' | 'estimated';
+  signageNotes: string | null;
+  signageBasis: string;
+  hostLandmark: string | null;
+  buildingId: string;
+  siteSource: 'osm-footprint' | 'host-landmark' | 'address-point';
+  site: Pt;
+  locatedBy: string;
+  sharesBuildingWith: string | null;
+  dataArea: string | null;
+  outsideDataAreaM?: number;
+  placement: 'build' | 'street-front-only' | 'not-built';
+  formerOf: string | null;
+  movedTo: string | null;
+  movedFrom: string | null;
+  gameName: string;
+  confidence: string | null;
+  notes: string;
+  sources: string[];
+}
+
+export interface MiamiNightlife {
+  meta: { description: string; frame: Record<string, unknown>; sources: Record<string, string>; licence: string; generated: string; generator: string; fields: Record<string, string> };
+  items: MiamiNightlifeVenue[];
+}
+
 export interface CivicFootprint {
   landmark: string;
   osm: string;
@@ -216,3 +258,96 @@ export const loadBuildingsBeyond = (): Doc<MiamiBuilding> & { parts: MiamiBuildi
 export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');
 export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
 export const loadSbLandmarks = (): MiamiSbLandmarks => read<MiamiSbLandmarks>('sb-landmarks.json');
+export const loadNightlife = (): MiamiNightlife => read<MiamiNightlife>('nightlife.json');
+
+/** #1336 (tools/miami/py/island_realm.py): packet-local. `false` inside the Miami sea, `true` outside, or across its wall. */
+export type BeyondSea = boolean | 'partial';
+export interface MiamiIsland {
+  id: MiamiIslandId;
+  name: string;
+  group: string;
+  sourceShpRecord: number;
+  /** [CUSP record, ring (0 outer), clip part (0 = whole)]. */
+  sourceRings: [number, number, number][];
+  areaM2: number;
+  groundNavd88: { p05: number; p50: number; p95: number; p99: number };
+  groundCoveragePct: number;
+  beyondSea: BeyondSea;
+  seaShare: number;
+  access: 'bridge' | 'ferry-only' | 'boat-only';
+  gameLand?: string;
+  outline: Pt[];
+  holes: Pt[][];
+  /** Partial islands only: the outline cut at the sea wall, a boolean flag per piece. */
+  seaParts?: { beyondSea: boolean; areaM2: number; outline: Pt[]; holes?: Pt[][] }[];
+}
+export interface MiamiIslandStreet {
+  /** A streets.json item id (geometry, class, oneway and width are there). */
+  street?: string;
+  /** An added way: `osm-w…` (native OSM) or `<overture id>#beyond…` (the part past the sea wall). */
+  id?: string;
+  osm?: string;
+  island: MiamiIslandId;
+  class?: string;
+  name?: string;
+  oneway?: 'forward' | 'backward';
+  lanes?: number;
+  widthM?: number;
+  widthSource?: 'osm-width' | 'osm-lanes' | 'class-default';
+  bridge?: boolean;
+  access?: 'private' | 'destination' | 'customers' | 'no';
+  accessAt?: [number, number][];
+  source?: string;
+  continues?: string;
+  beyondSea?: BeyondSea;
+  points?: Pt[];
+}
+export interface MiamiIslandFeature {
+  id: string;
+  kind: string;
+  osm: string;
+  island: MiamiIslandId;
+  name?: string;
+  beyondSea: BeyondSea;
+  /** Every piece of the same OSM element (same class) in landuse.json (world frame): the geometry is there. */
+  landuse?: string[];
+  /** `overture-2026-11-18.0`: past the sea wall, geometry here. */
+  source?: string;
+  point?: Pt;
+  points?: Pt[];
+  outline?: Pt[];
+  holes?: Pt[][];
+  parts?: { outline: Pt[]; holes?: Pt[][] }[];
+  lines?: Pt[][];
+}
+export interface MiamiIslandLandmark {
+  id: string;
+  name: string;
+  island: MiamiIslandId;
+  role: string;
+  site: Pt;
+  positionUncertaintyM: number;
+  source: 'noaa-ortho-2023' | 'usda-naip' | 'osm' | 'published' | 'lidar-2021';
+  imageryYear?: number;
+  beyondSea: BeyondSea;
+  osm?: string;
+  siteShiftM?: number;
+  trace?: { point?: Pt; points?: Pt[]; outline?: Pt[]; holes?: Pt[][] };
+  heightPublishedM?: number;
+  heightLidarM?: number;
+  notes: string;
+  sourceUrls: string[];
+}
+export interface MiamiVegetationCell {
+  /** The world 64 m cell's centre, packet-local. */
+  center: Pt;
+  island?: MiamiIslandId;
+  density?: number;
+  pixels?: number;
+  inventoryTrees?: number;
+}
+export const loadIslands = (): Doc<MiamiIsland> => read<Doc<MiamiIsland>>('islands.json');
+export const loadIslandStreets = (): Doc<MiamiIslandStreet> => read<Doc<MiamiIslandStreet>>('island-streets.json');
+export const loadIslandFeatures = (): Doc<MiamiIslandFeature> => read<Doc<MiamiIslandFeature>>('island-features.json');
+export const loadIslandLandmarks = (): Doc<MiamiIslandLandmark> => read<Doc<MiamiIslandLandmark>>('island-landmarks.json');
+export const loadVegetationDensity = (): Doc<MiamiVegetationCell> => read<Doc<MiamiVegetationCell>>('vegetation-density.json');

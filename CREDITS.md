@@ -2597,5 +2597,21 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/ (categories and positions only; names generated). Places
   from sources under any other licence are left out.
 - Landmark facts (heights, years, styles, status): public sources listed per landmark in `assets/miami/landmarks.json`.
+- Nightlife venues (`assets/miami/nightlife.json`): venue names, addresses, 2026 status and levels are facts cited per
+  venue from operator and state records (`statusSources`); no image, logo or marketing text is used. Each venue's
+  footprint link and position are part of the ODbL database (© OpenStreetMap contributors, via Overture Maps
+  2026-11-18.0, https://www.openstreetmap.org/copyright); Overture Maps places (CDLA Permissive 2.0) only located them.
+- Island land, streets and public realm (#1336): `assets/miami/islands.json` holds the 17 island outlines of the NOAA
+  National Geodetic Survey Continually Updated Shoreline Product (archive 2026-10-22, public domain, credit NOAA
+  National Geodetic Survey, https://www.fisheries.noaa.gov/inport/item/60812) with ground summaries from the NOAA 2021
+  bare-earth DEM (https://www.fisheries.noaa.gov/inport/item/76039, CC0 1.0). `assets/miami/island-streets.json` and
+  `assets/miami/island-features.json` (island streets, their access tags, parks, golf courses, marinas, piers, docks,
+  breakwaters, groynes, ferry terminals, beaches) are databases under the ODbL: © OpenStreetMap contributors, ODbL 1.0,
+  https://www.openstreetmap.org/copyright, read through Overture Maps (release 2026-11-18.0, OpenStreetMap-sourced
+  features only) and the native OpenStreetMap extract of 2026-12-10. `assets/miami/island-landmarks.json` (34
+  waterfront and landmark controls) and `assets/miami/vegetation-density.json` (planting density per 64 m cell) are
+  read from the NOAA 2023 Miami orthophoto (https://www.fisheries.noaa.gov/inport/item/71599, CC0 1.0), with USDA
+  NAIP imagery (public domain, https://www.fsa.usda.gov/programs-and-services/aerial-photography/imagery-programs/naip-imagery/) as the locator on Key Biscayne; the City of
+  Miami Beach public tree inventory appears only as a count of trees per cell.
 
 No Miami-Dade County GIS geometry or county-derived values are used in these files.
