@@ -26,4 +26,9 @@ USER node
 EXPOSE 8787
 # One V8 helper thread: the plan has half a CPU, and the default pool (one per host core) only queued GC and compile
 # threads behind its quota (start-up 2026-12-10: peak 364 MB against 382, and quicker).
-CMD ["node", "--v8-pool-size=1", "server.mjs"]
+# A 16 MB young generation (V8 gives a 512 MB box 1 MB): with 1 MB, objects that live a tick or two (each room makes
+# ~10 MB of garbage a second) were scavenged while still alive and promoted, the old generation filled every second
+# or two, and each full GC's marking (~100+ MB of heap, 100-300 ms at half a CPU) stalled ticks for 30-100 ms, most
+# often while a player's Miami tiles filled in (#1663). With 16 MB they die young: one short full GC a minute. It
+# costs ~35 MB at the start-up peak (330 -> 365 MB, 2026-12-12); 8 and 12 MB still let 1-2 fills in 10 stall.
+CMD ["node", "--v8-pool-size=1", "--max-semi-space-size=16", "server.mjs"]
