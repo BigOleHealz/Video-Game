@@ -248,7 +248,8 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     'alton-rd-nb': 1.15,
     'alton-rd-sb': 0.8,
     'west-ave': 0.55,
-    'nw-7th-ave-sb': 0.45,
+    // One deck with nb (oneDeck): held level with it, so lowered as much.
+    'nw-7th-ave-sb': 1.45,
   };
 
   it('holds each low bridge within 0.3 m of its own LiDAR deck samples, and flags every deck the LiDAR misses (F7 #1575)', () => {
@@ -283,6 +284,33 @@ describe('Miami crossings data (MI4, baked F2 #1570)', () => {
     expect(low.size).toBe(15);
     expect(bridges).toBeGreaterThanOrEqual(15);
     expect(held).toBeGreaterThan(250);
+  });
+
+  it('keeps a one-deck low bridge\'s halves level across its median: no step between them on the bridge (F7 #1575)', () => {
+    const decks = DATA.crossings.filter((c) => c.oneDeck);
+    expect(decks.map((c) => c.id).sort()).toEqual(['nw-5th-st-bridge', 'sw-2nd-ave-bridge']);
+    let side = 0;
+    for (const c of decks) {
+      const [a, b] = c.carriageways.map((cw) => byId(cw.id));
+      for (const [m, o] of [[a!, b!], [b!, a!]] as const)
+        m.viaduct.points.forEach((p, i) => {
+          if (sectionAt(m.data, m.viaduct.s[i]!) !== 'bridge') return;
+          let best = Infinity;
+          let h = 0;
+          for (let j = 0; j + 1 < o.viaduct.points.length; j++) {
+            const [q, r] = [o.viaduct.points[j]!, o.viaduct.points[j + 1]!];
+            const [vx, vz] = [r.x - q.x, r.z - q.z];
+            const t = Math.max(0, Math.min(1, ((p.x - q.x) * vx + (p.z - q.z) * vz) / (vx * vx + vz * vz || 1)));
+            const d = Math.hypot(p.x - q.x - vx * t, p.z - q.z - vz * t);
+            if (d < best) [best, h] = [d, q.h + (r.h - q.h) * t];
+          }
+          // Side by side (barrier to barrier on the median): level within the bake's tolerance.
+          if (best > (m.data.widthM + o.data.widthM) / 2 + 1) return;
+          expect(Math.abs(p.h - h), `${m.data.id} at ${m.viaduct.s[i]!.toFixed(0)}`).toBeLessThan(0.1);
+          side++;
+        });
+    }
+    expect(side).toBeGreaterThan(80);
   });
 
   it("keeps the low bridges' piers out of every road under them, and every pier out of a low bridge's road (F7 #1575)", () => {

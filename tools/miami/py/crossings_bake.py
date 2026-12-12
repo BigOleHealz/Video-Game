@@ -70,6 +70,7 @@ MARGIN = 1.0                # m past the road's edge a seawall edge still counts
 MEDIAN_GAP = 0.1            # m between twin carriageways' barriers, back to back on their divider
 TWIN_DY = 6.0               # decks this far apart in height pass over each other (girder + clearance): not twins
 TWIN_HEADING = 0.866        # the low bridges' twins (F7 #1575) run within 30 degrees of each other; a road crossing isn't one
+TWIN_REACH = 3.0            # m past their half widths a one-deck bridge's halves still count as side by side
 TAPER = 25.0                # a twin's sideways shift comes on and off at 1 m per TAPER m (a lane shift's taper)
 JOINT = 1.0                 # ends closer than this in plan are one road joined end to end
 # Vertical curves (AASHTO K, m of curve per % of grade change, stopping sight distance): the road's slope may change by
@@ -382,6 +383,54 @@ def junctions(cw, path, sections, items, names=()):
             continue
         merged.append(v)
     return [round(v, 1) for v in merged]
+
+
+def one_deck(baked, staged):
+    """
+    A low bridge built as one deck split at its median (the manifest's `oneDeck`, F7 #1575: SW 2nd Avenue's and NW 7th
+    Avenue's) keeps its halves level with each other: where the two carriageways run side by side (within their half
+    widths and TWIN_REACH), each takes the lower of the two heights (the lower one is where a ramp or a junction holds
+    it, which the other must meet: never raised over a street), then the design pass smooths the result, twice. Each
+    half is designed alone otherwise, so its own junctions could leave a step of a metre along the median.
+    """
+    import numpy as np
+
+    lands = {cw["id"]: land for _, cw, _, _, land in staged}
+    by = {}
+    for k, (c, cw, path, ys) in enumerate(baked):
+        if c.get("oneDeck"):
+            by.setdefault(c["id"], []).append(k)
+    for ks in by.values():
+        if len(ks) != 2:
+            raise SystemExit(f"oneDeck wants two carriageways, not {len(ks)}")
+        for _ in range(2):
+            lowest = {}
+            for a, b in (ks, ks[::-1]):
+                c, cw, path, ys = baked[a]
+                _, ow, opath, oys = baked[b]
+                P = np.array([(x, z) for x, z, _ in opath])
+                Y = np.array(oys)
+                V = P[1:] - P[:-1]
+                L2 = np.maximum((V * V).sum(1), 1e-12)
+                reach = (cw["widthM"] + ow["widthM"]) / 2 + TWIN_REACH
+                out = list(ys)
+                for i, (x, z, _) in enumerate(path):
+                    tt = np.clip(((np.array([x, z]) - P[:-1]) * V).sum(1) / L2, 0, 1)
+                    Q = P[:-1] + V * tt[:, None]
+                    d = np.hypot(Q[:, 0] - x, Q[:, 1] - z)
+                    j = int(d.argmin())
+                    if d[j] <= reach:
+                        out[i] = min(out[i], float(Y[j] + (Y[j + 1] - Y[j]) * tt[j]))
+                lowest[a] = out
+            for a in ks:
+                c, cw, path, _ = baked[a]
+                ys = design(c, cw, path, lowest[a], lands[cw["id"]], {})
+                baked[a] = (c, cw, path, ys)
+        for a in ks:
+            c, cw, path, ys = baked[a]
+            cw["road"] = road_runs(cw, path, ys)
+        (_, ca, pa, ya), (_, cb, pb, yb) = baked[ks[0]], baked[ks[1]]
+        print(f"  {c['id']}: one deck, its halves held level ({ca['id']} {max(ya):.2f} m, {cb['id']} {max(yb):.2f} m at their crests)", file=sys.stderr)
 
 
 def road_runs(cw, path, ys):
@@ -845,8 +894,14 @@ def main() -> int:
     doc = json.loads(CROSSINGS.read_text("utf-8"))
     # Lanes from the manifest (assets/miami/water/bridges.json's published counts): a carriageway's own, and runs
     # [[s0, s1, lanes]] where a bridge carries more (the MacArthur's widened west bridge).
-    plan = {cw["id"]: cw for c in json.loads(MANIFEST.read_text("utf-8"))["crossings"] for cw in c["carriageways"]}
+    manifest = json.loads(MANIFEST.read_text("utf-8"))["crossings"]
+    plan = {cw["id"]: cw for c in manifest for cw in c["carriageways"]}
+    # (And a one-deck bridge's flag, F7 #1575: crossings.py copies it too, but the LiDAR pass needn't rerun for it.)
+    one = {c["id"] for c in manifest if c.get("oneDeck")}
     for c in doc["crossings"]:
+        c.pop("oneDeck", None)
+        if c["id"] in one:
+            c["oneDeck"] = True
         for cw in c["carriageways"]:
             mf = plan.get(cw["id"], {})
             cw["lanes"] = mf.get("lanes", cw["lanes"])
@@ -897,6 +952,7 @@ def main() -> int:
             kinds[k] = kinds.get(k, 0) + b - a
         shift = max((abs(d) for _, d in cw["shift"]), default=0.0)
         print(f"{cw['id']:20s} " + "  ".join(f"{k} {v:6.0f} m" for k, v in kinds.items()) + f"  eased runs {len(cw['road'])}  twin shift {shift:.2f} m", file=sys.stderr)
+    one_deck(baked, staged)
     lands = landings(baked, coast)
     low_baked = {i for i, (c, cw, _, _) in enumerate(baked) if cw.get("deckProfile", c.get("deckProfile")) == "low"}
     strips = {i: street_strips(baked[i][1], items, set(plan.get(baked[i][1]["id"], {}).get("names", []))) for i in low_baked}

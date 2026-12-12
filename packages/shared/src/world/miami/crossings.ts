@@ -92,6 +92,8 @@ export interface CrossingData {
   bascule?: { centreFrac: number; leafM: number; leafSource: string };
   /** A low bridge (F7 #1575): its carriageways' decks from the LiDAR where it reads, else flat at the approaches (L). */
   deckProfile?: 'low';
+  /** A low bridge built as one deck split at its median (F7 #1575): the bake holds its two halves level side by side. */
+  oneDeck?: boolean;
   note?: string;
 }
 

@@ -553,6 +553,7 @@
     },
     {
       "id": "sw-2nd-ave-bridge",
+      "oneDeck": true,
       "name": "SW 2nd Avenue Bridge",
       "kind": "drawbridge",
       "detail": "medium",
@@ -709,6 +710,7 @@
     },
     {
       "id": "nw-5th-st-bridge",
+      "oneDeck": true,
       "name": "NW 5th Street Bridge",
       "kind": "drawbridge",
       "detail": "medium",
