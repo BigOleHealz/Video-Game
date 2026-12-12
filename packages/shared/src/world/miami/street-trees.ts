@@ -150,6 +150,9 @@ export const HEDGE_INSET = 2.5;
 /** The park classes whose waterfront gets the hedge. */
 const HEDGE_PARKS = new Set(['park', 'garden', 'grass', 'recreation_ground']);
 
+/** A mapped tree's species in a park, garden or lawn: mostly palms (Miami's parks are palm-planted), some shade trees. */
+const MAPPED_IN_AREA: Mix = { coconut: 0.65, royal: 0.1, oak: 0.25 };
+
 /** Parks this ticket leaves to another: Lummus Park's palm rows and dune (#1446). */
 const PARKS_ELSEWHERE = /lummus/i;
 
@@ -362,6 +365,9 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
   const mappedGrid = new PointGrid(8);
   const placed = new PointGrid(8);
   const areas = new AreaIndex(input.areas);
+  // The parks this ticket leaves to another (Lummus Park, #1446): its mapped trees are coconut palms, and nothing of ours
+  // is planted inside it.
+  const elsewhere = new AreaIndex(input.areas.filter((a) => a.name && PARKS_ELSEWHERE.test(a.name)));
 
   // Mapped trees, where they are: the section's species by a sectioned street, an area's in a park or yard, else a palm.
   const sectionLines: { line: Line; id: string; mix: Mix }[] = [];
@@ -392,11 +398,8 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
     }
     let species: MiamiTreeSpecies;
     if (mix) species = pick(mix, posHash(x, z, 5));
-    else {
-      const a = areas.at(x, z);
-      species = a >= 0 ? pick(MIAMI_PLANTING[input.areas[a]!.class]?.mix ?? { oak: 1 }, posHash(x, z, 5)) : 'coconut';
-      if (species === 'seagrape') species = 'coconut';
-    }
+    else if (elsewhere.at(x, z) >= 0) species = 'coconut';
+    else species = areas.at(x, z) >= 0 ? pick(MAPPED_IN_AREA, posHash(x, z, 5)) : 'coconut';
     const t = grow(x, z, species, 'mapped');
     t.solid = clearOf(asphalt, x, z) < MIAMI_TREE_SOLID_REACH;
     out.push(t);
@@ -484,7 +487,7 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
           if (k < 0) continue;
           const area = input.areas[k]!;
           if (!HEDGE_PARKS.has(area.class) || (area.name && PARKS_ELSEWHERE.test(area.name))) continue;
-          if (clearOf(drawn, x, z) < 1.2 || !free(x, z, 2.5)) continue;
+          if (clearOf(drawn, x, z) < 1.2 || elsewhere.at(x, z) >= 0 || !free(x, z, 2.5)) continue;
           out.push(grow(x, z, 'seagrape', 'hedge'));
           placed.add(x, z);
         }
@@ -565,7 +568,7 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
       for (let tries = 0; tries < want * 20 && got < want; tries++) {
         const x = w + rng.next() * (e - w);
         const z = n + rng.next() * (so - n);
-        if (areas.at(x, z) !== ai) continue;
+        if (areas.at(x, z) !== ai || elsewhere.at(x, z) >= 0) continue;
         if (clearOf(drawn, x, z) < 1.2) continue;
         if (!free(x, z, gap)) continue;
         const species = pick(plant.mix, posHash(x, z, 5));

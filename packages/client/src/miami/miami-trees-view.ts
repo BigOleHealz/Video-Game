@@ -196,8 +196,9 @@ export class MiamiTreesView {
     const box = new THREE.Box3().setFromObject(palm.scene);
     this.native.palm = Math.max(0.1, box.max.y);
     const palmBands = [
-      // Low (no prop shadows) draws even the full palm as one merged draw where it merges (palm-merge.ts).
-      new Band('palm-near', shadows ? parts(palm, 'miami-palms', cap(per.palm, 384), shadows) : merged(palm, 'miami-palms', cap(per.palm, 384)), cap(per.palm, 384)),
+      // Low draws its nearest palms as the lighter palm, one merged draw (the full palm is four, and Low's flora budget is
+      // eight draws in all: with the oaks, their cards, the sea grape and the palm card there is no room for four).
+      new Band('palm-near', shadows ? parts(palm, 'miami-palms', cap(per.palm, 384), shadows) : merged(palmFar ?? palm, 'miami-palms', cap(per.palm, 384)), cap(per.palm, 384)),
       new Band('palm-far', merged(palmFar, 'miami-palms-far', cap(per.palm, 1024)), cap(per.palm, 1024)),
       new Band('palm-distant', merged(palmDistant, 'miami-palms-distant', cap(per.palm, 3072)), cap(per.palm, 3072)),
     ];

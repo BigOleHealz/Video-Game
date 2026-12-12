@@ -11,6 +11,7 @@
  *   PERF_LAYOUT=rooms PERF_HOLD=60 ...                          # and both rooms held in Miami 60 s (full GCs in steady state)
  *   PERF_LAMPS=1 pnpm --filter @game/server perf:miami          # with the street lights' posts (#1440; assets/miami/street-lights.json,
  *                                                               # as a build's miami/lamps table gives them)
+ *   PERF_LAMPS=1 PERF_TREES=1 ...                               # and the street trees' solid trunks (#1445, assets/miami/street-trees.json)
  *
  * On the production box's budget, with the Dockerfile's node flags (F4's gate: two rooms filling, fill p99 under 8 ms,
  * worst under 25 ms; run it 10 times, a full GC lands in the fill only sometimes, #1663):
@@ -20,7 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
-import { lampRecordsOf, MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES, type MiamiLampRecords } from '@game/shared/miami-tables';
+import { lampRecordsOf, MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES, MIAMI_TREE_SOURCES, MIAMI_TREE_SPECIES, treeRecordsOf, type MiamiLampRecords, type MiamiTreeRecords } from '@game/shared/miami-tables';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -53,8 +54,14 @@ if (process.env.PERF_LAMPS === '1') {
   const doc = JSON.parse(readFileSync(new URL('../../../assets/miami/street-lights.json', import.meta.url), 'utf8')) as { lamps: [number, number, number, number, number, number, number][] };
   lamps = Promise.resolve(lampRecordsOf(doc.lamps.map(([x, z, yaw, type, tint, span, mapped]) => ({ x: x + MIAMI_ORIGIN.x, z: z + MIAMI_ORIGIN.z, yaw, type: MIAMI_LAMP_TYPES[type]!, tint: MIAMI_LAMP_TINTS[tint]!, span, mapped: mapped === 1 }))));
 }
+// The street trees (PERF_TREES=1): the committed placement, in world metres, shared by every room.
+let trees: Promise<MiamiTreeRecords> | null = null;
+if (process.env.PERF_TREES === '1') {
+  const doc = JSON.parse(readFileSync(new URL('../../../assets/miami/street-trees.json', import.meta.url), 'utf8')) as { trees: number[][] };
+  trees = Promise.resolve(treeRecordsOf(doc.trees.map(([x, z, yaw, species, height, lean, leanYaw, source, solid]) => ({ x: x! + MIAMI_ORIGIN.x, z: z! + MIAMI_ORIGIN.z, yaw: yaw!, species: MIAMI_TREE_SPECIES[species!]!, height: height!, lean: lean!, leanYaw: leanYaw!, source: MIAMI_TREE_SOURCES[source!]!, solid: solid === 1 }))));
+}
 const make = (layout: BlockLayout) => {
-  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5, ...(lamps ? { miamiLamps: () => lamps! } : {}) });
+  const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5, ...(lamps ? { miamiLamps: () => lamps! } : {}), ...(trees ? { miamiTrees: () => trees! } : {}) });
   room.addPlayer();
   room.addPlayer();
   return room;
@@ -247,5 +254,5 @@ room.dispose();
 
 console.log(`Miami zone, ${SECONDS} s a phase, ${TRAFFIC_COUNT} cars and ${PED_COUNT} people a room (base ${fmt(base0)})`);
 console.log(`  room, Miami idle   : tick mean ${idle.mean.toFixed(3)} ms, p99 ${idle.p99.toFixed(3)} ms; ${fmt(memIdle)}`);
-console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders, ${meshes} building meshes and ${posts} lamp posts (${tiles.ground.loaded} of ${tiles.ground.total} ground tiles, ${tiles.buildings.loaded} of ${tiles.buildings.total} building tiles, ${tiles.lamps.loaded} of ${tiles.lamps.total} lamp tiles); the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
+console.log(`  room, Miami awake  : tick mean ${awake.mean.toFixed(3)} ms, p99 ${awake.p99.toFixed(3)} ms; ${fmt(memAwake)}; ${colliders} zone colliders, ${meshes} building meshes and ${posts} lamp posts and trunks (${tiles.ground.loaded} of ${tiles.ground.total} ground tiles, ${tiles.buildings.loaded} of ${tiles.buildings.total} building tiles, ${tiles.lamps.loaded} of ${tiles.lamps.total} lamp tiles, ${tiles.trees.loaded} of ${tiles.trees.total} tree tiles); the wake tick ${wakeTickMs.toFixed(2)} ms; a place link's start ${wakeMs.toFixed(1)} ms; the rest filled in over ${fillTicks} ticks (mean ${fillMean.toFixed(2)} ms, p99 ${fillP99.toFixed(2)} ms, worst ${fillWorst.toFixed(2)} ms)`);
 console.log(`  after it slept     : ${asleep ? 'asleep' : 'STILL AWAKE'}; ${fmt(memAfter)}`);
