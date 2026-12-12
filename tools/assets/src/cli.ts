@@ -16,7 +16,7 @@ import { precompress } from './precompress';
 import { buildMiamiTables } from './miami/build';
 import { Ktx2Cache } from './ktx2-cache';
 import { nameTexturesByContent } from './texture-names';
-import { FAR_LODS, sloppySimplify } from './sloppy-lod';
+import { FAR_LOD_ERRORS, FAR_LODS, sloppySimplify } from './sloppy-lod';
 import { bodyNormals, RENORMAL_MODELS } from './body-normals';
 import { encoderPool, KTX2_VERSION, SAME_DETAIL_DB, upscaleFidelity } from './ktx2';
 import { MAX_KTX2_GROWTH, originalImages, texturesToKtx2 } from './ktx2-gltf';
@@ -71,7 +71,7 @@ async function build(): Promise<void> {
   for (const file of files) {
     const id = assetId(modelsRoot, file);
     const source = readFileSync(file);
-    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}${NEAR_LOD_ERRORS[id] ? ` near=${NEAR_LOD_ERRORS[id]}` : ''}${id.startsWith('props/street/') ? ` street=${STREET_LOD}` : ''}${RENORMAL_MODELS.has(id) ? ' renormal' : ''}${LOD_RATIOS[id] ? ` ratios=${LOD_RATIOS[id].join('/')}` : ''}${LOCK_BORDERS.has(id) ? ' lockBorder' : ''}`).digest('hex');
+    const key = createHash('sha256').update(source).update(`v${PIPELINE_VERSION} ktx2=false${FAR_LODS[id] ? ` far=${FAR_LODS[id]}` : ''}${FAR_LOD_ERRORS[id] ? ` farError=${FAR_LOD_ERRORS[id]}` : ''}${LOD_ERRORS[id] ? ` error=${LOD_ERRORS[id]}` : ''}${NEAR_LOD_ERRORS[id] ? ` near=${NEAR_LOD_ERRORS[id]}` : ''}${id.startsWith('props/street/') ? ` street=${STREET_LOD}` : ''}${RENORMAL_MODELS.has(id) ? ' renormal' : ''}${LOD_RATIOS[id] ? ` ratios=${LOD_RATIOS[id].join('/')}` : ''}${LOCK_BORDERS.has(id) ? ' lockBorder' : ''}`).digest('hex');
     const cached = cache[id];
     if (cached?.key === key && cached.entry.lods.every((l) => existsSync(join(outRoot, l.file)))) {
       manifest.models[id] = cached.entry;
@@ -86,7 +86,7 @@ async function build(): Promise<void> {
       const originals = originalImages(doc);
       const steps = [dedup(), prune(), weld()];
       // A model whose regular LODs stall gets one more, sloppy simplified (sloppy-lod.ts).
-      if (lod >= ratios.length) steps.push(sloppySimplify(MeshoptSimplifier, ratio));
+      if (lod >= ratios.length) steps.push(sloppySimplify(MeshoptSimplifier, ratio, FAR_LOD_ERRORS[id]));
       // The last LOD is only seen from far away, so it may drift further from the source to reach its ratio (lodError).
       else if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: lodError(id, lod), ...(LOCK_BORDERS.has(id) ? { lockBorder: true } : {}) }));
       // A car's paint shells need their normals worked out again once simplified (body-normals.ts).

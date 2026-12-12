@@ -1,5 +1,6 @@
 import type { CoastPiece } from './coast-data';
 import { MIAMI_LANDS, miamiCoastReady, setMiamiCoast } from './lands';
+import { marinaGaps } from './marina';
 
 /**
  * Bringing in Miami's coast: the rings (coast-data.ts) and the seawall gaps where the crossings land (crossings-data.ts
@@ -55,5 +56,13 @@ export function provideMiamiCoast(pieces: readonly CoastPiece[], landings: reado
     if (p.name !== MIAMI_LANDS[i]!.name) throw new Error(`Miami coast data out of order at ${p.name}`);
     return Object.freeze(decode(p));
   });
+  // Miami Beach Marina's docks meet the bay wall (marina.ts): the rail opens over those edges, the parapet stands, and
+  // a gangway climbs over it. A crossing's own gap on the same edge wins.
+  const beach = MIAMI_LANDS.findIndex((l) => l.name === 'Miami Beach');
+  if (beach >= 0) {
+    const merged = new Map<number, 0 | 2>(marinaGaps(rings[beach]!));
+    for (const [edge, mode] of gaps.get('Miami Beach') ?? []) merged.set(edge, mode);
+    gaps.set('Miami Beach', merged);
+  }
   setMiamiCoast(Object.freeze(rings), Object.freeze(MIAMI_LANDS.map((l) => gaps.get(l.name))));
 }
