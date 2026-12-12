@@ -56,3 +56,27 @@ export function runInBlocked(vehicles: readonly { id: number; x: number; z: numb
   }
   return false;
 }
+
+/** Ground a car must cover in a second to count as making way (metres). */
+const WAY = 1;
+
+/**
+ * Whether the bot's car is making way, by the ground it covers, sampled once a second (true until the first second is
+ * up). The bot's stuck checks went by the car's own speed alone, and a car pinned against standing traffic keeps its
+ * speed: the soak's Humvee sat against a car stood in the gap for 20 s reading 26 to 28 m/s, never backed out, and the
+ * café stayed whole (PR #1674's run, 2026-12-12).
+ */
+export function wayTracker(): (x: number, z: number, t: number) => boolean {
+  let at = NaN;
+  let fromX = 0;
+  let fromZ = 0;
+  let making = true;
+  return (x, z, t) => {
+    if (Number.isNaN(at)) [at, fromX, fromZ] = [t, x, z];
+    else if (t - at >= 1) {
+      making = Math.hypot(x - fromX, z - fromZ) >= WAY * (t - at);
+      [at, fromX, fromZ] = [t, x, z];
+    }
+    return making;
+  };
+}
