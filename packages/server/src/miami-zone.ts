@@ -2,7 +2,9 @@ import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import type { PolySource } from '@game/shared/miami-poly';
 import { tilesWithin, type MiamiGroundStore } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
-import { BLAST_CHUNK_RADIUS, tileAt, decodeBlockout, groundFieldOf, HIMARS_REACH, isMiamiDistrict, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type MiamiGroundField, type PhysicsWorld, type Simulation } from '@game/shared';
+import { BLAST_CHUNK_RADIUS, tileAt, decodeBlockout, groundFieldOf, HIMARS_REACH, isMiamiDistrict, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, TICK_HZ, type MiamiBlockout, type MiamiGroundField, type PhysicsWorld, type Simulation, type ZoneCrossings } from '@game/shared';
+import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
+import { MIAMI_CROSSINGS_DATA } from '@game/shared/miami-crossings';
 import { Districts } from './districts';
 
 /**
@@ -14,6 +16,13 @@ import { Districts } from './districts';
 export function loadMiamiBlockout(): Promise<MiamiBlockout> {
   return import('@game/shared/miami-blockout').then((m) => decodeBlockout(m.MIAMI_BLOCKOUT_DATA));
 }
+
+/**
+ * Miami's causeways and bridges (MI4, world/miami/crossings.ts): the data's string is in the bundle, parsed and worked
+ * into viaducts and collider pieces the first time any room's zone wakes (or the warm-up primes it), then shared by every
+ * room (each makes only its own Rapier colliders, a share a tick with the ground).
+ */
+export const miamiZoneCrossings = (): ZoneCrossings => zoneCrossings(miamiCrossings(decodeCrossings(MIAMI_CROSSINGS_DATA)));
 
 /**
  * The polygon source of Miami's buildings (`@game/shared/miami-poly`: the fracture's code and a view of the blockout,
@@ -141,7 +150,9 @@ const GROUND_TILE_REACH = 600;
  * Per tile (F4 #1572, world/miami/residency.ts): only the 256 m tiles within MIAMI_SERVER_REACH of a player (and a few
  * round each vehicle left in Miami) are made, and a tile is freed once everyone is MIAMI_TILE_SLACK past that, a couple
  * a tick; the zone still wakes and sleeps whole. A player's fill is ~95 ticks of ~26 ground and ~22 building tiles,
- * not 539 of all of Miami (docs/miami/ARCHITECTURE.md section 6 has the production-limit numbers). Later phases hang
+ * not 539 of all of Miami (docs/miami/ARCHITECTURE.md section 6 has the production-limit numbers). MI4's crossings
+ * (#1570) ride the same fill and residency: openZone gets the baked decks (miamiZoneCrossings, decoded once per
+ * process), swaps in a viaduct index with them, and their pieces load and free with their tiles. Later phases hang
  * their Miami-only systems (streets, people) on wake and sleep.
  *
  * Destruction (F6, docs/miami/ARCHITECTURE.md §9): awake with the blockout loaded, the zone gives the simulation the
@@ -345,7 +356,7 @@ export class MiamiZone {
 
   private wake(): void {
     if (!this.present) return;
-    this.physics.openZone('miami');
+    this.physics.openZone('miami', miamiZoneCrossings());
     void this.ready();
     this.loadGround();
     this.awake = true;
@@ -409,7 +420,7 @@ export class MiamiZone {
    */
   prime(poly?: MiamiPolyModule): void {
     if (!this.present || this.awake) return;
-    this.physics.buildZone('miami');
+    this.physics.buildZone('miami', miamiZoneCrossings());
     this.physics.freeZone('miami');
     if (poly) primePoly(this.sim, poly);
   }

@@ -9,13 +9,15 @@
  *   PERF_PRIME=1 pnpm --filter @game/server perf:first-hit   # after the warm-up's prime (miami-zone.ts primePoly)
  */
 import { performance } from 'node:perf_hooks';
-import { BLAST_CHUNK_RADIUS, CITY_WITH_BASE, HIMARS_REACH, initPhysics, POLY_INDEX, provideMiamiCoast, Simulation } from '@game/shared';
+import { BLAST_CHUNK_RADIUS, CITY_WITH_BASE, HIMARS_REACH, initPhysics, POLY_INDEX, Simulation } from '@game/shared';
+import { provideMiamiCoast } from '@game/shared/miami-crossings-code';
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
 import { COAST_PIECES } from '@game/shared/miami-coast';
+import { COAST_LANDINGS } from '@game/shared/miami-crossings';
 import { MIAMI, outside, polyAt, SOURCE } from '../src/miami-poly-util';
 
 await initPhysics();
-provideMiamiCoast(COAST_PIECES);
+provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
 
 const BUILDINGS: [string, string][] = [
   ['bk-w640369108', 'a typical low-rise (two storeys, turned 37 degrees)'],

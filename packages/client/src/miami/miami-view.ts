@@ -10,6 +10,7 @@ import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, massingTone, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
 import { MiamiPolyView } from './miami-poly-view';
+import { CrossingsView } from './crossings-view';
 import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 import type { PolySource } from '@game/shared/miami-poly';
 
@@ -115,6 +116,8 @@ export class MiamiView {
   private readonly kit: MiamiMaterials;
   /** The ground's build while it runs (update). */
   private job: Generator<void, void> | null;
+  /** The causeways and bridges (MI4, crossings-view.ts): built after the ground, before the bay's bed. */
+  private readonly crossings: CrossingsView;
 
   /**
    * Miami's data tables (#1551), fetched by manifest id and dropped with the view. The ground's tiles round the camera
@@ -129,14 +132,16 @@ export class MiamiView {
   /** The ground heights it's drawn on (world/miami/ground.ts): Miami's own, or the test hill. */
   private readonly field: MiamiGroundField | null;
 
-  /** `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, testHill?: number, tables?: MiamiTableLookup) {
+  /** `fine`: the crossings' close detail (Medium up). `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). `tables`: Miami's data tables by manifest id. */
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, fine = false, testHill?: number, tables?: MiamiTableLookup) {
     this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
     this.tables = tables ? new MiamiTablesClient(tables) : null;
     this.kit = materials;
-    // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
-    provideCoast();
+    // The coast's rings and the crossings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
+    const crossings = provideCoast();
+    this.crossings = new CrossingsView(crossings, layout.lands, { asphalt: materials.asphalt, concrete: materials.concrete, grass: materials.grass, ...(materials.seawall ? { seawall: materials.seawall } : {}) }, fine);
+    this.group.add(this.crossings.group);
     this.job = this.build(layout);
     const m = MIAMI_APRON_MARGIN;
     this.apron = apron ? apron(apronCells({ west: MIAMI_SEA.west - m, east: MIAMI_SEA.east + m, north: MIAMI_SEA.north - m, south: MIAMI_CHANNEL.south }, LOW_SEA_BOX)) : null;
@@ -152,6 +157,7 @@ export class MiamiView {
     for (const g of parts.sand) this.mesh(g, beach, 'miami-beach');
     for (const g of parts.seawall) this.mesh(g, materials.seawall ?? materials.concrete, 'miami-seawall');
     yield;
+    yield* this.crossings.build();
     const bed = bedBuild();
     for (let r = bed.next(); !r.done; r = bed.next()) {
       if (r.value) this.mesh(r.value, materials.sand, 'miami-bay-bed');
@@ -235,6 +241,7 @@ export class MiamiView {
 
   setNight(night: number): void {
     this.far?.setNight(night);
+    this.crossings.setNight(night);
   }
 
   dispose(): void {
@@ -246,6 +253,7 @@ export class MiamiView {
     this.blockout = null;
     this.far?.dispose();
     this.far = null;
+    this.crossings.dispose();
     this.apron?.dispose();
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;

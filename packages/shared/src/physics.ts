@@ -61,7 +61,7 @@ import { groundFieldOf, groundMesh, miamiGroundY, type MiamiGroundField } from '
 import { TileResidency, type TileBox } from './world/miami/residency';
 
 import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
-import { ViaductIndex, type ViaductSurface } from './viaduct';
+import { ViaductIndex, type Viaduct, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
 import { ISLA_LARGA } from './world/isla-larga';
 import { islaDressing, islaStatics, islaTrunks } from './world/isla-dressing';
@@ -461,6 +461,8 @@ export class PhysicsWorld {
   private standBody = new RAPIER.Capsule(PLAYER_HALF_HEIGHT, PLAYER_RADIUS);
   /** The invisible walls over the seawalls' parapets, by handle: shots and sight lines pass through them. */
   private rails = new Set<number>();
+  /** Viaduct barrier pieces and crossing fill whose ends meet the next piece's face at a bend (ViaductCollider.joined, CrossingBox.joined), by handle. */
+  private readonly joinedWalls = new Map<number, number>();
   /** Walls only boats meet, by handle: a beach's shallows. Cars, people, swimmers and shots pass. */
   private vehicleWalls = new Set<number>();
   /** Of those, towers' footprints: they stop road vehicles too (only people and shots pass). */
@@ -481,7 +483,13 @@ export class PhysicsWorld {
   /** The stunt ramps this layout has (world/stunts.ts): wedges of ground a car drives up and leaves off the lip. */
   readonly ramps: readonly StuntRamp[];
   /** Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one another. */
-  readonly viaducts: ViaductIndex;
+  /**
+   * Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one
+   * another; and, while a zone with crossings is open, its crossings too (Miami's causeways and bridges, openZone).
+   */
+  viaducts: ViaductIndex;
+  /** The layout's own viaducts' index (what `viaducts` goes back to when a zone closes). */
+  private readonly coreViaducts: ViaductIndex;
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
   /** The leaves' collider handles (mayStep reads them where they are, never from stepTops). */
   private readonly leafHandles = new Set<number>();
@@ -640,11 +648,12 @@ export class PhysicsWorld {
     }
     this.bridges = bridgesOf(layout.lands);
     this.bridges.forEach((b, i) => this.addBridge(b, i));
-    this.viaducts = buildViaductIndex(layout.viaducts ?? []);
+    this.viaducts = this.coreViaducts = buildViaductIndex(layout.viaducts ?? []);
     for (const c of viaductColliders(this.viaducts.viaducts)) {
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setTranslation(c.x, c.y, c.z).setRotation(c.q));
       // The deck is ground (people stand on it, cars ride its profile: carGround); its barriers stop everything.
       if (c.kind === 'deck') this.addGround(collider.handle);
+      if (c.joined) this.joinedWalls.set(collider.handle, c.joined);
     }
     // The highway's piers and pylons: boats, aircraft and anyone off the deck meet the concrete that's drawn.
     if (this.viaducts.viaducts.some((v) => v.id === HIGHWAY_EB.id)) {
@@ -1518,9 +1527,19 @@ export class PhysicsWorld {
    * the players first and only within a reach of them (a 256 m tile at a time, residency.ts: docs/miami/ARCHITECTURE.md
    * F4), so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
    */
-  openZone(zone: NonNullable<Land['zone']>): boolean {
+  openZone(zone: NonNullable<Land['zone']>, crossings?: ZoneCrossings): boolean {
     if (this.zonesOpen.has(zone)) return false;
-    const pieces = this.zoneLands.has(zone) ? zonePieces(this.lands, zone) : [];
+    const own = this.zoneLands.has(zone) ? zonePieces(this.lands, zone) : [];
+    let pieces = own;
+    if (crossings?.viaducts.length) {
+      // Its crossings (world/miami/crossings-physics.ts): their decks, barriers, piers and fill load and free with the
+      // tile each piece's box centre is in, like the rest; their roads join the viaduct index now (cars ride a deck's
+      // profile through carGround).
+      pieces = withCrossings(own, crossings);
+      this.viaducts = indexWith(this.coreViaducts, crossings);
+      // Roads came: carGround's cache may hold the water under them.
+      this.groundSand.fill(0);
+    }
     this.zonesOpen.set(zone, openZoneState(pieces, ++this.zoneOpens));
     return true;
   }
@@ -1649,6 +1668,7 @@ export class PhysicsWorld {
   private removeZoneCollider(c: RAPIER.Collider): void {
     this.ground.delete(c.handle);
     this.rails.delete(c.handle);
+    this.joinedWalls.delete(c.handle);
     this.world.removeCollider(c, false);
   }
 
@@ -1656,8 +1676,8 @@ export class PhysicsWorld {
    * Builds a zone whole at once (tests, and a caller that can take the stall): openZone and every piece. True if it
    * was opened now.
    */
-  buildZone(zone: NonNullable<Land['zone']>): boolean {
-    const opened = this.openZone(zone);
+  buildZone(zone: NonNullable<Land['zone']>, crossings?: ZoneCrossings): boolean {
+    const opened = this.openZone(zone, crossings);
     this.fillZone(zone, [], Infinity, Infinity);
     return opened;
   }
@@ -1675,15 +1695,34 @@ export class PhysicsWorld {
       const t = SEAWALL_THICKNESS / 2;
       const [wHalf, wMid] = [(SEAWALL_TOP - foot) / 2, (SEAWALL_TOP + foot) / 2];
       const [railHalf, railMid] = [(SEAWALL_TOP + RAIL_HEIGHT - foot) / 2, (SEAWALL_TOP + RAIL_HEIGHT + foot) / 2];
-      for (let k = 0; k < w.length; k += 4) {
+      for (let k = 0; k < w.length; k += 5) {
         const cx = w[k]!;
         const cz = w[k + 1]!;
         const half = w[k + 2]!;
         const q = { x: 0, y: Math.sin(w[k + 3]! / 2), z: 0, w: Math.cos(w[k + 3]! / 2) };
         made.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, wHalf, t).setTranslation(cx, wMid, cz).setRotation(q)));
+        // No rail where a crossing's deck passes over the parapet (coastWalls 2): it would stand across the road.
+        if (!w[k + 4]) continue;
         const rail = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half, railHalf, t + RAIL_PROUD).setTranslation(cx, railMid, cz).setRotation(q));
         this.rails.add(rail.handle);
         made.push(rail);
+      }
+    }
+    if (piece.boxes) {
+      // A crossing's stretch: deck slabs (ground: people stand on them, cars ride their profile), barriers, piers, fill
+      // and end walls.
+      const b = piece.boxes;
+      for (let k = 0; k < b.length; k += CROSSING_BOX) {
+        const collider = this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(b[k + 3]!, b[k + 4]!, b[k + 5]!)
+            .setTranslation(b[k]!, b[k + 1]!, b[k + 2]!)
+            .setRotation({ x: b[k + 6]!, y: b[k + 7]!, z: b[k + 8]!, w: b[k + 9]! }),
+        );
+        // Flags: 1 ground, then ViaductCollider.joined shifted one bit up.
+        const flags = b[k + 10]!;
+        if (flags & 1) this.addGround(collider.handle);
+        if (flags >> 1) this.joinedWalls.set(collider.handle, flags >> 1);
+        made.push(collider);
       }
     }
     if (piece.slabs) {
@@ -1703,6 +1742,11 @@ export class PhysicsWorld {
     this.freeZoneMeshes(zone);
     const open = this.zonesOpen.get(zone);
     if (!open) return false;
+    if (this.viaducts !== this.coreViaducts) {
+      // Its crossings' roads go with it.
+      this.viaducts = this.coreViaducts;
+      this.groundSand.fill(0);
+    }
     for (const list of open.made.values()) for (const c of list) this.removeZoneCollider(c);
     this.zonesOpen.delete(zone);
     this.dirty = true;
@@ -2685,7 +2729,17 @@ export class PhysicsWorld {
       const n = Math.hypot(nx, nz) || 1;
       nx /= n;
       nz /= n;
-      if (nx * dx + nz * dz < -1e-4 * length) break;
+      const joined = this.joinedWalls.get(hit.collider.handle);
+      let graze = 1e-4;
+      if (joined !== undefined) {
+        const at = joinedWallNormal(hit.collider, joined, hit.witness1.x, hit.witness1.z, nx, nz);
+        [nx, nz] = at;
+        // At a joint, a move that runs along the face to within JOINT_GRAZE carries on: a car pressed on a bend's
+        // barrier touches the piece behind and the one ahead at a slight inside angle, and its two slides would
+        // otherwise spend themselves one on each (it can sink JOINT_GRAZE x JOINT_REACH, about a centimetre, at most).
+        if (at[2]) graze = JOINT_GRAZE;
+      }
+      if (nx * dx + nz * dz < -graze * length) break;
       if (attempt === 0) skip = hit.collider.handle;
       else skip2 = hit.collider.handle;
       hit = null;
@@ -3289,8 +3343,10 @@ export interface ZonePiece {
   cost: number;
   /** A land's polygon as one triangle mesh, flat at street level, its vertices from (x, z). */
   ground?: { x: number; z: number; vertices: Float32Array; indices: Uint32Array };
-  /** Seawalls, four numbers each: centre x and z, half length, yaw (Physics.makePiece adds the parapet and its rail). */
+  /** Seawalls, five numbers each: centre x and z, half length, yaw, and 1 if the invisible rail stands over the parapet (Physics.makePiece). */
   walls?: Float32Array;
+  /** Boxes (a crossing's stretch, crossings-physics.ts crossingPieces), CROSSING_BOX numbers each: centre, half sizes, rotation quaternion, flags (1 ground, ViaductCollider.joined << 1). */
+  boxes?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
   /**
@@ -3360,7 +3416,7 @@ const ZONE_PIECES = new WeakMap<readonly Land[], Map<string, { rings: readonly L
 /**
  * A zone's pieces (cached per layout's lands and zone: pure functions of constants, so a process works them out once,
  * and every room and wake after reuses them; Rapier copies what it's given). Made again if an outline changed (Miami's
- * stand-in hulls giving way to their rings, lands.ts provideMiamiCoast).
+ * stand-in hulls giving way to their rings, coast-provide.ts provideMiamiCoast).
  */
 export function zonePieces(all: readonly Land[], zone: NonNullable<Land['zone']>): readonly ZonePiece[] {
   let byZone = ZONE_PIECES.get(all);
@@ -3523,11 +3579,80 @@ function coastWallPieces(all: readonly Land[], l: Land): ZonePiece[] {
     const key = Math.floor(cx / ZONE_WALL_BIN) * 65536 + Math.floor(cz / ZONE_WALL_BIN);
     let bin = bins.get(key);
     if (!bin) bins.set(key, (bin = { nums: [], west: Infinity, east: -Infinity, north: Infinity, south: -Infinity }));
-    bin.nums.push(cx, cz, half, Math.atan2(-dz, dx));
+    bin.nums.push(cx, cz, half, Math.atan2(-dz, dx), walls[i] === 1 ? 1 : 0);
     bin.west = Math.min(bin.west, ax, bx);
     bin.east = Math.max(bin.east, ax, bx);
     bin.north = Math.min(bin.north, az, bz);
     bin.south = Math.max(bin.south, az, bz);
   }
-  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums), tile: tileKeyAt(b.nums[0]!, b.nums[1]!) }));
+  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: (b.nums.length / 5) * 2, walls: Float32Array.from(b.nums), tile: tileKeyAt(b.nums[0]!, b.nums[1]!) }));
+}
+
+/** Numbers a crossing box takes in ZonePiece.boxes: centre x y z, half sizes, quaternion x y z w, ground flag. */
+/** How near a barrier piece's joined end (m, along it) a hit takes the face's normal (joinedWallNormal). */
+const JOINT_REACH = 0.6;
+/** How far into a joined wall's face (the sine of the angle) a move at its joint may run and still slide on (sweepBox). */
+const JOINT_GRAZE = 0.02;
+
+/**
+ * A sweep's hit normal (nx, nz) on a viaduct barrier piece (ViaductCollider.joined): within JOINT_REACH of an end that
+ * meets the next piece's face, the normal of the face the hit is on (square to the piece, its side from the hit's
+ * own normal), so a car sliding along the barrier past the joint's corner glances on as it would along one wall; and
+ * whether it was near a joint.
+ */
+export function joinedWallNormal(c: RAPIER.Collider, joined: number, px: number, pz: number, nx: number, nz: number): [number, number, boolean] {
+  const r = c.rotation();
+  // The box's +x in plan: yaw about +y (viaduct-physics runQuat's yaw then pitch; pitch keeps it in its vertical plane).
+  const ax = 1 - 2 * (r.y * r.y + r.z * r.z);
+  const az = 2 * (r.x * r.z - r.w * r.y);
+  const al = Math.hypot(ax, az) || 1;
+  const [dx, dz] = [ax / al, az / al];
+  const t = c.translation();
+  const along = (px - t.x) * dx + (pz - t.z) * dz;
+  // Its half length in plan (al is the cosine of its pitch).
+  const half = (c.halfExtents()?.x ?? 0) * al;
+  const nearStart = (joined & 1) !== 0 && along < -half + JOINT_REACH;
+  const nearEnd = (joined & 2) !== 0 && along > half - JOINT_REACH;
+  if (!nearStart && !nearEnd) return [nx, nz, false];
+  const side = nx * -dz + nz * dx >= 0 ? 1 : -1;
+  return [-dz * side, dx * side, true];
+}
+
+/** Numbers a crossing box takes in ZonePiece.boxes. */
+export const CROSSING_BOX = 11;
+
+/**
+ * A zone's crossings as Physics.openZone takes them (world/miami/crossings-physics.ts zoneCrossings, from the lazy
+ * crossings module, so the crossings' code stays out of the client's entry chunk): their collider pieces and roads.
+ * Made once a process per crossings list; the index built over its roads is cached on this object.
+ */
+export interface ZoneCrossings {
+  pieces: readonly ZonePiece[];
+  viaducts: readonly Viaduct[];
+}
+
+const INDEXES = new WeakMap<readonly Viaduct[], WeakMap<ZoneCrossings, ViaductIndex>>();
+
+/**
+ * The layout's viaduct index with a zone's crossings' roads after its own (so the layout's keep their numbers): built
+ * once a process per layout viaducts and crossings (an index is read-only once made), shared by every room (each room's
+ * core index holds the layout's own viaducts array).
+ */
+function indexWith(core: ViaductIndex, crossings: ZoneCrossings): ViaductIndex {
+  let byCore = INDEXES.get(core.viaducts);
+  if (!byCore) INDEXES.set(core.viaducts, (byCore = new WeakMap()));
+  let index = byCore.get(crossings);
+  if (!index) byCore.set(crossings, (index = buildViaductIndex([...core.viaducts, ...crossings.viaducts])));
+  return index;
+}
+
+const WITH_CROSSINGS = new WeakMap<readonly ZonePiece[], WeakMap<ZoneCrossings, readonly ZonePiece[]>>();
+
+/** A zone's own pieces then its crossings' (one list a process per pair, so openZoneState's tile grouping is kept too). */
+function withCrossings(own: readonly ZonePiece[], crossings: ZoneCrossings): readonly ZonePiece[] {
+  let byOwn = WITH_CROSSINGS.get(own);
+  if (!byOwn) WITH_CROSSINGS.set(own, (byOwn = new WeakMap()));
+  let all = byOwn.get(crossings);
+  if (!all) byOwn.set(crossings, (all = [...own, ...crossings.pieces]));
+  return all;
 }

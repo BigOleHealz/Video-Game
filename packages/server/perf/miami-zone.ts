@@ -8,10 +8,12 @@
  *   PERF_LAYOUT=without pnpm --filter @game/server perf:miami   # the same room before Miami, to compare
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  *   PERF_LAYOUT=rooms pnpm --filter @game/server perf:miami     # two rooms filling at once, then a drive (F4 #1572)
+ *   PERF_LAYOUT=rooms PERF_HOLD=60 ...                          # and both rooms held in Miami 60 s (full GCs in steady state)
  *
- * On the production box's budget (F4's gate: two rooms filling, fill p99 under 8 ms, worst under 25 ms):
- *   docker run --rm --cpus=0.5 --memory=512m -v "$PWD":"$PWD" -w "$PWD/packages/server" node:22-slim \
- *     node --v8-pool-size=1 --expose-gc --import tsx perf/miami-zone.ts
+ * On the production box's budget, with the Dockerfile's node flags (F4's gate: two rooms filling, fill p99 under 8 ms,
+ * worst under 25 ms; run it 10 times, a full GC lands in the fill only sometimes, #1663):
+ *   docker run --rm --cpus=0.5 --memory=512m -e PERF_LAYOUT=rooms -v "$PWD":"$PWD" -w "$PWD/packages/server" node:22-slim \
+ *     node --v8-pool-size=1 --max-semi-space-size=16 --expose-gc --import tsx perf/miami-zone.ts
  */
 import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
@@ -127,6 +129,29 @@ if (process.env.PERF_LAYOUT === 'rooms') {
   const p99 = fill[Math.floor(fill.length * 0.99)]!;
   const mean = fill.reduce((s, t) => s + t, 0) / fill.length;
   console.log(`Two rooms filling at once (${TRAFFIC_COUNT} cars and ${PED_COUNT} people each): joins ${joins.map((j) => j.ms.toFixed(1)).join(' and ')} ms; ${ticks} ticks a room to fill; a room's tick mean ${mean.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms, worst ${worst.toFixed(2)} ms (tick ${worstAt}, ${gcInWorst.toFixed(0)} ms of it a full GC; ${gcs.length} GC pauses over 10 ms in the fill); tiles ${rooms.map((r) => `${r.miami.tiles.ground.loaded}/${r.miami.tiles.ground.total} ground, ${r.miami.tiles.buildings.loaded}/${r.miami.tiles.buildings.total} buildings`).join('; ')}`);
+  if (process.env.PERF_HOLD) {
+    // Both players stay in Miami and both rooms keep ticking, paced, for PERF_HOLD seconds: the full GCs a busy process
+    // runs in steady state (how often, how long) and what they do to its ticks.
+    const held: number[] = [];
+    const majors: number[] = [];
+    const seen = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === 4) majors.push(e.duration);
+    });
+    seen.observe({ entryTypes: ['gc'] });
+    next = performance.now();
+    for (let i = 0; i < Number(process.env.PERF_HOLD) * 30; i++) {
+      for (const r of rooms) {
+        const t = performance.now();
+        r.step();
+        held.push(performance.now() - t);
+      }
+      next += 1000 / 30;
+      await pace();
+    }
+    seen.disconnect();
+    held.sort((a, b) => a - b);
+    console.log(`Both rooms held in Miami ${process.env.PERF_HOLD} s, paced: a room's tick mean ${(held.reduce((s, t) => s + t, 0) / held.length).toFixed(2)} ms, p99 ${held[Math.floor(held.length * 0.99)]!.toFixed(2)} ms, worst ${held.at(-1)!.toFixed(2)} ms; ${majors.length} full GCs (longest pause ${Math.max(0, ...majors).toFixed(1)} ms); ticks over 25 ms: ${held.filter((t) => t > 25).length}`);
+  }
   // The drive: Ocean Drive, 5th Street, the MacArthur Causeway, Biscayne Boulevard, Brickell Avenue, and back.
   const route = [[80, -335], [185, 40], [-300, 40], [-1200, 80], [-2600, 120], [-4300, 60], [-5350, 0], [-5500, 400], [-5800, 800]].map(([x, z]) => miamiToWorld(x!, z!));
   const legs = [...route, ...route.slice(0, -1).reverse()];

@@ -5,14 +5,16 @@ import { resolvePlace } from '../places';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, decodeBlockout } from './blockout';
 import { COAST_PIECES } from './coast-data';
-import { MIAMI_BEACH, provideMiamiCoast } from './lands';
+import { COAST_LANDINGS } from './crossings-data';
+import { MIAMI_BEACH } from './lands';
+import { provideMiamiCoast } from './coast-provide';
 import { districtsOf } from '../../destruction';
 import { districtOfTile, MIAMI_DISTRICT_SLOTS, tileAt } from './grid';
 import { MIAMI_TEST_DISTRICT, MIAMI_TEST_SPOT, withMiamiTestBlock } from './test-block';
 
 describe("MI2's lazy-destruction test block", () => {
   it('stands on Miami Beach in the open, clear of every MI3 building, and its place link starts beside it', () => {
-    provideMiamiCoast(COAST_PIECES);
+    provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
     const d = decodeBlockout(MIAMI_BLOCKOUT_DATA);
     const copies = withMiamiTestBlock(CITY_WITH_BASE).buildings.filter((b) => b.district);
     expect(copies).toHaveLength(8);
