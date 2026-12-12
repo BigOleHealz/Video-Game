@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
@@ -17,17 +17,25 @@ const records = treeRecordsOf(
   }),
 );
 const field = groundFieldOf(MIAMI_LANDS);
-const manifest = JSON.parse(readFileSync(join(repo, 'dist-assets/manifest.json'), 'utf8').toString()) as { models: Record<string, { lods: { triangles: number }[] }> };
-
-/** The real models' triangles (dist-assets manifest; the LOD the view asks for on Low and Medium). */
+/**
+ * The real models' triangles, on the LOD the view asks for on Low and Medium. Read from a built dist-assets manifest
+ * when there is one (local runs after `pnpm assets`); CI's unit job has no dist-assets, so it uses the counts that
+ * build gave on 2026-12-12 (the same numbers; a test below checks them against the manifest when it exists).
+ */
+const BUILT: Record<string, [string, number, number]> = {
+  'miami-palms': ['marina-palm', 0, 5318],
+  'miami-palms-far': ['marina-palm-far', 0, 2428],
+  'miami-palms-distant': ['marina-palm-distant', 0, 1073],
+  'miami-oaks': ['glades/hammock-oak', 1, 8326],
+  'miami-oaks-far': ['glades/hammock-oak-far', 0, 8],
+};
+const manifestPath = join(repo, 'dist-assets/manifest.json');
+const manifest = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, 'utf8')) as { models: Record<string, { lods: { triangles: number }[] }> }) : null;
+const built = (id: string, lod: number, recorded: number) => manifest?.models[id]?.lods[lod]?.triangles ?? recorded;
 const TRIS: Record<string, number> = {
-  'miami-palms': manifest.models['marina-palm']!.lods[0]!.triangles,
-  'miami-palms-far': manifest.models['marina-palm-far']!.lods[0]!.triangles,
-  'miami-palms-distant': manifest.models['marina-palm-distant']!.lods[0]!.triangles,
+  ...Object.fromEntries(Object.entries(BUILT).map(([name, [id, lod, n]]) => [name, built(id, lod, n)])),
   'miami-palm-cards': 2,
-  'miami-oaks': manifest.models['glades/hammock-oak']!.lods[1]!.triangles,
-  'miami-oaks-far': manifest.models['glades/hammock-oak-far']!.lods[0]!.triangles,
-  'miami-seagrape': manifest.models['cays/scrub-cards']!.lods[0]!.triangles / 4,
+  'miami-seagrape': built('cays/scrub-cards', 0, 32) / 4,
 };
 
 /** A stand-in model: one mesh, `height` metres tall (no files in unit tests). */
@@ -94,5 +102,10 @@ describe("real Miami's street trees view (#1445)", () => {
     });
     expect(lights).toBe(0);
     view.dispose();
+  });
+
+  it.skipIf(!manifest)('uses the triangle counts the built manifest gives (when dist-assets is built)', () => {
+    for (const [id, lod, n] of Object.values(BUILT)) expect(manifest!.models[id]!.lods[lod]!.triangles).toBe(n);
+    expect(manifest!.models['cays/scrub-cards']!.lods[0]!.triangles).toBe(32);
   });
 });
