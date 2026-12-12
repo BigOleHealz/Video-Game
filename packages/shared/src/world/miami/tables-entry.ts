@@ -10,3 +10,5 @@ export * from './furniture';
 export * from './waterfront';
 export * from './street-lights';
 export * from './lamps-table';
+export * from './street-trees';
+export * from './trees-table';

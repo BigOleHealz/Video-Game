@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { inflateRaw } from 'node:zlib';
-import { MiamiGroundStore, readMiamiLamps, readMiamiTable, type Inflate, type MiamiLampRecords, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
+import { MiamiGroundStore, readMiamiLamps, readMiamiTable, readMiamiTrees, type Inflate, type MiamiLampRecords, type MiamiTreeRecords, type MiamiTableEntry, type MiamiTableFile, type MiamiTableId } from '@game/shared/miami-tables';
 
 /** zlib's raw inflate on libuv's pool (a table's sections). */
 export const inflate: Inflate = (bytes) => new Promise((done, fail) => inflateRaw(bytes, (error, out) => (error ? fail(error) : done(new Uint8Array(out.buffer, out.byteOffset, out.byteLength)))));
@@ -20,6 +20,7 @@ export class MiamiTables {
   private readonly files = new Map<MiamiTableId, Promise<MiamiTableFile>>();
   private ground: Promise<MiamiGroundStore> | null = null;
   private lampRecords: Promise<MiamiLampRecords> | null = null;
+  private treeRecords: Promise<MiamiTreeRecords> | null = null;
   /** Tables read and decoded so far (tests: once a process, however many rooms). */
   reads = 0;
 
@@ -67,6 +68,13 @@ export class MiamiTables {
     this.lampRecords ??= this.load('miami/lamps').then((file) => readMiamiLamps(file, inflate));
     this.lampRecords.catch(() => (this.lampRecords = null));
     return this.lampRecords;
+  }
+
+  /** The street trees (miami/trees, #1445), decoded once a process (~30k records) and shared. */
+  trees(): Promise<MiamiTreeRecords> {
+    this.treeRecords ??= this.load('miami/trees').then((file) => readMiamiTrees(file, inflate));
+    this.treeRecords.catch(() => (this.treeRecords = null));
+    return this.treeRecords;
   }
 }
 

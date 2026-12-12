@@ -174,7 +174,7 @@ export function lampSeed(id: string): number {
 }
 
 /** A uniform grid of segments or points, for nearest-distance queries. */
-class SegGrid {
+export class SegGrid {
   private readonly cells = new Map<number, number[]>();
   /** Segments: x0 z0 x1 z1 halfWidth. */
   readonly segs: number[] = [];
@@ -205,7 +205,7 @@ class SegGrid {
   }
 }
 
-class PointGrid {
+export class PointGrid {
   private readonly cells = new Map<number, number[]>();
   readonly xz: number[] = [];
   constructor(private readonly size: number) {}
@@ -247,7 +247,7 @@ export function segDistance(px: number, pz: number, ax: number, az: number, bx: 
 }
 
 /** Whether (x, z) is inside a ring of xz pairs from `start` to `end` (vertices) in a flat array. */
-function insideRing(xz: Float64Array, start: number, end: number, x: number, z: number): boolean {
+export function insideRing(xz: Float64Array, start: number, end: number, x: number, z: number): boolean {
   let inside = false;
   for (let i = start, j = end - 1; i < end; j = i++) {
     const xi = xz[i * 2]!;
@@ -262,7 +262,7 @@ function insideRing(xz: Float64Array, start: number, end: number, x: number, z: 
 const FOOT_CELL = 32;
 
 /** The blockout's ground-standing footprints (each prism's outline), by 32 m cell of their box. */
-class Footprints {
+export class Footprints {
   private readonly cells = new Map<number, number[]>();
   constructor(private readonly d: MiamiBlockout) {
     const s = FOOT_CELL;
@@ -297,7 +297,7 @@ class Footprints {
 }
 
 /** A polyline measured along its length. */
-class Line {
+export class Line {
   readonly cum: number[] = [0];
   constructor(readonly pts: readonly (readonly [number, number])[]) {
     for (let i = 1; i < pts.length; i++) this.cum.push(this.cum[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
@@ -321,7 +321,7 @@ class Line {
 }
 
 /** The compass side a normal (nx, nz) points to (x east, z south). */
-function compassOf(nx: number, nz: number): MiamiCompassSide {
+export function compassOf(nx: number, nz: number): MiamiCompassSide {
   if (Math.abs(nx) >= Math.abs(nz)) return nx > 0 ? 'east' : 'west';
   return nz > 0 ? 'south' : 'north';
 }
@@ -330,7 +330,7 @@ function compassOf(nx: number, nz: number): MiamiCompassSide {
 export const lampYaw = (ax: number, az: number): number => Math.atan2(-ax, -az);
 
 /** The district tint of a world point: Brickell, Downtown and the crossings neutral, South Beach and the islands warm. */
-function tintAt(d: MiamiBlockout, x: number, z: number): MiamiLampTint {
+export function tintAt(d: MiamiBlockout, x: number, z: number): MiamiLampTint {
   const t = tileAt(x, z);
   const k = d.tileDistrict.get(tileKey(t.tx, t.tz));
   const id = k === undefined ? null : d.districts[k]?.id;

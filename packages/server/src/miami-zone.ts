@@ -1,6 +1,6 @@
 import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
-import { LampColliders } from '@game/shared/miami-lamp-physics';
-import { tilesWithin, type MiamiGroundStore, type MiamiLampRecords } from '@game/shared/miami-tables';
+import { LampColliders, TreeColliders } from '@game/shared/miami-lamp-physics';
+import { tilesWithin, type MiamiGroundStore, type MiamiLampRecords, type MiamiTreeRecords } from '@game/shared/miami-tables';
 import type { MiamiTables } from './miami-tables';
 import { tileAt, decodeBlockout, groundFieldOf, MIAMI_SERVER_REACH, MIAMI_TILE_SLACK, MIAMI_ZONE_LINGER, MIAMI_ZONE_REACH, miamiDistance, TICK_DT, type MiamiBlockout, type PhysicsWorld, type ZoneCrossings } from '@game/shared';
 import { decodeCrossings, miamiCrossings, zoneCrossings } from '@game/shared/miami-crossings-code';
@@ -53,6 +53,9 @@ const NOW_CAP_TRIANGLES = BUILDING_TRIANGLES_A_TICK * 2;
  */
 const POSTS_A_TICK = 48;
 const NOW_CAP_POSTS = POSTS_A_TICK * 2;
+/** Solid tree trunks (#1445, the same posts by another source) made a tick at most, as the lamps'. */
+const TRUNKS_A_TICK = 48;
+const NOW_CAP_TRUNKS = TRUNKS_A_TICK * 2;
 /**
  * A vehicle in Miami nobody is in keeps the tiles within this (m): the ground under it and what it could roll into, not
  * a driver's look-ahead (its driver's own reach covers that).
@@ -122,16 +125,22 @@ export class MiamiZone {
   private lampLoad: Promise<void> | null = null;
   /** Whether a failed lamps load has been logged (once: a build without the table has no lamp posts). */
   private lampsLogged = false;
+  /** The street trees' records (MiamiTables.trees, or a test's), or null for none; their solid trunks while awake (#1445). */
+  private readonly treeSource: (() => Promise<MiamiTreeRecords>) | null;
+  private trees: TreeColliders | null = null;
+  private treeLoad: Promise<void> | null = null;
+  private treesLogged = false;
 
   constructor(
     private readonly physics: PhysicsWorld,
-    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout>; lamps?: () => Promise<MiamiLampRecords> } = {},
+    options: { lingerSeconds?: number; tables?: MiamiTables | null; load?: () => Promise<MiamiBlockout>; lamps?: () => Promise<MiamiLampRecords>; trees?: () => Promise<MiamiTreeRecords> } = {},
   ) {
     this.lingerTicks = Math.round((options.lingerSeconds ?? MIAMI_ZONE_LINGER) / TICK_DT);
     this.tables = options.tables ?? null;
     this.load = options.load ?? loadMiamiBlockout;
     const tables = this.tables;
     this.lampSource = options.lamps ?? (tables ? () => tables.lamps() : null);
+    this.treeSource = options.trees ?? (tables ? () => tables.trees() : null);
   }
 
   /**
@@ -193,6 +202,22 @@ export class MiamiZone {
     );
   }
 
+  /** As loadLamps, for the street trees' solid trunks (#1445). */
+  private loadTrees(): void {
+    if (!this.treeSource || this.treeLoad || this.trees) return;
+    this.treeLoad = this.treeSource().then(
+      (records) => {
+        if (!this.disposed) this.trees = new TreeColliders(records, groundFieldOf(this.physics.lands));
+        this.treeLoad = null;
+      },
+      (error: unknown) => {
+        if (!this.treesLogged) console.error('Miami trees table (no solid trunks)', error);
+        this.treesLogged = true;
+        this.treeLoad = null;
+      },
+    );
+  }
+
   /** The layout has Miami at all (a test layout may not). */
   get present(): boolean {
     return this.physics.zones.includes('miami');
@@ -215,7 +240,7 @@ export class MiamiZone {
       this.idle = 0;
       if (!this.awake) this.wake();
       for (const h of holders) near.push({ x: h.x, z: h.z, reach: HOLDER_REACH, free: HOLDER_REACH + MIAMI_TILE_SLACK });
-      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, POSTS_A_TICK, BUILD_NOW);
+      this.fill(near, GROUND_A_TICK, BUILDING_TRIANGLES_A_TICK, POSTS_A_TICK, BUILD_NOW, true, TRUNKS_A_TICK);
       this.trim(near);
       return;
     }
@@ -233,14 +258,15 @@ export class MiamiZone {
     if (!this.awake) this.wake();
     // The ground, seawalls and buildings round the start, so the spot is checked against them (uncapped: it runs
     // in the join, not the tick).
-    this.fill([{ x, z }], 0, 0, 0, START_REACH, false);
+    this.fill([{ x, z }], 0, 0, 0, START_REACH, false, 0);
   }
 
-  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, posts: number, now: number, capped = true): void {
+  private fill(points: readonly ZoneWatcher[], ground: number, triangles: number, posts: number, now: number, capped = true, trunks = posts): void {
     if (!this.awake) return;
     this.physics.fillZone('miami', points, ground, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_GROUND : Infinity);
     this.colliders?.build(this.physics, points, triangles, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_TRIANGLES : Infinity);
     this.lamps?.build(this.physics, points, posts, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_POSTS : Infinity);
+    this.trees?.build(this.physics, points, trunks, now, MIAMI_SERVER_REACH, capped ? NOW_CAP_TRUNKS : Infinity);
     this.holdGround(points);
   }
 
@@ -248,6 +274,7 @@ export class MiamiZone {
     this.physics.trimZone('miami', points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
     this.colliders?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
     this.lamps?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
+    this.trees?.trim(this.physics, points, MIAMI_SERVER_REACH + MIAMI_TILE_SLACK, FREES_A_TICK);
   }
 
   /**
@@ -255,12 +282,12 @@ export class MiamiZone {
    * (tests). Without a lamps source (or after a failed load) there are no posts to wait for.
    */
   get filled(): boolean {
-    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false) && (this.lamps ? this.lamps.done(this.physics) : !this.lampLoad);
+    return this.physics.zonePending('miami') === 0 && (this.colliders?.done(this.physics) ?? false) && (this.lamps ? this.lamps.done(this.physics) : !this.lampLoad) && (this.trees ? this.trees.done(this.physics) : !this.treeLoad);
   }
 
   /** Tiles loaded now (ground and seawalls; buildings), and how many each has (tests, perf and the debug readout). */
-  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number }; lamps: { loaded: number; total: number } } {
-    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 }, lamps: this.lamps?.tileCounts ?? { loaded: 0, total: 0 } };
+  get tiles(): { ground: { loaded: number; total: number }; buildings: { loaded: number; total: number }; lamps: { loaded: number; total: number }; trees: { loaded: number; total: number } } {
+    return { ground: this.physics.zoneTiles('miami'), buildings: this.colliders?.tileCounts ?? { loaded: 0, total: 0 }, lamps: this.lamps?.tileCounts ?? { loaded: 0, total: 0 }, trees: this.trees?.tileCounts ?? { loaded: 0, total: 0 } };
   }
 
   private wake(): void {
@@ -269,6 +296,7 @@ export class MiamiZone {
     void this.ready();
     this.loadGround();
     this.loadLamps();
+    this.loadTrees();
     this.awake = true;
     this.wakes++;
   }
@@ -293,7 +321,8 @@ export class MiamiZone {
     // them, the datum ground and no lamp posts).
     this.loadGround();
     this.loadLamps();
-    const extra = [this.groundLoad, this.lampLoad].filter((p) => p !== null);
+    this.loadTrees();
+    const extra = [this.groundLoad, this.lampLoad, this.treeLoad].filter((p) => p !== null);
     return extra.length ? Promise.all([this.loading, ...extra]).then(() => undefined) : this.loading;
   }
 
@@ -329,5 +358,6 @@ export class MiamiZone {
     this.ground?.release(this);
     this.ground = null;
     this.lamps = null;
+    this.trees = null;
   }
 }

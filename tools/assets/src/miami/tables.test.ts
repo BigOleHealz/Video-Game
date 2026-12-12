@@ -8,6 +8,8 @@ import { decodeGroundTile } from '../../../../packages/shared/src/world/miami/gr
 import { MiamiGroundStore } from '../../../../packages/shared/src/world/miami/ground-store';
 import { MiamiPlaces, MiamiPlacesTable, placesMeta, placesTileKey } from '../../../../packages/shared/src/world/miami/places';
 import { tileAt, tileKey } from '../../../../packages/shared/src/world/miami/grid';
+import { readMiamiTrees } from '../../../../packages/shared/src/world/miami/trees-table';
+import { MIAMI_TREE_SPECIES } from '../../../../packages/shared/src/world/miami/street-trees';
 import { readMiamiLamps } from '../../../../packages/shared/src/world/miami/lamps-table';
 import { MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES } from '../../../../packages/shared/src/world/miami/street-lights';
 import { MIAMI_ORIGIN } from '../../../../packages/shared/src/world/miami/frame';
@@ -151,6 +153,31 @@ describe('Miami tables (#1551)', () => {
         found++;
         expect([MIAMI_LAMP_TYPES[r.type[i]!], MIAMI_LAMP_TINTS[r.tint[i]!], r.mapped[i]]).toEqual([MIAMI_LAMP_TYPES[row[3]!], MIAMI_LAMP_TINTS[row[4]!], row[6]]);
         expect(Math.abs(r.yaw[i]! - row[2]!)).toBeLessThan(1e-3);
+      }
+    }
+    expect(found).toBe(src.length);
+  });
+
+  it('miami/trees round-trips every tree into world metres, each in the tile its range says (#1445)', async () => {
+    const src = (JSON.parse(readFileSync(join(repo, 'assets/miami/street-trees.json'), 'utf8')) as { trees: number[][] }).trees;
+    const file = built.get('miami/trees')!;
+    expect(file.records).toBe(src.length);
+    const r = await readMiamiTrees(file, inflate);
+    expect(r.count).toBe(src.length);
+    const key = (x: number, z: number) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
+    const want = new Map(src.map((row) => [key(row[0]! + MIAMI_ORIGIN.x, row[1]! + MIAMI_ORIGIN.z), row]));
+    let found = 0;
+    for (const [k, [a, b]] of r.tiles) {
+      for (let i = a; i < b; i++) {
+        const t = tileAt(r.x[i]!, r.z[i]!);
+        expect(tileKey(t.tx, t.tz)).toBe(k);
+        const row = want.get(key(r.x[i]!, r.z[i]!));
+        if (!row) continue;
+        found++;
+        expect([MIAMI_TREE_SPECIES[r.species[i]!], r.source[i], r.solid[i]]).toEqual([MIAMI_TREE_SPECIES[row[3]!], row[7], row[8]]);
+        expect(Math.abs(r.height[i]! - row[4]!)).toBeLessThan(0.006);
+        expect(Math.abs(r.yaw[i]! - row[2]!)).toBeLessThan(0.006);
+        expect(Math.abs(r.lean[i]! - row[5]!)).toBeLessThan(1e-4);
       }
     }
     expect(found).toBe(src.length);

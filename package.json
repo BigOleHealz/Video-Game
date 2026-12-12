@@ -15,6 +15,7 @@
     "assets": "pnpm --filter @game/assets build",
     "miami:hash": "pnpm --filter @game/miami hash",
     "miami:lamps": "pnpm --filter @game/assets exec tsx ../miami/src/street-lights.ts",
+    "miami:trees": "pnpm --filter @game/assets exec tsx ../miami/src/street-trees.ts",
     "assets:audit": "pnpm --filter @game/assets audit",
     "assets:credits": "pnpm --filter @game/assets credits",
     "e2e": "playwright test",
