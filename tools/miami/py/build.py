@@ -30,14 +30,17 @@ import json
 import math
 import re
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 
 from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
 
+import footprint_source
 import frame
 import grid
 import handfix
+import islands
 
 CACHE = frame.CACHE
 OUT = frame.OUT
@@ -136,7 +139,13 @@ def load_places():
     return out
 
 
-def main():
+def main(argv=None):
+    source, _ = footprint_source.parse(sys.argv[1:] if argv is None else argv)
+    if source.name != "osm":
+        # The switch is one place (footprint_source.py); beyond.py reads the county layer under a clearance. MI0's
+        # mainland and island footprints come from overture.py's OSM step, which has no county loader yet.
+        raise SystemExit(f"--footprints {source.name}: build.py takes MI0's footprints from overture.py (OSM); a county "
+                         "loader for it is not written yet (beyond.py has one for the islands south of the sea)")
     fps = items(load(CACHE / "footprints.json"))
     # The bbox read keeps footprints that only touch the Miami sea; keep those whose centre is inside it.
     sx0, sz0, sx1, sz1 = frame.SEA_LOCAL
@@ -372,6 +381,9 @@ def main():
     handfix.apply_overrides(out, part_out)
     # F1 (#1569): each building's owner point and 64 m cell, after the hand fixes (they redraw outlines).
     grid.stamp(out)
+    # #1335: the island each building stands on, and the island buildings that changed after the 2021 LiDAR.
+    islands.stamp(out)
+    islands.post_2021(out)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     frame_meta = {
@@ -389,8 +401,10 @@ def main():
     }
     if handfix.load_handfix():
         sources["handFixes"] = handfix.HANDFIX_SOURCE
+    counts = dict(Counter(b["roofSource"] for b in out).most_common())    # after post_2021's re-sourced roofs
     write(OUT / "buildings.json", {"meta": {"generated": now, "frame": frame_meta, "sources": sources,
-                                             "levelM": LEVEL_M, "counts": counts}, "items": out, "parts": part_out})
+                                             "footprints": source.meta(), "levelM": LEVEL_M, "counts": counts},
+                                   "items": out, "parts": part_out})
     lm_doc["meta"]["matched"] = now
     lm_doc["meta"]["frame"] = "world metres (local + MIAMI_ORIGIN), x east, z south"
     ship = json.loads(json.dumps(lm_doc))
@@ -420,6 +434,7 @@ def main():
     spots = spot_checks(out, part_out, landmarks)
     write_register(register_est, register_changed, register_flags, landmarks, unresolved, msl, counts, now, spots,
                    conflicts, shared_notes, part_missing)
+    islands.report()                               # the island block of the register (#1335), from what was written
     print(json.dumps(meta["counts"], indent=1))
 
 
