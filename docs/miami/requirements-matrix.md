@@ -973,7 +973,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | H2-24 | Seven mapped bridge intervals lack accepted deck samples, the Terminal Island approach has none, and the western Rickenbacker approaches need survey: their decks are interpolated and flagged, not reported as measured. *(§Islands and crossings)* | data | [#1339] | Ticketed |
 | H2-25 | The 4 m grids are bare earth: bridges and other above-ground features take deck and edge-surface controls, never the DEM. *(§Ground and street detail)* | world | [#1338] | Ticketed |
 | H2-26 | Seawall data (10 published path lines, 1 mapped seawall, 4 estimated hard edges, 1 measured edge top, 4 DEM ground controls) is typed per edge with crest and basis; unmeasured crests are flagged estimates. *(§Ground and street detail)* | data | [#1341] | Ticketed |
-| H2-27 | Street furniture: 114 mapped bus stops and 22 mapped lamps keep their positions; 15 estimated streetscape rows and all scatter/dimension values stay flagged; lamp heights and sidewalk/palm spacing are open. *(§Ground and street detail)* | data | [#1340] | Ticketed |
+| H2-27 | Street furniture: 114 mapped bus stops and 22 mapped lamps keep their positions; 15 estimated streetscape rows and all scatter/dimension values stay flagged; lamp heights and sidewalk/palm spacing are open. *(§Ground and street detail)* | data | [#1340] | Ticketed (data part built: #1340 street-furniture.json keeps the 136 mapped points, flags every estimate, lamp heights open) |
 
 ## `handoff-2/crossings/causeways.geojson`
 
@@ -1113,7 +1113,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | AUD-10 | Towers under construction in 2026 beyond the three MI9 crane sites are built at their evidenced stage *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1452], [#1453] | Ticketed |
 | AUD-11 | Every Miami data source has an attribution in CREDITS.md and the in-game credits *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1558] | Ticketed |
 | AUD-12 | A two-client Playwright test covers waking, sharing and sleeping the Miami zone *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1559] | Ticketed |
-| AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed |
+| AUD-13 | Street furniture uses data where mapped and per-class defaults elsewhere (owner: needn't be perfect) *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1340], [#1440], [#1441], [#1442], [#1445], [#1451] | Ticketed (data part built: #1340 furnitureFor returns a mapped section or the class default) |
 | AUD-14 | Roads, junctions, lanes and the walk graph exist for Miami before traffic and pedestrians *(audit 2026-12-11 (thread "Split the Miami tickets"))* | process | [#1441], [#1450], [#1500], [#1503] | Ticketed |
 | AUD-CRYPTO-BEAR | A parody Crypto Bear stands at the real Miami Bull's spot (MDC Wolfson Campus, Building 1000, NE 1st Ave), in the bull's robotic faceted-metal, laser-eye design language, from a restyled CC bear model, stored in Miami-local coordinates *(owner 2026-12-11)* | visual | [#1637] | Ticketed |
 

@@ -1,0 +1,2713 @@
+{
+ "meta": {
+  "generator": "tools/miami/py/furniture.py",
+  "sources": [
+   {
+    "id": "osm",
+    "title": "OpenStreetMap nodes (bus stops, shelters, street lamps), read by Codex handoff 2",
+    "url": "https://www.openstreetmap.org/copyright",
+    "licence": "ODbL-1.0, © OpenStreetMap contributors",
+    "vintage": "native OSM, checked 2026-12-10"
+   },
+   {
+    "id": "overture-streets",
+    "title": "Street ids from assets/miami/streets.json (Overture Maps 2026-11-18.0, OSM only)",
+    "url": "https://overturemaps.org",
+    "licence": "ODbL-1.0, © OpenStreetMap contributors",
+    "vintage": "2026-11-18.0"
+   },
+   {
+    "id": "miami-beach-ocean-drive-2021",
+    "title": "City of Miami Beach, Ocean Drive options, 17 June 2021 (cross sections; dimensions only)",
+    "url": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/272830/Ocean%20Drive%20Options%206-17-2021%20%28003%29.pdf?dbid=0&repo=CityClerk#page=9",
+    "licence": "public record, dimensions cited only",
+    "vintage": "2021"
+   },
+   {
+    "id": "miami-beach-ocean-drive-2025",
+    "title": "City of Miami Beach, LTC 141-2025, Ocean Drive corridor sidewalks and lighting (reference only)",
+    "url": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/301539/LTC%20141-2025%20Update%20on%20implementation%20of%20sidewalks%20and%20lighting%20improvements%20on%20the%20G.O.%20Bond%20Ocean%20Drive%20Corridor%20Improvements%20Project.pdf?dbid=0&repo=CityClerk#page=58",
+    "licence": "public record, cited only",
+    "vintage": "2025"
+   },
+   {
+    "id": "codex-handoff-2",
+    "title": "Streetscape typologies (estimates) from the Codex research packet, handoff 2",
+    "url": "docs/miami-recreation/handoff-2/ground/street-furniture.csv (branch codex/miami-specs-2 and later)",
+    "licence": "project research (estimates)",
+    "vintage": "2026-12-10"
+   }
+  ],
+  "checked": "2026-12-10",
+  "csv": {
+   "path": "docs/miami-recreation/handoff-2/ground/street-furniture.csv",
+   "sha256": "1de14526bf48b655",
+   "rows": 155
+  },
+  "frame": {
+   "units": "metres",
+   "coords": "packet-local (world = local + MIAMI_ORIGIN); x east, z south"
+  },
+  "rules": {
+   "pointStreetM": 15.0,
+   "junctionM": 40.0,
+   "side": "points: left/right of the street's digitised direction; sections: compass side or null for both"
+  },
+  "counts": {
+   "points": 136,
+   "bus-shelter": 37,
+   "bus-stop": 77,
+   "street-lamp": 22,
+   "pointsWithStreet": 135,
+   "sections": 15,
+   "sectionStreetIds": 233
+  },
+  "note": "Ranges are [min, max] metres; null = not known (never 0). Sections and class defaults are estimates (docs/miami/approximations.md, Street furniture); lamp heights and spacings were not surveyed."
+ },
+ "points": [
+  {
+   "id": "osm-node-1039624631",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5855.22,
+   "z": 749.09,
+   "streetId": "37869d0b-dca8-47b4-9ed0-779fb2375a70",
+   "side": "right",
+   "osm": "n1039624631",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039624708",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5834.31,
+   "z": 1238.16,
+   "streetId": "718a6887-c872-45e6-aa91-2072adfd93c9",
+   "side": "right",
+   "osm": "n1039624708",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625178",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5914.87,
+   "z": 1020.62,
+   "streetId": "480ca057-8b2b-44c8-a4a7-82c6ef543132",
+   "side": "right",
+   "osm": "n1039625178",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625206",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5963.45,
+   "z": 1238.47,
+   "streetId": "27a54e5a-cb4b-4854-984c-fcebb739c498",
+   "side": "right",
+   "osm": "n1039625206",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625455",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5822.89,
+   "z": 757.13,
+   "streetId": "45f65537-eb31-4276-aa69-6a9259e85c3c",
+   "side": "right",
+   "osm": "n1039625455",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625483",
+   "kind": "bus-shelter",
+   "district": "brickell",
+   "x": -5881.5,
+   "z": 1024.85,
+   "streetId": "e9cfbc00-4cac-48d3-8401-45529c16a708",
+   "side": "right",
+   "osm": "n1039625483",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625516",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5932.79,
+   "z": 1232.43,
+   "streetId": "855b879c-0e3c-4f66-970d-64d8d541e097",
+   "side": "right",
+   "osm": "n1039625516",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625557",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -6050.44,
+   "z": -1002.46,
+   "streetId": "3da7b742-e04b-496b-8a5a-9c9975f52707",
+   "side": "right",
+   "osm": "n1039625557",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039625721",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6063.13,
+   "z": -1350.31,
+   "streetId": "680f7ed9-8c70-48b2-b127-0c974f11614a",
+   "side": "right",
+   "osm": "n1039625721",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039627387",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5969.23,
+   "z": 186.46,
+   "streetId": "b1fce085-0b32-467e-bc27-8f14cc7a68d4",
+   "side": "right",
+   "osm": "n1039627387",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039627390",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6139.26,
+   "z": 1081.41,
+   "streetId": "5f26603e-887a-40dd-9854-4964d19bd0f5",
+   "side": "right",
+   "osm": "n1039627390",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039627641",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5895.15,
+   "z": -899.89,
+   "streetId": "498f3678-a937-42bf-98a3-cab81da9bfad",
+   "side": "right",
+   "osm": "n1039627641",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630076",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5757.43,
+   "z": -582.55,
+   "streetId": "cf762be3-49fe-4ee3-9d85-1fe2d625e370",
+   "side": "right",
+   "osm": "n1039630076",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630098",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5739.9,
+   "z": -667.83,
+   "streetId": "8870649b-4a2d-4ef2-980e-38dbcbf924a0",
+   "side": "right",
+   "osm": "n1039630098",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630107",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5791.5,
+   "z": -1058.19,
+   "streetId": "68c2ff3d-2622-4332-a020-35cfbaa9c2ce",
+   "side": "right",
+   "osm": "n1039630107",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630112",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5796.39,
+   "z": -841.95,
+   "streetId": "75e73a77-bceb-4c6b-8080-514429394281",
+   "side": "right",
+   "osm": "n1039630112",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630245",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5750.34,
+   "z": -848.58,
+   "streetId": "c116bd6e-040a-4a89-9f52-9e05ef23b86f",
+   "side": "right",
+   "osm": "n1039630245",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039630562",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -6019.1,
+   "z": -299.27,
+   "streetId": "ab5814eb-e757-4597-825a-d759cfff97a4",
+   "side": "right",
+   "osm": "n1039630562",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039637364",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6150.49,
+   "z": 754.99,
+   "streetId": "eb77daf5-0e40-4f55-ac20-70d51d146b27",
+   "side": "right",
+   "osm": "n1039637364",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039637410",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6145.03,
+   "z": 876.34,
+   "streetId": "dccb72a2-a669-433f-8942-e2e9d0e22b88",
+   "side": "right",
+   "osm": "n1039637410",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039637427",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6128.68,
+   "z": 1287.13,
+   "streetId": "14c8eaab-de86-4985-9bd4-4c98dc82c87f",
+   "side": "right",
+   "osm": "n1039637427",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039645047",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5882.56,
+   "z": -629.86,
+   "streetId": "cc8eb7eb-3bef-4c17-ac71-c0cf19b1c833",
+   "side": "right",
+   "osm": "n1039645047",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039645086",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5893.56,
+   "z": -828.34,
+   "streetId": "63cbe57e-a842-406c-b110-084238070ee6",
+   "side": "right",
+   "osm": "n1039645086",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039645493",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5554.37,
+   "z": 190.97,
+   "streetId": "93076f53-9977-43b1-8d3b-8222a3fef5e5",
+   "side": "right",
+   "osm": "n1039645493",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039655360",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5712.63,
+   "z": -426.78,
+   "streetId": "2caf75ee-3eb6-4a0c-a5e1-293044f22911",
+   "side": "right",
+   "osm": "n1039655360",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039657054",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5879.99,
+   "z": -462.59,
+   "streetId": "91754a33-2c4a-4ce9-b25d-37a6c2f0385e",
+   "side": "right",
+   "osm": "n1039657054",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039658156",
+   "kind": "bus-shelter",
+   "district": "brickell",
+   "x": -5928.18,
+   "z": 980.05,
+   "streetId": "f533f1d3-0d0b-4468-a0f1-9005142c9d93",
+   "side": "right",
+   "osm": "n1039658156",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039658191",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5283.29,
+   "z": 1037.38,
+   "streetId": "e2c07712-a41e-4596-8a14-7f40bfb12936",
+   "side": "left",
+   "osm": "n1039658191",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039668913",
+   "kind": "bus-shelter",
+   "district": "brickell",
+   "x": -5832.46,
+   "z": 1002.06,
+   "streetId": "8b3ed51b-3ab7-495c-86b3-4d21d0d1cf14",
+   "side": "right",
+   "osm": "n1039668913",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039668940",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6088.34,
+   "z": 1159.07,
+   "streetId": "2f769cae-5770-4afe-8843-0bf98324d71e",
+   "side": "right",
+   "osm": "n1039668940",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039668959",
+   "kind": "bus-shelter",
+   "district": "brickell",
+   "x": -5396.19,
+   "z": 990.09,
+   "streetId": "e81f70fe-3f56-4f60-9982-ca7d6fdccdea",
+   "side": "right",
+   "osm": "n1039668959",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039678716",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6067.26,
+   "z": 1195.27,
+   "streetId": "44cbe215-06ae-47d7-af84-d85bd99b75cb",
+   "side": "right",
+   "osm": "n1039678716",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039687842",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5596.85,
+   "z": -1347.38,
+   "streetId": "3169427e-ab0a-403e-b1a6-6f3cfee4a313",
+   "side": "right",
+   "osm": "n1039687842",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039693081",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -5694.88,
+   "z": 175.45,
+   "streetId": "b3221c93-c21d-43c3-ac18-7d19f14b237e",
+   "side": "right",
+   "osm": "n1039693081",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039699841",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6084.91,
+   "z": -555.94,
+   "streetId": "0604f221-69a7-43d6-b118-edc9ff0804fc",
+   "side": "right",
+   "osm": "n1039699841",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039699984",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6058.08,
+   "z": -23.05,
+   "streetId": "e1dbf64f-d440-4d0f-9d68-fb4d1a09d28a",
+   "side": "right",
+   "osm": "n1039699984",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700037",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6222.94,
+   "z": -15.37,
+   "streetId": "bdbab7de-eeee-440e-88af-67dea96c80f6",
+   "side": "right",
+   "osm": "n1039700037",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700221",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6035.08,
+   "z": -531.09,
+   "streetId": "2ce8f16a-0b95-4476-9ffb-792a42e5d4d5",
+   "side": "right",
+   "osm": "n1039700221",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700229",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -6010.85,
+   "z": 107.24,
+   "streetId": "121d4856-1f0e-4cf3-b9a2-d9f497a11868",
+   "side": "right",
+   "osm": "n1039700229",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700261",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6015.4,
+   "z": -6.35,
+   "streetId": "a16809cc-31c5-4d50-b35f-1a36016b1eff",
+   "side": "right",
+   "osm": "n1039700261",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700270",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5842.83,
+   "z": 435.28,
+   "streetId": "417c2fdd-f620-4a61-bb9e-01da5221a64c",
+   "side": "right",
+   "osm": "n1039700270",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700481",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -6208.36,
+   "z": -309.15,
+   "streetId": "70221fb8-6ba3-44f0-acd0-62fea0333fa6",
+   "side": "right",
+   "osm": "n1039700481",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700509",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5674.48,
+   "z": -288.92,
+   "streetId": "d6585ae4-9bb7-4230-b4d0-7bed43aeb356",
+   "side": "right",
+   "osm": "n1039700509",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700535",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5529.32,
+   "z": 266.49,
+   "streetId": "6d1d8961-0aa8-4515-9419-babdcca6b460",
+   "side": "right",
+   "osm": "n1039700535",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700583",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5575.96,
+   "z": -180.17,
+   "streetId": "c3d2b243-da35-460e-9592-71c25e609664",
+   "side": "right",
+   "osm": "n1039700583",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039700625",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5614.93,
+   "z": -331.12,
+   "streetId": "80061423-6097-4b9f-9be8-3de8519b7c9e",
+   "side": "right",
+   "osm": "n1039700625",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-2308861709",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -5299.28,
+   "z": -202.76,
+   "streetId": "e32e6c7e-1d3e-4c92-a3ae-690c4b8d1479",
+   "side": "right",
+   "osm": "n2308861709",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-5613530551",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5540.62,
+   "z": 137.91,
+   "streetId": "133b3f97-a546-4c30-a62c-e45fe4ca04e9",
+   "side": "left",
+   "osm": "n5613530551",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-5613530552",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5567.39,
+   "z": 141.72,
+   "streetId": "7d70fcce-70bd-4c70-945d-9ddbec8d071f",
+   "side": "left",
+   "osm": "n5613530552",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7272960290",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5561.98,
+   "z": -322.67,
+   "streetId": "3c2249f7-76f6-42b5-a600-279955b8547c",
+   "side": "right",
+   "osm": "n7272960290",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7563535812",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5823.31,
+   "z": -246.69,
+   "streetId": "1ad1d6c7-81bd-4f1f-88c7-acc4177b4edc",
+   "side": "right",
+   "osm": "n7563535812",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7563535818",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5753.89,
+   "z": -1290.55,
+   "streetId": "6fb087c2-cb2b-419a-b347-9326a844e35c",
+   "side": "right",
+   "osm": "n7563535818",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7563535820",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5734.7,
+   "z": -1384.12,
+   "streetId": "83a2e936-9092-495c-92e6-278f0026da23",
+   "side": "right",
+   "osm": "n7563535820",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7563535821",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5747.5,
+   "z": -1060.73,
+   "streetId": "711b1fdf-9b27-4821-bab0-042d5f5a4ae4",
+   "side": "right",
+   "osm": "n7563535821",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7563535827",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5532.52,
+   "z": 88.44,
+   "streetId": "133b3f97-a546-4c30-a62c-e45fe4ca04e9",
+   "side": "right",
+   "osm": "n7563535827",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7681067000",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6020.87,
+   "z": -158.47,
+   "streetId": "ad29d653-f133-4aec-a68d-d5cb7e2d32d7",
+   "side": "right",
+   "osm": "n7681067000",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7684062110",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -5874.69,
+   "z": -317.29,
+   "streetId": "682ff186-dc7b-4ef5-a1fe-ff7f27946f26",
+   "side": "right",
+   "osm": "n7684062110",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402234",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5657.43,
+   "z": -465.85,
+   "streetId": "898ca416-3657-4226-96a5-e9e87248faf9",
+   "side": "right",
+   "osm": "n7706402234",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402235",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5628.28,
+   "z": 173.43,
+   "streetId": "b3221c93-c21d-43c3-ac18-7d19f14b237e",
+   "side": "right",
+   "osm": "n7706402235",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402237",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5797.63,
+   "z": 179.62,
+   "streetId": "d3005d7a-cef6-46b7-9c39-58cee56f69ff",
+   "side": "right",
+   "osm": "n7706402237",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402239",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6118.77,
+   "z": 191.76,
+   "streetId": "717e19ff-9a3a-4e76-b583-a0331c9cdfcc",
+   "side": "right",
+   "osm": "n7706402239",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402244",
+   "kind": "bus-shelter",
+   "district": "downtown",
+   "x": -5862.4,
+   "z": -63.9,
+   "streetId": "c09c3eb8-5df0-45bd-bc70-5225fc4ba614",
+   "side": "right",
+   "osm": "n7706402244",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7706402246",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5817.99,
+   "z": -567.02,
+   "streetId": "a3b22389-c009-4088-bf76-ee127ec8b68d",
+   "side": "right",
+   "osm": "n7706402246",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9046293808",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5789.19,
+   "z": 989.74,
+   "streetId": "77d108ff-68dd-411d-8cf4-4942d74d3035",
+   "side": "right",
+   "osm": "n9046293808",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9046293813",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6181.15,
+   "z": 964.25,
+   "streetId": "eaef5013-ae56-4dd9-8d09-c23f7d3c80cb",
+   "side": "right",
+   "osm": "n9046293813",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9046319218",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5970.48,
+   "z": 1181.6,
+   "streetId": "b40d0a57-fa72-4c79-89ab-abab42905597",
+   "side": "right",
+   "osm": "n9046319218",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9049348076",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5902.25,
+   "z": -1068.4,
+   "streetId": "814cd944-c57e-4be1-9211-2f42136ee1e8",
+   "side": "right",
+   "osm": "n9049348076",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9501636484",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -6001.96,
+   "z": 297.67,
+   "streetId": "19bb488a-7342-4d0c-852f-239727a99395",
+   "side": "right",
+   "osm": "n9501636484",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9501636486",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6132.65,
+   "z": 1179.06,
+   "streetId": "d91b43c5-fb07-40ac-ae19-41ecc197174a",
+   "side": "right",
+   "osm": "n9501636486",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9709886311",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6173.98,
+   "z": 838.97,
+   "streetId": "8c17ff3b-8301-484f-9515-db6ad883d5ec",
+   "side": "right",
+   "osm": "n9709886311",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-9709886313",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5873.5,
+   "z": 832.72,
+   "streetId": "26d7561a-40c7-44d2-82f1-c8744aff77e9",
+   "side": "right",
+   "osm": "n9709886313",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13374698329",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -5854.77,
+   "z": 752.07,
+   "streetId": "37869d0b-dca8-47b4-9ed0-779fb2375a70",
+   "side": "right",
+   "osm": "n13374698329",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13374698365",
+   "kind": "bus-stop",
+   "district": "downtown",
+   "x": -5929.34,
+   "z": 187.03,
+   "streetId": "b1fce085-0b32-467e-bc27-8f14cc7a68d4",
+   "side": "right",
+   "osm": "n13374698365",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13376343241",
+   "kind": "bus-stop",
+   "district": "brickell",
+   "x": -6042.14,
+   "z": 1270.25,
+   "streetId": "e91d708e-e955-40b0-bb8a-068539101b70",
+   "side": "right",
+   "osm": "n13376343241",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179433",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6191.23,
+   "z": 377.81,
+   "streetId": "9b46d53a-f19d-471d-a093-b71db3158fe8",
+   "side": "right",
+   "osm": "n13511179433",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179434",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6218.41,
+   "z": 354.09,
+   "streetId": "19f3087f-4dba-4b6a-ac11-93151a173c48",
+   "side": "left",
+   "osm": "n13511179434",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179435",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6103.19,
+   "z": 400.4,
+   "streetId": "0ad8ed33-717e-4449-ac3c-4bc641fc4367",
+   "side": "left",
+   "osm": "n13511179435",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179436",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6147.74,
+   "z": 390.68,
+   "streetId": "f48de1a2-8491-443d-b192-08bdb3ed57a2",
+   "side": "left",
+   "osm": "n13511179436",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179437",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6170.21,
+   "z": 342.88,
+   "streetId": "1768aa70-a373-4a3e-8ee3-e9108896a362",
+   "side": "left",
+   "osm": "n13511179437",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179438",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6125.65,
+   "z": 353.91,
+   "streetId": "c37e6989-4b1d-406a-9f6e-82f2781d54f5",
+   "side": "right",
+   "osm": "n13511179438",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179439",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6215.29,
+   "z": 333.63,
+   "streetId": "c37e6989-4b1d-406a-9f6e-82f2781d54f5",
+   "side": "right",
+   "osm": "n13511179439",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179441",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6036.21,
+   "z": 365.34,
+   "streetId": "c37e6989-4b1d-406a-9f6e-82f2781d54f5",
+   "side": "right",
+   "osm": "n13511179441",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179442",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6038.15,
+   "z": 388.09,
+   "streetId": "cd43823f-0ab4-41af-9275-d6e918c1d797",
+   "side": "left",
+   "osm": "n13511179442",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179443",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -6088.36,
+   "z": 388.24,
+   "streetId": "2b50cb1d-9f04-4306-916f-4536efcfe1f8",
+   "side": "right",
+   "osm": "n13511179443",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179444",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5992.9,
+   "z": 385.74,
+   "streetId": "f3663762-a844-474e-928c-7967f40a6c09",
+   "side": "right",
+   "osm": "n13511179444",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179445",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5991.18,
+   "z": 363.84,
+   "streetId": "45c76482-4f49-4988-bcbc-41774452bff2",
+   "side": "right",
+   "osm": "n13511179445",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179446",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5947.28,
+   "z": 381.15,
+   "streetId": "6c7c6af6-a12b-4871-8939-8195b1881c9d",
+   "side": "left",
+   "osm": "n13511179446",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-13511179447",
+   "kind": "street-lamp",
+   "district": "downtown",
+   "x": -5855.35,
+   "z": 345.95,
+   "streetId": "28feeb26-4384-4b0f-9a3c-62599bb96b7a",
+   "side": "left",
+   "osm": "n13511179447",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-14116329325",
+   "kind": "street-lamp",
+   "district": "brickell",
+   "x": -5959.22,
+   "z": 1219.23,
+   "streetId": "27a54e5a-cb4b-4854-984c-fcebb739c498",
+   "side": "right",
+   "osm": "n14116329325",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-14116329333",
+   "kind": "street-lamp",
+   "district": "brickell",
+   "x": -5971.98,
+   "z": 1271.5,
+   "streetId": "27a54e5a-cb4b-4854-984c-fcebb739c498",
+   "side": "right",
+   "osm": "n14116329333",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039627905",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -909.23,
+   "z": -402.66,
+   "streetId": "b541523b-bef5-485b-8407-8754af284844",
+   "side": "right",
+   "osm": "n1039627905",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039627979",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -936.4,
+   "z": -1180.63,
+   "streetId": "f8b5ab3e-ed24-4778-aabf-dc2da0fbefcf",
+   "side": "right",
+   "osm": "n1039627979",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628025",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -944.79,
+   "z": -1417.29,
+   "streetId": "e4c1b063-112b-44e3-88eb-433387bb775c",
+   "side": "right",
+   "osm": "n1039628025",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628043",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -918.75,
+   "z": -661.4,
+   "streetId": "d09ade5f-014f-44c4-ab4b-0703d20abb91",
+   "side": "right",
+   "osm": "n1039628043",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628082",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -931.3,
+   "z": -997.1,
+   "streetId": "b059fada-ed50-43a8-b780-501b91f1e619",
+   "side": "right",
+   "osm": "n1039628082",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628127",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -913.45,
+   "z": -520.64,
+   "streetId": "60bc7503-8116-4ffa-a256-dc7f01032a95",
+   "side": "right",
+   "osm": "n1039628127",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628855",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -667.47,
+   "z": 11.76,
+   "streetId": "48df86f4-c95a-4c38-b34c-e393cea0abcb",
+   "side": "right",
+   "osm": "n1039628855",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039628972",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -439.9,
+   "z": 4.06,
+   "streetId": "f94021b1-3771-4622-a2ac-148280bd8721",
+   "side": "right",
+   "osm": "n1039628972",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039631821",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -924.75,
+   "z": -1595.31,
+   "streetId": "114ade9f-6af7-495b-83c8-865de1711e35",
+   "side": "left",
+   "osm": "n1039631821",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039631831",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -907.13,
+   "z": -1041.5,
+   "streetId": "57040dd8-df94-4c05-a4f5-f9af6989e4f6",
+   "side": "right",
+   "osm": "n1039631831",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039631844",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -899.63,
+   "z": -800.99,
+   "streetId": "8bcab85d-eba8-4628-88e3-f640b2741d7c",
+   "side": "left",
+   "osm": "n1039631844",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039631868",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -918.28,
+   "z": -1421.19,
+   "streetId": "e4c1b063-112b-44e3-88eb-433387bb775c",
+   "side": "left",
+   "osm": "n1039631868",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039631873",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -911.94,
+   "z": -1179.65,
+   "streetId": "f8b5ab3e-ed24-4778-aabf-dc2da0fbefcf",
+   "side": "left",
+   "osm": "n1039631873",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039635591",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": 68.52,
+   "z": -1768.28,
+   "streetId": "be20c03e-e426-49ed-b770-d3c756c4d23a",
+   "side": "right",
+   "osm": "n1039635591",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039635615",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -790.14,
+   "z": 19.77,
+   "streetId": "d5f7fe12-6896-47bc-9dfc-db130c44d482",
+   "side": "right",
+   "osm": "n1039635615",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039635623",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": 29.35,
+   "z": -1786.51,
+   "streetId": "4feff7a8-0553-4b7a-a73f-b0307c44596e",
+   "side": "right",
+   "osm": "n1039635623",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039649995",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -956.82,
+   "z": -1706.07,
+   "streetId": null,
+   "side": null,
+   "osm": "n1039649995",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650440",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -132.83,
+   "z": -560.43,
+   "streetId": "b6074452-1be8-4c23-98c7-c9f6c69ca9ff",
+   "side": "right",
+   "osm": "n1039650440",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650442",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -69.87,
+   "z": -866.57,
+   "streetId": "6066a2cb-994d-4869-b7d8-1fb086babb89",
+   "side": "right",
+   "osm": "n1039650442",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650448",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -38.7,
+   "z": -1087.67,
+   "streetId": "537f35ba-bc4e-4544-8faa-1e791ddf6472",
+   "side": "right",
+   "osm": "n1039650448",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650464",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -22.57,
+   "z": -1209.01,
+   "streetId": "58716180-e507-4a40-9952-5c42e44428f7",
+   "side": "right",
+   "osm": "n1039650464",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650469",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -7.26,
+   "z": -1403.27,
+   "streetId": "703f55cf-590f-4989-8abc-8685644e383d",
+   "side": "right",
+   "osm": "n1039650469",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650471",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -26.06,
+   "z": -1886.63,
+   "streetId": "b469078c-9531-4872-a441-8588bf0106a8",
+   "side": "right",
+   "osm": "n1039650471",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650499",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -153.06,
+   "z": -436.94,
+   "streetId": "ba69ddea-4ed8-4973-87c4-a5c04503f894",
+   "side": "right",
+   "osm": "n1039650499",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650516",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -195.13,
+   "z": -221.73,
+   "streetId": "4f144a29-b763-4ac8-b6f4-347ca9110b9b",
+   "side": "right",
+   "osm": "n1039650516",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650599",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -231.61,
+   "z": -14.89,
+   "streetId": "b18dd8a2-e50e-44b8-a5cb-b67f2e01cf0e",
+   "side": "right",
+   "osm": "n1039650599",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650620",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -885.82,
+   "z": -405.65,
+   "streetId": "b541523b-bef5-485b-8407-8754af284844",
+   "side": "left",
+   "osm": "n1039650620",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650628",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -890.86,
+   "z": -541.79,
+   "streetId": "87697db3-1fa8-43fb-be8c-3d55d6276d40",
+   "side": "left",
+   "osm": "n1039650628",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650642",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -894.44,
+   "z": -663.57,
+   "streetId": "d09ade5f-014f-44c4-ab4b-0703d20abb91",
+   "side": "left",
+   "osm": "n1039650642",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650668",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -147.35,
+   "z": -327.03,
+   "streetId": "5fe48ee6-778e-4cad-bd3c-26ba37b6a1d9",
+   "side": "right",
+   "osm": "n1039650668",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650670",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -127.14,
+   "z": -437.36,
+   "streetId": "0481fd64-b4fd-4488-9ea2-de90e9a9a12a",
+   "side": "right",
+   "osm": "n1039650670",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650691",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -204.52,
+   "z": -31.7,
+   "streetId": "12eff5b0-f426-444b-8dda-c704db319631",
+   "side": "right",
+   "osm": "n1039650691",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650692",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -13.59,
+   "z": -1069.59,
+   "streetId": "ec79a1d6-cb49-486b-b610-442f3ac325ca",
+   "side": "right",
+   "osm": "n1039650692",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650696",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -98.42,
+   "z": -585.96,
+   "streetId": "bcdcaad2-2a62-4c90-9434-bd067c64745d",
+   "side": "right",
+   "osm": "n1039650696",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650717",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -52.08,
+   "z": -825.2,
+   "streetId": "babb7ca8-4e1c-4987-bc96-ec33d9c283e0",
+   "side": "right",
+   "osm": "n1039650717",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650746",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": 4.42,
+   "z": -1206.96,
+   "streetId": "32d563fb-6020-4053-9600-afb687060d66",
+   "side": "right",
+   "osm": "n1039650746",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650754",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": 17.75,
+   "z": -1412.32,
+   "streetId": "4794c7ae-4f54-48ea-aeea-7a59cc24ce0a",
+   "side": "right",
+   "osm": "n1039650754",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039650762",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": 6.32,
+   "z": -1685.7,
+   "streetId": "2d3dd30a-44f3-49fb-8079-cd906019a095",
+   "side": "right",
+   "osm": "n1039650762",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039655350",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -871.57,
+   "z": -85.39,
+   "streetId": "46efb659-303d-4d74-bd44-dda4a4f07411",
+   "side": "right",
+   "osm": "n1039655350",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039655362",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": -903.34,
+   "z": -155.46,
+   "streetId": "20673b0b-f075-4d46-a772-e72e852b8d9f",
+   "side": "right",
+   "osm": "n1039655362",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039655366",
+   "kind": "bus-shelter",
+   "district": "south-beach",
+   "x": -16.71,
+   "z": -1687.24,
+   "streetId": "5a4351aa-f1ab-4c46-88ff-65748f724ed6",
+   "side": "right",
+   "osm": "n1039655366",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-1039655388",
+   "kind": "bus-stop",
+   "district": "south-beach",
+   "x": 2.53,
+   "z": -1818.66,
+   "streetId": "cb958f18-912b-4b82-80b1-547a4abea7b6",
+   "side": "right",
+   "osm": "n1039655388",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7147246641",
+   "kind": "street-lamp",
+   "district": "south-beach",
+   "x": -359.41,
+   "z": -1716.92,
+   "streetId": "ebcf5119-6939-455c-b147-57251f7a52c3",
+   "side": "right",
+   "osm": "n7147246641",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7147246657",
+   "kind": "street-lamp",
+   "district": "south-beach",
+   "x": -365.89,
+   "z": -1716.84,
+   "streetId": "61dcaca0-2df8-4af8-9dbd-ff23be78d2e3",
+   "side": "left",
+   "osm": "n7147246657",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7147484421",
+   "kind": "street-lamp",
+   "district": "south-beach",
+   "x": -366.11,
+   "z": -1723.57,
+   "streetId": "61dcaca0-2df8-4af8-9dbd-ff23be78d2e3",
+   "side": "left",
+   "osm": "n7147484421",
+   "basis": "published",
+   "confidence": "med"
+  },
+  {
+   "id": "osm-node-7147484424",
+   "kind": "street-lamp",
+   "district": "south-beach",
+   "x": -359.54,
+   "z": -1723.96,
+   "streetId": "d585bc98-3fcb-4e2e-8786-6b16a0e4b7f9",
+   "side": "right",
+   "osm": "n7147484424",
+   "basis": "published",
+   "confidence": "med"
+  }
+ ],
+ "sections": [
+  {
+   "id": "streetscape-01",
+   "district": "south-beach",
+   "street": "Ocean Drive",
+   "segment": "West sidewalk, 5th–14th Place",
+   "side": "west",
+   "streetIds": [
+    "081a0ea9-ee56-4bf4-9a0e-40a77b0857a2",
+    "11602f51-5041-4786-8d16-77d972de7b26",
+    "388ae012-0d1a-4ddc-b954-8a7036bddd47",
+    "3b802dc6-34cc-4d34-8766-306c1081bdee",
+    "53e7fdd8-1eda-4219-a91a-a50fa7304714",
+    "a6883936-a62e-486b-91ce-a2f495b48333",
+    "b005a10c-3499-4fe2-8815-7383cd0e222e",
+    "ba7cb532-2e4a-42e4-861f-49c233406ede",
+    "c3e3b2b0-f3f0-4c98-aad8-0240c5d80e55",
+    "e30579b4-c015-4724-a512-007044f833ce",
+    "ff55d782-2f6c-4403-9e40-62117fe0fec0"
+   ],
+   "lampType": "Shorter decorative roadway and pedestrian poles. Separate hotel neon.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Coconut palm; occasional mixed palms",
+   "palmSpacingM": [
+    7.0,
+    13.0
+   ],
+   "sidewalkWidthM": [
+    4.4196,
+    4.4196
+   ],
+   "sidewalkBasis": "derived",
+   "pedestrianClearM": 1.8288,
+   "cafeBandM": 2.5908,
+   "controls": [
+    "ocean-drive-2021-ped-clear",
+    "ocean-drive-2021-cafe",
+    "ocean-drive-2025-lighting"
+   ],
+   "cafeOrShelterLayout": "Two- or four-chair groups under fabric umbrellas. Reserve a continuous clear walking path behind curbside seating.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://www.miamibeachfl.gov/city-hall/planning/maps-and-guidelines/",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Ocean_Drive_(2023).jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-02",
+   "district": "south-beach",
+   "street": "Ocean Drive",
+   "segment": "East sidewalk and Lummus park edge",
+   "side": "east",
+   "streetIds": [
+    "081a0ea9-ee56-4bf4-9a0e-40a77b0857a2",
+    "11602f51-5041-4786-8d16-77d972de7b26",
+    "2d9d04b5-e5c6-4c5c-b1d9-4acd1ba4a1f3",
+    "388ae012-0d1a-4ddc-b954-8a7036bddd47",
+    "3b802dc6-34cc-4d34-8766-306c1081bdee",
+    "53e7fdd8-1eda-4219-a91a-a50fa7304714",
+    "a6883936-a62e-486b-91ce-a2f495b48333",
+    "b005a10c-3499-4fe2-8815-7383cd0e222e",
+    "ba7cb532-2e4a-42e4-861f-49c233406ede",
+    "c3e3b2b0-f3f0-4c98-aad8-0240c5d80e55",
+    "e30579b4-c015-4724-a512-007044f833ce",
+    "ff55d782-2f6c-4403-9e40-62117fe0fec0"
+   ],
+   "lampType": "Park-side pedestrian-scale lanterns or black poles.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Coconut palm clumps",
+   "palmSpacingM": [
+    7.0,
+    15.0
+   ],
+   "sidewalkWidthM": [
+    3.2004,
+    3.2004
+   ],
+   "sidewalkBasis": "published",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [
+    "ocean-drive-2021-east",
+    "ocean-drive-2025-lighting"
+   ],
+   "cafeOrShelterLayout": "Park-facing walk, open spacing between palm clumps.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://www.miamibeachfl.gov/city-hall/parks-and-recreation/parks-facilities-directory/lummus-park/",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Lummus_Park_and_hotels.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-03",
+   "district": "south-beach",
+   "street": "Collins Avenue",
+   "segment": "5th–17th Streets",
+   "side": null,
+   "streetIds": [
+    "028137ed-dead-4315-812f-5f873e06f502",
+    "1501d56f-915f-46a0-87c0-d12f6416551c",
+    "15d4022a-497b-445d-bd5b-5614064d76b7",
+    "29e0585b-6cee-4af2-a997-f0e61e8dfa7a",
+    "5113cca2-dd39-4e93-b291-ec36f3c8f2a3",
+    "56a0bf8a-c3cd-46ac-a10e-ca4a9bfd780f",
+    "5b190a7a-0941-4373-b0f0-3f708971bfd4",
+    "5b43b3fc-f0f4-4563-aad1-8a3e0f010d5f",
+    "68d6459e-e41e-4840-a3db-ea62c0d6bb95",
+    "70ca61da-eb9f-4034-ae43-4959cd53d19c",
+    "8abd2e09-d9c4-4c53-b2dd-180bfcdf6792",
+    "97d33756-b2e3-40ae-810a-bf75cb379dfc",
+    "cfbe4d67-33e9-4ff9-8203-be6cdb4959a7",
+    "d01aca6b-9e2b-43ef-a4bc-97ab23285c30",
+    "d706702c-c987-4898-a64e-ff7dd3c14d47",
+    "fb896bd9-f8e7-4d98-837d-9bfc963113f8"
+   ],
+   "lampType": "Typical tall road luminaire plus smaller hotel frontage lamps.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed coconut and royal palms in pits or courtyards",
+   "palmSpacingM": [
+    8.0,
+    16.0
+   ],
+   "sidewalkWidthM": [
+    1.7,
+    3.7
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Individual hotel canopies. Transit stops use distinct clear boarding spaces.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Collins_Avenue,_Miami_Beach",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-04",
+   "district": "south-beach",
+   "street": "Washington Avenue",
+   "segment": "5th–17th Streets",
+   "side": null,
+   "streetIds": [
+    "0481fd64-b4fd-4488-9ea2-de90e9a9a12a",
+    "12eff5b0-f426-444b-8dda-c704db319631",
+    "16e20a7e-a27f-4739-bc04-87b674391bb0",
+    "1f996607-e9e5-4f4b-959b-f1db53b23646",
+    "24a20e14-bc11-41b5-827a-154cae5cf2cd",
+    "2d3dd30a-44f3-49fb-8079-cd906019a095",
+    "2d519d55-5fe5-406e-b406-a19dd7c84b67",
+    "32d563fb-6020-4053-9600-afb687060d66",
+    "4794c7ae-4f54-48ea-aeea-7a59cc24ce0a",
+    "4a7a216a-47cd-4ca7-a8b1-6d1e1bdca9aa",
+    "4b367d00-090a-44db-bd4b-54775efb4939",
+    "4f144a29-b763-4ac8-b6f4-347ca9110b9b",
+    "537f35ba-bc4e-4544-8faa-1e791ddf6472",
+    "58716180-e507-4a40-9952-5c42e44428f7",
+    "5a4351aa-f1ab-4c46-88ff-65748f724ed6",
+    "5fe48ee6-778e-4cad-bd3c-26ba37b6a1d9",
+    "6066a2cb-994d-4869-b7d8-1fb086babb89",
+    "703f55cf-590f-4989-8abc-8685644e383d",
+    "82c3f11e-2ed4-4cbc-818e-494fe42cb1b3",
+    "939e92a2-023a-445e-837d-0b152f46e696",
+    "98e6ba4f-b671-49fd-b6ec-6f7d0d3ca9d6",
+    "9ea9276b-a1da-45eb-b06f-d8ff2ed01b46",
+    "b18dd8a2-e50e-44b8-a5cb-b67f2e01cf0e",
+    "b469078c-9531-4872-a441-8588bf0106a8",
+    "b6074452-1be8-4c23-98c7-c9f6c69ca9ff",
+    "b92cbea5-3c7e-4d03-bde2-c669b95aa24d",
+    "ba69ddea-4ed8-4973-87c4-a5c04503f894",
+    "babb7ca8-4e1c-4987-bc96-ec33d9c283e0",
+    "bcdcaad2-2a62-4c90-9434-bd067c64745d",
+    "be76ae2c-b089-4ccd-98c7-99875bae97a2",
+    "c504bd04-b027-4bb8-a572-41d5551b7ce6",
+    "cb74b3e6-931b-44ff-935a-03e1aa5fce5a",
+    "cb958f18-912b-4b82-80b1-547a4abea7b6",
+    "ec79a1d6-cb49-486b-b610-442f3ac325ca"
+   ],
+   "lampType": "Roadway mast lighting, with independent storefront fixtures.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Intermittent palms and non-palm shade trees",
+   "palmSpacingM": [
+    9.0,
+    18.0
+   ],
+   "sidewalkWidthM": [
+    2.0,
+    4.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Retail and nightlife entries. Leave through-walking zone at theater queues.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Washington_Avenue,_Miami_Beach",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-05",
+   "district": "south-beach",
+   "street": "Española Way",
+   "segment": "Washington Avenue to Drexel Avenue",
+   "side": null,
+   "streetIds": [
+    "4fd47282-7b1b-4568-b49c-31df827c691f"
+   ],
+   "lampType": "Wall lanterns and suspended string lights.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Scattered small palms and ornamental trees",
+   "palmSpacingM": null,
+   "sidewalkWidthM": [
+    1.8,
+    3.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Cafe groups along stucco fronts, keep center walking and service channel clear.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://miamibeach.novusagenda.com/agendapublic/CoverSheet.aspx?ItemID=912&MeetingID=256",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Espa%C3%B1ola_Way,_Miami_Beach",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-06",
+   "district": "south-beach",
+   "street": "Lincoln Road",
+   "segment": "Pedestrian mall between Washington and Alton",
+   "side": null,
+   "streetIds": [
+    "26c24f61-022e-45d8-839f-e132aef22c21",
+    "f285fef9-7094-4a6f-a207-dbbf7f850607"
+   ],
+   "lampType": "Pedestrian light poles and fixtures integrated with planter/rest areas.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed palms and shade groves",
+   "palmSpacingM": null,
+   "sidewalkWidthM": [
+    5.0,
+    9.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Use alternating planted and outdoor dining sections. Walking space is the continuous clear corridor between furnishings.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://miamibeach.novusagenda.com/agendapublic/AttachmentViewer.ashx?AttachmentID=70206&ItemID=31727#page=2",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Lincoln_Road",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-07",
+   "district": "south-beach",
+   "street": "Beachwalk",
+   "segment": "Lummus Park, 5th–15th Street",
+   "side": null,
+   "streetIds": [
+    "00f31be9-70c2-4d46-a772-ce8f565745ec",
+    "0383138a-0a2b-4a91-8d32-a74a46b08d2c",
+    "073ac1ba-7059-4134-86f5-c3702574ab41",
+    "1fbe6e8a-b51a-4dec-b301-36f738480789",
+    "22fc2cba-46f9-42de-946e-220419d76a23",
+    "2529c1e7-f849-454f-b5a1-97c719ab9063",
+    "290e07d6-2727-4ffc-8c00-e9e9eaeaae91",
+    "342623b9-953e-4a48-99da-d5e37b182392",
+    "3b29596a-39da-4d62-aa4d-be840fcf202c",
+    "438fea4e-8b1f-4721-a4a7-3da4d6d51f8e",
+    "4965065d-2dc5-482e-9d41-a361ec69e5ca",
+    "4a484a9d-51b7-45b0-a19a-d8ff9ae3f2af",
+    "4c86c037-db2c-4c80-9f52-3d45f6a90457",
+    "4ec75a12-2b95-403a-b00c-be69df792a79",
+    "4f78d829-7a28-470a-a461-a1166a89f0ea",
+    "5101fe7d-95f3-45e0-8408-e8d2d870c9fa",
+    "5145d32c-f3aa-4365-9df4-de573f32e15e",
+    "5298bf77-2c33-4cb5-89ef-42f7d789b71d",
+    "52e71306-411c-4aee-b401-63e0ef2ec6af",
+    "57f5ae8a-a7e2-4684-9dcb-7b7402613cc8",
+    "58bcb480-ae49-40d1-bb38-895edc3b77ee",
+    "58be3347-2861-4924-9de3-25227337197c",
+    "59b2c719-5aa1-4afe-aad5-bd2f072c79ae",
+    "61095601-29a1-4162-a5b0-c664c5355738",
+    "65b9447a-1f6b-4aff-b998-bcb5ba4b46f3",
+    "6b5a2a76-4a6a-4a76-ba19-faf487bfef12",
+    "728bac13-f3ca-468e-8a23-24127a1107ac",
+    "72fc366e-c636-4ae0-99ee-d14e5fdbff43",
+    "749ced43-8faa-48a9-b652-cb99c02b0c54",
+    "75bab356-16a0-4f2a-ad6c-71005d112e8b",
+    "7644a85e-1d5a-4f80-900d-a4a46991fa6f",
+    "7c014c3a-8ed1-448d-bed1-027c474ef421",
+    "7fdf7b11-4df3-4034-9e7f-dce22338a312",
+    "8ca8b82a-e136-4d47-a746-36adcb119a2d",
+    "8cf985ef-78db-4c6b-8723-8080f6cc2fa3",
+    "8d759956-a700-4317-90a5-90ec0f9c1065",
+    "a311112f-a99c-48d2-8b42-0a69972a4aad",
+    "a56328eb-8f17-4a44-8cae-feb94c9bc56c",
+    "a5c2447f-e71c-4cc9-aafb-01bb970dd9c6",
+    "a7be254a-9162-4fcf-ab9c-b2a85062b97a",
+    "a8dbb895-68db-4872-84b0-b152299a0c87",
+    "acb354bd-ea29-4c88-898f-a2b3c7964476",
+    "af9152f2-6a07-4782-a4f3-44497dab988e",
+    "b0215677-fcde-43c3-916b-b1857ccd55c2",
+    "b1518928-6cf4-4207-a929-8fce65fdfef6",
+    "b201cd5c-d55a-455b-b2a6-326492a659f7",
+    "b9d2ea85-c8e4-4bb7-aff0-a23b190c8e64",
+    "bea473c5-baf6-47f1-8380-6647da8e9102",
+    "d0b690bf-412b-4b5e-97ea-2e9299ab7313",
+    "d4ab1f7a-2712-47d9-8f2c-3b76b51818a3",
+    "d580dd3f-aeeb-4a4b-8981-71440caaaab0",
+    "d9dbf100-cc60-47b8-9f27-720be2667a3c",
+    "de282eb4-ac02-4b39-a34a-c618648385c2",
+    "deed7b4c-f77d-4b43-a444-b35d969f9fb7",
+    "dfd96fae-4359-46db-ac17-7f45bec590cc",
+    "e7fed91f-3dba-434e-b307-c76f36b6d331",
+    "f3b0cce9-e7c6-4c1d-a439-c5a1658a43f1",
+    "f7363b5c-d3e5-400a-8aee-1284ce82d7e2",
+    "ffed321e-e726-4d9b-9871-2438243eda3f"
+   ],
+   "lampType": "Low-key pedestrian fixtures near entrances.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Coconut palm park belt; dune plants seaward",
+   "palmSpacingM": [
+    8.0,
+    17.0
+   ],
+   "sidewalkWidthM": [
+    3.0,
+    5.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Low-profile path furniture. Open cross-beach access at numbered streets.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.miamibeachfl.gov/city-hall/parks-and-recreation/parks-facilities-directory/lummus-park/",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:Miami_Beach_-_Lummus_Park_and_hotels.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-08",
+   "district": "south-beach",
+   "street": "West Avenue",
+   "segment": "5th–17th Streets",
+   "side": null,
+   "streetIds": [
+    "0d583922-bf61-4bcd-b479-2009cbb8fafc",
+    "2001ad6b-83fc-4d8d-a178-1ca52e87f774",
+    "24a5dc70-566b-47c9-9839-f8c30bde4967",
+    "390c3a00-e63f-42c5-b253-5aeae0aa5928",
+    "3987532c-505a-473b-88c1-6811a8255eec",
+    "39a2adf1-e97c-4726-93e4-4db2bb2a8772",
+    "42f1c60f-0454-4ab5-96fc-cc63563d2cc2",
+    "6211e1be-3748-4967-aaa9-d19bd97b6d37",
+    "6459b1e5-088b-489d-bc07-e5b277fc5b59",
+    "6f0f4403-02d0-4dd7-b094-113f2f5988e2",
+    "7eb84c5b-8a09-48bf-a781-83f651a6321a",
+    "9c84d1ed-0cd2-406f-80b8-e5d2f24eb297",
+    "b007f3b8-8a47-4aac-a32b-225d9133105b",
+    "b533be29-f385-4ca8-bf4d-d71adab2b266",
+    "bbfe47bd-99b7-4495-bb41-7fbad84d34bf",
+    "d592b0c2-3949-4c3e-9eff-66023fa05b02",
+    "f1c52382-6ff2-4166-b2a4-33eea9860b15",
+    "f29c90a5-c7b3-40fb-8223-cc593558529b",
+    "f3674a5e-43ba-4096-bf1e-954b9a64eca6"
+   ],
+   "lampType": "Roadway poles and local pedestrian fixtures.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed palms with shade trees",
+   "palmSpacingM": [
+    12.0,
+    22.0
+   ],
+   "sidewalkWidthM": [
+    1.8,
+    3.3
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Residential sidewalk and bus boarding segments.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.fisheries.noaa.gov/inport/item/71599",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Streets_in_Miami_Beach,_Florida",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-09",
+   "district": "brickell",
+   "street": "Brickell Avenue",
+   "segment": "River to SE 15th Street",
+   "side": null,
+   "streetIds": [
+    "1048a834-5728-4aa0-af11-440023a95234",
+    "10e7e1e4-8200-4709-aed2-c85b886c89ac",
+    "204af65f-98db-4b2a-a3b3-3de73dcea207",
+    "26d7561a-40c7-44d2-82f1-c8744aff77e9",
+    "27a54e5a-cb4b-4854-984c-fcebb739c498",
+    "2a97b32c-2a2b-49d7-8162-c2909823c74e",
+    "2c978674-e17f-4bc2-a334-482661eb852b",
+    "37869d0b-dca8-47b4-9ed0-779fb2375a70",
+    "45f65537-eb31-4276-aa69-6a9259e85c3c",
+    "480ca057-8b2b-44c8-a4a7-82c6ef543132",
+    "77f3df70-36d0-421b-acee-21aa342a7416",
+    "797c2fe8-7105-4e08-b693-9e04cec64232",
+    "814681c7-8b98-438d-9c8b-5025f9dad053",
+    "855b879c-0e3c-4f66-970d-64d8d541e097",
+    "888d149a-1bd4-4393-a425-d2cf13d972e7",
+    "b214d009-5914-42e1-a4c8-5dde303642c4",
+    "e53abc1e-3796-4afd-a4e7-87a470f22326",
+    "e6b18b24-a07b-4090-aa3e-fbba7680e496",
+    "e9cfbc00-4cac-48d3-8401-45529c16a708",
+    "f95053bc-7fbb-4722-9403-766e98d52418",
+    "fb6be9ae-bc50-4a8d-81bf-3dff29f2cbbd"
+   ],
+   "lampType": "Tall roadway mast arms and lower plaza-level fixtures.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Royal palm landmark rows and mixed palms",
+   "palmSpacingM": [
+    8.0,
+    15.0
+   ],
+   "sidewalkWidthM": [
+    2.4,
+    5.5
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Maintain breaks at motor courts and tower lobbies.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:Brickell_Avenue_Downtown_Miami_FL_1_September_2023.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-10",
+   "district": "brickell",
+   "street": "South Miami Avenue",
+   "segment": "Brickell City Centre and nearby blocks",
+   "side": null,
+   "streetIds": [
+    "393d6d75-c8c7-4159-bb3f-8d8d01f2a3af",
+    "47a3c4f6-2b31-4220-bb0d-f0a5c431e7f8",
+    "5f26603e-887a-40dd-9854-4964d19bd0f5",
+    "8fbc754b-6185-425d-8c18-15386aae711e",
+    "a49587bf-7942-49c8-8c77-3569761ae98b",
+    "a6286aa1-10ae-40e6-a605-76b421a69de0",
+    "cfe8c5d3-b3f2-4b76-96cd-312d6e4105bb",
+    "dccb72a2-a669-433f-8942-e2e9d0e22b88"
+   ],
+   "lampType": "Dark pedestrian fixtures, canopy lighting and larger road poles.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed royal/ornamental palms and shade trees",
+   "palmSpacingM": [
+    9.0,
+    18.0
+   ],
+   "sidewalkWidthM": [
+    2.0,
+    4.8
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Wide occasional plaza entries, tram/metro access and narrower sidewalk between.",
+   "basis": "estimated",
+   "confidence": "med",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:Miami_Street_View.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-11",
+   "district": "brickell",
+   "street": "Brickell Bay Drive",
+   "segment": "Water-adjacent residential blocks",
+   "side": null,
+   "streetIds": [
+    "11494998-85c5-4154-b3df-4dff421ba94a",
+    "66ecadf2-e0af-4f92-b56e-fdf290aba4fe",
+    "718a6887-c872-45e6-aa91-2072adfd93c9",
+    "74b4efea-0bb9-42ef-8cef-9d6052242b94",
+    "d91e8759-528c-408e-8d0f-1dab5a672241",
+    "f2d53c9e-1c29-496c-84ef-b4acfd288280"
+   ],
+   "lampType": "Roadway poles and lower private podium fixtures.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed royal and coconut palms",
+   "palmSpacingM": [
+    9.0,
+    17.0
+   ],
+   "sidewalkWidthM": [
+    2.0,
+    4.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Small seating opportunities near bayward blocks.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.fisheries.noaa.gov/inport/item/71599",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Brickell",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-12",
+   "district": "brickell",
+   "street": "Brickell Key Baywalk",
+   "segment": "Usable island edge segments",
+   "side": null,
+   "streetIds": [
+    "56b13ef9-70a6-4575-80d1-178332bb241a",
+    "839e8853-f110-46c1-85e2-25d14f613bb9",
+    "99dda05e-75a5-4b92-829e-cf9ae371dacc",
+    "a30e1bba-5e68-424b-8c17-198bf21ddc12",
+    "cba24475-f4e1-4f95-8df7-15163cbe6893"
+   ],
+   "lampType": "Low promenading lights and private building entry fixtures.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed palms and ornamental plantings",
+   "palmSpacingM": [
+    7.0,
+    15.0
+   ],
+   "sidewalkWidthM": [
+    2.5,
+    4.5
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Local benches and guardrails. Preserve continuous shore alignment where mapped.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.fisheries.noaa.gov/inport/item/71599",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:A_walk_around_Brickell_Key-jikatu.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-13",
+   "district": "downtown",
+   "street": "Biscayne Boulevard",
+   "segment": "Bayfront Park and museum frontage",
+   "side": null,
+   "streetIds": [
+    "02eb636a-1517-4904-adb9-a7b67dc6feee",
+    "1027ff42-f17f-4824-8288-3c1d7e1318e5",
+    "11e020fd-a5de-499d-8ae9-ed27e65139da",
+    "133b3f97-a546-4c30-a62c-e45fe4ca04e9",
+    "1a4cad87-7331-42ce-87ac-bc8bca227836",
+    "2ae5fc79-b448-4791-97a2-ce12c203d9e4",
+    "2caf75ee-3eb6-4a0c-a5e1-293044f22911",
+    "41dcf764-886d-47ea-a3f8-8b3c31fe35c2",
+    "53136ba5-adcd-4e3e-abb4-e266d979ae78",
+    "532b4a1e-c82d-4722-8ab1-e2fa02095f01",
+    "68c2ff3d-2622-4332-a020-35cfbaa9c2ce",
+    "6d1d8961-0aa8-4515-9419-babdcca6b460",
+    "6fb087c2-cb2b-419a-b347-9326a844e35c",
+    "711b1fdf-9b27-4821-bab0-042d5f5a4ae4",
+    "75e73a77-bceb-4c6b-8080-514429394281",
+    "77750f2d-3e9f-472a-bb87-9f72e0650187",
+    "7d70fcce-70bd-4c70-945d-9ddbec8d071f",
+    "80061423-6097-4b9f-9be8-3de8519b7c9e",
+    "8840ee3d-2dd5-48b6-9a9f-3ac4daac66d4",
+    "8870649b-4a2d-4ef2-980e-38dbcbf924a0",
+    "898ca416-3657-4226-96a5-e9e87248faf9",
+    "979d20d5-ad3c-48b2-bd7f-459943a6af0f",
+    "9855ff42-65d8-444e-b0c2-e88a4105d606",
+    "9a0aceb8-3326-4084-bad2-f4abf17e48c5",
+    "a8ebd59a-2bf6-4c96-a955-fa4f3b4f87fe",
+    "ac1163eb-8e78-4f31-9bc8-34b6227570ed",
+    "b60c53c0-c953-41f2-aa58-e947f8255cba",
+    "c116bd6e-040a-4a89-9f52-9e05ef23b86f",
+    "c3d2b243-da35-460e-9592-71c25e609664",
+    "cf762be3-49fe-4ee3-9d85-1fe2d625e370",
+    "d6585ae4-9bb7-4230-b4d0-7bed43aeb356",
+    "d8e51102-b763-4e71-9abd-ff7fd6fe0c6d",
+    "eaafe936-f0a9-4fdb-97bc-0c8d4d1d0819"
+   ],
+   "lampType": "Tall boulevard roadway poles, pedestrian poles near the park.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed royal palms and canopy trees",
+   "palmSpacingM": [
+    9.0,
+    18.0
+   ],
+   "sidewalkWidthM": [
+    3.0,
+    6.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Open park paths and bus boarding at primary curb stops.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Biscayne_Boulevard",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-14",
+   "district": "downtown",
+   "street": "Miami Riverwalk",
+   "segment": "Near Brickell Avenue bridge",
+   "side": null,
+   "streetIds": [
+    "1b54cf15-bfaa-402a-aa44-28cc2f9b0a92",
+    "db69c39e-5132-493e-9465-ce8235dc75ba"
+   ],
+   "lampType": "Promenade fixtures and local site lights.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Mixed palms in groups",
+   "palmSpacingM": [
+    7.0,
+    15.0
+   ],
+   "sidewalkWidthM": [
+    2.5,
+    5.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Low planters, metal edge rails and episodic seating by tower entrances.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.fisheries.noaa.gov/inport/item/71599",
+   "photoRef": "https://commons.wikimedia.org/wiki/File:2010_Miami_River.jpg",
+   "checked": "2026-12-10"
+  },
+  {
+   "id": "streetscape-15",
+   "district": "downtown",
+   "street": "NE 11th Street",
+   "segment": "N Miami Avenue to Biscayne Boulevard",
+   "side": null,
+   "streetIds": [
+    "6ec19a0e-0070-4222-b5f4-d7351c527eba",
+    "c9d300ca-a2ea-4e3f-b3d3-8541902cd20f",
+    "d375433f-f3f6-46b5-9521-7d1a9fdb0623",
+    "e0db7a71-2974-4740-aa65-d14b38f8b4d7"
+   ],
+   "lampType": "Tall roadway poles, supplemented by low industrial venue signs.",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpecies": "Sparse palms and mixed shade planting",
+   "palmSpacingM": null,
+   "sidewalkWidthM": [
+    1.6,
+    3.0
+   ],
+   "sidewalkBasis": "estimated",
+   "pedestrianClearM": null,
+   "cafeBandM": null,
+   "controls": [],
+   "cafeOrShelterLayout": "Keep venue queues outside the unobstructed walking zone.",
+   "basis": "estimated",
+   "confidence": "low",
+   "source": "https://www.openstreetmap.org/copyright",
+   "photoRef": "https://commons.wikimedia.org/wiki/Category:Park_West,_Miami",
+   "checked": "2026-12-10"
+  }
+ ],
+ "designControls": [
+  {
+   "id": "ocean-drive-2021-ped-clear",
+   "street": "Ocean Drive",
+   "quantity": "pedestrian-clear",
+   "valueM": 1.8288,
+   "basis": "published",
+   "confidence": "high",
+   "source": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/272830/Ocean%20Drive%20Options%206-17-2021%20%28003%29.pdf?dbid=0&repo=CityClerk#page=9",
+   "note": "Six-foot clear path adjacent to the building"
+  },
+  {
+   "id": "ocean-drive-2021-cafe",
+   "street": "Ocean Drive",
+   "quantity": "cafe-band",
+   "valueM": 2.5908,
+   "basis": "published",
+   "confidence": "high",
+   "source": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/272830/Ocean%20Drive%20Options%206-17-2021%20%28003%29.pdf?dbid=0&repo=CityClerk#page=9",
+   "note": "8.5-foot curbside cafe band. Expansion dimensions varied across the options."
+  },
+  {
+   "id": "ocean-drive-2021-east",
+   "street": "Ocean Drive",
+   "quantity": "east-sidewalk",
+   "valueM": 3.2004,
+   "basis": "published",
+   "confidence": "high",
+   "source": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/272830/Ocean%20Drive%20Options%206-17-2021%20%28003%29.pdf?dbid=0&repo=CityClerk#page=9",
+   "note": "10.5-foot sidewalk band including curb."
+  },
+  {
+   "id": "ocean-drive-2025-lighting",
+   "street": "Ocean Drive",
+   "quantity": "lighting",
+   "valueM": null,
+   "basis": "published",
+   "confidence": "high",
+   "source": "https://docmgmt.miamibeachfl.gov/WebLink/edoc/301539/LTC%20141-2025%20Update%20on%20implementation%20of%20sidewalks%20and%20lighting%20improvements%20on%20the%20G.O.%20Bond%20Ocean%20Drive%20Corridor%20Improvements%20Project.pdf?dbid=0&repo=CityClerk#page=58",
+   "note": "City lighting/sidewalk recommendations and proposed tree placement."
+  }
+ ],
+ "classDefaults": {
+  "cycleway": {
+   "lampType": "Low pedestrian bollards or post-tops where lit (parks, plazas)",
+   "lampSpacingM": [
+    20,
+    35
+   ],
+   "lampHeightM": [
+    3.5,
+    4.5
+   ],
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "footway": {
+   "lampType": "Low pedestrian bollards or post-tops where lit (parks, plazas)",
+   "lampSpacingM": [
+    20,
+    35
+   ],
+   "lampHeightM": [
+    3.5,
+    4.5
+   ],
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "living_street": {
+   "lampType": "Pedestrian-scale post-top lanterns",
+   "lampSpacingM": [
+    20,
+    30
+   ],
+   "lampHeightM": [
+    4,
+    5
+   ],
+   "palmSpacingM": [
+    8,
+    15
+   ],
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "motorway": {
+   "lampType": "High-mast or cobra-head roadway luminaires",
+   "lampSpacingM": [
+    60,
+    90
+   ],
+   "lampHeightM": [
+    12,
+    15
+   ],
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "path": {
+   "lampType": "Low pedestrian bollards or post-tops where lit (parks, plazas)",
+   "lampSpacingM": [
+    20,
+    35
+   ],
+   "lampHeightM": [
+    3.5,
+    4.5
+   ],
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "pedestrian": {
+   "lampType": "Pedestrian-scale post-top lanterns",
+   "lampSpacingM": [
+    15,
+    25
+   ],
+   "lampHeightM": [
+    4,
+    5
+   ],
+   "palmSpacingM": [
+    8,
+    15
+   ],
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "primary": {
+   "lampType": "Cobra-head roadway luminaires on mast arms or concrete poles",
+   "lampSpacingM": [
+    35,
+    50
+   ],
+   "lampHeightM": [
+    9,
+    12
+   ],
+   "palmSpacingM": [
+    9,
+    18
+   ],
+   "sidewalkWidthM": [
+    2.0,
+    3.5
+   ],
+   "shelterEveryM": 400,
+   "basis": "estimate"
+  },
+  "residential": {
+   "lampType": "Cobra-head luminaires on utility poles",
+   "lampSpacingM": [
+    45,
+    70
+   ],
+   "lampHeightM": [
+    7.5,
+    9
+   ],
+   "palmSpacingM": [
+    12,
+    25
+   ],
+   "sidewalkWidthM": [
+    1.2,
+    1.8
+   ],
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "secondary": {
+   "lampType": "Cobra-head roadway luminaires on mast arms or concrete poles",
+   "lampSpacingM": [
+    35,
+    50
+   ],
+   "lampHeightM": [
+    9,
+    11
+   ],
+   "palmSpacingM": [
+    10,
+    20
+   ],
+   "sidewalkWidthM": [
+    1.8,
+    3.0
+   ],
+   "shelterEveryM": 400,
+   "basis": "estimate"
+  },
+  "service": {
+   "lampType": "Building wall packs only",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "steps": {
+   "lampType": "Building or wall lights only",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "tertiary": {
+   "lampType": "Cobra-head roadway luminaires on mast arms or concrete poles",
+   "lampSpacingM": [
+    35,
+    55
+   ],
+   "lampHeightM": [
+    8,
+    10
+   ],
+   "palmSpacingM": [
+    10,
+    20
+   ],
+   "sidewalkWidthM": [
+    1.5,
+    2.5
+   ],
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "track": {
+   "lampType": "Unlit",
+   "lampSpacingM": null,
+   "lampHeightM": null,
+   "palmSpacingM": null,
+   "sidewalkWidthM": null,
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "trunk": {
+   "lampType": "Cobra-head roadway luminaires on mast arms or concrete poles",
+   "lampSpacingM": [
+    40,
+    60
+   ],
+   "lampHeightM": [
+    10,
+    12
+   ],
+   "palmSpacingM": [
+    10,
+    20
+   ],
+   "sidewalkWidthM": [
+    1.5,
+    2.5
+   ],
+   "shelterEveryM": 400,
+   "basis": "estimate"
+  },
+  "unclassified": {
+   "lampType": "Cobra-head luminaires on utility poles",
+   "lampSpacingM": [
+    45,
+    70
+   ],
+   "lampHeightM": [
+    7.5,
+    9
+   ],
+   "palmSpacingM": [
+    12,
+    25
+   ],
+   "sidewalkWidthM": [
+    1.2,
+    1.8
+   ],
+   "shelterEveryM": null,
+   "basis": "estimate"
+  },
+  "unknown": {
+   "lampType": "Cobra-head luminaires on utility poles",
+   "lampSpacingM": [
+    45,
+    70
+   ],
+   "lampHeightM": [
+    7.5,
+    9
+   ],
+   "palmSpacingM": [
+    12,
+    25
+   ],
+   "sidewalkWidthM": [
+    1.2,
+    1.8
+   ],
+   "shelterEveryM": null,
+   "basis": "estimate"
+  }
+ }
+}
