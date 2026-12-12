@@ -123,7 +123,7 @@ describe('island data: the packet frame (#1335 AC1)', () => {
   it('agrees with the native OSM extract: the same ways, projected by Codex and by us, within 0.5 m', () => {
     let n = 0;
     for (const b of beyond.items) {
-      const f = packetBuildings.get(b.osm);
+      const f = b.osm ? packetBuildings.get(b.osm) : undefined;
       if (!f || b.outlineSource || b.id.match(/-\d+$/)) continue;
       const ours = local(centroid(b.outline));
       const theirs = centroid(f.geometry.coordinates[0]!.slice(0, -1));
@@ -156,11 +156,12 @@ describe('island buildings: one copy, tagged by island (#1335 AC2-AC4)', () => {
   it('has unique building ids and unique OSM ids across buildings.json and buildings-beyond.json', () => {
     expect(new Set(all.map((b) => b.id)).size).toBe(all.length);
     // A multipolygon split into pieces shares its OSM id within one file (`-1`, `-2` ids), never across the two.
-    const shipped = new Set(buildings.items.map((b) => b.osm));
-    for (const b of beyond.items) expect(shipped.has(b.osm), b.id).toBe(false);
+    // (#1337's LiDAR traces have no OSM id.)
+    const shipped = new Set(buildings.items.flatMap((b) => (b.osm ? [b.osm] : [])));
+    for (const b of beyond.items) expect(b.osm !== null && shipped.has(b.osm), b.id).toBe(false);
     const pieces = (items: MiamiBuilding[]) => {
       const seen = new Map<string, number>();
-      for (const b of items) seen.set(b.osm, (seen.get(b.osm) ?? 0) + 1);
+      for (const b of items) if (b.osm) seen.set(b.osm, (seen.get(b.osm) ?? 0) + 1);
       return [...seen].filter(([, n]) => n > 1).map(([o]) => o);
     };
     for (const o of [...pieces(buildings.items), ...pieces(beyond.items)]) {
@@ -185,8 +186,8 @@ describe('island buildings: one copy, tagged by island (#1335 AC2-AC4)', () => {
     // Mar-Azul Condominium on Key Biscayne is OSM relation 7430012: the native extract has no relations.
     const rel = beyond.items.find((b) => b.osm === 'r7430012');
     expect(rel?.island).toBe('key-biscayne');
-    expect(beyond.items.filter((b) => b.osm.startsWith('r')).length).toBeGreaterThanOrEqual(10);
-    expect(buildings.items.some((b) => b.osm.startsWith('r') && b.island)).toBe(true);
+    expect(beyond.items.filter((b) => b.osm?.startsWith('r')).length).toBeGreaterThanOrEqual(10);
+    expect(buildings.items.some((b) => b.osm?.startsWith('r') && b.island)).toBe(true);
   });
 
   it('tags every island building with one of the 17 island ids, and keeps district and place', () => {
@@ -221,7 +222,7 @@ describe('island buildings: one copy, tagged by island (#1335 AC2-AC4)', () => {
     let same = 0;
     let both = 0;
     for (const b of all) {
-      const f = packetBuildings.get(b.osm);
+      const f = b.osm ? packetBuildings.get(b.osm) : undefined;
       if (!f || !b.island) continue;
       both++;
       if (f.properties.island_id === b.island) same++;
@@ -321,13 +322,18 @@ describe('island heights: sourced, dated, never a zero for a gap (#1335 AC5, AC6
 });
 
 describe('the footprint source switch (#1335 AC12, SPEC-5-15)', () => {
-  it('ships only OpenStreetMap footprints: the provenance of both files says osm, with no clearance', () => {
+  it('ships only OpenStreetMap footprints (and #1337 LiDAR traces): the provenance of both files says osm, with no clearance', () => {
     for (const doc of [buildings, beyond]) {
       const meta = doc.meta as { footprints?: { source: string; clearance?: string }; sources: { footprints: string } };
       expect(meta.footprints).toEqual({ source: 'osm' });
       expect(meta.sources.footprints).toMatch(/OpenStreetMap/);
       expect(meta.sources.footprints).not.toMatch(/county/i);
       for (const b of doc.items) {
+        if (doc === buildings && b.footprintSource === 'lidar-trace') {
+          expect(b.osm, b.id).toBeNull();
+          continue;
+        }
+        expect(b.footprintSource, b.id).toBe('osm');
         expect(b.osm, b.id).toMatch(/^[wr]\d+$/);
         expect([undefined, 'lidar-2021-hand', 'osm-native-2026-12-10'], b.id).toContain(b.outlineSource);
       }

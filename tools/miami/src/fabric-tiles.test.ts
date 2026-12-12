@@ -29,7 +29,10 @@ describe('fabric tiles (tools and tickets only; F1 #1569)', () => {
 
   it('puts every footprint in exactly one tile, with the counts the ticket map (and its amendment) gave', () => {
     expect([...by.values()].reduce((n, ids) => n + ids.length, 0)).toBe(buildings.length);
-    expect(Object.fromEntries([...by].map(([t, ids]) => [t, ids.length]))).toEqual(COUNTS);
+    // The ticket map counted the OSM footprints; #1337's LiDAR traces (ot-lt-*) came later and go to island tiles.
+    const osm = [...by].map(([t, ids]) => [t, ids.filter((id) => !id.startsWith('ot-lt-')).length] as const);
+    expect(Object.fromEntries(osm.filter(([, n]) => n > 0))).toEqual(COUNTS);
+    for (const [t, ids] of by) for (const id of ids) if (id.startsWith('ot-lt-')) expect(t, id).toMatch(/^(ISL-|BR-KEY$)/);
   });
 
   it("gives pilot SB-C2 exactly its ticket's 87 footprints", () => {

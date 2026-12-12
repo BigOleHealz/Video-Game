@@ -18,6 +18,7 @@ const world = ([x, z]: readonly [number, number]): Pt => [x + MIAMI_ORIGIN[0], z
 
 interface Building {
   id: string;
+  footprintSource?: string;
   district: string;
   place?: string | null;
   outline: Pt[];
@@ -61,7 +62,8 @@ describe("Miami's blockout data (MI3) against its sources", () => {
   const index = new Map(d.ids.map((id, i) => [id, i]));
 
   it('holds the four districts and the mainland and Miami Beach outer buildings on the built lands, and none on the bay islands', () => {
-    const wanted = source.items.filter((b) => (['south-beach', 'south-pointe', 'brickell', 'downtown'].includes(b.district) || (b.district === 'outer' && [undefined, null, 'mainland', 'miami-beach'].includes(b.place))) && !BLOCKED.includes(b.place ?? ''));
+    // #1337's LiDAR traces are left out (low-confidence shapes the island build tickets place).
+    const wanted = source.items.filter((b) => b.footprintSource !== 'lidar-trace' && (['south-beach', 'south-pointe', 'brickell', 'downtown'].includes(b.district) || (b.district === 'outer' && [undefined, null, 'mainland', 'miami-beach'].includes(b.place))) && !BLOCKED.includes(b.place ?? ''));
     const on = wanted.filter((b) => {
       const [x, z] = centroid(b.outline);
       return lands.some((l) => insideLand(l, x, z));

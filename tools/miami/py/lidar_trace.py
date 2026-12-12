@@ -16,9 +16,12 @@ Method (README "LiDAR-traced footprints"; every constant is below):
     4. 4-connected components of at least MIN_AREA_M2 whose point-on-surface islands.py tags with the island and whose
        centroid lies inside the Miami sea, with at least MIN_LAND_SHARE on the island's land (ships at berths are not
        buildings), are kept.
-    5. Outline: marching squares at 0.5 on the component's cells, Douglas-Peucker DP_M, then squared: edges within
-       SQUARE_DEG of the component's dominant orientation (length-weighted, mod 90°) snap to it, so the corners between
-       them are exactly 90°. Holes of at least MIN_AREA_M2 stay (courtyards).
+    5. Outline: the component's dominant orientation (the angle mod 90° most of its outline length lies within
+       SQUARE_DEG of), then its own returns rasterised again at 1 m in that orientation's frame (so walls run along the
+       cells), marching squares at 0.5, Douglas-Peucker DP_M and squaring: edges within SQUARE_DEG of the orientation
+       snap to it, so the corners between them are exactly 90° (runs of one axis under 2 * DP_M apart merge; skewed
+       runs under CHAMFER_M between snapped edges, the corners a raster rounds, go). Kept where it stays within
+       SQUARE_MAX_MOVE_M of the first outline, else the first outline squared. Holes of at least MIN_HOLE_M2 stay.
     6. Height: lidar.py's MI0 method on the traced outline (class-6 P90 inside, 2 m in, minus class-2 P50 in a 3-12 m
        ring); traces under MIN_ROOF_M or with no ground are dropped. A trace overlapping a shipped footprint by more than
        MAX_OSM_OVERLAP of its own area is dropped (no doubles with #1335).
@@ -74,7 +77,7 @@ MIN_HOLE_M2 = 50.0            # smallest courtyard kept (smaller gaps are dark r
 MIN_LAND_SHARE = 0.5          # share of a component's cells on the island's land
 DP_M = 0.5                    # Douglas-Peucker tolerance
 SQUARE_DEG = 10.0             # edges this close to the dominant orientation snap to it
-CHAMFER_M = 2.0               # a skewed edge shorter than this between two snapped ones is a rounded corner
+CHAMFER_M = 3.0               # skewed edges shorter than this in all between two snapped ones: a rounded corner
 SQUARE_MAX_MOVE_M = 1.5       # squaring is kept where it moves the outline at most this far (else unsquared)
 MIN_ROOF_M = 2.5              # roofM (MI0 method) below this: dropped
 MAX_OSM_OVERLAP = 0.10        # a trace overlapping shipped footprints by more than this share of its area is dropped
@@ -300,7 +303,7 @@ def square_ring(ring, theta):
             edges.append([None, None, ln, rot[i], rot[(i + 1) % n]])
 
     def joinable(e, f):
-        return e[0] and e[0] == f[0] and abs(e[1] - f[1]) < 2 * DP_M
+        return e[0] and e[0] == f[0] and abs(e[1] - f[1]) <= 2 * DP_M
 
     def join(e, f):                 # f follows e
         w = e[2] + f[2]
@@ -309,17 +312,24 @@ def square_ring(ring, theta):
     changed = True
     while changed and len(edges) > 3:
         changed = False
-        for i in range(len(edges)):
-            m = len(edges)
-            e, f = edges[i % m], edges[(i + 1) % m]
+        m = len(edges)
+        for i in range(m):
+            e, f = edges[i], edges[(i + 1) % m]
             if joinable(e, f):
-                edges[i % m] = join(e, f)
+                edges[i] = join(e, f)
                 del edges[(i + 1) % m]
                 changed = True
                 break
-            g = edges[(i + 2) % m]
-            if m > 4 and f[0] is None and f[2] < CHAMFER_M and e[0] and g[0]:
-                del edges[(i + 1) % m]
+            if not e[0] or f[0]:
+                continue
+            # a run of skewed edges, shorter than CHAMFER_M in all, between two snapped ones: a rounded corner
+            run, k = 0.0, i + 1
+            while k < i + m and edges[k % m][0] is None and run + edges[k % m][2] < CHAMFER_M:
+                run += edges[k % m][2]
+                k += 1
+            if k < i + m and edges[k % m][0] and k - i - 1 < m - 3:
+                for j in sorted(((i + 1 + t) % m for t in range(k - i - 1)), reverse=True):
+                    del edges[j]
                 changed = True
                 break
     m = len(edges)
@@ -350,22 +360,110 @@ def square_ring(ring, theta):
     return [(x * ct - y * st, x * st + y * ct) for x, y in out]
 
 
-def shape(poly: Polygon) -> Polygon | None:
-    """Douglas-Peucker, then squared to the dominant orientation where the result stays close (else unsquared)."""
-    simple = poly.simplify(DP_M, preserve_topology=True)
-    if simple.is_empty or simple.geom_type != "Polygon":
-        return None
-    theta = dominant_angle(list(simple.exterior.coords)[:-1])
+def best_angle(poly: Polygon) -> float:
+    """The component's dominant orientation (radians, in [-pi/4, pi/4)): the angle mod 90° that the most outline
+    length (of its 1 m Douglas-Peucker outline) lies within SQUARE_DEG of, refined to those edges' length²-weighted
+    mean. Searched in 0.5° steps; ties to the smaller angle."""
+    g = poly.simplify(1.0, preserve_topology=True)
+    ring = list((g if g.geom_type == "Polygon" else poly).exterior.coords)[:-1]
+    edges = []
+    for i in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[i], ring[(i + 1) % len(ring)]
+        ln = math.hypot(x1 - x0, y1 - y0)
+        if ln > 0:
+            edges.append((math.degrees(math.atan2(y1 - y0, x1 - x0)) % 90.0, ln))
+    if not edges:
+        return 0.0
+
+    def near(a, t):
+        d = abs(a - t) % 90.0
+        return min(d, 90.0 - d) <= SQUARE_DEG
+
+    best_t, best_l = 0.0, -1.0
+    for k in range(180):
+        t = k * 0.5
+        ln = sum(l for a, l in edges if near(a, t))
+        if ln > best_l + 1e-9:
+            best_t, best_l = t, ln
+    c = sum(l * l * math.cos(math.radians(4 * a)) for a, l in edges if near(a, best_t))
+    s_ = sum(l * l * math.sin(math.radians(4 * a)) for a, l in edges if near(a, best_t))
+    return math.atan2(s_, c) / 4 if (c or s_) else math.radians(best_t if best_t < 45 else best_t - 90)
+
+
+def square(simple: Polygon, theta: float) -> Polygon | None:
     try:
         ext = square_ring(list(simple.exterior.coords)[:-1], theta)
         holes = [square_ring(list(h.coords)[:-1], theta) for h in simple.interiors]
         sq = Polygon(ext, holes).simplify(0.01, preserve_topology=True)
-    except Exception:  # degenerate rings: keep the simplified outline
-        sq = None
-    if (sq is not None and sq.is_valid and sq.geom_type == "Polygon" and abs(sq.area / simple.area - 1) <= 0.1
+    except Exception:  # degenerate rings
+        return None
+    if (sq.is_valid and sq.geom_type == "Polygon" and abs(sq.area / simple.area - 1) <= 0.1
             and sq.hausdorff_distance(simple) <= SQUARE_MAX_MOVE_M):
         return sq
-    return simple
+    return None
+
+
+def shape(poly: Polygon, theta: float | None = None) -> Polygon | None:
+    """Douglas-Peucker, then squared to the dominant orientation where the result stays close (else unsquared)."""
+    simple = poly.simplify(DP_M, preserve_topology=True)
+    if simple.is_empty or simple.geom_type != "Polygon":
+        return None
+    theta = best_angle(simple) if theta is None else theta
+    return square(simple, theta) or simple
+
+
+def outline_of(mask: np.ndarray, ox: float, oz: float) -> Polygon | None:
+    """The polygon (outer ring, holes of MIN_HOLE_M2 or more) of a component mask whose cell (0, 0) has its centre at
+    (ox, oz)."""
+    rings = contour_rings(mask)
+    outer = [r for r in rings if signed_area(r) > 0]
+    if not outer:
+        return None
+    to = lambda r: [(ox + x * RES, oz + y * RES) for x, y in r]  # noqa: E731
+    ext = Polygon(to(max(outer, key=signed_area)))
+    inner = [Polygon(to(r)) for r in rings if signed_area(r) < 0 and abs(signed_area(r)) * RES * RES >= MIN_HOLE_M2]
+    poly = Polygon(ext.exterior.coords, [h.exterior.coords for h in inner if ext.contains(h.representative_point())])
+    if not poly.is_valid:
+        poly = shapely.make_valid(poly)
+        if poly.geom_type != "Polygon":
+            poly = max(getattr(poly, "geoms", []), key=lambda g: g.area, default=None)
+            if poly is None or poly.geom_type != "Polygon":
+                return None
+    return poly
+
+
+def retrace(px: np.ndarray, pz: np.ndarray, theta: float, first: Polygon) -> Polygon | None:
+    """The component's own returns rasterised again at 1 m in its dominant orientation's frame, so its walls run
+    along the cells (no staircase): closing, the largest 4-connected piece, marching squares, Douglas-Peucker and
+    squaring there, then turned back. Kept where it stays within SQUARE_MAX_MOVE_M of the first outline."""
+    if px.size == 0:
+        return None
+    c = first.centroid
+    ct, st = math.cos(theta), math.sin(theta)
+    u = (px - c.x) * ct + (pz - c.y) * st
+    v = -(px - c.x) * st + (pz - c.y) * ct
+    u0, v0 = math.floor(float(u.min())) - 2, math.floor(float(v.min())) - 2
+    w, h = int(math.ceil(float(u.max()) - u0)) + 3, int(math.ceil(float(v.max()) - v0)) + 3
+    m = np.zeros((h, w), bool)
+    m[((v - v0) / RES).astype(np.int64), ((u - u0) / RES).astype(np.int64)] = True
+    m = closing(m)
+    comps = components(m)
+    if not comps:
+        return None
+    n, rs, cs, sub = max(comps, key=lambda t: t[0])
+    full = np.zeros_like(m)
+    full[rs, cs] = sub
+    poly = outline_of(full, u0 + 0.5 * RES, v0 + 0.5 * RES)
+    if poly is None:
+        return None
+    q = shape(poly, 0.0)
+    if q is None:
+        return None
+    back = shapely.affinity.affine_transform(q, [ct, -st, st, ct, c.x, c.y])
+    if (back.is_valid and abs(back.area / first.area - 1) <= 0.15
+            and back.hausdorff_distance(first) <= SQUARE_MAX_MOVE_M + DP_M):
+        return back
+    return None
 
 
 # ---------------------------------------------------------------- inputs
@@ -500,6 +598,10 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
     cj = np.clip(((rx[above] - x0) / RES).astype(np.int64), 0, w - 1)
     roof = np.zeros((h, w), bool)
     roof[ci, cj] = True
+    ax_, az_ = rx[above], rz[above]
+    pcell = ci * w + cj
+    porder = np.argsort(pcell, kind="stable")
+    pcell_sorted = pcell[porder]
 
     # shipped footprints near the island, in the LiDAR frame
     near = [shipped[i] for i in shipped_tree.query(box(x0 - sx, z0 - sz, x0 + w - sx, z0 + h - sz))]
@@ -518,22 +620,17 @@ def trace_island(iid, land: Polygon, shipped: list[Polygon], shipped_tree: STRtr
         if (sub & on_land[rs, cs]).sum() < MIN_LAND_SHARE * n_cells:
             dropped["off-land"] += 1
             continue
-        rings = contour_rings(sub)
-        outer = [r for r in rings if signed_area(r) > 0]
-        inner = [r for r in rings if signed_area(r) < 0 and abs(signed_area(r)) * RES * RES >= MIN_HOLE_M2]
-        if not outer:
+        first = outline_of(sub, x0 + (cs.start + 0.5) * RES, z0 + (rs.start + 0.5) * RES)
+        if first is None:
             continue
-        ox, oz = x0 + (cs.start + 0.5) * RES, z0 + (rs.start + 0.5) * RES
-        to = lambda r: [(ox + x * RES, oz + y * RES) for x, y in r]  # noqa: E731
-        ext = max(outer, key=lambda r: signed_area(r))
-        poly = Polygon(to(ext), [to(r) for r in inner if Polygon(to(ext)).contains(Polygon(to(r)).representative_point())])
-        if not poly.is_valid:
-            poly = shapely.make_valid(poly)
-            if poly.geom_type != "Polygon":
-                poly = max(getattr(poly, "geoms", []), key=lambda g: g.area, default=None)
-                if poly is None or poly.geom_type != "Polygon":
-                    continue
-        poly = shape(poly)
+        theta = best_angle(first)
+        # the component's own returns: points whose cell is one of its cells
+        cells = (np.nonzero(sub.ravel())[0] // sub.shape[1] + rs.start) * w + (np.nonzero(sub.ravel())[0] % sub.shape[1]
+                                                                             + cs.start)
+        lo = np.searchsorted(pcell_sorted, cells, "left")
+        hi = np.searchsorted(pcell_sorted, cells, "right")
+        idx = np.concatenate([porder[a:b] for a, b in zip(lo.tolist(), hi.tolist()) if b > a] or [np.empty(0, np.int64)])
+        poly = retrace(ax_[idx], az_[idx], theta, first) or shape(first, theta)
         if poly is None or poly.area < MIN_AREA_M2:
             dropped["small"] += 1
             continue
@@ -666,13 +763,17 @@ def county_check(iid, county: list[Polygon], ours: list[Polygon], r: dict) -> di
 
 
 def county_footprints() -> dict[str, list[Polygon]]:
-    """The packet's county footprints by island (locator and cross-check only: read here, counted in the register)."""
+    """The packet's county footprints by island, centred inside the Miami sea (as buildings.json's rule), for the
+    cross-check only: read here, counted in the register, never written to assets/."""
     doc = frame.read_packet_collection(COUNTY)
+    x0, z0, x1, z1 = frame.SEA_LOCAL
     out: dict[str, list[Polygon]] = {}
     for f in doc["features"]:
         g = shapely.geometry.shape(f["geometry"])
         g = g if g.is_valid else shapely.make_valid(g)
-        out.setdefault(f["properties"]["island_id"], []).append(g)
+        c = g.centroid
+        if x0 < c.x < x1 and z0 < c.y < z1:
+            out.setdefault(f["properties"]["island_id"], []).append(g)
     return out
 
 
@@ -692,8 +793,8 @@ def massing_check(iid, bs: list[dict], tiles: Tiles, origin) -> list[dict]:
         w, h = int(math.ceil(x1 - x0)) + 1, int(math.ceil(z1 - z0)) + 1
         cells = rasterize([p], x0, z0, w, h)
         s6 = pc == 6
-        if m["groundNavd88"] is not None:
-            s6 &= (py - m["groundNavd88"]) >= MIN_ABOVE_GROUND_M
+        if m["groundNavd88"] is not None:       # 1 m, so a low cabana's own roof counts (the trace rule is 2.5 m)
+            s6 &= (py - m["groundNavd88"]) >= 1.0
         roof = np.zeros((h, w), bool)
         ci = np.clip(((pz[s6] - z0) / RES).astype(np.int64), 0, h - 1)
         cj = np.clip(((px[s6] - x0) / RES).astype(np.int64), 0, w - 1)
@@ -829,7 +930,8 @@ def register(res: dict, doc: dict) -> str:
     L.append("Roof = the island's 2021 class-6 cells (1 m, at least 2.5 m over the ground, on the land or within "
              f"{islands_mod.SNAP_M:.0f} m of it, less the changed sites below). Covered = cells within "
              f"{FOOTPRINT_BUFFER_M:.0f} m of a shipped footprint (OSM alone, then OSM and traces). County: footprints "
-             "in the packet's county layer; of them, covered (half or more under our footprints), merged (sharing one "
+             "in the packet's county layer centred inside the Miami sea (the whole island's count in brackets where "
+             "part of it lies beyond); of them, covered (half or more under our footprints), merged (sharing one "
              "of our footprints with another county polygon) and no 2021 roof (under half their cells on a 2021 "
              "class-6 roof).")
     L.append("")
@@ -840,11 +942,12 @@ def register(res: dict, doc: dict) -> str:
         if iid not in st:
             continue
         v = st[iid]
-        c = counts.get(iid, 0)
-        shipped = v["osm"] + v["traced"]
         x = res["county"][iid]
+        c = x["county"]                     # county polygons centred in the sea (the whole island's count may differ)
+        shipped = v["osm"] + v["traced"]
         cov = lambda f: "" if f is None else f"{f:.1%}"  # noqa: E731
-        L.append(f"| {iid} | {v['osm']} | {v['traced']} | {shipped} | {c} | {shipped / c:.0%} | {v['roofAreaM2']:,} | "
+        cc = f"{c} (of {counts.get(iid, 0)})" if counts.get(iid, 0) != c else f"{c}"
+        L.append(f"| {iid} | {v['osm']} | {v['traced']} | {shipped} | {cc} | {shipped / c:.0%} | {v['roofAreaM2']:,} | "
                  f"{cov(v['coverageOsm'])} | {cov(v['coverage'])} | {v['tracedAreaM2']:,} | "
                  f"{x['covered']} / {x['merged']} / {x['noRoof']} |" if c else
                  f"| {iid} | {v['osm']} | {v['traced']} | {shipped} | 0 | | {v['roofAreaM2']:,} | {cov(v['coverageOsm'])} | "
@@ -890,6 +993,9 @@ def register(res: dict, doc: dict) -> str:
              + "; ".join(f"{i} " + ", ".join(f"{k} {n}" for k, n in d.items()) for i, d in res["dropped"].items() if d)
              + ". `off-land` = under half on the island's land (boats and yachts at berths, pier heads); "
              "`small` = under 20 m² after the 3 m opening; `low` = roof under 2.5 m.")
+    L.append("- **Canopies and covered walkways** the LiDAR classes as building come out as thin traces: Jungle "
+             "Island's winding covered walkways on Watson (ot-lt-watson-causeway-13 and its neighbours) are the clearest; "
+             "the island build tickets (#1494 for Watson) build them as canopies or leave them out.")
     L.append("- **Slivers beside OSM footprints:** where OSM draws a building smaller than its roof, the rest of the "
              "roof (at least 3 m wide after the opening) is its own trace beside the OSM footprint, at its own height.")
     L.append("- **2021 state:** a trace is the building as it stood when the LiDAR flew (2021). Buildings OSM no "
@@ -909,7 +1015,7 @@ def register(res: dict, doc: dict) -> str:
     fm = [m for m in res["massing"]]
     off = [m for m in fm if m["lidarM"] is not None and abs(m["roofM"] - m["lidarM"]) > 0.5]
     none = [m for m in fm if m["lidarM"] is None]
-    changed = [m for m in fm if m["share"] < 0.5]
+    changed = [m for m in fm if m["share"] < 0.5 and m["lidarM"] is not None]
     L.append(f"Each of the {len(fm)} buildings of Fisher and Terminal Island ({sum(1 for m in fm if not m['trace'])} "
              f"OSM, {sum(1 for m in fm if m['trace'])} traced) against the 2021 LiDAR roof measured on its own "
              "footprint (MI0 method) and the share of the footprint the 2021 LiDAR saw as roof. The 2023 orthophoto "
@@ -923,10 +1029,10 @@ def register(res: dict, doc: dict) -> str:
     L.append(f"- No 2021 LiDAR roof on the footprint: {len(none)}"
              + (": " + ", ".join(f"{m['id']} ({m['roofM']} m {m['roofSource']})" for m in sorted(none, key=lambda m: m["id"]))
                 if none else "") + ".")
-    L.append(f"- Form changed after 2021 (under half the footprint on a 2021 roof): {len(changed)}"
+    L.append(f"- Form changed after 2021 (a 2021 roof under half the footprint; besides those above): {len(changed)}"
              + (": " + ", ".join(f"{m['id']} ({m['share']:.0%})" for m in sorted(changed, key=lambda m: m["id"]))
-                if changed else "") + ". Each is a footprint OSM draws where the 2021 LiDAR saw ground, trees or a "
-             "smaller roof: built or extended after 2021, or a roof under canopy; its roof stays as shipped "
+                if changed else "") + ". Each of these and those above is a footprint OSM draws where the 2021 LiDAR saw ground, "
+             "trees or a smaller roof: built or extended after 2021, or a roof under canopy; its roof stays as shipped "
              "(`roofSource`), for the Fisher build tickets (#1489-#1491) to check against current imagery.")
     L.append("- Every traced Fisher roof is its 2021 LiDAR roof by construction (difference 0).")
     L.append("")
@@ -961,7 +1067,8 @@ def draw_plots(out_dir: str, plots: dict, origin) -> None:
     sx, sz = SHIFT
     for iid, (r, recs) in plots.items():
         roof, x0, z0, w, h = r["raster"]
-        fig, ax = plt.subplots(figsize=(10, 10 * h / max(w, 1) if w else 10), dpi=150)
+        side = 16.0
+        fig, ax = plt.subplots(figsize=(side, side * h / w) if w >= h else (side * w / h, side), dpi=150)
         # the raster is in the LiDAR frame: draw it moved back into the OSM frame of the outlines
         ax.imshow(np.where(roof, 1.0, np.nan), extent=(x0 - sx, x0 + w - sx, z0 + h - sz, z0 - sz), cmap="Blues",
                   vmin=0, vmax=1.6, interpolation="nearest", origin="upper")

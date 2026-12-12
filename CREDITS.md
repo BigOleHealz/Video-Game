@@ -2590,6 +2590,10 @@ The real-Miami area (docs/MIAMI-ISLAND.md) is built from open map data, prepared
   seawall reaches and PortMiami berth lines are our research packet's (`assets/miami/water/`).
 - Building heights and ground levels: measured from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal
   Management, dataset 10338), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028.
+- LiDAR-traced island footprints (`assets/miami/buildings.json` records with `footprintSource: 'lidar-trace'`): some
+  island building footprints are traced from the 2021 Miami-Dade ITD Lidar (NOAA Office for Coastal Management,
+  dataset 10338, InPort 76028), public domain (CC0 1.0), https://www.fisheries.noaa.gov/inport/item/76028, where
+  OpenStreetMap has no outline (`tools/miami/py/lidar_trace.py`, #1337). No county data is used.
 - Shoreline: NOAA National Geodetic Survey, Continually Updated Shoreline Product (East Florida, 2026-10-22),
   https://www.fisheries.noaa.gov/inport/item/60812, no access or use constraints.
 - Landmark locator only (not shipped as geometry): Overture Maps places, CDLA Permissive 2.0.

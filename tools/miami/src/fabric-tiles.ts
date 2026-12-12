@@ -18,8 +18,20 @@ export interface FabricBuilding {
   id: string;
   district: string;
   place?: string | null;
+  island?: string;
+  footprintSource?: string;
   outline: Pt[];
 }
+
+/** #1337's LiDAR traces carry `island`, not MI0's coarser `place`: the island ticket's tile is that of the island's MI0
+ * place (Terminal Island goes with Fisher, Monument with Palm; Brickell Key's traces are `brickell` like its towers). */
+const TRACE_PLACE: Record<string, string> = {
+  'biscayne-island': 'venetian-islands', 'san-marco': 'venetian-islands', 'san-marino': 'venetian-islands',
+  'di-lido': 'venetian-islands', 'rivo-alto': 'venetian-islands', 'belle-isle': 'venetian-islands',
+  'star-island': 'star-island', 'palm-island': 'palm-island', 'hibiscus-island': 'hibiscus-island',
+  'monument-island': 'palm-island', 'fisher-island': 'fisher-island', 'terminal-island': 'fisher-island',
+  portmiami: 'dodge-island', 'virginia-key': 'virginia-key', 'watson-causeway': 'watson-island',
+};
 export interface FabricStreet {
   name?: string | null;
   class: string;
@@ -100,6 +112,7 @@ export function fabricTiles(streets: readonly FabricStreet[], origin: readonly [
     if (b.district === 'south-beach' || b.district === 'south-pointe') return southBeach(x, z);
     if (b.district === 'brickell') return brickell(x, z);
     if (b.district === 'downtown') return downtown(x, z);
+    if (b.footprintSource === 'lidar-trace' && b.island && TRACE_PLACE[b.island]) return `ISL-${TRACE_PLACE[b.island]}`;
     const place = b.place ?? null;
     if (place === 'mainland') return z < -600 ? 'OUT-1' : z < 900 ? 'OUT-2' : z < 2100 ? 'OUT-3' : 'OUT-4';
     if (place === null || place === 'miami-beach') {

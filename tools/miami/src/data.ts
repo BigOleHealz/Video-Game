@@ -25,7 +25,14 @@ export type MiamiIslandId = (typeof MIAMI_ISLAND_IDS)[number];
 
 export interface MiamiBuilding {
   id: string;
-  osm: string;
+  /** The OSM way or relation (`w…`/`r…`); null on a LiDAR trace (#1337). */
+  osm: string | null;
+  /**
+   * Where the outline comes from: `osm` (OpenStreetMap, via Overture or the native extract; hand fixes keep it), or
+   * `lidar-trace` (#1337, tools/miami/py/lidar_trace.py): traced from the NOAA 2021 LiDAR class-6 roof on an island
+   * where OSM has no footprint. A trace is a low-confidence shape (no hand-detailed facades, #1348).
+   */
+  footprintSource?: 'osm' | 'lidar-trace';
   district: 'south-beach' | 'south-pointe' | 'brickell' | 'downtown' | 'outer';
   place?: string;
   /** The island it stands on (point-on-surface in the island's NOAA CUSP outline; tools/miami/py/islands.py, #1335). */
@@ -59,6 +66,29 @@ export interface MiamiBuilding {
   /** Owner point (world metres) and its 64 m cell (#1569, tools/miami/py/grid.py). */
   owner?: Pt;
   cell?: Pt;
+  /** LiDAR traces only: the traced outline's area (m²) and the 2021 class-6 returns inside it. */
+  traceAreaM2?: number;
+  traceClass6Points?: number;
+}
+
+/** `buildings.json` `meta.lidarTraces` (#1337): the method's constants and each traced island's roof coverage. */
+export interface MiamiLidarTraceMeta {
+  source: string;
+  method: Record<string, number | number[]>;
+  tiles: number;
+  islands: Record<
+    string,
+    {
+      osm: number;
+      traced: number;
+      /** 2021 class-6 roof cells (1 m) on the island's land or within 30 m, less the sites changed after 2021. */
+      roofAreaM2: number;
+      /** Share of those cells within 1 m of an OSM footprint, then of an OSM footprint or a trace (null: no roof). */
+      coverageOsm: number | null;
+      coverage: number | null;
+      tracedAreaM2: number;
+    }
+  >;
 }
 
 export interface MiamiBuildingPart {
