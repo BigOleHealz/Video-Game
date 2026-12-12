@@ -95,6 +95,48 @@ describe('Miami nightlife (#1334): the table', () => {
   });
 });
 
+describe('Miami nightlife (#1334): transcription', () => {
+  /** A CSV with quoted fields (no embedded newlines in these files). */
+  const readCsv = (rel: string): Record<string, string>[] => {
+    const lines = readFileSync(join(ROOT, rel), 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    const split = (line: string): string[] => {
+      const out: string[] = [];
+      let cur = '';
+      let q = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i]!;
+        if (q && c === '"' && line[i + 1] === '"') (cur += '"'), i++;
+        else if (c === '"') q = !q;
+        else if (c === ',' && !q) out.push(cur), (cur = '');
+        else cur += c;
+      }
+      return [...out, cur];
+    };
+    const head = split(lines[0]!);
+    return lines.slice(1).map((l) => Object.fromEntries(split(l).map((v, i) => [head[i]!, v])));
+  };
+  const rows = [
+    ...readCsv('docs/miami-recreation/data/nightlife-southbeach.csv'),
+    ...readCsv('docs/miami-recreation/handoff-2/nightlife/nightlife-southbeach-additions.csv'),
+    ...readCsv('docs/miami-recreation/handoff-2/nightlife/nightlife-brickell.csv'),
+  ];
+
+  it('copies every venue\'s name, address, 2026 status, type and source from its CSV rows', () => {
+    expect(new Set(rows.map((r) => r.name)).size).toBe(34);
+    for (const v of items) {
+      const mine = rows.filter((r) => r.name === v.realName);
+      expect(mine.length, v.key).toBeGreaterThan(0);
+      for (const r of mine) {
+        expect(v.realAddress, v.key).toBe(r.address!.trim());
+        expect(v.status2026, v.key).toBe(r.status_2026!.trim());
+        expect(v.type, v.key).toBe(r.type!.trim());
+        expect(v.statusSources, v.key).toContain(r.source_url!.trim());
+        if (r['indoor/outdoor']) expect(v.setting, v.key).toBe(r['indoor/outdoor'].trim());
+      }
+    }
+  });
+});
+
 describe('Miami nightlife (#1334): places', () => {
   it('puts every venue on a real footprint, its site inside it and inside a Miami data area', () => {
     for (const v of items) {
@@ -112,6 +154,11 @@ describe('Miami nightlife (#1334): places', () => {
     expect(nl('tea-room-east').buildingId).toBe(nl('sugar-east').buildingId);
     expect(nl('giselle').buildingId).toBe(nl('e11even-miami').buildingId);
     expect(nl('kill-your-idol').buildingId).toBe(nl('lost-weekend').buildingId);
+    // The Moxy is several OSM footprints: Serena stays on the low front block its place falls in, The Upside (floor 8)
+    // takes the complex's nearest footprint tall enough for it (docs/miami/approximations.md, Nightlife venues).
+    const [sx, sz] = nl('serena-moxy').site;
+    const [ux, uz] = nl('upside-moxy').site;
+    expect(Math.hypot(sx - ux, sz - uz)).toBeLessThan(30);
     const lmById = new Map(landmarks.map((l) => [l.key, l]));
     const hosts: Record<string, string> = {
       'rose-bar-delano': 'delano',
