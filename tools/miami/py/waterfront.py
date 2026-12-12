@@ -490,7 +490,9 @@ def build() -> dict:
     area_tree = STRtree(areas)
     urban = {ring_short.index(r) for r in URBAN_RINGS}
     natural_rings = {ring_short.index(r) for r in NATURAL_RINGS}
-    hard_geoms = [Polygon(local_pts(b["outline"])).buffer(0) for b in buildings["items"]]
+    # OSM footprints only: #1337's LiDAR traces (low-confidence shapes, sheds and pier heads among them) don't type a shore.
+    hard_geoms = [Polygon(local_pts(b["outline"])).buffer(0) for b in buildings["items"]
+                  if b.get("footprintSource") != "lidar-trace"]
     hard_geoms += [LineString(local_pts(s["points"])) for s in streets["items"] if not s.get("bridge")]
     hard_tree = STRtree(hard_geoms)
     dodge = ring_short.index("28699-1-1")

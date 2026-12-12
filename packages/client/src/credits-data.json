@@ -3360,8 +3360,8 @@
      "url": "https://www.openstreetmap.org/copyright"
     },
     {
-     "title": "2021 Miami-Dade ITD Lidar (building heights, ground levels and seawall crests)",
-     "author": "NOAA Office for Coastal Management",
+     "title": "2021 Miami-Dade ITD Lidar (building heights, ground levels, seawall crests, and the island building footprints traced from it where OpenStreetMap has none)",
+     "author": "NOAA Office for Coastal Management (dataset 10338, InPort 76028)",
      "license": "CC0 1.0",
      "url": "https://www.fisheries.noaa.gov/inport/item/76028"
     },

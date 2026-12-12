@@ -18,8 +18,8 @@ Sources: the spec `docs/MIAMI-ISLAND.md` and `docs/PLAN.md` (Deco District rows,
 
 | Status | Requirements |
 |---|---|
-| Ticketed | 842 |
-| Built | 92 |
+| Ticketed | 840 |
+| Built | 94 |
 | Standing rule | 30 |
 | Ticketed + standing rule | 14 |
 | Owner decision | 2 |
@@ -172,10 +172,10 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | SPEC-8-45 | Marine growth on piles and seawalls and the beach swash/wrack shader are reused on Miami piles, quays and beaches. *(§8 (Engineering plan))* | visual | [#1218], [#1227], [#1277], [#1298], [#1446], [#1465], [#1466] | Ticketed |
 | SPEC-8-46 | Neon uses signs.ts canvas text; towers reuse skyline tower types; existing stucco/glass/concrete material sets are used before any new set. *(§8 (Engineering plan))* | visual | [#1234], [#1279], [#1356], [#1558] | Ticketed |
 | SPEC-8-47 | New assets are sourced first from CC0 (ambientCG, Poly Haven) then CC BY (Sketchfab), each recorded in CREDITS.md with `pnpm assets:credits` run; no Megascans/Fab and no stylised low-poly packs. *(§8 (Engineering plan))* | rights | [#1234], [#1454], [#1498], [#1499], [#1516], [#1558] | Ticketed |
-| SPEC-8b-1 | Island areas get an MI0-style intake applying §5's shipping-source rules, comparing existing placements with the research controls, and recording unresolved differences before detail is added. *(§8b (Island research received))* | data | [#1216], [#1335], [#1336], [#1337] | Ticketed (#1335: island buildings compared with the controls, differences listed in approximations.md) (#1336: placement diff of the island lands against the controls recorded) |
+| SPEC-8b-1 | Island areas get an MI0-style intake applying §5's shipping-source rules, comparing existing placements with the research controls, and recording unresolved differences before detail is added. *(§8b (Island research received))* | data | [#1216], [#1335], [#1336], [#1337] | Built (#1335: island buildings compared with the controls, differences listed in approximations.md) (#1336: placement diff of the island lands against the controls recorded) (#1337, PR awaiting the owner: LiDAR traces counted against the county per island, every island at 90% roof coverage or more, differences explained in approximations.md) |
 | SPEC-8b-2 | Venetian Islands match the six islands and their crossings, keeping the low fixed spans and the drawbridge profiles distinct. *(§8b (Island research received))* | world | [#1482], [#1483], [#1484], [#1485] | Ticketed |
 | SPEC-8b-3 | Fisher Island preserves the ferry gap and the two main marina openings. *(§8b (Island research received))* | world | [#1491] | Ticketed |
-| SPEC-8b-4 | Fisher Island building massing is checked against the dated roof and footprint evidence. *(§8b (Island research received))* | data | [#1337], [#1490] | Ticketed |
+| SPEC-8b-4 | Fisher Island building massing is checked against the dated roof and footprint evidence. *(§8b (Island research received))* | data | [#1337], [#1490] | Ticketed (#1337, PR awaiting the owner: Fisher and Terminal Island buildings against the 2021 LiDAR roof on their own footprints, the changed forms listed in approximations.md; the 2023 orthophoto form comparison was not done, substituted by the 2021 roof-share check, an owner sign-off item in the register; #1490 builds to it) |
 | SPEC-8b-5 | PortMiami keeps the cruise quay, cargo wharves, bridge decks and tunnel distinct and checks recent terminals and construction sites (AA, G) against dated evidence. *(§8b (Island research received))* | world | [#1309], [#1347], [#1495], [#1496], [#1497] | Ticketed |
 | SPEC-8b-6 | Star, Palm, Hibiscus and Watson match their separate access routes, low relief, waterfront form and public landmarks. *(§8b (Island research received))* | world | [#1338], [#1486], [#1487], [#1488], [#1494] | Ticketed |
 | SPEC-8b-7 | Virginia Key and Key Biscayne use the terrain, bridge and landmark controls where they overlap the current scope; wider coverage is reference for future scope. *(§8b (Island research received))* | world | [#1310], [#1492], [#1493] | Ticketed |
@@ -948,7 +948,7 @@ Open owner decisions are listed on epic [#1207] under *Questions for the owner*.
 | H2-8 | Facade colours are illustrative swatches, gross floor pitches (height ÷ floors, all 94) and the 9 podium heights are estimates: flagged and in the register. *(§Files and sources)* | data | [#1332] | Ticketed |
 | H2-9 | Construction observations and proposed game appearances stay independent of each other. *(§Files and sources)* | test | [#1192], [#1332] | Ticketed |
 | H2-10 | landmarks-southbeach-additions.csv keeps the pinned header; Park Central, Delano and Congress rows supplement existing landmarks, the other 28 expand the roster. *(§Files and sources)* | data | [#1333] | Built (#1333: `codex_sb_landmarks.py` reads the pinned header; the three supplements update their rows, 28 rows added or filled) |
-| H2-28 | Key Biscayne and southern Virginia Key use native OSM: building relations without simple closed ways may be missing, so multipolygon relations are included (or traced by D2c) and only mapped docks are claimed. *(§Files and sources)* | data | [#1335], [#1337] | Ticketed (#1335: 11 OSM building relations from Overture in buildings-beyond.json; unmapped buildings are #1337's) |
+| H2-28 | Key Biscayne and southern Virginia Key use native OSM: building relations without simple closed ways may be missing, so multipolygon relations are included (or traced by D2c) and only mapped docks are claimed. *(§Files and sources)* | data | [#1335], [#1337] | Built (#1335: 11 OSM building relations from Overture in buildings-beyond.json; #1337, PR awaiting the owner: unmapped island buildings inside the Miami sea traced from the 2021 LiDAR, `footprintSource: 'lidar-trace'`; Key Biscayne and southern Virginia Key, beyond the sea, are not traced and the register says so) |
 | H2-36 | The handoff-2 data pin (branch codex/miami-specs-2 commit) is recorded as a new pin in docs/MIAMI-ISLAND.md section 2 and the section 8b rows updated when the first ingest lands. *(§intro)* | process | [#1215], [#1332] | Ticketed |
 | H2-37 | Remaining highest-impact gaps stay ticketed: continuous surveyed crests and true grade breaks (G1), bathymetry (G2), photo gaps (G3), updated port geometry (G5); podium surveys and stepbacks stay register estimates. *(§Files and sources)* | process | [#1343], [#1344], [#1345], [#1347], every ticket (rules block) | Ticketed + standing rule |
 

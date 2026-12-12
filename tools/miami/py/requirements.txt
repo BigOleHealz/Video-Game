@@ -8,3 +8,4 @@ aiohttp>=3.12
 requests>=2.32
 laspy>=2.7
 lazrs>=0.8
+rasterio>=1.4           # lidar_trace.py (and the plots/rasters of coast.py, island_realm.py)

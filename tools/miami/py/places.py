@@ -96,7 +96,9 @@ def place_id(overture_id: str) -> str:
 
 def load_buildings():
     data = frame.load_placed(frame.OUT / "buildings.json")      # `cell` placed too: packet_tile reads world cells
-    items = data["items"]
+    # #1337's LiDAR traces are low-confidence shapes (often a podium or sliver beside an OSM tower): businesses stay on
+    # the OSM footprints until the island build tickets place the traces.
+    items = [b for b in data["items"] if b.get("footprintSource") != "lidar-trace"]
     polys = []
     for b in items:
         ring = [to_local(x, z) for x, z in b["outline"]]

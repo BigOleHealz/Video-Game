@@ -376,11 +376,23 @@ describe('Miami data rights', () => {
     }
   });
 
-  it('takes building geometry and streets only from OpenStreetMap (via Overture)', () => {
+  it('takes building geometry and streets only from OpenStreetMap (via Overture) or the NOAA 2021 LiDAR (#1337)', () => {
     for (const f of ['buildings.json', 'streets.json', 'rail.json', 'landuse.json']) {
       const head = readFileSync(join(MIAMI_DATA_DIR, f), 'utf8').slice(0, 4000);
       expect(head, f).toMatch(/OpenStreetMap/);
     }
-    for (const b of buildings.items) expect(b.osm, b.id).toMatch(/^[wr]\d+$/);
+    // Every building has an OSM id (footprintSource 'osm') or is a LiDAR trace (osm null), nothing else.
+    for (const b of buildings.items) {
+      if (b.footprintSource === 'lidar-trace') {
+        expect(b.osm, b.id).toBeNull();
+        expect(b.id, b.id).toMatch(/^ot-lt-[a-z-]+-\d+$/);
+        expect(b.roofSource, b.id).toBe('lidar-2021');
+      } else {
+        expect(b.footprintSource, b.id).toBe('osm');
+        expect(b.osm, b.id).toMatch(/^[wr]\d+$/);
+      }
+    }
+    const sources = (buildings.meta as { sources: Record<string, string> }).sources;
+    expect(sources.lidarTraces).toMatch(/NOAA OCM dataset 10338.*InPort 76028.*CC0/);
   });
 });

@@ -54,3 +54,22 @@ def parse(argv: list[str]) -> tuple[FootprintSource, argparse.Namespace]:
     add_arguments(ap)
     args = ap.parse_args(argv)
     return from_args(args), args
+
+
+def stamp(items: list[dict]) -> int:
+    """`footprintSource: 'osm'` on every record with an OSM id, right after `osm` (in place; #1337 AC2: LiDAR traces
+    carry `'lidar-trace'` and `osm: null`). Returns how many records changed."""
+    changed = 0
+    for b in items:
+        if not b.get("osm") or b.get("footprintSource") == "osm":
+            continue
+        new = {}
+        for k, v in b.items():
+            if k != "footprintSource":
+                new[k] = v
+            if k == "osm":
+                new["footprintSource"] = "osm"
+        b.clear()
+        b.update(new)
+        changed += 1
+    return changed
