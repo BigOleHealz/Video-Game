@@ -105,10 +105,14 @@ describe('Miami nightlife (#1334): transcription', () => {
       let q = false;
       for (let i = 0; i < line.length; i++) {
         const c = line[i]!;
-        if (q && c === '"' && line[i + 1] === '"') (cur += '"'), i++;
-        else if (c === '"') q = !q;
-        else if (c === ',' && !q) out.push(cur), (cur = '');
-        else cur += c;
+        if (q && c === '"' && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (c === '"') q = !q;
+        else if (c === ',' && !q) {
+          out.push(cur);
+          cur = '';
+        } else cur += c;
       }
       return [...out, cur];
     };
