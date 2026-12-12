@@ -2492,7 +2492,7 @@ export class Combat {
       const y = at.y - k * PENETRATION_STOREY;
       // Not into the street: only through a building's floors (the destructible ones stand on the mainland's y 0).
       if (y < 1) break;
-      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH);
+      const chunks = this.sim.destruction.near(at.x, y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH, true);
       if (chunks.length) this.sim.breakChunks(chunks, attacker);
     }
   }
@@ -2898,7 +2898,7 @@ export class Combat {
     this.sim.blastProps(x, z, radius * BLAST_PROP_FRACTION, PROP_BLAST_SPEED);
     // The mansions' walls and piers: explosives break them (guns don't), a shell more than a rocket.
     this.sim.blastWalls(x, y, z, power);
-    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach);
+    const chunks = this.sim.destruction.near(x, y, z, BLAST_CHUNK_RADIUS * reach, true);
     if (chunks.length) this.sim.breakChunks(chunks, attacker);
     // A blast heats the room it goes off in (or against) whether or not it broke anything: one only scorches, a few
     // into the same room may set it alight (building-fire.ts BLAST_FLOOR).

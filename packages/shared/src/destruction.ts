@@ -68,6 +68,13 @@ const HOUSE_REACH = 1;
 const HOUSE_HEAVY = 30;
 /** A low-rise's wall piece holds on this many pieces out sideways from a wall that stands on something (hangingWalls). */
 const WALL_REACH = 1;
+/**
+ * A blast's reach into a polygon building (`near(..., blast)`): at most this share of the building's shorter side in its
+ * own frame, so one HIMARS rocket at the wall of a small building holes it rather than reaching through it (owner's
+ * rule: one rocket must not level a building). Never under POLY_BLAST_FLOOR, so the wall piece it hits still breaks.
+ */
+export const POLY_BLAST_SHARE = 0.35;
+export const POLY_BLAST_FLOOR = 0.75;
 /** The bulkhead cap's thickness, m. */
 export const BULKHEAD_CAP = 0.2;
 
@@ -1419,9 +1426,11 @@ export class Destruction {
 
   /**
    * Standing chunks whose box comes within `radius` of a point. A query reaching into a lazy district that isn't built
-   * builds it first: that's its first hit (a shell landing there with nobody near).
+   * builds it first: that's its first hit (a shell landing there with nobody near). With `blast`, an explosion's: its
+   * reach into each polygon building is capped by that building's size (POLY_BLAST_SHARE); the core's and the
+   * districts' chunks, a car's impact and a topple's landing (no `blast`) take the whole radius.
    */
-  near(x: number, y: number, z: number, radius: number): number[] {
+  near(x: number, y: number, z: number, radius: number, blast = false): number[] {
     for (const d of this.districts) {
       if (!this.tables[d.slot] && districtDistance(d, x, z) <= radius && (!this.districtOpen || this.districtOpen(d))) this.wake(d.name);
     }
@@ -1431,19 +1440,20 @@ export class Destruction {
       for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.base[b]! + source.top[b]!) this.wakePoly(b, { x, y, z });
     }
     if (this.polyTables.size) {
-      const poly = this.nearPoly(x, y, z, radius);
+      const poly = this.nearPoly(x, y, z, radius, blast);
       if (poly.length) return this.nearTables(x, y, z, radius).concat(poly);
     }
     return this.nearTables(x, y, z, radius);
   }
 
   /** `near` over the built polygon buildings: candidates through each one's frame grid, then the distance to the chunk's own turned box. Sorted by id. */
-  private nearPoly(x: number, y: number, z: number, radius: number): number[] {
+  private nearPoly(x: number, y: number, z: number, whole: number, blast: boolean): number[] {
     const out: number[] = [];
-    const r2 = radius * radius;
     for (const t of this.polyTables.values()) {
       const frame = t.poly!.frame;
       const f = t.buildings[0]!.footprint;
+      const radius = blast ? Math.min(whole, Math.max(POLY_BLAST_FLOOR, POLY_BLAST_SHARE * Math.min(f.w, f.d))) : whole;
+      const r2 = radius * radius;
       const { x: u, z: v } = worldToFrame(frame, x, z);
       const fu = Math.max(0, Math.abs(u - f.x) - f.w / 2);
       const fv = Math.max(0, Math.abs(v - f.z) - f.d / 2);

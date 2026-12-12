@@ -15,6 +15,7 @@ const quiet = { traffic: 0, peds: 0, police: true, cruisers: false, marine: fals
 const TURNED = 'bk-w640369108'; // a rectangle 22.8 x 14.3 m, two storeys, standing 37 degrees to the axes
 const TOWER = 'bk-w294683622'; // 11.4 x 25.5 m, 30 m tall (nine bands), 37 degrees
 const SMASHER = 'sb-w255437882'; // a 46.8 m tower with a 6 m building in the way of a fall toward +v
+const SHED = 'sb-w255427228'; // 3.6 x 3.9 m, one storey, 12 chunks
 
 /** The first of a building's walls (longest first) with `out` m of open street in front of its middle: no building within a metre of the line. */
 function openWall(b: number, out: number): number {
@@ -123,6 +124,31 @@ describe('explosives break Miami walls, guns do not', () => {
       expect(cutNow(room), where).toEqual(reached(at.x, at.y, at.z, BLAST_CHUNK_RADIUS * HIMARS_REACH));
       room.dispose();
     }
+  }, 120_000);
+
+  it('one HIMARS rocket at the wall of a small building holes it and leaves it standing; four, one at each wall, level it', async () => {
+    // A 3.6 x 3.9 m building of 12 chunks: before the reach was capped by a building's size, one rocket here brought all 12 down.
+    const room = new Room(CITY_WITH_BASE, { ...quiet });
+    const b = polyAt(SHED);
+    await wakeAt(room, b, 30);
+    const d = room.sim.destruction;
+    const roofUp = (mine: DestructibleBuilding): number => d.chunksOf(mine).filter((c) => c.kind === 'roof' && d.isAlive(c.id)).length;
+    const levelled: boolean[] = [];
+    for (let edge = 0; edge < 4; edge++) {
+      const f = facade(b, edge);
+      room.combat.himarsBurst({ x: f.x + f.nx * 0.3, y: 1, z: f.z + f.nz * 0.3 }, room.tick, 0);
+      room.step();
+      const mine = d.building(POLY_INDEX + b)!;
+      if (edge === 0) {
+        expect(d.downIn(mine)).toBeGreaterThan(0);
+        expect(roofUp(mine)).toBeGreaterThan(0);
+        expect(d.downIn(mine)).toBeLessThanOrEqual(0.6 * mine.count);
+      }
+      levelled.push(roofUp(mine) === 0 || d.downIn(mine) > 0.9 * mine.count);
+    }
+    expect(levelled[0]).toBe(false);
+    expect(levelled[3]).toBe(true);
+    room.dispose();
   }, 120_000);
 
   it('automatic fire at a wall cuts nothing and breaks nothing: the rounds stop on the solid building', async () => {

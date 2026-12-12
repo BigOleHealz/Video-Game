@@ -4573,7 +4573,7 @@ async function buildWorld(join: WorldJoin, loading: LoadScreen): Promise<WorldSe
     /** Breaks panes on this client only (screenshots): every pane within `r` of a point. `level` 1 holes, 2 webs, 0 mends. */
     /** For screenshots: breaks this client's chunks within `r` of a point, as a blast would (the server never hears of it). */
     breakAt(x: number, y: number, z: number, r = 3.2) {
-      const fell = sim.breakChunks(sim.destruction.near(x, y, z, r));
+      const fell = sim.breakChunks(sim.destruction.near(x, y, z, r, true));
       // A storey that failed lopsided topples, here as the server would start it (topples.ts).
       for (const index of sim.destruction.takeTopples()) {
         const t = sim.destruction.topples.get(index)!;

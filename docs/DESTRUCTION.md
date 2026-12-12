@@ -532,7 +532,16 @@ Real Miami's blockout buildings (7,837 of them, every one but the heroes) can be
 
 **Rules that hold (`server/src/miami-poly-combat.test.ts`, on real buildings in a real `Room`).**
 - Explosives and vehicles break walls, guns don't. A player's rocket opens a hole, cuts only the buildings its blast reaches, and counts as demolition for the police. A rifle's magazine and a pistol's into a wall cut nothing and break nothing.
-- One HIMARS rocket does not level a building: on a facade or through a roof it does a lot of damage and leaves the building standing.
+- One HIMARS rocket does not level a building, a small one included: on a facade or through a roof it does a lot of damage and leaves the building standing. A blast's reach into a polygon building is capped by that building's size: at most 0.35 of its shorter side in its own frame (`POLY_BLAST_SHARE`), never under 0.75 m (`POLY_BLAST_FLOOR`, so the wall piece a rocket bursts 0.25 m short of still breaks), applied where an explosion gathers a polygon building's chunks (`Destruction.near(..., blast)`, from `combat.ts` `blast` and the HIMARS delay fuse). A building's shorter side over 12.8 m takes a HIMARS's full 4.48 m. A car's impact, a topple's landing and the core city's and districts' buildings take the whole radius, as before. The collapse rules are unchanged (connection, `hangingWalls`, `storeyWalls`): what the hole held up still comes down, and in the sample below it never took the rest of a building with it (the most any lost is in the last column). Measured on the real blockout (one rocket 0.5 m outside the middle of a building's +u wall at 1.5 m, every 7th destructible building, 600 in all; "levelled" is no roof tile left up or over 90% of its chunks down):
+
+  | Longest side | Buildings | Levelled before | Levelled after | Most down after |
+  | --- | --- | --- | --- | --- |
+  | under 8 m | 12 | 10 | 0 | 33% |
+  | 8 to 12 m | 43 | 5 | 0 | 35% |
+  | 12 to 20 m | 151 | 0 | 0 | 27% (47% before) |
+  | 20 m and over | 394 | 0 | 0 | 19% (30% before) |
+
+  Over every destructible building under 12 m (`shared/poly-blast-reach.test.ts`, each wall and the roof in turn, and every 20th bigger one): a rocket at any wall leaves some roof up and at most 60% down, except that a kiosk with two roof tiles hit at their seam loses both (half its chunks down); through the roof it guts the room under it and at least a third of the walls stand (a shed under 5 m across keeps at least one). More rockets still finish a small building: of the 233 under 8 m, 227 are levelled by four rockets, one at each wall, and 230 by six (the four and two through the roof); of the 559 from 8 to 12 m, 369 by four and 483 by six (the rest, mostly long and narrow, need rockets along their length). Before, one rocket levelled 185 of the 233. `server/src/miami-poly-combat.test.ts` fires `himarsBurst` at a 3.6 x 3.9 m building in a real Room: one leaves it standing (it brought all 12 chunks down before), four level it.
 - A wall piece blown out upstairs kills whoever is under it. A piece that falls from above wrecks the car under it and dents the tank, measured in the piece's own turn. Nobody standing clear is hurt.
 - A tower knocked out on one side topples that way. A player and a car under its landing are crushed, at the edge of its swath as in the middle. A lower neighbour in the way is cut only when the block reaches it, and breaks there.
 - A late joiner's baseline carries the fallen chunks and a standing topple. A zone that goes to sleep with damage tells everyone the rebuild.
