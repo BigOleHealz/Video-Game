@@ -8,7 +8,9 @@ one record per bridged range (every class, footways included), keyed by the stre
 
     { "cw": <carriageway id>, "s": [s0, s1] }   the range runs on that deck from s0 to s1 (metres along its data line),
                                                 with the furthest it strays from the deck's centreline (`offM`)
-    { "nonRoutable": true, "reason": "..." }    no deck carries it, and why
+    { "nonRoutable": true, "reason": "..." }    no deck carries it, and why; one on a closed-ended scenery deck (I-95's
+                                                and I-395's mainlines, #1233) also names it (`scenery`, `s`) for the
+                                                record, never as a link
 
 A range is linked when the OSM ways it lies on are among those the carriageway was routed over (crossings.json
 osmWays) and it stays on the deck in plan (within half the deck's width and LINK_SLACK of its baked, shifted
@@ -45,6 +47,9 @@ SAMPLE = 2.0        # m between a range's samples
 LINK_SLACK = 1.0    # m past the deck's half width a lane's centreline may stand (a lane OSM draws on the deck's edge)
 LINK_COVER = 0.9    # share of a range's samples that must be on the deck
 LINK_HEADING = math.cos(math.radians(35))
+# A range on a closed-ended scenery deck (crossings.json kind "scenery": I-95's and I-395's mainlines).
+SCENERY_REASON = ("expressway on scenery: it runs on MI4's I-95 or I-395 mainline, built as closed-ended scenery (#1233) "
+                  "with walls at its ends, so no car may be routed onto it (AUD-14); `scenery` names that deck for the record")
 
 
 def sha256(path: Path) -> str:
@@ -130,6 +135,7 @@ def build():
     doc = json.loads(CROSSINGS.read_text("utf-8"))
     manifest = json.loads(MANIFEST.read_text("utf-8"))
     decks = [Deck(cw) for c in doc["crossings"] for cw in c["carriageways"]]
+    kind = {cw["id"]: c["kind"] for c in doc["crossings"] for cw in c["carriageways"]}
     by_id = {d.id: d for d in decks}
     extra = manifest.get("deckLinks", [])
     rules = manifest.get("nonRoutable", [])
@@ -165,6 +171,14 @@ def build():
                             best = (by_id[x["cw"]], f)
                             used.add(k)
                             break
+                if best is not None and kind[best[0].id] == "scenery":
+                    # On a deck MI4 builds as closed-ended scenery (I-95's and I-395's mainlines, #1233): the graph
+                    # mustn't route onto it (its ends are walls, AUD-14's trap lanes), so it is non-routable, with the
+                    # deck it lies on for the record (`scenery`, `s`), not as a link.
+                    d, (s0, s1, worst, off) = best
+                    rec.update({"nonRoutable": True, "reason": SCENERY_REASON, "scenery": d.id, "s": [round(s0, 1), round(s1, 1)]})
+                    out.append(rec)
+                    continue
                 if best is not None:
                     d, (s0, s1, worst, off) = best
                     rec.update({"cw": d.id, "s": [round(s0, 1), round(s1, 1)], "offM": round(worst, 1)})
@@ -218,7 +232,8 @@ def write():
     linked = [r for r in rs if "cw" in r]
     drive = [r for r in rs if r["class"] in DRIVABLE]
     print(f"wrote {OUT.relative_to(ROOT)}: {len(rs)} bridged ranges, {len(drive)} drivable: {len(linked)} on a deck, "
-          f"{sum(1 for r in drive if r.get('nonRoutable'))} non-routable", file=sys.stderr)
+          f"{sum(1 for r in drive if r.get('nonRoutable'))} non-routable ({sum(1 for r in drive if r.get('scenery'))} of them on "
+          f"closed-ended scenery decks)", file=sys.stderr)
 
 
 def main() -> int:
