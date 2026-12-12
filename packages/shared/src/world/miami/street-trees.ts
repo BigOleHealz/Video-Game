@@ -129,6 +129,9 @@ export const MIAMI_PLANTING: Readonly<Record<string, { perM2: number; mix: Mix; 
   heath: { perM2: 1 / 40, mix: { seagrape: 0.85, coconut: 0.15 }, source: 'hedge' },
   scrub: { perM2: 1 / 40, mix: { seagrape: 0.85, coconut: 0.15 }, source: 'hedge' },
 };
+/** Points sampled over a cell to measure an area's share of it (8 by 8). */
+const AREA_SAMPLES = 8 * 8;
+
 /** The density hint where #1336's raster has no cell (South Beach and the mainland are outside it): an estimate. */
 export const MIAMI_DEFAULT_DENSITY = 0.35;
 /**
@@ -142,7 +145,8 @@ export const YARD_HOUSE_M2 = 700;
 export const YARD_HOUSE_TOP = 12;
 export const YARD_M2_PER_TREE = 300;
 export const YARD_LOT_FACTOR = 2.5;
-const YARD_MIX: Mix = { coconut: 0.55, royal: 0.1, oak: 0.2, ornamental: 0.15 };
+// Mostly palms: a yard tree stands a few metres off the house, where an oak's 10 m crown would pass through its walls.
+const YARD_MIX: Mix = { coconut: 0.7, royal: 0.1, ornamental: 0.17, oak: 0.03 };
 
 /** Sea grape hedge along a park's waterfront: a bush every this many metres (m), this far in from the water's line. */
 export const HEDGE_STEP = 3.2;
@@ -559,7 +563,7 @@ export function miamiTreePoses(input: MiamiTreeInput): MiamiTree[] {
       // (A point two areas share belongs to the first: a garden inside a park is planted once.)
       for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (areas.at(w + ((i + 0.5) * (e - w)) / 8, n + ((j + 0.5) * (so - n)) / 8) === ai) inside++;
       if (!inside) continue;
-      const m2 = (inside / 64) * (e - w) * (so - n);
+      const m2 = (inside / AREA_SAMPLES) * (e - w) * (so - n);
       const hint = input.density.get(key) ?? MIAMI_DEFAULT_DENSITY;
       const want = Math.round(hint * plant.perM2 * m2);
       if (want <= 0) continue;

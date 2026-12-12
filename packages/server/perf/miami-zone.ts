@@ -9,19 +9,18 @@
  *   PERF_PRIME=0 pnpm --filter @game/server perf:miami         # without the warm-up's prime (a cold first wake)
  *   PERF_LAYOUT=rooms pnpm --filter @game/server perf:miami     # two rooms filling at once, then a drive (F4 #1572)
  *   PERF_LAYOUT=rooms PERF_HOLD=60 ...                          # and both rooms held in Miami 60 s (full GCs in steady state)
- *   PERF_LAMPS=1 pnpm --filter @game/server perf:miami          # with the street lights' posts (#1440; assets/miami/street-lights.json,
- *                                                               # as a build's miami/lamps table gives them)
- *   PERF_LAMPS=1 PERF_TREES=1 ...                               # and the street trees' solid trunks (#1445, assets/miami/street-trees.json)
+ *   PERF_LAMPS=1 pnpm --filter @game/server perf:miami          # with the street lights' posts (#1440; the built miami/lamps table)
+ *   PERF_LAMPS=1 PERF_TREES=1 ...                               # and the street trees' solid trunks (#1445, the built miami/trees table)
  *
  * On the production box's budget, with the Dockerfile's node flags (F4's gate: two rooms filling, fill p99 under 8 ms,
  * worst under 25 ms; run it 10 times, a full GC lands in the fill only sometimes, #1663):
  *   docker run --rm --cpus=0.5 --memory=512m -e PERF_LAYOUT=rooms -v "$PWD":"$PWD" -w "$PWD/packages/server" node:22-slim \
  *     node --v8-pool-size=1 --max-semi-space-size=16 --expose-gc --import tsx perf/miami-zone.ts
  */
-import { readFileSync } from 'node:fs';
 import { performance, PerformanceObserver } from 'node:perf_hooks';
-import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ORIGIN, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
-import { lampRecordsOf, MIAMI_LAMP_TINTS, MIAMI_LAMP_TYPES, MIAMI_TREE_SOURCES, MIAMI_TREE_SPECIES, treeRecordsOf, type MiamiLampRecords, type MiamiTreeRecords } from '@game/shared/miami-tables';
+import { CITY_WITH_BASE, initPhysics, MIAMI_CHANNEL, MIAMI_ZONE_REACH, miamiDistance, miamiToWorld, type BlockLayout } from '@game/shared';
+import type { MiamiLampRecords, MiamiTreeRecords } from '@game/shared/miami-tables';
+import { MiamiTables, miamiTablesDir } from '../src/miami-tables';
 import { Room } from '../src/room';
 import { TRAFFIC_COUNT } from '../src/traffic';
 import { PED_COUNT } from '../src/pedestrians';
@@ -48,18 +47,11 @@ const run = (room: Room, ticks: number) => {
   return { mean: times.reduce((s, t) => s + t, 0) / times.length, p99: times[Math.floor(times.length * 0.99)]! };
 };
 const fmt = (m: { heap: number; rss: number; buffers: number }) => `heap ${m.heap.toFixed(1)} MB, wasm/buffers ${m.buffers.toFixed(1)} MB, rss ${m.rss.toFixed(0)} MB`;
-// The street lights (PERF_LAMPS=1): the committed placement, in world metres, once for every room (as MiamiTables.lamps shares it).
-let lamps: Promise<MiamiLampRecords> | null = null;
-if (process.env.PERF_LAMPS === '1') {
-  const doc = JSON.parse(readFileSync(new URL('../../../assets/miami/street-lights.json', import.meta.url), 'utf8')) as { lamps: [number, number, number, number, number, number, number][] };
-  lamps = Promise.resolve(lampRecordsOf(doc.lamps.map(([x, z, yaw, type, tint, span, mapped]) => ({ x: x + MIAMI_ORIGIN.x, z: z + MIAMI_ORIGIN.z, yaw, type: MIAMI_LAMP_TYPES[type]!, tint: MIAMI_LAMP_TINTS[tint]!, span, mapped: mapped === 1 }))));
-}
-// The street trees (PERF_TREES=1): the committed placement, in world metres, shared by every room.
-let trees: Promise<MiamiTreeRecords> | null = null;
-if (process.env.PERF_TREES === '1') {
-  const doc = JSON.parse(readFileSync(new URL('../../../assets/miami/street-trees.json', import.meta.url), 'utf8')) as { trees: number[][] };
-  trees = Promise.resolve(treeRecordsOf(doc.trees.map(([x, z, yaw, species, height, lean, leanYaw, source, solid]) => ({ x: x! + MIAMI_ORIGIN.x, z: z! + MIAMI_ORIGIN.z, yaw: yaw!, species: MIAMI_TREE_SPECIES[species!]!, height: height!, lean: lean!, leanYaw: leanYaw!, source: MIAMI_TREE_SOURCES[source!]!, solid: solid === 1 }))));
-}
+// The street lights (PERF_LAMPS=1) and the street trees' trunks (PERF_TREES=1): the built tables (`pnpm assets`), read once
+// for every room (as the server's MiamiTables shares them).
+const tables = process.env.PERF_LAMPS === '1' || process.env.PERF_TREES === '1' ? new MiamiTables(miamiTablesDir(undefined) ?? '') : null;
+const lamps: Promise<MiamiLampRecords> | null = tables && process.env.PERF_LAMPS === '1' ? tables.lamps() : null;
+const trees: Promise<MiamiTreeRecords> | null = tables && process.env.PERF_TREES === '1' ? tables.trees() : null;
 const make = (layout: BlockLayout) => {
   const room = new Room(layout, { traffic: TRAFFIC_COUNT, peds: PED_COUNT, police: true, marine: true, seed: 7, miamiLingerSeconds: 5, ...(lamps ? { miamiLamps: () => lamps! } : {}), ...(trees ? { miamiTrees: () => trees! } : {}) });
   room.addPlayer();
