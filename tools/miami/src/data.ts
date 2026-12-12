@@ -107,6 +107,40 @@ export interface MiamiLandmark {
   photos?: string[];
   crownApexM?: number;
   heightNote?: string;
+  /** South Beach additions (sb-landmarks.json, #1333): extra fields. */
+  measuredRoofYear?: number | null;
+  realNameKept?: boolean;
+  realNameReason?: 'public' | 'residential' | 'historic-name' | 'street';
+  positionUncertaintyM?: number;
+  /** A lifeguard station's OSM stand (a small building way), which is not its footprint. */
+  markerBuildingId?: string;
+  designNote?: string;
+  packetRoofM?: number;
+  roofRangeM?: [number, number];
+  hostLandmark?: string;
+  yearBuilt?: number | null;
+  style?: string | null;
+  features?: string | null;
+  colors?: string | null;
+}
+
+/** assets/miami/sb-landmarks.json (tools/miami/py/codex_sb_landmarks.py, #1333): packet-local metres. */
+export interface MiamiSbLandmarks {
+  meta: { packetFrame: { utmOriginE: number; utmOriginN: number }; dropped: Record<string, number> } & Record<string, unknown>;
+  rows: MiamiLandmark[];
+  supplements: { key: string; buildingId: string; measuredRoofM: number; measuredRoofYear: number; packetRoofM: number; roofSource: string }[];
+  footprints: {
+    key: string;
+    osm: string;
+    buildingId: string;
+    packetCentroid: Pt;
+    packetAreaM2: number;
+    areaM2: number;
+    centroidOffsetM: number;
+    packetRoofM: number;
+    roofM: number;
+  }[];
+  checks: ({ key: string } & Record<string, unknown>)[];
 }
 
 export interface CivicFootprint {
@@ -181,3 +215,4 @@ export const loadBuildingsBeyond = (): Doc<MiamiBuilding> & { parts: MiamiBuildi
   read<Doc<MiamiBuilding> & { parts: MiamiBuildingPart[] }>('buildings-beyond.json');
 export const loadLandmarks = (): Doc<MiamiLandmark> => read<Doc<MiamiLandmark>>('landmarks.json');
 export const loadCivic = (): MiamiCivic => read<MiamiCivic>('civic.json');
+export const loadSbLandmarks = (): MiamiSbLandmarks => read<MiamiSbLandmarks>('sb-landmarks.json');

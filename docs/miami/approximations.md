@@ -25,6 +25,9 @@ Built from the shipping data (OSM outlines, our LiDAR heights). Tolerance: roof 
 | Miami Tower roof | 184.1 | 183.75 | -0.35 | yes | county model roof part (bound); architectural top 190.5 |
 | Four Seasons upper roof | 236.735 | 236.48 | -0.26 | yes | polygon holds the podium too: top level |
 | Panorama roof | 252.04 | 251.77 | -0.27 | yes | packet LiDAR |
+| Park Central roof | 22.23 | 22.23 | 0.0 | yes | handoff-2 supplement, way 255394411 (#1240 builds to it) |
+| Delano main mass roof | 46.01 | 46.01 | 0.0 | yes | handoff-2 supplement, way 263592326 (#1263 builds to it) |
+| Congress roof | 12.0 | 12.0 | 0.0 | yes | handoff-2 supplement, way 380875534 (#1250 builds to it) |
 | Brickell City Centre Rise | 158.28 | 158.89 | 0.61 | **no** | OSM part P90 vs packet 6x6 m window |
 | Brickell City Centre EAST | 156.06 | 161.02 | 4.96 | **no** | OSM part P90 vs packet 6x6 m window |
 | Brickell City Centre Reach | 158.36 | 158.4 | 0.04 | yes | OSM part P90 vs packet 6x6 m window |
@@ -1038,6 +1041,56 @@ Every building whose height is not measured or published.
 - **Photos:** references only. NOAA orthophoto tiles and the one published rendering are flagged `not-a-photo`; rows with confidence below high or a stale-design flag are `doubtful`.
 - The generated **Landmarks** table above lists these rows after the next full `build.py` run.
 <!-- codex-civic:end -->
+
+<!-- codex-sb-landmarks:begin (tools/miami/py/codex_sb_landmarks.py rewrites this block) -->
+### South Beach landmark additions (#1333, `tools/miami/py/codex_sb_landmarks.py` -> `assets/miami/sb-landmarks.json`)
+
+The 28 additions of Codex handoff 2 and the three height supplements. Footprints are OSM's (via Overture), never moved or scaled: `site` is the footprint centroid. Roofs are our own NOAA 2021 LiDAR (`buildings.json` `roofM`); the packet's value is a cross-check within 0.5 m. Lifeguard stations are points, never footprints, and their stands are our own design.
+
+| Key | Game name | Kind | Located by | Site source | Roof (m) | Packet roof |
+| --- | --- | --- | --- | --- | ---: | ---: |
+| `crescent` | The Cressent | hotel | OSM way w380861934 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 14.95 | 14.95 |
+| `waldorf-towers` | Wallsdorf Towers | hotel | OSM way w380861939 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 13.14 | 13.14 |
+| `edison` | The Addison | hotel | OSM way w380875540 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 18.07 | 18.07 |
+| `netherland` | Netherland Condominium (real name kept: residential) | residential | Overture place 'netherland condominium' at no. 1330, inside the footprint | osm-footprint | 33.75 | 33.75 |
+| `shelborne` | The Shellborne | hotel | OSM way w917311823 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 48.68 | 48.68 |
+| `sagamore` | The Sagamoor | hotel | OSM way w263592328 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 22.9 | 22.9 |
+| `wolfsonian` | The Wolfsonia | museum | OSM way w449002308 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 30.35 | 30.35 |
+| `lincoln-theatre` | Lincoln Theatre (real name kept: historic-name) | theatre | OSM way w120105957 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 18.87 | 18.87 |
+| `fillmore` | The Fillmoor at the Jackie Gleason Theater | theatre | Overture place 'the fillmore miami beach' at no. 1700, inside the footprint | osm-footprint | 24.74 | 24.74 |
+| `espanola-way` | Española Way (real name kept: street) | street | the 6 OSM footprints within 8 m of the pedestrian Española Way centreline (OSM w1017291502), Washington Avenue to Drexel Avenue, both sides | osm-footprints |  |  |
+| `hispaniola` | Hispaniola Apartments (real name kept: residential) | residential | OSM way w435740177 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 7.46 | 7.46 |
+| `majestic` | The Majestique | hotel | OSM way w255394287 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 12.12 | 12.12 |
+| `pelican` | The Pelicano | hotel | OSM way w380861917 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 15.42 | 15.42 |
+| `tiffany` | The Tiffeny | hotel | OSM way w435578344 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 15.43 | 15.43 |
+| `winter-haven` | Winter Heaven | hotel | OSM way w380861954 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 21.32 | 21.32 |
+| `deco-welcome-center` | Deco Welcome Center | public | OSM way w380875536 named by the Codex handoff-2 footprint packet (centroid 0.00 m from ours) | osm-footprint | 7.5 | 7.5 |
+| `miami-beach-post-office` | Miami Beach Main Post Office (real name kept: public) | public | Overture place 'united states postal service' at no. 1300, inside the footprint | osm-footprint | 11.14 | 11.14 |
+| `ocean-rescue-hq` | Miami Beach Ocean Rescue Headquarters (real name kept: public) | public | NOAA 2021 LiDAR roof (215 m², 9608 class-6 returns) that no OSM footprint holds, its centre 10.69 m east of sb-w380875536 (deco-welcome-center), the footprint the 1001 Ocean Drive places fall in | lidar-roof-point | 6.19 |  |
+| `lifeguard-5th` | 5th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439892 (14 m² stand), 7.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-6th` | 6th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439894 (14 m² stand), 10.6 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-8th` | 8th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439897 (14 m² stand), 12.3 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-10th` | 10th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w795003997 (28 m² stand), 3.8 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-12th` | 12th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439899 (14 m² stand), 9.6 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-13th` | 13th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439901 (14 m² stand, named 'Candy Colored Lifeguard Tower'), 6.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-14th` | 14th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439904 (14 m² stand), 7.0 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-15th` | 15th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439906 (14 m² stand), 8.5 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-lincoln` | Lincoln Road Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439907 (14 m² stand), 7.7 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `lifeguard-17th` | 17th Street Lifeguard Tower (real name kept: public) | lifeguard-station | OSM way w567439910 (14 m² stand), 8.8 m from the stand in the 2023 imagery (Codex handoff-3, locator only) | osm-way |  |  |
+| `park-central` (supplement) | (unchanged) | hotel | sb-w255394411 | osm-footprint | 22.23 | 22.23 |
+| `delano` (supplement) | (unchanged) | hotel | sb-w263592326 | osm-footprint | 46.01 | 46.01 |
+| `congress` (supplement) | (unchanged) | hotel | sb-w380875534 | osm-footprint | 12.0 | 12.0 |
+
+- **Footprints (16):** each packet outline is the OSM way of the same id in `buildings.json`; centroids agree within 0.0 m and areas within 1 %. Every measured addition's roof equals ours exactly (the packet measured it from our MI0 data).
+- **Netherland, Fillmore, Post Office:** matched by the Overture place at the address inside an OSM footprint, as `build.py` does (Netherland Condominium at 1330 Ocean Drive -> `sb-w380861921`, The Fillmore Miami Beach at 1700 Washington Avenue -> `sb-w590186837`, the USPS place at 1300 Washington Avenue -> `sb-w316984493`, the civic row's footprint). Codex's newer handoff-3 rows name the same three ways; their roofs (33.75, 24.74, 11.14 m) are ours. The Fillmore's 24.74 m is the fly tower's P90 over the whole auditorium footprint: the low lobby and canopy in front are lower (MI7 #1430 models them from photos).
+- **Ocean Rescue HQ:** no OSM footprint of its own. Both 1001 Ocean Drive places (HQ and Welcome Center) fall inside `sb-w380875536`, the Welcome Center. Our LiDAR shows a separate roof OSM does not map, its centre 10.69 m east of that footprint on the seaward side (215 m², two roof levels, the upper 6.19 m over a 2.2 m NAVD88 ground ring), matching the CSV's "pale rounded seaward pavilion": it ships as a point (`siteSource: 'lidar-roof-point'`, ±5 m) with that roof, `buildingId: null`. Its outline is for #1447 to trace from the LiDAR (as `handfix.py` does); confidence medium (identified by position and shape, no photo check).
+- **Española Way (Washington to Drexel):** 6 OSM footprints front the pedestrian block, both sides (`buildingIds`; roofs 4.56-12.2 m in `buildings.json`; `measuredRoofM` stays empty: there is no one roof). Codex's handoff-3 samples (w435529493, w436126161) are **not** on this block (one west of Drexel, one 90 m north): not used.
+- **Lifeguard stations (10):** OSM maps all ten stands, as 14-28 m² building ways (no node, so `siteSource: 'osm-way'`, the ticket's `osm-node` case; `markerBuildingId` names the way, which `buildings.json` still builds as a 3 m box until #1447 puts the reused stand there). Each was picked by the stand Codex saw in the 2023 imagery (handoff-3, a locator only), 3.8-12.3 m away; `positionUncertaintyM` is that distance (at least 5 m). The ticket's fallback estimate (street centreline extended east to the middle of the sand between the OSM beach edge and the CUSP waterline) lands 21.9-101.3 m from the stands (the stands sit near the water and not on the street axes), so it is kept only as a cross-check in `sb-landmarks.json`. Every station carries `designNote: 'own design (the real towers are recent artworks under copyright)'`.
+- **Kill Your Idol / Lost Weekend (integration check):** the Overture places at 222 and 218 Española Way stand 1.07 m and 0.9 m from `sb-w381111127`, the footprint both rows hold, on the Washington-to-Collins block east of the pedestrian block. Confirmed.
+- **Names (owner may veto):** new parodies The Cressent (Crescent), The Shellborne (Shelborne), The Sagamoor (Sagamore) and The Fillmoor at the Jackie Gleason Theater (the Fillmore brand; the city-owned theatre keeps its real name). The rest are the decided Deco names. Real names kept: Netherland and Hispaniola (residential), Lincoln Theatre (historic name, no occupant brand), Española Way (street), Post Office, Ocean Rescue HQ and the ten stations (public). The Brickell Waldorf Astoria's future parody may not reuse "Wallsdorf" (a test holds it).
+- **Sources dropped:** 13 generic Commons category links (view-type labels such as `Category:hotel_lobby`, not about the building); 0 county URLs.
+- **Data plot:** `--plot DIR` draws South Beach 5th-18th Street with every landmark footprint by game name and the point sites with their uncertainty (#1333's is in the project files, `miami-island/data/d1b-sb-additions/`).
+<!-- codex-sb-landmarks:end -->
 
 <!-- codex-water:begin (tools/miami/py/codex_water.py rewrites this block) -->
 
