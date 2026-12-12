@@ -43,7 +43,7 @@ const TRIM_MOST = 1.2;
  */
 export const PLASTERS = [0xb4a894, 0xb0a690, 0xaeaa9c, 0xb3a39a, 0xb2ab9e, 0xaca28c].map((c) => new THREE.Color(c));
 export const FLOOR = new THREE.Color(0xa89c88);
-const PAD = new THREE.Color(0xa09581);
+const PAD = new THREE.Color(0x9a968e);
 export const CEILING = new THREE.Color(0x9b968d);
 /** Broken concrete: the edges of a hole, seen from outside in the sun. */
 const BROKEN = new THREE.Color(0x9c8b78);
@@ -63,8 +63,12 @@ const HEAD_DARK = 0.16;
 export const WALL_TINT = [1, 0.68, 0.48] as const;
 export const FLOOR_TINT = [1, 0.5, 0.28] as const;
 export const CEILING_TINT = [1, 0.72, 0.56] as const;
-/** The floor on the ground, which has no corners inside the building to darken: as a floor halfway in. */
+/**
+ * The floor on the ground, which has no corners inside the building to darken: as a floor halfway in, and concrete
+ * grey, barely tinted: it is the slab left in the sun where a building fell (a floor's warm tint there read terracotta).
+ */
 const PAD_LIGHT = 0.75;
+const PAD_TINT = [1, 0.9, 0.8] as const;
 
 export interface PolyMesh {
   position: Float32Array;
@@ -457,7 +461,7 @@ export function* polyMeshBuild(d: MiamiBlockout, building: DestructibleBuilding,
     for (const [x, z] of cap.ring) {
       soup.pos.push(x, base + PAD_Y, z);
       soup.nrm.push(0, 1, 0);
-      soup.col.push(PAD.r * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[0], PAD.g * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[1], PAD.b * PAD_LIGHT * ROOM_LIGHT * FLOOR_TINT[2]);
+      soup.col.push(PAD.r * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[0], PAD.g * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[1], PAD.b * PAD_LIGHT * ROOM_LIGHT * PAD_TINT[2]);
     }
     for (let t = 0; t < cap.tris.length; t += 3) soup.inner.push(v0 + cap.tris[t]!, v0 + cap.tris[t + 1]!, v0 + cap.tris[t + 2]!);
   }
